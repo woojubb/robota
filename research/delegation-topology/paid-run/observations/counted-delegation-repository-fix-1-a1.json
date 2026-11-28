@@ -1,0 +1,81 @@
+{
+  "taskId": "repository-fix",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "packages/agent-roundtable-robota/package.json",
+      "sha256": "115da131c399d35b52ae895b9379f850636c86d1c617e16fff2d608ddf8f8886",
+      "mode": "0644"
+    },
+    {
+      "path": "packages/agent-roundtable-robota/src/render.ts",
+      "sha256": "180e793370e0909b65e43f82a59e956530a9c096c00ee22280418373d18d17ea",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "parent": {
+        "calls": 9,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 36871,
+        "completionTokens": 3434,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 23086
+      },
+      "implementer": {
+        "calls": 4,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 13812,
+        "completionTokens": 1280,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 8039
+      },
+      "reviewer": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 9754,
+        "completionTokens": 3167,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 15455
+      }
+    },
+    "total": {
+      "calls": 16,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 60437,
+      "completionTokens": 7881,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 46580
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 12,
+      "promptTokens": 46625,
+      "completionTokens": 6601,
+      "latencyMs": 38541,
+      "idleBetweenJobsMs": 15616.798257000017
+    },
+    "childJobsStarted": 2,
+    "childJobsRefused": 0,
+    "childJobOverlap": {
+      "count": 0,
+      "pairs": []
+    },
+    "wallMs": 229137
+  }
+}

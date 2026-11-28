@@ -25,5 +25,5 @@ coverage/
 # would turn them into bold text.
 **/CHANGELOG.md
 
-# Pinned historical evidence: file hashes are recorded in its MANIFEST.json, so formatting must not touch it.
-/research/delegation-topology/baseline/
+# Pinned evidence: file hashes are recorded in each folder's MANIFEST.json, so formatting must not touch it.
+/research/delegation-topology/*/

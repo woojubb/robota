@@ -1,0 +1,55 @@
+{
+  "taskId": "bug-repair",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/cart.mjs",
+      "sha256": "3502b0c9e72f3b4f4c7ed3a2d3dd0d6dc3c194935ba7bd1a268513c5f1546640",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 4,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 7362,
+        "completionTokens": 800,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 7354
+      }
+    },
+    "total": {
+      "calls": 4,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 7362,
+      "completionTokens": 800,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 7354
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 50244
+  }
+}
