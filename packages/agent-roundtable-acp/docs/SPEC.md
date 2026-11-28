@@ -102,8 +102,8 @@ version.
   leaking silently.
 - The agent runs in its own process group where the platform has one, and closing ends the group.
   Agents routinely start helpers of their own; ending only the agent would leave them running with
-  its authority after the session is gone. A helper that starts a session of its own has left the
-  group on purpose, usually to be shared beyond this agent, so the launcher does not hunt for it.
+  its authority after the session is gone. A helper that moves to a group or session of its own has
+  left on purpose, usually to be shared beyond this agent, so the launcher does not hunt for it.
 - The working directory the agent is told to use is an explicit input. Deriving it from the current
   process would make the same configuration mean different things in different hosts.
 - The protocol SDK is a required peer at one exact version, shared with the host. The SDK shapes

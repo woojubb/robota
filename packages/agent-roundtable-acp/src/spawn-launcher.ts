@@ -26,8 +26,8 @@ export interface SpawnAcpAgentOptions {
    */
   env: Readonly<Record<string, string>>;
   /**
-   * How long, in milliseconds, `close()` waits after asking the process tree to exit before it
-   * kills the tree. Defaults to 2000.
+   * How long, in milliseconds, `close()` waits after asking the agent's process group (its process
+   * tree on Windows) to exit before it kills it. Defaults to 2000.
    */
   killGraceMs?: number;
   /**
@@ -111,11 +111,11 @@ function started(child: ChildProcess): Promise<void> {
 /**
  * A launcher that starts the agent as a child process and speaks to it over its standard input and
  * output. Each `launch()` starts one process, in its own process group on POSIX so that closing the
- * connection ends the whole tree the agent started, not only the agent.
+ * connection ends that group, not only the agent; a helper that leaves the group is not ended.
  *
  * The agent gets exactly the `env` it is given. If the host itself crashes, an agent that does not
- * exit when its standard input ends keeps running: nothing here supervises beyond the tree it
- * started.
+ * exit when its standard input ends keeps running: nothing here supervises beyond the process group
+ * it started.
  */
 export function spawnAcpAgent(options: SpawnAcpAgentOptions): AcpLauncher {
   const { args, killGraceMs } = validate(options);

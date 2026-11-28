@@ -61,7 +61,7 @@ const room = createRoundtable({
 | `args`        | `[]`    | Its arguments                                                                            |
 | `cwd`         | none    | Absolute working directory of the process                                                |
 | `env`         | none    | The process's whole environment: required, string values only, nothing is inherited      |
-| `killGraceMs` | 2000    | How long `close()` waits after asking the tree to exit before it kills the tree          |
+| `killGraceMs` | 2000    | How long `close()` waits after asking the group (tree on Windows) to exit, then kills it |
 | `onStderr`    | discard | Receives the agent's standard error one line at a time; the stream is drained either way |
 
 Every `launch()` starts one process whose standard input and output are the connection. The agent
