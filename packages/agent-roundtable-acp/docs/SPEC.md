@@ -47,8 +47,9 @@ The session core starts no process. Whatever yields the byte streams to an agent
 sits behind a port, and a session's connection lives and ends with its lease. One launcher for that
 port ships with the package: it starts the agent as a child process, gives it exactly the
 environment the host names and nothing inherited, and, where the platform has process groups, ends
-the whole tree it started when the connection closes or the agent exits, including helpers that
-outlive it or ignore the request. An agent that cannot be started fails the open with a typed error.
+the agent's group when the connection closes or the agent exits, including helpers in that group
+that outlive the agent or ignore the request; a helper that leaves the group is not ended. An agent
+that cannot be started fails the open with a typed error.
 Opening is bounded by the adapter's own startup limit because the roundtable gives opening no cancellation.
 
 It speaks version 1 of the protocol only and uses only its stable parts. An agent that answers with
@@ -65,12 +66,12 @@ needs is given to it, including every variable a launched agent sees.
 
 ## Non-goals
 
-This package does not sandbox an agent process, supervise it beyond ending the tree its launcher
-started, decide what an agent may do, meter or price what an agent spends, or recover an agent that
-a crash interrupted mid-turn. It does not guard against its own host dying: an agent that does not
-exit when its input ends outlives a crashed host. It is the
-client side of the protocol only, so it does not make Robota an agent for editors, and it does not
-follow a draft protocol version.
+This package does not sandbox an agent process, supervise it beyond ending the process group its
+launcher started, decide what an agent may do, meter or price what an agent spends, or recover an
+agent that a crash interrupted mid-turn. It does not guard against its own host dying: an agent that
+does not exit when its input ends outlives a crashed host. It is the client side of the protocol
+only, so it does not make Robota an agent for editors, and it does not follow a draft protocol
+version.
 
 ## Design decisions
 
@@ -101,7 +102,8 @@ follow a draft protocol version.
   leaking silently.
 - The agent runs in its own process group where the platform has one, and closing ends the group.
   Agents routinely start helpers of their own; ending only the agent would leave them running with
-  its authority after the session is gone.
+  its authority after the session is gone. A helper that starts a session of its own has left the
+  group on purpose, usually to be shared beyond this agent, so the launcher does not hunt for it.
 - The working directory the agent is told to use is an explicit input. Deriving it from the current
   process would make the same configuration mean different things in different hosts.
 - The protocol SDK is a required peer at one exact version, shared with the host. The SDK shapes
