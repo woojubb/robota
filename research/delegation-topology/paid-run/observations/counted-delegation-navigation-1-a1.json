@@ -1,0 +1,91 @@
+{
+  "taskId": "navigation",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "answer.json",
+      "sha256": "65db00fb100a4c43a8dffd50700b78607ae5a5ed51aac0a7ddcaee9ef0584df6",
+      "mode": "0644"
+    },
+    {
+      "path": "src/catalog.mjs",
+      "sha256": "fd86aafc5146ca291d8a3d141807790d1d034f9edcd6e86371dd69d5b5b0127b",
+      "mode": "0644"
+    },
+    {
+      "path": "src/display.mjs",
+      "sha256": "00c4831e0894d469799ae22c3546b28c314448db9aa4aa30bf26a1f9e51b562a",
+      "mode": "0644"
+    },
+    {
+      "path": "src/main.mjs",
+      "sha256": "786c0a18b19631f77bc262ab4228c8fe9bc03c4423d7637833335960d9fcc574",
+      "mode": "0644"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "parent": {
+        "calls": 5,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 13555,
+        "completionTokens": 1279,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 9555
+      },
+      "implementer": {
+        "calls": 5,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 11316,
+        "completionTokens": 491,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 5898
+      },
+      "reviewer": {
+        "calls": 4,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 7865,
+        "completionTokens": 857,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 6768
+      }
+    },
+    "total": {
+      "calls": 14,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 32736,
+      "completionTokens": 2627,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 22221
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 9,
+      "promptTokens": 21420,
+      "completionTokens": 2136,
+      "latencyMs": 16323,
+      "idleBetweenJobsMs": 14321.859465000001
+    },
+    "childJobsStarted": 2,
+    "childJobsRefused": 0,
+    "childJobOverlap": {
+      "count": 0,
+      "pairs": []
+    },
+    "wallMs": 177350
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "taskId": "multi-file",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/invoice.mjs",
+      "sha256": "4c20e21cd15e9b7ba284524fc01be0de3b5abd663d5373f3a25e792bc53b49c6",
+      "mode": "0666"
+    },
+    {
+      "path": "src/units.mjs",
+      "sha256": "f0411814f90c7dc86b118fa2375081af454174789fff7fd3bba9ba8f028a1ebf",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 4,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 7982,
+        "completionTokens": 744,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 6046
+      }
+    },
+    "total": {
+      "calls": 4,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 7982,
+      "completionTokens": 744,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 6046
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 50492
+  }
+}

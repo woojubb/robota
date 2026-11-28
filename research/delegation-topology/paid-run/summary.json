@@ -1,0 +1,938 @@
+{
+  "schema": 1,
+  "finished": true,
+  "slotsTotal": 38,
+  "slotsClosed": 38,
+  "outcome": "not-justified",
+  "decision": {
+    "form": "with-control",
+    "perTask": [
+      {
+        "taskId": "navigation",
+        "delegation": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 17615,
+          "wallMs": 515016
+        },
+        "control": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 2128,
+          "wallMs": 154047
+        },
+        "passDifference": 0,
+        "worse": false
+      },
+      {
+        "taskId": "bug-repair",
+        "delegation": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 25846,
+          "wallMs": 518426
+        },
+        "control": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 4371,
+          "wallMs": 178502
+        },
+        "passDifference": 0,
+        "worse": false
+      },
+      {
+        "taskId": "feature",
+        "delegation": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 23069,
+          "wallMs": 452725
+        },
+        "control": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 4603,
+          "wallMs": 158242
+        },
+        "passDifference": 0,
+        "worse": false
+      },
+      {
+        "taskId": "multi-file",
+        "delegation": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 25551,
+          "wallMs": 561505
+        },
+        "control": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 4549,
+          "wallMs": 195147
+        },
+        "passDifference": 0,
+        "worse": false
+      },
+      {
+        "taskId": "test-diagnosis",
+        "delegation": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 22986,
+          "wallMs": 512915
+        },
+        "control": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 3437,
+          "wallMs": 156623
+        },
+        "passDifference": 0,
+        "worse": false
+      },
+      {
+        "taskId": "repository-fix",
+        "delegation": {
+          "counted": 3,
+          "passes": 2,
+          "costMicros": 51249,
+          "wallMs": 715096
+        },
+        "control": {
+          "counted": 3,
+          "passes": 3,
+          "costMicros": 16976,
+          "wallMs": 278019
+        },
+        "passDifference": -1,
+        "worse": true
+      }
+    ],
+    "delegation": {
+      "counted": 18,
+      "passes": 17,
+      "costMicros": 166316,
+      "wallMs": 3275683,
+      "callsWithoutReceipt": 0
+    },
+    "control": {
+      "counted": 18,
+      "passes": 18,
+      "costMicros": 36064,
+      "wallMs": 1120580,
+      "callsWithoutReceipt": 0
+    },
+    "shortSlots": [],
+    "totalPassDifference": -1,
+    "costRatio": {
+      "value": 4.611690328305235,
+      "known": true,
+      "atMostThreshold": false,
+      "aboveThreshold": true
+    },
+    "latencyRatio": {
+      "value": 2.9232031626479147,
+      "known": true,
+      "atMostThreshold": true,
+      "aboveThreshold": false
+    },
+    "outcome": "not-justified",
+    "reasons": [
+      "no total gain (pass difference -1)"
+    ]
+  },
+  "arms": {
+    "delegation": {
+      "counted": 18,
+      "passes": 17,
+      "failureCounts": {
+        "not-completed": 1,
+        "no-tools-used": 1,
+        "call-cap": 1
+      },
+      "settledCostMicros": 166316,
+      "unknownCostTrials": 0,
+      "wallMs": 3275683,
+      "byRole": {
+        "parent": {
+          "calls": 94,
+          "refusedCalls": 1,
+          "failedCalls": 0,
+          "promptTokens": 300051,
+          "completionTokens": 26740,
+          "tokenUnknownCalls": 0,
+          "latencyMs": 191857
+        },
+        "implementer": {
+          "calls": 81,
+          "refusedCalls": 0,
+          "failedCalls": 0,
+          "promptTokens": 212968,
+          "completionTokens": 20218,
+          "tokenUnknownCalls": 0,
+          "latencyMs": 146765
+        },
+        "reviewer": {
+          "calls": 70,
+          "refusedCalls": 0,
+          "failedCalls": 0,
+          "promptTokens": 154388,
+          "completionTokens": 41329,
+          "tokenUnknownCalls": 0,
+          "latencyMs": 226214
+        }
+      },
+      "coordination": {
+        "calls": 164,
+        "promptTokens": 454439,
+        "completionTokens": 68069,
+        "latencyMs": 418071,
+        "idleBetweenJobsMs": 284436.324428
+      }
+    },
+    "control": {
+      "counted": 18,
+      "passes": 18,
+      "failureCounts": {},
+      "settledCostMicros": 36064,
+      "unknownCostTrials": 0,
+      "wallMs": 1120580,
+      "byRole": {
+        "agent": {
+          "calls": 85,
+          "refusedCalls": 0,
+          "failedCalls": 0,
+          "promptTokens": 204734,
+          "completionTokens": 19571,
+          "tokenUnknownCalls": 0,
+          "latencyMs": 148935
+        }
+      },
+      "coordination": {
+        "calls": 0,
+        "promptTokens": 0,
+        "completionTokens": 0,
+        "latencyMs": 0,
+        "idleBetweenJobsMs": 0
+      }
+    }
+  },
+  "byTask": {
+    "delegation": {
+      "navigation": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 17615,
+        "unknownCostTrials": 0,
+        "wallMs": 515016,
+        "byRole": {
+          "parent": {
+            "calls": 14,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 38093,
+            "completionTokens": 3756,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 28417
+          },
+          "implementer": {
+            "calls": 14,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 32340,
+            "completionTokens": 1701,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 17889
+          },
+          "reviewer": {
+            "calls": 12,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 24040,
+            "completionTokens": 2712,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 20396
+          }
+        },
+        "coordination": {
+          "calls": 26,
+          "promptTokens": 62133,
+          "completionTokens": 6468,
+          "latencyMs": 48813,
+          "idleBetweenJobsMs": 44953.879229
+        }
+      },
+      "bug-repair": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 25846,
+        "unknownCostTrials": 0,
+        "wallMs": 518426,
+        "byRole": {
+          "parent": {
+            "calls": 17,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 48830,
+            "completionTokens": 4012,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 31242
+          },
+          "implementer": {
+            "calls": 11,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 24372,
+            "completionTokens": 2345,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 18062
+          },
+          "reviewer": {
+            "calls": 11,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 20811,
+            "completionTokens": 8096,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 41070
+          }
+        },
+        "coordination": {
+          "calls": 28,
+          "promptTokens": 69641,
+          "completionTokens": 12108,
+          "latencyMs": 72312,
+          "idleBetweenJobsMs": 53014.40577500001
+        }
+      },
+      "feature": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 23069,
+        "unknownCostTrials": 0,
+        "wallMs": 452725,
+        "byRole": {
+          "parent": {
+            "calls": 13,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 35980,
+            "completionTokens": 3633,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 25274
+          },
+          "implementer": {
+            "calls": 11,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 23834,
+            "completionTokens": 3923,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 24084
+          },
+          "reviewer": {
+            "calls": 9,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 15788,
+            "completionTokens": 6786,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 35658
+          }
+        },
+        "coordination": {
+          "calls": 22,
+          "promptTokens": 51768,
+          "completionTokens": 10419,
+          "latencyMs": 60932,
+          "idleBetweenJobsMs": 35165.275101000014
+        }
+      },
+      "multi-file": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 25551,
+        "unknownCostTrials": 0,
+        "wallMs": 561505,
+        "byRole": {
+          "parent": {
+            "calls": 15,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 46521,
+            "completionTokens": 3543,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 27286
+          },
+          "implementer": {
+            "calls": 14,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 33028,
+            "completionTokens": 4121,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 27749
+          },
+          "reviewer": {
+            "calls": 14,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 26797,
+            "completionTokens": 7061,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 40460
+          }
+        },
+        "coordination": {
+          "calls": 29,
+          "promptTokens": 73318,
+          "completionTokens": 10604,
+          "latencyMs": 67746,
+          "idleBetweenJobsMs": 42347.51977000001
+        }
+      },
+      "test-diagnosis": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 22986,
+        "unknownCostTrials": 0,
+        "wallMs": 512915,
+        "byRole": {
+          "parent": {
+            "calls": 14,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 42149,
+            "completionTokens": 3782,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 27431
+          },
+          "implementer": {
+            "calls": 14,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 32297,
+            "completionTokens": 3112,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 25038
+          },
+          "reviewer": {
+            "calls": 11,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 21718,
+            "completionTokens": 4715,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 28237
+          }
+        },
+        "coordination": {
+          "calls": 25,
+          "promptTokens": 63867,
+          "completionTokens": 8497,
+          "latencyMs": 55668,
+          "idleBetweenJobsMs": 40538.697103
+        }
+      },
+      "repository-fix": {
+        "counted": 3,
+        "passes": 2,
+        "failureCounts": {
+          "not-completed": 1,
+          "no-tools-used": 1,
+          "call-cap": 1
+        },
+        "settledCostMicros": 51249,
+        "unknownCostTrials": 0,
+        "wallMs": 715096,
+        "byRole": {
+          "parent": {
+            "calls": 21,
+            "refusedCalls": 1,
+            "failedCalls": 0,
+            "promptTokens": 88478,
+            "completionTokens": 8014,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 52207
+          },
+          "implementer": {
+            "calls": 17,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 67097,
+            "completionTokens": 5016,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 33943
+          },
+          "reviewer": {
+            "calls": 13,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 45234,
+            "completionTokens": 11959,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 60393
+          }
+        },
+        "coordination": {
+          "calls": 34,
+          "promptTokens": 133712,
+          "completionTokens": 19973,
+          "latencyMs": 112600,
+          "idleBetweenJobsMs": 68416.54745000001
+        }
+      }
+    },
+    "control": {
+      "navigation": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 2128,
+        "unknownCostTrials": 0,
+        "wallMs": 154047,
+        "byRole": {
+          "agent": {
+            "calls": 12,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 23583,
+            "completionTokens": 1270,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 14138
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      },
+      "bug-repair": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 4371,
+        "unknownCostTrials": 0,
+        "wallMs": 178502,
+        "byRole": {
+          "agent": {
+            "calls": 14,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 27022,
+            "completionTokens": 2507,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 22625
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      },
+      "feature": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 4603,
+        "unknownCostTrials": 0,
+        "wallMs": 158242,
+        "byRole": {
+          "agent": {
+            "calls": 12,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 21681,
+            "completionTokens": 2777,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 20450
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      },
+      "multi-file": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 4549,
+        "unknownCostTrials": 0,
+        "wallMs": 195147,
+        "byRole": {
+          "agent": {
+            "calls": 15,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 30519,
+            "completionTokens": 2447,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 21795
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      },
+      "test-diagnosis": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 3437,
+        "unknownCostTrials": 0,
+        "wallMs": 156623,
+        "byRole": {
+          "agent": {
+            "calls": 12,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 22881,
+            "completionTokens": 1809,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 16531
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      },
+      "repository-fix": {
+        "counted": 3,
+        "passes": 3,
+        "failureCounts": {},
+        "settledCostMicros": 16976,
+        "unknownCostTrials": 0,
+        "wallMs": 278019,
+        "byRole": {
+          "agent": {
+            "calls": 20,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 79048,
+            "completionTokens": 8761,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 53396
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      }
+    }
+  },
+  "uncounted": {
+    "smoke": [
+      {
+        "trialId": "smoke-delegation-navigation-0-a1",
+        "arm": "delegation",
+        "taskId": "navigation",
+        "outcome": "pass",
+        "failures": [],
+        "costMicros": 6503,
+        "callsAdmitted": 13
+      },
+      {
+        "trialId": "smoke-control-navigation-0-a1",
+        "arm": "control",
+        "taskId": "navigation",
+        "outcome": "pass",
+        "failures": [],
+        "costMicros": 1931,
+        "callsAdmitted": 4
+      }
+    ],
+    "infrastructureStops": [],
+    "byArm": {
+      "delegation": {
+        "counted": 1,
+        "passes": 1,
+        "failureCounts": {},
+        "settledCostMicros": 6503,
+        "unknownCostTrials": 0,
+        "wallMs": 166571,
+        "byRole": {
+          "parent": {
+            "calls": 4,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 10364,
+            "completionTokens": 845,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 7222
+          },
+          "implementer": {
+            "calls": 5,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 11428,
+            "completionTokens": 595,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 7212
+          },
+          "reviewer": {
+            "calls": 4,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 7225,
+            "completionTokens": 761,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 6255
+          }
+        },
+        "coordination": {
+          "calls": 8,
+          "promptTokens": 17589,
+          "completionTokens": 1606,
+          "latencyMs": 13477,
+          "idleBetweenJobsMs": 13323.245423
+        }
+      },
+      "control": {
+        "counted": 1,
+        "passes": 1,
+        "failureCounts": {},
+        "settledCostMicros": 1931,
+        "unknownCostTrials": 0,
+        "wallMs": 52289,
+        "byRole": {
+          "agent": {
+            "calls": 4,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 7861,
+            "completionTokens": 426,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 4567
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      }
+    }
+  },
+  "halts": [],
+  "config": {
+    "arms": [
+      "delegation",
+      "control"
+    ],
+    "trialCap": 20,
+    "callCap": 800,
+    "ceilingMicros": 2000000,
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "provider": "fireworks",
+    "endpoint": "https://ai-gateway.vercel.sh/v1/chat/completions",
+    "decisionRuleUrl": "https://github.com/woojubb/robota/issues/4598#issuecomment-7239794876",
+    "dryRun": false,
+    "resume": false,
+    "tasks": [
+      "navigation",
+      "bug-repair",
+      "feature",
+      "multi-file",
+      "test-diagnosis",
+      "repository-fix"
+    ],
+    "trialsPerTask": 3,
+    "credential": "present"
+  },
+  "commit": "8ce8baa5c138e7ec2b6c4f4d3c07bee4cd5d1e38",
+  "preflight": [
+    {
+      "name": "evidence and working paths are outside the repository",
+      "ok": true,
+      "detail": {
+        "evidenceOutsideRepository": true,
+        "temporaryDirectoryRefused": true
+      }
+    },
+    {
+      "name": "decision rule fixed before the first call",
+      "ok": true,
+      "detail": {
+        "url": "https://github.com/woojubb/robota/issues/4598#issuecomment-7239794876",
+        "commentId": "7239794876"
+      }
+    },
+    {
+      "name": "docker available",
+      "ok": true
+    },
+    {
+      "name": "credential present",
+      "ok": true,
+      "detail": {
+        "credential": "present"
+      }
+    },
+    {
+      "name": "catalog lists the pinned model",
+      "ok": true
+    },
+    {
+      "name": "endpoint listing parses",
+      "ok": true,
+      "detail": {
+        "listed": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        },
+        "pricedEntries": 1
+      }
+    },
+    {
+      "name": "ledger basis covers the listed rates",
+      "ok": true,
+      "detail": {
+        "basis": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        },
+        "listed": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        }
+      }
+    },
+    {
+      "name": "credits cover the next reservation",
+      "ok": true,
+      "detail": {
+        "requiredMicros": 58431
+      }
+    },
+    {
+      "name": "worker image built and free of solutions and verifiers",
+      "ok": true,
+      "detail": {
+        "commit": "8ce8baa5c138e7ec2b6c4f4d3c07bee4cd5d1e38"
+      }
+    }
+  ],
+  "ledger": {
+    "header": {
+      "ceilingMicros": 2000000,
+      "callCap": 800,
+      "basis": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      },
+      "commit": "8ce8baa5c138e7ec2b6c4f4d3c07bee4cd5d1e38",
+      "route": {
+        "provider": "fireworks",
+        "model": "deepseek/deepseek-v4.1-flash-1017"
+      },
+      "maxOutputTokens": 8192,
+      "templateAllowanceTokens": 2000
+    },
+    "state": {
+      "callsAdmitted": 347,
+      "remainingCalls": 453,
+      "committedMicros": 210814,
+      "settledMicros": 210814,
+      "reservedMicros": 0,
+      "unsettledIds": []
+    }
+  },
+  "bound": {
+    "ceilingMicros": 2000000,
+    "committedMicros": 210814,
+    "settledMicros": 210814,
+    "reservedMicros": 0,
+    "remainingMicros": 1789186,
+    "withinCeiling": true,
+    "callsAdmitted": 347,
+    "callCap": 800
+  },
+  "reconciled": [],
+  "cleanup": [
+    {
+      "name": "no container left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "no image left behind",
+      "ok": true,
+      "detail": {
+        "added": [],
+        "note": "the image build does not refresh a base image but pulls one that is missing, so base images must be present before the run"
+      }
+    },
+    {
+      "name": "no network left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "no volume left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "working directory removed",
+      "ok": true
+    },
+    {
+      "name": "no trial or working directory left in the base directory",
+      "ok": true,
+      "detail": {
+        "count": 0
+      }
+    },
+    {
+      "name": "no credential copy left",
+      "ok": true,
+      "detail": {
+        "copies": 0,
+        "placesScanned": 0
+      }
+    }
+  ],
+  "leakScan": {
+    "leaks": 0,
+    "filesScanned": 41,
+    "unreadable": 0
+  },
+  "halt": null
+}

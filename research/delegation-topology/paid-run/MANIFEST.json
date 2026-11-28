@@ -1,0 +1,220 @@
+{
+  "note": "SHA-256 and size of every evidence file as the paid run wrote it; run-config.json was written afterwards from the launch command.",
+  "files": [
+    {
+      "path": "events.jsonl",
+      "sha256": "0765486da340e792b0ddc0f245bd5ceb1d2a29f59d9235dfb7089e9f3e3c2aa4",
+      "bytes": 51655
+    },
+    {
+      "path": "ledger.jsonl",
+      "sha256": "8ba4568c4cb14e871823420c651926b124c4f7da4725d2002d690a7af0efa0d1",
+      "bytes": 117479
+    },
+    {
+      "path": "observations/counted-control-bug-repair-1-a1.json",
+      "sha256": "b6fea02c808666403c7c21d7ea8323f7a87facddad67d05cfdf1867c997f2d8c",
+      "bytes": 1185
+    },
+    {
+      "path": "observations/counted-control-bug-repair-2-a1.json",
+      "sha256": "96a708fe05a96e849ae85486ab9cc5d4fb10056d697337052d7742d7823bd087",
+      "bytes": 1187
+    },
+    {
+      "path": "observations/counted-control-bug-repair-3-a1.json",
+      "sha256": "76017b17c3ab3fc3a48b7fad25782e94b9b347f0b165a6bd16b0d234286f24d2",
+      "bytes": 1185
+    },
+    {
+      "path": "observations/counted-control-feature-1-a1.json",
+      "sha256": "cd9612eb23c3aefbe9210d721c68272246407d9f37a19b786950eea5c88d358d",
+      "bytes": 1184
+    },
+    {
+      "path": "observations/counted-control-feature-2-a1.json",
+      "sha256": "1d90d5cae1f32909d78eaca922595daf415818df95e56985296412f4bb36a577",
+      "bytes": 1184
+    },
+    {
+      "path": "observations/counted-control-feature-3-a1.json",
+      "sha256": "f55bcdd8aa69fb0466bad1a23dd68c55df667a0460748925218116ff8b939bfd",
+      "bytes": 1186
+    },
+    {
+      "path": "observations/counted-control-multi-file-1-a1.json",
+      "sha256": "3eb69b93dafe58e8914570981241676ebef8ed066590984c6c49ed825b04f6ea",
+      "bytes": 1337
+    },
+    {
+      "path": "observations/counted-control-multi-file-2-a1.json",
+      "sha256": "fb6fbf4b4eaf87583f0c7a3f67dd9fcdc76210655e81f5a8a9ff82ef5426f009",
+      "bytes": 1337
+    },
+    {
+      "path": "observations/counted-control-multi-file-3-a1.json",
+      "sha256": "49d5b491528f88fcb861aef0d1847d038bd230ffee633eb58f3024a11322d595",
+      "bytes": 1339
+    },
+    {
+      "path": "observations/counted-control-navigation-1-a1.json",
+      "sha256": "e6ba7a7492f41150fb502cc5267a94b2ba69d1b331a9f50f714142cf8be1e7fb",
+      "bytes": 1634
+    },
+    {
+      "path": "observations/counted-control-navigation-2-a1.json",
+      "sha256": "4693fe67ff3ef4b06d3c11630d60b5de7f0f4f1dadd7713c3b424617ea3a09e9",
+      "bytes": 1634
+    },
+    {
+      "path": "observations/counted-control-navigation-3-a1.json",
+      "sha256": "8826551881028dcca394244c25523038012b71fab787dee02f8307062e614ca0",
+      "bytes": 1634
+    },
+    {
+      "path": "observations/counted-control-repository-fix-1-a1.json",
+      "sha256": "5dd99ae6ddbbfe8dbfacfb5ac6ab57fc35bce229df9ebbfb3d6e608bd9363c95",
+      "bytes": 1411
+    },
+    {
+      "path": "observations/counted-control-repository-fix-2-a1.json",
+      "sha256": "1d2519203c596901998b37785026ac9ba19f26dc38e467bf96797c00e14752d1",
+      "bytes": 1410
+    },
+    {
+      "path": "observations/counted-control-repository-fix-3-a1.json",
+      "sha256": "7d5cb6d720b7d4ef8a1d96ddfdd341ba6833cff8feaa28f86d88013392f01196",
+      "bytes": 1408
+    },
+    {
+      "path": "observations/counted-control-test-diagnosis-1-a1.json",
+      "sha256": "2cf5b409d2d011067d454cef2d9588ed389ccc00b66a471c00b8b8fad33b89f3",
+      "bytes": 1346
+    },
+    {
+      "path": "observations/counted-control-test-diagnosis-2-a1.json",
+      "sha256": "3e8632b99ffb9ee5f0cf1a81c7f8aea89864f1dcebebf35f6714dc65738fd486",
+      "bytes": 1346
+    },
+    {
+      "path": "observations/counted-control-test-diagnosis-3-a1.json",
+      "sha256": "f0000ba626a8945783ac57074c6bd61392ed5ef4dbea17545ae67f3f3ccb59c7",
+      "bytes": 1346
+    },
+    {
+      "path": "observations/counted-delegation-bug-repair-1-a1.json",
+      "sha256": "433c49aa2a529bda95de63d5be23afbefe294cc4aa000e32cfe9b38d2ea3132f",
+      "bytes": 1703
+    },
+    {
+      "path": "observations/counted-delegation-bug-repair-2-a1.json",
+      "sha256": "e7ade152853b43d687c6d643aec60ec6e16b2452dc2f1194d3c020268c6f9e9f",
+      "bytes": 1697
+    },
+    {
+      "path": "observations/counted-delegation-bug-repair-3-a1.json",
+      "sha256": "85c768c101e2bbb1d1aa7815a87a700480a23a0ab655b10dc7d200125d0b8467",
+      "bytes": 1702
+    },
+    {
+      "path": "observations/counted-delegation-feature-1-a1.json",
+      "sha256": "2d631e1240301480c74b6cf7f828db94daff9117cfbd0ba56ca1c74935598b76",
+      "bytes": 1699
+    },
+    {
+      "path": "observations/counted-delegation-feature-2-a1.json",
+      "sha256": "2bdeaa4445800f3bc98a109ba904872d74a06a1b70d6365b3bc92c0ac799cf8e",
+      "bytes": 1701
+    },
+    {
+      "path": "observations/counted-delegation-feature-3-a1.json",
+      "sha256": "16fc2c19bc2046029bec58943682a936acc19dc4b9053063c1e2d897199527ad",
+      "bytes": 1697
+    },
+    {
+      "path": "observations/counted-delegation-multi-file-1-a1.json",
+      "sha256": "47f8587b55fa6acadd10b3228038dcb810f3c697c502453621e65e84f3bbc883",
+      "bytes": 1851
+    },
+    {
+      "path": "observations/counted-delegation-multi-file-2-a1.json",
+      "sha256": "1e5916bb1ee605bbc3107c280a7a49c996000dba18688a10f2009e12ad6455ad",
+      "bytes": 1857
+    },
+    {
+      "path": "observations/counted-delegation-multi-file-3-a1.json",
+      "sha256": "2468632a23ffbf8e5bfac8656f88ab61f12ea030fa1c66e1e36d962758226cee",
+      "bytes": 1856
+    },
+    {
+      "path": "observations/counted-delegation-navigation-1-a1.json",
+      "sha256": "b1c7653188c1efb28924280aef492f0665f83738941352fce2e860a0c4710d9e",
+      "bytes": 2150
+    },
+    {
+      "path": "observations/counted-delegation-navigation-2-a1.json",
+      "sha256": "e97e1e484cc4c03f2673fb37dd60e803a1ea9bce1851a9419a50c67986f0c1d2",
+      "bytes": 2151
+    },
+    {
+      "path": "observations/counted-delegation-navigation-3-a1.json",
+      "sha256": "908e0c3981729641a29f748819194e38a0cafaaae559a1dc2bcf0820a3ab06c4",
+      "bytes": 2147
+    },
+    {
+      "path": "observations/counted-delegation-repository-fix-1-a1.json",
+      "sha256": "181b99b86cdee7cdd1a199d5c421b4e24cd19a3d2219f19fd00058af0d5c394f",
+      "bytes": 1925
+    },
+    {
+      "path": "observations/counted-delegation-repository-fix-2-a1.json",
+      "sha256": "15545b1639515a195939525dcc8f2698d7e2e5fffb9d45c8c414fae1212bacef",
+      "bytes": 1927
+    },
+    {
+      "path": "observations/counted-delegation-repository-fix-3-a1.json",
+      "sha256": "20ca2e60347b5fc311e5792ba94c0e5c44c6f2f29936a688c672535299580fde",
+      "bytes": 1925
+    },
+    {
+      "path": "observations/counted-delegation-test-diagnosis-1-a1.json",
+      "sha256": "72460cfe762ed022a60a5fd2515826be5c920aec259f551bb54ac2d369454dc4",
+      "bytes": 1861
+    },
+    {
+      "path": "observations/counted-delegation-test-diagnosis-2-a1.json",
+      "sha256": "fcc829c3721f93b242f75ff4111c7c2962452576809592bb02f3aecaa8ed0652",
+      "bytes": 1866
+    },
+    {
+      "path": "observations/counted-delegation-test-diagnosis-3-a1.json",
+      "sha256": "f77c4882a11a938dab4bb055163a7e7be4d46c032f627928d12a8979cdf2e899",
+      "bytes": 1858
+    },
+    {
+      "path": "observations/smoke-control-navigation-0-a1.json",
+      "sha256": "06b2d102d4d2430ad3b8a32a02c06f78b0b825875c5e60e3ca18dc57c0c48307",
+      "bytes": 1634
+    },
+    {
+      "path": "observations/smoke-delegation-navigation-0-a1.json",
+      "sha256": "9afd03b5bfa7a1f50906ac6d046d33d76ef84381e601598449a8a24c02567d89",
+      "bytes": 2143
+    },
+    {
+      "path": "preflight.json",
+      "sha256": "e5bf6e4704be1f51cea619b152a20efeb06d590b93ec82ac594d47a30fef6545",
+      "bytes": 1551
+    },
+    {
+      "path": "run-config.json",
+      "sha256": "a632bbc5fc38012ae404dd06b51d30eba2f45f571183ff2349faf583e50d72bf",
+      "bytes": 1130
+    },
+    {
+      "path": "summary.json",
+      "sha256": "f280f125d1e0dc5e81c03bd554f2ef2ba268911f59e0c6005849c6762e9b7bc5",
+      "bytes": 23405
+    }
+  ]
+}
