@@ -61,24 +61,26 @@ const room = createRoundtable({
 | `args`        | `[]`    | Its arguments                                                                            |
 | `cwd`         | none    | Absolute working directory of the process                                                |
 | `env`         | none    | The process's whole environment: required, string values only, nothing is inherited      |
-| `killGraceMs` | 2000    | How long `close()` waits after asking the tree to exit before it kills the tree          |
+| `killGraceMs` | 2000    | How long `close()` waits after asking the group (tree on Windows) to exit, then kills it |
 | `onStderr`    | discard | Receives the agent's standard error one line at a time; the stream is drained either way |
 
 Every `launch()` starts one process whose standard input and output are the connection. The agent
 sees exactly `env`: pass what it needs to start and authenticate, such as `PATH`, because the
 host's own variables are never passed on. On macOS and Linux the process leads its own process
 group, and `close()` ends standard input, asks the group to exit, waits up to `killGraceMs` and then
-kills the group, so helpers the agent started do not outlive the session, even when the agent
-exited first or a helper ignored the request. The same step runs as soon as the agent exits, so a
-helper that still holds the agent's output cannot keep the connection open. A process that cannot be
-started (a missing program or working directory) rejects the open with an `AcpParticipantError`
-whose `code` is `launch-failed`. If the agent exits mid-turn, that turn and every later one fails
-with `connection-closed`.
+kills the group, so helpers that stay in the agent's group do not outlive the session, even when
+the agent exited first or a helper ignored the request. The same step runs as soon as the agent
+exits, so a helper that still holds the agent's output cannot keep the connection open. A process
+that cannot be started (a missing program or working directory) rejects the open with an
+`AcpParticipantError` whose `code` is `launch-failed`. If the agent exits mid-turn, that turn and
+every later one fails with `connection-closed`.
 
 Not covered: if the host process itself dies, nothing ends the agent, which keeps running unless it
-exits when its standard input ends. On Windows the tree is ended with `taskkill` only while the agent is
-running: a helper that outlives it, or holds its output, is not ended when it exits. An agent that is a
-`.cmd` shim needs a shell the launcher does not provide, and none of this is verified there yet.
+exits when its standard input ends. A helper that leaves the group, such as a daemon that starts a
+session of its own to be shared with other processes, is not ended either. On Windows the tree is
+ended with `taskkill` only while the agent is running: a helper that outlives it, or holds its
+output, is not ended when it exits. An agent that is a `.cmd` shim needs a shell the launcher does
+not provide, and none of this is verified there yet.
 
 ### A custom launcher
 
@@ -120,7 +122,7 @@ const launcher: AcpLauncher = {
 | Long reply          | A reply past `maxReplyChars` fails the turn and ends the session, like an abort                |
 | Permission requests | Refused unless the `approver` allows that one call; no client capability is advertised         |
 | Model calls         | Declared `none`: a roundtable's model-call limits do not bound this participant                |
-| Launcher            | `spawnAcpAgent`: explicit `env`, own process group on POSIX, tree ended on close or agent exit |
+| Launcher            | `spawnAcpAgent`: explicit `env`, own process group on POSIX, group ends on close or agent exit |
 | Recovery            | No checkpoint: a conversation holding it cannot be loaded back after a turn                    |
 | Platforms           | macOS and Linux supported; Windows unverified                                                  |
 | Host crash          | Nothing ends the agent unless it exits when its standard input ends                            |

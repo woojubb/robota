@@ -378,7 +378,7 @@ describe('an agent that cannot be started', () => {
 });
 
 describe('a host abort on a running turn', () => {
-  posixOnly('ends the whole process tree after the cancel grace', async () => {
+  posixOnly('ends the agent and its grandchild after the cancel grace', async () => {
     const watcher = stderrWatcher();
     const lease = await openLease(['--hang', '--grandchild'], {
       launcher: launcherFor(['--hang', '--grandchild'], { onStderr: watcher.onStderr }),
@@ -396,7 +396,7 @@ describe('a host abort on a running turn', () => {
 
     expect(await turn).toEqual({ rejected: reason });
     // The agent is asked to cancel and ignores it; with no further call from the host the grace
-    // passes and the whole tree is killed.
+    // passes and the agent's process group, grandchild included, is killed.
     await watcher.when('cancel');
     await gone(childPid);
     await gone(grandchildPid);
