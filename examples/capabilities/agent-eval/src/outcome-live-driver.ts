@@ -50,6 +50,7 @@ import {
 } from './outcome-coding-relay.js';
 import { BASELINE_SETTINGS } from './outcome-coding-settings.js';
 import { CODING_TASKS, type ICodingTask } from './outcome-coding-tasks.js';
+import { KNOWN_CODING_TASKS } from './outcome-coding-tasks-headroom.js';
 import { ALL_CODING_TASKS } from './outcome-coding-tasks-repository.js';
 import {
   MAX_BODY_BYTES,
@@ -60,7 +61,7 @@ import {
   type IWorkerLaunch,
 } from './outcome-coding-trial.js';
 import type { ICodingObservation } from './outcome-coding-verify.js';
-import { COUNTED_TRIALS_PER_TASK, type TArm } from './outcome-live-decision.js';
+import { ARMS, COUNTED_TRIALS_PER_TASK, type TArm } from './outcome-live-decision.js';
 import type { IFakeGateway } from './outcome-live-gateway-fake.js';
 import {
   assertCredentialPath,
@@ -101,7 +102,11 @@ export class DriverConfigError extends Error {
 
 export interface IDriverConfig {
   readonly arms: readonly TArm[];
-  /** Most calls one trial may make, equal for both arms. */
+  /** The frozen tasks the run uses, by id and in this order; default: the six earlier tasks. */
+  readonly tasks?: readonly string[];
+  /** Counted trials of each task and arm; default: the rule's minimum. */
+  readonly rounds?: number;
+  /** Most calls one trial may make, equal for every arm. */
   readonly trialCap: number;
   /** Most calls the whole run may make; written into the ledger header. */
   readonly callCap: number;
@@ -156,7 +161,11 @@ export interface IDriverDeps {
   /** Tests may keep evidence under the temporary directory; a real run may not. */
   readonly allowTemporaryPaths: boolean;
   readonly docker: IDockerOps;
-  prepareRuntime(context: { readonly workDir: string }): Promise<IRuntime>;
+  /** Builds the worker; the image must hold no solution or verifier of the run's tasks. */
+  prepareRuntime(context: {
+    readonly workDir: string;
+    readonly tasks: readonly ICodingTask[];
+  }): Promise<IRuntime>;
   /** Replaces the trial runner (tests); the default is the real one. */
   readonly runTrial?: (spec: ITrialSpec) => Promise<ITrialRecord>;
   /** Test hook: fewer tasks or trials than the rule's six tasks and three trials. */
@@ -214,19 +223,26 @@ const CHAT_SUFFIX = '/chat/completions';
 const DECISION_RULE = /^https:\/\/[^\s#]+#issuecomment-(\d+)$/;
 const WORK_PREFIXES = ['.coding-trial-', '.coding-live-'];
 
+function positiveRounds(rounds: number, fail: (message: string) => never): void {
+  if (!Number.isSafeInteger(rounds) || rounds <= 0) fail('The rounds must be a positive integer');
+}
+
 /** A short description for a refused configuration, never including a credential. */
 function validateConfig(config: IDriverConfig): void {
   const fail = (message: string): never => {
     throw new DriverConfigError(message);
   };
-  if (
-    config.arms.length === 0 ||
-    config.arms.some((arm) => arm !== 'delegation' && arm !== 'control')
-  ) {
-    fail('The arms must be delegation, or delegation and control');
+  if (config.arms.length === 0 || config.arms.some((arm) => !ARMS.includes(arm))) {
+    fail(`The arms are a list of ${ARMS.join(', ')}`);
   }
-  if (!config.arms.includes('delegation')) fail('The delegation arm is required');
   if (new Set(config.arms).size !== config.arms.length) fail('An arm is listed twice');
+  if (config.tasks !== undefined) {
+    if (config.tasks.length === 0) fail('The task list is empty');
+    if (new Set(config.tasks).size !== config.tasks.length) fail('A task is listed twice');
+    const unknown = config.tasks.filter((id) => !KNOWN_CODING_TASKS.some((task) => task.id === id));
+    if (unknown.length > 0) fail(`Unknown task: ${unknown.join(', ')}`);
+  }
+  if (config.rounds !== undefined) positiveRounds(config.rounds, fail);
   const positive = (value: number, name: string): void => {
     if (!Number.isSafeInteger(value) || value <= 0) fail(`The ${name} must be a positive integer`);
   };
@@ -460,8 +476,12 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
     appendFileSync(eventsPath, `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
   };
 
-  const tasks = deps.plan?.tasks ?? ALL_CODING_TASKS;
-  const trialsPerTask = deps.plan?.trialsPerTask ?? COUNTED_TRIALS_PER_TASK;
+  const tasks =
+    deps.plan?.tasks ??
+    (config.tasks === undefined
+      ? ALL_CODING_TASKS
+      : config.tasks.map((id) => KNOWN_CODING_TASKS.find((task) => task.id === id) as ICodingTask));
+  const trialsPerTask = deps.plan?.trialsPerTask ?? config.rounds ?? COUNTED_TRIALS_PER_TASK;
   const taskIds = tasks.map((task) => task.id);
   const sharedIds = new Set(CODING_TASKS.map((task) => task.id));
   const sharedTaskIds = taskIds.filter((id) => sharedIds.has(id));
@@ -516,6 +536,8 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
       type: 'note',
       note: config.resume ? 'resume' : 'start',
       arms: config.arms,
+      tasks: taskIds,
+      rounds: trialsPerTask,
       dryRun: config.dryRun,
     });
 
@@ -637,7 +659,7 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
       workDir = mkdtempSync(join(baseDir, '.coding-live-'));
       chmodSync(workDir, 0o755);
       try {
-        runtime = await deps.prepareRuntime({ workDir });
+        runtime = await deps.prepareRuntime({ workDir, tasks });
         commit = runtime.commit;
         ok = check('worker image built and free of solutions and verifiers', true, { commit });
       } catch (error) {

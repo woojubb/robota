@@ -39,6 +39,7 @@ import {
 import { BASELINE_SETTINGS, forcedRequestFields } from './outcome-coding-settings.js';
 import { planDelegationTrial, type TDelegationBehavior } from './outcome-delegation-scripts.js';
 import { CODING_TASKS, type ICodingTask } from './outcome-coding-tasks.js';
+import { KNOWN_CODING_TASKS } from './outcome-coding-tasks-headroom.js';
 import { ALL_CODING_TASKS } from './outcome-coding-tasks-repository.js';
 import { CONTAINER_PATHS, createDockerLauncher, runTrial } from './outcome-coding-trial.js';
 import { materializeTask, runContainerVerifier } from './outcome-coding-verify.js';
@@ -86,7 +87,7 @@ function docker(args: string[]): string {
 }
 
 async function controls(): Promise<void> {
-  for (const task of ALL_CODING_TASKS) {
+  for (const task of KNOWN_CODING_TASKS) {
     const verdicts: Record<string, number | null> = {};
     for (const kind of ['broken', 'solved'] as const) {
       const root = mkdtempSync(join(baseDir, '.coding-control-'));

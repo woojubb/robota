@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
-import { ALL_CODING_TASKS } from './outcome-coding-tasks-repository.js';
+import { KNOWN_CODING_TASKS } from './outcome-coding-tasks-headroom.js';
 import type { ITrialMeasures } from './outcome-delegation-measures.js';
 import {
   serializeCodingTasks,
@@ -276,7 +276,7 @@ export function runTrustedControl(
  * serialization differs from it in any field. Only frozen data can reach the host runner.
  */
 export function requireFrozenTask(candidate: ICodingTask): ICodingTask {
-  const frozen = ALL_CODING_TASKS.find((task) => task.id === candidate.id);
+  const frozen = KNOWN_CODING_TASKS.find((task) => task.id === candidate.id);
   if (
     frozen === undefined ||
     serializeCodingTasks([candidate]) !== serializeCodingTasks([frozen])

@@ -76,6 +76,13 @@ test('the plan: arms alternate by task and by round, so no arm always goes first
   }
 });
 
+test('the arm order rotates by task and round over any number of arms', () => {
+  assert.deepEqual(armOrder(['control', 'delegation'], 0, 0), ['delegation', 'control']);
+  assert.deepEqual(armOrder(['control', 'delegation'], 1, 0), ['control', 'delegation']);
+  assert.deepEqual(armOrder(['control'], 3, 2), ['control']);
+  assert.deepEqual(armOrder([], 0, 0), []);
+});
+
 test('the plan: delegation alone has no control slot', () => {
   const slots = planSlots({
     arms: ['delegation'],
@@ -296,7 +303,8 @@ test('the summary counts finished trials only and keeps smoke and infrastructure
   assert.equal(summary.uncounted.infrastructureStops[0]?.recoveryTrialId, trialIdOf(counted, 2));
   assert.equal(summary.finished, false);
   assert.equal(summary.slotsClosed, 2);
-  assert.equal(summary.outcome, 'inconclusive');
+  assert.equal(summary.decisions.delegation?.outcome, 'inconclusive');
+  assert.deepEqual(Object.keys(summary.decisions), ['delegation']);
 });
 
 test('flags: a complete real-run command line becomes a configuration', () => {

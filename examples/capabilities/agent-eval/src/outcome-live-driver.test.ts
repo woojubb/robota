@@ -165,9 +165,10 @@ test('the computed outcome comes from the counted trials: a total gain of two wi
       // The control fails two of its six counted trials.
       return controlTrials <= 2 ? { calls: [{}], failures: ['verifier-failed'] } : { calls: [{}] };
     });
-    assert.equal(result.summary.decision.totalPassDifference, 2);
-    assert.equal(result.summary.outcome, 'justified');
-    assert.equal(result.summary.decision.costRatio?.value, 1);
+    assert.equal(result.summary.decisions.delegation?.totalPassDifference, 2);
+    assert.equal(result.summary.decisions.delegation?.outcome, 'justified');
+    assert.equal(result.summary.decisions.delegation?.costRatio?.value, 1);
+    assert.equal(result.summary.calibration, undefined);
   });
 });
 
@@ -177,7 +178,80 @@ test('delegation alone follows the same order with no control trials', async () 
     assert.equal(result.exitCode, 0);
     assert.equal(seen.length, 1 + 6);
     assert.ok(seen.every((trial) => trial.arm === 'delegation'));
-    assert.equal(result.summary.decision.form, 'delegation-only');
+    assert.equal(result.summary.decisions.delegation?.form, 'baseline-only');
+  });
+});
+
+test('a control-only run calibrates the named tasks over the named rounds, with an image built for them', async () => {
+  await withHarness(async (harness) => {
+    const imageTasks: string[][] = [];
+    const stub = stubTrials(
+      (index, spec) =>
+        // csv passes one of its two counted trials, expression both; the smoke trial passes.
+        spec.task.id === 'csv' && index === 2
+          ? { calls: [{}], failures: ['verifier-failed'] }
+          : { calls: [{}] },
+      harness.gateway,
+    );
+    const result = await runDriver(
+      harness.config({ arms: ['control'], tasks: ['expression', 'csv'], rounds: 2 }),
+      harness.deps({
+        runTrial: stub.run,
+        plan: undefined,
+        prepareRuntime: async ({ tasks }) => {
+          imageTasks.push(tasks.map((task) => task.id));
+          return {
+            commit: 'abc123',
+            launch: () => {
+              throw new Error('never launched');
+            },
+            verify: async () => {
+              throw new Error('never verified');
+            },
+            dispose: () => undefined,
+          };
+        },
+      }),
+    );
+    assert.equal(result.exitCode, 0);
+    assert.deepEqual(imageTasks, [['expression', 'csv']]);
+    assert.deepEqual(
+      stub.seen.map((trial) => [trial.arm, trial.taskId]),
+      [
+        ['control', 'expression'],
+        ['control', 'expression'],
+        ['control', 'csv'],
+        ['control', 'expression'],
+        ['control', 'csv'],
+      ],
+    );
+    assert.deepEqual(result.summary.decisions, {});
+    assert.deepEqual(result.summary.calibration, {
+      perTask: [
+        { taskId: 'expression', counted: 2, passes: 2 },
+        { taskId: 'csv', counted: 2, passes: 1 },
+      ],
+      headroom: ['csv'],
+    });
+    assert.deepEqual(result.summary.config.tasks, ['expression', 'csv']);
+    assert.equal(result.summary.config.trialsPerTask, 2);
+  });
+});
+
+test('a treatment arm alone on tasks other than the baseline’s is inconclusive, never compared with it', async () => {
+  await withHarness(async (harness) => {
+    const stub = stubTrials(() => ({ calls: [{}] }), harness.gateway);
+    const result = await runDriver(
+      harness.config({ arms: ['delegation'], tasks: ['csv'] }),
+      harness.deps({ runTrial: stub.run, plan: undefined }),
+    );
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.summary.decisions.delegation?.form, 'baseline-only');
+    assert.equal(result.summary.decisions.delegation?.outcome, 'inconclusive');
+    assert.match(
+      result.summary.decisions.delegation?.reasons.join(' ') ?? '',
+      /differ from the baseline/,
+    );
   });
 });
 
@@ -516,9 +590,13 @@ test('a dry run does not need the decision rule, and a real run needs its creden
 test('configurations the driver refuses', async () => {
   await withHarness(async (harness) => {
     const bad: [Partial<IDriverConfig>, RegExp][] = [
-      [{ arms: ['control'] }, /delegation arm is required/],
-      [{ arms: [] }, /arms must be/],
+      [{ arms: [] }, /arms are a list/],
+      [{ arms: ['solo' as never] }, /arms are a list/],
       [{ arms: ['delegation', 'delegation'] }, /listed twice/],
+      [{ tasks: [] }, /task list is empty/],
+      [{ tasks: ['csv', 'csv'] }, /task is listed twice/],
+      [{ tasks: ['csv', 'no-such-task'] }, /Unknown task: no-such-task/],
+      [{ rounds: 0 }, /rounds must be/],
       [{ trialCap: 0 }, /trial cap/],
       [{ callCap: 1.5 }, /call cap/],
       [{ ceilingMicros: 0 }, /ceiling/],

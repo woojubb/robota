@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { parseMicros } from './outcome-coding-pricing.js';
 import type { TJsonObject } from './outcome-coding-protocol.js';
 import { DriverConfigError, type IDriverConfig } from './outcome-live-driver.js';
-import type { TArm } from './outcome-live-decision.js';
+import { ARMS, type TArm } from './outcome-live-decision.js';
 
 /** Defaults a dry run fills in, because it talks to the loopback gateway and not to a configured one. */
 export const DRY_RUN_MODEL = 'dry-run-model';
@@ -25,6 +25,8 @@ export interface IParsedFlags {
 
 const OPTIONS = {
   arms: { type: 'string' },
+  tasks: { type: 'string' },
+  rounds: { type: 'string' },
   'trial-cap': { type: 'string' },
   'call-cap': { type: 'string' },
   'ceiling-usd': { type: 'string' },
@@ -58,11 +60,18 @@ function integer(value: string | undefined, name: string): number {
 function arms(value: string | undefined): TArm[] {
   if (value === undefined) throw new DriverConfigError('--arms is required');
   const list = value.split(',').map((part) => part.trim());
-  const valid = list.every((arm) => arm === 'delegation' || arm === 'control');
-  if (!valid || list.length === 0) {
-    throw new DriverConfigError('--arms is delegation, or delegation,control');
+  if (list.some((arm) => !(ARMS as readonly string[]).includes(arm))) {
+    throw new DriverConfigError(`--arms is a comma-separated list of ${ARMS.join(', ')}`);
   }
   return list as TArm[];
+}
+
+function taskList(value: string | undefined): string[] | undefined {
+  if (value === undefined) return undefined;
+  const list = value.split(',').map((part) => part.trim());
+  if (list.some((id) => id === ''))
+    throw new DriverConfigError('--tasks is a comma-separated list of task ids');
+  return list;
 }
 
 function ratePerMillion(value: string | undefined, name: string): number | undefined {
@@ -117,8 +126,11 @@ export function parseDriverFlags(argv: readonly string[], defaultSource: string)
   }
   const options = routeOptions(values['route-options']);
   const nodeImage = values['node-image'];
+  const tasks = taskList(values.tasks);
   const config: IDriverConfig = {
     arms: arms(values.arms),
+    ...(tasks === undefined ? {} : { tasks }),
+    ...(values.rounds === undefined ? {} : { rounds: integer(values.rounds, 'rounds') }),
     trialCap: integer(values['trial-cap'], 'trial-cap'),
     callCap: integer(values['call-cap'], 'call-cap'),
     ceilingMicros: ceiling,
