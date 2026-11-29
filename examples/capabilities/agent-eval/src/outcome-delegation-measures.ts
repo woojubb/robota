@@ -1,4 +1,4 @@
-import type { IDelegationReport } from './outcome-coding-protocol.js';
+import type { IDelegationReport, IRoundtableReport } from './outcome-coding-protocol.js';
 import type { IRelayLogEntry } from './outcome-coding-relay.js';
 import { COORDINATION_ROLES } from './outcome-delegation-roles.js';
 
@@ -19,7 +19,7 @@ export interface IRoleMeasure {
 }
 
 export interface ICoordinationMeasure {
-  /** The roles counted as coordination: the parent and the reviewer. */
+  /** The roles counted as coordination: the parent, the reviewer and the selector. */
   readonly roles: readonly string[];
   readonly calls: number;
   readonly promptTokens: number;
@@ -52,6 +52,8 @@ export interface ITrialMeasures {
    * not serial shows here; null without a job report.
    */
   readonly childJobOverlap: IJobOverlap | null;
+  /** A roundtable arm: who spoke, how the conversation ended and the tools each participant ran. */
+  readonly roundtable?: IRoundtableReport;
   /** Wall time of the whole trial as the host saw it. */
   readonly wallMs: number;
 }
@@ -116,6 +118,7 @@ export function measureTrial(
   log: readonly IRelayLogEntry[],
   report: IDelegationReport | undefined,
   wallMs: number,
+  roundtable?: IRoundtableReport,
 ): ITrialMeasures {
   const byRole: Record<string, IRoleMeasure> = {};
   let total = EMPTY;
@@ -141,6 +144,7 @@ export function measureTrial(
     childJobsStarted: report?.jobsStarted ?? null,
     childJobsRefused: report?.jobsRefused ?? null,
     childJobOverlap: overlappingJobs(report),
+    ...(roundtable === undefined ? {} : { roundtable }),
     wallMs,
   };
 }

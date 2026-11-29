@@ -255,6 +255,36 @@ test('a treatment arm alone on tasks other than the baseline’s is inconclusive
   });
 });
 
+test('the roundtable arms run beside the control, in rotating order, each decided against it', async () => {
+  await withHarness(async (harness) => {
+    const stub = stubTrials(
+      // The round-robin arm fails one counted trial; everything else passes.
+      (index, spec) =>
+        spec.roundtable?.selector === 'round-robin' && index === 3
+          ? { calls: [{}], failures: ['verifier-failed'] }
+          : { calls: [{}] },
+      harness.gateway,
+    );
+    const result = await runDriver(
+      harness.config({ arms: ['control', 'round-robin', 'ai-selector'] }),
+      harness.deps({ runTrial: stub.run }),
+    );
+    assert.equal(result.exitCode, 0);
+    // Smoke trials, then rounds: the order rotates over the three arms by task and round.
+    assert.deepEqual(
+      stub.seen.slice(0, 6).map((trial) => trial.arm),
+      ['control', 'round-robin', 'ai-selector', 'round-robin', 'ai-selector', 'control'],
+    );
+    assert.equal(stub.seen.length, 3 + 3 * 2 * 3);
+    assert.ok(stub.seen.every((trial) => trial.maxCalls === 20));
+    assert.deepEqual(Object.keys(result.summary.decisions).sort(), ['ai-selector', 'round-robin']);
+    assert.equal(result.summary.decisions['round-robin']?.totalPassDifference, -1);
+    assert.equal(result.summary.decisions['round-robin']?.outcome, 'not-justified');
+    assert.equal(result.summary.decisions['ai-selector']?.totalPassDifference, 0);
+    assert.equal(result.summary.decisions['ai-selector']?.form, 'with-control');
+  });
+});
+
 test('every other non-pass counts and is never replaced by a recovery trial', async () => {
   await withHarness(async (harness) => {
     const scripts: Record<number, ITrialScript> = {

@@ -805,6 +805,8 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
           ...(config.deadlineMs === undefined ? {} : { deadlineMs: config.deadlineMs }),
           maxCalls: config.trialCap,
           ...(slot.arm === 'delegation' ? { delegation: {} } : {}),
+          ...(slot.arm === 'round-robin' ? { roundtable: { selector: 'round-robin' } } : {}),
+          ...(slot.arm === 'ai-selector' ? { roundtable: { selector: 'ai' } } : {}),
           evidenceFile: join(evidenceDir, OBSERVATIONS_DIR, `${trialId}.json`),
           trialName: `robota-eval-live-${trialId}-${process.pid}`,
         };

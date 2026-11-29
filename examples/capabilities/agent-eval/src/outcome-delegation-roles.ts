@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { IDelegationRoleInit, TJson } from './outcome-coding-protocol.js';
+import type { IRoleInit, TJson } from './outcome-coding-protocol.js';
 
 /**
  * The roles of the delegation arm and how a request is attributed to one. Shared by the host's
@@ -27,8 +27,8 @@ export const REVIEWER_ROLE = 'reviewer';
 /** The roles that are child jobs. */
 export const CHILD_ROLES: readonly string[] = [IMPLEMENTER_ROLE, REVIEWER_ROLE];
 
-/** The roles whose calls count as coordination rather than as the work itself. */
-export const COORDINATION_ROLES: readonly string[] = [PARENT_ROLE, REVIEWER_ROLE];
+/** The roles whose calls count as coordination rather than as the work itself, in any arm. */
+export const COORDINATION_ROLES: readonly string[] = [PARENT_ROLE, REVIEWER_ROLE, 'selector'];
 
 export const roleMarker = (name: string): string => `[eval-role:${name}]`;
 
@@ -74,7 +74,7 @@ export interface IRoleRegistry {
   readonly bound: () => Readonly<Record<string, string>>;
 }
 
-export function createRoleRegistry(roles: readonly IDelegationRoleInit[]): IRoleRegistry {
+export function createRoleRegistry(roles: readonly IRoleInit[]): IRoleRegistry {
   const byHash = new Map<string, string>();
   const byRole = new Map<string, string>();
   return {
@@ -98,7 +98,7 @@ export function createRoleRegistry(roles: readonly IDelegationRoleInit[]): IRole
               : 'the system message carries more than one role marker',
         };
       }
-      const role = (matching[0] as IDelegationRoleInit).name;
+      const role = (matching[0] as IRoleInit).name;
       if (byRole.has(role)) {
         return { ok: false, detail: `the system message of role ${role} changed during the trial` };
       }
@@ -111,9 +111,9 @@ export function createRoleRegistry(roles: readonly IDelegationRoleInit[]): IRole
 
 /** The role a system message names by its marker, for the worker's own trimming of a request. */
 export function roleByMarker(
-  roles: readonly IDelegationRoleInit[],
+  roles: readonly IRoleInit[],
   body: TJson | undefined,
-): IDelegationRoleInit | undefined {
+): IRoleInit | undefined {
   const text = systemMessageOf(body);
   if (text === undefined) return undefined;
   const matching = roles.filter((role) => text.includes(role.marker));
@@ -125,7 +125,7 @@ const IMPLEMENTER_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep'] as const;
 const REVIEWER_TOOLS = ['Read', 'Glob', 'Grep'] as const;
 
 /** The three roles for a project directory (where the worker sees the task tree). */
-export function delegationRoles(projectDir: string): IDelegationRoleInit[] {
+export function delegationRoles(projectDir: string): IRoleInit[] {
   return [
     {
       name: PARENT_ROLE,
@@ -170,7 +170,7 @@ export function delegationRoles(projectDir: string): IDelegationRoleInit[] {
 }
 
 /** The union of every role's tools: the session's allow-list; each request is trimmed to its role. */
-export function unionTools(roles: readonly IDelegationRoleInit[]): string[] {
+export function unionTools(roles: readonly IRoleInit[]): string[] {
   return [...new Set(roles.flatMap((role) => role.tools))];
 }
 

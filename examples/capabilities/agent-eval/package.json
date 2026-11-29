@@ -2,7 +2,7 @@
   "name": "robota-capability-agent-eval",
   "version": "0.1.13",
   "private": true,
-  "description": "Robota capability demo — evals-as-code: define metrics over an agent's runs and gate CI on a metric breach",
+  "description": "Robota capability demo \u2014 evals-as-code: define metrics over an agent's runs and gate CI on a metric breach",
   "type": "module",
   "scripts": {
     "dev": "tsx src/index.ts",
@@ -21,6 +21,9 @@
     "@robota-sdk/agent-product": "workspace:^",
     "@robota-sdk/agent-provider": "workspace:^",
     "@robota-sdk/agent-provider-replay": "workspace:^",
+    "@robota-sdk/agent-roundtable": "workspace:^",
+    "@robota-sdk/agent-roundtable-robota": "workspace:^",
+    "@robota-sdk/agent-session": "workspace:^",
     "@robota-sdk/agent-tools": "workspace:^",
     "openai": "^6.0.0"
   },
