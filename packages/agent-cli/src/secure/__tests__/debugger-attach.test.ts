@@ -36,7 +36,12 @@ describe('denyDebuggerAttachForReadKeys', () => {
   it('asks libSystem for PT_DENY_ATTACH on darwin and records `denied`', () => {
     const { koffi, load, ptrace } = fakeKoffi();
 
-    const outcome = denyDebuggerAttachForReadKeys({ platform: 'darwin', koffi, environment: {} });
+    const outcome = denyDebuggerAttachForReadKeys({
+      platform: 'darwin',
+      koffi,
+      environment: {},
+      envPrefix: 'ROBOTA_',
+    });
 
     expect(outcome).toBe('denied');
     expect(debuggerAttachState()).toBe('denied');
@@ -53,6 +58,7 @@ describe('denyDebuggerAttachForReadKeys', () => {
       platform,
       koffi,
       environment: { [DEBUGGER_ATTACH_OPT_OUT_ENV]: '1' },
+      envPrefix: 'ROBOTA_',
     });
 
     expect(outcome).toBe('not-applicable');
@@ -68,12 +74,15 @@ describe('denyDebuggerAttachForReadKeys', () => {
       platform: 'darwin',
       koffi,
       environment: { [DEBUGGER_ATTACH_OPT_OUT_ENV]: value },
+      envPrefix: 'ROBOTA_',
     });
 
     expect(outcome).toBe('opted-out');
     expect(load).not.toHaveBeenCalled();
     expect(ptrace).not.toHaveBeenCalled();
-    expect(readKeysRefusal()).toContain(DEBUGGER_ATTACH_OPT_OUT_ENV);
+    // The user is told the name the product accepts, not the canonical one.
+    expect(readKeysRefusal()).toContain('ROBOTA_ALLOW_DEBUGGER_ATTACH');
+    expect(readKeysRefusal()).not.toContain(DEBUGGER_ATTACH_OPT_OUT_ENV);
   });
 
   it.each(['', '0', 'false', 'yes'])('does not read %j as the opt-out', (value) => {
@@ -90,9 +99,14 @@ describe('denyDebuggerAttachForReadKeys', () => {
     };
 
     for (const koffi of [refused.koffi, missing]) {
-      expect(denyDebuggerAttachForReadKeys({ platform: 'darwin', koffi, environment: {} })).toBe(
-        'unavailable',
-      );
+      expect(
+        denyDebuggerAttachForReadKeys({
+          platform: 'darwin',
+          koffi,
+          environment: {},
+          envPrefix: 'ROBOTA_',
+        }),
+      ).toBe('unavailable');
       expect(debuggerAttachState()).toBe('unavailable');
       expect(readKeysRefusal()).toBeUndefined();
     }
@@ -119,11 +133,12 @@ describe('refuseReadKeysWhileDebuggable', () => {
       platform: 'darwin',
       koffi: fakeKoffi().koffi,
       environment: { [DEBUGGER_ATTACH_OPT_OUT_ENV]: '1' },
+      envPrefix: 'ROBOTA_',
     });
 
     await expect(holder.unlock(credential)).rejects.toThrow(ReadKeysRefusedWhileDebuggableError);
-    await expect(holder.unlock(credential)).rejects.toThrow(DEBUGGER_ATTACH_OPT_OUT_ENV);
-    expect(() => holder.unlockWithGrant({} as never)).toThrow(DEBUGGER_ATTACH_OPT_OUT_ENV);
+    await expect(holder.unlock(credential)).rejects.toThrow('ROBOTA_ALLOW_DEBUGGER_ATTACH');
+    expect(() => holder.unlockWithGrant({} as never)).toThrow('ROBOTA_ALLOW_DEBUGGER_ATTACH');
     expect(holder.isUnlocked).toBe(false);
   });
 
@@ -137,6 +152,7 @@ describe('refuseReadKeysWhileDebuggable', () => {
         platform: wanted === 'not-applicable' ? 'linux' : 'darwin',
         koffi,
         environment: {},
+        envPrefix: 'ROBOTA_',
       });
       expect(debuggerAttachState()).toBe(wanted);
 
@@ -151,6 +167,7 @@ describe('refuseReadKeysWhileDebuggable', () => {
       platform: 'darwin',
       koffi: fakeKoffi().koffi,
       environment: { [DEBUGGER_ATTACH_OPT_OUT_ENV]: '1' },
+      envPrefix: 'ROBOTA_',
     });
 
     await expect(holder.unlock(credential)).rejects.toMatchObject({ code: 'missing' });

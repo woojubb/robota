@@ -13,6 +13,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { scriptedSecureTerminal } from '../../secure/__tests__/helpers.js';
+import {
+  DEBUGGER_ATTACH_OPT_OUT_ENV,
+  denyDebuggerAttachForReadKeys,
+  readKeysRefusal,
+  resetDebuggerAttachStateForTests,
+} from '../../secure/debugger-attach.js';
 import { createProcessKeyCustody } from '../key-custody.js';
 
 async function custodyWith(readKeysRefusal: () => string | undefined) {
@@ -33,6 +39,22 @@ async function custodyWith(readKeysRefusal: () => string | undefined) {
 }
 
 describe('the unlock gate in a process that stays open to debugger attach', () => {
+  it('says the opt-out under the name the product accepts', async () => {
+    denyDebuggerAttachForReadKeys({
+      platform: 'darwin',
+      environment: { [DEBUGGER_ATTACH_OPT_OUT_ENV]: '1' },
+      envPrefix: 'ROBOTA_',
+    });
+    try {
+      const refused = await custodyWith(readKeysRefusal);
+      const result = await refused.custody.commands.unlock();
+      expect(result.notices[0]).toContain('ROBOTA_ALLOW_DEBUGGER_ATTACH');
+      expect(result.notices[0]).not.toContain('PRODUCT_ALLOW');
+    } finally {
+      resetDebuggerAttachStateForTests();
+    }
+  });
+
   it('asks for no passphrase and keeps the keys locked, naming the variable', async () => {
     const { holder, custody, openTerminal, person } = await custodyWith(
       () => 'PRODUCT_ALLOW_DEBUGGER_ATTACH keeps this process open to debugger attach',

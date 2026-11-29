@@ -32,6 +32,8 @@ export const DEBUGGER_ATTACH_OPT_OUT_ENV = 'PRODUCT_ALLOW_DEBUGGER_ATTACH';
 export type TDebuggerAttachState = 'denied' | 'opted-out' | 'unavailable' | 'not-applicable';
 
 let state: TDebuggerAttachState = 'not-applicable';
+/** The opt-out as the running product spells it for its users (its env prefix), shown in refusals. */
+let optOutName: string = DEBUGGER_ATTACH_OPT_OUT_ENV;
 
 /** What this process did about debugger attach; `not-applicable` until a key-holding process applied it. */
 export function debuggerAttachState(): TDebuggerAttachState {
@@ -52,7 +54,7 @@ export function isDebuggerAttachOptOut(
  */
 export function readKeysRefusal(): string | undefined {
   if (state !== 'opted-out') return undefined;
-  return `${DEBUGGER_ATTACH_OPT_OUT_ENV} keeps this process open to debugger attach, so it opens no read keys. Unset it to unlock`;
+  return `${optOutName} keeps this process open to debugger attach, so it opens no read keys. Unset it to unlock`;
 }
 
 /** The error a refused unlock throws; its message names the variable. */
@@ -66,6 +68,8 @@ export class ReadKeysRefusedWhileDebuggableError extends Error {
 export interface IDebuggerAttachOptions extends IProcessHardeningOptions {
   /** The process environment the opt-out is read from. */
   readonly environment: Readonly<Record<string, string | undefined>>;
+  /** The product identity's env prefix: the opt-out is named `<prefix>ALLOW_DEBUGGER_ATTACH` to the user. */
+  readonly envPrefix: string;
 }
 
 /**
@@ -76,6 +80,7 @@ export function denyDebuggerAttachForReadKeys(
   options: IDebuggerAttachOptions,
 ): TDebuggerAttachState {
   const platform = options.platform ?? process.platform;
+  optOutName = `${options.envPrefix}${DEBUGGER_ATTACH_OPT_OUT_ENV.slice('PRODUCT_'.length)}`;
   if (platform !== 'darwin') {
     state = 'not-applicable';
   } else if (isDebuggerAttachOptOut(options.environment)) {
@@ -113,4 +118,5 @@ export function refuseReadKeysWhileDebuggable(holder: KeyHolder): void {
 /** Test seam: forgets the recorded state. */
 export function resetDebuggerAttachStateForTests(): void {
   state = 'not-applicable';
+  optOutName = DEBUGGER_ATTACH_OPT_OUT_ENV;
 }

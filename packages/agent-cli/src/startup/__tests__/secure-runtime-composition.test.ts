@@ -370,7 +370,28 @@ describe('refusing debugger attach in the processes that can hold read keys', ()
     expect(debuggerAttachState()).toBe('opted-out');
     await expect(
       holder?.unlock({ type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
-    ).rejects.toThrow(DEBUGGER_ATTACH_OPT_OUT_ENV);
+    ).rejects.toThrow('TEST_PRODUCT_ALLOW_DEBUGGER_ATTACH');
     expect(holder?.isUnlocked).toBe(false);
+  });
+
+  it('refuses an owner grant at the supervised runtime under the opt-out, naming the variable', async () => {
+    onDarwin();
+    exitSpy();
+    const home = mkdtempSync(join(tmpdir(), 'locked-holder-optout-grant-'));
+    homes.push(home);
+    const plain = createTestProductRuntime('test-product', {
+      HOME: home,
+      TEST_PRODUCT_ALLOW_DEBUGGER_ATTACH: '1',
+    });
+    await enableSecureConversations(plain);
+    const runtime = resolveSecureRuntime(plain);
+
+    const started = startSecureRuntimeOrExit(runtime, SUPERVISED, createRuntimeIdentity());
+
+    expect(denyDebuggerAttachOnMacos).not.toHaveBeenCalled();
+    expect(() => started?.holder.unlockWithGrant({} as never)).toThrow(
+      'TEST_PRODUCT_ALLOW_DEBUGGER_ATTACH',
+    );
+    expect(started?.holder.isUnlocked).toBe(false);
   });
 });

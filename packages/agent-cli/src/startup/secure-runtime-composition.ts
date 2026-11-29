@@ -47,7 +47,10 @@ export function startSecureRuntimeOrExit(
   );
   if (started !== undefined) {
     // An owner hands this runtime read keys later; the refusal of debugger attach comes first.
-    denyDebuggerAttachForReadKeys({ environment: runtime.environment });
+    denyDebuggerAttachForReadKeys({
+      environment: runtime.environment,
+      envPrefix: runtime.config.identity.envPrefix,
+    });
     refuseReadKeysWhileDebuggable(started.holder);
     useProductKeyHolder(runtime, started.holder);
   }
@@ -91,7 +94,10 @@ export function registerLockedKeyHolder(
   }
   // Only the terminal can ever unlock; the surfaces that hold no read key keep their debuggability.
   if (unlocksAtTerminal(surface)) {
-    denyDebuggerAttachForReadKeys({ environment: runtime.environment });
+    denyDebuggerAttachForReadKeys({
+      environment: runtime.environment,
+      envPrefix: runtime.config.identity.envPrefix,
+    });
     refuseReadKeysWhileDebuggable(holder);
   }
   useProductKeyHolder(runtime, holder);
