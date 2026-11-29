@@ -183,7 +183,7 @@ function header(patch: Partial<ILedgerHeader> = {}): ILedgerHeader {
     callCap: 400,
     basis: rates,
     commit: 'abc123',
-    route: { provider: PROVIDER, model: MODEL },
+    routes: [{ provider: PROVIDER, model: MODEL }],
     maxOutputTokens: 8192,
     templateAllowanceTokens: 2_000,
     ...patch,
@@ -576,4 +576,56 @@ test('a confirmed provider settles without a stop, at the larger of the two cost
     assert.ok(context.relay.log.every((entry) => entry.accountingMs !== undefined));
     assert.equal(context.gateway.chatBodies.length, 2);
   });
+});
+
+test('with two pinned routes each receipt is checked against its own request’s route', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'two-route-gate-'));
+  try {
+    const ledger = SpendLedger.create(join(dir, 'ledger.jsonl'), {
+      ceilingMicros: 2_000_000,
+      callCap: 10,
+      basis: {
+        promptMicrosPerMillionTokens: 1_000_000,
+        completionMicrosPerMillionTokens: 2_000_000,
+      },
+      commit: 'abc123',
+      routes: [
+        { provider: 'route-a', model: 'model-a' },
+        { provider: 'route-b', model: 'model-b' },
+      ],
+      maxOutputTokens: 100,
+      templateAllowanceTokens: 10,
+    });
+    const records: Record<string, TJson> = {};
+    const gate = createLedgerGate(ledger, async (body) => {
+      const id = (body as { id: string }).id;
+      return records[id] as never;
+    });
+    const call = async (id: string, model: string, provider: string) => {
+      const admission = gate.admit({
+        id: 1,
+        encoded: '{}',
+        bytes: 50,
+        body: { model, max_tokens: 100 },
+      });
+      if (!admission.ok) return admission.detail;
+      records[id] = { id, model, provider_name: provider, total_cost: 0.00001 };
+      const verdict = await admission.settle({
+        status: 200,
+        body: { id, model, usage: { cost: 0.00001, prompt_tokens: 5, completion_tokens: 5 } },
+      });
+      return verdict.stop ?? 'settled';
+    };
+    assert.equal(await call('g1', 'model-a', 'route-a'), 'settled');
+    assert.equal(await call('g2', 'model-b', 'route-b'), 'settled');
+    assert.equal(
+      await call('g3', 'model-c', 'route-a'),
+      'the request names a model no pinned route serves',
+    );
+    // The other pinned route's provider is still the wrong provider for this model.
+    assert.match(await call('g4', 'model-b', 'route-a'), /provider differs/);
+    ledger.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

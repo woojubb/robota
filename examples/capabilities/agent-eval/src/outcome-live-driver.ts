@@ -33,6 +33,7 @@ import {
   LedgerError,
   SpendLedger,
   type ILedgerHeader,
+  type ILedgerRoute,
   type ILedgerState,
 } from './outcome-coding-ledger.js';
 import {
@@ -62,6 +63,11 @@ import {
 } from './outcome-coding-trial.js';
 import type { ICodingObservation } from './outcome-coding-verify.js';
 import { ARMS, COUNTED_TRIALS_PER_TASK, type TArm } from './outcome-live-decision.js';
+import {
+  AUTHOR_ROLE,
+  ROUNDTABLE_REVIEWER_ROLE,
+  SELECTOR_ROLE,
+} from './outcome-roundtable-roles.js';
 import type { IFakeGateway } from './outcome-live-gateway-fake.js';
 import {
   assertCredentialPath,
@@ -121,7 +127,12 @@ export interface IDriverConfig {
   /** The provider route the ledger pins; every receipt must name it. */
   readonly provider: string;
   readonly routeOptions?: TJsonObject;
-  /** Basis rates chosen by the caller; they must cover the listing. Default: the listing's highest. */
+  /**
+   * Roundtable roles on their own model and provider route, by role name; every other role and arm
+   * uses the run's. The ledger pins every route, and each receipt must name its request's route.
+   */
+  readonly roleRoutes?: Readonly<Record<string, IDriverRoleRoute>>;
+  /** Basis rates chosen by the caller; they must cover every listing. Default: the highest listed. */
   readonly basis?: IRates;
   /** The posted decision rule's comment, fixed before the first call; required for a real run. */
   readonly decisionRuleUrl?: string;
@@ -131,6 +142,26 @@ export interface IDriverConfig {
   /** Host directory the container daemon can mount; the trials' working directory is made in it. */
   readonly baseDir: string;
   readonly deadlineMs?: number;
+}
+
+export interface IDriverRoleRoute {
+  readonly model: string;
+  readonly provider: string;
+  readonly routeOptions?: TJsonObject;
+}
+
+/** The roles a route may be given: the roundtable's. */
+const ROUTABLE_ROLES: readonly string[] = [AUTHOR_ROLE, ROUNDTABLE_REVIEWER_ROLE, SELECTOR_ROLE];
+
+/** Every route of a run, one per model: the run's own first, then the role routes'. */
+export function runRoutes(config: IDriverConfig): ILedgerRoute[] {
+  const routes: ILedgerRoute[] = [{ provider: config.provider, model: config.model }];
+  for (const route of Object.values(config.roleRoutes ?? {})) {
+    if (!routes.some((known) => known.model === route.model)) {
+      routes.push({ provider: route.provider, model: route.model });
+    }
+  }
+  return routes;
 }
 
 export interface IDockerSnapshot {
@@ -243,6 +274,43 @@ function validateConfig(config: IDriverConfig): void {
     if (unknown.length > 0) fail(`Unknown task: ${unknown.join(', ')}`);
   }
   if (config.rounds !== undefined) positiveRounds(config.rounds, fail);
+  // A task taken from a real fix has that fix's files left out of the worker image; the repository
+  // task's fix lives in the package the roundtable arms run, so they cannot share a run with it.
+  const roundtableArms = config.arms.filter(
+    (arm) => arm === 'round-robin' || arm === 'ai-selector',
+  );
+  const fixTasks = (
+    config.tasks === undefined
+      ? ALL_CODING_TASKS
+      : KNOWN_CODING_TASKS.filter((task) => config.tasks?.includes(task.id))
+  ).filter((task) => task.leakNeedles !== undefined);
+  if (roundtableArms.length > 0 && fixTasks.length > 0) {
+    fail(
+      `The ${roundtableArms.join(', ')} arm cannot run ${fixTasks.map((task) => task.id).join(', ')}: its fix lives in the roundtable package the image must keep`,
+    );
+  }
+  if (config.roleRoutes !== undefined) {
+    const roles = Object.keys(config.roleRoutes);
+    if (roles.length === 0) fail('The role routes are empty');
+    if (!config.arms.some((arm) => arm === 'round-robin' || arm === 'ai-selector')) {
+      fail('Role routes need a roundtable arm');
+    }
+    const unknown = roles.filter((role) => !ROUTABLE_ROLES.includes(role));
+    if (unknown.length > 0)
+      fail(`A route can be given to ${ROUTABLE_ROLES.join(', ')}, not ${unknown.join(', ')}`);
+    // One provider per model: the ledger settles a receipt by its request's model.
+    const providers = new Map<string, string>([[config.model, config.provider]]);
+    for (const route of Object.values(config.roleRoutes)) {
+      if (route.model.trim() === '' || route.provider.trim() === '') {
+        fail('A role route needs a model and a provider');
+      }
+      const known = providers.get(route.model);
+      if (known !== undefined && known !== route.provider) {
+        fail(`The model ${route.model} is pinned to two providers`);
+      }
+      providers.set(route.model, route.provider);
+    }
+  }
   const positive = (value: number, name: string): void => {
     if (!Number.isSafeInteger(value) || value <= 0) fail(`The ${name} must be a positive integer`);
   };
@@ -427,6 +495,7 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
   const log = deps.log ?? ((): void => undefined);
   const endpoint = deps.dryRun?.gateway.endpoint ?? config.endpoint;
   validateConfig({ ...config, endpoint });
+  const routes = runRoutes(config);
   const policy: IPathPolicy = {
     exampleDir: deps.exampleDir,
     allowTemporary: deps.allowTemporaryPaths,
@@ -582,28 +651,31 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
         });
       }
     }
-    let listedRates: IRates | undefined;
-    if (ok) {
+    // Every route of the run is checked the same way: listed in the catalog, priced in its listing.
+    const listedByRoute: IRates[] = [];
+    for (const route of routes) {
+      if (!ok) break;
       try {
-        const listed = await catalogListsModel(location, config.model);
-        ok = check('catalog lists the pinned model', listed, undefined, 'catalog');
+        const listed = await catalogListsModel(location, route.model);
+        ok = check('catalog lists the pinned model', listed, { model: route.model }, 'catalog');
       } catch (error) {
         ok = check(
           'catalog lists the pinned model',
           false,
-          { reason: redact(error instanceof Error ? error.message : 'failed') },
+          { model: route.model, reason: redact(error instanceof Error ? error.message : 'failed') },
           'catalog',
         );
       }
-    }
-    if (ok) {
+      if (!ok) break;
       try {
         const listing = parseEndpointListing(
-          await fetchEndpointListing(location, config.model),
-          config.provider,
+          await fetchEndpointListing(location, route.model),
+          route.provider,
         );
-        listedRates = listing.rates;
+        listedByRoute.push(listing.rates);
         ok = check('endpoint listing parses', true, {
+          model: route.model,
+          provider: route.provider,
           listed: listing.rates,
           pricedEntries: listing.pricedEntries,
         });
@@ -611,18 +683,28 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
         ok = check(
           'endpoint listing parses',
           false,
-          { reason: redact(error instanceof Error ? error.message : 'failed') },
+          { model: route.model, reason: redact(error instanceof Error ? error.message : 'failed') },
           'catalog',
         );
       }
     }
     let basis: IRates | undefined;
     if (ok) {
-      basis = ledger?.header.basis ?? config.basis ?? listedRates;
+      // One basis prices every reservation, so it covers the dearest route of each kind.
+      const listedRates: IRates = {
+        promptMicrosPerMillionTokens: Math.max(
+          ...listedByRoute.map((rates) => rates.promptMicrosPerMillionTokens),
+        ),
+        completionMicrosPerMillionTokens: Math.max(
+          ...listedByRoute.map((rates) => rates.completionMicrosPerMillionTokens),
+        ),
+      };
+      const chosen = ledger?.header.basis ?? config.basis ?? listedRates;
+      basis = chosen;
       ok = check(
         'ledger basis covers the listed rates',
-        basis !== undefined && listedRates !== undefined && basisCovers(basis, listedRates),
-        { basis, listed: listedRates },
+        listedByRoute.every((rates) => basisCovers(chosen, rates)),
+        { basis, listed: listedRates, routes: listedByRoute },
         'catalog',
       );
     }
@@ -676,7 +758,7 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
         callCap: config.callCap,
         basis: basis as IRates,
         commit: runtime?.commit as string,
-        route: { provider: config.provider, model: config.model },
+        routes,
         maxOutputTokens: BASELINE_SETTINGS.maxTokens,
         templateAllowanceTokens: DEFAULT_TEMPLATE_ALLOWANCE_TOKENS,
       };
@@ -689,8 +771,7 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
             have.ceilingMicros === expected.ceilingMicros &&
             have.callCap === expected.callCap &&
             have.commit === expected.commit &&
-            have.route.provider === expected.route.provider &&
-            have.route.model === expected.route.model &&
+            JSON.stringify(have.routes) === JSON.stringify(expected.routes) &&
             have.maxOutputTokens === expected.maxOutputTokens;
           if (!same) {
             ok = check('ledger header matches this run', false, undefined);
@@ -789,6 +870,23 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
           model: config.model,
           endpoint,
           ...(config.routeOptions === undefined ? {} : { routeOptions: config.routeOptions }),
+          // Only a roundtable arm has the routed roles; every other arm keeps the run's route.
+          ...(config.roleRoutes === undefined ||
+          (slot.arm !== 'round-robin' && slot.arm !== 'ai-selector')
+            ? {}
+            : {
+                roleRoutes: Object.fromEntries(
+                  Object.entries(config.roleRoutes).map(([role, route]) => [
+                    role,
+                    {
+                      model: route.model,
+                      ...(route.routeOptions === undefined
+                        ? {}
+                        : { routeOptions: route.routeOptions }),
+                    },
+                  ]),
+                ),
+              }),
           upstream,
           gate: tallyGate(baseGate, tally, ledger as SpendLedger, records),
           launch: (input) => {
@@ -805,6 +903,8 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
           ...(config.deadlineMs === undefined ? {} : { deadlineMs: config.deadlineMs }),
           maxCalls: config.trialCap,
           ...(slot.arm === 'delegation' ? { delegation: {} } : {}),
+          ...(slot.arm === 'round-robin' ? { roundtable: { selector: 'round-robin' } } : {}),
+          ...(slot.arm === 'ai-selector' ? { roundtable: { selector: 'ai' } } : {}),
           evidenceFile: join(evidenceDir, OBSERVATIONS_DIR, `${trialId}.json`),
           trialName: `robota-eval-live-${trialId}-${process.pid}`,
         };
@@ -908,6 +1008,8 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
       ceilingMicros: config.ceilingMicros,
       model: config.model,
       provider: config.provider,
+      routes,
+      roleRoutes: config.roleRoutes ?? null,
       endpoint,
       decisionRuleUrl: config.decisionRuleUrl ?? null,
       dryRun: config.dryRun,

@@ -730,6 +730,15 @@ importers:
       '@robota-sdk/agent-provider-replay':
         specifier: workspace:^
         version: link:../../../packages/agent-provider-replay
+      '@robota-sdk/agent-roundtable':
+        specifier: workspace:^
+        version: link:../../../packages/agent-roundtable
+      '@robota-sdk/agent-roundtable-robota':
+        specifier: workspace:^
+        version: link:../../../packages/agent-roundtable-robota
+      '@robota-sdk/agent-session':
+        specifier: workspace:^
+        version: link:../../../packages/agent-session
       '@robota-sdk/agent-tools':
         specifier: workspace:^
         version: link:../../../packages/agent-tools

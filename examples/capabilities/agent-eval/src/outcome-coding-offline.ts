@@ -38,8 +38,9 @@ import {
 } from './outcome-coding-scripts.js';
 import { BASELINE_SETTINGS, forcedRequestFields } from './outcome-coding-settings.js';
 import { planDelegationTrial, type TDelegationBehavior } from './outcome-delegation-scripts.js';
+import { planRoundtableTrial, type TRoundtableBehavior } from './outcome-roundtable-scripts.js';
 import { CODING_TASKS, type ICodingTask } from './outcome-coding-tasks.js';
-import { KNOWN_CODING_TASKS } from './outcome-coding-tasks-headroom.js';
+import { HEADROOM_CODING_TASKS, KNOWN_CODING_TASKS } from './outcome-coding-tasks-headroom.js';
 import { ALL_CODING_TASKS } from './outcome-coding-tasks-repository.js';
 import { CONTAINER_PATHS, createDockerLauncher, runTrial } from './outcome-coding-trial.js';
 import { materializeTask, runContainerVerifier } from './outcome-coding-verify.js';
@@ -261,68 +262,147 @@ async function delegationTrials(image: string): Promise<void> {
   }
 }
 
+/**
+ * Builds a worker image from the pinned revision for a set of tasks and searches its context and
+ * the built image for those tasks' solutions and verifiers; every check is recorded.
+ */
+async function buildCheckedImage(
+  tasks: readonly ICodingTask[],
+  tag: string,
+  work: string,
+  label: string,
+): Promise<{ commit: string }> {
+  const texts = forbiddenTexts(tasks);
+  const context = await assembleImageContext({
+    source,
+    revision: flags.revision,
+    directory: join(work, `context-${label}`),
+    nodeImage,
+    excludeFilesContaining: leakNeedles(tasks),
+  });
+  const contextSearch = searchTree(context.tree, texts);
+  record(
+    `${label} image build context holds no solution, verifier or credential file`,
+    contextSearch.hits.length === 0,
+    { commit: context.commit, scanned: contextSearch.scanned, hits: contextSearch.hits },
+  );
+  if (contextSearch.hits.length > 0)
+    throw new Error('Refusing to build an image from a dirty context');
+  buildImage(context, tag);
+  const needles = join(work, `needles-${label}`);
+  mkdirSync(needles);
+  const imageSearch = searchImage(tag, needles, texts);
+  const hits: ISearchHit[] = imageSearch.hits;
+  record(
+    `${label} image search finds no solution, verifier or credential file`,
+    hits.length === 0 && imageSearch.scanned > 1000,
+    { scanned: imageSearch.scanned, hits },
+  );
+  return { commit: context.commit };
+}
+
+/**
+ * The roundtable arms' scripted controls through the real container, relay and verifier: every
+ * request is attributed to its role, the call cap holds, a reviewer cannot write, a selector
+ * decision naming no participant fails the conversation, and the verdict is the tree.
+ */
+async function roundtableTrials(image: string, task: ICodingTask): Promise<void> {
+  const launch = createDockerLauncher(image);
+  const verify = (candidate: ICodingTask, tree: string) =>
+    runContainerVerifier(candidate, tree, { image: verifierImage });
+  const behaviors: TRoundtableBehavior[] = [
+    'pass',
+    'broken-approved',
+    'reviewer-writes',
+    'call-cap',
+    'unknown-speaker',
+  ];
+  for (const selector of ['round-robin', 'ai'] as const) {
+    for (const behavior of behaviors) {
+      const plan = planRoundtableTrial(task, behavior, CONTAINER_PATHS.projectDir, selector);
+      if (plan === undefined) continue;
+      const trial = await runTrial({
+        task,
+        model: flags.model,
+        endpoint: flags.endpoint,
+        upstream: createScriptedUpstream(plan.steps),
+        launch,
+        verify,
+        baseDir,
+        deadlineMs: 120_000,
+        roundtable: { selector },
+        ...(plan.maxCalls === undefined ? {} : { maxCalls: plan.maxCalls }),
+        trialName: `robota-eval-trial-roundtable-${selector}-${behavior}-${process.pid}`,
+      });
+      const expected = [...plan.expectedFailures].sort();
+      const got = [...trial.score.failures].sort();
+      record(
+        `scripted ${selector} roundtable ${behavior}: expected ${expected.length === 0 ? 'pass' : expected.join(',')}`,
+        JSON.stringify(expected) === JSON.stringify(got) &&
+          JSON.stringify(trial.measures.roundtable?.speakers) === JSON.stringify(plan.speakers) &&
+          trial.measures.roundtable?.status === plan.status &&
+          trial.capReached === plan.capReached &&
+          trial.relayLog.every((entry) => entry.role !== undefined) &&
+          trial.cleanupError === undefined,
+        {
+          failures: got,
+          speakers: trial.measures.roundtable?.speakers,
+          status: trial.measures.roundtable?.status,
+          capReached: trial.capReached,
+          byRole: Object.fromEntries(
+            Object.entries(trial.measures.byRole).map(([role, measure]) => [role, measure.calls]),
+          ),
+          diagnostics: trial.diagnostics,
+          ...(trial.cleanupError === undefined ? {} : { cleanupError: trial.cleanupError }),
+        },
+      );
+    }
+  }
+}
+
 async function main(): Promise<void> {
   if (spawnSync('docker', ['version', '--format', '{{.Server.Version}}']).status !== 0) {
     throw new Error('A local Docker daemon is required');
   }
   mkdirSync(baseDir, { recursive: true });
-  const texts = forbiddenTexts(ALL_CODING_TASKS);
   const work = mkdtempSync(join(baseDir, '.coding-offline-'));
   const tag = flags.image ?? `robota-eval-coding-worker:offline-${process.pid}`;
-  let built = false;
+  // The roundtable arms need the package that holds the repository task's fix, which the first
+  // image leaves out; they run in an image built for a headroom task, as a run of theirs is.
+  const roundtableTask = HEADROOM_CODING_TASKS.find((task) => task.id === 'wrap') as ICodingTask;
+  const roundtableTag = `robota-eval-coding-worker:offline-roundtable-${process.pid}`;
+  const built: string[] = [];
   let commit = 'unknown';
   try {
     await controls();
 
-    if (flags.image === undefined) {
-      const dirty = spawnSync(
-        'git',
-        ['-C', source, 'status', '--porcelain', '--untracked-files=no'],
-        {
-          encoding: 'utf8',
-        },
-      );
-      if (dirty.stdout.trim() !== '') {
-        throw new Error(
-          'The source checkout has uncommitted changes; commit them so the tested source is the pinned source',
-        );
-      }
-      const context = await assembleImageContext({
-        source,
-        revision: flags.revision,
-        directory: join(work, 'context'),
-        nodeImage,
-        excludeFilesContaining: leakNeedles(ALL_CODING_TASKS),
-      });
-      commit = context.commit;
-      const contextSearch = searchTree(context.tree, texts);
-      record(
-        'image build context holds no solution, verifier or credential file',
-        contextSearch.hits.length === 0,
-        {
-          commit,
-          scanned: contextSearch.scanned,
-          hits: contextSearch.hits,
-        },
-      );
-      if (contextSearch.hits.length > 0)
-        throw new Error('Refusing to build an image from a dirty context');
-      buildImage(context, tag);
-      built = true;
-    }
-
-    const needles = join(work, 'needles');
-    mkdirSync(needles);
-    const imageSearch = searchImage(tag, needles, texts);
-    const hits: ISearchHit[] = imageSearch.hits;
-    record(
-      'image search finds no solution, verifier or credential file',
-      hits.length === 0 && imageSearch.scanned > 1000,
+    const dirty = spawnSync(
+      'git',
+      ['-C', source, 'status', '--porcelain', '--untracked-files=no'],
       {
-        scanned: imageSearch.scanned,
-        hits,
+        encoding: 'utf8',
       },
     );
+    if (dirty.stdout.trim() !== '') {
+      throw new Error(
+        'The source checkout has uncommitted changes; commit them so the tested source is the pinned source',
+      );
+    }
+    if (flags.image === undefined) {
+      commit = (await buildCheckedImage(ALL_CODING_TASKS, tag, work, 'worker')).commit;
+      built.push(tag);
+    } else {
+      const needles = join(work, 'needles-given');
+      mkdirSync(needles);
+      const imageSearch = searchImage(tag, needles, forbiddenTexts(ALL_CODING_TASKS));
+      record(
+        'given image search finds no solution, verifier or credential file',
+        imageSearch.hits.length === 0 && imageSearch.scanned > 1000,
+        { scanned: imageSearch.scanned, hits: imageSearch.hits },
+      );
+    }
+    await buildCheckedImage([roundtableTask], roundtableTag, work, 'roundtable');
+    built.push(roundtableTag);
 
     const canaries = runIsolationCanaries({
       image: tag,
@@ -333,11 +413,12 @@ async function main(): Promise<void> {
 
     await scriptedTrials(tag);
     await delegationTrials(tag);
+    await roundtableTrials(roundtableTag, roundtableTask);
 
     const leftover = docker(['ps', '-aq', '--filter', 'label=robota.eval']);
     record('no worker or verifier container left behind', leftover === '', { leftover });
   } finally {
-    if (built && !flags['keep-image']) removeImage(tag);
+    for (const image of built) if (image !== tag || !flags['keep-image']) removeImage(image);
     rmSync(work, { recursive: true, force: true });
   }
 

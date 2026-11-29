@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { CODING_TASKS, type ICodingTask } from './outcome-coding-tasks.js';
 import type { ITrialRecord, ITrialSpec } from './outcome-coding-trial.js';
 import { measureTrial } from './outcome-delegation-measures.js';
+import type { TArm } from './outcome-live-decision.js';
 import type {
   IDockerOps,
   IDockerSnapshot,
@@ -43,10 +44,20 @@ const EMPTY_SNAPSHOT: IDockerSnapshot = {
   volumes: [],
 };
 
+/** A second model and provider the fake gateway can serve, for runs with a role on its own route. */
+export const SECOND_ROUTE = {
+  model: 'second-vendor/second-model',
+  provider: 'second-route',
+} as const;
+
 export async function makeHarness(
-  options: { credentialText?: string; tasks?: readonly ICodingTask[] } = {},
+  options: { credentialText?: string; tasks?: readonly ICodingTask[]; secondRoute?: boolean } = {},
 ): Promise<IHarness> {
-  const gateway = await startFakeGateway({ model: MODEL, provider: PROVIDER });
+  const gateway = await startFakeGateway({
+    model: MODEL,
+    provider: PROVIDER,
+    ...(options.secondRoute === true ? { extraRoutes: [SECOND_ROUTE] } : {}),
+  });
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'live-driver-test-'));
   const base = join(dir, 'base');
   mkdirSync(base);
@@ -144,7 +155,7 @@ export interface ITrialScript {
 export interface ISeenTrial {
   readonly trialName: string;
   readonly taskId: string;
-  readonly arm: 'delegation' | 'control';
+  readonly arm: TArm;
   readonly maxCalls: number | undefined;
   readonly admissions: readonly ('admitted' | string)[];
 }
@@ -160,6 +171,15 @@ const OBSERVATION = {
   escapes: [],
   manifest: [],
 } as const;
+
+/** The arm a trial specification runs. */
+export function armOf(spec: ITrialSpec): TArm {
+  if (spec.delegation !== undefined) return 'delegation';
+  if (spec.roundtable !== undefined) {
+    return spec.roundtable.selector === 'ai' ? 'ai-selector' : 'round-robin';
+  }
+  return 'control';
+}
 
 /** A trial runner that drives the spend gate with scripted calls and returns a scripted record. */
 export function stubTrials(
@@ -177,13 +197,18 @@ export function stubTrials(
     seen.push({
       trialName: spec.trialName,
       taskId: spec.task.id,
-      arm: spec.delegation === undefined ? 'control' : 'delegation',
+      arm: armOf(spec),
       maxCalls: spec.maxCalls,
       admissions,
     });
     script.run?.();
     if (script.throws !== undefined) throw new Error(script.throws);
-    const role = spec.delegation === undefined ? 'agent' : 'implementer';
+    const role =
+      spec.delegation !== undefined
+        ? 'implementer'
+        : spec.roundtable !== undefined
+          ? 'author'
+          : 'agent';
     const log: ITrialRecord['relayLog'][number][] = [];
     let stopReason: string | undefined = script.relayStop;
     let id = 0;
@@ -191,7 +216,12 @@ export function stubTrials(
       if (stopReason !== undefined) break;
       id += 1;
       const gate = spec.gate as NonNullable<typeof spec.gate>;
-      const admission = gate.admit({ id, encoded: 'x', bytes: 200, body: { max_tokens: 8192 } });
+      const admission = gate.admit({
+        id,
+        encoded: 'x',
+        bytes: 200,
+        body: { model: spec.model, max_tokens: 8192 },
+      });
       if (!admission.ok) {
         admissions.push(admission.detail);
         log.push({

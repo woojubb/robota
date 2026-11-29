@@ -16,7 +16,7 @@ import { maxCallCostMicros, type IRates } from './outcome-coding-pricing.js';
  * The spend ledger: an append-only file of micro-dollar entries that is the only authority on
  * what a paid run may still spend. Each line is JSON carrying its sequence number and the hash of
  * the line before it, and is fsynced before the call it authorizes can leave the machine. The
- * header (ceiling, call cap, rate basis, commit, route, output cap) is the first line and has no
+ * header (ceiling, call cap, rate basis, commit, routes, output cap) is the first line and has no
  * way to change: the file is created exclusively, nothing rewrites it, and any edit breaks the
  * hash chain. A torn or altered file is refused and never repaired or truncated.
  *
@@ -37,7 +37,8 @@ export interface ILedgerHeader {
   readonly basis: IRates;
   /** The revision the run is pinned to. */
   readonly commit: string;
-  readonly route: ILedgerRoute;
+  /** Every route the run may use, one per model; a receipt must name its request's route. */
+  readonly routes: readonly ILedgerRoute[];
   /** The output cap every call carries; a larger request is refused. */
   readonly maxOutputTokens: number;
   /** Tokens added once per request for the provider's templates, in every reservation. */
@@ -178,12 +179,18 @@ function validateHeader(header: ILedgerHeader): void {
   }
   if (typeof header.commit !== 'string' || header.commit.length === 0) bad('commit');
   if (
-    typeof header.route.provider !== 'string' ||
-    header.route.provider.length === 0 ||
-    typeof header.route.model !== 'string' ||
-    header.route.model.length === 0
+    !Array.isArray(header.routes) ||
+    header.routes.length === 0 ||
+    header.routes.some(
+      (route) =>
+        typeof route?.provider !== 'string' ||
+        route.provider.length === 0 ||
+        typeof route.model !== 'string' ||
+        route.model.length === 0,
+    ) ||
+    new Set(header.routes.map((route) => route.model)).size !== header.routes.length
   ) {
-    bad('route');
+    bad('routes');
   }
 }
 
@@ -197,7 +204,7 @@ function canonicalHeader(header: ILedgerHeader): string {
       completionMicrosPerMillionTokens: header.basis.completionMicrosPerMillionTokens,
     },
     commit: header.commit,
-    route: { provider: header.route.provider, model: header.route.model },
+    routes: header.routes.map((route) => ({ provider: route.provider, model: route.model })),
     maxOutputTokens: header.maxOutputTokens,
     templateAllowanceTokens: header.templateAllowanceTokens,
   });

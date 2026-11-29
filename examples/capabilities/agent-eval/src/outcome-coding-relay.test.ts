@@ -10,6 +10,7 @@ import {
   type TUpstream,
 } from './outcome-coding-relay.js';
 import { BASELINE_SETTINGS, forcedRequestFields } from './outcome-coding-settings.js';
+import { createRoleRegistry } from './outcome-delegation-roles.js';
 
 const ENDPOINT = 'https://relay.invalid/v1/chat/completions';
 const MODEL = 'pinned-model';
@@ -326,4 +327,68 @@ test('the relay awaits an asynchronous settlement and records its time apart fro
   });
   assert.equal((await rejecting.handle({ id: 1, ...request() })).status, 502);
   assert.match(rejecting.stopReason() ?? '', /could not settle the call: lookup broke/);
+});
+
+test('a role on its own route must name its model and is sent with its own route fields', async () => {
+  const seen: Record<string, unknown>[] = [];
+  const roles = createRoleRegistry([
+    {
+      name: 'author',
+      marker: '[a]',
+      description: '',
+      systemPrompt: '[a]',
+      tools: ['Read'],
+      maxTurns: 1,
+    },
+    {
+      name: 'reviewer',
+      marker: '[r]',
+      description: '',
+      systemPrompt: '[r]',
+      tools: ['Read'],
+      maxTurns: 1,
+    },
+  ]);
+  const relay = createCodingRelay(
+    policy({
+      roles,
+      roleRoutes: {
+        reviewer: {
+          model: 'second-model',
+          forced: forcedRequestFields({ routing: { only: ['route-b'] } }),
+        },
+      },
+    }),
+    async ({ body }) => {
+      seen.push(JSON.parse(body) as Record<string, unknown>);
+      return { status: 200, body: {} };
+    },
+    () => NOW,
+  );
+  const as = (system: string, model: string) => ({
+    url: ENDPOINT,
+    body: {
+      model,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: 'hi' },
+      ],
+    },
+  });
+  assert.equal((await relay.handle({ id: 1, ...as('[a]', MODEL) })).status, 200);
+  assert.equal((await relay.handle({ id: 2, ...as('[r]', 'second-model') })).status, 200);
+  // Each role is held to its own model: the run's model for the author, the route's for the reviewer.
+  assert.equal((await relay.handle({ id: 3, ...as('[r]', MODEL) })).status, 403);
+  assert.equal((await relay.handle({ id: 4, ...as('[a]', 'second-model') })).status, 403);
+  assert.deepEqual(
+    relay.log.map((entry) => [entry.role, entry.code ?? entry.outcome]),
+    [
+      ['author', 'forwarded'],
+      ['reviewer', 'forwarded'],
+      ['reviewer', 'model'],
+      ['author', 'model'],
+    ],
+  );
+  assert.deepEqual(seen[0]?.routing, { only: ['route-a'] });
+  assert.deepEqual(seen[1]?.routing, { only: ['route-b'] });
 });

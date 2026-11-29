@@ -87,7 +87,7 @@ test('measures are kept by role, count failed attempts and unknown tokens, and a
     { calls: 3, failed: 2, unknown: 1, prompt: 540, completion: 80, latency: 190 },
   );
   assert.deepEqual(measures.coordination, {
-    roles: ['parent', 'reviewer'],
+    roles: ['parent', 'reviewer', 'selector'],
     calls: 3,
     promptTokens: 900,
     completionTokens: 65,

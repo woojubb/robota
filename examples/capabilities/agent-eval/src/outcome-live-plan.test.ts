@@ -411,6 +411,54 @@ test('flags: refused when something is missing or malformed', () => {
   );
 });
 
+test('flags: tasks, rounds and role routes', () => {
+  const base = [
+    '--trial-cap',
+    '5',
+    '--call-cap',
+    '10',
+    '--ceiling-usd',
+    '2',
+    '--evidence',
+    '/e',
+    '--dry-run',
+  ];
+  const { config } = parseDriverFlags(
+    [
+      ...base,
+      '--arms',
+      'control,round-robin,ai-selector',
+      '--tasks',
+      'csv, glob',
+      '--rounds',
+      '4',
+      '--role-routes',
+      '{"reviewer":{"model":"m2","provider":"p2","routeOptions":{"routing":{"only":["p2"]}}}}',
+    ],
+    '/repo',
+  );
+  assert.deepEqual(config.arms, ['control', 'round-robin', 'ai-selector']);
+  assert.deepEqual(config.tasks, ['csv', 'glob']);
+  assert.equal(config.rounds, 4);
+  assert.deepEqual(config.roleRoutes, {
+    reviewer: { model: 'm2', provider: 'p2', routeOptions: { routing: { only: ['p2'] } } },
+  });
+  for (const bad of [
+    ['--role-routes', '[]'],
+    ['--role-routes', '{"reviewer":"m2"}'],
+    ['--role-routes', '{"reviewer":{"model":"m2"}}'],
+    ['--role-routes', '{"reviewer":{"model":"m2","provider":"p2","routeOptions":[1]}}'],
+    ['--tasks', 'csv,,glob'],
+    ['--rounds', '0'],
+  ]) {
+    assert.throws(
+      () => parseDriverFlags([...base, '--arms', 'round-robin', ...bad], '/repo'),
+      DriverConfigError,
+      bad.join(' '),
+    );
+  }
+});
+
 test('flags: a real run names the model, endpoint and provider; a dry run needs none of them', () => {
   const real = [
     '--arms',

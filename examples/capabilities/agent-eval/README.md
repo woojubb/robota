@@ -247,9 +247,9 @@ keep theirs; `ALL_CODING_TASKS` lists the five and then this one, and both arms 
 
 ## Headroom tasks
 
-`src/outcome-coding-tasks-headroom.ts` holds eight more synthetic tasks (an expression evaluator, a CSV parser,
+`src/outcome-coding-tasks-headroom.ts` holds eleven more synthetic tasks (an expression evaluator, a CSV parser,
 version ordering, a time-limited cache, a reconciliation with three faults in three files, text wrapping, JSON
-pointers and path globs), frozen by their own digest in `src/outcome-coding-tasks-headroom.test.ts` with the same
+pointers, path globs, relative URI resolution, the next run of a cron expression and JSON Patch), frozen by their own digest in `src/outcome-coding-tasks-headroom.test.ts` with the same
 conventions as above. A single agent passed every trial of the six earlier tasks, so a topology could show only its
 extra cost there, never a pass gain. Each of these asks for many exact behaviours, all stated in the prompt (the
 verifier checks nothing the prompt does not say), so one agent under the shared call cap can miss one. Whether a task
@@ -303,7 +303,7 @@ tests reaches a real gateway or reads a real credential: they run against a loop
 key, and the credential reader is tested with a temporary file.
 
 - **Ledger.** `src/outcome-coding-ledger.ts` keeps integer micro-dollars in a hash-chained, fsynced file at a path
-  given at runtime, outside the repository. Its header (ceiling, call cap, rate basis, commit, route, output cap,
+  given at runtime, outside the repository. Its header (ceiling, call cap, rate basis, commit, routes, output cap,
   template allowance) is created exclusively and has no way to change; an edited header, a missing or reordered
   line, or a torn tail is refused, and the file is never repaired or truncated. The ceiling and the call cap are
   inputs; the defaults are the approved ceiling of two dollars and a cap of 400 calls. Only one process may hold a
@@ -386,6 +386,30 @@ It runs inside the same worker, relay and verifier; nothing about scoring change
   as a plain process; the opt-in `coding:offline` run repeats them through the container, the relay and the
   verifier container.
 
+## Roundtable arms
+
+Two more arms run the same tasks as a conversation of two agents, through the same worker, relay and verifier and
+under the same per-trial call cap, to compare a roundtable with one agent.
+
+- **Seats.** `src/outcome-roundtable-roles.ts` defines an `author` with the baseline's file tools and a `reviewer`
+  with read tools only; inside the worker (`src/outcome-roundtable-run.ts`) each is an agent session seated with
+  `sessionParticipant` from `@robota-sdk/agent-roundtable-robota/session`, holding only its own role's tools. The
+  task text is the conversation's purpose; a participant sees what the other said, quoted, and the files.
+- **Who speaks.** `round-robin` uses `roundRobin()`: author, reviewer, author. `ai-selector` uses `runtimeSelector`, an
+  agent with one decision tool that names the next speaker or finishes, within the same three-turn bound; it sees
+  what was said, never the files. Reaching the bound and the selector finishing are both normal ends; a failed turn
+  or selection fails the conversation and the trial (`not-completed`).
+- **Attribution and caps.** As in the delegation arm: every request is attributed to a role by the marker in its
+  system message, the worker trims and the relay refuses tools outside the role's set (the reviewer cannot write),
+  and an unattributed request stops the run. The measures add who spoke, how the conversation ended and the tools
+  each participant started; coordination is what the reviewer and the selector spent.
+- **Controls.** `src/outcome-roundtable-scripts.ts` scripts both arms in one flat script each: a pass, a reviewer
+  approving broken code, a reviewer trying to write, the call past the cap, and (AI selector) a decision naming no
+  participant; an unattributed call is a trial whose author prompt lacks its marker. The fast tests run them through
+  the real worker as a plain process; `coding:offline` repeats them through the container, the relay and the
+  verifier container, in an image built for a headroom task (the repository task's fix lives in the roundtable
+  package, so the first image leaves it out).
+
 ## Paid-run driver
 
 `src/outcome-live.ts` (`coding:live`) ties the ledger, the gateway client, the credential reader, the trial runner
@@ -394,13 +418,14 @@ Nothing here fixes a model, an endpoint or a provider: they are flags.
 
 ```bash
 pnpm --filter robota-capability-agent-eval coding:live \
-  --arms <delegation,control | delegation | control> [--tasks <id,...>] [--rounds <n>] \
+  --arms <comma-separated: delegation, control, round-robin, ai-selector> [--tasks <id,...>] [--rounds <n>] \
   --trial-cap <calls per trial> --call-cap <calls in the run> --ceiling-usd <dollars> \
   --evidence <folder outside the repository and outside the temporary directory> \
   --credential-file <file> --credential-name <NAME> \
   --decision-rule <url of the posted rule comment, ending in #issuecomment-<id>> \
   --model <id> --endpoint <chat completions url> --provider <route name> \
   [--route-options <json object merged into every request>] \
+  [--role-routes '{"<author|reviewer|selector>":{"model":"<id>","provider":"<route>","routeOptions":{...}}}'] \
   [--basis-prompt-usd-per-million <x> --basis-completion-usd-per-million <y>] \
   [--base <host directory the container daemon can mount>] [--source <checkout>] [--revision <rev>] \
   [--node-image <image>] [--verifier-image <image>] \
@@ -423,6 +448,10 @@ pnpm --filter robota-capability-agent-eval coding:live \
   container gets no environment variable and no mount for it.
 - Every arm gets the same `--trial-cap`; `--call-cap` and `--ceiling-usd` go into the fresh ledger's header and
   cannot change. Without `--basis-*` flags the ledger basis is the highest rate the endpoint listing shows.
+- `--role-routes` puts roundtable roles on their own model and provider route (for example the reviewer on another
+  vendor's model through the same gateway). Each role is then held to its route's model and fields, the ledger header
+  pins every route of the run (one provider per model), each receipt is settled against the route its request named,
+  the preflight checks every route's catalog entry and listing, and the basis covers the dearest of them.
 - `--tasks` names frozen tasks from `KNOWN_CODING_TASKS` in run order (default: the six earlier tasks) and `--rounds`
   the counted trials per task and arm (default: the rule's three). The worker image is built and searched for the
   run's own tasks: the repository task's fix lives in a package the image otherwise keeps.

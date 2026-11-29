@@ -21,6 +21,9 @@
     "@robota-sdk/agent-product": "workspace:^",
     "@robota-sdk/agent-provider": "workspace:^",
     "@robota-sdk/agent-provider-replay": "workspace:^",
+    "@robota-sdk/agent-roundtable": "workspace:^",
+    "@robota-sdk/agent-roundtable-robota": "workspace:^",
+    "@robota-sdk/agent-session": "workspace:^",
     "@robota-sdk/agent-tools": "workspace:^",
     "openai": "^6.0.0"
   },

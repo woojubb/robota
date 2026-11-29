@@ -35,6 +35,7 @@ import type { ICodingTask } from './outcome-coding-tasks.js';
 import { createDockerLauncher } from './outcome-coding-trial.js';
 import { runContainerVerifier } from './outcome-coding-verify.js';
 import { planDelegationTrial } from './outcome-delegation-scripts.js';
+import { planRoundtableTrial } from './outcome-roundtable-scripts.js';
 import {
   DriverConfigError,
   runDriver,
@@ -144,7 +145,14 @@ async function main(): Promise<void> {
                 const plan =
                   arm === 'delegation'
                     ? planDelegationTrial(task, 'pass', projectDir)
-                    : planScriptedTrial(task, 'solve', projectDir);
+                    : arm === 'round-robin' || arm === 'ai-selector'
+                      ? planRoundtableTrial(
+                          task,
+                          'pass',
+                          projectDir,
+                          arm === 'ai-selector' ? 'ai' : 'round-robin',
+                        )
+                      : planScriptedTrial(task, 'solve', projectDir);
                 if (plan === undefined) throw new Error(`No scripted reply for ${task.id}`);
                 return plan.steps;
               },

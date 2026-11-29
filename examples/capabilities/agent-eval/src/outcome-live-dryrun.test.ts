@@ -10,8 +10,9 @@ import { CODING_TASKS, type ICodingTask } from './outcome-coding-tasks.js';
 import type { ILaunchInput, IWorkerLaunch } from './outcome-coding-trial.js';
 import { observeTree, type ICodingObservation } from './outcome-coding-verify.js';
 import { planDelegationTrial } from './outcome-delegation-scripts.js';
+import { planRoundtableTrial } from './outcome-roundtable-scripts.js';
 import { runDriver, type IDriverDeps, type IRuntime } from './outcome-live-driver.js';
-import { makeHarness, SECRET, type IHarness } from './outcome-live-testing.js';
+import { makeHarness, SECOND_ROUTE, SECRET, type IHarness } from './outcome-live-testing.js';
 
 const exampleDir = join(import.meta.dirname, '..');
 const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
@@ -71,7 +72,14 @@ function dryDeps(harness: IHarness): IDriverDeps {
         const plan =
           arm === 'delegation'
             ? planDelegationTrial(candidate, 'pass', projectDir)
-            : planScriptedTrial(candidate, 'solve', projectDir);
+            : arm === 'round-robin' || arm === 'ai-selector'
+              ? planRoundtableTrial(
+                  candidate,
+                  'pass',
+                  projectDir,
+                  arm === 'ai-selector' ? 'ai' : 'round-robin',
+                )
+              : planScriptedTrial(candidate, 'solve', projectDir);
         if (plan === undefined) throw new Error('no scripted reply');
         return plan.steps;
       },
@@ -129,6 +137,127 @@ test(
       assert.equal(summary.leakScan?.leaks, 0);
       assert.equal(countLeaksInPath(SECRET, harness.evidence).leaks, 0);
       assert.deepEqual(readdirSync(harness.base), []);
+    } finally {
+      await harness.close();
+    }
+  },
+);
+
+test(
+  'a dry run of the roundtable arms: real worker and relay, every role through the ledger gate',
+  options,
+  async () => {
+    const harness = await makeHarness();
+    try {
+      const result = await runDriver(
+        harness.config({
+          arms: ['control', 'round-robin', 'ai-selector'],
+          tasks: ['bug-repair'],
+          dryRun: true,
+          decisionRuleUrl: undefined,
+          deadlineMs: 90_000,
+        }),
+        dryDeps(harness),
+      );
+      const { summary } = result;
+      assert.equal(result.exitCode, 0, JSON.stringify([summary.halt, summary.cleanup]));
+      assert.equal(summary.slotsTotal, 6);
+      for (const arm of ['round-robin', 'ai-selector'] as const) {
+        assert.equal(summary.arms[arm]?.passes, 1);
+        assert.equal(summary.arms[arm]?.unknownCostTrials, 0);
+      }
+      assert.deepEqual(Object.keys(summary.arms['round-robin']?.byRole ?? {}).sort(), [
+        'author',
+        'reviewer',
+      ]);
+      assert.deepEqual(Object.keys(summary.arms['ai-selector']?.byRole ?? {}).sort(), [
+        'author',
+        'reviewer',
+        'selector',
+      ]);
+      // One request per admission: every chat request reached the gateway exactly once.
+      assert.equal(
+        harness.gateway.chatBodies.length,
+        Object.values(summary.arms).reduce(
+          (sum, arm) =>
+            sum +
+            (arm.byRole.agent?.calls ?? 0) +
+            (arm.byRole.author?.calls ?? 0) +
+            (arm.byRole.reviewer?.calls ?? 0) +
+            (arm.byRole.selector?.calls ?? 0),
+          0,
+        ) +
+          Object.values(summary.uncounted.byArm).reduce(
+            (sum, arm) =>
+              sum + Object.values(arm.byRole).reduce((acc, role) => acc + role.calls, 0),
+            0,
+          ),
+      );
+      assert.ok(summary.cleanup.every((check) => check.ok));
+      assert.equal(summary.leakScan?.leaks, 0);
+    } finally {
+      await harness.close();
+    }
+  },
+);
+
+test(
+  'a dry run with the reviewer on a second route: both routes pinned, each receipt settled against its own',
+  options,
+  async () => {
+    const harness = await makeHarness({ secondRoute: true });
+    try {
+      const result = await runDriver(
+        harness.config({
+          arms: ['round-robin'],
+          tasks: ['bug-repair'],
+          roleRoutes: {
+            reviewer: {
+              model: SECOND_ROUTE.model,
+              provider: SECOND_ROUTE.provider,
+              routeOptions: { routing: { only: [SECOND_ROUTE.provider] } },
+            },
+          },
+          dryRun: true,
+          decisionRuleUrl: undefined,
+          deadlineMs: 90_000,
+        }),
+        dryDeps(harness),
+      );
+      const { summary } = result;
+      assert.equal(result.exitCode, 0, JSON.stringify([summary.halt, summary.cleanup]));
+      assert.equal(summary.arms['round-robin']?.passes, 1);
+      const header = summary.ledger?.header as { routes: { model: string; provider: string }[] };
+      assert.deepEqual(
+        header.routes.map((route) => route.model),
+        [harness.config().model, SECOND_ROUTE.model],
+      );
+      // The preflight checked both routes' catalog entries and listings.
+      assert.equal(
+        summary.preflight.filter((check) => check.name === 'endpoint listing parses' && check.ok)
+          .length,
+        2,
+      );
+      const bodies = harness.gateway.chatBodies.map(
+        (body) =>
+          JSON.parse(body) as { model: string; routing?: unknown; messages: { content: string }[] },
+      );
+      const reviewer = bodies.filter((body) =>
+        body.messages[0]?.content.includes('[eval-role:reviewer]'),
+      );
+      const author = bodies.filter((body) =>
+        body.messages[0]?.content.includes('[eval-role:author]'),
+      );
+      assert.ok(reviewer.length > 0 && author.length > 0);
+      assert.ok(reviewer.every((body) => body.model === SECOND_ROUTE.model));
+      assert.ok(
+        reviewer.every(
+          (body) =>
+            JSON.stringify(body.routing) === JSON.stringify({ only: [SECOND_ROUTE.provider] }),
+        ),
+      );
+      assert.ok(author.every((body) => body.model === harness.config().model));
+      assert.equal(summary.arms['round-robin']?.unknownCostTrials, 0);
     } finally {
       await harness.close();
     }
