@@ -665,6 +665,14 @@ __PRODUCT_CLI_NAME__ secure verify [--recovery]             # unlock and check t
 __PRODUCT_CLI_NAME__ secure change-passphrase [--recovery]  # set a new passphrase
 ```
 
+On macOS, the terminal and the background runtime refuse every debugger attach while secure mode is on,
+so another program of your account cannot read the open keys from their memory (Linux makes those
+processes non-dumpable for the same reason). To debug one of them, start it with
+`__PRODUCT_ENV_PREFIX__ALLOW_DEBUGGER_ATTACH=1`: that process can be attached to, and for that reason it
+refuses to open the keys, saying so and naming the variable. It still writes sealed conversations, and
+you unlock again by starting it without the variable. For a background runtime, set it where you start
+the session or daemon.
+
 A passphrase or recovery key is typed at an interactive terminal when asked. It is never an
 argument and is never read from the environment, a pipe or a file, so the agent's shell tool cannot
 run these commands for you. `secure enable` needs every session closed and refuses while plaintext

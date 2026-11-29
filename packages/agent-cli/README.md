@@ -501,6 +501,10 @@ it reports before trying again; it never silently discards a conversation or a f
 Secure CLI conversations are available on macOS and Linux. Windows keeps plaintext
 CLI conversations; `secure enable` and secure session startup refuse there. Secure desktop
 conversations are available on macOS.
+On macOS the terminal and the background runtime refuse debugger attach while secure mode is on, so
+another program of your account cannot read the open keys from memory. Set
+`ROBOTA_ALLOW_DEBUGGER_ATTACH=1` to debug one of them; that process then refuses to open the keys and
+says so.
 While secure mode is on, new conversations use the dedicated `secure-v1` storage area. The desktop
 app requires **File → Unlock Secure Conversation…** after opening; closing or reloading its window
 locks the session and discards unsent drafts and attachment paths. `secure disable` requires terminal

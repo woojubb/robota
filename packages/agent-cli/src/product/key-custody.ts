@@ -38,6 +38,7 @@ import {
   warnSealingKeyMismatch,
   type ISealingKeyMismatch,
 } from '../secure/sealing-key-warning.js';
+import { readKeysRefusal } from '../secure/debugger-attach.js';
 import { unlockAtTerminal } from '../secure/secure-conversations.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { productKeyHolder } from './session-sealing.js';
@@ -119,6 +120,8 @@ export interface IProcessKeyCustodyOptions {
   readonly openTerminal?: () => ISecretTerminalSession | undefined;
   /** Whether this process has a debugger inspector open; defaults to asking the runtime. */
   readonly inspectorOpen?: () => boolean;
+  /** Why this process opens no read keys while it stays debuggable, or `undefined`; defaults to the runtime's record. */
+  readonly readKeysRefusal?: () => string | undefined;
   /**
    * The stream the person's keys arrive on, read when the keys open. Defaults to this process's stdin,
    * which the terminal UI reads too.
@@ -164,6 +167,7 @@ export function createProcessKeyCustody(options: IProcessKeyCustodyOptions): IPr
   const openTerminal = options.openTerminal ?? (() => openSecureTerminal());
   const keysInput = options.input ?? (() => process.stdin);
   const inspectorOpen = options.inspectorOpen ?? (() => isInspectorOpen());
+  const refusesReadKeys = options.readKeysRefusal ?? readKeysRefusal;
   const cliName = productRuntime.vocabulary.cliName;
   let channel: IKeyCustodyChannel | undefined;
   let open: Promise<IUnlockAnswer> | undefined;
@@ -193,6 +197,12 @@ export function createProcessKeyCustody(options: IProcessKeyCustodyOptions): IPr
   const askHere = async (line: string): Promise<IUnlockAnswer> => {
     // Nothing is asked in a process a debugger can read: the passphrase and the keys would be in it.
     if (inspectorOpen()) return { readability: 'unavailable', notices: [INSPECTOR_OPEN_NOTICE] };
+    // Nor in one that stays open to a debugger attach by the developer's choice: asked before the
+    // passphrase is typed, not after.
+    const refusal = refusesReadKeys();
+    if (refusal !== undefined) {
+      return { readability: 'unavailable', notices: [`The keys stay locked: ${refusal}.`] };
+    }
     const before = store.load();
     if (before.status === 'missing') {
       return {
@@ -346,6 +356,7 @@ export function productKeyCustody(
     readonly openTerminal?: () => ISecretTerminalSession | undefined;
     readonly input?: IProcessKeyCustodyOptions['input'];
     readonly inspectorOpen?: IProcessKeyCustodyOptions['inspectorOpen'];
+    readonly readKeysRefusal?: IProcessKeyCustodyOptions['readKeysRefusal'];
   } = {},
 ): IProcessKeyCustody | undefined {
   const holder = productKeyHolder(runtime);
@@ -360,5 +371,6 @@ export function productKeyCustody(
     ...(options.openTerminal === undefined ? {} : { openTerminal: options.openTerminal }),
     ...(options.input === undefined ? {} : { input: options.input }),
     ...(options.inspectorOpen === undefined ? {} : { inspectorOpen: options.inspectorOpen }),
+    ...(options.readKeysRefusal === undefined ? {} : { readKeysRefusal: options.readKeysRefusal }),
   });
 }
