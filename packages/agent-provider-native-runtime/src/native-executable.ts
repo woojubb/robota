@@ -123,37 +123,30 @@ interface ISdkManifest {
   platforms?: Record<string, { binary?: unknown; checksum?: unknown } | undefined>;
 }
 
-const verified = new Map<string, Promise<IVerifiedExecutable>>();
-
 /**
- * Locate the pinned SDK's executable for this machine and verify it. The installed SDK must be the
- * pinned release, its manifest must name the pinned executable version and checksum, and the file
- * must hash to the checksum kept in this package. The result is cached per process.
+ * Locate the pinned SDK's executable for this machine inside the install root and verify it. The
+ * installed SDK must be the pinned release, its manifest must name the pinned executable version and
+ * checksum, and the file must hash to the checksum kept in this package.
  */
-export function resolvePinnedExecutable(provider: string): Promise<IVerifiedExecutable> {
+export async function resolvePinnedExecutable(
+  provider: string,
+  root: string,
+): Promise<IVerifiedExecutable> {
   const platform = nativePlatformKey();
-  const cached = verified.get(platform);
-  if (cached) return cached;
-  const pending = locateAndVerify(provider, platform);
-  verified.set(platform, pending);
-  pending.catch(() => verified.delete(platform));
-  return pending;
-}
-
-async function locateAndVerify(provider: string, platform: string): Promise<IVerifiedExecutable> {
   const sha256 = PINNED_NATIVE_RUNTIME.checksums[platform];
   if (sha256 === undefined)
     throw refusal(provider, `no pinned native executable exists for ${platform}`);
-  const requireHere = createRequire(import.meta.url);
+  // Resolved from the root alone, never from the workspace or this package.
+  const requireFromRoot = createRequire(join(root, 'package.json'));
   let sdkManifestPath: string;
   try {
     // The SDK exports no `package.json`; its entry module sits at the package root.
     sdkManifestPath = join(
-      dirname(requireHere.resolve(PINNED_NATIVE_RUNTIME.sdkPackage)),
+      dirname(requireFromRoot.resolve(PINNED_NATIVE_RUNTIME.sdkPackage)),
       'package.json',
     );
   } catch {
-    throw refusal(provider, 'the pinned native SDK is not installed');
+    throw refusal(provider, 'the pinned native SDK is not installed in the root');
   }
   const sdkPackage = JSON.parse(readFileSync(sdkManifestPath, 'utf8')) as {
     name?: unknown;

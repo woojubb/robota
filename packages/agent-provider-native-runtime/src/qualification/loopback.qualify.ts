@@ -6,6 +6,10 @@
  * credential. Each scenario drives one managed Session turn through the durable host journal and
  * checks what the host recorded, what the simulated service received and what the native process
  * could see. No real credential and no outbound connection are involved.
+ *
+ * Local only, never part of `test`; it needs an install root (see docs/README.md):
+ *   pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root <dir>
+ *   NATIVE_RUNTIME_ROOT=<dir> pnpm --filter @robota-sdk/agent-provider-native-runtime qualify
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -27,7 +31,12 @@ import { Session } from '@robota-sdk/agent-session';
 import { NodeExecutionJournalStore } from '@robota-sdk/agent-session/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { NativeRuntimeProvider, PINNED_NATIVE_RUNTIME, resolvePinnedExecutable } from '../index.js';
+import {
+  INSTALL_COMMAND,
+  loadNativeRuntime,
+  NativeRuntimeProvider,
+  PINNED_NATIVE_RUNTIME,
+} from '../index.js';
 import { NATIVE_CREDENTIAL_VARIABLE, sandboxProfile } from '../native-process.js';
 import {
   startSimulatedModelApi,
@@ -36,6 +45,7 @@ import {
 } from './simulated-model-api.js';
 
 const supported = process.platform === 'darwin';
+const NATIVE_ROOT = process.env['NATIVE_RUNTIME_ROOT'];
 const PROMPT_MARKER = `qualification-prompt-${randomBytes(6).toString('hex')}`;
 // Shaped like a subscription token so the executable routes it as one; built at run time so no
 // token-shaped literal is stored in the repository.
@@ -113,6 +123,7 @@ function createSession(sessionId: string, deny: readonly string[] = []) {
   const provider = new NativeRuntimeProvider({
     name: 'native-runtime',
     credential: SYNTHETIC_CREDENTIAL,
+    nativeRoot: NATIVE_ROOT,
     baseURL: harness.api.baseURL,
     network: 'loopback',
     scratchRoot: harness.scratchRoot,
@@ -219,6 +230,8 @@ function createSession(sessionId: string, deny: readonly string[] = []) {
 
 describe.skipIf(!supported)('native runtime loopback qualification', () => {
   beforeAll(async () => {
+    if (NATIVE_ROOT === undefined || NATIVE_ROOT.length === 0)
+      throw new Error(`Set NATIVE_RUNTIME_ROOT to a root created with \`${INSTALL_COMMAND}\`.`);
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'native-qualification-')));
     const scratchRoot = join(root, 'scratch');
     const sessions = join(root, 'sessions');
@@ -232,8 +245,10 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     if (harness) rmSync(harness.root, { recursive: true, force: true });
   });
 
-  it('verifies the pinned executable against its checksum', async () => {
-    const executable = await resolvePinnedExecutable('native-runtime');
+  it('loads the SDK from the install root and verifies the pinned executable', async () => {
+    const { executable, root } = await loadNativeRuntime('native-runtime', NATIVE_ROOT);
+    expect(root).toBe(realpathSync(NATIVE_ROOT!));
+    expect(executable.path.startsWith(`${root}/node_modules/`)).toBe(true);
     expect(executable.version).toBe(PINNED_NATIVE_RUNTIME.executableVersion);
     expect(executable.sha256).toBe(PINNED_NATIVE_RUNTIME.checksums[executable.platform]);
   });

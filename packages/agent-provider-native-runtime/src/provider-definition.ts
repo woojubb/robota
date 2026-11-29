@@ -12,9 +12,13 @@ export const NATIVE_RUNTIME_PROVIDER_TYPE = 'native-runtime';
  * The definition a local host adds to its own provider registry. The profile holds a credential
  * reference (`apiKey: "$ENV:NAME"` or `apiKeyRef`), which the host resolves for this provider only;
  * the provider reads no environment of its own, so nothing else decides where the credential goes.
+ * The install root is the host's explicit choice, never discovered.
  */
 export function createNativeRuntimeProviderDefinition(
-  options: Pick<INativeRuntimeProviderOptions, 'network' | 'scratchRoot' | 'onStderr'> = {},
+  options: Pick<
+    INativeRuntimeProviderOptions,
+    'nativeRoot' | 'network' | 'scratchRoot' | 'onStderr'
+  >,
 ): IProviderDefinition<IManagedRunProvider> {
   return {
     type: NATIVE_RUNTIME_PROVIDER_TYPE,

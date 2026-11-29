@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -13,8 +13,66 @@ import {
   nativeEnvironment,
   sandboxProfile,
 } from '../native-process.js';
+import {
+  BRIDGE_FILE,
+  BRIDGE_SOURCE,
+  INSTALL_LOCK,
+  INSTALL_MANIFEST,
+  loadNativeRuntime,
+  verifyInstallRoot,
+} from '../native-root.js';
 import { createToolNameMapping } from '../tool-name-mapping.js';
 import { FAKE_EXECUTABLE } from './fake-native-runtime.js';
+
+describe('native runtime install root', () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'native-root-test-'));
+    chmodSync(root, 0o700);
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  it('keeps the native SDK out of the workspace dependency graph', () => {
+    const manifest = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
+    expect(names.filter((name) => name.startsWith('@anthropic-ai/'))).toEqual([]);
+    // The install manifest is the one place the pinned SDK is named.
+    expect(INSTALL_MANIFEST).toMatchObject({
+      dependencies: { '@anthropic-ai/claude-agent-sdk': '0.3.329' },
+    });
+  });
+
+  it('refuses a missing root and names the install command', async () => {
+    await expect(loadNativeRuntime('p', undefined)).rejects.toThrow('install-native-runtime');
+    await expect(loadNativeRuntime('p', join(root, 'absent'))).rejects.toThrow(
+      /does not exist; install it with `pnpm --filter @robota-sdk\/agent-provider-native-runtime install-native-runtime -- --root /u,
+    );
+    expect(() => verifyInstallRoot('p', 'relative/root')).toThrow('is not an absolute path');
+  });
+
+  it('refuses a root that was not installed from the committed manifest', () => {
+    expect(() => verifyInstallRoot('p', root)).toThrow('is not installed');
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: {} }));
+    expect(() => verifyInstallRoot('p', root)).toThrow('holds a different manifest');
+    writeFileSync(join(root, 'package.json'), JSON.stringify(INSTALL_MANIFEST));
+    writeFileSync(join(root, 'package-lock.json'), JSON.stringify(INSTALL_LOCK));
+    writeFileSync(join(root, BRIDGE_FILE), `${BRIDGE_SOURCE}export const extra = 1;\n`);
+    expect(() => verifyInstallRoot('p', root)).toThrow('holds a different bridge module');
+    writeFileSync(join(root, BRIDGE_FILE), BRIDGE_SOURCE);
+    // npm's own record of what it installed must carry the committed versions and integrity.
+    expect(() => verifyInstallRoot('p', root)).toThrow('is not installed');
+  });
+
+  it('refuses a root other users can write', () => {
+    chmodSync(root, 0o770);
+    expect(() => verifyInstallRoot('p', root)).toThrow('is writable by other users');
+  });
+});
 
 const schema = (name: string) => ({
   name,

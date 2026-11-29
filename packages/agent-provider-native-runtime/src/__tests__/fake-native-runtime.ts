@@ -1,13 +1,10 @@
+// The tool-server library is a test-only dependency here; at run time the provider takes it from
+// the install root, so the unit tests exercise the same library through the same slice.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type {
-  Options,
-  PermissionResult,
-  SDKMessage,
-  SDKUserMessage,
-} from '@anthropic-ai/claude-agent-sdk';
 import type {
   IManagedToolReceipt,
   IManagedTurnHost,
@@ -18,7 +15,25 @@ import type {
 
 import { NATIVE_CALL_ID_META_KEY } from '../host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME, type IVerifiedExecutable } from '../native-executable.js';
-import type { INativeQuery, INativeRuntimeDependencies } from '../native-runtime-provider.js';
+import type { INativeRuntimeDependencies } from '../native-runtime-provider.js';
+import type {
+  INativeQuery,
+  INativeQueryOptions,
+  INativeUserMessage,
+  IToolServerInstance,
+  IToolServerModule,
+  TNativePermissionResult,
+} from '../native-sdk.js';
+
+type Options = INativeQueryOptions;
+type PermissionResult = TNativePermissionResult;
+type SDKMessage = unknown;
+
+const TOOL_SERVER_LIBRARY = {
+  McpServer,
+  CallToolRequestSchema,
+  ListToolsRequestSchema,
+} as unknown as IToolServerModule;
 
 /** One model tool call the fake native runtime streams, and how it then behaves for that call. */
 export interface IFakeCall {
@@ -46,7 +61,7 @@ export interface IFakeScript {
 export interface IFakeRun {
   readonly dependencies: Partial<INativeRuntimeDependencies>;
   readonly queries: Options[];
-  readonly permissions: { id: string; decision: Promise<PermissionResult | null> }[];
+  readonly permissions: { id: string; decision: Promise<PermissionResult> }[];
   readonly toolResults: { id: string; isError: boolean; text: string }[];
 }
 
@@ -71,7 +86,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
   const permissions: IFakeRun['permissions'] = [];
   const toolResults: IFakeRun['toolResults'] = [];
   const createQuery = (params: {
-    prompt: AsyncIterable<SDKUserMessage>;
+    prompt: AsyncIterable<INativeUserMessage>;
     options: Options;
   }): INativeQuery => {
     const { options } = params;
@@ -80,7 +95,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
       const prompt = params.prompt[Symbol.asyncIterator]();
       await prompt.next();
       const config = options.mcpServers?.['host'] as
-        { instance: McpServer; tools?: unknown } | undefined;
+        { instance: IToolServerInstance; tools?: unknown } | undefined;
       const client = new Client({ name: 'fake-native', version: '0' });
       const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
       await config!.instance.connect(serverTransport);
@@ -107,7 +122,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
             message: { id: `msg_${messageNumber}`, usage: { input_tokens: 3, output_tokens: 1 } },
           },
         });
-        const asked: Promise<PermissionResult | null>[] = [];
+        const asked: Promise<PermissionResult>[] = [];
         for (const [index, call] of frame.entries()) {
           yield message({
             type: 'stream_event',
@@ -134,10 +149,9 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
           });
           if (call.permission !== 'skip') {
             // Asked as soon as the block ends, as the executable does for a streamed call.
-            const decision = options.canUseTool!(call.name, call.permissionInput ?? call.input, {
+            const decision = options.canUseTool(call.name, call.permissionInput ?? call.input, {
               signal: new AbortController().signal,
               toolUseID: call.id,
-              requestId: `request_${call.id}`,
               mcpServer: { name: 'host', source: 'sdk' },
             });
             permissions.push({ id: call.id, decision });
@@ -210,11 +224,15 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
   };
   return {
     dependencies: {
-      resolveExecutable: async () => FAKE_EXECUTABLE,
+      loadRuntime: async () => ({
+        root: '/fake/root',
+        executable: FAKE_EXECUTABLE,
+        query: createQuery,
+        toolServer: TOOL_SERVER_LIBRARY,
+      }),
       createLauncher: () => () => {
         throw new Error('The fake runtime never launches a process');
       },
-      createQuery,
     },
     queries,
     permissions,

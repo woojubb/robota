@@ -28,7 +28,12 @@ function provider(script: IFakeScript) {
   return {
     fake,
     provider: new NativeRuntimeProvider(
-      { name: 'native-runtime', credential: 'synthetic-credential', scratchRoot },
+      {
+        name: 'native-runtime',
+        credential: 'synthetic-credential',
+        nativeRoot: '/fake/root',
+        scratchRoot,
+      },
       fake.dependencies,
     ),
   };
@@ -141,7 +146,7 @@ describe('NativeRuntimeProvider', () => {
       },
     });
     const native = new NativeRuntimeProvider(
-      { name: 'native-runtime', credential: 'c', scratchRoot },
+      { name: 'native-runtime', credential: 'c', nativeRoot: '/fake/root', scratchRoot },
       fake.dependencies,
     );
     const { host, batches } = fakeHost();
@@ -231,7 +236,7 @@ describe('NativeRuntimeProvider', () => {
       ),
     ).rejects.toThrow('continuing an earlier conversation is not qualified');
     const unconfigured = new NativeRuntimeProvider(
-      { name: 'native-runtime', credential: undefined, scratchRoot },
+      { name: 'native-runtime', credential: undefined, nativeRoot: '/fake/root', scratchRoot },
       fake.dependencies,
     );
     expect(unconfigured.validateConfig()).toBe(false);

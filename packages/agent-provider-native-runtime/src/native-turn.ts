@@ -1,14 +1,6 @@
 import { isUniversalValueEqual } from '@robota-sdk/agent-core';
 
 import type {
-  CanUseTool,
-  HookCallback,
-  PermissionResult,
-  SDKMessage,
-  SDKUserMessage,
-} from '@anthropic-ai/claude-agent-sdk';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type {
   IManagedToolReceipt,
   IManagedTurnHost,
   IToolCall,
@@ -27,8 +19,16 @@ import {
   type IToolNameMapping,
 } from './tool-name-mapping.js';
 
-type TStreamEvent = Extract<SDKMessage, { type: 'stream_event' }>['event'];
+import type {
+  INativeUserMessage,
+  IToolServerResult,
+  TNativeCanUseTool,
+  TNativeHookCallback,
+  TNativePermissionResult,
+} from './native-sdk.js';
+
 type TPlainObject = Record<string, TUniversalValue>;
+type TRecord = Record<string, unknown>;
 
 interface IAssembledBlock {
   kind: 'text' | 'tool' | 'thinking';
@@ -74,6 +74,16 @@ function deferred(): IDeferred {
   return { promise, resolve, reject };
 }
 
+function record(value: unknown): TRecord | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as TRecord)
+    : undefined;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === 'string' ? value : undefined;
+}
+
 function plainObject(value: unknown): TPlainObject | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
   if (Object.getPrototypeOf(value) !== Object.prototype) return undefined;
@@ -84,14 +94,19 @@ function plainObject(value: unknown): TPlainObject | undefined {
   }
 }
 
+function sameObject(left: TPlainObject, right: unknown): boolean {
+  const other = plainObject(right);
+  return other !== undefined && isUniversalValueEqual(left, other);
+}
+
 function tokens(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
 /**
- * One managed turn on one native process. Every native report is checked against the host's own
- * record before the turn may succeed, and the first violation is latched: from then on the turn
- * fails, whatever the native runtime later reports.
+ * One managed turn on one native process. Native messages arrive untyped; each is checked against
+ * the host's own record before the turn may succeed, and the first violation is latched: from then
+ * on the turn fails, whatever the native runtime later reports.
  */
 export class NativeTurn {
   readonly abortController = new AbortController();
@@ -108,7 +123,7 @@ export class NativeTurn {
   #inventoryVerified = false;
   #current: IAssembledMessage | undefined;
   #final: { id: string; text: string } | undefined;
-  #result: Extract<SDKMessage, { type: 'result' }> | undefined;
+  #result: { subtype: string | undefined; isError: boolean; text: string | undefined } | undefined;
 
   constructor(provider: string, mapping: IToolNameMapping, host: IManagedTurnHost) {
     this.#provider = provider;
@@ -137,13 +152,13 @@ export class NativeTurn {
   }
 
   /** The single user message, held open until the turn ends so the process keeps its input. */
-  async *prompt(text: string): AsyncGenerator<SDKUserMessage> {
-    yield { type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null };
+  async *prompt(content: string): AsyncGenerator<INativeUserMessage> {
+    yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null };
     await this.#ended.promise;
   }
 
-  readonly canUseTool: CanUseTool = async (toolName, input, options): Promise<PermissionResult> => {
-    const deny = (message: string): PermissionResult => ({
+  readonly canUseTool: TNativeCanUseTool = async (toolName, input, options) => {
+    const deny = (message: string): TNativePermissionResult => ({
       behavior: 'deny',
       message,
       interrupt: true,
@@ -153,10 +168,10 @@ export class NativeTurn {
       this.#refuse(`the native runtime asked to run ${toolName}, which the host did not offer`);
       return deny('This tool is not available.');
     }
+    const server = options.mcpServer;
     if (
       options.agentID !== undefined ||
-      (options.mcpServer !== undefined &&
-        (options.mcpServer.name !== HOST_TOOL_SERVER_NAME || options.mcpServer.source !== 'sdk'))
+      (server !== undefined && (server.name !== HOST_TOOL_SERVER_NAME || server.source !== 'sdk'))
     ) {
       this.#refuse(`a permission request for ${toolName} did not come from the host tool server`);
       return deny('This tool is not available.');
@@ -172,11 +187,7 @@ export class NativeTurn {
       return deny('The turn has ended.');
     }
     const call = this.#calls.get(id);
-    if (
-      call === undefined ||
-      call.entry !== entry ||
-      !isUniversalValueEqual(call.input, plainObject(input))
-    ) {
+    if (call === undefined || call.entry !== entry || !sameObject(call.input, input)) {
       this.#refuse(`the permission request for native call ${id} differs from the admitted frame`);
       return deny('The call differs from the admitted frame.');
     }
@@ -188,15 +199,16 @@ export class NativeTurn {
     return { behavior: 'allow', updatedInput: structuredClone(call.input), toolUseID: id };
   };
 
-  readonly preToolUse: HookCallback = async (input) => {
+  readonly preToolUse: TNativeHookCallback = async (input) => {
+    const hook = record(input);
+    const name = text(hook?.['tool_name']);
     if (
-      input.hook_event_name === 'PreToolUse' &&
-      this.#mapping.byNative(input.tool_name) !== undefined
+      hook?.['hook_event_name'] === 'PreToolUse' &&
+      name !== undefined &&
+      this.#mapping.byNative(name) !== undefined
     )
       return {};
-    this.#refuse(
-      `the native runtime started ${'tool_name' in input ? String(input.tool_name) : 'a tool'}, which the host did not offer`,
-    );
+    this.#refuse(`the native runtime started ${name ?? 'a tool'}, which the host did not offer`);
     return {
       continue: false,
       hookSpecificOutput: {
@@ -208,8 +220,8 @@ export class NativeTurn {
   };
 
   /** A host tool call from the native runtime, answered only with the host's settled receipt. */
-  readonly handleToolCall = async (request: IHostToolCall): Promise<CallToolResult> => {
-    const refused = (reason: string): CallToolResult => {
+  readonly handleToolCall = async (request: IHostToolCall): Promise<IToolServerResult> => {
+    const refused = (reason: string): IToolServerResult => {
       this.#refuse(reason);
       return { isError: true, content: [{ type: 'text', text: 'The host refused this call.' }] };
     };
@@ -224,7 +236,7 @@ export class NativeTurn {
     const call = this.#calls.get(id);
     if (call === undefined) return refused(`host tool call ${id} was never admitted by the host`);
     if (!call.approved) return refused(`host tool call ${id} bypassed the permission gate`);
-    if (call.entry !== entry || !isUniversalValueEqual(call.input, plainObject(request.arguments)))
+    if (call.entry !== entry || !sameObject(call.input, request.arguments))
       return refused(`host tool call ${id} differs from the admitted frame`);
     if (call.handled) return refused(`host tool call ${id} was delivered twice`);
     call.handled = true;
@@ -239,9 +251,9 @@ export class NativeTurn {
     }
     if (this.#failure !== undefined)
       return { isError: true, content: [{ type: 'text', text: 'The turn has ended.' }] };
-    const { text, isError } = toolResultText(receipt.result);
+    const settled = toolResultText(receipt.result);
     call.delivered = true;
-    return { isError, content: [{ type: 'text', text }] };
+    return { isError: settled.isError, content: [{ type: 'text', text: settled.text }] };
   };
 
   #admission(id: string): IDeferred {
@@ -256,162 +268,182 @@ export class NativeTurn {
   }
 
   /** Consume one native message. Returns true once the turn is decided: a result or a latched failure. */
-  observe(message: SDKMessage): boolean {
+  observe(value: unknown): boolean {
     if (this.#failure !== undefined) return true;
-    if (
-      'parent_tool_use_id' in message &&
-      message.parent_tool_use_id !== null &&
-      message.parent_tool_use_id !== undefined
-    ) {
-      this.#refuse('the native runtime started nested agent activity');
-      return false;
+    const message = record(value);
+    if (message === undefined) {
+      this.#refuse('the native runtime sent a message that is not an object');
+      return true;
     }
-    switch (message.type) {
+    const parent = message['parent_tool_use_id'];
+    if (parent !== undefined && parent !== null) {
+      this.#refuse('the native runtime started nested agent activity');
+      return true;
+    }
+    switch (message['type']) {
       case 'system':
-        if (message.subtype === 'init') this.#verifyInventory(message);
-        else if (message.subtype === 'compact_boundary')
+        if (message['subtype'] === 'init') this.#verifyInventory(message);
+        else if (message['subtype'] === 'compact_boundary')
           this.#refuse(
             'the native runtime compacted its context, which the host journal cannot follow',
           );
-        return false;
+        break;
       case 'stream_event':
         if (!this.#inventoryVerified)
           this.#refuse('the native runtime streamed before its tool inventory was verified');
-        else this.#stream(message.event);
-        return false;
+        else this.#stream(record(message['event']));
+        break;
       case 'assistant':
-        this.#reportAssistant(message.message.content);
-        return false;
+        this.#reportAssistant(record(message['message'])?.['content']);
+        break;
       case 'user':
-        this.#reportToolResults(message.message.content);
-        return false;
+        this.#reportToolResults(record(message['message'])?.['content']);
+        break;
       case 'result':
-        this.#result = message;
+        this.#result = {
+          subtype: text(message['subtype']),
+          isError: message['is_error'] === true,
+          text: text(message['result']),
+        };
         this.#ended.resolve();
         return true;
       default:
-        return false;
+        break;
     }
+    return this.#failure !== undefined;
   }
 
-  #verifyInventory(init: Extract<SDKMessage, { type: 'system'; subtype: 'init' }>): void {
-    const tools = new Set(init.tools);
+  #verifyInventory(init: TRecord): void {
+    const reported = init['tools'];
+    const tools = Array.isArray(reported) ? reported : [];
     const expected = this.#mapping.nativeNames;
     const sameTools =
-      tools.size === expected.size && [...tools].every((name) => expected.has(name));
-    const servers = init.mcp_servers;
+      tools.length === expected.size &&
+      tools.every((name) => typeof name === 'string' && expected.has(name)) &&
+      new Set(tools).size === tools.length;
+    const servers = Array.isArray(init['mcp_servers']) ? init['mcp_servers'].map(record) : [];
+    const server = servers[0];
     const onlyHostServer =
       servers.length === 1 &&
-      servers[0]!.name === HOST_TOOL_SERVER_NAME &&
-      servers[0]!.status === 'connected' &&
-      (servers[0]!.source === undefined || servers[0]!.source === 'sdk');
-    if (init.claude_code_version !== PINNED_NATIVE_RUNTIME.executableVersion)
-      return this.#refuse(`the native runtime reports version ${init.claude_code_version}`);
+      server?.['name'] === HOST_TOOL_SERVER_NAME &&
+      server['status'] === 'connected' &&
+      (server['source'] === undefined || server['source'] === 'sdk');
+    const plugins = Array.isArray(init['plugins']) ? init['plugins'].map(record) : undefined;
+    const version = text(init['claude_code_version']);
+    if (version !== PINNED_NATIVE_RUNTIME.executableVersion)
+      return this.#refuse(`the native runtime reports version ${version ?? 'none'}`);
     if (!sameTools)
       return this.#refuse(
-        `the native tool inventory is not the host's tools: ${[...tools].sort().join(', ')}`,
+        `the native tool inventory is not the host's tools: ${tools.map(String).sort().join(', ')}`,
       );
     if (!onlyHostServer)
       return this.#refuse('the native runtime connected tool servers other than the host');
-    if (init.plugins.length > 0)
+    if (plugins === undefined || plugins.length > 0)
       return this.#refuse(
-        `the native runtime loaded plugins: ${init.plugins.map((plugin) => `${plugin.name} (${plugin.path})`).join(', ')}`,
+        `the native runtime loaded plugins: ${(plugins ?? []).map((plugin) => `${String(plugin?.['name'])} (${String(plugin?.['path'])})`).join(', ')}`,
       );
-    if (init.permissionMode !== 'default')
-      return this.#refuse(`the native permission mode is ${init.permissionMode}`);
-    if (init.apiKeySource !== 'none')
+    if (init['permissionMode'] !== 'default')
+      return this.#refuse(`the native permission mode is ${String(init['permissionMode'])}`);
+    if (init['apiKeySource'] !== 'none')
       return this.#refuse(
         'the native runtime chose a credential other than the one this provider bound',
       );
     this.#inventoryVerified = true;
   }
 
-  #stream(event: TStreamEvent): void {
-    switch (event.type) {
+  #stream(event: TRecord | undefined): void {
+    const index = typeof event?.['index'] === 'number' ? event['index'] : -1;
+    switch (event?.['type']) {
       case 'message_start': {
         if (this.#current !== undefined)
           return this.#refuse('the native runtime interleaved two model messages');
         if (this.#final !== undefined)
           return this.#refuse('the native runtime continued after its final answer');
-        const id = event.message.id;
-        if (typeof id !== 'string' || id.length === 0 || this.#messageIds.has(id))
+        const message = record(event['message']);
+        const id = text(message?.['id']);
+        if (id === undefined || id.length === 0 || this.#messageIds.has(id))
           return this.#refuse('a native model message has no unique identity');
         this.#messageIds.add(id);
-        const usage = event.message.usage;
+        const usage = record(message?.['usage']);
         this.#current = {
           id,
           blocks: new Map(),
           inputTokens:
-            tokens(usage.input_tokens) +
-            tokens(usage.cache_creation_input_tokens) +
-            tokens(usage.cache_read_input_tokens),
-          outputTokens: tokens(usage.output_tokens),
+            tokens(usage?.['input_tokens']) +
+            tokens(usage?.['cache_creation_input_tokens']) +
+            tokens(usage?.['cache_read_input_tokens']),
+          outputTokens: tokens(usage?.['output_tokens']),
         };
         return;
       }
       case 'content_block_start': {
         const current = this.#open();
         if (current === undefined) return;
-        const block = event.content_block;
-        if (block.type === 'text')
-          current.blocks.set(event.index, { kind: 'text', text: block.text, json: '' });
-        else if (block.type === 'tool_use') {
+        const block = record(event['content_block']);
+        const type = text(block?.['type']);
+        if (type === 'text')
+          current.blocks.set(index, { kind: 'text', text: text(block?.['text']) ?? '', json: '' });
+        else if (type === 'tool_use') {
+          const name = text(block?.['name']) ?? '';
           // Refused as soon as the name is known: the native runtime answers an unknown tool on its
           // own, possibly before the message ends.
-          if (this.#mapping.byNative(block.name) === undefined)
-            return this.#refuse(`the model asked for ${block.name}, which the host did not offer`);
-          current.blocks.set(event.index, {
+          if (this.#mapping.byNative(name) === undefined)
+            return this.#refuse(`the model asked for ${name}, which the host did not offer`);
+          current.blocks.set(index, {
             kind: 'tool',
             text: '',
-            id: block.id,
-            name: block.name,
+            id: text(block?.['id']),
+            name,
             json: '',
           });
-        } else if (block.type === 'thinking' || block.type === 'redacted_thinking')
-          current.blocks.set(event.index, { kind: 'thinking', text: '', json: '' });
-        else this.#refuse(`the model used a provider-hosted capability (${block.type})`);
+        } else if (type === 'thinking' || type === 'redacted_thinking')
+          current.blocks.set(index, { kind: 'thinking', text: '', json: '' });
+        else this.#refuse(`the model used a provider-hosted capability (${String(type)})`);
         return;
       }
       case 'content_block_delta': {
-        const block = this.#open()?.blocks.get(event.index);
+        const block = this.#open()?.blocks.get(index);
         if (block === undefined) return this.#refuse('a native stream delta has no open block');
-        const delta = event.delta;
-        if (delta.type === 'text_delta' && block.kind === 'text') block.text += delta.text;
-        else if (delta.type === 'input_json_delta' && block.kind === 'tool')
-          block.json += delta.partial_json;
-        else if (delta.type === 'thinking_delta' && block.kind === 'thinking')
+        const delta = record(event['delta']);
+        const type = text(delta?.['type']);
+        if (type === 'text_delta' && block.kind === 'text')
+          block.text += text(delta?.['text']) ?? '';
+        else if (type === 'input_json_delta' && block.kind === 'tool')
+          block.json += text(delta?.['partial_json']) ?? '';
+        else if (type === 'thinking_delta' && block.kind === 'thinking')
           this.#track(
             this.#host.emit({
               kind: 'thinking-delta',
               frameId: this.#current!.id,
-              text: delta.thinking,
+              text: text(delta?.['thinking']) ?? '',
             }),
           );
-        else if (delta.type !== 'signature_delta')
-          this.#refuse(`the native stream sent an unexpected ${delta.type}`);
+        else if (type !== 'signature_delta')
+          this.#refuse(`the native stream sent an unexpected ${String(type)}`);
         return;
       }
       case 'content_block_stop': {
-        const block = this.#open()?.blocks.get(event.index);
+        const block = this.#open()?.blocks.get(index);
         if (block === undefined) return this.#refuse('a native stream block ended before it began');
         if (block.kind === 'tool') {
           let parsed: unknown;
           try {
             parsed = block.json.trim() === '' ? {} : JSON.parse(block.json);
           } catch {
-            return this.#refuse(`native call ${block.id} has unreadable arguments`);
+            return this.#refuse(`native call ${String(block.id)} has unreadable arguments`);
           }
           const input = plainObject(parsed);
           if (input === undefined)
-            return this.#refuse(`native call ${block.id} has non-object arguments`);
+            return this.#refuse(`native call ${String(block.id)} has non-object arguments`);
           block.input = input;
         }
         return;
       }
       case 'message_delta': {
         const current = this.#open();
-        if (current !== undefined && event.usage.output_tokens !== undefined)
-          current.outputTokens = tokens(event.usage.output_tokens);
+        const output = record(event['usage'])?.['output_tokens'];
+        if (current !== undefined && output !== undefined && output !== null)
+          current.outputTokens = tokens(output);
         return;
       }
       case 'message_stop': {
@@ -441,7 +473,7 @@ export class NativeTurn {
     const blocks = [...message.blocks.entries()]
       .sort(([left], [right]) => left - right)
       .map(([, block]) => block);
-    const text = blocks
+    const content = blocks
       .filter((block) => block.kind === 'text')
       .map((block) => block.text)
       .join('');
@@ -454,7 +486,7 @@ export class NativeTurn {
       this.#track(this.#host.emit({ kind: 'usage', frameId: message.id, usage }));
     const tools = blocks.filter((block) => block.kind === 'tool');
     if (tools.length === 0) {
-      this.#final = { id: message.id, text };
+      this.#final = { id: message.id, text: content };
       return;
     }
     const calls: { id: string; entry: IToolNameEntry; input: TPlainObject }[] = [];
@@ -464,15 +496,14 @@ export class NativeTurn {
         return this.#refuse(
           `the model asked for ${block.name ?? 'an unnamed tool'}, which the host did not offer`,
         );
-      if (typeof block.id !== 'string' || block.id.length === 0 || block.input === undefined)
+      if (block.id === undefined || block.id.length === 0 || block.input === undefined)
         return this.#refuse('a native call has no identity or arguments');
       if (this.#calls.has(block.id) || calls.some((call) => call.id === block.id))
         return this.#refuse(`native call identity ${block.id} was used twice`);
       const reported = this.#reported.get(block.id);
       if (
         reported !== undefined &&
-        (reported.name !== block.name ||
-          !isUniversalValueEqual(plainObject(reported.input), block.input))
+        (reported.name !== block.name || !sameObject(block.input, reported.input))
       )
         return this.#refuse(`native call ${block.id} was reported two ways`);
       calls.push({ id: block.id, entry, input: block.input });
@@ -480,7 +511,7 @@ export class NativeTurn {
     const batch: TManagedToolBatch = {
       id: message.id,
       role: 'assistant',
-      content: text,
+      content,
       state: 'complete',
       timestamp: new Date(),
       toolCalls: calls.map((call): IToolCall => ({
@@ -513,34 +544,31 @@ export class NativeTurn {
 
   #reportAssistant(content: unknown): void {
     if (!Array.isArray(content)) return;
-    for (const block of content as {
-      type?: unknown;
-      id?: unknown;
-      name?: unknown;
-      input?: unknown;
-    }[]) {
-      if (block.type !== 'tool_use' || typeof block.id !== 'string') continue;
-      const name = typeof block.name === 'string' ? block.name : '';
-      const admitted = this.#calls.get(block.id);
+    for (const value of content) {
+      const block = record(value);
+      const id = text(block?.['id']);
+      if (block?.['type'] !== 'tool_use' || id === undefined) continue;
+      const name = text(block['name']) ?? '';
+      const admitted = this.#calls.get(id);
       if (
         admitted !== undefined &&
-        (admitted.entry.native !== name ||
-          !isUniversalValueEqual(admitted.input, plainObject(block.input)))
+        (admitted.entry.native !== name || !sameObject(admitted.input, block['input']))
       )
-        return this.#refuse(`native call ${block.id} was reported two ways`);
-      this.#reported.set(block.id, { name, input: block.input });
+        return this.#refuse(`native call ${id} was reported two ways`);
+      this.#reported.set(id, { name, input: block['input'] });
     }
   }
 
   #reportToolResults(content: unknown): void {
     if (!Array.isArray(content)) return;
-    for (const block of content as { type?: unknown; tool_use_id?: unknown }[]) {
-      if (block.type !== 'tool_result') continue;
-      const call =
-        typeof block.tool_use_id === 'string' ? this.#calls.get(block.tool_use_id) : undefined;
+    for (const value of content) {
+      const block = record(value);
+      if (block?.['type'] !== 'tool_result') continue;
+      const id = text(block['tool_use_id']);
+      const call = id === undefined ? undefined : this.#calls.get(id);
       if (call === undefined || !call.delivered)
         return this.#refuse(
-          `the native runtime answered call ${String(block.tool_use_id)} without the host's result`,
+          `the native runtime answered call ${String(id)} without the host's result`,
         );
     }
   }
@@ -552,8 +580,11 @@ export class NativeTurn {
     const result = this.#result;
     if (result === undefined)
       throw refusal(this.#provider, 'the native runtime ended without a result');
-    if (result.subtype !== 'success' || result.is_error)
-      throw refusal(this.#provider, `the native runtime ended the turn with ${result.subtype}`);
+    if (result.subtype !== 'success' || result.isError)
+      throw refusal(
+        this.#provider,
+        `the native runtime ended the turn with ${String(result.subtype)}`,
+      );
     for (const [id, call] of this.#calls)
       if (!call.delivered)
         throw refusal(
@@ -563,7 +594,7 @@ export class NativeTurn {
     const final = this.#final;
     if (final === undefined || final.text.trim().length === 0)
       throw refusal(this.#provider, 'the native runtime ended without a final answer');
-    if (result.result.trim() !== final.text.trim())
+    if (result.text === undefined || result.text.trim() !== final.text.trim())
       throw refusal(this.#provider, 'the native result differs from its streamed final answer');
     return {
       id: final.id,

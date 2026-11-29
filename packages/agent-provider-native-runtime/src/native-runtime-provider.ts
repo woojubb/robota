@@ -2,15 +2,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { query } from '@anthropic-ai/claude-agent-sdk';
-
-import type {
-  Options,
-  SDKMessage,
-  SDKUserMessage,
-  SpawnOptions,
-  SpawnedProcess,
-} from '@anthropic-ai/claude-agent-sdk';
 import type {
   IManagedRunProvider,
   IManagedTurnHost,
@@ -20,11 +11,7 @@ import type {
 } from '@robota-sdk/agent-core';
 
 import { createHostToolServer } from './host-tool-server.js';
-import {
-  PINNED_NATIVE_RUNTIME,
-  resolvePinnedExecutable,
-  type IVerifiedExecutable,
-} from './native-executable.js';
+import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
 import {
   checkedDestination,
   createNativeLauncher,
@@ -32,20 +19,18 @@ import {
   type INativeLaunch,
   type TNativeNetwork,
 } from './native-process.js';
+import { loadNativeRuntime, type INativeRuntime } from './native-root.js';
 import { NativeTurn } from './native-turn.js';
 import { refusal } from './refusal.js';
 import { createToolNameMapping, HOST_TOOL_SERVER_NAME } from './tool-name-mapping.js';
 
-/** The part of the SDK's query handle a turn uses. */
-export interface INativeQuery extends AsyncIterable<SDKMessage> {
-  close(): void;
-}
+import type { INativeQuery, INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js';
 
 /** What the provider needs from the outside world; replaced only by unit tests. */
 export interface INativeRuntimeDependencies {
-  resolveExecutable(provider: string): Promise<IVerifiedExecutable>;
-  createLauncher(launch: INativeLaunch): (options: SpawnOptions) => SpawnedProcess;
-  createQuery(params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): INativeQuery;
+  /** Verify the install root and load the SDK slice and executable from it. */
+  loadRuntime(provider: string, root: string | undefined): Promise<INativeRuntime>;
+  createLauncher(launch: INativeLaunch): (options: INativeSpawnOptions) => INativeSpawnedProcess;
 }
 
 export interface INativeRuntimeProviderOptions {
@@ -53,6 +38,8 @@ export interface INativeRuntimeProviderOptions {
   readonly name: string;
   /** The subscription token, resolved by the host from a credential reference. */
   readonly credential: string | undefined;
+  /** The owner-local directory the install script put the pinned native runtime in. */
+  readonly nativeRoot: string | undefined;
   /** The model service base URL; the native default when absent. */
   readonly baseURL?: string;
   /** Where the native process may connect; `model-service` unless the caller confines it further. */
@@ -64,9 +51,8 @@ export interface INativeRuntimeProviderOptions {
 }
 
 const DEFAULT_DEPENDENCIES: INativeRuntimeDependencies = {
-  resolveExecutable: resolvePinnedExecutable,
+  loadRuntime: loadNativeRuntime,
   createLauncher: createNativeLauncher,
-  createQuery: query,
 };
 
 /**
@@ -119,7 +105,13 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
   }
 
   validateConfig(): boolean {
-    return typeof this.#options.credential === 'string' && this.#options.credential.length > 0;
+    const { credential, nativeRoot } = this.#options;
+    return (
+      typeof credential === 'string' &&
+      credential.length > 0 &&
+      typeof nativeRoot === 'string' &&
+      nativeRoot.length > 0
+    );
   }
 
   async run(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
@@ -134,7 +126,8 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     const destination = checkedDestination(provider, this.#options.baseURL);
     const mapping = createToolNameMapping(provider, input.tools);
     host.signal.throwIfAborted();
-    const executable = await this.#dependencies.resolveExecutable(provider);
+    const runtime = await this.#dependencies.loadRuntime(provider, this.#options.nativeRoot);
+    const { executable } = runtime;
     host.signal.throwIfAborted();
 
     const scratch = mkdtempSync(
@@ -154,8 +147,13 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
         credential,
         ...(this.#options.onStderr ? { onStderr: this.#options.onStderr } : {}),
       });
-      const server = createHostToolServer(mapping, this.version, turn.handleToolCall);
-      native = this.#dependencies.createQuery({
+      const server = createHostToolServer(
+        runtime.toolServer,
+        mapping,
+        this.version,
+        turn.handleToolCall,
+      );
+      native = runtime.query({
         prompt: turn.prompt(turnInput.prompt),
         options: {
           abortController: turn.abortController,
@@ -167,6 +165,7 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
           skills: [],
           plugins: [],
           settingSources: [],
+          // The executable's own built-in plugins, off so they add no hooks, skills or commands.
           settings: {
             enabledPlugins: {
               'cc-plugin-agents-md@builtin': false,

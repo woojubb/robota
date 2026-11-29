@@ -32,19 +32,17 @@
     "build:js": "pnpm run build",
     "build:types": "pnpm run build",
     "test": "vitest run --passWithNoTests",
+    "install-native-runtime": "tsx src/install-native-runtime.ts",
     "qualify": "vitest run --config vitest.qualification.config.ts",
     "typecheck": "tsgo --noEmit",
     "lint": "eslint src/ --ext .ts",
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.329",
-    "@anthropic-ai/sdk": "^0.114.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
-    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.3.4",
-    "zod": "^4.6.7"
+    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.3.4"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.3.0",
     "@types/node": "^20.19.43",
     "rimraf": "^6.1.4",

@@ -24,9 +24,14 @@ offered to other users.
   only. It is handed solely to the native process environment at launch, bound to the configured
   destination; the host process, host tools, their children and the native process's own child
   programs never receive it.
-- The native executable is the pinned release, verified against a checksum kept in this package
-  before each process starts, and launched inside a process sandbox that confines its reads,
-  writes, program launches and network.
+- The native SDK and executable live only in an owner-local install root outside the repository,
+  created from this package's committed manifest and lockfile. Before the provider loads anything
+  from it, the root must belong to the user and be writable by nobody else, hold exactly that
+  manifest, lockfile and bridge module, and record the pinned versions and registry integrity; the
+  executable must match the checksum kept in this package. A missing or unverified root is refused
+  with the command that installs one.
+- The executable is launched inside a process sandbox that confines its reads, writes, program
+  launches and network.
 
 ## Invariants
 
@@ -53,6 +58,14 @@ offered to other users.
 - **Private package, composed by a local host.** The integration is approved for private, local use
   of the owner's own subscription only, so it lives in a private workspace package that no published
   package depends on; a local host adds its provider definition to its own registry.
+- **The runtime is installed outside the workspace.** An owner-local integration must not add its
+  cost to every pull request and release: the SDK's per-platform executable is several hundred
+  megabytes, and anything in the workspace graph is downloaded by every full install in CI and in
+  the release workflows. So the workspace knows the SDK only as types declared here; the SDK is
+  installed on the owner's machine into a dedicated root by a package script, with `npm ci` against
+  a committed lockfile that pins each package's registry integrity, and loaded from that root at
+  run time. The package's tests, type check and lint still run in CI with a scripted runtime; the
+  loopback qualification, which needs the real executable, runs only where a root exists.
 - **Identity over order.** Calls are matched by the native call identity the executable sends with
   each in-process tool call, not by name or position. That identity is an observed property of the
   pinned executable rather than a documented guarantee, so its absence fails the turn.

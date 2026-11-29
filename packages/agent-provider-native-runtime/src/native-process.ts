@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import type { INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js';
 
 import { assertExecutableUnchanged, type IVerifiedExecutable } from './native-executable.js';
 import { refusal } from './refusal.js';
@@ -124,7 +124,7 @@ export function assertSandboxAvailable(provider: string): void {
  */
 export function createNativeLauncher(
   launch: INativeLaunch,
-): (options: SpawnOptions) => SpawnedProcess {
+): (options: INativeSpawnOptions) => INativeSpawnedProcess {
   assertSandboxAvailable(launch.provider);
   const home = realpathSync(homedir());
   const profile = sandboxProfile({
@@ -170,9 +170,9 @@ export function createNativeLauncher(
         return child.signalCode;
       },
       kill: (signal) => child.kill(signal),
-      on: child.on.bind(child) as SpawnedProcess['on'],
-      once: child.once.bind(child) as SpawnedProcess['once'],
-      off: child.off.bind(child) as SpawnedProcess['off'],
+      on: child.on.bind(child) as INativeSpawnedProcess['on'],
+      once: child.once.bind(child) as INativeSpawnedProcess['once'],
+      off: child.off.bind(child) as INativeSpawnedProcess['off'],
     };
   };
 }
