@@ -2404,6 +2404,29 @@ describe('a service that signs in with a token, or not at all', () => {
     expect(tokened.refusals()).toBe(0);
   });
 
+  it('says a token was refused when the service answers it with an HTTP refusal other than 401', async () => {
+    const tokened = await startStandInConnector({
+      access: { token: TOKEN },
+      refusal: { status: 400, text: 'bad request: Authorization header is badly formatted' },
+      tools: NOTES,
+      publicBase: `https://${TOKEN_HOST}`,
+    });
+    closers.push(tokened.close);
+    const w = await world({}, { [TOKEN_HOST]: tokened.port });
+    const id = await w.add('Tokened', 'notes', TOKEN_HOST, { auth: 'token' });
+    const wrong = await w.call('POST', ['connectors', id, 'connect'], { token: 'not-the-token' });
+    expect(wrong.body.status).toEqual({ state: 'failed', reason: 'rejected' });
+    expect((await w.call('GET', ['connectors', id])).body.connector.status).toEqual({
+      state: 'failed',
+      reason: 'rejected',
+    });
+    expect(tokenFiles(w)).toEqual([]);
+
+    await w.call('POST', ['connectors', id, 'connect'], { token: TOKEN });
+    const replaced = await w.call('POST', ['connectors', id, 'token'], { token: 'still-wrong' });
+    expect(replaced.body).toMatchObject({ replaced: false, reason: 'rejected' });
+  });
+
   it('keeps nothing for a token the service refuses, and a token that worked stays after a wrong one', async () => {
     const { w } = await tokenWorld();
     const id = await w.add('Tokened', 'notes', TOKEN_HOST, { auth: 'token' });
