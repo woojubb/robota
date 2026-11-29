@@ -247,9 +247,9 @@ keep theirs; `ALL_CODING_TASKS` lists the five and then this one, and both arms 
 
 ## Headroom tasks
 
-`src/outcome-coding-tasks-headroom.ts` holds eight more synthetic tasks (an expression evaluator, a CSV parser,
+`src/outcome-coding-tasks-headroom.ts` holds eleven more synthetic tasks (an expression evaluator, a CSV parser,
 version ordering, a time-limited cache, a reconciliation with three faults in three files, text wrapping, JSON
-pointers and path globs), frozen by their own digest in `src/outcome-coding-tasks-headroom.test.ts` with the same
+pointers, path globs, relative URI resolution, the next run of a cron expression and JSON Patch), frozen by their own digest in `src/outcome-coding-tasks-headroom.test.ts` with the same
 conventions as above. A single agent passed every trial of the six earlier tasks, so a topology could show only its
 extra cost there, never a pass gain. Each of these asks for many exact behaviours, all stated in the prompt (the
 verifier checks nothing the prompt does not say), so one agent under the shared call cap can miss one. Whether a task
