@@ -1,0 +1,422 @@
+{
+  "schema": 1,
+  "finished": true,
+  "slotsTotal": 2,
+  "slotsClosed": 2,
+  "decisions": {
+    "round-robin": {
+      "arm": "round-robin",
+      "form": "baseline-only",
+      "perTask": [
+        {
+          "taskId": "csv",
+          "treatment": {
+            "counted": 1,
+            "passes": 1,
+            "costMicros": 27562,
+            "wallMs": 208466
+          }
+        }
+      ],
+      "treatment": {
+        "counted": 1,
+        "passes": 1,
+        "costMicros": 27562,
+        "wallMs": 208466,
+        "callsWithoutReceipt": 0
+      },
+      "shortSlots": [],
+      "baseline": {
+        "baselineSharedPasses": 15,
+        "sharedPasses": 0,
+        "sharedCounted": 0
+      },
+      "outcome": "inconclusive",
+      "reasons": [
+        "the run's shared tasks or rounds differ from the baseline's 5 tasks at 3 counted trials, so it has nothing to compare with"
+      ]
+    }
+  },
+  "arms": {
+    "round-robin": {
+      "counted": 1,
+      "passes": 1,
+      "failureCounts": {},
+      "settledCostMicros": 27562,
+      "unknownCostTrials": 0,
+      "wallMs": 208466,
+      "byRole": {
+        "author": {
+          "calls": 9,
+          "refusedCalls": 0,
+          "failedCalls": 0,
+          "promptTokens": 36507,
+          "completionTokens": 16755,
+          "tokenUnknownCalls": 0,
+          "latencyMs": 78939
+        },
+        "reviewer": {
+          "calls": 2,
+          "refusedCalls": 0,
+          "failedCalls": 0,
+          "promptTokens": 7722,
+          "completionTokens": 3811,
+          "tokenUnknownCalls": 0,
+          "latencyMs": 18306
+        }
+      },
+      "coordination": {
+        "calls": 2,
+        "promptTokens": 7722,
+        "completionTokens": 3811,
+        "latencyMs": 18306,
+        "idleBetweenJobsMs": 0
+      }
+    }
+  },
+  "byTask": {
+    "round-robin": {
+      "csv": {
+        "counted": 1,
+        "passes": 1,
+        "failureCounts": {},
+        "settledCostMicros": 27562,
+        "unknownCostTrials": 0,
+        "wallMs": 208466,
+        "byRole": {
+          "author": {
+            "calls": 9,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 36507,
+            "completionTokens": 16755,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 78939
+          },
+          "reviewer": {
+            "calls": 2,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 7722,
+            "completionTokens": 3811,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 18306
+          }
+        },
+        "coordination": {
+          "calls": 2,
+          "promptTokens": 7722,
+          "completionTokens": 3811,
+          "latencyMs": 18306,
+          "idleBetweenJobsMs": 0
+        }
+      }
+    }
+  },
+  "uncounted": {
+    "smoke": [
+      {
+        "trialId": "smoke-round-robin-csv-0-a1",
+        "arm": "round-robin",
+        "taskId": "csv",
+        "outcome": "pass",
+        "failures": [],
+        "costMicros": 14524,
+        "callsAdmitted": 8
+      }
+    ],
+    "infrastructureStops": [],
+    "byArm": {
+      "round-robin": {
+        "counted": 1,
+        "passes": 1,
+        "failureCounts": {},
+        "settledCostMicros": 14524,
+        "unknownCostTrials": 0,
+        "wallMs": 151019,
+        "byRole": {
+          "author": {
+            "calls": 5,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 16203,
+            "completionTokens": 7702,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 33515
+          },
+          "reviewer": {
+            "calls": 3,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 11133,
+            "completionTokens": 5635,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 28215
+          }
+        },
+        "coordination": {
+          "calls": 3,
+          "promptTokens": 11133,
+          "completionTokens": 5635,
+          "latencyMs": 28215,
+          "idleBetweenJobsMs": 0
+        }
+      }
+    }
+  },
+  "halts": [],
+  "config": {
+    "arms": [
+      "round-robin"
+    ],
+    "trialCap": 20,
+    "callCap": 60,
+    "ceilingMicros": 1000000,
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "provider": "fireworks",
+    "routes": [
+      {
+        "provider": "fireworks",
+        "model": "deepseek/deepseek-v4.1-flash-1017"
+      },
+      {
+        "provider": "anthropic",
+        "model": "anthropic/claude-haiku-5.5"
+      }
+    ],
+    "roleRoutes": {
+      "reviewer": {
+        "model": "anthropic/claude-haiku-5.5",
+        "provider": "anthropic",
+        "routeOptions": {
+          "providerOptions": {
+            "gateway": {
+              "only": [
+                "anthropic"
+              ],
+              "order": [
+                "anthropic"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "endpoint": "https://ai-gateway.vercel.sh/v1/chat/completions",
+    "decisionRuleUrl": "https://github.com/woojubb/robota/issues/4637#issuecomment-7260070070",
+    "dryRun": false,
+    "resume": false,
+    "tasks": [
+      "csv"
+    ],
+    "trialsPerTask": 1,
+    "deadlineMs": 1200000,
+    "credential": "present"
+  },
+  "commit": "88ed6c630d298bb9bc0a5206711aff8d43e4e99e",
+  "preflight": [
+    {
+      "name": "evidence and working paths are outside the repository",
+      "ok": true,
+      "detail": {
+        "evidenceOutsideRepository": true,
+        "temporaryDirectoryRefused": true
+      }
+    },
+    {
+      "name": "decision rule fixed before the first call",
+      "ok": true,
+      "detail": {
+        "url": "https://github.com/woojubb/robota/issues/4637#issuecomment-7260070070",
+        "commentId": "7260070070"
+      }
+    },
+    {
+      "name": "docker available",
+      "ok": true
+    },
+    {
+      "name": "credential present",
+      "ok": true,
+      "detail": {
+        "credential": "present"
+      }
+    },
+    {
+      "name": "catalog lists the pinned model",
+      "ok": true,
+      "detail": {
+        "model": "deepseek/deepseek-v4.1-flash-1017"
+      }
+    },
+    {
+      "name": "endpoint listing parses",
+      "ok": true,
+      "detail": {
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "provider": "fireworks",
+        "listed": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        },
+        "pricedEntries": 1
+      }
+    },
+    {
+      "name": "catalog lists the pinned model",
+      "ok": true,
+      "detail": {
+        "model": "anthropic/claude-haiku-5.5"
+      }
+    },
+    {
+      "name": "endpoint listing parses",
+      "ok": true,
+      "detail": {
+        "model": "anthropic/claude-haiku-5.5",
+        "provider": "anthropic",
+        "listed": {
+          "promptMicrosPerMillionTokens": 100000,
+          "completionMicrosPerMillionTokens": 500000
+        },
+        "pricedEntries": 1
+      }
+    },
+    {
+      "name": "ledger basis covers the listed rates",
+      "ok": true,
+      "detail": {
+        "basis": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        },
+        "listed": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        },
+        "routes": [
+          {
+            "promptMicrosPerMillionTokens": 300000,
+            "completionMicrosPerMillionTokens": 1200000
+          },
+          {
+            "promptMicrosPerMillionTokens": 100000,
+            "completionMicrosPerMillionTokens": 500000
+          }
+        ]
+      }
+    },
+    {
+      "name": "credits cover the next reservation",
+      "ok": true,
+      "detail": {
+        "requiredMicros": 58431
+      }
+    },
+    {
+      "name": "worker image built and free of solutions and verifiers",
+      "ok": true,
+      "detail": {
+        "commit": "88ed6c630d298bb9bc0a5206711aff8d43e4e99e"
+      }
+    }
+  ],
+  "ledger": {
+    "header": {
+      "ceilingMicros": 1000000,
+      "callCap": 60,
+      "basis": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      },
+      "commit": "88ed6c630d298bb9bc0a5206711aff8d43e4e99e",
+      "routes": [
+        {
+          "provider": "fireworks",
+          "model": "deepseek/deepseek-v4.1-flash-1017"
+        },
+        {
+          "provider": "anthropic",
+          "model": "anthropic/claude-haiku-5.5"
+        }
+      ],
+      "maxOutputTokens": 8192,
+      "templateAllowanceTokens": 2000
+    },
+    "state": {
+      "callsAdmitted": 19,
+      "remainingCalls": 41,
+      "committedMicros": 42086,
+      "settledMicros": 42086,
+      "reservedMicros": 0,
+      "unsettledIds": []
+    }
+  },
+  "bound": {
+    "ceilingMicros": 1000000,
+    "committedMicros": 42086,
+    "settledMicros": 42086,
+    "reservedMicros": 0,
+    "remainingMicros": 957914,
+    "withinCeiling": true,
+    "callsAdmitted": 19,
+    "callCap": 60
+  },
+  "reconciled": [],
+  "cleanup": [
+    {
+      "name": "no container left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "no image left behind",
+      "ok": true,
+      "detail": {
+        "added": [],
+        "note": "the image build does not refresh a base image but pulls one that is missing, so base images must be present before the run"
+      }
+    },
+    {
+      "name": "no network left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "no volume left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "working directory removed",
+      "ok": true
+    },
+    {
+      "name": "no trial or working directory left in the base directory",
+      "ok": true,
+      "detail": {
+        "count": 0
+      }
+    },
+    {
+      "name": "no credential copy left",
+      "ok": true,
+      "detail": {
+        "copies": 0,
+        "placesScanned": 0
+      }
+    }
+  ],
+  "leakScan": {
+    "leaks": 0,
+    "filesScanned": 5,
+    "unreadable": 0
+  },
+  "halt": null
+}

@@ -26,4 +26,4 @@ coverage/
 **/CHANGELOG.md
 
 # Pinned evidence: file hashes are recorded in each folder's MANIFEST.json, so formatting must not touch it.
-/research/delegation-topology/*/
+/research/*-topology/*/

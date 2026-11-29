@@ -64,4 +64,4 @@ paths = [
   '''(^|/)\.agents/evals/''',
 ]
 # Trial slot keys of a paid evaluation run (`counted.delegation.navigation.1`), recorded under a `slotKey` name.
-regexes = ['''^(?:smoke|counted)\.(?:delegation|control)\.[a-z-]+\.\d+$''']
+regexes = ['''^(?:smoke|counted)\.(?:delegation|control|round-robin|ai-selector)\.[a-z-]+\.\d+$''']

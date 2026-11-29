@@ -1,0 +1,65 @@
+{
+  "note": "SHA-256 and size of every evidence file as the run wrote it; run-config.json was written afterwards from the launch command.",
+  "files": [
+    {
+      "path": "events.jsonl",
+      "sha256": "4cc2b577beffe2952e2ab1e7336b2c10df6c89c11d3fb5504fda3f8a1d0ddb62",
+      "bytes": 10975
+    },
+    {
+      "path": "ledger.jsonl",
+      "sha256": "4173aa88fb1236245dc9e869150a8536754fd9c941f963f513a8a7c8c4b271f2",
+      "bytes": 25936
+    },
+    {
+      "path": "observations/counted-ai-selector-glob-1-a1.json",
+      "sha256": "68586d1efcb435f08bbc86d61103756ba071f09f0d4b3aca3ff3940e660916be",
+      "bytes": 1913
+    },
+    {
+      "path": "observations/counted-ai-selector-json-patch-1-a1.json",
+      "sha256": "67e8a0f6f51df999ff43cc79ccad33c2bbd9473c31b414d0336a28b7b506629d",
+      "bytes": 1986
+    },
+    {
+      "path": "observations/counted-control-glob-1-a1.json",
+      "sha256": "46b0a3d701d40ef3843b8e39afe1b13def134d0b9202480094803509a53d4bae",
+      "bytes": 1208
+    },
+    {
+      "path": "observations/counted-round-robin-glob-1-a1.json",
+      "sha256": "829bd1f359cbef9aab2b726200d4cbe670fb821dfff1127f52e75502bce14f80",
+      "bytes": 1687
+    },
+    {
+      "path": "observations/smoke-ai-selector-glob-0-a1.json",
+      "sha256": "ed690d6ce5519f1ba5da66389fe8d5b9aceb949c9ea7bda6ce5a09b1530c03ac",
+      "bytes": 1911
+    },
+    {
+      "path": "observations/smoke-control-glob-0-a1.json",
+      "sha256": "115cfa843813125c85389d8d0ad7f05ae10bea17b00eb7b1f4a81e64a2345de2",
+      "bytes": 1210
+    },
+    {
+      "path": "observations/smoke-round-robin-glob-0-a1.json",
+      "sha256": "1c5da08d98925e6e2ab3b093f3b39f6426a570d3c8afd1ca5b5a9a7641a2c015",
+      "bytes": 1693
+    },
+    {
+      "path": "preflight.json",
+      "sha256": "ae0c492d16f2a9ea902ff53cb0cb25c6a5067ce2fcdca46a244f4d537935796d",
+      "bytes": 1859
+    },
+    {
+      "path": "run-config.json",
+      "sha256": "af1cbcd3c52d99e63fc08666ca0237e4c98d374c3a82e2c0500d3915a8fddcef",
+      "bytes": 1411
+    },
+    {
+      "path": "summary.json",
+      "sha256": "53229974ee8e646bb86d5721384f11ac16a4e4d79a7dd663a4f6e1281ecaaa1f",
+      "bytes": 21076
+    }
+  ]
+}

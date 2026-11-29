@@ -1,0 +1,40 @@
+{
+  "note": "SHA-256 and size of every evidence file as the run wrote it; run-config.json was written afterwards from the launch command.",
+  "files": [
+    {
+      "path": "events.jsonl",
+      "sha256": "61078bc00b7f986d5283e7804a82e2ac223f1ebd3f0177504be8f129448e1957",
+      "bytes": 3065
+    },
+    {
+      "path": "ledger.jsonl",
+      "sha256": "f30c0bc55476e8af34a77b2520d85fa41cb9b33dcbe2534671212cf7444ecc36",
+      "bytes": 6838
+    },
+    {
+      "path": "observations/counted-round-robin-csv-1-a1.json",
+      "sha256": "73f222e969da2a9a934095a282e5ab74316cd80b232cb335584c01ade268fdd9",
+      "bytes": 1684
+    },
+    {
+      "path": "observations/smoke-round-robin-csv-0-a1.json",
+      "sha256": "0acac70e4ed9f08047de53d1044a58703e5968bb77bfdcdfafc2206afdfdd474",
+      "bytes": 1684
+    },
+    {
+      "path": "preflight.json",
+      "sha256": "9f274b8d2ab126fe93c53f7557c2d48c94c634d583248f7569273a59d4b920bb",
+      "bytes": 2433
+    },
+    {
+      "path": "run-config.json",
+      "sha256": "2e445ce1d2d04d525677117def9b7ecdc5eaf363b77444127d8ec2bc3bedb58b",
+      "bytes": 1517
+    },
+    {
+      "path": "summary.json",
+      "sha256": "69a73f8f322be0bf3c676ea9cb507b654e81b46e9d562a2f663f805795f6a598",
+      "bytes": 10027
+    }
+  ]
+}

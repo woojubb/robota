@@ -1,0 +1,83 @@
+[
+  {
+    "name": "evidence and working paths are outside the repository",
+    "ok": true,
+    "detail": {
+      "evidenceOutsideRepository": true,
+      "temporaryDirectoryRefused": true
+    }
+  },
+  {
+    "name": "decision rule fixed before the first call",
+    "ok": true,
+    "detail": {
+      "url": "https://github.com/woojubb/robota/issues/4637#issuecomment-7259504988",
+      "commentId": "7259504988"
+    }
+  },
+  {
+    "name": "docker available",
+    "ok": true
+  },
+  {
+    "name": "credential present",
+    "ok": true,
+    "detail": {
+      "credential": "present"
+    }
+  },
+  {
+    "name": "catalog lists the pinned model",
+    "ok": true,
+    "detail": {
+      "model": "deepseek/deepseek-v4.1-flash-1017"
+    }
+  },
+  {
+    "name": "endpoint listing parses",
+    "ok": true,
+    "detail": {
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "provider": "fireworks",
+      "listed": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      },
+      "pricedEntries": 1
+    }
+  },
+  {
+    "name": "ledger basis covers the listed rates",
+    "ok": true,
+    "detail": {
+      "basis": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      },
+      "listed": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      },
+      "routes": [
+        {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        }
+      ]
+    }
+  },
+  {
+    "name": "credits cover the next reservation",
+    "ok": true,
+    "detail": {
+      "requiredMicros": 58431
+    }
+  },
+  {
+    "name": "worker image built and free of solutions and verifiers",
+    "ok": true,
+    "detail": {
+      "commit": "871b45fa6839d5581b227190a6fee376c429373b"
+    }
+  }
+]

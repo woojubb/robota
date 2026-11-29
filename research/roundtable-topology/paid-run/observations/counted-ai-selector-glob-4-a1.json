@@ -1,0 +1,76 @@
+{
+  "taskId": "glob",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/glob.mjs",
+      "sha256": "476ab9a6bc5127fadbc611c20701a6bca2941b60b5c5bac6eaaa850efc8c7fd0",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "selector": {
+        "calls": 2,
+        "refusedCalls": 0,
+        "failedCalls": 1,
+        "promptTokens": 1622,
+        "completionTokens": 262,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 2429
+      },
+      "author": {
+        "calls": 9,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 41809,
+        "completionTokens": 25836,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 106543
+      }
+    },
+    "total": {
+      "calls": 11,
+      "refusedCalls": 0,
+      "failedCalls": 1,
+      "promptTokens": 43431,
+      "completionTokens": 26098,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 108972
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer",
+        "selector"
+      ],
+      "calls": 2,
+      "promptTokens": 1622,
+      "completionTokens": 262,
+      "latencyMs": 2429,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "roundtable": {
+      "status": "failed",
+      "reason": "Provider Error (openai): OpenAI chat failed: 502 the run was stopped by the spend gate",
+      "speakers": [
+        "author"
+      ],
+      "toolCallsByRole": {
+        "author": 9,
+        "reviewer": 0
+      }
+    },
+    "wallMs": 247781
+  }
+}

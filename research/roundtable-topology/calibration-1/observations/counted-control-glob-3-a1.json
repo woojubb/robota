@@ -1,0 +1,55 @@
+{
+  "taskId": "glob",
+  "exitCode": 1,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/glob.mjs",
+      "sha256": "0b5600e4a7d9200f708472bff6399e2fc09c31a5125f8eeaeee1af1ddc1102c9",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 4383,
+        "completionTokens": 15673,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 70390
+      }
+    },
+    "total": {
+      "calls": 3,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 4383,
+      "completionTokens": 15673,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 70390
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 101951
+  }
+}

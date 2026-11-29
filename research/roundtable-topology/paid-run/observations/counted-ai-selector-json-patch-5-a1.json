@@ -1,0 +1,77 @@
+{
+  "taskId": "json-patch",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/patch.mjs",
+      "sha256": "f247f754f647378159aacad8d6c80a3a67ef23166bd72cb6eaa254d9accd4be8",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "selector": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 7704,
+        "completionTokens": 681,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 5465
+      },
+      "author": {
+        "calls": 17,
+        "refusedCalls": 1,
+        "failedCalls": 0,
+        "promptTokens": 104218,
+        "completionTokens": 33532,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 151003
+      }
+    },
+    "total": {
+      "calls": 20,
+      "refusedCalls": 1,
+      "failedCalls": 0,
+      "promptTokens": 111922,
+      "completionTokens": 34213,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 156468
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer",
+        "selector"
+      ],
+      "calls": 3,
+      "promptTokens": 7704,
+      "completionTokens": 681,
+      "latencyMs": 5465,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "roundtable": {
+      "status": "failed",
+      "reason": "Authentication Error: 403 the trial call cap was reached",
+      "speakers": [
+        "author",
+        "author"
+      ],
+      "toolCallsByRole": {
+        "author": 14,
+        "reviewer": 0
+      }
+    },
+    "wallMs": 379122
+  }
+}

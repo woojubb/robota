@@ -1,0 +1,86 @@
+{
+  "taskId": "json-patch",
+  "exitCode": 1,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/patch.mjs",
+      "sha256": "d5a3143d8a7c5e85ad910c8cbbb68444d2d5a85218bc79448c33c10a04f3792c",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "selector": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 2916,
+        "completionTokens": 1634,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 10000
+      },
+      "author": {
+        "calls": 9,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 44388,
+        "completionTokens": 17926,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 83073
+      },
+      "reviewer": {
+        "calls": 4,
+        "refusedCalls": 0,
+        "failedCalls": 1,
+        "promptTokens": 12727,
+        "completionTokens": 16487,
+        "tokenUnknownCalls": 1,
+        "latencyMs": 93274
+      }
+    },
+    "total": {
+      "calls": 16,
+      "refusedCalls": 0,
+      "failedCalls": 1,
+      "promptTokens": 60031,
+      "completionTokens": 36047,
+      "tokenUnknownCalls": 1,
+      "latencyMs": 186347
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer",
+        "selector"
+      ],
+      "calls": 7,
+      "promptTokens": 15643,
+      "completionTokens": 18121,
+      "latencyMs": 103274,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "roundtable": {
+      "status": "failed",
+      "reason": "Provider Error (openai): OpenAI chat failed: 502 the run was stopped by the spend gate",
+      "speakers": [
+        "author",
+        "reviewer"
+      ],
+      "toolCallsByRole": {
+        "author": 8,
+        "reviewer": 2
+      }
+    },
+    "wallMs": 360253
+  }
+}

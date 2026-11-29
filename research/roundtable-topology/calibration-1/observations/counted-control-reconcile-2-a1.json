@@ -1,0 +1,75 @@
+{
+  "taskId": "reconcile",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/amount.mjs",
+      "sha256": "ccc92128cf953b662bbef83aa1a061522bdb9b70d395f825f6ddd0f9cafacc17",
+      "mode": "0666"
+    },
+    {
+      "path": "src/date.mjs",
+      "sha256": "73507c4123d7bf94784040198b341de13744d1e35470c75a47ec134708a923cc",
+      "mode": "0666"
+    },
+    {
+      "path": "src/match.mjs",
+      "sha256": "e4a81b41de44962ff208d72d0bb79a47453bc1a5795321d00348c75b1384343d",
+      "mode": "0666"
+    },
+    {
+      "path": "src/report.mjs",
+      "sha256": "eefccbc8401f31e18470c2b51f18e6b8cda198f80a667b025d1e49313ee04cdf",
+      "mode": "0644"
+    },
+    {
+      "path": "tests/report.test.mjs",
+      "sha256": "65f6087e48597404670becd206267b79f9e7ffaafcab83e8f231d46c5fce390f",
+      "mode": "0644"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 5,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 14504,
+        "completionTokens": 3128,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 16126
+      }
+    },
+    "total": {
+      "calls": 5,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 14504,
+      "completionTokens": 3128,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 16126
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 72798
+  }
+}
