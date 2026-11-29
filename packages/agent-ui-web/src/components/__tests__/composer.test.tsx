@@ -187,6 +187,51 @@ describe('Composer command menu', () => {
     expect(onCommand).not.toHaveBeenCalled();
     expect(input.value).toBe('/share ');
   });
+
+  it('every edit reopens a dismissed menu and moves the highlight back to the first row', () => {
+    render(<Composer {...baseProps()} />);
+    const input = screen.getByLabelText('message');
+    fireEvent.change(input, { target: { value: '/' } });
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(screen.getAllByRole('option')[1]?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.change(input, { target: { value: '/s' } });
+    expect(screen.getAllByRole('option')[0]?.getAttribute('aria-selected')).toBe('true');
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'commands' })).toBeNull();
+    fireEvent.change(input, { target: { value: '/se' } });
+    expect(screen.getByRole('listbox', { name: 'commands' })).toBeTruthy();
+  });
+});
+
+/**
+ * A browser delivers fast typing as one input event after another, each committed on its own with
+ * no idle time in between. Outside `act`, so React schedules and flushes exactly as it does there.
+ */
+describe('Composer — fast typing', () => {
+  afterEach(cleanup);
+
+  it('keeps every character of a long burst typed with no pause between keystrokes', () => {
+    const scope = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const actEnvironment = scope.IS_REACT_ACT_ENVIRONMENT;
+    render(<Composer {...baseProps()} status={statusFor('s1')} />);
+    const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+    const valueProperty = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+    const setNativeValue = valueProperty!.set!;
+    const text = 'the quick brown fox jumps over the lazy dog 0123456789 '.repeat(3);
+    scope.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      for (const char of text) {
+        setNativeValue.call(input, input.value + char);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    } finally {
+      scope.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+
+    expect(input.value).toBe(text);
+    expect(storedDraftText(window.localStorage.getItem('test-product.draft.s1'))).toBe(text);
+  });
 });
 
 /**
