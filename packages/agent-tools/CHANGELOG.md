@@ -1,5 +1,12 @@
 # @robota-sdk/agent-tools
 
+## 3.3.3
+### Patch Changes
+
+- 4f4c0ca: Finish stopping a terminated Grep worker when its process exits even if its pipes close late.
+- Updated dependencies [7e88f38]
+  - @robota-sdk/agent-os@3.3.3
+
 ## 3.3.2
 ### Patch Changes
 

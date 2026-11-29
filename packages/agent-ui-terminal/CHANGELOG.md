@@ -1,5 +1,27 @@
 # @robota-sdk/agent-ui-terminal
 
+## 3.3.0
+### Minor Changes
+
+- 816a38c: The terminal UI classifies the new `history_rewritten` session event as not its own: the CLI never rewrites its conversation, and a remote terminal UI already reloads on `history_changed`.
+
+### Patch Changes
+
+- Updated dependencies [147e339]
+- Updated dependencies [1ce4329]
+- Updated dependencies [91548d1]
+- Updated dependencies [b9a02ec]
+- Updated dependencies [9d2777d]
+- Updated dependencies [452a7cc]
+- Updated dependencies [816a38c]
+- Updated dependencies [816a38c]
+- Updated dependencies [816a38c]
+- Updated dependencies [a9d1131]
+  - @robota-sdk/agent-framework@3.3.7
+  - @robota-sdk/agent-core@3.3.4
+  - @robota-sdk/agent-interface@3.3.3
+  - @robota-sdk/agent-transport@4.1.0
+
 ## 3.2.9
 ### Patch Changes
 
