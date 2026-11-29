@@ -1,0 +1,60 @@
+{
+  "name": "@robota-sdk/agent-provider-native-runtime",
+  "version": "0.0.0",
+  "description": "Private managed-run provider that drives a pinned local native agent runtime under the host journal (never published)",
+  "type": "module",
+  "main": "dist/node/index.js",
+  "types": "dist/node/index.d.ts",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "browser": null,
+      "product-source": "./src/index.ts",
+      "node": {
+        "import": {
+          "types": "./dist/node/index.d.ts",
+          "default": "./dist/node/index.js"
+        }
+      },
+      "default": {
+        "import": {
+          "types": "./dist/node/index.d.ts",
+          "default": "./dist/node/index.js"
+        }
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "rimraf dist && tsdown",
+    "build:js": "pnpm run build",
+    "build:types": "pnpm run build",
+    "test": "vitest run --passWithNoTests",
+    "qualify": "vitest run --config vitest.qualification.config.ts",
+    "typecheck": "tsgo --noEmit",
+    "lint": "eslint src/ --ext .ts",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.329",
+    "@anthropic-ai/sdk": "^0.114.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.3.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.3.0",
+    "@types/node": "^20.19.43",
+    "rimraf": "^6.1.4",
+    "tsdown": "^0.22.14",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  },
+  "license": "AGPL-3.0-only OR LicenseRef-Commercial",
+  "private": true,
+  "volta": {
+    "extends": "../../package.json"
+  }
+}

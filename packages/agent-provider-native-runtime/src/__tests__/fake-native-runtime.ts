@@ -1,0 +1,282 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type {
+  Options,
+  PermissionResult,
+  SDKMessage,
+  SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
+import type {
+  IManagedToolReceipt,
+  IManagedTurnHost,
+  IManagedTurnInput,
+  TManagedToolBatch,
+  TManagedTurnEvent,
+} from '@robota-sdk/agent-core';
+
+import { NATIVE_CALL_ID_META_KEY } from '../host-tool-server.js';
+import { PINNED_NATIVE_RUNTIME, type IVerifiedExecutable } from '../native-executable.js';
+import type { INativeQuery, INativeRuntimeDependencies } from '../native-runtime-provider.js';
+
+/** One model tool call the fake native runtime streams, and how it then behaves for that call. */
+export interface IFakeCall {
+  readonly id: string;
+  readonly name: string;
+  readonly input: Record<string, unknown>;
+  /** `skip`: never ask for permission, as an auto-approved call would. */
+  readonly permission?: 'ask' | 'skip';
+  /** Arguments the permission request reports instead of the streamed ones. */
+  readonly permissionInput?: Record<string, unknown>;
+  /** `absent`: the host tool call carries no native call identity. */
+  readonly meta?: 'present' | 'absent';
+  /** `false`: the native runtime never calls the host for this call. */
+  readonly handle?: boolean;
+}
+
+export interface IFakeScript {
+  readonly tools?: readonly string[];
+  readonly frames: readonly (readonly IFakeCall[])[];
+  readonly final: string;
+  /** Called after the frame's last block streamed, before the message ends. */
+  readonly beforeMessageStop?: (frame: number) => Promise<void> | void;
+}
+
+export interface IFakeRun {
+  readonly dependencies: Partial<INativeRuntimeDependencies>;
+  readonly queries: Options[];
+  readonly permissions: { id: string; decision: Promise<PermissionResult | null> }[];
+  readonly toolResults: { id: string; isError: boolean; text: string }[];
+}
+
+const message = (value: unknown): SDKMessage => value as SDKMessage;
+const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+
+export const FAKE_EXECUTABLE: IVerifiedExecutable = {
+  path: '/fake/native',
+  sha256: 'fake',
+  version: PINNED_NATIVE_RUNTIME.executableVersion,
+  platform: 'fake',
+  identity: { dev: 0, ino: 0, size: 0, mtimeMs: 0 },
+};
+
+/**
+ * A stand-in for the native SDK and executable: it streams the scripted model frames, asks the
+ * provider's permission callback and calls the provider's in-process tool server the way the
+ * pinned executable does, then reports success, whatever the provider latched.
+ */
+export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
+  const queries: Options[] = [];
+  const permissions: IFakeRun['permissions'] = [];
+  const toolResults: IFakeRun['toolResults'] = [];
+  const createQuery = (params: {
+    prompt: AsyncIterable<SDKUserMessage>;
+    options: Options;
+  }): INativeQuery => {
+    const { options } = params;
+    queries.push(options);
+    async function* stream(): AsyncGenerator<SDKMessage> {
+      const prompt = params.prompt[Symbol.asyncIterator]();
+      await prompt.next();
+      const config = options.mcpServers?.['host'] as
+        { instance: McpServer; tools?: unknown } | undefined;
+      const client = new Client({ name: 'fake-native', version: '0' });
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      await config!.instance.connect(serverTransport);
+      await client.connect(clientTransport);
+      const listed = await client.listTools();
+      yield message({
+        type: 'system',
+        subtype: 'init',
+        tools: script.tools ?? listed.tools.map((tool) => `mcp__host__${tool.name}`),
+        mcp_servers: [{ name: 'host', status: 'connected', source: 'sdk' }],
+        plugins: [],
+        permissionMode: 'default',
+        apiKeySource: 'none',
+        claude_code_version: PINNED_NATIVE_RUNTIME.executableVersion,
+      });
+      let messageNumber = 0;
+      for (const [frameIndex, frame] of script.frames.entries()) {
+        messageNumber += 1;
+        yield message({
+          type: 'stream_event',
+          parent_tool_use_id: null,
+          event: {
+            type: 'message_start',
+            message: { id: `msg_${messageNumber}`, usage: { input_tokens: 3, output_tokens: 1 } },
+          },
+        });
+        const asked: Promise<PermissionResult | null>[] = [];
+        for (const [index, call] of frame.entries()) {
+          yield message({
+            type: 'stream_event',
+            parent_tool_use_id: null,
+            event: {
+              type: 'content_block_start',
+              index,
+              content_block: { type: 'tool_use', id: call.id, name: call.name, input: {} },
+            },
+          });
+          yield message({
+            type: 'stream_event',
+            parent_tool_use_id: null,
+            event: {
+              type: 'content_block_delta',
+              index,
+              delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input) },
+            },
+          });
+          yield message({
+            type: 'stream_event',
+            parent_tool_use_id: null,
+            event: { type: 'content_block_stop', index },
+          });
+          if (call.permission !== 'skip') {
+            // Asked as soon as the block ends, as the executable does for a streamed call.
+            const decision = options.canUseTool!(call.name, call.permissionInput ?? call.input, {
+              signal: new AbortController().signal,
+              toolUseID: call.id,
+              requestId: `request_${call.id}`,
+              mcpServer: { name: 'host', source: 'sdk' },
+            });
+            permissions.push({ id: call.id, decision });
+            asked.push(decision);
+          }
+          await pause();
+        }
+        await script.beforeMessageStop?.(frameIndex);
+        yield message({
+          type: 'stream_event',
+          parent_tool_use_id: null,
+          event: {
+            type: 'message_delta',
+            delta: { stop_reason: 'tool_use' },
+            usage: { output_tokens: 4 },
+          },
+        });
+        yield message({
+          type: 'stream_event',
+          parent_tool_use_id: null,
+          event: { type: 'message_stop' },
+        });
+        await Promise.all(asked);
+        const delivered: { type: 'tool_result'; tool_use_id: string }[] = [];
+        for (const call of frame) {
+          if (call.handle === false) continue;
+          const server = call.name.replace(/^mcp__host__/u, '');
+          const result = (await client.callTool({
+            name: server,
+            arguments: call.input,
+            ...(call.meta === 'absent' ? {} : { _meta: { [NATIVE_CALL_ID_META_KEY]: call.id } }),
+          })) as { isError?: boolean; content: { type: string; text?: string }[] };
+          toolResults.push({
+            id: call.id,
+            isError: result.isError === true,
+            text: result.content[0]?.text ?? '',
+          });
+          delivered.push({ type: 'tool_result', tool_use_id: call.id });
+        }
+        yield message({
+          type: 'user',
+          parent_tool_use_id: null,
+          message: { role: 'user', content: delivered },
+        });
+      }
+      messageNumber += 1;
+      const finalEvents = [
+        {
+          type: 'message_start',
+          message: { id: `msg_${messageNumber}`, usage: { input_tokens: 5, output_tokens: 1 } },
+        },
+        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+        {
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: script.final },
+        },
+        { type: 'content_block_stop', index: 0 },
+        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 6 } },
+        { type: 'message_stop' },
+      ];
+      for (const event of finalEvents)
+        yield message({ type: 'stream_event', parent_tool_use_id: null, event });
+      // The executable reports success here whatever happened to the host.
+      yield message({ type: 'result', subtype: 'success', is_error: false, result: script.final });
+      await client.close();
+    }
+    const iterator = stream();
+    return { [Symbol.asyncIterator]: () => iterator, close: () => undefined };
+  };
+  return {
+    dependencies: {
+      resolveExecutable: async () => FAKE_EXECUTABLE,
+      createLauncher: () => () => {
+        throw new Error('The fake runtime never launches a process');
+      },
+      createQuery,
+    },
+    queries,
+    permissions,
+    toolResults,
+  };
+}
+
+export interface IFakeHost {
+  readonly host: IManagedTurnHost;
+  readonly batches: TManagedToolBatch[];
+  readonly events: TManagedTurnEvent[];
+}
+
+/** A host that records every frame and settles each call, or fails every frame when `fail` is set. */
+export function fakeHost(options: { fail?: Error } = {}): IFakeHost {
+  const batches: TManagedToolBatch[] = [];
+  const events: TManagedTurnEvent[] = [];
+  const controller = new AbortController();
+  return {
+    batches,
+    events,
+    host: {
+      signal: controller.signal,
+      emit: async (event) => {
+        events.push(event);
+      },
+      execute: async (batch): Promise<readonly IManagedToolReceipt[]> => {
+        batches.push(structuredClone(batch));
+        if (options.fail) throw options.fail;
+        return batch.toolCalls.map((call) => ({
+          toolCallId: call.id,
+          actionId: `action_${call.id}`,
+          result: { success: true, result: `done:${call.function.arguments}` },
+        }));
+      },
+    },
+  };
+}
+
+export const ACT_TOOL = {
+  name: 'act',
+  description: 'Record an action',
+  parameters: { type: 'object' as const, properties: { value: { type: 'number' as const } } },
+};
+
+export function turnInput(overrides: Partial<IManagedTurnInput> = {}): IManagedTurnInput {
+  return {
+    messages: [
+      { id: 's', role: 'system', content: 'Host prompt', timestamp: new Date(), state: 'complete' },
+      { id: 'u', role: 'user', content: 'Do it', timestamp: new Date(), state: 'complete' },
+    ],
+    tools: [ACT_TOOL],
+    model: 'fake-model',
+    binding: {
+      version: 1,
+      sessionId: 'session',
+      connectionId: 'connection',
+      revision: 0,
+      actionFrontier: [],
+      frameIds: [],
+    },
+    options: {},
+    ...overrides,
+  };
+}

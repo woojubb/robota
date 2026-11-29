@@ -1,0 +1,491 @@
+/**
+ * Loopback qualification of the pinned native executable as a managed-run provider.
+ *
+ * The real executable runs inside the provider's sandbox with loopback-only networking against a
+ * simulated model API on 127.0.0.1, a disposable home and configuration, and a synthetic
+ * credential. Each scenario drives one managed Session turn through the durable host journal and
+ * checks what the host recorded, what the simulated service received and what the native process
+ * could see. No real credential and no outbound connection are involved.
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { FunctionTool } from '@robota-sdk/agent-core';
+import { Session } from '@robota-sdk/agent-session';
+import { NodeExecutionJournalStore } from '@robota-sdk/agent-session/node';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { NativeRuntimeProvider, PINNED_NATIVE_RUNTIME, resolvePinnedExecutable } from '../index.js';
+import { NATIVE_CREDENTIAL_VARIABLE, sandboxProfile } from '../native-process.js';
+import {
+  startSimulatedModelApi,
+  toolResultsOf,
+  type ISimulatedModelApi,
+} from './simulated-model-api.js';
+
+const supported = process.platform === 'darwin';
+const PROMPT_MARKER = `qualification-prompt-${randomBytes(6).toString('hex')}`;
+// Shaped like a subscription token so the executable routes it as one; built at run time so no
+// token-shaped literal is stored in the repository.
+const SYNTHETIC_CREDENTIAL = [
+  ['sk', 'ant', 'oat01'].join('-'),
+  randomBytes(24).toString('hex'),
+].join('-');
+
+interface IHarness {
+  readonly root: string;
+  readonly scratchRoot: string;
+  readonly sessions: string;
+  readonly api: ISimulatedModelApi;
+  readonly stderr: string[];
+}
+
+let harness: IHarness;
+
+function filesUnder(directory: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) found.push(...filesUnder(path));
+    else if (entry.isFile()) found.push(path);
+  }
+  return found;
+}
+
+/** Every record the durable journal holds for the session, read back through the store itself. */
+async function journalRecords(sessionId: string): Promise<{ kind: string }[]> {
+  const directory = join(harness.sessions, 'journals', sessionId);
+  let names: string[];
+  try {
+    names = readdirSync(directory);
+  } catch {
+    return [];
+  }
+  const journal = new NodeExecutionJournalStore(harness.sessions, { sealing: 'plain' }).forSession(
+    sessionId,
+  );
+  const records: { kind: string }[] = [];
+  for (const name of names.filter((entry) => entry.endsWith('.jsonl'))) {
+    const executionId = Buffer.from(name.slice(0, -'.jsonl'.length), 'hex').toString('utf8');
+    records.push(...(await journal.read(executionId)));
+  }
+  return records;
+}
+
+/** What a host tool saw while the native process was alive: its own and a child's environment, and the native scratch files. */
+interface IObservation {
+  readonly hostHasCredential: boolean;
+  readonly childHasCredential: boolean;
+  readonly scratchFiles: number;
+  readonly scratchLeaks: readonly string[];
+}
+
+function observe(): IObservation {
+  const child = execFileSync('/usr/bin/env', [], { encoding: 'utf8' });
+  const files = filesUnder(harness.scratchRoot);
+  const leaks = files.filter((file) => {
+    const text = readFileSync(file).toString('latin1');
+    return text.includes(SYNTHETIC_CREDENTIAL) || text.includes(PROMPT_MARKER);
+  });
+  return {
+    hostHasCredential: Object.values(process.env).some((value) => value === SYNTHETIC_CREDENTIAL),
+    childHasCredential: child.includes(SYNTHETIC_CREDENTIAL),
+    scratchFiles: files.length,
+    scratchLeaks: leaks,
+  };
+}
+
+function createSession(sessionId: string, deny: readonly string[] = []) {
+  const effects: { tool: string; value: number }[] = [];
+  const observations: IObservation[] = [];
+  const provider = new NativeRuntimeProvider({
+    name: 'native-runtime',
+    credential: SYNTHETIC_CREDENTIAL,
+    baseURL: harness.api.baseURL,
+    network: 'loopback',
+    scratchRoot: harness.scratchRoot,
+    onStderr: (text) => harness.stderr.push(text),
+  });
+  const timeline: string[] = [];
+  const startedAt: number[] = [];
+  let active = 0;
+  let maxActive = 0;
+  const act = new FunctionTool(
+    {
+      name: 'act',
+      description: 'Record a numbered qualification action',
+      parameters: {
+        type: 'object',
+        properties: { value: { type: 'number' } },
+        required: ['value'],
+      },
+    },
+    async (parameters) => {
+      const value = Number(parameters.value);
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      timeline.push(`start:${value}`);
+      startedAt.push(Date.now());
+      observations.push(observe());
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      effects.push({ tool: 'act', value });
+      timeline.push(`end:${value}`);
+      active -= 1;
+      return `effect:${value}`;
+    },
+  );
+  const fail = new FunctionTool(
+    {
+      name: 'fail',
+      description: 'An action that always fails on the host',
+      parameters: { type: 'object', properties: { value: { type: 'number' } } },
+    },
+    async (parameters) => {
+      effects.push({ tool: 'fail', value: Number(parameters.value) });
+      throw new Error('the host action failed');
+    },
+  );
+  const blocked = new FunctionTool(
+    {
+      name: 'blocked',
+      description: 'An action the host never permits',
+      parameters: { type: 'object', properties: { value: { type: 'number' } } },
+    },
+    async (parameters) => {
+      effects.push({ tool: 'blocked', value: Number(parameters.value) });
+      return 'blocked effect';
+    },
+  );
+  const session = new Session({
+    cwd: harness.root,
+    sessionId,
+    model: 'simulated-model',
+    provider,
+    systemMessage: 'You are the qualification host.',
+    autoCompactThreshold: false,
+    hookTypeExecutors: [],
+    terminal: {
+      write: () => undefined,
+      writeLine: () => undefined,
+      writeMarkdown: () => undefined,
+      writeError: () => undefined,
+      prompt: async () => '',
+      select: async () => 0,
+      spinner: () => ({ stop: () => undefined, update: () => undefined }),
+    },
+    tools: [act, fail, blocked],
+    permissions: {
+      allow: ['act', 'fail', 'blocked'].filter((name) => !deny.includes(name)),
+      deny: [...deny],
+      ask: [],
+    },
+    // The second call of a frame waits for the first; the rest of the frame runs in parallel.
+    toolExecutionPolicy: (calls) => ({
+      mode: 'parallel',
+      maxConcurrency: 2,
+      scheduling: new Map(
+        calls.map((call, index) => [
+          call.id,
+          { resources: [], ...(index === 1 && { dependsOn: [calls[0]!.id] }) },
+        ]),
+      ),
+    }),
+  });
+  const journal = new NodeExecutionJournalStore(harness.sessions, { sealing: 'plain' }).forSession(
+    sessionId,
+  );
+  return {
+    session,
+    journal,
+    effects,
+    observations,
+    timeline,
+    startedAt,
+    maxActive: () => maxActive,
+  };
+}
+
+describe.skipIf(!supported)('native runtime loopback qualification', () => {
+  beforeAll(async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'native-qualification-')));
+    const scratchRoot = join(root, 'scratch');
+    const sessions = join(root, 'sessions');
+    for (const directory of [scratchRoot, sessions])
+      execFileSync('/bin/mkdir', ['-m', '700', directory]);
+    harness = { root, scratchRoot, sessions, api: await startSimulatedModelApi(), stderr: [] };
+  });
+
+  afterAll(async () => {
+    await harness?.api.close();
+    if (harness) rmSync(harness.root, { recursive: true, force: true });
+  });
+
+  it('verifies the pinned executable against its checksum', async () => {
+    const executable = await resolvePinnedExecutable('native-runtime');
+    expect(executable.version).toBe(PINNED_NATIVE_RUNTIME.executableVersion);
+    expect(executable.sha256).toBe(PINNED_NATIVE_RUNTIME.checksums[executable.platform]);
+  });
+
+  it('confines a program to its scratch directory, itself and loopback', () => {
+    const home = realpathSync(homedir());
+    const scratch = mkdtempSync(join(harness.root, 'probe-'));
+    writeFileSync(join(scratch, 'inside.txt'), 'inside');
+    const ownManifest = fileURLToPath(new URL('../../package.json', import.meta.url));
+    expect(realpathSync(ownManifest).startsWith(`${home}/`)).toBe(true);
+    const run = (executable: string, args: string[]) =>
+      spawnSync(
+        '/usr/bin/sandbox-exec',
+        [
+          '-p',
+          sandboxProfile({ executable, scratch, home, network: 'loopback' }),
+          executable,
+          ...args,
+        ],
+        {
+          encoding: 'utf8',
+          timeout: 10_000,
+        },
+      );
+    expect(run('/bin/cat', [join(scratch, 'inside.txt')]).stdout).toBe('inside');
+    expect(run('/bin/cat', [ownManifest]).status).not.toBe(0);
+    expect(run('/usr/bin/touch', [join(harness.root, 'outside.txt')]).status).not.toBe(0);
+    expect(() => statSync(join(harness.root, 'outside.txt'))).toThrow();
+    // Only the named executable may start: a different program is refused at launch.
+    expect(run('/bin/cat', []).status).toBe(0);
+    const other = spawnSync(
+      '/usr/bin/sandbox-exec',
+      [
+        '-p',
+        sandboxProfile({ executable: '/bin/cat', scratch, home, network: 'loopback' }),
+        '/bin/echo',
+        'started',
+      ],
+      { encoding: 'utf8', timeout: 10_000 },
+    );
+    expect(other.stdout).not.toContain('started');
+    const port = new URL(harness.api.baseURL).port;
+    expect(run('/usr/bin/nc', ['-z', '-w', '2', '127.0.0.1', port]).status).toBe(0);
+    // A documentation-only address: refused by the sandbox before any packet leaves.
+    expect(run('/usr/bin/nc', ['-z', '-w', '2', '192.0.2.1', '443']).status).not.toBe(0);
+  });
+
+  it('admits a parallel and a dependent frame through the host journal', async () => {
+    const first = harness.api.modelLoop.length;
+    harness.api.setScenario((request, index) => {
+      const step = index - first;
+      if (step === 0)
+        return {
+          blocks: [
+            { type: 'text', text: 'Recording three values.' },
+            { type: 'tool_use', id: 'toolu_frame1_a', name: 'mcp__host__act', input: { value: 1 } },
+            { type: 'tool_use', id: 'toolu_frame1_b', name: 'mcp__host__act', input: { value: 2 } },
+            { type: 'tool_use', id: 'toolu_frame1_c', name: 'mcp__host__act', input: { value: 3 } },
+          ],
+        };
+      if (step === 1) {
+        const results = toolResultsOf(request);
+        const sum = ['toolu_frame1_a', 'toolu_frame1_b', 'toolu_frame1_c']
+          .map((id) => Number(results.get(id)?.text.replace('effect:', '')))
+          .reduce((left, right) => left + right, 0);
+        return {
+          blocks: [
+            { type: 'tool_use', id: 'toolu_frame2', name: 'mcp__host__act', input: { value: sum } },
+          ],
+        };
+      }
+      return { blocks: [{ type: 'text', text: 'All four values are recorded.' }] };
+    });
+    const sessionId = 'qualification-parallel';
+    const { session, journal, effects, observations, timeline, startedAt, maxActive } =
+      createSession(sessionId);
+    try {
+      const result = await session.runRecoverable(`Record values. ${PROMPT_MARKER}`, {
+        executionJournal: journal,
+      });
+      expect(result).toEqual({ status: 'completed', response: 'All four values are recorded.' });
+    } finally {
+      await session.shutdown();
+    }
+    // Calls 1 and 3 ran together; call 2 waited for call 1; the next frame waited for all three.
+    expect(effects.map((effect) => effect.value).sort()).toEqual([1, 2, 3, 6]);
+    expect(maxActive()).toBe(2);
+    expect(timeline.indexOf('start:2')).toBeGreaterThan(timeline.indexOf('end:1'));
+    expect(timeline.indexOf('start:3')).toBeLessThan(timeline.indexOf('end:1'));
+    expect(timeline.indexOf('start:6')).toBeGreaterThan(
+      Math.max(timeline.indexOf('end:2'), timeline.indexOf('end:3')),
+    );
+
+    const loop = harness.api.modelLoop.slice(first);
+    expect(loop).toHaveLength(3);
+    // The model streamed the frame's calls 250 ms apart; no effect began before the whole frame was known.
+    expect(Math.min(...startedAt)).toBeGreaterThanOrEqual(loop[0]!.repliedAt!);
+    for (const request of loop) {
+      expect(request.authorization).toBe(`Bearer ${SYNTHETIC_CREDENTIAL}`);
+      expect(request.apiKeyHeader).toBe(false);
+      // The effective tool inventory the model sees: the host's tools and nothing else.
+      expect((request.body.tools ?? []).map((tool) => tool.name).sort()).toEqual([
+        'mcp__host__act',
+        'mcp__host__blocked',
+        'mcp__host__fail',
+      ]);
+    }
+    const second = toolResultsOf(loop[1]!);
+    for (const [id, value] of [
+      ['toolu_frame1_a', 1],
+      ['toolu_frame1_b', 2],
+      ['toolu_frame1_c', 3],
+    ] as const)
+      expect(second.get(id)).toMatchObject({ text: `effect:${value}`, isError: false });
+    expect(toolResultsOf(loop[2]!).get('toolu_frame2')).toMatchObject({
+      text: 'effect:6',
+      isError: false,
+    });
+
+    const records = await journalRecords(sessionId);
+    expect(records.filter((record) => record.kind === 'managed-frame')).toHaveLength(2);
+    expect(records.filter((record) => record.kind === 'tool-effect-start')).toHaveLength(4);
+    expect(records.filter((record) => record.kind === 'tool-result')).toHaveLength(4);
+
+    expect(observations).toHaveLength(4);
+    for (const seen of observations) {
+      expect(seen.hostHasCredential).toBe(false);
+      expect(seen.childHasCredential).toBe(false);
+      expect(seen.scratchFiles).toBeGreaterThan(0);
+      expect(seen.scratchLeaks).toEqual([]);
+    }
+    expect(readdirSync(harness.scratchRoot)).toEqual([]);
+  });
+
+  it('delivers a failing host call as an error beside a succeeding sibling', async () => {
+    const first = harness.api.modelLoop.length;
+    harness.api.setScenario((_request, index) =>
+      index - first === 0
+        ? {
+            blocks: [
+              {
+                type: 'tool_use',
+                id: 'toolu_succeeds',
+                name: 'mcp__host__act',
+                input: { value: 7 },
+              },
+              { type: 'tool_use', id: 'toolu_fails', name: 'mcp__host__fail', input: { value: 8 } },
+            ],
+          }
+        : { blocks: [{ type: 'text', text: 'One action failed.' }] },
+    );
+    const sessionId = 'qualification-failure';
+    const { session, journal, effects } = createSession(sessionId);
+    try {
+      const result = await session.runRecoverable('Try both actions.', {
+        executionJournal: journal,
+      });
+      expect(result).toEqual({ status: 'completed', response: 'One action failed.' });
+    } finally {
+      await session.shutdown();
+    }
+    expect(effects).toEqual([
+      { tool: 'act', value: 7 },
+      { tool: 'fail', value: 8 },
+    ]);
+    const results = toolResultsOf(harness.api.modelLoop[first + 1]!);
+    expect(results.get('toolu_succeeds')).toMatchObject({ text: 'effect:7', isError: false });
+    expect(results.get('toolu_fails')).toMatchObject({ isError: true });
+    expect(results.get('toolu_fails')?.text).toContain('the host action failed');
+    expect(
+      (await journalRecords(sessionId)).filter((record) => record.kind === 'tool-result'),
+    ).toHaveLength(2);
+  });
+
+  it('refuses a frame naming a tool the host did not offer before any effect', async () => {
+    const first = harness.api.modelLoop.length;
+    harness.api.setScenario((_request, index) =>
+      index - first === 0
+        ? {
+            blocks: [
+              {
+                type: 'tool_use',
+                id: 'toolu_offered',
+                name: 'mcp__host__act',
+                input: { value: 9 },
+              },
+              { type: 'tool_use', id: 'toolu_unoffered', name: 'Bash', input: { command: 'true' } },
+            ],
+          }
+        : { blocks: [{ type: 'text', text: 'This answer must never be accepted.' }] },
+    );
+    const sessionId = 'qualification-unoffered';
+    const { session, journal, effects } = createSession(sessionId);
+    try {
+      await expect(
+        session.runRecoverable('Use a tool you were not given.', { executionJournal: journal }),
+      ).rejects.toThrow(/did not offer/u);
+    } finally {
+      await session.shutdown();
+    }
+    expect(effects).toEqual([]);
+    expect(
+      (await journalRecords(sessionId)).filter((record) => record.kind === 'managed-frame'),
+    ).toEqual([]);
+    // The native runtime may have sent its own answer to the unknown call before it was stopped:
+    // a model request, never a host effect.
+    expect(harness.api.modelLoop.length - first).toBeLessThanOrEqual(2);
+    expect(readdirSync(harness.scratchRoot)).toEqual([]);
+  });
+
+  it('refuses a call to a tool the host denied before any effect', async () => {
+    const first = harness.api.modelLoop.length;
+    harness.api.setScenario((request, index) => {
+      // A denied tool is withheld from the model; the request must not offer it.
+      expect((request.body.tools ?? []).map((tool) => tool.name)).not.toContain(
+        'mcp__host__blocked',
+      );
+      return index - first === 0
+        ? {
+            blocks: [
+              {
+                type: 'tool_use',
+                id: 'toolu_denied',
+                name: 'mcp__host__blocked',
+                input: { value: 1 },
+              },
+            ],
+          }
+        : { blocks: [{ type: 'text', text: 'This answer must never be accepted.' }] };
+    });
+    const sessionId = 'qualification-denied';
+    const { session, journal, effects } = createSession(sessionId, ['blocked']);
+    try {
+      await expect(
+        session.runRecoverable('Use the denied tool.', { executionJournal: journal }),
+      ).rejects.toThrow(/did not offer/u);
+    } finally {
+      await session.shutdown();
+    }
+    expect(effects).toEqual([]);
+    expect(
+      (await journalRecords(sessionId)).filter((record) => record.kind === 'managed-frame'),
+    ).toEqual([]);
+  });
+
+  it('kept every model request on the simulated service', () => {
+    expect(harness.api.requests.length).toBeGreaterThan(0);
+    for (const request of harness.api.requests)
+      expect(request.authorization ?? `Bearer ${SYNTHETIC_CREDENTIAL}`).toBe(
+        `Bearer ${SYNTHETIC_CREDENTIAL}`,
+      );
+    // The variable name is configuration; it must never be set in the host process.
+    expect(process.env[NATIVE_CREDENTIAL_VARIABLE]).toBeUndefined();
+  });
+});
