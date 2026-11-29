@@ -1,0 +1,78 @@
+{
+  "taskId": "csv",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/csv.mjs",
+      "sha256": "a456100b6e81bf8f395b36228092965f75801996139e131253681691f044e60f",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "author": {
+        "calls": 5,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 16203,
+        "completionTokens": 7702,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 33515
+      },
+      "reviewer": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 11133,
+        "completionTokens": 5635,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 28215
+      }
+    },
+    "total": {
+      "calls": 8,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 27336,
+      "completionTokens": 13337,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 61730
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer",
+        "selector"
+      ],
+      "calls": 3,
+      "promptTokens": 11133,
+      "completionTokens": 5635,
+      "latencyMs": 28215,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "roundtable": {
+      "status": "limited",
+      "reason": "turns",
+      "speakers": [
+        "author",
+        "reviewer",
+        "author"
+      ],
+      "toolCallsByRole": {
+        "author": 4,
+        "reviewer": 2
+      }
+    },
+    "wallMs": 151019
+  }
+}

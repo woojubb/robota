@@ -1,0 +1,55 @@
+{
+  "taskId": "cron-next",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/cron.mjs",
+      "sha256": "ac0eb3b75f2cd19a953ffabc190860494e7c99f93f6460ccba80e71fa2a2f78f",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 9,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 48109,
+        "completionTokens": 19737,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 94881
+      }
+    },
+    "total": {
+      "calls": 9,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 48109,
+      "completionTokens": 19737,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 94881
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 197498
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "note": "SHA-256 and size of every evidence file as the run wrote it; run-config.json was written afterwards from the launch command.",
+  "files": [
+    {
+      "path": "events.jsonl",
+      "sha256": "4356c240da04ebbb21b5deef9dbef27dc2a96ea3b1e13edc3d1f6f1eca482c58",
+      "bytes": 38924
+    },
+    {
+      "path": "ledger.jsonl",
+      "sha256": "504e78a60452f4a8425d9a2fe09cc6da08ea1d62432e8c444bbf8cc844394d84",
+      "bytes": 56068
+    },
+    {
+      "path": "observations/counted-control-csv-1-a1.json",
+      "sha256": "a702c9d8de9b2f09ceb591fc84428ead4545c84f9d779fcd04d1e084bb1f7522",
+      "bytes": 1181
+    },
+    {
+      "path": "observations/counted-control-csv-2-a1.json",
+      "sha256": "1d644acfd8a1b418d6642962dcd6d3d933fe991e3b8f6fd2bf1cb4514c270b42",
+      "bytes": 1181
+    },
+    {
+      "path": "observations/counted-control-csv-3-a1.json",
+      "sha256": "67a6ad3422717206e7fbd027a1c1b894b3efc85e8086a5f5f3346d59b147a6d7",
+      "bytes": 1181
+    },
+    {
+      "path": "observations/counted-control-csv-4-a1.json",
+      "sha256": "95c81688343bd14e3c79f7b50c9793c20e3478039e51d486a2f91afdc79b3963",
+      "bytes": 1181
+    },
+    {
+      "path": "observations/counted-control-expression-1-a1.json",
+      "sha256": "aaf2664c185f7e2fb84404e74297adb4e1440007d3a7241260604fa4c4d20e0e",
+      "bytes": 1191
+    },
+    {
+      "path": "observations/counted-control-expression-2-a1.json",
+      "sha256": "ddd364a6556f6d1836f4ce60ed4f9a51a93e59c12cf5f82d56358554bfdb9e9b",
+      "bytes": 1189
+    },
+    {
+      "path": "observations/counted-control-expression-3-a1.json",
+      "sha256": "6964047ef8e67db37b016ab6674c582e6ac819fdd6d4da5d19e67e7ec5a8d6c5",
+      "bytes": 1189
+    },
+    {
+      "path": "observations/counted-control-expression-4-a1.json",
+      "sha256": "f0ab39385c5a5f828a7bc1bfc36fa371bfca6306da3873e0a5c2011f570880ae",
+      "bytes": 1189
+    },
+    {
+      "path": "observations/counted-control-glob-1-a1.json",
+      "sha256": "50a5f05701e0fd3328aec7dda9af9b127bf67e29a71376f4700282fe42383798",
+      "bytes": 1186
+    },
+    {
+      "path": "observations/counted-control-glob-2-a1.json",
+      "sha256": "abc15784c3e78c93be060abccda421fa65057d6d1da286d8bd0d087569e0a4dc",
+      "bytes": 1186
+    },
+    {
+      "path": "observations/counted-control-glob-3-a1.json",
+      "sha256": "8b5925f37c62052100b09d5b31442a5894c142036df05804d3f2117c41ede47c",
+      "bytes": 1186
+    },
+    {
+      "path": "observations/counted-control-glob-4-a1.json",
+      "sha256": "ae7814d93dc11851ae3b71bd452d117f6e3d74c349c5994b0b6dc39570eb38c7",
+      "bytes": 1188
+    },
+    {
+      "path": "observations/counted-control-json-pointer-1-a1.json",
+      "sha256": "011ab34ae3d131bd46ac2f3a2ed157ca3bb24486cf1edc238f592ab68a76e275",
+      "bytes": 1196
+    },
+    {
+      "path": "observations/counted-control-json-pointer-2-a1.json",
+      "sha256": "1c46cc7fe41052df0188fd0f75f38715e8190f498d67c84647685c85aa518bea",
+      "bytes": 1199
+    },
+    {
+      "path": "observations/counted-control-json-pointer-3-a1.json",
+      "sha256": "9e382a816a2a871b2057f528dace0463802a0d410df103428fac524fe6b99ef1",
+      "bytes": 1197
+    },
+    {
+      "path": "observations/counted-control-json-pointer-4-a1.json",
+      "sha256": "ab181be5cd3b53ab7fbb1d856573614bd8845ee47762ec51fa157fa07c6d0d99",
+      "bytes": 1197
+    },
+    {
+      "path": "observations/counted-control-reconcile-1-a1.json",
+      "sha256": "84e9a36353c2bfa0dc21041ef7f970522b86141bfdaac9adca71d6c0e736156b",
+      "bytes": 1796
+    },
+    {
+      "path": "observations/counted-control-reconcile-2-a1.json",
+      "sha256": "076e49a3d31c1e03f2164fb980520cd564fafb50af39b7a6b4f0649de756035a",
+      "bytes": 1796
+    },
+    {
+      "path": "observations/counted-control-reconcile-3-a1.json",
+      "sha256": "a2940bf96d3df4b898d7036fd6988be3bb745c61b71d76777cf46010d2cb4e2e",
+      "bytes": 1796
+    },
+    {
+      "path": "observations/counted-control-reconcile-4-a1.json",
+      "sha256": "cfa78624b8cd99ed036bab37814028b79330c6aae680ab0752c53c91aba25731",
+      "bytes": 1797
+    },
+    {
+      "path": "observations/counted-control-semver-1-a1.json",
+      "sha256": "b256a387ef80d6f3c873529b076d89f96d00445ac9cf451c7923f489e2ab535f",
+      "bytes": 1190
+    },
+    {
+      "path": "observations/counted-control-semver-2-a1.json",
+      "sha256": "867a3a345ef46b40fa07863687df802911dd25fc731fd446990a376890b236c0",
+      "bytes": 1189
+    },
+    {
+      "path": "observations/counted-control-semver-3-a1.json",
+      "sha256": "6dfea9e5c9f2bff2c4b375680a0971a20809d14d19378a74e0c93997eec17529",
+      "bytes": 1189
+    },
+    {
+      "path": "observations/counted-control-semver-4-a1.json",
+      "sha256": "422fdd7b3e89605c5fa45d1c5919a7d06201924de756042bef25505038b31a2a",
+      "bytes": 1185
+    },
+    {
+      "path": "observations/counted-control-ttl-cache-1-a1.json",
+      "sha256": "1d85cb37156350fe0517676d5ab3fb2740be7f999ccc0df787a1781e5de18f67",
+      "bytes": 1192
+    },
+    {
+      "path": "observations/counted-control-ttl-cache-2-a1.json",
+      "sha256": "65c45eccaa2040e8e5e836ea029297f28f5e994b6db3b3dbe1bef90e1d7aa916",
+      "bytes": 1189
+    },
+    {
+      "path": "observations/counted-control-ttl-cache-3-a1.json",
+      "sha256": "5a92ee1d7c6225e0cc300c1026868d5d41935e7be1f39529084b32e8e4911c0e",
+      "bytes": 1189
+    },
+    {
+      "path": "observations/counted-control-ttl-cache-4-a1.json",
+      "sha256": "b828e4a3f5153590e74740041b4c157d4577c822c65b763c35ae949cfe8533c2",
+      "bytes": 1192
+    },
+    {
+      "path": "observations/counted-control-wrap-1-a1.json",
+      "sha256": "512f3686668cf6b60aa0b33b87e255e16f671b234dae9ac52e796e41cc738689",
+      "bytes": 1183
+    },
+    {
+      "path": "observations/counted-control-wrap-2-a1.json",
+      "sha256": "20a1b22e2969ccd94ada5941cd732831d5fd952ab179a3e1e52b64138cb3c845",
+      "bytes": 1183
+    },
+    {
+      "path": "observations/counted-control-wrap-3-a1.json",
+      "sha256": "3a4263ded0d7ca05899310ae6e36bcb11254859ccdc0ed767d772e91a58f9581",
+      "bytes": 1183
+    },
+    {
+      "path": "observations/counted-control-wrap-4-a1.json",
+      "sha256": "8a180635b02a45154f844543a765d9f2ad959961217a42acb990948811b2f148",
+      "bytes": 1183
+    },
+    {
+      "path": "observations/smoke-control-expression-0-a1.json",
+      "sha256": "421afce16d8da4bdee47717f55c9387229d79f72fd91d59982ee418ea0ffc38d",
+      "bytes": 1194
+    },
+    {
+      "path": "preflight.json",
+      "sha256": "876e7afc1ad209f0b7fb3fb06bf071e2e9eb7057762be8dd5e8d85e6e34483e3",
+      "bytes": 1551
+    },
+    {
+      "path": "run-config.json",
+      "sha256": "eaed5262c4272d2fac41b988d6ce44cd2a7d51169d8d7e6602134478c1b39bba",
+      "bytes": 1275
+    },
+    {
+      "path": "summary.json",
+      "sha256": "b737a8ebed34e1364122383e39c3041237c07776c02d3df3bb3f11dff86b3e8e",
+      "bytes": 12357
+    }
+  ]
+}

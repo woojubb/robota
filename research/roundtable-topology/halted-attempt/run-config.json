@@ -1,0 +1,43 @@
+{
+  "revision": "871b45fa6839d5581b227190a6fee376c429373b",
+  "command": "pnpm --filter robota-capability-agent-eval coding:live",
+  "flags": {
+    "--arms": "control,round-robin,ai-selector",
+    "--tasks": "glob,json-patch",
+    "--rounds": 5,
+    "--trial-cap": 20,
+    "--call-cap": 700,
+    "--ceiling-usd": 5,
+    "--evidence": "<host folder outside the repository>",
+    "--credential-file": "<host credential file>",
+    "--credential-name": "AI_GATEWAY_API_KEY",
+    "--decision-rule": "https://github.com/woojubb/robota/issues/4637#issuecomment-7259504988",
+    "--model": "deepseek/deepseek-v4.1-flash-1017",
+    "--endpoint": "https://ai-gateway.vercel.sh/v1/chat/completions",
+    "--provider": "fireworks",
+    "--route-options": {
+      "providerOptions": {
+        "gateway": {
+          "only": [
+            "fireworks"
+          ],
+          "order": [
+            "fireworks"
+          ]
+        }
+      }
+    },
+    "--source": "<clean checkout at the revision>",
+    "--revision": "871b45fa6839d5581b227190a6fee376c429373b"
+  },
+  "defaults": {
+    "--base": "home directory",
+    "--node-image": "node:22-bookworm-slim",
+    "--verifier-image": "same as --node-image",
+    "basis": "highest rates the endpoint listing showed",
+    "deadline": "360 s (the baseline's; no flag existed yet)"
+  },
+  "startedAt": "2026-11-29T17:20:34Z",
+  "endedAt": "2026-11-29T17:52:54Z",
+  "exitCode": 1
+}

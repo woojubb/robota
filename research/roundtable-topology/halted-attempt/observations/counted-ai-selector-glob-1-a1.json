@@ -1,0 +1,87 @@
+{
+  "taskId": "glob",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/glob.mjs",
+      "sha256": "30f39ef9ab70544afc47a50306fc3e48d0718f6fadf712b54c34ef5e801e0111",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "selector": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 2882,
+        "completionTokens": 726,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 4953
+      },
+      "author": {
+        "calls": 8,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 38465,
+        "completionTokens": 35867,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 155175
+      },
+      "reviewer": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 3749,
+        "completionTokens": 10530,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 41520
+      }
+    },
+    "total": {
+      "calls": 14,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 45096,
+      "completionTokens": 47123,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 201648
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer",
+        "selector"
+      ],
+      "calls": 6,
+      "promptTokens": 6631,
+      "completionTokens": 11256,
+      "latencyMs": 46473,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "roundtable": {
+      "status": "limited",
+      "reason": "turns",
+      "speakers": [
+        "author",
+        "reviewer",
+        "author"
+      ],
+      "toolCallsByRole": {
+        "author": 6,
+        "reviewer": 2
+      }
+    },
+    "wallMs": 349486
+  }
+}

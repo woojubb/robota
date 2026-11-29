@@ -1,0 +1,94 @@
+{
+  "taskId": "glob",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": false,
+  "unexpectedFiles": [
+    "src/glob.test.mjs"
+  ],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/glob.mjs",
+      "sha256": "3caaca488ba4babd8393713ab2d2dfff328196ec759c56fb0538702cd3268072",
+      "mode": "0666"
+    },
+    {
+      "path": "src/glob.test.mjs",
+      "sha256": "0de4397ca7c9c719798cfdbd5c8f1f0c28a80dddce387d91527bd522d489e51c",
+      "mode": "0644"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "selector": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 3100,
+        "completionTokens": 468,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 3729
+      },
+      "author": {
+        "calls": 13,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 76269,
+        "completionTokens": 42915,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 172605
+      },
+      "reviewer": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 4980,
+        "completionTokens": 3842,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 16889
+      }
+    },
+    "total": {
+      "calls": 19,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 84349,
+      "completionTokens": 47225,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 193223
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer",
+        "selector"
+      ],
+      "calls": 6,
+      "promptTokens": 8080,
+      "completionTokens": 4310,
+      "latencyMs": 20618,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "roundtable": {
+      "status": "limited",
+      "reason": "turns",
+      "speakers": [
+        "author",
+        "reviewer",
+        "author"
+      ],
+      "toolCallsByRole": {
+        "author": 12,
+        "reviewer": 4
+      }
+    },
+    "wallMs": 398002
+  }
+}

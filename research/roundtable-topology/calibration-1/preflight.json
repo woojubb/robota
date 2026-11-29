@@ -1,0 +1,72 @@
+[
+  {
+    "name": "evidence and working paths are outside the repository",
+    "ok": true,
+    "detail": {
+      "evidenceOutsideRepository": true,
+      "temporaryDirectoryRefused": true
+    }
+  },
+  {
+    "name": "decision rule fixed before the first call",
+    "ok": true,
+    "detail": {
+      "url": "https://github.com/woojubb/robota/issues/4637#issuecomment-7258166749",
+      "commentId": "7258166749"
+    }
+  },
+  {
+    "name": "docker available",
+    "ok": true
+  },
+  {
+    "name": "credential present",
+    "ok": true,
+    "detail": {
+      "credential": "present"
+    }
+  },
+  {
+    "name": "catalog lists the pinned model",
+    "ok": true
+  },
+  {
+    "name": "endpoint listing parses",
+    "ok": true,
+    "detail": {
+      "listed": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      },
+      "pricedEntries": 1
+    }
+  },
+  {
+    "name": "ledger basis covers the listed rates",
+    "ok": true,
+    "detail": {
+      "basis": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      },
+      "listed": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      }
+    }
+  },
+  {
+    "name": "credits cover the next reservation",
+    "ok": true,
+    "detail": {
+      "requiredMicros": 58431
+    }
+  },
+  {
+    "name": "worker image built and free of solutions and verifiers",
+    "ok": true,
+    "detail": {
+      "commit": "099bb57e9fe083b2666b9656e5cab7e2fefea5ae"
+    }
+  }
+]

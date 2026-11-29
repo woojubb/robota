@@ -1,0 +1,39 @@
+{
+  "revision": "88ed6c630d298bb9bc0a5206711aff8d43e4e99e",
+  "command": "pnpm --filter robota-capability-agent-eval coding:live",
+  "flags": {
+    "--arms": "round-robin",
+    "--tasks": "csv",
+    "--rounds": 1,
+    "--deadline-seconds": 1200,
+    "--trial-cap": 20,
+    "--call-cap": 60,
+    "--ceiling-usd": 1,
+    "--evidence": "<host folder outside the repository>",
+    "--credential-file": "<host credential file>",
+    "--credential-name": "AI_GATEWAY_API_KEY",
+    "--decision-rule": "https://github.com/woojubb/robota/issues/4637#issuecomment-7260070070",
+    "--model": "deepseek/deepseek-v4.1-flash-1017",
+    "--endpoint": "https://ai-gateway.vercel.sh/v1/chat/completions",
+    "--provider": "fireworks",
+    "--route-options": { "providerOptions": { "gateway": { "only": ["fireworks"], "order": ["fireworks"] } } },
+    "--role-routes": {
+      "reviewer": {
+        "model": "anthropic/claude-haiku-5.5",
+        "provider": "anthropic",
+        "routeOptions": { "providerOptions": { "gateway": { "only": ["anthropic"], "order": ["anthropic"] } } }
+      }
+    },
+    "--source": "<clean checkout at the revision>",
+    "--revision": "88ed6c630d298bb9bc0a5206711aff8d43e4e99e"
+  },
+  "defaults": {
+    "--base": "home directory",
+    "--node-image": "node:22-bookworm-slim",
+    "--verifier-image": "same as --node-image",
+    "basis": "highest rates the endpoint listings showed across both routes"
+  },
+  "startedAt": "2026-11-29T20:58:05Z",
+  "endedAt": "2026-11-29T21:04:18Z",
+  "exitCode": 0
+}

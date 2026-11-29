@@ -1,0 +1,200 @@
+{
+  "note": "SHA-256 and size of every evidence file as the run wrote it; run-config.json was written afterwards from the launch command.",
+  "files": [
+    {
+      "path": "events.jsonl",
+      "sha256": "d35feeb462e359dba900ee7487dcb1a77ea5da4bc84035d0620c25b724058d77",
+      "bytes": 50649
+    },
+    {
+      "path": "ledger.jsonl",
+      "sha256": "c16b7e60c34782d5c45afacbfd9c62cf052471816620c131c8eac53d5fd53393",
+      "bytes": 145610
+    },
+    {
+      "path": "observations/counted-ai-selector-glob-1-a1.json",
+      "sha256": "729f398e8d0a8dbc14b15489a1445ef0e5f55ee1346b10ff105932cf68999216",
+      "bytes": 1920
+    },
+    {
+      "path": "observations/counted-ai-selector-glob-2-a1.json",
+      "sha256": "824aac8ba2b8c820490966e0c81beb55a56adc3e1ec44d8a130c3a3607a6121d",
+      "bytes": 1916
+    },
+    {
+      "path": "observations/counted-ai-selector-glob-3-a1.json",
+      "sha256": "8f5aeaa15cda03468b6c24ba4017239f35981a53149e03ef5a52c78d710a40b5",
+      "bytes": 1920
+    },
+    {
+      "path": "observations/counted-ai-selector-glob-4-a1.json",
+      "sha256": "f1849ec1aac6a56d5a7ff85b76edd7e3ca46d8be27bd97a9b505292c2df42e24",
+      "bytes": 1726
+    },
+    {
+      "path": "observations/counted-ai-selector-glob-4-a2.json",
+      "sha256": "144253f78aaad2441ad542edaaa056b8f5083885673d7b34d395b3f261a2ffb7",
+      "bytes": 1915
+    },
+    {
+      "path": "observations/counted-ai-selector-glob-5-a1.json",
+      "sha256": "8c700dfd05e5c30fcd2498906de1ccfdc18fdd78aa2ebd796d9eda6bf52aba19",
+      "bytes": 2094
+    },
+    {
+      "path": "observations/counted-ai-selector-json-patch-1-a1.json",
+      "sha256": "18b57e555294cd835b6c8fba1e36868d4cc9df60346a73da47f9100f0b2f8d35",
+      "bytes": 1925
+    },
+    {
+      "path": "observations/counted-ai-selector-json-patch-2-a1.json",
+      "sha256": "70559e0d80bd92b020ddf9e7232bcac353864663d8c17f52f8d3d2765d34daea",
+      "bytes": 1925
+    },
+    {
+      "path": "observations/counted-ai-selector-json-patch-3-a1.json",
+      "sha256": "f3abe7e4524b5f53d1e7b734b8a3aa010cd850a996b3726a18f52e79b2c8031d",
+      "bytes": 1923
+    },
+    {
+      "path": "observations/counted-ai-selector-json-patch-4-a1.json",
+      "sha256": "0fc5d8c0c58262a77b54cb5e575c7494a563ca46b7fa5e85a7a19a09bcdbd332",
+      "bytes": 2098
+    },
+    {
+      "path": "observations/counted-ai-selector-json-patch-5-a1.json",
+      "sha256": "1e77304857ceae9d90da9fcd391f225f7fb49aef5086c8cb0d8a4e2ee2236c13",
+      "bytes": 1725
+    },
+    {
+      "path": "observations/counted-control-glob-1-a1.json",
+      "sha256": "7106c685d30fed7354a6d9254df1b9cd6e682b886f2b43e6d10fa41924901c5f",
+      "bytes": 1208
+    },
+    {
+      "path": "observations/counted-control-glob-2-a1.json",
+      "sha256": "01dd45443c4393808c8944280b1f5507e3f3f981ff23be49d3c920f0d110d2fa",
+      "bytes": 1208
+    },
+    {
+      "path": "observations/counted-control-glob-3-a1.json",
+      "sha256": "117eda8aed3fcaf112b330a68a6c85b5c8274b7233518cfe4d716d572abaea3c",
+      "bytes": 1208
+    },
+    {
+      "path": "observations/counted-control-glob-4-a1.json",
+      "sha256": "39a958037155c0411812abc3c2aaa6baf5531ea31f3d16dd110db03f85e93e20",
+      "bytes": 1208
+    },
+    {
+      "path": "observations/counted-control-glob-5-a1.json",
+      "sha256": "b392ded1e07ef85c63b99965a568c0866b57166e6b765eada35cd86fc58c4b12",
+      "bytes": 1208
+    },
+    {
+      "path": "observations/counted-control-json-patch-1-a1.json",
+      "sha256": "06783da23ea7fb8a128d5bbabb0dca098f2519957764805429a4e9cc37ac1f2c",
+      "bytes": 1215
+    },
+    {
+      "path": "observations/counted-control-json-patch-2-a1.json",
+      "sha256": "ae174a972ed2921ed6b0520e7ea3d699e72d1120a3f245015f8b897ea08e22d6",
+      "bytes": 1215
+    },
+    {
+      "path": "observations/counted-control-json-patch-3-a1.json",
+      "sha256": "5665a05b095a1ac9ecd78fc9e5fed05b2e57977ff1369c8ed2b0e58b25c80021",
+      "bytes": 1217
+    },
+    {
+      "path": "observations/counted-control-json-patch-4-a1.json",
+      "sha256": "fa5c06389b7906165084c1f1ad541117a0cd34bd0c37dee98a457f2e84f9d001",
+      "bytes": 1215
+    },
+    {
+      "path": "observations/counted-control-json-patch-5-a1.json",
+      "sha256": "921700a2f1fe5c0bf26779828eb4931eb90b0b836fad494d9a7aefc2db064cb2",
+      "bytes": 1215
+    },
+    {
+      "path": "observations/counted-round-robin-glob-1-a1.json",
+      "sha256": "980ab5802c2f9db163a216439d6b570217c25da87191c5161c48a771a872baec",
+      "bytes": 1689
+    },
+    {
+      "path": "observations/counted-round-robin-glob-2-a1.json",
+      "sha256": "3e86d6b64b087698ca9a7682922b82c4768841b98e01686de0eedf854cb6fb42",
+      "bytes": 1691
+    },
+    {
+      "path": "observations/counted-round-robin-glob-3-a1.json",
+      "sha256": "5310ea767373eeec3959eda033604abcb8b02b27d559266e7635b3707ebe118b",
+      "bytes": 1688
+    },
+    {
+      "path": "observations/counted-round-robin-glob-4-a1.json",
+      "sha256": "c72b33a2f497fdacf9dcb57bdfbf8580ec283fd1bf77d99d807ab0531da3357f",
+      "bytes": 1693
+    },
+    {
+      "path": "observations/counted-round-robin-glob-5-a1.json",
+      "sha256": "072d907763ee4396c9f9a4520e2ab046172632d774b9a3ca3b0e737b1816bec9",
+      "bytes": 1690
+    },
+    {
+      "path": "observations/counted-round-robin-json-patch-1-a1.json",
+      "sha256": "24a25e7a0f06db6852fdd118781a83f075331a196cd86985b7621bdfc2a4d2ef",
+      "bytes": 1701
+    },
+    {
+      "path": "observations/counted-round-robin-json-patch-2-a1.json",
+      "sha256": "272ed83f5996934ac83d99a9f165b839fb4d1495ffa9af445cdb62e4ca050056",
+      "bytes": 1737
+    },
+    {
+      "path": "observations/counted-round-robin-json-patch-3-a1.json",
+      "sha256": "9936b34be700bf2b2f98567a6f8cdac2a31310cc6047629242869f4ea2906b50",
+      "bytes": 1698
+    },
+    {
+      "path": "observations/counted-round-robin-json-patch-4-a1.json",
+      "sha256": "fa8d70e1f1b51e40be4b37a44677f1fd0c0e2779ab20e7a154ded99964e9f2b2",
+      "bytes": 1699
+    },
+    {
+      "path": "observations/counted-round-robin-json-patch-5-a1.json",
+      "sha256": "eb688882704e22e5aaac373ce64f7176783061613a49330d2979a94bb4b48e1d",
+      "bytes": 1701
+    },
+    {
+      "path": "observations/smoke-ai-selector-glob-0-a1.json",
+      "sha256": "dca9f61a11938ba9e5c46765f8424def17810a4565cc7e4f938f8b24e9b89bbf",
+      "bytes": 1918
+    },
+    {
+      "path": "observations/smoke-control-glob-0-a1.json",
+      "sha256": "afaec83a314d525046f802c833d74b6f84e157631e19b26d93d0a0bc6f0f6407",
+      "bytes": 1208
+    },
+    {
+      "path": "observations/smoke-round-robin-glob-0-a1.json",
+      "sha256": "09a78a8c63f69f28f1c4022899339aae0d5964c4bffc6eab9cd0abb713686c0d",
+      "bytes": 1692
+    },
+    {
+      "path": "preflight.json",
+      "sha256": "1b9ce908352fee8a6dcc969f8211dd2627629109eebdf10365183df7fd73013a",
+      "bytes": 1958
+    },
+    {
+      "path": "run-config.json",
+      "sha256": "bbb1fa226af640bd11b36e85e383672104a01f41f256fb2b46cf2cf825085214",
+      "bytes": 2026
+    },
+    {
+      "path": "summary.json",
+      "sha256": "2ead7a4e1b114e7a9daad95234873d203f09d1ca0179f810ca2d5324b89099ef",
+      "bytes": 22259
+    }
+  ]
+}

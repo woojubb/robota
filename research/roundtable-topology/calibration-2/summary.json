@@ -1,0 +1,372 @@
+{
+  "schema": 1,
+  "finished": true,
+  "slotsTotal": 13,
+  "slotsClosed": 13,
+  "decisions": {},
+  "calibration": {
+    "perTask": [
+      {
+        "taskId": "url-resolve",
+        "counted": 4,
+        "passes": 4
+      },
+      {
+        "taskId": "cron-next",
+        "counted": 4,
+        "passes": 4
+      },
+      {
+        "taskId": "json-patch",
+        "counted": 4,
+        "passes": 1
+      }
+    ],
+    "headroom": [
+      "json-patch"
+    ]
+  },
+  "arms": {
+    "control": {
+      "counted": 12,
+      "passes": 9,
+      "failureCounts": {
+        "verifier-failed": 3
+      },
+      "settledCostMicros": 215749,
+      "unknownCostTrials": 0,
+      "wallMs": 1634020,
+      "byRole": {
+        "agent": {
+          "calls": 83,
+          "refusedCalls": 0,
+          "failedCalls": 0,
+          "promptTokens": 347773,
+          "completionTokens": 151355,
+          "tokenUnknownCalls": 0,
+          "latencyMs": 712395
+        }
+      },
+      "coordination": {
+        "calls": 0,
+        "promptTokens": 0,
+        "completionTokens": 0,
+        "latencyMs": 0,
+        "idleBetweenJobsMs": 0
+      }
+    }
+  },
+  "byTask": {
+    "control": {
+      "url-resolve": {
+        "counted": 4,
+        "passes": 4,
+        "failureCounts": {},
+        "settledCostMicros": 51116,
+        "unknownCostTrials": 0,
+        "wallMs": 414140,
+        "byRole": {
+          "agent": {
+            "calls": 22,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 73282,
+            "completionTokens": 37841,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 164749
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      },
+      "cron-next": {
+        "counted": 4,
+        "passes": 4,
+        "failureCounts": {},
+        "settledCostMicros": 71903,
+        "unknownCostTrials": 0,
+        "wallMs": 549547,
+        "byRole": {
+          "agent": {
+            "calls": 27,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 118762,
+            "completionTokens": 49242,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 239258
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      },
+      "json-patch": {
+        "counted": 4,
+        "passes": 1,
+        "failureCounts": {
+          "verifier-failed": 3
+        },
+        "settledCostMicros": 92730,
+        "unknownCostTrials": 0,
+        "wallMs": 670333,
+        "byRole": {
+          "agent": {
+            "calls": 34,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 155729,
+            "completionTokens": 64272,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 308388
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      }
+    }
+  },
+  "uncounted": {
+    "smoke": [
+      {
+        "trialId": "smoke-control-url-resolve-0-a1",
+        "arm": "control",
+        "taskId": "url-resolve",
+        "outcome": "pass",
+        "failures": [],
+        "costMicros": 6564,
+        "callsAdmitted": 3
+      }
+    ],
+    "infrastructureStops": [],
+    "byArm": {
+      "control": {
+        "counted": 1,
+        "passes": 1,
+        "failureCounts": {},
+        "settledCostMicros": 6564,
+        "unknownCostTrials": 0,
+        "wallMs": 55367,
+        "byRole": {
+          "agent": {
+            "calls": 3,
+            "refusedCalls": 0,
+            "failedCalls": 0,
+            "promptTokens": 7568,
+            "completionTokens": 4773,
+            "tokenUnknownCalls": 0,
+            "latencyMs": 22008
+          }
+        },
+        "coordination": {
+          "calls": 0,
+          "promptTokens": 0,
+          "completionTokens": 0,
+          "latencyMs": 0,
+          "idleBetweenJobsMs": 0
+        }
+      }
+    }
+  },
+  "halts": [],
+  "config": {
+    "arms": [
+      "control"
+    ],
+    "trialCap": 20,
+    "callCap": 300,
+    "ceilingMicros": 1000000,
+    "model": "deepseek/deepseek-v4.1-flash-1017",
+    "provider": "fireworks",
+    "endpoint": "https://ai-gateway.vercel.sh/v1/chat/completions",
+    "decisionRuleUrl": "https://github.com/woojubb/robota/issues/4637#issuecomment-7258166749",
+    "dryRun": false,
+    "resume": false,
+    "tasks": [
+      "url-resolve",
+      "cron-next",
+      "json-patch"
+    ],
+    "trialsPerTask": 4,
+    "credential": "present"
+  },
+  "commit": "0b9046354d275a1454621565f2f713a825c5751b",
+  "preflight": [
+    {
+      "name": "evidence and working paths are outside the repository",
+      "ok": true,
+      "detail": {
+        "evidenceOutsideRepository": true,
+        "temporaryDirectoryRefused": true
+      }
+    },
+    {
+      "name": "decision rule fixed before the first call",
+      "ok": true,
+      "detail": {
+        "url": "https://github.com/woojubb/robota/issues/4637#issuecomment-7258166749",
+        "commentId": "7258166749"
+      }
+    },
+    {
+      "name": "docker available",
+      "ok": true
+    },
+    {
+      "name": "credential present",
+      "ok": true,
+      "detail": {
+        "credential": "present"
+      }
+    },
+    {
+      "name": "catalog lists the pinned model",
+      "ok": true
+    },
+    {
+      "name": "endpoint listing parses",
+      "ok": true,
+      "detail": {
+        "listed": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        },
+        "pricedEntries": 1
+      }
+    },
+    {
+      "name": "ledger basis covers the listed rates",
+      "ok": true,
+      "detail": {
+        "basis": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        },
+        "listed": {
+          "promptMicrosPerMillionTokens": 300000,
+          "completionMicrosPerMillionTokens": 1200000
+        }
+      }
+    },
+    {
+      "name": "credits cover the next reservation",
+      "ok": true,
+      "detail": {
+        "requiredMicros": 58431
+      }
+    },
+    {
+      "name": "worker image built and free of solutions and verifiers",
+      "ok": true,
+      "detail": {
+        "commit": "0b9046354d275a1454621565f2f713a825c5751b"
+      }
+    }
+  ],
+  "ledger": {
+    "header": {
+      "ceilingMicros": 1000000,
+      "callCap": 300,
+      "basis": {
+        "promptMicrosPerMillionTokens": 300000,
+        "completionMicrosPerMillionTokens": 1200000
+      },
+      "commit": "0b9046354d275a1454621565f2f713a825c5751b",
+      "route": {
+        "provider": "fireworks",
+        "model": "deepseek/deepseek-v4.1-flash-1017"
+      },
+      "maxOutputTokens": 8192,
+      "templateAllowanceTokens": 2000
+    },
+    "state": {
+      "callsAdmitted": 86,
+      "remainingCalls": 214,
+      "committedMicros": 222313,
+      "settledMicros": 222313,
+      "reservedMicros": 0,
+      "unsettledIds": []
+    }
+  },
+  "bound": {
+    "ceilingMicros": 1000000,
+    "committedMicros": 222313,
+    "settledMicros": 222313,
+    "reservedMicros": 0,
+    "remainingMicros": 777687,
+    "withinCeiling": true,
+    "callsAdmitted": 86,
+    "callCap": 300
+  },
+  "reconciled": [],
+  "cleanup": [
+    {
+      "name": "no container left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "no image left behind",
+      "ok": true,
+      "detail": {
+        "added": [],
+        "note": "the image build does not refresh a base image but pulls one that is missing, so base images must be present before the run"
+      }
+    },
+    {
+      "name": "no network left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "no volume left behind",
+      "ok": true,
+      "detail": {
+        "added": []
+      }
+    },
+    {
+      "name": "working directory removed",
+      "ok": true
+    },
+    {
+      "name": "no trial or working directory left in the base directory",
+      "ok": true,
+      "detail": {
+        "count": 0
+      }
+    },
+    {
+      "name": "no credential copy left",
+      "ok": true,
+      "detail": {
+        "copies": 0,
+        "placesScanned": 0
+      }
+    }
+  ],
+  "leakScan": {
+    "leaks": 0,
+    "filesScanned": 16,
+    "unreadable": 0
+  },
+  "halt": null
+}

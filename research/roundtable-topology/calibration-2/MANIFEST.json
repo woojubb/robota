@@ -1,0 +1,95 @@
+{
+  "note": "SHA-256 and size of every evidence file as the run wrote it; run-config.json was written afterwards from the launch command.",
+  "files": [
+    {
+      "path": "events.jsonl",
+      "sha256": "fa6218c04391b43398a5030c858e543717832eab92bf6e221e862424321c4dbd",
+      "bytes": 15647
+    },
+    {
+      "path": "ledger.jsonl",
+      "sha256": "ecdc32986d718f4261fd18c35f260eafc26c1165b1f55f3aa70747fffea6fcc7",
+      "bytes": 29348
+    },
+    {
+      "path": "observations/counted-control-cron-next-1-a1.json",
+      "sha256": "cd0948f32a98e738da695802053f0e79f64033a63c4621b3debc87d98081d5ef",
+      "bytes": 1193
+    },
+    {
+      "path": "observations/counted-control-cron-next-2-a1.json",
+      "sha256": "bad542d23e6eb7c2a50c1070b5b6d467154434f74895915f1ca5320c31250267",
+      "bytes": 1193
+    },
+    {
+      "path": "observations/counted-control-cron-next-3-a1.json",
+      "sha256": "46f9adc5f6eebeb4d708323fc0d1d9697ab2a3ebc112fde1f34cc947dc8cc3f5",
+      "bytes": 1190
+    },
+    {
+      "path": "observations/counted-control-cron-next-4-a1.json",
+      "sha256": "04ca47051e644514998b279a5d3f75b0d379dc0b7e419ad4a6c69d08c9d3c4b3",
+      "bytes": 1190
+    },
+    {
+      "path": "observations/counted-control-json-patch-1-a1.json",
+      "sha256": "d9b04ae034f01eaae46174b0ed6f414f77d4b14315f2d3b5673da7935a66ed7c",
+      "bytes": 1195
+    },
+    {
+      "path": "observations/counted-control-json-patch-2-a1.json",
+      "sha256": "efe4a600936252bfe4b86d6b01b3adac8bb70c36fcb94923c287df60d70d0224",
+      "bytes": 1195
+    },
+    {
+      "path": "observations/counted-control-json-patch-3-a1.json",
+      "sha256": "40d29393d903d1801ada201a70ff26f7d8e45223edf9d3f35229fd03f9bf5e76",
+      "bytes": 1195
+    },
+    {
+      "path": "observations/counted-control-json-patch-4-a1.json",
+      "sha256": "6737104c2621c7427d71239d64a353be497901f94dd1d24627d8e09fedc17b56",
+      "bytes": 1195
+    },
+    {
+      "path": "observations/counted-control-url-resolve-1-a1.json",
+      "sha256": "5021fb09ae90296368618248dd5dd8293017b5e0d600e6d32c50506664a2c030",
+      "bytes": 1194
+    },
+    {
+      "path": "observations/counted-control-url-resolve-2-a1.json",
+      "sha256": "927672e525f59a669e4939b9c2c87b1eb1d86f54e1571d743ec5bc18c8d5be7f",
+      "bytes": 1192
+    },
+    {
+      "path": "observations/counted-control-url-resolve-3-a1.json",
+      "sha256": "a5af50c534c075cb7dddcd419058d2951a43631b62095bb9d5afab6190cb5858",
+      "bytes": 1194
+    },
+    {
+      "path": "observations/counted-control-url-resolve-4-a1.json",
+      "sha256": "32927d92bc83b2015f48234e1de629ad3a1cb7c2b0a43478c18215883928005e",
+      "bytes": 1189
+    },
+    {
+      "path": "observations/smoke-control-url-resolve-0-a1.json",
+      "sha256": "603f5c9e8e443ac2b7374b55ac22253c141e01821969fac21bf6940c950d6c9f",
+      "bytes": 1189
+    },
+    {
+      "path": "preflight.json",
+      "sha256": "0e68d914e1633fe7697cde13feda816e2b31cebeccccb3981261663c1a228ea3",
+      "bytes": 1551
+    },
+    {
+      "path": "run-config.json",
+      "sha256": "608bb17cf789f841a2b6f6012080f1c1856e51bb0595b545d2e036da36b6275f",
+      "bytes": 1341
+    },
+    {
+      "path": "summary.json",
+      "sha256": "73d2a617da064d7aa845972985217c11988a8a5a6656663962cea1001936f260",
+      "bytes": 8535
+    }
+  ]
+}

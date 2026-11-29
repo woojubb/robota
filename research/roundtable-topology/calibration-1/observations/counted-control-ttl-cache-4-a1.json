@@ -1,0 +1,55 @@
+{
+  "taskId": "ttl-cache",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/cache.mjs",
+      "sha256": "32a5efaf45aeeca291d07be48c1c56221f28c8f1c48e2035f0960c8b5ee2e4d2",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 9,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 30805,
+        "completionTokens": 5159,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 29614
+      }
+    },
+    "total": {
+      "calls": 9,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 30805,
+      "completionTokens": 5159,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 29614
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 121545
+  }
+}
