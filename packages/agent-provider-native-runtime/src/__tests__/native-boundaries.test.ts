@@ -1,3 +1,4 @@
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +11,7 @@ import {
   NATIVE_CREDENTIAL_VARIABLE,
   checkedDestination,
   createNativeLauncher,
+  killProcessTree,
   nativeEnvironment,
   sandboxProfile,
 } from '../native-process.js';
@@ -205,10 +207,51 @@ describe('native process boundary', () => {
         scratch: tmpdir(),
         network: 'loopback',
         credential: 'synthetic',
+        terminate: new AbortController().signal,
       });
       expect(() =>
         launch({ command: '/bin/sh', args: [], env: {}, signal: new AbortController().signal }),
       ).toThrow('a program other than the verified executable');
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'kills a process and everything it started at once',
+    async () => {
+      // A process that starts one of its own and reports that one's pid.
+      const parent = spawn(
+        process.execPath,
+        [
+          '-e',
+          [
+            "const { spawn } = require('node:child_process');",
+            "const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+            "process.stdout.write(child.pid + '\\n');",
+            'setInterval(() => {}, 1000);',
+          ].join('\n'),
+        ],
+        { stdio: ['ignore', 'pipe', 'ignore'] },
+      );
+      const descendant = Number(
+        await new Promise<string>((resolve) =>
+          parent.stdout.once('data', (chunk) => resolve(String(chunk))),
+        ),
+      );
+      const exited = new Promise((resolve) =>
+        parent.once('exit', (_code, signal) => resolve(signal)),
+      );
+      killProcessTree(parent);
+      expect(await exited).toBe('SIGKILL');
+      // Gone, or a zombie its new parent has yet to reap.
+      const running = (): boolean => {
+        const state = spawnSync('/bin/ps', ['-o', 'stat=', '-p', String(descendant)], {
+          encoding: 'utf8',
+        });
+        return state.status === 0 && !state.stdout.trim().startsWith('Z');
+      };
+      for (let attempt = 0; attempt < 50 && running(); attempt += 1)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(running()).toBe(false);
     },
   );
 
@@ -222,6 +265,7 @@ describe('native process boundary', () => {
           scratch: tmpdir(),
           network: 'loopback',
           credential: 'x',
+          terminate: new AbortController().signal,
         }),
       ).toThrow('no supported process sandbox');
     },

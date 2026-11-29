@@ -1,6 +1,8 @@
 // The tool-server library is a test-only dependency here; at run time the provider takes it from
 // the install root, so the unit tests exercise the same library through the same slice.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { lstatSync } from 'node:fs';
+
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -15,6 +17,7 @@ import type {
 
 import { NATIVE_CALL_ID_META_KEY } from '../host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME, type IVerifiedExecutable } from '../native-executable.js';
+import { createNativeLauncher, type INativeLaunch } from '../native-process.js';
 import type { INativeRuntimeDependencies } from '../native-runtime-provider.js';
 import type {
   INativeQuery,
@@ -56,10 +59,23 @@ export interface IFakeScript {
   readonly final: string;
   /** Called after the frame's last block streamed, before the message ends. */
   readonly beforeMessageStop?: (frame: number) => Promise<void> | void;
+  /**
+   * Start `executable` with `args` through the provider's real launcher when the query is created,
+   * and close it the way the pinned SDK does: input ended at once, a signal only after its grace.
+   */
+  readonly launch?: { readonly executable: IVerifiedExecutable; readonly args: readonly string[] };
+}
+
+/** How a launched native process ended, and when. */
+export interface IFakeExit {
+  readonly signal: NodeJS.Signals | null;
+  readonly at: number;
 }
 
 export interface IFakeRun {
   readonly dependencies: Partial<INativeRuntimeDependencies>;
+  readonly launches: INativeLaunch[];
+  readonly processes: { readonly exited: Promise<IFakeExit> }[];
   readonly queries: Options[];
   readonly permissions: { id: string; decision: Promise<PermissionResult> }[];
   readonly toolResults: { id: string; isError: boolean; text: string }[];
@@ -67,6 +83,8 @@ export interface IFakeRun {
 
 const message = (value: unknown): SDKMessage => value as SDKMessage;
 const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+/** The pinned SDK's wait between ending its process input and signalling the process. */
+const SDK_CLOSE_GRACE_MS = 2000;
 
 export const FAKE_EXECUTABLE: IVerifiedExecutable = {
   path: '/fake/native',
@@ -76,12 +94,24 @@ export const FAKE_EXECUTABLE: IVerifiedExecutable = {
   identity: { dev: 0, ino: 0, size: 0, mtimeMs: 0 },
 };
 
+/** A real program standing in for the native executable, accepted as it is now. */
+export function standInExecutable(path: string): IVerifiedExecutable {
+  const stat = lstatSync(path);
+  return {
+    ...FAKE_EXECUTABLE,
+    path,
+    identity: { dev: stat.dev, ino: stat.ino, size: stat.size, mtimeMs: stat.mtimeMs },
+  };
+}
+
 /**
  * A stand-in for the native SDK and executable: it streams the scripted model frames, asks the
  * provider's permission callback and calls the provider's in-process tool server the way the
  * pinned executable does, then reports success, whatever the provider latched.
  */
 export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
+  const launches: INativeLaunch[] = [];
+  const processes: IFakeRun['processes'] = [];
   const queries: Options[] = [];
   const permissions: IFakeRun['permissions'] = [];
   const toolResults: IFakeRun['toolResults'] = [];
@@ -91,6 +121,33 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
   }): INativeQuery => {
     const { options } = params;
     queries.push(options);
+    let close = (): void => undefined;
+    if (script.launch !== undefined) {
+      const forwarded = new AbortController();
+      const child = options.spawnClaudeCodeProcess({
+        command: options.pathToClaudeCodeExecutable,
+        args: [...script.launch.args],
+        cwd: options.cwd,
+        env: options.env,
+        signal: forwarded.signal,
+      });
+      processes.push({
+        exited: new Promise((resolve) =>
+          child.once('exit', (_code, signal) => resolve({ signal, at: Date.now() })),
+        ),
+      });
+      let closed = false;
+      close = () => {
+        if (closed) return;
+        closed = true;
+        child.stdin.end();
+        setTimeout(() => {
+          if (child.exitCode === null && child.signalCode == null) child.kill('SIGTERM');
+          forwarded.abort();
+        }, SDK_CLOSE_GRACE_MS).unref();
+      };
+      options.abortController.signal.addEventListener('abort', close, { once: true });
+    }
     async function* stream(): AsyncGenerator<SDKMessage> {
       const prompt = params.prompt[Symbol.asyncIterator]();
       await prompt.next();
@@ -220,20 +277,26 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
       await client.close();
     }
     const iterator = stream();
-    return { [Symbol.asyncIterator]: () => iterator, close: () => undefined };
+    return { [Symbol.asyncIterator]: () => iterator, close: () => close() };
   };
   return {
     dependencies: {
       loadRuntime: async () => ({
         root: '/fake/root',
-        executable: FAKE_EXECUTABLE,
+        executable: script.launch?.executable ?? FAKE_EXECUTABLE,
         query: createQuery,
         toolServer: TOOL_SERVER_LIBRARY,
       }),
-      createLauncher: () => () => {
-        throw new Error('The fake runtime never launches a process');
+      createLauncher: (launch) => {
+        launches.push(launch);
+        if (script.launch !== undefined) return createNativeLauncher(launch);
+        return () => {
+          throw new Error('The fake runtime launches a process only when its script asks to');
+        };
       },
     },
+    launches,
+    processes,
     queries,
     permissions,
     toolResults,
@@ -244,6 +307,8 @@ export interface IFakeHost {
   readonly host: IManagedTurnHost;
   readonly batches: TManagedToolBatch[];
   readonly events: TManagedTurnEvent[];
+  /** Abort the managed turn, as a host cancel does. */
+  abort(): void;
 }
 
 /** A host that records every frame and settles each call, or fails every frame when `fail` is set. */
@@ -254,6 +319,7 @@ export function fakeHost(options: { fail?: Error; omitReceiptFor?: string } = {}
   return {
     batches,
     events,
+    abort: () => controller.abort(new Error('the host aborted the turn')),
     host: {
       signal: controller.signal,
       emit: async (event) => {

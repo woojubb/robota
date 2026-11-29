@@ -99,6 +99,12 @@ function sameObject(left: TPlainObject, right: unknown): boolean {
   return other !== undefined && isUniversalValueEqual(left, other);
 }
 
+/** The answer to any call after the turn failed: nothing reaches the model after the latch. */
+const TURN_ENDED: IToolServerResult = {
+  isError: true,
+  content: [{ type: 'text', text: 'The turn has ended.' }],
+};
+
 function tokens(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
@@ -163,6 +169,7 @@ export class NativeTurn {
       message,
       interrupt: true,
     });
+    if (this.#failure !== undefined) return deny('The turn has ended.');
     const entry = this.#mapping.byNative(toolName);
     if (entry === undefined) {
       this.#refuse(`the native runtime asked to run ${toolName}, which the host did not offer`);
@@ -203,6 +210,7 @@ export class NativeTurn {
     const hook = record(input);
     const name = text(hook?.['tool_name']);
     if (
+      this.#failure === undefined &&
       hook?.['hook_event_name'] === 'PreToolUse' &&
       name !== undefined &&
       this.#mapping.byNative(name) !== undefined
@@ -225,6 +233,7 @@ export class NativeTurn {
       this.#refuse(reason);
       return { isError: true, content: [{ type: 'text', text: 'The host refused this call.' }] };
     };
+    if (this.#failure !== undefined) return TURN_ENDED;
     const entry = this.#mapping.byServer(request.serverName);
     if (entry === undefined)
       return refused(`a host tool call named an unknown tool ${request.serverName}`);
@@ -251,8 +260,7 @@ export class NativeTurn {
         content: [{ type: 'text', text: 'The host could not settle this call.' }],
       };
     }
-    if (this.#failure !== undefined)
-      return { isError: true, content: [{ type: 'text', text: 'The turn has ended.' }] };
+    if (this.#failure !== undefined) return TURN_ENDED;
     const settled = toolResultText(receipt.result);
     call.delivered = true;
     return { isError: settled.isError, content: [{ type: 'text', text: settled.text }] };

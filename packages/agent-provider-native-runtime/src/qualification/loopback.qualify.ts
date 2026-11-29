@@ -117,7 +117,11 @@ function observe(): IObservation {
   };
 }
 
-function createSession(sessionId: string, deny: readonly string[] = []) {
+function createSession(
+  sessionId: string,
+  deny: readonly string[] = [],
+  onAct: (value: number) => void = () => undefined,
+) {
   const hostEffects: { tool: string; value: number }[] = [];
   const observations: IObservation[] = [];
   const provider = new NativeRuntimeProvider({
@@ -149,6 +153,7 @@ function createSession(sessionId: string, deny: readonly string[] = []) {
       maxActive = Math.max(maxActive, active);
       timeline.push(`start:${value}`);
       startedAt.push(Date.now());
+      onAct(value);
       observations.push(observe());
       await new Promise((resolve) => setTimeout(resolve, 150));
       hostEffects.push({ tool: 'act', value });
@@ -509,6 +514,45 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(
       (await journalRecords(sessionId)).filter((record) => record.kind === 'managed-frame'),
     ).toEqual([]);
+  });
+
+  it('stops a runaway model within one model request of the host abort', async () => {
+    const frames = 3;
+    const first = harness.api.modelLoop.length;
+    // The model never stops calling the tool: every reply is one more frame.
+    harness.api.setScenario((_request, index) => ({
+      blocks: [
+        {
+          type: 'tool_use',
+          id: `toolu_runaway_${index - first}`,
+          name: 'mcp__host__act',
+          input: { value: index - first },
+        },
+      ],
+    }));
+    let effects = 0;
+    let requestsAtAbort: number | undefined;
+    const runaway = createSession('qualification-runaway', [], () => {
+      effects += 1;
+      if (effects !== frames) return;
+      requestsAtAbort = harness.api.modelLoop.length - first;
+      runaway.session.abort();
+    });
+    try {
+      await expect(
+        runaway.session.runRecoverable('Keep recording values.', {
+          executionJournal: runaway.journal,
+        }),
+      ).rejects.toThrow();
+      // Past the native SDK's close grace, while a native process left running would still be
+      // answering its refused calls itself and asking the model again.
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+    } finally {
+      await runaway.session.shutdown();
+    }
+    expect(requestsAtAbort).toBe(frames);
+    expect(harness.api.modelLoop.length - first).toBeLessThanOrEqual(frames + 1);
+    expect(readdirSync(harness.scratchRoot)).toEqual([]);
   });
 
   it('kept every model request on the simulated service', () => {
