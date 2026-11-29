@@ -419,6 +419,7 @@ Nothing here fixes a model, an endpoint or a provider: they are flags.
 ```bash
 pnpm --filter robota-capability-agent-eval coding:live \
   --arms <comma-separated: delegation, control, round-robin, ai-selector> [--tasks <id,...>] [--rounds <n>] \
+  [--deadline-seconds <n>] \
   --trial-cap <calls per trial> --call-cap <calls in the run> --ceiling-usd <dollars> \
   --evidence <folder outside the repository and outside the temporary directory> \
   --credential-file <file> --credential-name <NAME> \
@@ -448,6 +449,10 @@ pnpm --filter robota-capability-agent-eval coding:live \
   container gets no environment variable and no mount for it.
 - Every arm gets the same `--trial-cap`; `--call-cap` and `--ceiling-usd` go into the fresh ledger's header and
   cannot change. Without `--basis-*` flags the ledger basis is the highest rate the endpoint listing shows.
+- `--deadline-seconds` sets the wall time every trial may take (default: the baseline's 360 s). A trial's wall
+  time includes the harness's own accounting (each call waits for its generation record), which grows with the number
+  of calls, so a multi-agent arm needs a deadline that its calls, not the accounting, would reach; the shared budget
+  stays the per-trial call cap.
 - `--role-routes` puts roundtable roles on their own model and provider route (for example the reviewer on another
   vendor's model through the same gateway). Each role is then held to its route's model and fields, the ledger header
   pins every route of the run (one provider per model), each receipt is settled against the route its request named,
