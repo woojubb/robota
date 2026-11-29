@@ -240,18 +240,26 @@ const ComposerInstance = forwardRef<
   const [dismissed, setDismissed] = useState(false);
   // The slash menu is disabled while disconnected — none of its commands could run.
   const menu = dismissed || !connected ? null : commandMenuFor(catalog, draft);
-  useEffect(() => {
-    setSelected(0);
-    setDismissed(false);
-  }, [draft]);
   // The menu can hold more rows than fit in its scroll area — keyboard navigation (below)
   // must keep the highlighted row in view, not just move the highlight off-screen.
   const menuOptionRefs = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
     menuOptionRefs.current[selected]?.scrollIntoView?.({ block: 'nearest' });
   }, [selected, menu]);
+  /**
+   * Every draft change starts the `/` menu afresh: its highlight and an Esc dismissal belonged to the
+   * text before the edit. Reset in the same update as the text, never from an effect: a state update
+   * from an effect after each keystroke leaves React another render pending at every commit, and a
+   * fast typist's unbroken run of those counts as an update loop, so React throws on the next
+   * keystroke's update and that character is lost.
+   */
+  const resetMenu = (): void => {
+    setSelected(0);
+    setDismissed(false);
+  };
   /** Every draft change is persisted at once, so a reload or relaunch loses nothing. */
   const setDraft = (value: string): void => {
+    if (value !== stateRef.current.text) resetMenu();
     stateRef.current = { ...stateRef.current, text: value };
     setDraftState(value);
     if (draftMode === 'persistent') writeDraft(browserNamespace, sessionIdRef.current, stateRef.current);
@@ -288,6 +296,7 @@ const ComposerInstance = forwardRef<
       writeDraft(browserNamespace, previous, EMPTY_DRAFT);
       return;
     }
+    if (stored.text !== stateRef.current.text) resetMenu();
     stateRef.current = stored;
     setDraftState(stored.text);
     setAttachmentsState(stored.attachments);
