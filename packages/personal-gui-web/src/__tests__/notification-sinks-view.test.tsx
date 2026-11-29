@@ -303,6 +303,26 @@ describe('notifications in this browser, in Settings', () => {
     expect(FakeNotification.requested).toBe(0);
   });
 
+  it('follows a change the browser announces while the page is open', async () => {
+    stubNotification('denied');
+    const announced = new EventTarget();
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      permissions: { query: async () => announced },
+    });
+    render(<BrowserNotifications />);
+    expect(screen.getByRole('status').textContent).toMatch(/^Blocked\./u);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    FakeNotification.permission = 'granted';
+    act(() => {
+      announced.dispatchEvent(new Event('change'));
+    });
+    expect(screen.getByRole('status').textContent).toMatch(/^Allowed\./u);
+    expect(FakeNotification.requested).toBe(0);
+  });
+
   it('says so, and does not throw, when the browser has no notifications', () => {
     vi.stubGlobal('Notification', undefined);
     render(<BrowserNotifications />);

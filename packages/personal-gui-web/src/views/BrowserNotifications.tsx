@@ -1,6 +1,4 @@
-import { useState } from 'react';
-
-import { notificationPermission } from '../notifications.js';
+import { requestNotificationPermission, useNotificationPermission } from '../notifications.js';
 import { Button } from './ui.js';
 
 import type { TNotificationPermission } from '../notifications.js';
@@ -20,7 +18,8 @@ const STATE_TEXT: Readonly<Record<TNotificationPermission, string>> = {
  * shows nothing: a worker in the page (the next section) or a notification address reaches the person then.
  */
 export function BrowserNotifications(): React.ReactElement {
-  const [permission, setPermission] = useState<TNotificationPermission>(notificationPermission);
+  // Followed rather than read once: the next section's button asks the same browser question.
+  const permission = useNotificationPermission();
   return (
     <section aria-label="Browser notifications" className="flex flex-col gap-2 text-[13px]">
       <h2 className="text-[15px] font-semibold">Notifications in this browser</h2>
@@ -36,10 +35,7 @@ export function BrowserNotifications(): React.ReactElement {
           disabled={permission !== 'default'}
           onClick={() => {
             // Asked here, from the press, which is the gesture a browser requires; never on load.
-            Promise.resolve(Notification.requestPermission()).then(
-              (answer) => setPermission(answer),
-              () => setPermission(notificationPermission()),
-            );
+            requestNotificationPermission().catch(() => undefined);
           }}
         >
           Allow notifications in this browser
