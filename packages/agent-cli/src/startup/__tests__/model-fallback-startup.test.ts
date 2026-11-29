@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { parseCliArgs } from '../../utils/cli-args.js';
 import { applyModelFallbackChain } from '../model-fallback-startup.js';
 
-import type { IAIProvider, IProviderDefinition } from '@robota-sdk/agent-core';
+import type { IAIProvider, IManagedRunProvider, IProviderDefinition } from '@robota-sdk/agent-core';
 
 const primaryProvider = { name: 'anthropic' } as unknown as IAIProvider;
 const DEFINITIONS: IProviderDefinition[] = ['anthropic', 'openai', 'gemini'].map((type) => ({
@@ -73,6 +73,40 @@ describe('--fallback-model', () => {
 });
 
 describe('applyModelFallbackChain', () => {
+  const managed = {
+    kind: 'managed-run',
+    name: 'managed',
+    version: 'test',
+    validateConfig: () => true,
+    run: async () => ({
+      id: 'final',
+      role: 'assistant',
+      content: 'done',
+      state: 'complete',
+      timestamp: new Date(),
+    }),
+  } satisfies IManagedRunProvider;
+  const applyTo = (document: Record<string, unknown>, fallbackFlag?: string[]) =>
+    applyModelFallbackChain({
+      provider: managed,
+      fallbackFlag,
+      settingsSources: [settingsSource(document)],
+      primaryConfig: { name: 'claude', model: 'claude-main', apiKey: 'a' },
+      providerDefinitions: DEFINITIONS,
+      notice: () => undefined,
+    });
+
+  it('runs a managed provider as it is when no chain is configured', () => {
+    expect(applyTo(PROFILES)).toBe(managed);
+  });
+
+  it('refuses a chain for a managed provider instead of dropping it', () => {
+    expect(() => applyTo({ ...PROFILES, fallbackModel: ['openai'] })).toThrow(
+      /managed: a model fallback chain cannot move its turns/,
+    );
+    expect(() => applyTo(PROFILES, ['openai'])).toThrow(/remove --fallback-model/);
+  });
+
   it('leaves the provider alone when no chain is configured', () => {
     expect(apply(PROFILES, undefined).provider).toBe(primaryProvider);
   });

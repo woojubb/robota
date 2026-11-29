@@ -19,7 +19,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IStartCliOptions } from './command-setup.js';
 import type { ICliWorkspaceSources } from './workspace-project-composition.js';
 import { subcommandWord, type IParsedCliArgs } from '../utils/cli-args.js';
-import type { IProviderDefinition, ITerminalOutput } from '@robota-sdk/agent-core';
+import type { TProviderDefinition, ITerminalOutput } from '@robota-sdk/agent-core';
 import type { IOrgPolicy, IProviderConnectionHost } from '@robota-sdk/agent-framework';
 
 const PRINT_MODE_PROVIDER_CONFIG_EXIT_CODE = 3;
@@ -29,7 +29,7 @@ export interface IProjectSetupRoutingOptions {
   args: IParsedCliArgs;
   startOptions: IStartCliOptions;
   terminal: ITerminalOutput;
-  providerDefinitions: readonly IProviderDefinition[];
+  providerDefinitions: readonly TProviderDefinition[];
   /** Only what setup reads: it holds no conversation, so it needs none of a session's stores. */
   workspace: ICliWorkspaceSources;
   providerConnectionHost?: IProviderConnectionHost;

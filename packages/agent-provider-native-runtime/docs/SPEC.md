@@ -60,7 +60,8 @@ offered to other users.
 
 - **Private package, composed by a local host.** The integration is approved for private, local use
   of the owner's own subscription only, so it lives in a private workspace package that no published
-  package depends on; a local host adds its provider definition to its own registry.
+  package depends on; its own entry starts the CLI with the provider definition added to the built-in
+  ones, and the published CLI never imports it.
 - **The runtime is installed outside the workspace.** An owner-local integration must not add its
   cost to every pull request and release: the SDK's per-platform executable is several hundred
   megabytes, and anything in the workspace graph is downloaded by every full install in CI and in

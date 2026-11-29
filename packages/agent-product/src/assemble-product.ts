@@ -86,12 +86,18 @@ function overlaySessionOptions(
   base: TInteractiveSessionOptions,
   materials: IOverlayMaterials,
 ): TInteractiveSessionOptions {
-  if (materials.provider && isManagedRunProvider(materials.provider)) {
-    throw new ManagedRunUnavailableError(materials.provider.name);
-  }
   const provider = base.provider ?? materials.provider;
-  if (provider && isManagedRunProvider(provider))
-    throw new ManagedRunUnavailableError(provider.name);
+  // A managed provider passes through: the session admits its turns only through the durable journal.
+  // What it must not do is lose its turns, unnoticed, to a different provider the shell supplied.
+  if (
+    materials.provider !== undefined &&
+    isManagedRunProvider(materials.provider) &&
+    provider !== materials.provider
+  )
+    throw new ManagedRunUnavailableError(
+      materials.provider.name,
+      'the session options supply a different provider',
+    );
   const providerErrorGuidance = base.providerErrorGuidance ?? materials.providerErrorGuidance;
   const promptFileReferenceTag = base.promptFileReferenceTag ?? materials.promptFileReferenceTag;
   const modelCommandToolPrefix = base.modelCommandToolPrefix ?? materials.modelCommandToolPrefix;
@@ -119,6 +125,11 @@ function overlaySessionOptions(
   };
 
   if ('session' in base) {
+    if (provider !== undefined && isManagedRunProvider(provider))
+      throw new ManagedRunUnavailableError(
+        provider.name,
+        "a pre-built session's options carry only a model-step provider",
+      );
     return {
       ...base,
       provider,

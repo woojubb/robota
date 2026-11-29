@@ -3,7 +3,8 @@ import type { ICliRuntimeContext } from './runtime-context.js';
 
 import type {
   IAIProvider,
-  IProviderDefinition,
+  TExecutionProvider,
+  TProviderDefinition,
   IProviderDefinitionConfig,
 } from '@robota-sdk/agent-core';
 import type {
@@ -70,7 +71,7 @@ export interface IProductProfileInput {
   /** Resolved agent display name (preset value, else The product's product default). */
   agentName: string;
   /** The provider definitions `the product` offers. */
-  providerDefinitions: readonly IProviderDefinition[];
+  providerDefinitions: readonly TProviderDefinition[];
   /** Provider configuration the shell already resolved from settings/env; the kernel constructs from it. */
   providerSettings?: IProviderDefinitionConfig;
   /** Pre-built provider that overrides `providerSettings` — `--session-log` replay uses this. */
@@ -95,7 +96,9 @@ export interface IProductProfileInput {
 }
 
 /** Build `the product`'s product profile from the shell's already-resolved inputs. Pure. */
-export function createSelectedProductProfile(input: IProductProfileInput): IProductProfile {
+export function createSelectedProductProfile(
+  input: IProductProfileInput,
+): IProductProfile<TExecutionProvider> {
   return {
     id: input.productRuntime.config.identity.id,
     agentName: input.agentName,

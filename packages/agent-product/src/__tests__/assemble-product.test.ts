@@ -105,7 +105,32 @@ describe('assembleProduct — capability fold', () => {
       product.buildRuntimeOptions({
         session: { host: testHost, cwd: '/tmp', provider: testProvider(), bare: true },
       }),
-    ).toThrow(/Managed execution is not available/);
+    ).toThrow(/Managed execution is not available.*different provider/);
+  });
+
+  it('passes a managed provider through to the session options', () => {
+    const provider: IManagedRunProvider = {
+      kind: 'managed-run',
+      name: 'managed',
+      version: 'test',
+      run: async () => ({
+        id: 'final',
+        role: 'assistant',
+        content: 'done',
+        state: 'complete',
+        timestamp: new Date(),
+      }),
+      validateConfig: () => true,
+    };
+    const product = assembleProduct({
+      id: 'managed-product',
+      providerDefinitions: [{ type: 'managed', createProvider: () => provider }],
+      providerSettings: { name: 'managed', model: 'test-model' },
+    });
+    const options = product.buildRuntimeOptions({
+      session: { host: testHost, cwd: '/tmp', provider, bare: true },
+    });
+    expect(options.provider).toBe(provider);
   });
   it('classifies every profile field and excludes the obsolete providerOverride key', () => {
     expect(PRODUCT_PROFILE_FIELD_POLICIES).toEqual({

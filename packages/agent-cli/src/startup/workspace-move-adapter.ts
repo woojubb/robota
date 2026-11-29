@@ -31,7 +31,7 @@ import type {
   IWorkspaceMoveRequest,
   TWorkspaceProjectAccess,
 } from '@robota-sdk/agent-framework';
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 
 /**
  * The arguments a `/cd` target starts with keep safe mode on however it was turned on — by the flag,
@@ -48,7 +48,7 @@ export function argvCarryingSafeMode(argv: readonly string[], safeMode: boolean)
 
 export interface IWorkspaceMoveAdapterDeps {
   readonly productRuntime: ICliRuntimeContext;
-  readonly providerDefinitions?: readonly IProviderDefinition[];
+  readonly providerDefinitions?: readonly TProviderDefinition[];
   readonly userHome: string;
   /** This run's own arguments, carried into the target run minus what to resume. */
   readonly argv: readonly string[];

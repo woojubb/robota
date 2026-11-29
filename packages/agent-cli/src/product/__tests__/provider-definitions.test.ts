@@ -6,11 +6,19 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { buildCommandSetup } from '../../startup/command-setup.js';
-import { productProviderDefinitions } from '../provider-definitions.js';
+import {
+  modelStepProviderDefinitions,
+  productProviderDefinitions,
+} from '../provider-definitions.js';
 import { createProductSubagentComposition } from '../subagent-composition.js';
 
 import type { IParsedCliArgs } from '../../utils/cli-args.js';
-import type { IProviderDefinition, IProviderDefinitionConfig } from '@robota-sdk/agent-core';
+import type {
+  IManagedRunProvider,
+  IProviderDefinition,
+  IProviderDefinitionConfig,
+  TProviderDefinition,
+} from '@robota-sdk/agent-core';
 
 /** What each built-in definition's own `createProvider` was handed, recorded beneath the product wrap. */
 const received = vi.hoisted(() => [] as IProviderDefinitionConfig[]);
@@ -154,7 +162,9 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     );
 
     expect(setup.callerSuppliedProviderDefinitions).toBe(false);
-    expect(webSearchEnabled(setup.providerDefinitions, ANTHROPIC)).toBe(true);
+    expect(
+      webSearchEnabled(modelStepProviderDefinitions(setup.providerDefinitions), ANTHROPIC),
+    ).toBe(true);
   });
 
   it('applies to the child-process subagent composition the same way', () => {
@@ -185,5 +195,41 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
 
     expect(setup.providerDefinitions).toBe(supplied);
     expect(setup.callerSuppliedProviderDefinitions).toBe(true);
+  });
+});
+
+describe('modelStepProviderDefinitions', () => {
+  const managed: IManagedRunProvider = {
+    kind: 'managed-run',
+    name: 'managed',
+    version: 'test',
+    validateConfig: () => true,
+    run: async () => ({
+      id: 'final',
+      role: 'assistant',
+      content: 'done',
+      state: 'complete',
+      timestamp: new Date(),
+    }),
+  };
+  const definitions: TProviderDefinition[] = [
+    { type: 'managed', displayName: 'Managed', createProvider: () => managed },
+    ...productProviderDefinitions(),
+  ];
+
+  it('refuses to build a managed provider for a use that sends model requests, saying why', () => {
+    const [wrapped] = modelStepProviderDefinitions(definitions);
+    expect(wrapped?.displayName).toBe('Managed');
+    expect(() => wrapped?.createProvider({ name: 'managed', model: 'm' })).toThrow(
+      /Managed execution is not available for provider managed: it runs whole turns itself/,
+    );
+  });
+
+  it('builds model-step providers unchanged', () => {
+    expect(
+      definitionFor(modelStepProviderDefinitions(definitions), ANTHROPIC.name).createProvider(
+        ANTHROPIC,
+      ).name,
+    ).toBe(ANTHROPIC.name);
   });
 });

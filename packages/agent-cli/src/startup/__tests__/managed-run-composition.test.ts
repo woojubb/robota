@@ -16,7 +16,13 @@ import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
-import { composeManagedRun, HELPER_PROVIDER_SETTING_KEY } from '../managed-run-composition.js';
+import {
+  commandModulesForProvider,
+  composeManagedRun,
+  HELPER_PROVIDER_SETTING_KEY,
+  requireModelStepProvider,
+  startupEffortFor,
+} from '../managed-run-composition.js';
 
 import { FunctionTool } from '@robota-sdk/agent-core';
 import type {
@@ -25,6 +31,7 @@ import type {
   TManagedToolBatch,
   IProviderDefinitionConfig,
 } from '@robota-sdk/agent-core';
+import type { ICommandModule, IModelEffortResolution } from '@robota-sdk/agent-framework';
 import type { IManagedRunCompositionInput } from '../managed-run-composition.js';
 
 let home: string;
@@ -194,6 +201,28 @@ describe('the helper provider setting', () => {
     expect(result.notice).toMatch(/"helper" is not allowed by your organization policy/);
   });
 
+  it('fails the start, naming the setting, when the profile builds a managed provider', async () => {
+    const definitions = [
+      ...providerDefinitions,
+      { type: 'vendor-c', createProvider: () => managedProvider() },
+    ];
+    writeFileSync(
+      settingsPath,
+      JSON.stringify({
+        currentProvider: 'main',
+        providers: {
+          main: { type: 'vendor-a', model: 'main-model', apiKey: 'k' },
+          helper: { type: 'vendor-c', model: 'helper-model', apiKey: 'k' },
+        },
+      }),
+    );
+    await expect(
+      composeManagedRun(input({ userSettings: named, providerDefinitions: definitions })),
+    ).rejects.toThrow(
+      /Setting "helperProvider" names "helper": helperProvider must be a model-step/,
+    );
+  });
+
   it('fails the start, naming the setting, when the profile cannot be built', async () => {
     await expect(
       composeManagedRun(input({ userSettings: { [HELPER_PROVIDER_SETTING_KEY]: 'missing' } })),
@@ -209,5 +238,57 @@ describe('the helper provider setting', () => {
       input({ userSettings: named, resolveProviderCredential: resolveProviderCredential as never }),
     );
     expect(resolveProviderCredential).toHaveBeenCalledOnce();
+  });
+});
+
+describe('what a managed session offers besides its provider', () => {
+  const command = (name: string) => ({
+    name,
+    description: name,
+    execute: async () => ({ success: true, message: '' }),
+  });
+  const subagents: ICommandModule = {
+    name: 'subagents',
+    sessionRequirements: ['runtime'],
+    systemCommands: [command('agent'), command('fork')],
+  };
+  const plain: ICommandModule = { name: 'plain', systemCommands: [] };
+
+  it('leaves out the commands that start subagents, naming them', () => {
+    const result = commandModulesForProvider(managedProvider(), [plain, subagents]);
+    expect(result.modules).toEqual([plain]);
+    expect(result.withheldCommands).toEqual(['/agent', '/fork']);
+  });
+
+  it('keeps every command for a model-step provider', () => {
+    const modules = [plain, subagents];
+    expect(commandModulesForProvider(modelStep, modules)).toEqual({
+      modules,
+      withheldCommands: [],
+    });
+  });
+
+  const resolution = (requested: IModelEffortResolution['requested']): IModelEffortResolution => ({
+    requested,
+    effective: requested === 'auto' ? 'high' : requested,
+    source: requested === 'auto' ? 'model-default' : 'flag',
+    disposition: requested === 'auto' ? 'model-default' : 'applied',
+    modelDefault: 'high',
+  });
+
+  it('starts a managed session with no effort setting when none was chosen', () => {
+    expect(startupEffortFor(managedProvider(), resolution('auto'))).toBeUndefined();
+    expect(startupEffortFor(modelStep, resolution('auto'))).toEqual(resolution('auto'));
+  });
+
+  it('keeps an effort someone chose, for the session to refuse rather than drop', () => {
+    expect(startupEffortFor(managedProvider(), resolution('low'))).toEqual(resolution('low'));
+  });
+
+  it('refuses a managed provider on a surface without the journal, naming the ones with it', () => {
+    expect(requireModelStepProvider(modelStep, 'print mode')).toBe(modelStep);
+    expect(() => requireModelStepProvider(managedProvider(), 'print mode')).toThrow(
+      /managed-fixture: print mode keeps no durable journal; run it with --serve, acp or mcp serve/,
+    );
   });
 });

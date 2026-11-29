@@ -79,7 +79,8 @@ import { realpathSync } from 'node:fs';
 import type {
   IAgentConfig,
   IAIProvider,
-  IProviderDefinition,
+  TExecutionProvider,
+  TProviderDefinition,
   IToolWithEventService,
   TProviderCredentialResolver,
 } from '@robota-sdk/agent-core';
@@ -129,7 +130,7 @@ export interface IServeModeOptions {
   /** Explicit host-owned control root for isolated embedded runtimes and tests. */
   supervisedRoot?: string;
   args: IParsedCliArgs;
-  provider: IAIProvider;
+  provider: TExecutionProvider;
   /**
    * Forwarded to the session so `/provider switch` can construct the provider it switches TO.
    *
@@ -138,7 +139,7 @@ export interface IServeModeOptions {
    * and unactionable. The TUI carries this (see the comment on `providerDefinitions`
    * in `packages/agent-ui-terminal/src/tui-channel-options.ts`); a served session never had it.
    */
-  providerDefinitions?: readonly IProviderDefinition[];
+  providerDefinitions?: readonly TProviderDefinition[];
   resolveProviderCredential?: TProviderCredentialResolver;
   providerErrorGuidance?: IProviderErrorGuidance;
   /** The durable journal a managed turn is recorded in; absent where none may be written. */

@@ -1,7 +1,7 @@
 import type {
   IAgentConfig,
-  IProviderDefinition,
   IToolResultAdmissionOptions,
+  TProviderDefinition,
 } from '@robota-sdk/agent-core';
 import type { IMCPActivationApprovalStore } from '@robota-sdk/agent-mcp';
 import type { IMCPStdioAuthority, INodeHttpEgressOptions } from '@robota-sdk/agent-mcp/node';
@@ -35,7 +35,7 @@ export interface IStartCliOptions {
   /** Already-resolved context shared by this invocation and its mode branches. */
   productRuntime?: ICliRuntimeContext;
   commandModules?: readonly ICommandModule[];
-  providerDefinitions?: readonly IProviderDefinition[];
+  providerDefinitions?: readonly TProviderDefinition[];
   /** Host-owned credential connection port; never supplied by settings or a remote client. */
   providerConnectionHost?: IOpenRouterConnectionHost;
   /** Initial trusted-or-restricted workspace decision. Absence is Restricted. */

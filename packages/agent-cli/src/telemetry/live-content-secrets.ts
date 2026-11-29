@@ -11,14 +11,14 @@ import {
   readProviderSettings,
 } from '@robota-sdk/agent-framework';
 import type { TSettingsSource, TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import { resolvePromptHistoryProject } from '../startup/prompt-history-enablement.js';
 import type { ILiveContentRedactionContext } from './live-content-redaction.js';
 
 export interface ILiveContentSecretSources {
   /** Every settings layer the session can resolve a provider from (startup and switch sources). */
   readonly settingsSources: readonly TSettingsSource[];
-  readonly providerDefinitions: readonly IProviderDefinition[];
+  readonly providerDefinitions: readonly TProviderDefinition[];
   /** Read live, not copied: an ambient key a definition's default names is resolved from here. */
   readonly env: Readonly<Record<string, string | undefined>>;
   /** Credentials resolved at startup outside the settings layers (for example `--provider`). */

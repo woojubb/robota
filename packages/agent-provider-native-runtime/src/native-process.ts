@@ -18,6 +18,14 @@ const SANDBOX_EXECUTABLE = '/usr/bin/sandbox-exec';
  */
 export type TNativeNetwork = 'loopback' | 'model-service';
 
+const LOOPBACK_HOSTS = ['127.0.0.1', '[::1]', 'localhost'];
+
+/** Whether `baseURL` names this machine, so the native process needs no other network. */
+export function isLoopbackDestination(baseURL: string | undefined): boolean {
+  if (baseURL === undefined || !URL.canParse(baseURL)) return false;
+  return LOOPBACK_HOSTS.includes(new URL(baseURL).hostname);
+}
+
 /** The destination the credential is bound to; anything else is refused before a launch. */
 export function checkedDestination(provider: string, baseURL: string | undefined): URL | undefined {
   if (baseURL === undefined) return undefined;
@@ -27,7 +35,7 @@ export function checkedDestination(provider: string, baseURL: string | undefined
   } catch {
     throw refusal(provider, 'the configured base URL is not a URL');
   }
-  const loopback = ['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname);
+  const loopback = LOOPBACK_HOSTS.includes(url.hostname);
   if (url.username !== '' || url.password !== '')
     throw refusal(provider, 'the configured base URL must not carry credentials');
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
