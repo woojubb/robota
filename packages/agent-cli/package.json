@@ -159,7 +159,7 @@
     "@robota-sdk/agent-mcp": "npm:@robota-sdk/agent-mcp@3.2.7",
     "@robota-sdk/agent-organization-host": "workspace:^",
     "@robota-sdk/agent-os": "npm:@robota-sdk/agent-os@3.3.3",
-    "@robota-sdk/agent-product": "npm:@robota-sdk/agent-product@3.8.0",
+    "@robota-sdk/agent-product": "npm:@robota-sdk/agent-product@3.9.0",
     "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.3.5",
     "@robota-sdk/agent-provider-replay": "workspace:^",
     "@robota-sdk/agent-remote-pairing": "npm:@robota-sdk/agent-remote-pairing@3.3.0",
