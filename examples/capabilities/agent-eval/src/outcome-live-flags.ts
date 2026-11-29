@@ -4,7 +4,11 @@ import { parseArgs } from 'node:util';
 
 import { parseMicros } from './outcome-coding-pricing.js';
 import type { TJsonObject } from './outcome-coding-protocol.js';
-import { DriverConfigError, type IDriverConfig } from './outcome-live-driver.js';
+import {
+  DriverConfigError,
+  type IDriverConfig,
+  type IDriverRoleRoute,
+} from './outcome-live-driver.js';
 import { ARMS, type TArm } from './outcome-live-decision.js';
 
 /** Defaults a dry run fills in, because it talks to the loopback gateway and not to a configured one. */
@@ -38,6 +42,7 @@ const OPTIONS = {
   endpoint: { type: 'string' },
   provider: { type: 'string' },
   'route-options': { type: 'string' },
+  'role-routes': { type: 'string' },
   'basis-prompt-usd-per-million': { type: 'string' },
   'basis-completion-usd-per-million': { type: 'string' },
   resume: { type: 'boolean', default: false },
@@ -97,6 +102,40 @@ function routeOptions(value: string | undefined): TJsonObject | undefined {
   throw new DriverConfigError('--route-options must be a JSON object');
 }
 
+function roleRoutes(value: string | undefined): IDriverConfig['roleRoutes'] {
+  if (value === undefined) return undefined;
+  const refuse = (): never => {
+    throw new DriverConfigError(
+      '--role-routes must be a JSON object of role names to {"model", "provider", "routeOptions"?}',
+    );
+  };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return refuse();
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return refuse();
+  const routes: Record<string, IDriverRoleRoute> = {};
+  for (const [role, route] of Object.entries(parsed as Record<string, unknown>)) {
+    if (route === null || typeof route !== 'object' || Array.isArray(route)) return refuse();
+    const { model, provider, routeOptions: options } = route as Record<string, unknown>;
+    if (typeof model !== 'string' || typeof provider !== 'string') return refuse();
+    if (
+      options !== undefined &&
+      (options === null || typeof options !== 'object' || Array.isArray(options))
+    ) {
+      return refuse();
+    }
+    routes[role] = {
+      model,
+      provider,
+      ...(options === undefined ? {} : { routeOptions: options as TJsonObject }),
+    };
+  }
+  return routes;
+}
+
 /** Turns command-line arguments into a driver configuration, refusing anything missing or malformed. */
 export function parseDriverFlags(argv: readonly string[], defaultSource: string): IParsedFlags {
   const { values } = parseArgs({ args: [...argv], options: OPTIONS, allowPositionals: false });
@@ -125,6 +164,7 @@ export function parseDriverFlags(argv: readonly string[], defaultSource: string)
     throw new DriverConfigError('The two basis rate flags go together');
   }
   const options = routeOptions(values['route-options']);
+  const perRole = roleRoutes(values['role-routes']);
   const nodeImage = values['node-image'];
   const tasks = taskList(values.tasks);
   const config: IDriverConfig = {
@@ -145,6 +185,7 @@ export function parseDriverFlags(argv: readonly string[], defaultSource: string)
     endpoint,
     provider,
     ...(options === undefined ? {} : { routeOptions: options }),
+    ...(perRole === undefined ? {} : { roleRoutes: perRole }),
     ...(promptRate === undefined || completionRate === undefined
       ? {}
       : {

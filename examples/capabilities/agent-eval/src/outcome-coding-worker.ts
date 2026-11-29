@@ -157,11 +157,11 @@ async function main(): Promise<void> {
       });
     },
   });
-  const relayProvider = (): OpenAIProvider => {
+  const relayProvider = (model: string = init.model): OpenAIProvider => {
     const provider = new OpenAIProvider({
       client,
       baseURL: baseUrlFor(init.endpoint),
-      defaultModel: init.model,
+      defaultModel: model,
       apiSurface: 'chat-completions',
     });
     // Completed headless turns only: keep the native non-streaming adapter and the pinned settings.
@@ -193,7 +193,7 @@ async function main(): Promise<void> {
       const run = await runRoundtableTrial({
         init,
         roundtable: init.roundtable,
-        providerFor: () => relayProvider(),
+        providerFor: (role) => relayProvider(role.model ?? init.model),
         signal: controller.signal,
       });
       result = {

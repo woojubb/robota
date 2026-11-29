@@ -11,7 +11,7 @@ import type { IRelayGate } from './outcome-coding-relay.js';
  * - no answer, or an answer that is not a success (an unknown or failed paid call: the reservation
  *   stays, because the provider may still have charged it);
  * - a success without a readable cost (also unknown, same reservation);
- * - a receipt whose provider or model differs from the pinned route;
+ * - a receipt whose provider or model differs from the pinned route of its request's model;
  * - a success whose generation record (the only place the serving provider is named) cannot be read
  *   (also unknown, same reservation);
  * - a receipt whose output tokens exceed the output cap;
@@ -21,9 +21,14 @@ export function createLedgerGate(
   ledger: SpendLedger,
   lookup: (body: TJson) => Promise<TJsonObject | undefined>,
 ): IRelayGate {
-  const { route, maxOutputTokens } = ledger.header;
+  const { routes, maxOutputTokens } = ledger.header;
   return {
     admit({ bytes, body }) {
+      // The relay has already checked the model against the role; the ledger pins who may serve it.
+      const route = routes.find((candidate) => candidate.model === body.model);
+      if (route === undefined) {
+        return { ok: false, detail: 'the request names a model no pinned route serves' };
+      }
       const requested = body.max_tokens;
       if (typeof requested !== 'number' || !Number.isSafeInteger(requested) || requested <= 0) {
         return { ok: false, detail: 'the request carries no usable output cap' };

@@ -220,12 +220,21 @@ export interface IRoundtableTrialSpec {
   readonly roles?: readonly IRoleInit[];
 }
 
+/** A role that runs on its own model and provider route instead of the trial's. */
+export interface IRoleRoute {
+  readonly model: string;
+  /** Provider routing fields merged into the role's forwarded requests instead of the trial's. */
+  readonly routeOptions?: TJsonObject;
+}
+
 export interface ITrialSpec {
   readonly task: ICodingTask;
   readonly model: string;
   readonly endpoint: string;
   /** Provider routing fields, merged into every forwarded request. */
   readonly routeOptions?: TJsonObject;
+  /** Roles on their own routes, by role name; every other role uses the trial's. */
+  readonly roleRoutes?: Readonly<Record<string, IRoleRoute>>;
   readonly upstream: TUpstream;
   /** Admission control for a paid upstream (the spend ledger); absent offline. */
   readonly gate?: IRelayGate;
@@ -350,10 +359,15 @@ export async function runTrial(spec: ITrialSpec): Promise<ITrialRecord> {
         ? undefined
         : [...(spec.delegation.roles ?? delegationRoles(launched.paths.projectDir))];
     const table = spec.roundtable;
+    // A roundtable role on its own route names its own model, which the relay then requires of it.
+    const routed = (role: IRoleInit): IRoleInit => {
+      const route = spec.roleRoutes?.[role.name];
+      return route === undefined ? role : { ...role, model: route.model };
+    };
     const tableRoles =
       table === undefined
         ? undefined
-        : [...(table.roles ?? roundtableRoles(launched.paths.projectDir, table.selector))];
+        : (table.roles ?? roundtableRoles(launched.paths.projectDir, table.selector)).map(routed);
     const roundtable: IRoundtableInit | undefined =
       table === undefined || tableRoles === undefined
         ? undefined
@@ -368,6 +382,9 @@ export async function runTrial(spec: ITrialSpec): Promise<ITrialRecord> {
             maxTurns: table.maxTurns ?? ROUNDTABLE_MAX_TURNS,
           };
     const roles = delegation ?? tableRoles;
+    if (delegation !== undefined && spec.roleRoutes !== undefined) {
+      throw new Error('Per-role routes apply to the roundtable roles only');
+    }
     const relay = createCodingRelay(
       {
         endpoint: spec.endpoint,
@@ -377,6 +394,16 @@ export async function runTrial(spec: ITrialSpec): Promise<ITrialRecord> {
         maxBodyBytes: MAX_BODY_BYTES,
         maxCalls: spec.maxCalls ?? DEFAULT_TRIAL_CALL_CAP,
         ...(roles === undefined ? {} : { roles: createRoleRegistry(roles) }),
+        ...(spec.roleRoutes === undefined
+          ? {}
+          : {
+              roleRoutes: Object.fromEntries(
+                Object.entries(spec.roleRoutes).map(([role, route]) => [
+                  role,
+                  { model: route.model, forced: forcedRequestFields(route.routeOptions) },
+                ]),
+              ),
+            }),
         ...spec.policy,
         deadlineAt: started + deadlineMs,
         upstreamTimeoutMs: Math.min(60_000, deadlineMs),

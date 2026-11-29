@@ -288,6 +288,42 @@ test('the roundtable arms run beside the control, in rotating order, each decide
   });
 });
 
+test('role routes reach only the roundtable arm’s trials; the other arms keep the run’s route', async () => {
+  await withHarness(async (harness) => {
+    const stub = stubTrials(() => ({ calls: [{}] }), harness.gateway);
+    const routed: [string, unknown][] = [];
+    const result = await runDriver(
+      harness.config({
+        arms: ['delegation', 'control', 'round-robin'],
+        tasks: ['csv'],
+        roleRoutes: {
+          reviewer: { model: harness.config().model, provider: harness.config().provider },
+        },
+      }),
+      harness.deps({
+        plan: undefined,
+        runTrial: async (spec) => {
+          routed.push([
+            spec.delegation ? 'delegation' : spec.roundtable ? 'round-robin' : 'control',
+            spec.roleRoutes,
+          ]);
+          return stub.run(spec);
+        },
+      }),
+    );
+    assert.equal(result.exitCode, 0);
+    for (const [arm, routes] of routed) {
+      if (arm === 'round-robin') assert.ok(routes !== undefined, arm);
+      else assert.equal(routes, undefined, arm);
+    }
+    assert.deepEqual([...new Set(routed.map(([arm]) => arm))].sort(), [
+      'control',
+      'delegation',
+      'round-robin',
+    ]);
+  });
+});
+
 test('every other non-pass counts and is never replaced by a recovery trial', async () => {
   await withHarness(async (harness) => {
     const scripts: Record<number, ITrialScript> = {
@@ -631,6 +667,37 @@ test('configurations the driver refuses', async () => {
       [{ tasks: ['csv', 'no-such-task'] }, /Unknown task: no-such-task/],
       [{ rounds: 0 }, /rounds must be/],
       [{ arms: ['control', 'round-robin'] }, /cannot run repository-fix/],
+      [
+        { arms: ['control'], roleRoutes: { author: { model: 'm2', provider: 'p2' } } },
+        /need a roundtable arm/,
+      ],
+      [
+        {
+          arms: ['round-robin'],
+          tasks: ['csv'],
+          roleRoutes: { parent: { model: 'm2', provider: 'p2' } },
+        },
+        /not parent/,
+      ],
+      [
+        {
+          arms: ['round-robin'],
+          tasks: ['csv'],
+          roleRoutes: {
+            author: { model: 'm2', provider: 'p2' },
+            reviewer: { model: 'm2', provider: 'p3' },
+          },
+        },
+        /pinned to two providers/,
+      ],
+      [
+        {
+          arms: ['round-robin'],
+          tasks: ['csv'],
+          roleRoutes: { author: { model: '', provider: 'p2' } },
+        },
+        /needs a model and a provider/,
+      ],
       [{ arms: ['ai-selector'], tasks: ['csv', 'repository-fix'] }, /cannot run repository-fix/],
       [{ trialCap: 0 }, /trial cap/],
       [{ callCap: 1.5 }, /call cap/],

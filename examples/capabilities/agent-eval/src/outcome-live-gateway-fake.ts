@@ -30,6 +30,8 @@ export type TFakeChatBehavior =
 export interface IFakeGatewayOptions {
   readonly model: string;
   readonly provider: string;
+  /** More models the gateway serves, each from its own provider. */
+  readonly extraRoutes?: readonly { readonly model: string; readonly provider: string }[];
   /** Cost in dollars reported on every successful reply. */
   readonly costUsd?: number;
 }
@@ -96,7 +98,13 @@ export async function startFakeGateway(options: IFakeGatewayOptions): Promise<IF
     generationPolls: [],
     close: async () => undefined,
   };
-  const modelPath = `/v1/models/${options.model.split('/').map(encodeURIComponent).join('/')}/endpoints`;
+  const routes = [
+    { model: options.model, provider: options.provider },
+    ...(options.extraRoutes ?? []),
+  ];
+  const pathOf = (model: string): string =>
+    `/v1/models/${model.split('/').map(encodeURIComponent).join('/')}/endpoints`;
+  const modelPath = pathOf(options.model);
   const server: Server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -105,10 +113,15 @@ export async function startFakeGateway(options: IFakeGatewayOptions): Promise<IF
         const path = request.url ?? '';
         gateway.allPaths.push(`${request.method} ${path}`);
         if (request.method === 'GET' && path === '/v1/models') {
-          return json(response, 200, { data: [{ id: options.model }, { id: 'other-model' }] });
+          return json(response, 200, {
+            data: [...routes.map((route) => ({ id: route.model })), { id: 'other-model' }],
+          });
         }
         if (request.method === 'GET' && path === modelPath)
           return json(response, 200, gateway.listing);
+        const extra = routes.slice(1).find((route) => path === pathOf(route.model));
+        if (request.method === 'GET' && extra !== undefined)
+          return json(response, 200, fakeListing(extra.provider));
         if (request.method === 'GET' && path === '/v1/credits') {
           return json(response, 200, gateway.credits);
         }
@@ -167,11 +180,19 @@ export async function startFakeGateway(options: IFakeGatewayOptions): Promise<IF
               ? (base.usage as { readonly [key: string]: TJson })
               : {};
           const generationId = `gen_fake${index + 1}`;
+          // The reply and its record name the model the request named, served by that model's route.
+          let requested: unknown;
+          try {
+            requested = (JSON.parse(text) as { model?: unknown }).model;
+          } catch {
+            requested = undefined;
+          }
+          const route = routes.find((candidate) => candidate.model === requested) ?? routes[0];
           const body = {
             ...base,
             id: generationId,
             generationId,
-            model: options.model,
+            model: route.model,
             ...behavior.patch,
             usage: { ...usage, cost: options.costUsd ?? 0.0001, ...behavior.usage },
           };
@@ -179,8 +200,8 @@ export async function startFakeGateway(options: IFakeGatewayOptions): Promise<IF
           const tokens = body.usage as { readonly [key: string]: unknown };
           gateway.generations.set(generationId, {
             id: generationId,
-            model: options.model,
-            provider_name: options.provider,
+            model: route.model,
+            provider_name: route.provider,
             total_cost: cost,
             tokens_prompt: tokens.prompt_tokens,
             tokens_completion: tokens.completion_tokens,

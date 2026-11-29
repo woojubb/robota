@@ -303,7 +303,7 @@ tests reaches a real gateway or reads a real credential: they run against a loop
 key, and the credential reader is tested with a temporary file.
 
 - **Ledger.** `src/outcome-coding-ledger.ts` keeps integer micro-dollars in a hash-chained, fsynced file at a path
-  given at runtime, outside the repository. Its header (ceiling, call cap, rate basis, commit, route, output cap,
+  given at runtime, outside the repository. Its header (ceiling, call cap, rate basis, commit, routes, output cap,
   template allowance) is created exclusively and has no way to change; an edited header, a missing or reordered
   line, or a torn tail is refused, and the file is never repaired or truncated. The ceiling and the call cap are
   inputs; the defaults are the approved ceiling of two dollars and a cap of 400 calls. Only one process may hold a
@@ -425,6 +425,7 @@ pnpm --filter robota-capability-agent-eval coding:live \
   --decision-rule <url of the posted rule comment, ending in #issuecomment-<id>> \
   --model <id> --endpoint <chat completions url> --provider <route name> \
   [--route-options <json object merged into every request>] \
+  [--role-routes '{"<author|reviewer|selector>":{"model":"<id>","provider":"<route>","routeOptions":{...}}}'] \
   [--basis-prompt-usd-per-million <x> --basis-completion-usd-per-million <y>] \
   [--base <host directory the container daemon can mount>] [--source <checkout>] [--revision <rev>] \
   [--node-image <image>] [--verifier-image <image>] \
@@ -447,6 +448,10 @@ pnpm --filter robota-capability-agent-eval coding:live \
   container gets no environment variable and no mount for it.
 - Every arm gets the same `--trial-cap`; `--call-cap` and `--ceiling-usd` go into the fresh ledger's header and
   cannot change. Without `--basis-*` flags the ledger basis is the highest rate the endpoint listing shows.
+- `--role-routes` puts roundtable roles on their own model and provider route (for example the reviewer on another
+  vendor's model through the same gateway). Each role is then held to its route's model and fields, the ledger header
+  pins every route of the run (one provider per model), each receipt is settled against the route its request named,
+  the preflight checks every route's catalog entry and listing, and the basis covers the dearest of them.
 - `--tasks` names frozen tasks from `KNOWN_CODING_TASKS` in run order (default: the six earlier tasks) and `--rounds`
   the counted trials per task and arm (default: the rule's three). The worker image is built and searched for the
   run's own tasks: the repository task's fix lives in a package the image otherwise keeps.
