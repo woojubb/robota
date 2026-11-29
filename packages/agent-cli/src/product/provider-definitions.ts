@@ -1,6 +1,7 @@
+import { isManagedRunProvider, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { IProviderDefinition, TProviderDefinition } from '@robota-sdk/agent-core';
 
 /**
  * The product's provider registry, in one place for the parent session, the commands that read
@@ -33,4 +34,26 @@ function withNativeWebSearchDefault(definition: IProviderDefinition): IProviderD
           : config,
       ),
   };
+}
+
+/**
+ * `definitions` for a use that sends model requests itself (a subagent, a workflow author, a session
+ * with no durable journal). A definition cannot say what kind of provider it builds until it builds
+ * one, so a managed provider is refused there, with the reason, rather than handed on to fail later.
+ */
+export function modelStepProviderDefinitions(
+  definitions: readonly TProviderDefinition[],
+): readonly IProviderDefinition[] {
+  return definitions.map((definition) => ({
+    ...definition,
+    createProvider: (config) => {
+      const provider = definition.createProvider(config);
+      if (isManagedRunProvider(provider))
+        throw new ManagedRunUnavailableError(
+          provider.name,
+          'it runs whole turns itself, and this use sends model requests',
+        );
+      return provider;
+    },
+  }));
 }

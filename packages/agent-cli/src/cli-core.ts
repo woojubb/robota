@@ -178,7 +178,13 @@ import {
 } from './startup/mcp-startup.js';
 import { resolveMcpApprovalStore } from './startup/mcp-approval-file-store.js';
 import { composeCliAdvisor } from './startup/advisor-composition.js';
-import { composeManagedRun } from './startup/managed-run-composition.js';
+import {
+  commandModulesForProvider,
+  composeManagedRun,
+  requireModelStepProvider,
+  startupEffortFor,
+} from './startup/managed-run-composition.js';
+import { modelStepProviderDefinitions } from './product/provider-definitions.js';
 import type { TMcpStartupMode } from './startup/mcp-startup.js';
 import type { Writable } from 'node:stream';
 import { resolveMemorySurfaceOptions } from './startup/memory-enablement.js';
@@ -933,7 +939,7 @@ async function runCliCore(
     workspace: workspaceComposition,
     packContext,
     providerConfig: { ...providerSettings, model: modelId },
-    providerDefinitions,
+    providerDefinitions: modelStepProviderDefinitions(providerDefinitions),
     reproduction: {
       callerSuppliedDefinitions: callerSuppliedProviderDefinitions,
       replayProvider: args.sessionLog !== undefined,
@@ -1004,6 +1010,14 @@ async function runCliCore(
     process.exit(1);
   }
 
+  const providerCommandModules = commandModulesForProvider(
+    provider,
+    selectProductCommandModules(product, fixedCommandModules, resolvedPreset),
+  );
+  if (providerCommandModules.withheldCommands.length > 0)
+    process.stderr.write(
+      `Commands that start subagents are unavailable with the managed provider "${provider.name}": ${providerCommandModules.withheldCommands.join(', ')}.\n`,
+    );
   // The kernel's RUNTIME SEAM. `commandModules`, `agentDefinitions`, `toolOptions` and
   // `permissionMode` bind here; the runner collaborators bind to `product` just above. The one
   // surface that does NOT pass through this assembly is `the product eval`, a documented shell exception —
@@ -1023,11 +1037,7 @@ async function runCliCore(
     host,
     cwd,
     provider,
-    selectedCommandModules: selectProductCommandModules(
-      product,
-      fixedCommandModules,
-      resolvedPreset,
-    ),
+    selectedCommandModules: providerCommandModules.modules,
     ...(args.permissionMode !== undefined ? { permissionMode: args.permissionMode } : {}),
     projectAccess: workspaceComposition.projectAccess,
   });
@@ -1070,7 +1080,7 @@ async function runCliCore(
       permissionMode,
       cli,
       outputStyle,
-      effortResolution,
+      startupEffortFor(provider, effortResolution),
     ),
     mcp === undefined
       ? undefined
@@ -1161,7 +1171,7 @@ async function runCliCore(
       host,
       cwd,
       args,
-      provider,
+      requireModelStepProvider(provider, 'print mode'),
       sessionStore,
       backgroundTaskRunners,
       subagentRunnerFactory,
@@ -1404,6 +1414,7 @@ async function runCliCore(
 
   if (!presentation || !theme)
     throw new Error('Interactive presentation unavailable in headless runtime');
+  const tuiProvider = requireModelStepProvider(provider, 'the interactive terminal');
   warnIfTerminalAppOnMacOS(terminal, productRuntime.environment);
   // Interactive mode only — the process must survive transient failures.
   presentation.installTuiProcessGuards(productRuntime.config.identity.cliName);
@@ -1443,7 +1454,7 @@ async function runCliCore(
     observerFailureWarningCode,
     commandHookShell: shellExecutable,
     promptFileReferenceTag,
-    providerDefinitions,
+    providerDefinitions: modelStepProviderDefinitions(providerDefinitions),
     resolveProviderCredential: providerConnectionHost.resolveCredential,
     ...(toolCallHandoff !== undefined ? { toolCallHandoff } : {}),
     ...tuiInitialInputProps(
@@ -1460,7 +1471,7 @@ async function runCliCore(
       startPeers,
     ),
     cwd,
-    provider,
+    provider: tuiProvider,
     providerErrorGuidance,
     projectAccess: workspaceComposition.projectAccess,
     // A store per session: a switch may build the next session before the old one's turn ends.

@@ -23,9 +23,12 @@ import {
   formatEvalReport,
   runEval,
 } from '@robota-sdk/agent-framework';
-import { productProviderDefinitions } from '../product/provider-definitions.js';
+import {
+  modelStepProviderDefinitions,
+  productProviderDefinitions,
+} from '../product/provider-definitions.js';
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
-import type { IProviderDefinition, TProviderCredentialResolver } from '@robota-sdk/agent-core';
+import type { TProviderDefinition, TProviderCredentialResolver } from '@robota-sdk/agent-core';
 
 import type {
   IEvalDefinition,
@@ -52,7 +55,7 @@ export interface IRunEvalDeps {
   /** Initial project decision forwarded to the eval agent runtime. */
   projectAccess?: TWorkspaceProjectAccess;
   resolveProviderCredential?: TProviderCredentialResolver;
-  providerDefinitions?: readonly IProviderDefinition[];
+  providerDefinitions?: readonly TProviderDefinition[];
 }
 
 interface IEvalCommandArgs {
@@ -120,7 +123,8 @@ async function buildDefaultRunFn(cwd: string, deps: IRunEvalDeps): Promise<TEval
     deps.resolveProviderCredential === undefined
       ? config
       : await deps.resolveProviderCredential(config);
-  const provider = createProviderFromConfig(resolved, definitions);
+  // Each case runs a session on the host's own loop, which a managed provider does not serve.
+  const provider = createProviderFromConfig(resolved, modelStepProviderDefinitions(definitions));
   const host =
     deps.host ??
     (() => {

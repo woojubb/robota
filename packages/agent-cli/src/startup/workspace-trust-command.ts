@@ -1,6 +1,6 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { createInterface } from 'node:readline/promises';
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import { productProviderDefinitions } from '../product/provider-definitions.js';
 import {
   type TWorkspaceProjectAccess,
@@ -42,7 +42,7 @@ function trustStatusJson(
   access: TWorkspaceProjectAccess,
   cwd: string,
   runtime: ICliRuntimeContext,
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
   candidate?: string,
 ): Record<string, unknown> {
   const question = trustQuestionFor(access, cwd, runtime);
@@ -67,7 +67,7 @@ export async function runWorkspaceTrustCommand(
   cwd: string,
   runtime: ICliRuntimeContext,
   service?: WorkspaceTrustService,
-  providerDefinitions?: readonly IProviderDefinition[],
+  providerDefinitions?: readonly TProviderDefinition[],
 ): Promise<number> {
   const action = ((argv[0] !== undefined && !argv[0].startsWith('-') ? argv[0] : undefined) ??
     (argv.includes('--yes') ? 'grant' : 'status')) as TWorkspaceTrustAction;

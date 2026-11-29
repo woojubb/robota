@@ -31,7 +31,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
 import type { IStartCliOptions } from './cli-options-types.js';
 import type { IDoctorCheck, IDoctorInputs } from '@robota-sdk/agent-product/command';
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import type {
   IContributionSource,
   TSettingsSource,
@@ -89,7 +89,7 @@ export interface IBuildDoctorInputsOptions {
   /** The admission decision already made; `resolveDoctorProjectAccess` produces it with its boundary. */
   readonly projectAccess: TWorkspaceProjectAccess;
   readonly accessFailure?: IDoctorCheck;
-  readonly providerDefinitions: readonly IProviderDefinition[];
+  readonly providerDefinitions: readonly TProviderDefinition[];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly userHome?: string;
   /** The sandbox the session was composed with, so `/doctor` reports that value, not a rebuild. */

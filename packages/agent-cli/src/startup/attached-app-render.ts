@@ -28,7 +28,7 @@ import {
 import { readUserSettingsOrExit } from './user-settings.js';
 import { runtimeVersion } from './version.js';
 
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import type { TAttachedAppRender } from '../session-inventory/session-attach-command.js';
 import type { ITuiPresentationFactories } from './tui-presentation.js';
@@ -44,7 +44,7 @@ export interface IAttachedAppContext {
   readonly cwd: string;
   readonly projectAccess: TWorkspaceProjectAccess;
   /** The caller's provider catalogue, for display names; the built-in one otherwise. */
-  readonly providerDefinitions?: readonly IProviderDefinition[];
+  readonly providerDefinitions?: readonly TProviderDefinition[];
   /** `--safe-mode` loads no plugin commands. */
   readonly safeMode?: boolean;
 }

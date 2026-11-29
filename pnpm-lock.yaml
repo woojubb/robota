@@ -1876,9 +1876,15 @@ importers:
 
   packages/agent-provider-native-runtime:
     dependencies:
+      '@robota-sdk/agent-cli':
+        specifier: workspace:^
+        version: link:../agent-cli
       '@robota-sdk/agent-core':
         specifier: npm:@robota-sdk/agent-core@3.3.4
         version: 3.3.4
+      '@robota-sdk/agent-provider':
+        specifier: npm:@robota-sdk/agent-provider@3.3.5
+        version: 3.3.5(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
     devDependencies:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2

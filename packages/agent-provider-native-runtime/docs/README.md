@@ -16,6 +16,22 @@ The script copies `native-runtime/package.json` and `native-runtime/package-lock
 root, runs `npm ci --ignore-scripts` there, and verifies the result the same way the provider does
 before every turn. A host passes the same directory as `nativeRoot`.
 
+## CLI entry
+
+The published CLI never imports this package. `src/cli-entry.ts` starts the CLI from source with the
+built-in provider definitions plus the native-runtime one, bound to the install root:
+
+```sh
+pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <dir> --serve
+```
+
+`NATIVE_RUNTIME_ROOT` names the root when the flag is absent. A profile selects the provider with
+`"type": "native-runtime"` and a credential reference (`"apiKey": "$ENV:<NAME>"` or `apiKeyRef`); a
+base URL on this machine confines the native process to loopback. Managed turns run only on the
+served surfaces (`--serve`, `acp`, `mcp serve`), which keep the durable journal; a tool call that would
+wait for a person mid-turn is refused, so the tools a turn may use need allow rules or a permission
+mode that admits them.
+
 ## Loopback qualification
 
 Local only, macOS only, never part of `test`. It runs the real executable against a simulated model

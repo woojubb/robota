@@ -245,7 +245,7 @@ export function findUnknownPresetModuleNames(
  * capability merge widens, the preset delta narrows, and they compose in that order.
  */
 export function selectProductCommandModules(
-  product: IAssembledProduct,
+  product: Pick<IAssembledProduct, 'commandModules'>,
   fixedCommandModules: readonly ICommandModule[],
   preset: Pick<IResolvedPresetOptions, 'enabledCommandModules' | 'disabledCommandModules'>,
 ): readonly ICommandModule[] {
@@ -286,11 +286,11 @@ export function reportUnknownPresetModules(
 /** The shell-resolved inputs `the product` hands to the kernel's runtime seam. */
 export interface IProductRuntimeSeamInput {
   /** The assembled product whose overlay lays the product-owned materials on top. */
-  product: IAssembledProduct;
+  product: IAssembledProduct<TExecutionProvider>;
   /** The platform the product's sessions run on. */
   host: IFrameworkHost;
   cwd: string;
-  provider: IAIProvider;
+  provider: TExecutionProvider;
   /** The shell's already-narrowed module selection (merged superset filtered by the preset delta). */
   selectedCommandModules: readonly ICommandModule[];
   /**

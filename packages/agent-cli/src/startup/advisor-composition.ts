@@ -15,12 +15,17 @@ import {
   resolveStartupAdvisorSpec,
 } from '@robota-sdk/agent-framework';
 import { readSettings, writeSettings } from '@robota-sdk/agent-framework/node';
-import { createProviderFromConfig } from '@robota-sdk/agent-core';
+import {
+  createProviderFromConfig,
+  isManagedRunProvider,
+  ManagedRunUnavailableError,
+} from '@robota-sdk/agent-core';
 
 import type {
   IAIProvider,
   IToolWithEventService,
-  IProviderDefinition,
+  TExecutionProvider,
+  TProviderDefinition,
   TProviderCredentialResolver,
 } from '@robota-sdk/agent-core';
 import type {
@@ -74,7 +79,7 @@ export interface ICliAdvisorInput {
   readonly env: Record<string, string | undefined>;
   readonly orgPolicy: IOrgPolicy | null | undefined;
   readonly settingsSources: readonly TSettingsSource[];
-  readonly providerDefinitions: readonly IProviderDefinition[];
+  readonly providerDefinitions: readonly TProviderDefinition[];
   readonly userSettingsPath: string;
   readonly resolveProviderCredential?: TProviderCredentialResolver;
   /**
@@ -82,7 +87,7 @@ export interface ICliAdvisorInput {
    * can tell whether it would send the conversation anywhere new.
    */
   readonly mainProvider: {
-    readonly provider: IAIProvider;
+    readonly provider: TExecutionProvider;
     readonly config: { readonly name: string; readonly baseURL?: string };
   };
 }
@@ -94,16 +99,22 @@ export interface ICliAdvisor {
   readonly notice?: string;
 }
 
+/** An advisor answers one model request at a time, which a managed provider does not serve. */
+function advisorProvider(provider: TExecutionProvider): IAIProvider {
+  if (!isManagedRunProvider(provider)) return provider;
+  throw new ManagedRunUnavailableError(provider.name, 'an advisor sends model requests');
+}
+
 function targetResolver(
   sources: readonly TSettingsSource[],
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
   env: Readonly<Record<string, string | undefined>>,
 ): (spec: IAdvisorSpec) => IAdvisorTarget {
   return (spec) => {
     const options = { providerOverride: spec.profile, providerDefinitions, env };
     const settings = readProviderSettings(sources, options);
     const model = spec.model ?? settings.model;
-    const provider = createProviderFromSettings(sources, model, options);
+    const provider = advisorProvider(createProviderFromSettings(sources, model, options));
     return {
       provider,
       model,
@@ -144,7 +155,9 @@ export function composeCliAdvisor(input: ICliAdvisorInput): ICliAdvisor {
             const model = target.model ?? settings.model;
             const resolved = await input.resolveProviderCredential!({ ...settings, model });
             return {
-              provider: createProviderFromConfig(resolved, input.providerDefinitions),
+              provider: advisorProvider(
+                createProviderFromConfig(resolved, input.providerDefinitions),
+              ),
               model,
               destination: describeProviderDestination(settings, input.providerDefinitions),
             };

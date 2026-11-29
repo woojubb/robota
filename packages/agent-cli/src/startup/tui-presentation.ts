@@ -10,6 +10,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  */
 
 import { createProductKeybindingsOptions } from '../product/keybindings.js';
+import { modelStepProviderDefinitions } from '../product/provider-definitions.js';
 import {
   createProductUserSettingsSources,
   productUserSettingsPath,
@@ -19,7 +20,7 @@ import { resolvePromptHistoryRenderFields } from './prompt-history-enablement.js
 import { resolveProductScreenReaderPacing } from './screen-reader-pacing-projection.js';
 import { resolveProductTerminalCapabilities } from './terminal-capabilities-projection.js';
 
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import type {
   CommandRegistry,
   TSettingsData,
@@ -146,14 +147,15 @@ export function createProductTuiCliAdapter(
   createDefaultTuiCliAdapter: ITuiPresentationFactories['createDefaultTuiCliAdapter'],
   inputs: {
     readonly productRuntime: ICliRuntimeContext;
-    readonly providerDefinitions: readonly IProviderDefinition[];
+    readonly providerDefinitions: readonly TProviderDefinition[];
     readonly reloadPluginCommandSource: (registry: CommandRegistry) => void;
     /** The local unlock gate, present only in secure mode. */
     readonly keyCustody?: IKeyCustodyPort;
   },
 ): ITuiCliAdapter {
   return createDefaultTuiCliAdapter({
-    providerDefinitions: inputs.providerDefinitions,
+    // The terminal keeps no durable journal, so what it builds from a definition must be model-step.
+    providerDefinitions: modelStepProviderDefinitions(inputs.providerDefinitions),
     reloadPluginCommandSource: inputs.reloadPluginCommandSource,
     userSettingsPath: productUserSettingsPath(inputs.productRuntime),
     settingsSources: createProductUserSettingsSources(inputs.productRuntime),
