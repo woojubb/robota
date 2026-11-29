@@ -37,8 +37,7 @@ function declaredPaths(manifest) {
     if (typeof value === 'string') paths.push(value);
     else if (value && typeof value === 'object') {
       // `source` and `product-source` are workspace-only development conditions pointing at src/.
-      for (const [key, nested] of Object.entries(value))
-        if (!['source', 'product-source'].includes(key)) collect(nested);
+      for (const [k, v] of Object.entries(value)) if (!/^(product-)?source$/.test(k)) collect(v);
     }
   };
   for (const key of ['main', 'module', 'types']) collect(manifest[key]);
