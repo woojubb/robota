@@ -14,7 +14,7 @@ import { requireFrozenTask, runTrustedControl, VERIFIER_MOUNT } from './outcome-
  * digests; change this one only on purpose, together with the task data.
  */
 const FROZEN_HEADROOM_TASKS_DIGEST =
-  '56853167a2813b99966444ff75cccea05e963fce340a64f45b029ba2843a08fb';
+  '39da829c3c8a89624465024a98cc73326052f9ddb09a29111444554e1487a053';
 
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex');
 
@@ -43,6 +43,9 @@ test('headroom tasks keep their order, ids, allowed and protected files', () => 
       ['wrap', ['src/wrap.mjs'], []],
       ['json-pointer', ['src/pointer.mjs'], []],
       ['glob', ['src/glob.mjs'], []],
+      ['url-resolve', ['src/url.mjs'], []],
+      ['cron-next', ['src/cron.mjs'], []],
+      ['json-patch', ['src/patch.mjs'], []],
     ],
   );
 });
