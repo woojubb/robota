@@ -24,6 +24,8 @@ export type TTopologyOutcome = 'justified' | 'not-justified' | 'inconclusive';
 export const COUNTED_TRIALS_PER_TASK = 3;
 /** Measured passes the pinned single-agent baseline recorded on the five shared tasks. */
 export const BASELINE_SHARED_PASSES = 15;
+/** The baseline's shape: every shared task, each at the rule's counted trials. */
+export const BASELINE_SHARED_TASKS = 5;
 /** A total ratio above this is too expensive or too slow. */
 export const MAX_TOTAL_RATIO = 3;
 /** The total pass gain a "justified" outcome needs. */
@@ -300,6 +302,22 @@ function decideBaselineOnly(input: IDecisionInput): IDecision {
   };
   if (shortSlots.length > 0) {
     return { ...base, outcome: 'inconclusive', reasons: [describeShort(shortSlots)] };
+  }
+  // The baseline's passes are out of all five shared tasks at three trials each: a run of another
+  // shape (fewer shared tasks, more rounds) has nothing to compare them with.
+  const sameShape =
+    sharedTaskIds.length === BASELINE_SHARED_TASKS &&
+    sharedTaskIds.every(
+      (taskId) => armTaskResult(trials, arm, taskId).counted === COUNTED_TRIALS_PER_TASK,
+    );
+  if (!sameShape) {
+    return {
+      ...base,
+      outcome: 'inconclusive',
+      reasons: [
+        `the run's shared tasks or rounds differ from the baseline's ${BASELINE_SHARED_TASKS} tasks at ${COUNTED_TRIALS_PER_TASK} counted trials, so it has nothing to compare with`,
+      ],
+    };
   }
   if (shared.passes < BASELINE_SHARED_PASSES) {
     return {

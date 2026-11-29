@@ -238,6 +238,23 @@ test('a control-only run calibrates the named tasks over the named rounds, with 
   });
 });
 
+test('a treatment arm alone on tasks other than the baseline’s is inconclusive, never compared with it', async () => {
+  await withHarness(async (harness) => {
+    const stub = stubTrials(() => ({ calls: [{}] }), harness.gateway);
+    const result = await runDriver(
+      harness.config({ arms: ['delegation'], tasks: ['csv'] }),
+      harness.deps({ runTrial: stub.run, plan: undefined }),
+    );
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.summary.decisions.delegation?.form, 'baseline-only');
+    assert.equal(result.summary.decisions.delegation?.outcome, 'inconclusive');
+    assert.match(
+      result.summary.decisions.delegation?.reasons.join(' ') ?? '',
+      /differ from the baseline/,
+    );
+  });
+});
+
 test('every other non-pass counts and is never replaced by a recovery trial', async () => {
   await withHarness(async (harness) => {
     const scripts: Record<number, ITrialScript> = {

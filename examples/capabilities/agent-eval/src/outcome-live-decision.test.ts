@@ -281,6 +281,35 @@ test('without a control: control trials in the input are ignored by the baseline
   assert.equal(result.control, undefined);
 });
 
+test('without a control: a run of another shape than the baseline is inconclusive, never compared', () => {
+  // Every trial passes, but only two of the five shared tasks were run.
+  const subset = decideTopology({
+    trials: ['t1', 't2'].flatMap((taskId) => trials('delegation', taskId, 3)),
+    arm: 'delegation',
+    taskIds: ['t1', 't2'],
+    sharedTaskIds: ['t1', 't2'],
+    withControl: false,
+  });
+  assert.equal(subset.outcome, 'inconclusive');
+  assert.match(subset.reasons.join(' '), /differ from the baseline/);
+  // No shared task at all.
+  const none = decideTopology({
+    trials: trials('delegation', 'other', 3),
+    arm: 'delegation',
+    taskIds: ['other'],
+    sharedTaskIds: [],
+    withControl: false,
+  });
+  assert.equal(none.outcome, 'inconclusive');
+  // Four rounds: 15 passes of 20 would otherwise reach the baseline.
+  const four = decide(
+    SHARED.flatMap((taskId) => trials('delegation', taskId, 3, 4)),
+    false,
+  );
+  assert.equal(four.outcome, 'inconclusive');
+  assert.match(four.reasons.join(' '), /differ from the baseline/);
+});
+
 test('a control-only run calibrates: headroom is a task the control passed some but not all of', () => {
   const list = [
     ...trials('control', 't1', 0, 4),
