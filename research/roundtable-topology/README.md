@@ -114,8 +114,9 @@ tied it and the AI selector lost one trial.
 | AI selector | selector | 30    | 42,986        | 5,491             | 52.6 s           |
 
 In round-robin, the reviewer made 23% of the calls but 37% of the completion tokens and model time. The selector
-itself was cheap (52.6 s of model time in all); the AI-selector arm cost more because of the turns it chose. No
-reviewer request was refused; each arm's one refused author request is the call past a trial's cap.
+itself was cheap (52.6 s of model time in all); the AI-selector arm's author and reviewer produced more completion
+tokens than round-robin's (295,997 and 198,778 against 266,660 and 159,403). No reviewer request was refused; each
+arm's one refused author request is the call past a trial's cap.
 
 **How the conversations ran** (counted trials)
 
@@ -123,8 +124,8 @@ reviewer request was refused; each arm's one refused author request is the call 
   cap in the author's second turn.
 - AI selector: the selector ended on the reviewer in 7 of 10 (author, reviewer, reviewer in 4; author, author,
   reviewer in 3), so in those trials no author turn followed the last review. It chose author, reviewer, author once,
-  finished after author and reviewer once (when the reviewer approved, a pass), and once chose the author twice,
-  reaching the call cap before the reviewer spoke.
+  finished after author and reviewer once (when the reviewer approved, a pass), and once chose the author for all
+  three turns, reaching the call cap in the third before the reviewer spoke.
 
 **Failed trials.** Single agent: five verifier failures, all on `json-patch`. Round-robin: on `json-patch`, one
 verifier failure and the trial that reached the call cap (scored `not-completed` and `call-cap`). AI selector: on
@@ -146,7 +147,7 @@ reserved or unsettled. These are the provider records' figures, not a reconciled
 ## Cleanup and leaks
 
 The driver's end-of-run checks found no container, image, network or volume added, the working directory and every
-trial folder removed, and no copy of the credential; its leak scan of 38 evidence files found no match. Checked again
+trial folder removed; its leak scan of 38 evidence files found no match. Checked again
 independently after the run: no container, image, network or volume was created in the run window, no trial or
 working folder remained under the base directory, and no file of any evidence folder in this report contains the
 credential value.
