@@ -218,7 +218,9 @@ describe('the helper provider setting', () => {
     );
     await expect(
       composeManagedRun(input({ userSettings: named, providerDefinitions: definitions })),
-    ).rejects.toThrow(/Setting "helperProvider" names "helper": helperProvider must be a model-step/);
+    ).rejects.toThrow(
+      /Setting "helperProvider" names "helper": helperProvider must be a model-step/,
+    );
   });
 
   it('fails the start, naming the setting, when the profile cannot be built', async () => {
@@ -260,7 +262,10 @@ describe('what a managed session offers besides its provider', () => {
 
   it('keeps every command for a model-step provider', () => {
     const modules = [plain, subagents];
-    expect(commandModulesForProvider(modelStep, modules)).toEqual({ modules, withheldCommands: [] });
+    expect(commandModulesForProvider(modelStep, modules)).toEqual({
+      modules,
+      withheldCommands: [],
+    });
   });
 
   const resolution = (requested: IModelEffortResolution['requested']): IModelEffortResolution => ({

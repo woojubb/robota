@@ -1,7 +1,4 @@
-import {
-  formatSupportedProviderTypes,
-  type TProviderDefinition,
-} from '@robota-sdk/agent-core';
+import { formatSupportedProviderTypes, type TProviderDefinition } from '@robota-sdk/agent-core';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
 import {
   applyProviderConfiguration,

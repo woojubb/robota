@@ -155,7 +155,9 @@ export function composeCliAdvisor(input: ICliAdvisorInput): ICliAdvisor {
             const model = target.model ?? settings.model;
             const resolved = await input.resolveProviderCredential!({ ...settings, model });
             return {
-              provider: advisorProvider(createProviderFromConfig(resolved, input.providerDefinitions)),
+              provider: advisorProvider(
+                createProviderFromConfig(resolved, input.providerDefinitions),
+              ),
               model,
               destination: describeProviderDestination(settings, input.providerDefinitions),
             };

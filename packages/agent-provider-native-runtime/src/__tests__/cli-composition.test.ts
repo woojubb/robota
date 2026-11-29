@@ -24,9 +24,7 @@ describe('the private CLI entry composition', () => {
 
   it('binds the provider to the flag, else the environment, and leaves a missing root to the provider', () => {
     const native = (argv: string[], environment: Record<string, string>) =>
-      composeNativeCli(argv, environment)
-        .providerDefinitions.at(-1)
-        ?.createProvider(PROFILE);
+      composeNativeCli(argv, environment).providerDefinitions.at(-1)?.createProvider(PROFILE);
     expect(native(['--native-root', '/flag'], {})?.validateConfig()).toBe(true);
     expect(native([], { NATIVE_RUNTIME_ROOT: '/environment' })?.validateConfig()).toBe(true);
     expect(native([], {})?.validateConfig()).toBe(false);

@@ -162,9 +162,9 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     );
 
     expect(setup.callerSuppliedProviderDefinitions).toBe(false);
-    expect(webSearchEnabled(modelStepProviderDefinitions(setup.providerDefinitions), ANTHROPIC)).toBe(
-      true,
-    );
+    expect(
+      webSearchEnabled(modelStepProviderDefinitions(setup.providerDefinitions), ANTHROPIC),
+    ).toBe(true);
   });
 
   it('applies to the child-process subagent composition the same way', () => {
