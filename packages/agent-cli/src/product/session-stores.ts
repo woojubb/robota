@@ -31,7 +31,12 @@ import {
   createUserSessionStore,
   removeSubagentLogs,
 } from '@robota-sdk/agent-framework/node';
-import { compactPromptHistoryFile, inspectPromptHistoryFile } from '@robota-sdk/agent-session/node';
+import {
+  NodeExecutionJournalStore,
+  compactPromptHistoryFile,
+  inspectPromptHistoryFile,
+  removeSessionJournals,
+} from '@robota-sdk/agent-session/node';
 
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import {
@@ -55,6 +60,7 @@ import type {
   ITrustedWorkspaceProjectAccess,
 } from '@robota-sdk/agent-framework';
 import type { IEditCheckpointStateStorage } from '@robota-sdk/agent-framework/node';
+import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import type {
   IInteractiveSessionStore,
   IPromptHistorySource,
@@ -101,6 +107,7 @@ export function createProductProjectSessionStore(
   const sealing = resolveProductSessionSealing(runtime);
   enterProductStores(runtime);
   const subagentLogsRoot = runtime.layout.subagentLogsRoot;
+  const journalsRoot = runtime.layout.userPaths.sessions;
   return createProjectSessionStore(
     getWorkspaceProjectStateStorage(authority, 'sessions'),
     getWorkspaceProjectStateStorage(authority, 'session-logs'),
@@ -109,12 +116,35 @@ export function createProductProjectSessionStore(
       releaseCommand: productSessionReleaseCommand(runtime),
       deletion: {
         checkpoints: getWorkspaceProjectStateStorage(authority, 'checkpoints'),
+        // What a session leaves in the user's own state rather than in the project: its subagent
+        // logs and the journals of its managed turns.
         removeSubagentLogs: (sessionId) => {
           removeSubagentLogs(subagentLogsRoot, sessionId);
+          removeSessionJournals(journalsRoot, sessionId);
         },
       },
     },
   );
+}
+
+/**
+ * The durable execution journal a managed turn is written to and recovered from, kept beside the
+ * user's session records whichever store holds the session, so nothing of a managed turn is written
+ * under a project. The journal has no sealed format: where the process seals its conversations there
+ * is no journal, and a managed turn is refused rather than written in plain text. A journal is
+ * conversation-derived, so a run that persists no session gets none either (the caller passes it
+ * only where the session store is kept).
+ */
+export function createProductExecutionJournalStore(
+  runtime: ICliRuntimeContext,
+): IExecutionJournalStore | undefined {
+  if (resolveProductSessionSealing(runtime) !== 'plain') return undefined;
+  enterProductStores(runtime);
+  const sessions = runtime.layout.userPaths.sessions;
+  return new NodeExecutionJournalStore(sessions, {
+    sealing: 'plain',
+    ownedRoot: dirname(sessions),
+  });
 }
 
 /** Where a migration sealed session records: the user's own store, or a trusted project's. */

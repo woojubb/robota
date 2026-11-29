@@ -304,6 +304,7 @@ module.exports = {
                   'NodeSessionLogSink',
                   'NodeSessionLogSource',
                   'NodeToolResultSpillStore',
+                  'NodeExecutionJournalStore',
                 ],
                 allowTypeImports: true,
                 message:

@@ -611,6 +611,24 @@ here because the reasoning differs between them:
   characters per segment so a composite id fits the 60-character name bound; a file or plugin outside
   that is skipped with a reason rather than loaded, and the first file to claim an id keeps it.
 
+### Managed runs
+
+A provider that runs its own loop (a managed run) is recorded in a durable execution journal that the
+CLI supplies to the sessions its runtime host serves (`--serve`, `acp`, `mcp serve`); print mode and
+the terminal UI carry no such provider. The journal is built by the same factory module as every
+conversation store, kept beside the user's session records whichever store holds the session so a
+managed turn writes nothing under a project, and removed with its session. It has no sealed format,
+so where the process seals its conversations, and in a run that persists no session, none is supplied
+and a managed turn is refused rather than written in plain text. A model-step session receives the
+journal too, because that is what finds an execution a managed run left unfinished and refuses to
+continue behind it.
+
+The side requests of a managed session (naming, permission classification) go only to the provider
+profile the user names in the `helperProvider` setting: never one inferred from the main provider, the
+environment or a default, because the managed provider owns its credential and must not be handed
+requests it cannot isolate. The organization's `allowedProviders` applies to it, safe mode ignores the
+saved setting, and a name that cannot be built stops the start rather than becoming no helper.
+
 ### Workspace trust and project access
 
 The CLI resolves one host-owned `TWorkspaceProjectAccess` decision through a live broker (the
