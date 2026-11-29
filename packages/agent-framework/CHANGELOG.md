@@ -1,5 +1,39 @@
 # @robota-sdk/agent-framework
 
+## 3.3.7
+### Patch Changes
+
+- 147e339: Deleting the session a client is on no longer tries to move that client to a saved session whose writer claim another process, another store instance or a child it is lent to holds, so the delete moves to the next free session or starts a fresh one instead of failing with `has_writer`.
+- 91548d1: A session built on a managed provider isolates the host's helper requests from it. `createSession` accepts a managed execution provider together with an explicit model-step `helperProvider` (a managed one is refused with `ManagedHelperProviderError`; none is ever inferred from environment variables or defaults) and omits the provider timeout the managed run refuses. A managed provider may declare `isolatesHelperRequests`; only then, and only with a classifier built from the helper, does `auto` mode run, and otherwise it is refused with a message naming what to configure. Session naming uses the helper or leaves the session unnamed with one visible notice instead of failing silently. Compaction under a managed provider is refused with a reason and does not end continuation.
+- b9a02ec: Managed turns can be journaled durably and recovered safely. `@robota-sdk/agent-session` adds `runJournaledTurn` (a managed turn through an `ISessionExecutionJournal`, sealed when it settles, refused behind an unresolved execution) and `abandonUnresolvedExecutions` (seals an unfinished execution as abandoned, so it can never be resumed, and reports what may already have happened outside), plus `Session.holdUnresolvedExecutions` / `releaseUnresolvedExecutions` for a crash the session's own history cannot show. `@robota-sdk/agent-framework`'s interactive session accepts a managed `provider`, an explicit `helperProvider` and an `executionJournals` store: a managed turn runs through the journal, a model-step turn is unchanged, unfinished executions found at start refuse input, and every code rewind ends the managed continuation. It gains `abandonUnresolvedExecutions()` on the command host and the `ABANDON_EXECUTION_COMMAND_DESCRIPTION` constant. `@robota-sdk/agent-product` adds the user-only `/abandon-execution` command, never offered to the model.
+- 452a7cc: A served runtime's "New session" no longer lands a client on an empty saved session whose writer claim another process, another store instance or a child it is lent to holds, so it starts a fresh session instead of refusing with `has_writer`.
+- 816a38c: A saved or live conversation can have matched text replaced while keeping every message, id and tool-call pairing: `redactSessionRecord` and `persistSessionRedaction` redact a stored record (refusing one another writer holds, one with a pending execution, or one that cannot be read), and an idle `InteractiveSession` redacts itself in memory and on disk and emits `history_rewritten`.
+- Updated dependencies [1ce4329]
+- Updated dependencies [91548d1]
+- Updated dependencies [4df38ca]
+- Updated dependencies [b9a02ec]
+- Updated dependencies [9d2777d]
+- Updated dependencies [7e88f38]
+- Updated dependencies [4f4c0ca]
+- Updated dependencies [816a38c]
+- Updated dependencies [b00bd8f]
+- Updated dependencies [4c10293]
+- Updated dependencies [e221ebc]
+- Updated dependencies [1b2c8b6]
+- Updated dependencies [0252ad0]
+- Updated dependencies [8aa2e4b]
+- Updated dependencies [5aa99c6]
+- Updated dependencies [6dd87cb]
+- Updated dependencies [1ce4329]
+- Updated dependencies [f57874b]
+- Updated dependencies [a9d1131]
+  - @robota-sdk/agent-core@3.3.4
+  - @robota-sdk/agent-session@3.3.0
+  - @robota-sdk/agent-os@3.3.3
+  - @robota-sdk/agent-tools@3.3.3
+  - @robota-sdk/agent-interface@3.3.3
+  - @robota-sdk/agent-roundtable@3.3.0
+
 ## 3.3.6
 ### Patch Changes
 

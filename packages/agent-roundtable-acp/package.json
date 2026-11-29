@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-roundtable-acp",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Seat an Agent Client Protocol agent as an agent-roundtable participant",
   "type": "module",
   "main": "dist/node/index.js",
