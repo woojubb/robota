@@ -38,8 +38,9 @@ offered to other users.
 
 ## Invariants
 
-- The first violation of any check is latched for the turn: the turn fails even if the native
-  runtime later reports success.
+- The first violation of any check, or the host's abort, is latched for the turn: the turn fails
+  even if the native runtime later reports success, and the native process is killed at once, so
+  no native model request starts after the latch.
 - A refusal that can be decided before a process starts is decided there: earlier conversation,
   continuation, missing credentials, an unmappable tool set, an unverified executable, an
   unsupported platform.

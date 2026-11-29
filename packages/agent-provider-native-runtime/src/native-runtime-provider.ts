@@ -145,6 +145,7 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
         scratch,
         network: this.#options.network ?? 'model-service',
         credential,
+        terminate: turn.abortController.signal,
         ...(this.#options.onStderr ? { onStderr: this.#options.onStderr } : {}),
       });
       const server = createHostToolServer(
@@ -203,8 +204,11 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
         turn.latch(error);
       }
       return await turn.outcome();
+    } catch (error) {
+      // A failed turn kills the native process at once; only a completed one closes it cleanly.
+      turn.latch(error);
+      throw error;
     } finally {
-      if (!turn.failed) turn.abortController.abort();
       native?.close();
       this.#active.delete(turn);
       rmSync(scratch, { recursive: true, force: true });

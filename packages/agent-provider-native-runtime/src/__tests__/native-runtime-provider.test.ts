@@ -9,6 +9,7 @@ import {
   ACT_TOOL,
   fakeHost,
   fakeNativeRuntime,
+  standInExecutable,
   turnInput,
   type IFakeScript,
 } from './fake-native-runtime.js';
@@ -89,6 +90,8 @@ describe('NativeRuntimeProvider', () => {
     expect(fake.queries[0]!.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
     expect(JSON.stringify(fake.queries[0]!.env)).not.toContain('synthetic-credential');
     expect(readdirSync(scratchRoot)).toEqual([]);
+    // A completed turn leaves the native process to the SDK's clean shutdown.
+    expect(fake.launches[0]!.terminate.aborted).toBe(false);
   });
 
   it('fails the turn when a host tool call arrives without its native call identity', async () => {
@@ -197,7 +200,7 @@ describe('NativeRuntimeProvider', () => {
     // The latched turn answers nothing further, though the native runtime reports success.
     expect(fake.toolResults).toEqual([
       { id: 'toolu_1', isError: true, text: 'The turn has ended.' },
-      { id: 'toolu_2', isError: true, text: 'The host could not settle this call.' },
+      { id: 'toolu_2', isError: true, text: 'The turn has ended.' },
     ]);
   });
 
@@ -259,6 +262,43 @@ describe('NativeRuntimeProvider', () => {
       'no credential is configured',
     );
     expect(fake.queries).toEqual([]);
+  });
+
+  describe.skipIf(process.platform !== 'darwin')('the native process of a failed turn', () => {
+    // A stand-in that runs until signalled: the SDK's close grace would stop it only after 2 s.
+    const launch = { executable: standInExecutable('/bin/sleep'), args: ['30'] };
+    const AT_ONCE_MS = 1000;
+
+    it('is killed at once when the host aborts the turn', async () => {
+      const { host, abort } = fakeHost();
+      let abortedAt = 0;
+      const { provider: native, fake } = provider({
+        frames: [[call('toolu_1', 1)]],
+        final: 'Done.',
+        launch,
+        beforeMessageStop: () => {
+          abortedAt = Date.now();
+          abort();
+        },
+      });
+      await expect(native.run(turnInput(), host)).rejects.toThrow('the host aborted the turn');
+      const exit = await fake.processes[0]!.exited;
+      expect(exit.signal).toBe('SIGKILL');
+      expect(exit.at - abortedAt).toBeLessThan(AT_ONCE_MS);
+    });
+
+    it('is killed at once when the provider latches a refusal', async () => {
+      const { provider: native, fake } = provider({
+        frames: [[call('toolu_1', 1), { id: 'toolu_2', name: 'Bash', input: { command: 'true' } }]],
+        final: 'Done.',
+        launch,
+      });
+      await expect(native.run(turnInput(), fakeHost().host)).rejects.toThrow('did not offer');
+      const refusedAt = Date.now();
+      const exit = await fake.processes[0]!.exited;
+      expect(exit.signal).toBe('SIGKILL');
+      expect(exit.at - refusedAt).toBeLessThan(AT_ONCE_MS);
+    });
   });
 
   it('refuses host tool names that cannot map one to one', async () => {
