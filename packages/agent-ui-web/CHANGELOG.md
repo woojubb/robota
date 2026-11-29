@@ -1,5 +1,22 @@
 # @robota-sdk/agent-ui-web
 
+## 3.5.0
+### Minor Changes
+
+- 90666d6: A history rewritten in place (redacted text) makes the session client re-read the status and replace its transcript with the saved one, waiting for a running turn to end so none of its rows repeat; the session name follows the status.
+
+### Patch Changes
+
+- Updated dependencies [1ce4329]
+- Updated dependencies [91548d1]
+- Updated dependencies [9d2777d]
+- Updated dependencies [816a38c]
+- Updated dependencies [816a38c]
+- Updated dependencies [a9d1131]
+  - @robota-sdk/agent-core@3.3.4
+  - @robota-sdk/agent-interface@3.3.3
+  - @robota-sdk/agent-transport@4.1.0
+
 ## 3.4.1
 ### Patch Changes
 

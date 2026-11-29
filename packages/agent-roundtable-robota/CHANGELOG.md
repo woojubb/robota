@@ -1,5 +1,33 @@
 # @robota-sdk/agent-roundtable-robota
 
+## 3.3.0
+### Minor Changes
+
+- 1ce4329: A durable file recovery journal in the new `./node` subpath: `createFileRecoveryJournals(root)` returns the `recovery` option for `sessionParticipant`, one append-only owner-only file per conversation and participant under a `recovery-journal` directory it creates inside `root` (the root itself is never changed, so a shared directory is safe to pass), flushed before an append is acknowledged and refusing (never repairing) a torn tail, a gap, an unreadable line or an entry missing the fields its kind is read by. It needs only Node built-ins and agent-core, so it costs no native dependency.
+- 5aa99c6: A durable conversation reconciles a stop inside a living process (a run time limit, a caller's signal, `dispose()`, a spent allowance) the way it reconciles a process death. A member that had entered its runtime stays `running` under its own attempt id, its session is discarded, and the next `run()` reconciles it from the participant's journal, so an effect that completed before the stop is not run again; a member that never entered its runtime is dispatched again as before. An interrupted selection in a durable conversation answers its reserved calls as unknown (kept counted until the host reconciles them) and is asked again. A conversation that is not durable behaves as before: a completed effect can run again after a cancel or a timeout.
+  
+  `sessionParticipant` with a recovery journal seals each attempt's journal: its Session writes nothing from the moment the run is stopped, and once the turn settles or the session is released the attempt refuses appends and effect-call claims with the new `attempt-sealed` participant error, while reads stay open for reconciliation. A turn the Session finished before a stop was observed is journaled and returned instead of being discarded.
+- b00bd8f: A roundtable conversation configured with a token or cost `budget` now refuses `sessionParticipant`, `runtimeParticipant` and `runtimeSelector` at construction and at load with `invalid-config`, because these adapters report usage but cannot declare a call's bound before it is dispatched. Conversations without a budget are unaffected.
+- 4c10293: The default `renderSharedIncrement` now renders a turn's context summary, quoted line by line like message content, so text a context policy summarized reaches the model's input and a header forged inside it stays data.
+- a14d69f: `sessionParticipant`, `runtimeParticipant`, `runtimeSelector` and `meterJournal` accept an `enforcement` declaration (`providerAttempts`, `requestOverheadTokens`, `freeTools`). With it a participant declares `'enforced'` model calls and a budgeted conversation admits it: every call is admitted with a bound taken from the request about to be sent, and a call whose bound cannot be established (no positive output cap, a non-text part, hosted web tools, automatic compaction, an undeclared tool) is refused with `RuntimeParticipantError('unbounded-call')` before it is sent. Without it a participant stays `'metered'`.
+- 9fb1001: An `enforcement` declaration accepts `paidTools`, a record from tool name to the most tokens one effect may consume (`0` for a tool that only spends money). A paid tool effect is admitted against the conversation budget before it starts, with the journal's action id as its call id, and a rejection (the budget, or a cost budget with no price for it) keeps the effect from running; a denied approval charges nothing. At the tool result a money-only effect settles as `reported` with zero tokens and a model-backed one as `unknown` and not final, so its bound stays counted until the host reconciles it. A tool declared both free and paid, or a bound that is not a non-negative safe integer, is refused with `invalid-config`.
+- cf39fc7: A `sessionParticipant` given a `recovery` journal declares `recovery: 'reconcilable'` and recovers a turn a process stopped midway instead of rerunning it. It keeps its journal per conversation and participant, writes the attempt's binding (session, execution, cwd) before the first record of an execution passes through, and answers the roundtable's reconciliation from it: a turn that never began is refunded and started again, a request that got no response is asked again under a new call id, a journaled response completes with no provider call, a turn whose end was journaled is answered from it, and a tool effect that started without a result parks a `reconciliation` request that the host settles with `{ result }` or `{ error }` and that is never run again. Every call the attempt had admitted is settled with the journal's report, refunded when proven never dispatched, or kept counted. A paid tool effect now takes a fresh call id for each admission, recorded in the journal before it is admitted, instead of one derived from the action id, so a resumed attempt can admit it again after recovery refunded the first admission. A recovery journal that is not durable, automatic compaction, and hooks are refused before the lease and the Session open.
+- d840641: A runtime that reaches a provider outside the turn journal is now refused before its first call with `RuntimeParticipantError('unmetered-caller')`: a `Session` permission classifier, a provider that can move a request to another model, a managed-run provider, and a model-backed hook executor. Previously these made provider calls no admission or limit ever saw.
+
+### Patch Changes
+
+- 0ac4866: A durable (`recovery`) `sessionParticipant` now refuses a host-supplied `ask`, `permissionHandler` or `promptForApproval` with `recovery-unsupported` before any lease: such a wait happens outside the conversation and is lost when the process restarts. Approvals reach a durable participant as conversation wait requests.
+- Updated dependencies [b00bd8f]
+- Updated dependencies [4c10293]
+- Updated dependencies [e221ebc]
+- Updated dependencies [1b2c8b6]
+- Updated dependencies [0252ad0]
+- Updated dependencies [8aa2e4b]
+- Updated dependencies [5aa99c6]
+- Updated dependencies [6dd87cb]
+- Updated dependencies [f57874b]
+  - @robota-sdk/agent-roundtable@3.3.0
+
 ## 3.2.6
 ### Patch Changes
 

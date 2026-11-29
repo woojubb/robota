@@ -1,5 +1,36 @@
 # @robota-sdk/agent-product
 
+## 3.8.0
+### Minor Changes
+
+- 4c63b5c: A connected `token` connector can have its token replaced without disconnecting. `IConnectorProtocol` gains an optional `replaceToken(connector, token, hooks)` returning an `IReplaceTokenOutcome` (`replaced: true`, or `replaced: false` with `rejected` or `unreachable`), and `ConnectorRegistry.replaceToken` is the one door to it: it refuses a connector that does not sign in with a token and a protocol that cannot try a token apart from the one in use. The caller's `beforeSwap` hook runs once the service accepted the new token and before it takes the old one's place.
+- 9576ad5: A goal can carry the id of the launch it was made for as a typed `launch` mark (`IGoal.launch`, `ICreateGoalInput.launch`). `GoalBook.create` with a launch id returns the goal that already carries it instead of making a second one, under the same lock every goal write takes, so a host that stopped between making the goal and recording it finds it again.
+- b9a02ec: Managed turns can be journaled durably and recovered safely. `@robota-sdk/agent-session` adds `runJournaledTurn` (a managed turn through an `ISessionExecutionJournal`, sealed when it settles, refused behind an unresolved execution) and `abandonUnresolvedExecutions` (seals an unfinished execution as abandoned, so it can never be resumed, and reports what may already have happened outside), plus `Session.holdUnresolvedExecutions` / `releaseUnresolvedExecutions` for a crash the session's own history cannot show. `@robota-sdk/agent-framework`'s interactive session accepts a managed `provider`, an explicit `helperProvider` and an `executionJournals` store: a managed turn runs through the journal, a model-step turn is unchanged, unfinished executions found at start refuse input, and every code rewind ends the managed continuation. It gains `abandonUnresolvedExecutions()` on the command host and the `ABANDON_EXECUTION_COMMAND_DESCRIPTION` constant. `@robota-sdk/agent-product` adds the user-only `/abandon-execution` command, never offered to the model.
+- f3d12f6: A digest that names only suggestions points at them as a group ("look at them") instead of at one.
+- ea5de4f: Task offers the person chose to be told of now share the question delivery limits: one daily count and the quiet hours, a stricter wait per source, and a plain line with only the verified title. Held offers join the one daily digest while they are still offered.
+- 7b34d9f: Forgetting in the personal wiki now hands what it removed to the host. `KnowledgeWiki` takes an optional `reach` port and a `forgetWithReport` method that collects every removed statement (current or retired, with its conversation) and the titles of deleted pages, cleans the pages and log, then calls the port; a port that throws is reported as `reachFailed` and never undoes the forget. A `{ claimIds }` target forgets several claims in one call, `ConnectorKeep` records the run a fact was read in, and `createForgottenTextRedactor`, `isSpecificText` and `FORGOTTEN_MARKER` give a host the matcher for its own copies. `WikiForget` answers with counts only and prefers the claim id.
+- aa91ee9: A connector sync reads on from a point it confirms instead of from the start of the last finished run. The run reads oldest first from that point (`syncRunInstructions` says so), and a new tool, `ConnectorSyncProgress` (`createSyncProgressTool`, named in `syncRunTools`), lets it report through which receipt time it fully handled and whether it reached the end; the host checks the report and moves the point only by it. `ConnectorSync` takes an optional hook that runs when a sync is turned off, so a host can forget what it kept for the connector.
+- 77ce701: The personal pack gains `TaskOfferPropose` (`createOfferTools`, `OFFER_TOOL_NAMES`, `IOfferProposer`, `IOfferCandidate`): the agent proposes that the person run an installed task because of something it read, and the tool only hands the proposal to a port the host supplies and returns the host's answer. It is on the tool lists of a sync run and of a case turn (`syncRunTools`, `caseTurnTools`). `carriesSecretValue`, the check that judges text by the value it carries and not by its vocabulary, is now exported for hosts that keep plain-word text such as an offer's reason.
+
+### Patch Changes
+
+- 4ec3bc7: The `/doctor` Extensions check no longer fails with `TypeError: (t ?? []) is not iterable` when an installed plugin ships its `hooks/hooks.json` wrapped under a `hooks` key, the form plugin authors usually write, which took the plugin, skill, hook and MCP checks down with it. The probe now reads the file the way the session does (events at the top level or wrapped under `hooks`), skips a value that is not a list where one belongs, counts the wrapped command hooks, and reports a wrapped value of the wrong type as a `plugin.<id>.hooks` warning naming the file and the field. A file with events at the top level is reported by the existing schema check as before.
+- 5bd0cdb: A suggested connector name keeps the zero-width joiner and non-joiner that sit between letters or emoji, so names in scripts that rely on them and joined emoji read correctly. Direction controls, zero-width spaces, the byte order mark, soft hyphens and tag characters are still removed, and a joiner at an edge, beside a space or doubled is dropped.
+- Updated dependencies [147e339]
+- Updated dependencies [1ce4329]
+- Updated dependencies [91548d1]
+- Updated dependencies [b9a02ec]
+- Updated dependencies [9d2777d]
+- Updated dependencies [452a7cc]
+- Updated dependencies [4f4c0ca]
+- Updated dependencies [816a38c]
+- Updated dependencies [816a38c]
+- Updated dependencies [a9d1131]
+  - @robota-sdk/agent-framework@3.3.7
+  - @robota-sdk/agent-core@3.3.4
+  - @robota-sdk/agent-tools@3.3.3
+  - @robota-sdk/agent-interface@3.3.3
+
 ## 3.7.0
 ### Minor Changes
 
