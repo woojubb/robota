@@ -32,6 +32,16 @@ export interface IRelayPolicy {
    * role's own tool set replaces `allowedTools`, and an unattributed request stops the run.
    */
   readonly roles?: IRoleRegistry;
+  /**
+   * A role on its own route: its requests must name this model, and these forced fields replace
+   * `forced` for them. Every other role keeps `model` and `forced`.
+   */
+  readonly roleRoutes?: Readonly<Record<string, IRoleRoutePolicy>>;
+}
+
+export interface IRoleRoutePolicy {
+  readonly model: string;
+  readonly forced: TJsonObject;
 }
 
 export type TRefusalCode =
@@ -335,7 +345,12 @@ export function createCodingRelay(
           return refused(request.id, 'unattributed', stopped);
         }
         role = attribution.role;
-        effective = { ...policy, allowedTools: policy.roles.toolsOf(role) };
+        const route = policy.roleRoutes?.[role];
+        effective = {
+          ...policy,
+          allowedTools: policy.roles.toolsOf(role),
+          ...(route === undefined ? {} : { model: route.model, forced: route.forced }),
+        };
       }
       const decision = validateRelayRequest(effective, request, now());
       if (!decision.ok) return refused(request.id, decision.code, decision.detail, role);

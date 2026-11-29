@@ -631,6 +631,37 @@ test('configurations the driver refuses', async () => {
       [{ tasks: ['csv', 'no-such-task'] }, /Unknown task: no-such-task/],
       [{ rounds: 0 }, /rounds must be/],
       [{ arms: ['control', 'round-robin'] }, /cannot run repository-fix/],
+      [
+        { arms: ['control'], roleRoutes: { author: { model: 'm2', provider: 'p2' } } },
+        /need a roundtable arm/,
+      ],
+      [
+        {
+          arms: ['round-robin'],
+          tasks: ['csv'],
+          roleRoutes: { parent: { model: 'm2', provider: 'p2' } },
+        },
+        /not parent/,
+      ],
+      [
+        {
+          arms: ['round-robin'],
+          tasks: ['csv'],
+          roleRoutes: {
+            author: { model: 'm2', provider: 'p2' },
+            reviewer: { model: 'm2', provider: 'p3' },
+          },
+        },
+        /pinned to two providers/,
+      ],
+      [
+        {
+          arms: ['round-robin'],
+          tasks: ['csv'],
+          roleRoutes: { author: { model: '', provider: 'p2' } },
+        },
+        /needs a model and a provider/,
+      ],
       [{ arms: ['ai-selector'], tasks: ['csv', 'repository-fix'] }, /cannot run repository-fix/],
       [{ trialCap: 0 }, /trial cap/],
       [{ callCap: 1.5 }, /call cap/],

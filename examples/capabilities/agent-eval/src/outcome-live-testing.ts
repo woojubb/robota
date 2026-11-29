@@ -44,10 +44,20 @@ const EMPTY_SNAPSHOT: IDockerSnapshot = {
   volumes: [],
 };
 
+/** A second model and provider the fake gateway can serve, for runs with a role on its own route. */
+export const SECOND_ROUTE = {
+  model: 'second-vendor/second-model',
+  provider: 'second-route',
+} as const;
+
 export async function makeHarness(
-  options: { credentialText?: string; tasks?: readonly ICodingTask[] } = {},
+  options: { credentialText?: string; tasks?: readonly ICodingTask[]; secondRoute?: boolean } = {},
 ): Promise<IHarness> {
-  const gateway = await startFakeGateway({ model: MODEL, provider: PROVIDER });
+  const gateway = await startFakeGateway({
+    model: MODEL,
+    provider: PROVIDER,
+    ...(options.secondRoute === true ? { extraRoutes: [SECOND_ROUTE] } : {}),
+  });
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'live-driver-test-'));
   const base = join(dir, 'base');
   mkdirSync(base);
@@ -206,7 +216,12 @@ export function stubTrials(
       if (stopReason !== undefined) break;
       id += 1;
       const gate = spec.gate as NonNullable<typeof spec.gate>;
-      const admission = gate.admit({ id, encoded: 'x', bytes: 200, body: { max_tokens: 8192 } });
+      const admission = gate.admit({
+        id,
+        encoded: 'x',
+        bytes: 200,
+        body: { model: spec.model, max_tokens: 8192 },
+      });
       if (!admission.ok) {
         admissions.push(admission.detail);
         log.push({

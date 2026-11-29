@@ -24,6 +24,8 @@ export interface IRoleInit {
   /** Tools the role's requests may declare and call. */
   readonly tools: readonly string[];
   readonly maxTurns: number;
+  /** The model the role's requests name, when it is not the trial's. */
+  readonly model?: string;
 }
 
 export interface IDelegationInit {

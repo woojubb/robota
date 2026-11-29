@@ -27,7 +27,7 @@ function header(patch: Partial<ILedgerHeader> = {}): ILedgerHeader {
     callCap: 5,
     basis: { promptMicrosPerMillionTokens: 1_000_000, completionMicrosPerMillionTokens: 2_000_000 },
     commit: 'abc123',
-    route: { provider: 'route-a', model: 'pinned-model' },
+    routes: [{ provider: 'route-a', model: 'pinned-model' }],
     maxOutputTokens: 100,
     templateAllowanceTokens: 10,
     ...patch,
@@ -373,7 +373,14 @@ test('only one process may hold a ledger, and a header with a bad value is refus
       { callCap: 1.5 },
       { commit: '' },
       { maxOutputTokens: -1 },
-      { route: { provider: '', model: 'm' } },
+      { routes: [{ provider: '', model: 'm' }] },
+      { routes: [] },
+      {
+        routes: [
+          { provider: 'route-a', model: 'm' },
+          { provider: 'route-b', model: 'm' },
+        ],
+      },
       { basis: { promptMicrosPerMillionTokens: 0, completionMicrosPerMillionTokens: 1 } },
     ]) {
       assert.equal(

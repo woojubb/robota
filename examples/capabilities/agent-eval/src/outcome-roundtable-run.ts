@@ -29,7 +29,7 @@ import type {
 export interface IRoundtableRunInput {
   readonly init: IWorkerInit;
   readonly roundtable: IRoundtableInit;
-  /** A fresh provider for one role: a provider instance may serve one participant only. */
+  /** A fresh provider for one role, on its model: a provider instance may serve one participant only. */
   readonly providerFor: (role: IRoleInit) => IAIProvider;
   readonly signal: AbortSignal;
 }
@@ -74,7 +74,7 @@ export async function runRoundtableTrial(
         tools: createDefaultTools({ cwd: init.projectDir }).filter((tool) =>
           role.tools.includes(tool.getName()),
         ),
-        model: init.model,
+        model: role.model ?? init.model,
         systemMessage: role.systemPrompt,
         permissions: { allow: [...role.tools], deny: [...init.deniedTools], ask: [] },
         permissionMode: 'acceptEdits',
@@ -103,7 +103,7 @@ export async function runRoundtableTrial(
           aiProviders: [provider],
           defaultModel: {
             provider: provider.name,
-            model: init.model,
+            model: selectorRole.model ?? init.model,
             maxTokens: init.maxTokens,
             temperature: init.temperature,
           },
