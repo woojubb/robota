@@ -65,15 +65,21 @@ function text(body: Record<string, unknown>, key: string): string {
   return value;
 }
 
+/** Case settings as the page is told them. */
+interface ICaseScopeView {
+  readonly tools: readonly string[];
+  readonly revision?: string;
+  readonly error?: true;
+  /** A connection change is open that no sign-in on this agent is still completing. */
+  readonly transition?: true;
+  /** This agent is still completing a sign-in; settings open again once it settles. */
+  readonly signingIn?: true;
+  readonly pending?: true;
+}
+
 function present(
   view: IConnectorView,
-  caseScope: {
-    readonly tools: readonly string[];
-    readonly revision?: string;
-    readonly error?: true;
-    readonly transition?: true;
-    readonly pending?: true;
-  },
+  caseScope: ICaseScopeView,
   sync?: IConnectorSyncStatus,
 ): Record<string, unknown> {
   const { connector, status, tools } = view;
@@ -93,6 +99,7 @@ function present(
     ...(caseScope.revision !== undefined && { caseActionRevision: caseScope.revision }),
     ...(caseScope.error === true && { caseActionScopeError: true }),
     ...(caseScope.transition === true && { caseActionTransition: true }),
+    ...(caseScope.signingIn === true && { caseActionSigningIn: true }),
     ...(caseScope.pending === true && { caseActionChangePending: true }),
     status,
     ...(sync !== undefined && { sync }),
@@ -109,16 +116,7 @@ function present(
 }
 
 /** Connector identity and case settings without waiting for a service to answer. */
-function presentPending(
-  connector: IConnector,
-  scope: {
-    readonly tools: readonly string[];
-    readonly revision?: string;
-    readonly error?: true;
-    readonly transition?: true;
-    readonly pending?: true;
-  },
-): Record<string, unknown> {
+function presentPending(connector: IConnector, scope: ICaseScopeView): Record<string, unknown> {
   return {
     id: connector.id,
     title: connector.title,
@@ -133,6 +131,7 @@ function presentPending(
     ...(scope.revision !== undefined && { caseActionRevision: scope.revision }),
     ...(scope.error === true && { caseActionScopeError: true }),
     ...(scope.transition === true && { caseActionTransition: true }),
+    ...(scope.signingIn === true && { caseActionSigningIn: true }),
     ...(scope.pending === true && { caseActionChangePending: true }),
     status: { state: 'checking' },
   };
@@ -193,15 +192,35 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
     changes = tail;
     return result;
   };
-  const caseScope = async (
-    id: string,
-  ): Promise<{
-    readonly tools: readonly string[];
-    readonly revision?: string;
-    readonly error?: true;
-    readonly transition?: true;
-    readonly pending?: true;
-  }> => {
+  /** Sign-ins this agent is still completing: the transition each holds open is progress. */
+  const signingIn = new Map<string, number>();
+  const holdSignIn = (id: string): (() => void) => {
+    signingIn.set(id, (signingIn.get(id) ?? 0) + 1);
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      const left = (signingIn.get(id) ?? 1) - 1;
+      if (left > 0) signingIn.set(id, left);
+      else signingIn.delete(id);
+    };
+  };
+  /** Why settings that could not be opened are closed. Caller holds the settings lock. */
+  const closedScope = (id: string): ICaseScopeView => {
+    try {
+      if (caseActions.transitioning(id))
+        return signingIn.has(id)
+          ? { tools: [], signingIn: true }
+          : { tools: [], error: true, transition: true };
+      const pending = caseActions.pendingSnapshot(id);
+      if (pending !== undefined) return { ...pending, pending: true };
+      return { tools: [], revision: caseActions.errorRevision(id), error: true };
+    } catch (recoveryError) {
+      if (!(recoveryError instanceof ConnectorRefusedError)) throw recoveryError;
+      return { tools: [], error: true };
+    }
+  };
+  const caseScope = async (id: string): Promise<ICaseScopeView> => {
     try {
       return await change(async () => {
         // A stale page request must not recreate settings after the connector was removed.
@@ -211,15 +230,7 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
           return caseActions.snapshot(id);
         } catch (error) {
           if (!(error instanceof ConnectorRefusedError)) throw error;
-          try {
-            if (caseActions.transitioning(id)) return { tools: [], error: true, transition: true };
-            const pending = caseActions.pendingSnapshot(id);
-            if (pending !== undefined) return { ...pending, pending: true };
-            return { tools: [], revision: caseActions.errorRevision(id), error: true };
-          } catch (recoveryError) {
-            if (!(recoveryError instanceof ConnectorRefusedError)) throw recoveryError;
-            return { tools: [], error: true };
-          }
+          return closedScope(id);
         }
       });
     } catch (error) {
@@ -492,13 +503,7 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
         const completed: string[] = [];
         const connectors: Record<string, unknown>[] = [];
         for (const connector of await book.list()) {
-          let scope: {
-            readonly tools: readonly string[];
-            readonly revision?: string;
-            readonly error?: true;
-            readonly transition?: true;
-            readonly pending?: true;
-          };
+          let scope: ICaseScopeView;
           try {
             await caseActions.initialize(connector.id);
             await caseActions.fence(connector.id);
@@ -506,20 +511,7 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
             completed.push(connector.id);
           } catch (error) {
             if (!(error instanceof ConnectorRefusedError)) throw error;
-            try {
-              if (caseActions.transitioning(connector.id)) {
-                scope = { tools: [], error: true, transition: true };
-              } else {
-                const pending = caseActions.pendingSnapshot(connector.id);
-                scope =
-                  pending !== undefined
-                    ? { ...pending, pending: true }
-                    : { tools: [], revision: caseActions.errorRevision(connector.id), error: true };
-              }
-            } catch (recoveryError) {
-              if (!(recoveryError instanceof ConnectorRefusedError)) throw recoveryError;
-              scope = { tools: [], error: true };
-            }
+            scope = closedScope(connector.id);
           }
           connectors.push(presentPending(connector, scope));
         }
@@ -577,25 +569,34 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
       // A reconnect can represent a different account. Keep case authority closed until the
       // credential has settled, and require the owner to choose case tools again afterward.
       const transition = caseActions.beginDisconnect(id);
-      // On failure, leave the transition in place: sign-in may still be completing.
-      await change(() => caseActions.reset(id));
-      const status = await registry.signIn(id, {
-        ...(normalized !== undefined && { origin: normalized }),
-        ...(clientSecret !== undefined && { clientSecret }),
-        ...(token !== undefined && { token }),
-      });
-      if (status.state === 'connecting') {
-        const tasks = connecting.get(id) ?? new Set<Promise<void>>();
-        connecting.set(id, tasks);
-        const task = finishConnection(id, transition, status)
-          .catch(() => undefined)
-          .finally(() => {
-            tasks.delete(task);
-            if (tasks.size === 0) connecting.delete(id);
-          });
-        tasks.add(task);
-      } else await finishConnection(id, transition, status);
-      return ok({ status });
+      // Once this sign-in stops without settling, its open transition reads as interrupted.
+      const settled = holdSignIn(id);
+      let continuing = false;
+      try {
+        // On failure, leave the transition in place: sign-in may still be completing.
+        await change(() => caseActions.reset(id));
+        const status = await registry.signIn(id, {
+          ...(normalized !== undefined && { origin: normalized }),
+          ...(clientSecret !== undefined && { clientSecret }),
+          ...(token !== undefined && { token }),
+        });
+        if (status.state === 'connecting') {
+          const tasks = connecting.get(id) ?? new Set<Promise<void>>();
+          connecting.set(id, tasks);
+          const task = finishConnection(id, transition, status)
+            .catch(() => undefined)
+            .finally(() => {
+              settled();
+              tasks.delete(task);
+              if (tasks.size === 0) connecting.delete(id);
+            });
+          tasks.add(task);
+          continuing = true;
+        } else await finishConnection(id, transition, status);
+        return ok({ status });
+      } finally {
+        if (!continuing) settled();
+      }
     }
     if (action === 'token') {
       const body = record(request.body);
@@ -612,17 +613,22 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
       // Case choices are closed only once the new token is certain to take effect: a refused
       // replacement leaves the person's choices alone, since the connection did not change.
       let transition: ReturnType<ICaseActionScope['beginDisconnect']> | undefined;
-      const outcome = await registry.replaceToken(id, token, {
-        beforeSwap: () => {
-          transition = caseActions.beginDisconnect(id);
-        },
-      });
-      if (!outcome.replaced) {
-        return ok({ replaced: false, reason: outcome.reason, status: outcome.status });
+      const settled = holdSignIn(id);
+      try {
+        const outcome = await registry.replaceToken(id, token, {
+          beforeSwap: () => {
+            transition = caseActions.beginDisconnect(id);
+          },
+        });
+        if (!outcome.replaced) {
+          return ok({ replaced: false, reason: outcome.reason, status: outcome.status });
+        }
+        // On failure, leave the transition in place, as for a sign-in: the credential did change.
+        await finishConnection(id, transition!, outcome.status);
+        return ok({ replaced: true, status: outcome.status });
+      } finally {
+        settled();
       }
-      // On failure, leave the transition in place, as for a sign-in: the credential did change.
-      await finishConnection(id, transition!, outcome.status);
-      return ok({ replaced: true, status: outcome.status });
     }
     if (action === 'disconnect') return leave(id, request.body, () => disconnect(id));
     if (action === 'remove') {

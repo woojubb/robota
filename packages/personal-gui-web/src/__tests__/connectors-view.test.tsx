@@ -165,6 +165,27 @@ describe('the Connectors tab', () => {
     await waitFor(() => expect(disconnect).toHaveBeenCalledWith(NOTES.id, false));
   });
 
+  it('shows a sign-in in progress without a recovery warning', async () => {
+    const connector: IConnectorView = {
+      ...NOTES,
+      status: { state: 'connecting', authorizationUrl: 'https://auth.example/authorize' },
+      tools: undefined,
+      caseActionTools: [],
+      caseActionSigningIn: true,
+    };
+    render(<ConnectorsView api={fakeApi([connector])} />);
+    const panel = await screen.findByRole('region', {
+      name: 'Case requests for Notes (connector-notes-1)',
+    });
+    expect(
+      within(panel).getByText('Sign-in is in progress. Select tools here once it finishes.'),
+    ).toBeTruthy();
+    expect(within(panel).queryByText(/connection change has not finished/u)).toBeNull();
+    expect(within(panel).queryByText(/could not be confirmed/u)).toBeNull();
+    expect(within(panel).queryByText(/not confirmed yet/u)).toBeNull();
+    expect(within(panel).queryByRole('button')).toBeNull();
+  });
+
   it('allows a healthy connector to be revoked while another connector cannot be fenced', async () => {
     const healthy = {
       ...NOTES,

@@ -216,10 +216,13 @@ function CaseActions({
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(new Map<symbol, 'allow' | 'revoke' | 'cancel' | 'other'>());
   const [refusal, setRefusal] = useState<string | undefined>(undefined);
+  const signingIn = connector.caseActionSigningIn === true;
   if (
     !supported ||
     connector.caseActionTools === undefined ||
-    (connector.caseActionRevision === undefined && connector.caseActionScopeError !== true)
+    (connector.caseActionRevision === undefined &&
+      connector.caseActionScopeError !== true &&
+      !signingIn)
   )
     return null;
 
@@ -263,7 +266,7 @@ function CaseActions({
         approve each action separately. Reconnecting clears these choices; select them again after
         sign-in.
       </p>
-      {!ready && connector.caseActionChangePending !== true && (
+      {!ready && !signingIn && connector.caseActionChangePending !== true && (
         <p className="mt-1 text-[12.5px] text-destructive">
           Case settings are not confirmed yet. Reset any unreadable settings and wait for this page
           to reconnect.
@@ -298,7 +301,11 @@ function CaseActions({
           </Button>
         </div>
       )}
-      {connector.caseActionScopeError === true ? (
+      {signingIn ? (
+        <p className="mt-1 text-[12px] text-muted-foreground">
+          Sign-in is in progress. Select tools here once it finishes.
+        </p>
+      ) : connector.caseActionScopeError === true ? (
         <div className="mt-2">
           {connector.caseActionTransition === true && (
             <div>
@@ -1119,7 +1126,7 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
   );
   const [uncertainScopes, setUncertainScopes] = useState<ReadonlySet<string>>(new Set());
   const scopeKey = (connector: IConnectorView): string =>
-    `${connector.caseActionRevision ?? ''}:${connector.caseActionScopeError === true}:${connector.caseActionTransition === true}:${connector.caseActionChangePending === true}`;
+    `${connector.caseActionRevision ?? ''}:${connector.caseActionScopeError === true}:${connector.caseActionTransition === true}:${connector.caseActionSigningIn === true}:${connector.caseActionChangePending === true}`;
   const readScope = async (id: string): Promise<IConnectorView> => {
     return (await scopeRequest((signal) => api.connectorCaseActionScope(id, signal))).connector;
   };
@@ -1135,6 +1142,7 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
       caseActionRevision: _revision,
       caseActionScopeError: _error,
       caseActionTransition: _transition,
+      caseActionSigningIn: _signingIn,
       caseActionChangePending: _pending,
       ...rest
     } = view;
@@ -1146,6 +1154,7 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
       }),
       ...(scoped.caseActionScopeError === true && { caseActionScopeError: true }),
       ...(scoped.caseActionTransition === true && { caseActionTransition: true }),
+      ...(scoped.caseActionSigningIn === true && { caseActionSigningIn: true }),
       ...(scoped.caseActionChangePending === true && { caseActionChangePending: true }),
     };
   };
@@ -1155,6 +1164,7 @@ export function ConnectorsView({ api }: { readonly api: IPersonalApi }): React.R
       caseActionRevision: _revision,
       caseActionScopeError: _error,
       caseActionTransition: _transition,
+      caseActionSigningIn: _signingIn,
       caseActionChangePending: _pending,
       ...rest
     } = view;
