@@ -23,6 +23,54 @@ export function notificationPermission(): TNotificationPermission {
   }
 }
 
+/** The views on this page that show the browser's permission to notify. */
+const permissionWatchers = new Set<() => void>();
+
+/**
+ * Ask the browser for permission to notify, only from a press, and tell every view on the page what
+ * it says afterwards, whichever button asked.
+ */
+export async function requestNotificationPermission(): Promise<TNotificationPermission> {
+  let answer: NotificationPermission | undefined;
+  try {
+    // An older browser answers through a callback and returns nothing here.
+    answer = await Notification.requestPermission();
+  } finally {
+    for (const watch of permissionWatchers) watch();
+  }
+  return answer ?? notificationPermission();
+}
+
+/** The browser's permission to notify, followed while the page is open, however it changes. */
+export function useNotificationPermission(): TNotificationPermission {
+  const [permission, setPermission] = useState<TNotificationPermission>(notificationPermission);
+  useEffect(() => {
+    const update = (): void => setPermission(notificationPermission());
+    permissionWatchers.add(update);
+    // A change made in the browser's own site settings arrives where the browser announces it.
+    let announced: PermissionStatus | undefined;
+    let ended = false;
+    Promise.resolve()
+      .then(() => navigator.permissions.query({ name: 'notifications' }))
+      .then(
+        (status) => {
+          if (ended) return;
+          announced = status;
+          status.addEventListener('change', update);
+          update();
+        },
+        // allow-fallback: a browser that does not announce changes still updates on every press here.
+        () => undefined,
+      );
+    return () => {
+      ended = true;
+      permissionWatchers.delete(update);
+      announced?.removeEventListener('change', update);
+    };
+  }, []);
+  return permission;
+}
+
 /** How many question cards still wait for an answer. */
 export function openQuestionCount(items: readonly IFeedItemView[]): number {
   return items.filter((item) => item.question?.state === 'open').length;

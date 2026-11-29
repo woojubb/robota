@@ -362,6 +362,8 @@ export interface IStandInConnectorOptions {
    * or `open` for a server that asks for nothing.
    */
   readonly access?: { readonly token: string; readonly header?: string } | 'open';
+  /** How a request without the static token is answered; a 401 unless a service answers otherwise. */
+  readonly refusal?: { readonly status: number; readonly text: string };
   readonly tools: readonly IStandInTool[];
   /** Where the protocol sees this server; defaults to its own loopback address plus `/mcp`. */
   readonly publicBase?: string;
@@ -426,6 +428,10 @@ export async function startStandInConnector(
         if (latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, latencyMs));
         if (!admitted(req.headers)) {
           refusals += 1;
+          if (options.refusal !== undefined) {
+            res.writeHead(options.refusal.status, { 'content-type': 'text/plain' });
+            return void res.end(options.refusal.text);
+          }
           return json(
             res,
             401,

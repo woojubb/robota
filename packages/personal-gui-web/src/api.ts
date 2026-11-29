@@ -549,6 +549,8 @@ export interface IConnectorView {
   readonly caseActionScopeError?: boolean;
   /** A connector disconnect must finish before case settings can be used. */
   readonly caseActionTransition?: boolean;
+  /** A sign-in is still being completed; case settings open again once it settles. */
+  readonly caseActionSigningIn?: boolean;
   /** A new allow is being confirmed; the previous choices remain available for revocation. */
   readonly caseActionChangePending?: boolean;
 }

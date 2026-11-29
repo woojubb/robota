@@ -325,6 +325,14 @@ export function classifyMcpFailure(error: unknown): TMCPFailureClass {
 }
 
 /**
+ * The HTTP status a service answered a failure with, read where the classification reads it, or
+ * `undefined` when no answer came (a network or transport failure).
+ */
+export function httpStatusOfMcpFailure(error: unknown): number | undefined {
+  return extractHttpStatus(error instanceof MCPSupervisorError ? error.cause : error);
+}
+
+/**
  * Thrown by `callTool` (and internally by `discover`/`refresh`) so the caller reads the classification
  * off the thrown value itself rather than re-deriving it. A class, not a union member — it is
  * not a second connection-state model.

@@ -161,7 +161,8 @@ async function world(
       const view = (await call('GET', ['connectors', id])).body.connector;
       if (
         view.status.state === state &&
-        (state !== 'connected' || view.caseActionScopeError !== true)
+        (state !== 'connected' ||
+          (view.caseActionScopeError !== true && view.caseActionSigningIn !== true))
       )
         return view;
       await new Promise((resolve) => setTimeout(resolve, 50));
@@ -888,8 +889,16 @@ describe('using a connected service', () => {
     const old = (await w.call('GET', path)).body.connector;
     expect(old.caseActionTools).toEqual([]);
     const started = await w.connect(w.id);
-    const connecting = (await w.call('GET', path)).body.connector;
-    expect(connecting).toMatchObject({ caseActionScopeError: true, caseActionTransition: true });
+    // A sign-in waiting for the person is progress, not a change that was interrupted.
+    for (const connecting of [
+      (await w.call('GET', path)).body.connector,
+      (await w.call('GET', ['connectors', w.id])).body.connector,
+    ]) {
+      expect(connecting).toMatchObject({ caseActionTools: [], caseActionSigningIn: true });
+      expect(connecting.caseActionScopeError).toBeUndefined();
+      expect(connecting.caseActionTransition).toBeUndefined();
+      expect(connecting.caseActionRevision).toBeUndefined();
+    }
     expect(
       (
         await w.call('POST', path, {
@@ -904,6 +913,25 @@ describe('using a connected service', () => {
     const recovered = (await w.call('GET', path)).body.connector;
     expect(recovered.caseActionTools).toEqual([]);
     expect(recovered.caseActionRevision).not.toBe(old.caseActionRevision);
+  });
+
+  it('reads a sign-in that stopped before settling as an interrupted change', async () => {
+    const w = await connected();
+    const path = ['connectors', w.id, 'case-actions'];
+    expect((await w.call('POST', ['connectors', w.id, 'disconnect'], {})).status).toBe(200);
+    const signIn = vi
+      .spyOn(w.harness.capabilities.connectors, 'signIn')
+      .mockRejectedValue(new ConnectorRefusedError('The service could not be reached'));
+    try {
+      expect(
+        (await w.call('POST', ['connectors', w.id, 'connect'], { origin: w.origin })).status,
+      ).toBe(400);
+    } finally {
+      signIn.mockRestore();
+    }
+    const blocked = (await w.call('GET', path)).body.connector;
+    expect(blocked).toMatchObject({ caseActionScopeError: true, caseActionTransition: true });
+    expect(blocked.caseActionSigningIn).toBeUndefined();
   });
 
   it('fences old requests when a new page opens and preserves a newer owner choice', async () => {
@@ -2375,6 +2403,29 @@ describe('a service that signs in with a token, or not at all', () => {
     const answer = await w.call('POST', ['connectors', id, 'connect'], { token: TOKEN });
     expect(answer.body.status.state).toBe('connected');
     expect(tokened.refusals()).toBe(0);
+  });
+
+  it('says a token was refused when the service answers it with an HTTP refusal other than 401', async () => {
+    const tokened = await startStandInConnector({
+      access: { token: TOKEN },
+      refusal: { status: 400, text: 'bad request: Authorization header is badly formatted' },
+      tools: NOTES,
+      publicBase: `https://${TOKEN_HOST}`,
+    });
+    closers.push(tokened.close);
+    const w = await world({}, { [TOKEN_HOST]: tokened.port });
+    const id = await w.add('Tokened', 'notes', TOKEN_HOST, { auth: 'token' });
+    const wrong = await w.call('POST', ['connectors', id, 'connect'], { token: 'not-the-token' });
+    expect(wrong.body.status).toEqual({ state: 'failed', reason: 'rejected' });
+    expect((await w.call('GET', ['connectors', id])).body.connector.status).toEqual({
+      state: 'failed',
+      reason: 'rejected',
+    });
+    expect(tokenFiles(w)).toEqual([]);
+
+    await w.call('POST', ['connectors', id, 'connect'], { token: TOKEN });
+    const replaced = await w.call('POST', ['connectors', id, 'token'], { token: 'still-wrong' });
+    expect(replaced.body).toMatchObject({ replaced: false, reason: 'rejected' });
   });
 
   it('keeps nothing for a token the service refuses, and a token that worked stays after a wrong one', async () => {

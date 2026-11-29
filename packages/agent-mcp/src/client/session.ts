@@ -10,6 +10,7 @@
  * completed against them (per-request timeout, close).
  */
 
+import { SdkHttpError } from '@modelcontextprotocol/client';
 import { openStatelessSession } from './stateless-session.js';
 import {
   buildDeclaredCapabilities,
@@ -147,8 +148,11 @@ async function connectClient(client: Client, options: IMCPOpenSessionOptions): P
         { cause: describeError(error) },
       );
     }
+    // The status a service answered with stays readable, as on the stateless path, so the failure is
+    // classified by it and a caller can tell a refusal from a service it could not reach.
     throw new MCPSessionError('initialize-failed', describeError(error), {
       cause: describeError(error),
+      ...(error instanceof SdkHttpError && { status: error.status }),
     });
   } finally {
     if (timer !== undefined) clearTimeout(timer);

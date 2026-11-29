@@ -19,6 +19,7 @@ import {
   MCPOAuthError,
   createOAuthAuthenticator,
   createStreamableHttpAdapter,
+  httpStatusOfMcpFailure,
   oauthCredentialKey,
   openMcpSession,
   readMCPOAuthCredentialState,
@@ -78,6 +79,8 @@ const TOKEN_DIRECTORY = 'connector-tokens';
 const CLIENT_NAME = 'Robota personal agent';
 const CLIENT_VERSION = '0.1.0';
 const RESULT_BLOCK_LIMIT = 24_000;
+/** HTTP refusals that say nothing about what was sent: no service at the address, or try again later. */
+const NOT_A_REFUSAL: ReadonlySet<number> = new Set([404, 408, 429]);
 /** Scope words as RFC 6749 allows them, space separated; anything else is the service's text and is not shown. */
 const SCOPE_WORDS = /^[\x21\x23-\x5b\x5d-\x7e]+(?: [\x21\x23-\x5b\x5d-\x7e]+)*$/;
 const MAX_SCOPE_LENGTH = 512;
@@ -300,12 +303,22 @@ export function createMcpConnectorProtocol(
     return supervisor;
   };
 
-  /** Why a connection failed, as the fixed word the page shows. */
-  const failureOf = (error: unknown): 'rejected' | 'unreachable' =>
-    error instanceof MCPAuthenticationError ||
-    (error as { classification?: string }).classification === 'auth'
+  /**
+   * Why a connection failed, as the fixed word the page shows. A service that answered with a refusal
+   * was reached, so what it refused is what was sent, such as a token; `unreachable` stays for no
+   * answer and for a service failing on its own side.
+   */
+  const failureOf = (error: unknown): 'rejected' | 'unreachable' => {
+    if (
+      error instanceof MCPAuthenticationError ||
+      (error as { classification?: string }).classification === 'auth'
+    )
+      return 'rejected';
+    const status = httpStatusOfMcpFailure(error);
+    return status !== undefined && status >= 400 && status < 500 && !NOT_A_REFUSAL.has(status)
       ? 'rejected'
       : 'unreachable';
+  };
 
   /** The scopes the service says it granted, kept only when they are plain scope words. */
   const grantedScope = async (connector: IConnector): Promise<string | undefined> => {
