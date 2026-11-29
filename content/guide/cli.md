@@ -327,6 +327,21 @@ mode ignores the saved advisor.
 - **Subagents.** Subagents in the same process inherit the advisor; subagents in a child process do
   not.
 
+### Helper provider
+
+A session whose provider runs its own agent loop sends nothing else to that provider: the small
+requests the host makes on the side, such as naming the session or classifying a permission in `auto`
+mode, need a provider of their own. Name a provider profile for them in `<user-state>/settings.json`:
+
+```json
+{ "helperProvider": "fast" }
+```
+
+The profile must be one of your `providers`, and it is never guessed: without the setting those side
+requests are not made (a session stays unnamed and `auto` mode is unavailable). Your organization's
+`allowedProviders` policy applies, safe mode ignores the setting, and a name that cannot be built stops
+the start with a message naming the setting. Sessions on an ordinary model provider do not use it.
+
 A subagent does work in its own context; `/provider` replaces the main model; plan mode blocks changes
 until you approve a plan. The advisor changes nothing and does no work: it reads the conversation and
 gives the main model an opinion.

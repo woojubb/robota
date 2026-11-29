@@ -42,4 +42,19 @@ describe('serve and MCP provider recovery guidance', () => {
 
     expect(options.providerErrorGuidance).toBe(providerErrorGuidance);
   });
+
+  it('forwards the managed-run journal and helper provider to every session the runtime builds', () => {
+    const executionJournals = { forSession: () => undefined } as never;
+    const helperProvider = { name: 'helper' } as never;
+    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
+      cwd: '/work',
+      args: { noSessionPersistence: true } as never,
+      preset: {},
+      executionJournals,
+      helperProvider,
+    } as never);
+
+    expect('executionJournals' in options && options.executionJournals).toBe(executionJournals);
+    expect('helperProvider' in options && options.helperProvider).toBe(helperProvider);
+  });
 });
