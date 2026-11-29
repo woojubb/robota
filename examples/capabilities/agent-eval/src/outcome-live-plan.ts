@@ -2,10 +2,14 @@ import type { ILedgerState } from './outcome-coding-ledger.js';
 import type { ITrialRecord } from './outcome-coding-trial.js';
 import type { IRoleMeasure, ITrialMeasures } from './outcome-delegation-measures.js';
 import {
+  ARMS,
+  calibrate,
   decideTopology,
+  type ICalibration,
   type ICountedTrial,
   type IDecision,
   type TArm,
+  type TTreatmentArm,
 } from './outcome-live-decision.js';
 
 /**
@@ -14,8 +18,8 @@ import {
  * next trial and the summary never depend on what one process remembers.
  *
  * Order: one smoke trial per arm, then the counted trials in rounds. Within a round the tasks go in
- * their fixed order, and the arm that goes first alternates by task and round, so neither arm
- * always runs first or always meets the same task first.
+ * their fixed order, and the arm order rotates by task and round, so no arm always runs first or
+ * always meets the same task first.
  */
 
 export type TTrialKind = 'smoke' | 'counted';
@@ -40,10 +44,15 @@ export interface IPlanInput {
   readonly smokeTaskId: string;
 }
 
-/** The arm order of one task in one round: delegation first on even sums, control first on odd. */
+/**
+ * The arm order of one task in one round: the arms in their fixed order, rotated left by the sum of
+ * the task index and the round (with two arms, the first goes first on even sums).
+ */
 export function armOrder(arms: readonly TArm[], taskIndex: number, round: number): readonly TArm[] {
-  const ordered: TArm[] = (['delegation', 'control'] as const).filter((arm) => arms.includes(arm));
-  return (taskIndex + round) % 2 === 0 ? ordered : [...ordered].reverse();
+  const ordered: TArm[] = ARMS.filter((arm) => arms.includes(arm));
+  if (ordered.length === 0) return ordered;
+  const shift = (taskIndex + round) % ordered.length;
+  return [...ordered.slice(shift), ...ordered.slice(0, shift)];
 }
 
 export function planSlots(input: IPlanInput): ISlot[] {
@@ -336,8 +345,10 @@ export interface IRunSummary {
   readonly finished: boolean;
   readonly slotsTotal: number;
   readonly slotsClosed: number;
-  readonly outcome: IDecision['outcome'];
-  readonly decision: IDecision;
+  /** One decision per treatment arm of the run, by the posted rule. */
+  readonly decisions: Readonly<Partial<Record<TTreatmentArm, IDecision>>>;
+  /** A run of the control alone: its pass counts by task and the tasks with headroom. */
+  readonly calibration?: ICalibration;
   readonly arms: Readonly<Record<string, IArmSummary>>;
   readonly byTask: Readonly<Record<string, Readonly<Record<string, IArmSummary>>>>;
   /** Smoke and infrastructure-stop trials: spent, reported, never counted. */
@@ -384,12 +395,20 @@ export interface ISummaryInput {
 export function summarizeRun(input: ISummaryInput): IRunSummary {
   const ends = input.events.filter((event): event is ITrialEnd => event.type === 'trial-end');
   const counted = ends.filter((end) => end.kind === 'counted' && FINISHED.has(end.outcome));
-  const decision = decideTopology({
-    trials: countedTrials(input.events),
-    taskIds: input.taskIds,
-    sharedTaskIds: input.sharedTaskIds,
-    withControl: input.arms.includes('control'),
-  });
+  const trials = countedTrials(input.events);
+  const withControl = input.arms.includes('control');
+  const decisions: Partial<Record<TTreatmentArm, IDecision>> = {};
+  for (const arm of input.arms) {
+    if (arm === 'control') continue;
+    decisions[arm] = decideTopology({
+      trials,
+      arm,
+      taskIds: input.taskIds,
+      sharedTaskIds: input.sharedTaskIds,
+      withControl,
+    });
+  }
+  const controlOnly = input.arms.length === 1 && withControl;
   const arms: Record<string, IArmSummary> = {};
   const byTask: Record<string, Record<string, IArmSummary>> = {};
   const uncountedByArm: Record<string, IArmSummary> = {};
@@ -440,8 +459,8 @@ export function summarizeRun(input: ISummaryInput): IRunSummary {
     finished: closed === input.slots.length,
     slotsTotal: input.slots.length,
     slotsClosed: closed,
-    outcome: decision.outcome,
-    decision,
+    decisions,
+    ...(controlOnly ? { calibration: calibrate(trials, input.taskIds) } : {}),
     arms,
     byTask,
     uncounted: { smoke, infrastructureStops, byArm: uncountedByArm },

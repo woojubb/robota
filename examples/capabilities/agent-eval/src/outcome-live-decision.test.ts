@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import {
   BASELINE_SHARED_PASSES,
+  calibrate,
   decideTopology,
   totalRatio,
   type ICountedTrial,
@@ -49,7 +50,13 @@ function both(
 }
 
 const decide = (list: readonly ICountedTrial[], withControl = true) =>
-  decideTopology({ trials: list, taskIds: ALL, sharedTaskIds: SHARED, withControl });
+  decideTopology({
+    trials: list,
+    arm: 'delegation',
+    taskIds: ALL,
+    sharedTaskIds: SHARED,
+    withControl,
+  });
 
 test('with a control: a total gain of two, no task worse and both ratios at most three is justified', () => {
   const result = decide(both([3, 3, 3, 3, 3, 3], [3, 3, 3, 3, 2, 2]));
@@ -212,7 +219,8 @@ test('with a control: fewer than three counted trials for any task and arm is in
 test('totals cover all six tasks, the repository task included', () => {
   const result = decide(both([0, 0, 0, 0, 0, 3], [0, 0, 0, 0, 0, 0]));
   assert.equal(result.totalPassDifference, 3);
-  assert.equal(result.delegation.counted, 18);
+  assert.equal(result.treatment.counted, 18);
+  assert.equal(result.arm, 'delegation');
   assert.equal(result.control?.counted, 18);
 });
 
@@ -225,8 +233,8 @@ function alone(passesPerShared: number, repo = { passes: 3, counted: 3 }): ICoun
 
 test('without a control: 15 of 15 on the shared tasks is capped at inconclusive', () => {
   const result = decide(alone(3), false);
-  assert.equal(result.form, 'delegation-only');
-  assert.equal(result.baseline?.delegationSharedPasses, BASELINE_SHARED_PASSES);
+  assert.equal(result.form, 'baseline-only');
+  assert.equal(result.baseline?.sharedPasses, BASELINE_SHARED_PASSES);
   assert.equal(result.outcome, 'inconclusive');
   assert.match(result.reasons.join(' '), /older revision/);
 });
@@ -237,7 +245,7 @@ test('without a control: a single delegation failure on a shared task decides no
     ...trials('delegation', 'repo', 3),
   ];
   const result = decide(list, false);
-  assert.equal(result.baseline?.delegationSharedPasses, 14);
+  assert.equal(result.baseline?.sharedPasses, 14);
   assert.equal(result.outcome, 'not-justified');
 });
 
@@ -248,7 +256,7 @@ test('without a control: the repository task is reported but never scored agains
   // Fewer than three counted trials on the repository task does not matter: it has no baseline.
   assert.equal(absent.outcome, 'inconclusive');
   assert.deepEqual(absent.shortSlots, []);
-  assert.equal(absent.perTask.find((task) => task.taskId === 'repo')?.delegation.counted, 0);
+  assert.equal(absent.perTask.find((task) => task.taskId === 'repo')?.treatment.counted, 0);
   const worseAndAbsent = decide(
     [...SHARED.flatMap((taskId, index) => trials('delegation', taskId, index === 0 ? 0 : 3))],
     false,
@@ -267,8 +275,50 @@ test('without a control: fewer than three counted trials on a shared task is inc
   assert.equal(result.outcome, 'inconclusive');
 });
 
-test('without a control: control trials in the input are ignored by the delegation-only form', () => {
+test('without a control: control trials in the input are ignored by the baseline-only form', () => {
   const result = decide([...alone(3), ...trials('control', 't1', 0)], false);
   assert.equal(result.outcome, 'inconclusive');
   assert.equal(result.control, undefined);
+});
+
+test('without a control: a run of another shape than the baseline is inconclusive, never compared', () => {
+  // Every trial passes, but only two of the five shared tasks were run.
+  const subset = decideTopology({
+    trials: ['t1', 't2'].flatMap((taskId) => trials('delegation', taskId, 3)),
+    arm: 'delegation',
+    taskIds: ['t1', 't2'],
+    sharedTaskIds: ['t1', 't2'],
+    withControl: false,
+  });
+  assert.equal(subset.outcome, 'inconclusive');
+  assert.match(subset.reasons.join(' '), /differ from the baseline/);
+  // No shared task at all.
+  const none = decideTopology({
+    trials: trials('delegation', 'other', 3),
+    arm: 'delegation',
+    taskIds: ['other'],
+    sharedTaskIds: [],
+    withControl: false,
+  });
+  assert.equal(none.outcome, 'inconclusive');
+  // Four rounds: 15 passes of 20 would otherwise reach the baseline.
+  const four = decide(
+    SHARED.flatMap((taskId) => trials('delegation', taskId, 3, 4)),
+    false,
+  );
+  assert.equal(four.outcome, 'inconclusive');
+  assert.match(four.reasons.join(' '), /differ from the baseline/);
+});
+
+test('a control-only run calibrates: headroom is a task the control passed some but not all of', () => {
+  const list = [
+    ...trials('control', 't1', 0, 4),
+    ...trials('control', 't2', 1, 4),
+    ...trials('control', 't3', 3, 4),
+    ...trials('control', 't4', 4, 4),
+    ...trials('delegation', 't5', 1, 4),
+  ];
+  const result = calibrate(list, ['t1', 't2', 't3', 't4', 't5']);
+  assert.deepEqual(result.headroom, ['t2', 't3']);
+  assert.deepEqual(result.perTask[4], { taskId: 't5', counted: 0, passes: 0 });
 });
