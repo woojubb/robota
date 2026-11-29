@@ -31,6 +31,7 @@ const OPTIONS = {
   arms: { type: 'string' },
   tasks: { type: 'string' },
   rounds: { type: 'string' },
+  'deadline-seconds': { type: 'string' },
   'trial-cap': { type: 'string' },
   'call-cap': { type: 'string' },
   'ceiling-usd': { type: 'string' },
@@ -171,6 +172,9 @@ export function parseDriverFlags(argv: readonly string[], defaultSource: string)
     arms: arms(values.arms),
     ...(tasks === undefined ? {} : { tasks }),
     ...(values.rounds === undefined ? {} : { rounds: integer(values.rounds, 'rounds') }),
+    ...(values['deadline-seconds'] === undefined
+      ? {}
+      : { deadlineMs: integer(values['deadline-seconds'], 'deadline-seconds') * 1000 }),
     trialCap: integer(values['trial-cap'], 'trial-cap'),
     callCap: integer(values['call-cap'], 'call-cap'),
     ceilingMicros: ceiling,

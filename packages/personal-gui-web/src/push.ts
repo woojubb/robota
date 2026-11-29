@@ -6,6 +6,7 @@
  * it is still kept; it never displays a push address or key.
  */
 import { ApiError } from './api.js';
+import { requestNotificationPermission } from './notifications.js';
 import type { IPersonalApi, IPushStatusView } from './api.js';
 
 /** A stable registration that does not control the authenticated page or another app's pages. */
@@ -167,7 +168,7 @@ export type TEnabled =
  * in the browser in case another tab is using it; an uncertain response is checked before cleanup.
  */
 export async function enablePush(api: IPersonalApi): Promise<TEnabled> {
-  const permission = await Notification.requestPermission();
+  const permission = await requestNotificationPermission();
   if (permission !== 'granted') return { state: permission === 'denied' ? 'blocked' : 'off' };
   const existing = await navigator.serviceWorker.getRegistration(PUSH_SCOPE);
   if (

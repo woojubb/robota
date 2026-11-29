@@ -432,6 +432,8 @@ test('flags: tasks, rounds and role routes', () => {
       'csv, glob',
       '--rounds',
       '4',
+      '--deadline-seconds',
+      '1200',
       '--role-routes',
       '{"reviewer":{"model":"m2","provider":"p2","routeOptions":{"routing":{"only":["p2"]}}}}',
     ],
@@ -440,6 +442,7 @@ test('flags: tasks, rounds and role routes', () => {
   assert.deepEqual(config.arms, ['control', 'round-robin', 'ai-selector']);
   assert.deepEqual(config.tasks, ['csv', 'glob']);
   assert.equal(config.rounds, 4);
+  assert.equal(config.deadlineMs, 1_200_000);
   assert.deepEqual(config.roleRoutes, {
     reviewer: { model: 'm2', provider: 'p2', routeOptions: { routing: { only: ['p2'] } } },
   });
@@ -450,6 +453,8 @@ test('flags: tasks, rounds and role routes', () => {
     ['--role-routes', '{"reviewer":{"model":"m2","provider":"p2","routeOptions":[1]}}'],
     ['--tasks', 'csv,,glob'],
     ['--rounds', '0'],
+    ['--deadline-seconds', '0'],
+    ['--deadline-seconds', '1.5'],
   ]) {
     assert.throws(
       () => parseDriverFlags([...base, '--arms', 'round-robin', ...bad], '/repo'),

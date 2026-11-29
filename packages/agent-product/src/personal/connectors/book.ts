@@ -6,8 +6,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
-
 import { carriesSecretValue } from '../secret-values.js';
 import { ATTENTION_MAX_CHARACTERS } from './attention.js';
 import { CONNECTOR_AUTHS, CONNECTOR_KINDS } from './types.js';
@@ -163,7 +161,8 @@ export function checkConnectorInput(input: ICreateConnectorInput): ICheckedConne
   if (title === '' || title.length > MAX_TITLE) {
     throw new ConnectorRefusedError(`A connector needs a name of 1 to ${MAX_TITLE} characters`);
   }
-  if (containsSensitiveMemoryContent(title)) {
+  // A name is plain words, so it is judged by the value it carries: "token" may name a service.
+  if (carriesSecretValue(title)) {
     throw new ConnectorRefusedError('This looks like a secret and is not kept as a name');
   }
   if (!CONNECTOR_KINDS.includes(input.kind)) {
@@ -193,9 +192,8 @@ export function checkConnectorInput(input: ICreateConnectorInput): ICheckedConne
 
 /**
  * The attention words as they are kept: one line within the limit, and no secret value in them. Empty
- * text means no words of the person's own, so the default applies again. This field and the text of a
- * case are checked by value rather than by vocabulary; the other free-text fields keep the shared
- * check as it is.
+ * text means no words of the person's own, so the default applies again. Like a connector's name and
+ * the text of a case, they are checked by value rather than by vocabulary.
  */
 export function checkAttention(text: string): string | undefined {
   const words = text.replace(/\s+/gu, ' ').trim();

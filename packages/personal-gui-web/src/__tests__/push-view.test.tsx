@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../api.js';
 import { enablePush, keyBytes, PUSH_SCOPE } from '../push.js';
+import { BrowserNotifications } from '../views/BrowserNotifications.js';
 import { PushNotifications } from '../views/PushNotifications.js';
 import { SettingsView } from '../views/Settings.js';
 import { DEFAULT_PREFERENCES } from './offers-world.js';
@@ -188,6 +189,28 @@ const enable = (): HTMLButtonElement =>
 const stop = (): HTMLButtonElement => screen.getByRole('button', { name: 'Stop' });
 
 describe('notifications when the page is closed, in Settings', () => {
+  it('shows the permission it was given in the section above, without a reload', async () => {
+    const world = browser();
+    render(
+      <>
+        <BrowserNotifications />
+        <PushNotifications api={world.api} />
+      </>,
+    );
+    const above = within(screen.getByRole('region', { name: 'Browser notifications' }));
+    expect(above.getByRole('status').textContent).toMatch(/^Not allowed yet\./u);
+    const closed = within(
+      screen.getByRole('region', { name: 'Notifications when the page is closed' }),
+    );
+    await waitFor(() => expect(closed.getByRole('status').textContent).toMatch(/^Off\./u));
+    fireEvent.click(
+      closed.getByRole('button', { name: 'Also notify me when this page is closed' }),
+    );
+    await waitFor(() => expect(closed.getByRole('status').textContent).toMatch(/^On\./u));
+    expect(above.getByRole('status').textContent).toMatch(/^Allowed\./u);
+    expect(FakePermission.requested).toBe(1);
+  });
+
   it('reads the browser and the agent on load but asks and registers nothing', async () => {
     const world = browser({ subscribed: 2 });
     render(<PushNotifications api={world.api} />);

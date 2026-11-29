@@ -280,6 +280,7 @@ export {
   MCPConnectionSupervisor,
   MCPSupervisorError,
   classifyMcpFailure,
+  httpStatusOfMcpFailure,
   type IMCPBackoffPolicy,
   type IMCPConnectionSupervisorOptions,
   type IMCPLastKnownGood,

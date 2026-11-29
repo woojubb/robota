@@ -17,7 +17,11 @@ import {
   admitHttpEndpoint,
   constructStreamableHttpTransport,
 } from '../client/transport.js';
-import { classifyMcpFailure } from '../supervisor/connection.js';
+import {
+  classifyMcpFailure,
+  httpStatusOfMcpFailure,
+  MCPSupervisorError,
+} from '../supervisor/connection.js';
 
 import type { IMCPSession } from '../client/session.js';
 import type { IMCPHttpEndpoint } from '../client/transport.js';
@@ -541,6 +545,25 @@ describe('one client for both protocol eras', () => {
     expect(error).toBeInstanceOf(MCPSessionError);
     expect(error).toMatchObject({ kind: 'initialize-failed', details: { status: 404 } });
     expect(classifyMcpFailure(error)).toBe('not-found');
+  });
+
+  it('keeps the status of an HTTP refusal at the legacy handshake, so a caller can tell it from no answer', async () => {
+    const url = await startRawHost((_message, response) => {
+      response
+        .writeHead(400, { 'content-type': 'text/plain' })
+        .end('bad request: Authorization header is badly formatted');
+    });
+    const error = await open(url).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(MCPSessionError);
+    expect(error).toMatchObject({ kind: 'initialize-failed', details: { status: 400 } });
+    const supervised = new MCPSupervisorError(classifyMcpFailure(error), 'failed', {
+      cause: error,
+    });
+    expect(httpStatusOfMcpFailure(supervised)).toBe(400);
+    const unanswered = new MCPSupervisorError('transient', 'failed', {
+      cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+    });
+    expect(httpStatusOfMcpFailure(unanswered)).toBeUndefined();
   });
 
   it("surfaces the carrier's refused credential from the pinned probe, not a retried negotiation failure", async () => {
