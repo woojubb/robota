@@ -1,7 +1,7 @@
 import { resolveCliRuntimeContext } from './product-bootstrap.js';
 import { resolve } from 'node:path';
 
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import {
   createSettingsPermissionRulesAdapter,
   OrgPolicyParseError,
@@ -46,7 +46,10 @@ import type {
   IThemeCataloguePort,
 } from '@robota-sdk/agent-product/command';
 import { createOutputStyleRegistry, loadOutputStylesFromSources } from '@robota-sdk/agent-product/preset';
-import { productProviderDefinitions } from '../product/provider-definitions.js';
+import {
+  modelStepProviderDefinitions,
+  productProviderDefinitions,
+} from '../product/provider-definitions.js';
 import {
   createWorkspaceWorkflowProject,
   createWorkflowsCommandModule,
@@ -86,7 +89,7 @@ export type { IStartCliOptions } from './cli-options-types.js';
  * in the monorepo and in a packed/published install alike.
  */
 function loadWorkflowsCommandModule(
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
   workspaceComposition: ICliWorkspaceComposition,
   projectMutation: IWorkspaceProjectMutation | undefined,
   allowDetachedRuns: boolean,
@@ -102,7 +105,8 @@ function loadWorkflowsCommandModule(
         )
       : undefined;
   const moduleOptions = {
-    providerDefinitions,
+    // Authoring a workflow and running its steps send model requests.
+    providerDefinitions: modelStepProviderDefinitions(providerDefinitions),
     settingsSources: workspaceComposition.settingsSources,
     environment,
     allowDetachedRuns,
@@ -134,7 +138,7 @@ export interface ICliSetup {
   commandHostAdapters: ICommandHostAdapters;
   outputStyleRegistry: IOutputStyleRegistry;
   outputStyleLoadErrors: readonly { file: string; error: string }[];
-  providerDefinitions: readonly IProviderDefinition[];
+  providerDefinitions: readonly TProviderDefinition[];
   /**
    * Whether `providerDefinitions` above came from the caller rather than from
    * `productProviderDefinitions()`.

@@ -6,7 +6,7 @@
  * them here, once, covers every spawner at the process boundary instead of trusting each one to
  * filter.
  */
-import { ENV_REFERENCE_PREFIX, type IProviderDefinition } from '@robota-sdk/agent-core';
+import { ENV_REFERENCE_PREFIX, type TProviderDefinition } from '@robota-sdk/agent-core';
 import {
   inspectSettingsLayers,
   readMergedProviderSettings,
@@ -24,7 +24,7 @@ function referencedName(value: string | undefined): string | undefined {
 /** Every variable a provider profile or definition names as its credential. */
 export function providerCredentialVariables(
   settingsSources: readonly TSettingsSource[],
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
 ): readonly string[] {
   const settings = readMergedProviderSettings(settingsSources);
   const names = new Set<string>();
@@ -78,7 +78,7 @@ export function withholdEnvironmentVariables(
  */
 export function withholdProviderCredentials(
   settingsSources: readonly TSettingsSource[],
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
   environment: NodeJS.ProcessEnv = process.env,
 ): readonly string[] {
   const allowed = commandEnvironmentAllowList(settingsSources);

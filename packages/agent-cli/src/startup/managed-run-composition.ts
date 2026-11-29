@@ -6,18 +6,28 @@
  * inferred from the main provider, the environment or a default.
  */
 
-import { createProviderFromConfig, isManagedRunProvider } from '@robota-sdk/agent-core';
+import {
+  createProviderFromConfig,
+  isManagedRunProvider,
+  ManagedHelperProviderError,
+  ManagedRunUnavailableError,
+} from '@robota-sdk/agent-core';
 import { readProviderSettings } from '@robota-sdk/agent-framework';
 
 import { createProductExecutionJournalStore } from '../product/session-stores.js';
 
 import type {
   IAIProvider,
-  IProviderDefinition,
+  TProviderDefinition,
   TExecutionProvider,
   TProviderCredentialResolver,
 } from '@robota-sdk/agent-core';
-import type { IOrgPolicy, TSettingsSource } from '@robota-sdk/agent-framework';
+import type {
+  ICommandModule,
+  IModelEffortResolution,
+  IOrgPolicy,
+  TSettingsSource,
+} from '@robota-sdk/agent-framework';
 import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
@@ -34,7 +44,7 @@ export interface IManagedRunCompositionInput {
   readonly safeMode: boolean;
   readonly orgPolicy: IOrgPolicy | null | undefined;
   readonly settingsSources: readonly TSettingsSource[];
-  readonly providerDefinitions: readonly IProviderDefinition[];
+  readonly providerDefinitions: readonly TProviderDefinition[];
   readonly resolveProviderCredential?: TProviderCredentialResolver;
 }
 
@@ -64,7 +74,9 @@ async function resolveHelperProvider(
       input.resolveProviderCredential === undefined
         ? settings
         : await input.resolveProviderCredential(settings);
-    return { helperProvider: createProviderFromConfig(resolved, input.providerDefinitions) };
+    const helper = createProviderFromConfig(resolved, input.providerDefinitions);
+    if (isManagedRunProvider(helper)) throw new ManagedHelperProviderError(helper.name);
+    return { helperProvider: helper };
   } catch (error) {
     // An explicit helper that cannot be built must not silently become no helper.
     const reason = error instanceof Error ? error.message : String(error);
@@ -93,4 +105,53 @@ export async function composeManagedRun(
       ? await resolveHelperProvider(input, profile.trim())
       : {};
   return { ...(executionJournals !== undefined ? { executionJournals } : {}), ...helper };
+}
+
+/**
+ * The command modules a session on `provider` offers. A module that needs the agent runtime starts
+ * subagents, and a subagent sends model requests a managed provider does not answer, so those
+ * modules are left out of a managed session and their commands named, instead of failing the
+ * session at startup.
+ */
+export function commandModulesForProvider(
+  provider: TExecutionProvider,
+  modules: readonly ICommandModule[],
+): { readonly modules: readonly ICommandModule[]; readonly withheldCommands: readonly string[] } {
+  if (!isManagedRunProvider(provider)) return { modules, withheldCommands: [] };
+  const needsRuntime = (module: ICommandModule): boolean =>
+    module.sessionRequirements?.includes('runtime') === true;
+  return {
+    modules: modules.filter((module) => !needsRuntime(module)),
+    withheldCommands: modules
+      .filter(needsRuntime)
+      .flatMap((module) => module.systemCommands?.map((command) => `/${command.name}`) ?? []),
+  };
+}
+
+/**
+ * `provider` for a surface that keeps no durable journal (print mode, the interactive terminal). A
+ * managed provider is admitted only where its turns are journaled, so it is refused at startup here,
+ * naming the surfaces that do, rather than at the first prompt.
+ */
+export function requireModelStepProvider(
+  provider: TExecutionProvider,
+  surface: string,
+): IAIProvider {
+  if (!isManagedRunProvider(provider)) return provider;
+  throw new ManagedRunUnavailableError(
+    provider.name,
+    `${surface} keeps no durable journal; run it with --serve, acp or mcp serve`,
+  );
+}
+
+/**
+ * The effort a session on `provider` starts with. `auto` asks for no effort setting, and a managed
+ * provider runs its loop without one, so it starts with none; an effort someone chose still reaches
+ * the session, which refuses a managed turn it cannot honor instead of dropping the choice.
+ */
+export function startupEffortFor(
+  provider: TExecutionProvider,
+  resolution: IModelEffortResolution,
+): IModelEffortResolution | undefined {
+  return isManagedRunProvider(provider) && resolution.requested === 'auto' ? undefined : resolution;
 }

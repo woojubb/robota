@@ -1,4 +1,4 @@
-import { ENV_REFERENCE_PREFIX, type IProviderDefinition } from '@robota-sdk/agent-core';
+import { ENV_REFERENCE_PREFIX, type TProviderDefinition } from '@robota-sdk/agent-core';
 import { TRANSPORT_ENVIRONMENT } from '@robota-sdk/agent-executor';
 import { readMergedProviderSettings, type TSettingsSource } from '@robota-sdk/agent-framework';
 
@@ -9,7 +9,7 @@ import type { ICliRuntimeContext } from './runtime-context.js';
 /** Names are collected from admitted settings and definitions without reading environment values. */
 export function providerEnvironmentReferences(
   settingsSources: readonly TSettingsSource[],
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
 ): readonly string[] {
   const settings = readMergedProviderSettings(settingsSources);
   const references = new Set<string>(TRANSPORT_ENVIRONMENT);
@@ -33,7 +33,7 @@ export function providerEnvironmentReferences(
 export function restartProductEnvironment(
   runtime: ICliRuntimeContext,
   settingsSources: readonly TSettingsSource[],
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
 ): NodeJS.ProcessEnv {
   const environment = childProductEnvironment(runtime);
   const selectedFile = runtime.environment.PRODUCT_CONFIG_FILE;

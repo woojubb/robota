@@ -12,6 +12,7 @@
     ".": {
       "source": "./src/index.ts",
       "browser": null,
+      "product-source": "./src/index.ts",
       "node": {
         "import": {
           "types": "./dist/node/index.d.ts",

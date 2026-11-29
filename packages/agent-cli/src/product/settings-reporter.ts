@@ -30,7 +30,7 @@ import type {
   TSettingsSource,
 } from '@robota-sdk/agent-framework';
 import type { TCommandSurfaceLocality } from '@robota-sdk/agent-interface/command';
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import type {
   ISettingsChoice,
   ISettingsMcpServer,
@@ -50,7 +50,7 @@ export interface ICreateSettingsReporterOptions {
   readonly settingsSources: readonly TSettingsSource[];
   readonly settingsStores: readonly ISettingsDocumentStore[];
   /** Reads/builds the "Providers & Models" section and its writes' `switch`/`model` path. */
-  readonly providerDefinitions?: readonly IProviderDefinition[];
+  readonly providerDefinitions?: readonly TProviderDefinition[];
   /** The same allowlist `buildModelListSnapshot` filters by — never offer what it refuses. */
   readonly orgPolicy?: IOrgPolicy | null;
   /** The startup environment snapshot `$ENV:` credential references are checked against. */

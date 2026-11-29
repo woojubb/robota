@@ -1,6 +1,5 @@
 import {
   formatSupportedProviderTypes,
-  type IProviderDefinition,
   type TProviderDefinition,
 } from '@robota-sdk/agent-core';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
@@ -34,7 +33,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 export function readCliProviderSettings(
   runtime: ICliRuntimeContext,
   settingsSources: readonly TSettingsSource[],
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
   providerOverride?: string,
 ): IProviderDefinitionConfig {
   return readProviderSettings(settingsSources, {
@@ -102,7 +101,7 @@ export async function handleProviderConfigurationArgs(
   _cwd: string,
   args: IParsedCliArgs,
   terminal: ITerminalOutput,
-  providerDefinitions: readonly IProviderDefinition[] = productProviderDefinitions(),
+  providerDefinitions: readonly TProviderDefinition[] = productProviderDefinitions(),
   settingsAccess: IProviderStartupSettingsAccess,
 ): Promise<boolean> {
   const scope = validateSettingsScope(args.settingsScope);
@@ -165,7 +164,7 @@ export async function ensureConfig(
   args: IParsedCliArgs,
   promptInput: TPromptInput,
   terminal: ITerminalOutput,
-  providerDefinitions: readonly IProviderDefinition[] = productProviderDefinitions(),
+  providerDefinitions: readonly TProviderDefinition[] = productProviderDefinitions(),
   isInteractive: boolean | undefined,
   settingsAccess: IProviderStartupSettingsAccess,
 ): Promise<void> {
@@ -201,7 +200,7 @@ export async function runInteractiveProviderSetup(
   args: IParsedCliArgs,
   promptInput: TPromptInput,
   terminal: ITerminalOutput,
-  providerDefinitions: readonly IProviderDefinition[] = productProviderDefinitions(),
+  providerDefinitions: readonly TProviderDefinition[] = productProviderDefinitions(),
   settingsAccess: IProviderStartupSettingsAccess,
 ): Promise<void> {
   const access = resolveStartupSettingsAccess(settingsAccess);

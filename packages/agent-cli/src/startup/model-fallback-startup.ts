@@ -6,7 +6,11 @@
  * it; a child-process subagent is bound to one connection and runs without it.
  */
 
-import { createLogger } from '@robota-sdk/agent-core';
+import {
+  createLogger,
+  isManagedRunProvider,
+  ManagedRunUnavailableError,
+} from '@robota-sdk/agent-core';
 import {
   applyModelFallback,
   describeModelFallback,
@@ -16,7 +20,8 @@ import {
 
 import type {
   IAIProvider,
-  IProviderDefinition,
+  TExecutionProvider,
+  TProviderDefinition,
   IProviderDefinitionConfig,
   TProviderCredentialResolver,
 } from '@robota-sdk/agent-core';
@@ -24,8 +29,8 @@ import type { IOrgPolicy, TSettingsSource } from '@robota-sdk/agent-framework';
 
 const logger = createLogger('agent-cli:model-fallback');
 
-export interface IApplyModelFallbackChainInput {
-  provider: IAIProvider;
+export interface IApplyModelFallbackChainInput<P extends TExecutionProvider = IAIProvider> {
+  provider: P;
   /** `--fallback-model`, already split; wins over the setting when given. */
   fallbackFlag: readonly string[] | undefined;
   settingsSources: readonly TSettingsSource[];
@@ -33,7 +38,7 @@ export interface IApplyModelFallbackChainInput {
   primaryConfig: IProviderDefinitionConfig;
   /** `--provider`, when given. */
   providerOverride?: string;
-  providerDefinitions: readonly IProviderDefinition[];
+  providerDefinitions: readonly TProviderDefinition[];
   environment?: Readonly<Record<string, string | undefined>>;
   resolveProviderCredential?: TProviderCredentialResolver;
   orgPolicy?: IOrgPolicy;
@@ -46,10 +51,23 @@ export interface IApplyModelFallbackChainInput {
   announceMoves?: boolean;
 }
 
-/** The provider to run sessions on: the one given, or a fallback chain over it. */
-export function applyModelFallbackChain(input: IApplyModelFallbackChainInput): IAIProvider {
+/**
+ * The provider to run sessions on: the one given, or a fallback chain over it. A chain moves a model
+ * request to another model, and a managed provider makes no model requests the host could move, so
+ * a chain configured for one is refused rather than ignored.
+ */
+export function applyModelFallbackChain<P extends TExecutionProvider>(
+  input: IApplyModelFallbackChainInput<P>,
+): P | IAIProvider {
   const settings = readMergedProviderSettings(input.settingsSources);
   const entries = selectFallbackModelEntries(input.fallbackFlag, settings);
+  if (isManagedRunProvider(input.provider)) {
+    if (entries.length === 0) return input.provider;
+    throw new ManagedRunUnavailableError(
+      input.provider.name,
+      'a model fallback chain cannot move its turns; remove --fallback-model or the fallbackModel setting',
+    );
+  }
   const profile =
     input.primaryConfig.source === 'env-default'
       ? undefined

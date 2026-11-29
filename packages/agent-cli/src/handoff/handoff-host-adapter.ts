@@ -31,7 +31,7 @@ import type { TReceiveHandoffOutcome } from './handoff-receive.js';
 import type { IPeerSender } from '../remote-control/local-peer-channel.js';
 import type {
   ICredentialStore,
-  IProviderDefinition,
+  TProviderDefinition,
   IProviderDefinitionConfig,
 } from '@robota-sdk/agent-core';
 import type {
@@ -87,7 +87,7 @@ export function readHandoffIdentity(
  */
 export function providerHasOwnCredential(
   settings: Pick<IProviderDefinitionConfig, 'name' | 'apiKey'>,
-  definitions: readonly IProviderDefinition[],
+  definitions: readonly TProviderDefinition[],
 ): boolean {
   const requirement = getProviderCredentialRequirement(
     findProviderDefinition(definitions, settings.name),
