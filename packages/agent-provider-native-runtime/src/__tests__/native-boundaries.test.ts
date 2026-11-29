@@ -24,28 +24,30 @@ import {
 import { createToolNameMapping } from '../tool-name-mapping.js';
 import { FAKE_EXECUTABLE } from './fake-native-runtime.js';
 
-describe('native runtime install root', () => {
+it('keeps the native SDK out of the workspace dependency graph', () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+  ) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
+  expect(names.filter((name) => name.startsWith('@anthropic-ai/'))).toEqual([]);
+  // The install manifest is the one place the pinned SDK is named.
+  expect(INSTALL_MANIFEST).toMatchObject({
+    dependencies: { '@anthropic-ai/claude-agent-sdk': '0.3.329' },
+  });
+});
+
+// The owner-only check reads POSIX permission bits, which Windows does not report, and the provider
+// refuses every platform without its process sandbox anyway, so the root is never used there.
+describe.skipIf(process.platform === 'win32')('native runtime install root', () => {
   let root: string;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'native-root-test-'));
     chmodSync(root, 0o700);
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-  it('keeps the native SDK out of the workspace dependency graph', () => {
-    const manifest = JSON.parse(
-      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
-    ) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    const names = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies });
-    expect(names.filter((name) => name.startsWith('@anthropic-ai/'))).toEqual([]);
-    // The install manifest is the one place the pinned SDK is named.
-    expect(INSTALL_MANIFEST).toMatchObject({
-      dependencies: { '@anthropic-ai/claude-agent-sdk': '0.3.329' },
-    });
-  });
 
   it('refuses a missing root and names the install command', async () => {
     await expect(loadNativeRuntime('p', undefined)).rejects.toThrow('install-native-runtime');
@@ -143,8 +145,9 @@ describe('native process boundary', () => {
       expect(environment).not.toHaveProperty('NATIVE_BOUNDARY_PROBE');
       expect(environment).not.toHaveProperty(NATIVE_CREDENTIAL_VARIABLE);
       expect(environment).toMatchObject({
-        HOME: '/scratch/home',
-        CLAUDE_CONFIG_DIR: '/scratch/config',
+        HOME: join('/scratch', 'home'),
+        CLAUDE_CONFIG_DIR: join('/scratch', 'config'),
+        TMPDIR: join('/scratch', 'tmp'),
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
         ENABLE_TOOL_SEARCH: 'false',
       });
@@ -166,24 +169,31 @@ describe('native process boundary', () => {
   });
 
   it('confines the native process to itself, its scratch directory and the chosen network', () => {
-    const profile = sandboxProfile({
+    const input = {
       executable: '/opt/native',
-      scratch: '/scratch',
+      scratch: '/tmp-user/scratch',
       home: '/Users/owner',
-      network: 'loopback',
-    });
-    expect(profile).toContain('(deny file-read* (subpath "/Users/owner"))');
+      temporary: '/tmp-user',
+    };
+    const profile = sandboxProfile({ ...input, network: 'loopback' });
+    expect(profile).toContain('(deny file-read* (subpath "/Users/owner") (subpath "/tmp-user"))');
+    expect(profile).toContain(
+      '(allow file-read* (literal "/opt/native") (subpath "/tmp-user/scratch"))',
+    );
     expect(profile).toContain('(allow process-exec (literal "/opt/native"))');
+    for (const service of [
+      'com.apple.SecurityServer',
+      'com.apple.coreservices.launchservicesd',
+      'com.apple.coreservices.appleevents',
+      String.raw`^com\.apple\.lsd\.`,
+      String.raw`^com\.apple\.pasteboard\.`,
+    ])
+      expect(profile).toContain(service);
     expect(profile).toContain('(deny network*)');
     expect(profile).not.toContain('*:443');
-    expect(
-      sandboxProfile({
-        executable: '/opt/native',
-        scratch: '/scratch',
-        home: '/Users/owner',
-        network: 'model-service',
-      }),
-    ).toContain('(allow network-outbound (remote tcp "*:443"))');
+    expect(sandboxProfile({ ...input, network: 'model-service' })).toContain(
+      '(allow network-outbound (remote tcp "*:443"))',
+    );
   });
 
   it.skipIf(process.platform !== 'darwin')(

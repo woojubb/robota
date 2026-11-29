@@ -243,7 +243,9 @@ export class NativeTurn {
     let receipt: IManagedToolReceipt;
     try {
       receipt = await call.receipt;
-    } catch {
+    } catch (error) {
+      // Already latched where the receipt failed; latching again keeps the first cause.
+      this.latch(error);
       return {
         isError: true,
         content: [{ type: 'text', text: 'The host could not settle this call.' }],
@@ -525,10 +527,14 @@ export class NativeTurn {
     for (const call of calls) {
       const receipt = receipts.then((settled) => {
         const match = settled.find((candidate) => candidate.toolCallId === call.id);
-        if (match === undefined)
-          throw refusal(this.#provider, `the host returned no receipt for ${call.id}`);
+        if (match === undefined) {
+          const missing = refusal(this.#provider, `the host returned no receipt for ${call.id}`);
+          this.latch(missing);
+          throw missing;
+        }
         return match;
       });
+      // A failed receipt is latched where it fails; the handler only learns that it failed.
       receipt.catch(() => undefined);
       this.#calls.set(call.id, {
         entry: call.entry,

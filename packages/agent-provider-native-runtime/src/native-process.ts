@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js';
@@ -67,29 +67,48 @@ function quote(path: string): string {
 }
 
 /**
- * The process sandbox the native executable runs in: it reads nothing under the user's home except
- * itself and its scratch directory, writes only its scratch directory, starts no other program,
- * cannot reach the login keychain, and connects only where `network` allows.
+ * The services through which a process could reach the login keychain, start or drive other
+ * programs, or read what the user copied.
+ */
+const DENIED_SERVICES = [
+  '(global-name "com.apple.SecurityServer")',
+  '(global-name "com.apple.securityd")',
+  '(global-name "com.apple.security.agent")',
+  '(global-name "com.apple.coreservices.launchservicesd")',
+  '(global-name-regex #"^com\\.apple\\.lsd\\.")',
+  '(global-name "com.apple.coreservices.appleevents")',
+  '(global-name-regex #"^com\\.apple\\.pasteboard\\.")',
+];
+
+/**
+ * The process sandbox the native executable runs in: it reads nothing under the user's home or the
+ * user's temporary directory (where other turns keep their scratch directories) except itself and
+ * its own scratch directory, writes only that scratch directory, starts no other program, cannot
+ * reach the services in `DENIED_SERVICES`, and connects only where `network` allows. Path names
+ * under the denied trees stay visible so the process can resolve its own paths.
  */
 export function sandboxProfile(input: {
   readonly executable: string;
   readonly scratch: string;
   readonly home: string;
+  /** The user's temporary directory, real path. */
+  readonly temporary: string;
   readonly network: TNativeNetwork;
 }): string {
   const executable = quote(input.executable);
   const scratch = quote(input.scratch);
+  const hidden = `(subpath ${quote(input.home)}) (subpath ${quote(input.temporary)})`;
   const lines = [
     '(version 1)',
     '(allow default)',
-    `(deny file-read* (subpath ${quote(input.home)}))`,
-    `(allow file-read-metadata (subpath ${quote(input.home)}))`,
+    `(deny file-read* ${hidden})`,
+    `(allow file-read-metadata ${hidden})`,
     `(allow file-read* (literal ${executable}) (subpath ${scratch}))`,
     '(deny file-write*)',
     `(allow file-write* (subpath ${scratch}) (literal "/dev/null") (regex #"^/dev/tty") (regex #"^/dev/fd/"))`,
     '(deny process-exec)',
     `(allow process-exec (literal ${executable}))`,
-    '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd") (global-name "com.apple.security.agent"))',
+    `(deny mach-lookup ${DENIED_SERVICES.join(' ')})`,
     '(deny network*)',
     '(allow network* (remote ip "localhost:*"))',
   ];
@@ -126,11 +145,11 @@ export function createNativeLauncher(
   launch: INativeLaunch,
 ): (options: INativeSpawnOptions) => INativeSpawnedProcess {
   assertSandboxAvailable(launch.provider);
-  const home = realpathSync(homedir());
   const profile = sandboxProfile({
     executable: launch.executable.path,
     scratch: launch.scratch,
-    home,
+    home: realpathSync(homedir()),
+    temporary: realpathSync(tmpdir()),
     network: launch.network,
   });
   return (options) => {

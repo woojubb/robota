@@ -30,8 +30,11 @@ offered to other users.
   manifest, lockfile and bridge module, and record the pinned versions and registry integrity; the
   executable must match the checksum kept in this package. A missing or unverified root is refused
   with the command that installs one.
-- The executable is launched inside a process sandbox that confines its reads, writes, program
-  launches and network.
+- The executable is launched inside a process sandbox: it reads nothing under the user's home or
+  temporary directory (where other turns keep their scratch directories) but itself and its own
+  scratch directory, writes only that directory, starts no other program, cannot reach the system
+  services that hold keychain items, start or script other programs, or hold what the user copied,
+  and connects only to the configured network.
 
 ## Invariants
 

@@ -11,7 +11,7 @@
  *   pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root <dir>
  *   NATIVE_RUNTIME_ROOT=<dir> pnpm --filter @robota-sdk/agent-provider-native-runtime qualify
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync, type SpawnSyncOptions } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   mkdtempSync,
@@ -118,7 +118,7 @@ function observe(): IObservation {
 }
 
 function createSession(sessionId: string, deny: readonly string[] = []) {
-  const effects: { tool: string; value: number }[] = [];
+  const hostEffects: { tool: string; value: number }[] = [];
   const observations: IObservation[] = [];
   const provider = new NativeRuntimeProvider({
     name: 'native-runtime',
@@ -151,7 +151,7 @@ function createSession(sessionId: string, deny: readonly string[] = []) {
       startedAt.push(Date.now());
       observations.push(observe());
       await new Promise((resolve) => setTimeout(resolve, 150));
-      effects.push({ tool: 'act', value });
+      hostEffects.push({ tool: 'act', value });
       timeline.push(`end:${value}`);
       active -= 1;
       return `effect:${value}`;
@@ -164,7 +164,7 @@ function createSession(sessionId: string, deny: readonly string[] = []) {
       parameters: { type: 'object', properties: { value: { type: 'number' } } },
     },
     async (parameters) => {
-      effects.push({ tool: 'fail', value: Number(parameters.value) });
+      hostEffects.push({ tool: 'fail', value: Number(parameters.value) });
       throw new Error('the host action failed');
     },
   );
@@ -175,7 +175,7 @@ function createSession(sessionId: string, deny: readonly string[] = []) {
       parameters: { type: 'object', properties: { value: { type: 'number' } } },
     },
     async (parameters) => {
-      effects.push({ tool: 'blocked', value: Number(parameters.value) });
+      hostEffects.push({ tool: 'blocked', value: Number(parameters.value) });
       return 'blocked effect';
     },
   );
@@ -220,7 +220,7 @@ function createSession(sessionId: string, deny: readonly string[] = []) {
   return {
     session,
     journal,
-    effects,
+    hostEffects,
     observations,
     timeline,
     startedAt,
@@ -253,40 +253,34 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(executable.sha256).toBe(PINNED_NATIVE_RUNTIME.checksums[executable.platform]);
   });
 
-  it('confines a program to its scratch directory, itself and loopback', () => {
+  it('confines a program to its scratch directory, itself, loopback and safe services', () => {
     const home = realpathSync(homedir());
+    const temporary = realpathSync(tmpdir());
+    // The probe runs inside the user's temporary directory, beside other turns' scratch directories.
+    expect(harness.root.startsWith(`${temporary}/`)).toBe(true);
+    writeFileSync(join(harness.root, 'neighbour.txt'), 'another turn');
     const scratch = mkdtempSync(join(harness.root, 'probe-'));
     writeFileSync(join(scratch, 'inside.txt'), 'inside');
     const ownManifest = fileURLToPath(new URL('../../package.json', import.meta.url));
     expect(realpathSync(ownManifest).startsWith(`${home}/`)).toBe(true);
+    const profile = (executable: string) =>
+      sandboxProfile({ executable, scratch, home, temporary, network: 'loopback' });
     const run = (executable: string, args: string[]) =>
-      spawnSync(
-        '/usr/bin/sandbox-exec',
-        [
-          '-p',
-          sandboxProfile({ executable, scratch, home, network: 'loopback' }),
-          executable,
-          ...args,
-        ],
-        {
-          encoding: 'utf8',
-          timeout: 10_000,
-        },
-      );
+      spawnSync('/usr/bin/sandbox-exec', ['-p', profile(executable), executable, ...args], {
+        encoding: 'utf8',
+        timeout: 10_000,
+      });
     expect(run('/bin/cat', [join(scratch, 'inside.txt')]).stdout).toBe('inside');
     expect(run('/bin/cat', [ownManifest]).status).not.toBe(0);
+    // Another turn's files in the same temporary directory are not readable.
+    expect(run('/bin/cat', [join(harness.root, 'neighbour.txt')]).status).not.toBe(0);
     expect(run('/usr/bin/touch', [join(harness.root, 'outside.txt')]).status).not.toBe(0);
     expect(() => statSync(join(harness.root, 'outside.txt'))).toThrow();
     // Only the named executable may start: a different program is refused at launch.
     expect(run('/bin/cat', []).status).toBe(0);
     const other = spawnSync(
       '/usr/bin/sandbox-exec',
-      [
-        '-p',
-        sandboxProfile({ executable: '/bin/cat', scratch, home, network: 'loopback' }),
-        '/bin/echo',
-        'started',
-      ],
+      ['-p', profile('/bin/cat'), '/bin/echo', 'started'],
       { encoding: 'utf8', timeout: 10_000 },
     );
     expect(other.stdout).not.toContain('started');
@@ -294,6 +288,29 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(run('/usr/bin/nc', ['-z', '-w', '2', '127.0.0.1', port]).status).toBe(0);
     // A documentation-only address: refused by the sandbox before any packet leaves.
     expect(run('/usr/bin/nc', ['-z', '-w', '2', '192.0.2.1', '443']).status).not.toBe(0);
+    // The copy buffer and the program launcher are unreachable. What the user copied is never read:
+    // the pasteboard probe discards its output and checks only whether the service answered.
+    const quiet: SpawnSyncOptions = { stdio: 'ignore', timeout: 10_000 };
+    expect(spawnSync('/usr/bin/pbpaste', [], quiet).status).toBe(0);
+    expect(
+      spawnSync(
+        '/usr/bin/sandbox-exec',
+        ['-p', profile('/usr/bin/pbpaste'), '/usr/bin/pbpaste'],
+        quiet,
+      ).status,
+    ).not.toBe(0);
+    const runningApplications = (args: string[]) =>
+      spawnSync(args[0]!, args.slice(1), { encoding: 'utf8', timeout: 10_000 }).stdout.length;
+    expect(runningApplications(['/usr/bin/lsappinfo', 'list'])).toBeGreaterThan(0);
+    expect(
+      runningApplications([
+        '/usr/bin/sandbox-exec',
+        '-p',
+        profile('/usr/bin/lsappinfo'),
+        '/usr/bin/lsappinfo',
+        'list',
+      ]),
+    ).toBe(0);
   });
 
   it('admits a parallel and a dependent frame through the host journal', async () => {
@@ -323,7 +340,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       return { blocks: [{ type: 'text', text: 'All four values are recorded.' }] };
     });
     const sessionId = 'qualification-parallel';
-    const { session, journal, effects, observations, timeline, startedAt, maxActive } =
+    const { session, journal, hostEffects, observations, timeline, startedAt, maxActive } =
       createSession(sessionId);
     try {
       const result = await session.runRecoverable(`Record values. ${PROMPT_MARKER}`, {
@@ -334,7 +351,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       await session.shutdown();
     }
     // Calls 1 and 3 ran together; call 2 waited for call 1; the next frame waited for all three.
-    expect(effects.map((effect) => effect.value).sort()).toEqual([1, 2, 3, 6]);
+    expect(hostEffects.map((effect) => effect.value).sort()).toEqual([1, 2, 3, 6]);
     expect(maxActive()).toBe(2);
     expect(timeline.indexOf('start:2')).toBeGreaterThan(timeline.indexOf('end:1'));
     expect(timeline.indexOf('start:3')).toBeLessThan(timeline.indexOf('end:1'));
@@ -401,7 +418,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         : { blocks: [{ type: 'text', text: 'One action failed.' }] },
     );
     const sessionId = 'qualification-failure';
-    const { session, journal, effects } = createSession(sessionId);
+    const { session, journal, hostEffects } = createSession(sessionId);
     try {
       const result = await session.runRecoverable('Try both actions.', {
         executionJournal: journal,
@@ -410,7 +427,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     } finally {
       await session.shutdown();
     }
-    expect(effects).toEqual([
+    expect(hostEffects).toEqual([
       { tool: 'act', value: 7 },
       { tool: 'fail', value: 8 },
     ]);
@@ -441,7 +458,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         : { blocks: [{ type: 'text', text: 'This answer must never be accepted.' }] },
     );
     const sessionId = 'qualification-unoffered';
-    const { session, journal, effects } = createSession(sessionId);
+    const { session, journal, hostEffects } = createSession(sessionId);
     try {
       await expect(
         session.runRecoverable('Use a tool you were not given.', { executionJournal: journal }),
@@ -449,7 +466,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     } finally {
       await session.shutdown();
     }
-    expect(effects).toEqual([]);
+    expect(hostEffects).toEqual([]);
     expect(
       (await journalRecords(sessionId)).filter((record) => record.kind === 'managed-frame'),
     ).toEqual([]);
@@ -480,7 +497,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         : { blocks: [{ type: 'text', text: 'This answer must never be accepted.' }] };
     });
     const sessionId = 'qualification-denied';
-    const { session, journal, effects } = createSession(sessionId, ['blocked']);
+    const { session, journal, hostEffects } = createSession(sessionId, ['blocked']);
     try {
       await expect(
         session.runRecoverable('Use the denied tool.', { executionJournal: journal }),
@@ -488,7 +505,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     } finally {
       await session.shutdown();
     }
-    expect(effects).toEqual([]);
+    expect(hostEffects).toEqual([]);
     expect(
       (await journalRecords(sessionId)).filter((record) => record.kind === 'managed-frame'),
     ).toEqual([]);

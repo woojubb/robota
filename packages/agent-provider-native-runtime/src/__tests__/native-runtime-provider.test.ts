@@ -186,6 +186,21 @@ describe('NativeRuntimeProvider', () => {
     await expect(native.run(turnInput(), fakeHost({ fail: failure }).host)).rejects.toBe(failure);
   });
 
+  it('latches at once when the host returns no receipt for an admitted call', async () => {
+    const { provider: native, fake } = provider({
+      frames: [[call('toolu_1', 1), call('toolu_2', 2)]],
+      final: 'Done.',
+    });
+    await expect(
+      native.run(turnInput(), fakeHost({ omitReceiptFor: 'toolu_2' }).host),
+    ).rejects.toThrow('the host returned no receipt for toolu_2');
+    // The latched turn answers nothing further, though the native runtime reports success.
+    expect(fake.toolResults).toEqual([
+      { id: 'toolu_1', isError: true, text: 'The turn has ended.' },
+      { id: 'toolu_2', isError: true, text: 'The host could not settle this call.' },
+    ]);
+  });
+
   it('fails when the native runtime ends without receiving every host result', async () => {
     const { provider: native } = provider({
       frames: [[call('toolu_1', 1), call('toolu_2', 2, { handle: false })]],

@@ -247,7 +247,7 @@ export interface IFakeHost {
 }
 
 /** A host that records every frame and settles each call, or fails every frame when `fail` is set. */
-export function fakeHost(options: { fail?: Error } = {}): IFakeHost {
+export function fakeHost(options: { fail?: Error; omitReceiptFor?: string } = {}): IFakeHost {
   const batches: TManagedToolBatch[] = [];
   const events: TManagedTurnEvent[] = [];
   const controller = new AbortController();
@@ -262,11 +262,13 @@ export function fakeHost(options: { fail?: Error } = {}): IFakeHost {
       execute: async (batch): Promise<readonly IManagedToolReceipt[]> => {
         batches.push(structuredClone(batch));
         if (options.fail) throw options.fail;
-        return batch.toolCalls.map((call) => ({
-          toolCallId: call.id,
-          actionId: `action_${call.id}`,
-          result: { success: true, result: `done:${call.function.arguments}` },
-        }));
+        return batch.toolCalls
+          .filter((call) => call.id !== options.omitReceiptFor)
+          .map((call) => ({
+            toolCallId: call.id,
+            actionId: `action_${call.id}`,
+            result: { success: true, result: `done:${call.function.arguments}` },
+          }));
       },
     },
   };
