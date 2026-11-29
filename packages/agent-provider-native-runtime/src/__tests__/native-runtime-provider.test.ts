@@ -266,7 +266,8 @@ describe('NativeRuntimeProvider', () => {
 
   describe.skipIf(process.platform !== 'darwin')('the native process of a failed turn', () => {
     // A stand-in that runs until signalled: the SDK's close grace would stop it only after 2 s.
-    const launch = { executable: standInExecutable('/bin/sleep'), args: ['30'] };
+    // Built per test: a skipped block's body still runs where the stand-in does not exist.
+    const launch = () => ({ executable: standInExecutable('/bin/sleep'), args: ['30'] });
     const AT_ONCE_MS = 1000;
 
     it('is killed at once when the host aborts the turn', async () => {
@@ -275,7 +276,7 @@ describe('NativeRuntimeProvider', () => {
       const { provider: native, fake } = provider({
         frames: [[call('toolu_1', 1)]],
         final: 'Done.',
-        launch,
+        launch: launch(),
         beforeMessageStop: () => {
           abortedAt = Date.now();
           abort();
@@ -291,7 +292,7 @@ describe('NativeRuntimeProvider', () => {
       const { provider: native, fake } = provider({
         frames: [[call('toolu_1', 1), { id: 'toolu_2', name: 'Bash', input: { command: 'true' } }]],
         final: 'Done.',
-        launch,
+        launch: launch(),
       });
       await expect(native.run(turnInput(), fakeHost().host)).rejects.toThrow('did not offer');
       const refusedAt = Date.now();
