@@ -218,6 +218,24 @@ describe('the connector book', () => {
     ).rejects.toBeInstanceOf(ConnectorRefusedError);
   });
 
+  it('keeps a name written in the words of secrets, and refuses a name that carries a secret value', async () => {
+    const book = new ConnectorBook({ store: createMemoryConnectorStore() });
+    const create = (title: string) =>
+      book.create({ title, kind: 'notes', protocol: 'mcp', endpoint: ENDPOINT });
+    for (const title of ['token-refusal-test', 'Token service', 'My password', 'api_key vault']) {
+      expect((await create(title)).title, title).toBe(title);
+    }
+    for (const title of [
+      'sk-proj-abcdefghijklmnopqrstuvwx1234567890',
+      'token-sk-proj-abcdefghijklmnopqrstuvwx',
+      'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7x',
+      'token=abc123',
+      'service-access-token: abc123',
+    ]) {
+      await expect(create(title), title).rejects.toThrow(/looks like a secret/u);
+    }
+  });
+
   it('records and clears the person’s decision about a tool', async () => {
     const { book, connector } = await setup();
     const decided = await book.decide(connector.id, 'send', 'blocked');

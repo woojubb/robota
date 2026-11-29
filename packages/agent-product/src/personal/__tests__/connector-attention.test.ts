@@ -120,16 +120,10 @@ describe('saving the person’s attention words', () => {
     expect((await book.get(mail.id))?.attention).toBe('Ask me about bills.');
   });
 
-  it('leaves the shared secret check as it is for every other field', async () => {
-    const { book } = await setup();
-    await expect(
-      book.create({
-        title: 'My password',
-        kind: 'mail',
-        protocol: 'mcp',
-        endpoint: 'https://mail.example/mcp',
-      }),
-    ).rejects.toThrow(/looks like a secret/u);
+  it('keeps a compound word written in the words of secrets', async () => {
+    const { book, mail } = await setup();
+    const words = 'Ask me about access-token-refresh-failures and password_reset_requests';
+    expect((await book.setAttention(mail.id, words)).attention).toBe(words);
   });
 
   it('clears the words with empty text, so the default applies again', async () => {

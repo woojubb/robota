@@ -14,15 +14,23 @@ import { containsSensitiveMemoryContent } from '@robota-sdk/agent-framework';
 const VOCABULARY_MAX_LENGTH = 16;
 /** A word, or the phrase "private key", with a `:` or `=` and the first character of a value after it. */
 const WORD_AND_VALUE = /(private key|[\p{L}\p{M}_-]+)(\s*[:=]\s*\S)?/giu;
+/** The parts of a word joined by hyphens or underscores, such as a name like `token-refusal-test`. */
+const COMPOUND_PART = /[^_-]+/gu;
 /** Shapes the secret check knows only through the words that usually precede them. */
 const KEY_BLOCK = /-----BEGIN [A-Z ]*-----/u;
 const NATIONAL_ID_NUMBER = /\b\d{6}-[1-8]\d{6}\b/u;
 
+/** Whether the shared check flags this word by its vocabulary alone, being too short for any shape it knows. */
+function vocabularyWord(word: string): boolean {
+  return word.length < VOCABULARY_MAX_LENGTH && containsSensitiveMemoryContent(word);
+}
+
 /**
  * Whether a text carries a secret value. A word the shared secret check flags by its vocabulary alone,
  * in any language it knows, is set aside before the check looks at what remains, which still refuses
- * credential prefixes, key blocks, tokens and card or identity numbers by their shape. A set-aside word
- * followed by `:` or `=` and a value is a secret written out, so that is refused as well.
+ * credential prefixes, key blocks, tokens and card or identity numbers by their shape. A word too long
+ * for that is set aside part by part, so a compound name keeps its other parts for the shape check. A
+ * set-aside word followed by `:` or `=` and a value is a secret written out, so that is refused as well.
  *
  * Accepted residual risk: a short, low-entropy value written as plain prose ("my password is hunter2")
  * has no shape to recognise and is not refused. The realistic accidental pastes (keys, tokens, card and
@@ -31,9 +39,14 @@ const NATIONAL_ID_NUMBER = /\b\d{6}-[1-8]\d{6}\b/u;
 export function carriesSecretValue(text: string): boolean {
   let assigned = false;
   const rest = text.replace(WORD_AND_VALUE, (match, word: string, value: string | undefined) => {
-    if (word.length >= VOCABULARY_MAX_LENGTH || !containsSensitiveMemoryContent(word)) return match;
+    const kept = vocabularyWord(word)
+      ? ' '
+      : word.length < VOCABULARY_MAX_LENGTH
+        ? word
+        : word.replace(COMPOUND_PART, (part) => (vocabularyWord(part) ? ' ' : part));
+    if (kept === word) return match;
     if (value !== undefined) assigned = true;
-    return ' ';
+    return kept;
   });
   return (
     assigned ||
