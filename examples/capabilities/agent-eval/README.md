@@ -245,6 +245,18 @@ keep theirs; `ALL_CODING_TASKS` lists the five and then this one, and both arms 
   pass on a task nobody published, and it says nothing about unpublished work; both arms see the same task, which
   keeps their comparison fair but does not make the absolute score meaningful.
 
+## Headroom tasks
+
+`src/outcome-coding-tasks-headroom.ts` holds eight more synthetic tasks (an expression evaluator, a CSV parser,
+version ordering, a time-limited cache, a reconciliation with three faults in three files, text wrapping, JSON
+pointers and path globs), frozen by their own digest in `src/outcome-coding-tasks-headroom.test.ts` with the same
+conventions as above. A single agent passed every trial of the six earlier tasks, so a topology could show only its
+extra cost there, never a pass gain. Each of these asks for many exact behaviours, all stated in the prompt (the
+verifier checks nothing the prompt does not say), so one agent under the shared call cap can miss one. Whether a task
+actually leaves headroom is measured, not assumed: a run of the control arm alone reports, per task, how many
+counted trials passed, and a task leaves headroom when that is above zero and below the number counted.
+`KNOWN_CODING_TASKS` lists every frozen task a run may name; the trusted runner refuses anything else.
+
 ## Coding worker, validating relay and offline run
 
 The worker runs one coding trial on the current runtime in a locked-down container. It has no network and no
@@ -277,7 +289,7 @@ once per pinned commit (the source checkout must have no tracked changes):
 pnpm --filter robota-capability-agent-eval coding:offline --out <result.json>
 ```
 
-It runs every task's broken and solved controls in the verifier container, the isolation canaries (network and
+It runs every known task's broken and solved controls in the verifier container, the isolation canaries (network and
 name resolution refused, non-root, host path and credential-like variables invisible, writes outside the tree
 refused, an escaping symlink detected), the image search, and scripted trials with known verdicts through the
 worker and the relay, including one whose requests the relay must refuse without reaching the reply source.
@@ -377,12 +389,13 @@ It runs inside the same worker, relay and verifier; nothing about scoring change
 ## Paid-run driver
 
 `src/outcome-live.ts` (`coding:live`) ties the ledger, the gateway client, the credential reader, the trial runner
-and the delegation arm into one run, in the order the plan fixes, and keeps everything a report needs in an
-evidence folder. Nothing here fixes a model, an endpoint or a provider: they are flags.
+and the arms into one run, in the order the plan fixes, and keeps everything a report needs in an evidence folder.
+Nothing here fixes a model, an endpoint or a provider: they are flags.
 
 ```bash
 pnpm --filter robota-capability-agent-eval coding:live \
-  --arms delegation,control --trial-cap <calls per trial> --call-cap <calls in the run> --ceiling-usd <dollars> \
+  --arms <delegation,control | delegation | control> [--tasks <id,...>] [--rounds <n>] \
+  --trial-cap <calls per trial> --call-cap <calls in the run> --ceiling-usd <dollars> \
   --evidence <folder outside the repository and outside the temporary directory> \
   --credential-file <file> --credential-name <NAME> \
   --decision-rule <url of the posted rule comment, ending in #issuecomment-<id>> \
@@ -408,8 +421,11 @@ pnpm --filter robota-capability-agent-eval coding:live \
 - `--credential-file` and `--credential-name`: exactly one named line of that file is read (absent or repeated lines
   are refused), kept in memory only, never logged, and passed only to the host relay's upstream client; the worker
   container gets no environment variable and no mount for it.
-- The two arms get an equal `--trial-cap`; `--call-cap` and `--ceiling-usd` go into the fresh ledger's header and
+- Every arm gets the same `--trial-cap`; `--call-cap` and `--ceiling-usd` go into the fresh ledger's header and
   cannot change. Without `--basis-*` flags the ledger basis is the highest rate the endpoint listing shows.
+- `--tasks` names frozen tasks from `KNOWN_CODING_TASKS` in run order (default: the six earlier tasks) and `--rounds`
+  the counted trials per task and arm (default: the rule's three). The worker image is built and searched for the
+  run's own tasks: the repository task's fix lives in a package the image otherwise keeps.
 
 **Preflight, recorded in `preflight.json`.** The evidence and working paths; the decision rule; Docker; the credential
 (reported only as present); the catalog (the pinned model is still listed); the endpoint listing and a basis at or
@@ -418,8 +434,8 @@ image (base images must be present before the run: the build does not refresh th
 cleanup check would report). A failed check stops the run before any call and before a ledger exists, so the same
 command can be run again.
 
-**Order.** One smoke trial per arm (not counted), then three rounds over the six tasks; within a round the tasks go
-in their fixed order and the arm that goes first alternates by task and by round. A trial that ended by an
+**Order.** One smoke trial per arm (not counted), then the rounds over the tasks; within a round the tasks go in
+their fixed order and the arm order rotates by task and by round. A trial that ended by an
 infrastructure stop (a spend-gate stop, or a container or verifier error before an observation was written) is
 replaced by one recovery trial of the same task and arm, in the same place of the order; every other non-pass counts
 as a failed attempt, as the posted rule defines. Automatic stops (a refused admission, an unknown or failed paid call,
@@ -435,8 +451,9 @@ The summary holds results by arm and task, measures by role (failed attempts inc
 cost kept unknown, infrastructure stops and their recoveries, the total bound against the ceiling, the cleanup
 checks, the leak count and the outcome the decision rule computes.
 
-**Decision rule.** `src/outcome-live-decision.ts` implements the posted rule as a pure function, in both forms (with a
-control arm, and delegation alone against the baseline's measured passes). An unknown ratio is neither at most nor
+**Decision rule.** `src/outcome-live-decision.ts` implements the posted rule as a pure function, once per treatment
+arm, in both forms (against the control arm, and the treatment alone against the baseline's measured passes). A run
+of the control alone decides nothing and reports the calibration instead. An unknown ratio is neither at most nor
 above the threshold. The settled-cost ratio is unknown when any counted trial of either arm has a call without a
 receipt or the control's settled cost is zero; the wall-latency ratio is unknown when the control's wall time is zero.
 

@@ -3,14 +3,21 @@
  * counted trials (verdict from the environment verifier, settled cost from the receipts, wall time
  * from the written observation), so nothing an agent or a reviewer claims can move the outcome.
  *
- * Two forms. With a single-agent control arm at equal per-trial caps, the outcome compares the two
- * arms: pass difference per task and in total, settled-cost ratio and wall-latency ratio (the
- * thresholds use the total ratios). Without a control arm, delegation alone is compared with the
- * pinned baseline's measured passes on the five shared tasks; the baseline ran on an older
- * revision, so the outcome is capped at inconclusive unless delegation falls short of it.
+ * Each treatment arm (any arm but the single-agent control) is decided on its own, in one of two
+ * forms. With the control arm at equal per-trial caps, the outcome compares the two arms: pass
+ * difference per task and in total, settled-cost ratio and wall-latency ratio (the thresholds use
+ * the total ratios). Without a control arm, the treatment alone is compared with the pinned
+ * baseline's measured passes on the five shared tasks; the baseline ran on an older revision, so
+ * the outcome is capped at inconclusive unless the treatment falls short of it.
+ *
+ * A run of the control alone decides nothing: it calibrates a task set, and a task leaves the single
+ * agent headroom when the control passed some but not all of its counted trials.
  */
 
-export type TArm = 'delegation' | 'control';
+/** Every arm a trial may run; `control` is the single agent the treatment arms are compared with. */
+export const ARMS = ['delegation', 'control'] as const;
+export type TArm = (typeof ARMS)[number];
+export type TTreatmentArm = Exclude<TArm, 'control'>;
 export type TTopologyOutcome = 'justified' | 'not-justified' | 'inconclusive';
 
 /** Counted trials a task and arm needs before the outcome can be anything but inconclusive. */
@@ -37,7 +44,9 @@ export interface ICountedTrial {
 
 export interface IDecisionInput {
   readonly trials: readonly ICountedTrial[];
-  /** Every task of the comparison (the five shared tasks and the repository task). */
+  /** The arm decided; every other treatment arm's trials are ignored. */
+  readonly arm: TTreatmentArm;
+  /** Every task of the comparison. */
   readonly taskIds: readonly string[];
   /** The tasks the pinned baseline also ran. */
   readonly sharedTaskIds: readonly string[];
@@ -53,9 +62,9 @@ export interface IArmTaskResult {
 
 export interface ITaskDecision {
   readonly taskId: string;
-  readonly delegation: IArmTaskResult;
+  readonly treatment: IArmTaskResult;
   readonly control?: IArmTaskResult;
-  /** Delegation passes minus control passes. */
+  /** Treatment passes minus control passes. */
   readonly passDifference?: number;
   /** The pass difference is below zero (zero is a tie). */
   readonly worse?: boolean;
@@ -69,7 +78,7 @@ export interface IArmTotals {
   readonly callsWithoutReceipt: number;
 }
 
-/** A total ratio delegation / control; `value` is null when it is unknown. */
+/** A total ratio treatment / control; `value` is null when it is unknown. */
 export interface IRatio {
   readonly value: number | null;
   readonly known: boolean;
@@ -80,12 +89,14 @@ export interface IRatio {
 }
 
 export interface IDecision {
-  readonly form: 'with-control' | 'delegation-only';
+  /** The treatment arm this decision is about. */
+  readonly arm: TTreatmentArm;
+  readonly form: 'with-control' | 'baseline-only';
   readonly outcome: TTopologyOutcome;
   /** Why the outcome is what it is, in rule order. */
   readonly reasons: readonly string[];
   readonly perTask: readonly ITaskDecision[];
-  readonly delegation: IArmTotals;
+  readonly treatment: IArmTotals;
   readonly control?: IArmTotals;
   /** Task and arm pairs that have fewer than the required counted trials (the rule's scope only). */
   readonly shortSlots: readonly {
@@ -96,11 +107,11 @@ export interface IDecision {
   readonly totalPassDifference?: number;
   readonly costRatio?: IRatio;
   readonly latencyRatio?: IRatio;
-  /** Delegation alone: the shared-task comparison with the pinned baseline. */
+  /** Without a control: the shared-task comparison with the pinned baseline. */
   readonly baseline?: {
     readonly baselineSharedPasses: number;
-    readonly delegationSharedPasses: number;
-    readonly delegationSharedCounted: number;
+    readonly sharedPasses: number;
+    readonly sharedCounted: number;
   };
 }
 
@@ -153,17 +164,17 @@ const UNKNOWN: IRatio = {
 };
 
 /**
- * Delegation / control, unknown when the control's amount is zero or the amounts are not
+ * Treatment / control, unknown when the control's amount is zero or the amounts are not
  * trustworthy. The thresholds are compared on the integers, never on a rounded quotient. An unknown
- * ratio is neither "at most" nor "above" the threshold. A delegation amount of zero is a ratio of 0.
+ * ratio is neither "at most" nor "above" the threshold. A treatment amount of zero is a ratio of 0.
  */
-export function totalRatio(delegation: number, control: number, trustworthy: boolean): IRatio {
+export function totalRatio(treatment: number, control: number, trustworthy: boolean): IRatio {
   if (!trustworthy || control === 0) return UNKNOWN;
   return {
-    value: delegation / control,
+    value: treatment / control,
     known: true,
-    atMostThreshold: delegation <= MAX_TOTAL_RATIO * control,
-    aboveThreshold: delegation > MAX_TOTAL_RATIO * control,
+    atMostThreshold: treatment <= MAX_TOTAL_RATIO * control,
+    aboveThreshold: treatment > MAX_TOTAL_RATIO * control,
   };
 }
 
@@ -190,25 +201,26 @@ function describeShort(short: IDecision['shortSlots']): string {
 }
 
 function decideWithControl(input: IDecisionInput): IDecision {
-  const { trials, taskIds } = input;
+  const { trials, taskIds, arm } = input;
   const perTask: ITaskDecision[] = taskIds.map((taskId) => {
-    const delegation = armTaskResult(trials, 'delegation', taskId);
+    const treatment = armTaskResult(trials, arm, taskId);
     const control = armTaskResult(trials, 'control', taskId);
-    const passDifference = delegation.passes - control.passes;
-    return { taskId, delegation, control, passDifference, worse: passDifference < 0 };
+    const passDifference = treatment.passes - control.passes;
+    return { taskId, treatment, control, passDifference, worse: passDifference < 0 };
   });
-  const delegation = armTotals(trials, 'delegation', taskIds);
+  const treatment = armTotals(trials, arm, taskIds);
   const control = armTotals(trials, 'control', taskIds);
-  const totalPassDifference = delegation.passes - control.passes;
+  const totalPassDifference = treatment.passes - control.passes;
   // A call without a receipt leaves the settled cost unknown; a zero control amount cannot divide.
-  const receiptsKnown = delegation.callsWithoutReceipt === 0 && control.callsWithoutReceipt === 0;
-  const costRatio = totalRatio(delegation.costMicros, control.costMicros, receiptsKnown);
-  const latencyRatio = totalRatio(delegation.wallMs, control.wallMs, true);
-  const shortSlots = shortSlotsOf(trials, ['delegation', 'control'], taskIds);
+  const receiptsKnown = treatment.callsWithoutReceipt === 0 && control.callsWithoutReceipt === 0;
+  const costRatio = totalRatio(treatment.costMicros, control.costMicros, receiptsKnown);
+  const latencyRatio = totalRatio(treatment.wallMs, control.wallMs, true);
+  const shortSlots = shortSlotsOf(trials, [arm, 'control'], taskIds);
   const base = {
+    arm,
     form: 'with-control' as const,
     perTask,
-    delegation,
+    treatment,
     control,
     shortSlots,
     totalPassDifference,
@@ -264,25 +276,26 @@ function decideWithControl(input: IDecisionInput): IDecision {
   return { ...base, outcome: 'inconclusive', reasons };
 }
 
-function decideDelegationOnly(input: IDecisionInput): IDecision {
-  const { trials, taskIds, sharedTaskIds } = input;
+function decideBaselineOnly(input: IDecisionInput): IDecision {
+  const { trials, taskIds, sharedTaskIds, arm } = input;
   const perTask: ITaskDecision[] = taskIds.map((taskId) => ({
     taskId,
-    delegation: armTaskResult(trials, 'delegation', taskId),
+    treatment: armTaskResult(trials, arm, taskId),
   }));
-  const delegation = armTotals(trials, 'delegation', taskIds);
-  const shared = armTotals(trials, 'delegation', sharedTaskIds);
-  // Only the five shared tasks are in scope: the repository task has no baseline.
-  const shortSlots = shortSlotsOf(trials, ['delegation'], sharedTaskIds);
+  const treatment = armTotals(trials, arm, taskIds);
+  const shared = armTotals(trials, arm, sharedTaskIds);
+  // Only the five shared tasks are in scope: no other task has a baseline.
+  const shortSlots = shortSlotsOf(trials, [arm], sharedTaskIds);
   const base = {
-    form: 'delegation-only' as const,
+    arm,
+    form: 'baseline-only' as const,
     perTask,
-    delegation,
+    treatment,
     shortSlots,
     baseline: {
       baselineSharedPasses: BASELINE_SHARED_PASSES,
-      delegationSharedPasses: shared.passes,
-      delegationSharedCounted: shared.counted,
+      sharedPasses: shared.passes,
+      sharedCounted: shared.counted,
     },
   };
   if (shortSlots.length > 0) {
@@ -293,7 +306,7 @@ function decideDelegationOnly(input: IDecisionInput): IDecision {
       ...base,
       outcome: 'not-justified',
       reasons: [
-        `delegation passed ${shared.passes} of ${shared.counted} on the shared tasks, below the baseline's ${BASELINE_SHARED_PASSES}`,
+        `${arm} passed ${shared.passes} of ${shared.counted} on the shared tasks, below the baseline's ${BASELINE_SHARED_PASSES}`,
       ],
     };
   }
@@ -306,7 +319,34 @@ function decideDelegationOnly(input: IDecisionInput): IDecision {
   };
 }
 
-/** Applies the posted rule to the counted trials. */
+/** Applies the posted rule to the counted trials of one treatment arm. */
 export function decideTopology(input: IDecisionInput): IDecision {
-  return input.withControl ? decideWithControl(input) : decideDelegationOnly(input);
+  return input.withControl ? decideWithControl(input) : decideBaselineOnly(input);
+}
+
+export interface ICalibration {
+  readonly perTask: readonly {
+    readonly taskId: string;
+    readonly counted: number;
+    readonly passes: number;
+  }[];
+  /** The tasks the control passed some but not all of its counted trials on, in task order. */
+  readonly headroom: readonly string[];
+}
+
+/** The control's pass counts by task, and which tasks leave the single agent headroom. */
+export function calibrate(
+  trials: readonly ICountedTrial[],
+  taskIds: readonly string[],
+): ICalibration {
+  const perTask = taskIds.map((taskId) => {
+    const { counted, passes } = armTaskResult(trials, 'control', taskId);
+    return { taskId, counted, passes };
+  });
+  return {
+    perTask,
+    headroom: perTask
+      .filter((task) => task.passes > 0 && task.passes < task.counted)
+      .map((task) => task.taskId),
+  };
 }

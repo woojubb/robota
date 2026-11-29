@@ -106,7 +106,7 @@ test(
         ],
       );
       // With fewer than three counted trials per task and arm the outcome stays inconclusive.
-      assert.equal(summary.outcome, 'inconclusive');
+      assert.equal(summary.decisions.delegation?.outcome, 'inconclusive');
       // One admission, one upstream request, and every request carried the credential only to the loopback gateway.
       const admitted = (summary.bound as { callsAdmitted: number }).callsAdmitted;
       assert.ok(admitted > 4);

@@ -31,7 +31,6 @@ import {
   searchTree,
 } from './outcome-coding-image.js';
 import { planScriptedTrial } from './outcome-coding-scripts.js';
-import { ALL_CODING_TASKS } from './outcome-coding-tasks-repository.js';
 import type { ICodingTask } from './outcome-coding-tasks.js';
 import { createDockerLauncher } from './outcome-coding-trial.js';
 import { runContainerVerifier } from './outcome-coding-verify.js';
@@ -71,9 +70,13 @@ const dockerOps: IDockerOps = {
   }),
 };
 
-/** Builds the worker image from the pinned revision and refuses one that holds a solution or a verifier. */
+/**
+ * Builds the worker image from the pinned revision and refuses one that holds a solution or a
+ * verifier of the run's tasks. The search covers the run's own tasks: the repository task's fix
+ * lives in a package another arm needs, so it is removed from an image only when the run uses it.
+ */
 function imageRuntime(build: IBuildFlags): IDriverDeps['prepareRuntime'] {
-  return async ({ workDir }): Promise<IRuntime> => {
+  return async ({ workDir, tasks }): Promise<IRuntime> => {
     const dirty = spawnSync(
       'git',
       ['-C', build.source, 'status', '--porcelain', '--untracked-files=no'],
@@ -84,13 +87,13 @@ function imageRuntime(build: IBuildFlags): IDriverDeps['prepareRuntime'] {
         'The source checkout has uncommitted changes; commit them so the tested source is the pinned source',
       );
     }
-    const texts = forbiddenTexts(ALL_CODING_TASKS);
+    const texts = forbiddenTexts(tasks);
     const context = await assembleImageContext({
       source: build.source,
       revision: build.revision,
       directory: join(workDir, 'context'),
       nodeImage: build.nodeImage,
-      excludeFilesContaining: leakNeedles(ALL_CODING_TASKS),
+      excludeFilesContaining: leakNeedles(tasks),
     });
     const contextSearch = searchTree(context.tree, texts);
     if (contextSearch.hits.length > 0) {
@@ -149,8 +152,14 @@ async function main(): Promise<void> {
           }),
     });
     const { summary } = result;
+    const outcomes = Object.values(summary.decisions).map(
+      (decision) => `${decision.arm} ${decision.outcome}`,
+    );
+    if (summary.calibration !== undefined) {
+      outcomes.push(`calibration headroom [${summary.calibration.headroom.join(', ')}]`);
+    }
     console.log(
-      `\noutcome: ${summary.outcome}; slots closed ${summary.slotsClosed} of ${summary.slotsTotal}` +
+      `\noutcome: ${outcomes.join(', ')}; slots closed ${summary.slotsClosed} of ${summary.slotsTotal}` +
         `; halt: ${summary.halt?.kind ?? 'none'}; leak scan count: ${summary.leakScan?.leaks ?? 'not run'}` +
         `; cleanup: ${summary.cleanup.every((entry) => entry.ok) ? 'clean' : 'NOT CLEAN'}`,
     );
