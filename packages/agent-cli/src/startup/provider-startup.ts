@@ -1,4 +1,8 @@
-import { formatSupportedProviderTypes, type IProviderDefinition } from '@robota-sdk/agent-core';
+import {
+  formatSupportedProviderTypes,
+  type IProviderDefinition,
+  type TProviderDefinition,
+} from '@robota-sdk/agent-core';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
 import {
   applyProviderConfiguration,
@@ -235,7 +239,7 @@ function buildSetupInputFromArgs(args: IParsedCliArgs): IProviderSetupInput {
 }
 
 export function formatMissingProviderConfigMessage(
-  providerDefinitions: readonly IProviderDefinition[],
+  providerDefinitions: readonly TProviderDefinition[],
   cliName: string,
 ): string {
   return [
@@ -246,7 +250,7 @@ export function formatMissingProviderConfigMessage(
   ].join('\n');
 }
 
-function formatConfigureProviderExample(definition: IProviderDefinition, cliName: string): string {
+function formatConfigureProviderExample(definition: TProviderDefinition, cliName: string): string {
   const flags = [
     `${cliName} --configure-provider ${definition.type}`,
     `--type ${definition.type}`,

@@ -19,7 +19,12 @@ import { createFileTransportSettingsRepository } from '@robota-sdk/agent-framewo
 import { WsTransport } from '@robota-sdk/agent-transport/ws';
 
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
-import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  IToolWithEventService,
+  TExecutionProvider,
+  TPermissionMode,
+} from '@robota-sdk/agent-core';
 import type {
   IAgentDefinition,
   IFrameworkHost,
@@ -306,7 +311,7 @@ export interface IProductRuntimeSeamInput {
  * rather than assumed.
  */
 export interface IProductRuntimeOptions {
-  provider: IAIProvider;
+  provider: TExecutionProvider;
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;
   modelCommandToolPrefix?: string;

@@ -20,7 +20,7 @@ type TStandardSessionOptions = Extract<
   TInteractiveSessionOptions,
   { cwd: string; provider: unknown }
 >;
-type TTestProvider = TStandardSessionOptions['provider'];
+type TTestProvider = Extract<TStandardSessionOptions['provider'], { chat: unknown }>;
 type TChatResponse = Awaited<ReturnType<TTestProvider['chat']>>;
 type TToolCalls = Extract<TChatResponse, { role: 'assistant' }>['toolCalls'];
 type TResolvedConfig = NonNullable<TStandardSessionOptions['config']>;
