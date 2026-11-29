@@ -58,7 +58,7 @@ and resume bridge. Stop or device revocation withdraws the affected activation a
 late identity, enrollment and reconnect work cannot revive its authority or publish a stale pairing link. The host
 identity key devices pin is kept in the host credential store, never in a plain file; a malformed
 stored key fails closed rather than being replaced.
-The complete public CLI entry and shipped executable share diagnostic, crash and worker-dispatch policy; only the shipped executables also harden their own processes against inspection by programs of the same user, best effort and from when their entry runs, because that changes the whole process, which a host embedding the entry decides for itself. Each invocation owns the product environment inherited by its child processes. The CLI selects every user- and project-scoped path and identity a session needs — storage root,
+The complete public CLI entry and shipped executable share diagnostic, crash and worker-dispatch policy; only the shipped executables also harden their own processes against inspection by programs of the same user, best effort and from when their entry runs, because that changes the whole process, which a host embedding the entry decides for itself. On macOS the secure-mode processes that can hold read keys additionally refuse every debugger attach, as set out under keyring custody. Each invocation owns the product environment inherited by its child processes. The CLI selects every user- and project-scoped path and identity a session needs — storage root,
 presets, agent-definition roots, project settings layers, project-state layout, context-discovery
 permissions, plugin/skill/command roots, task-context directory, organization policy, keybindings,
 and display name — and passes them explicitly to the neutral SDK and framework packages, preserving
@@ -400,10 +400,14 @@ keys, and so does the holder's idle bound, counted from the last key typed at th
 nothing else, because the idle lock exists for a person who walked away. The passphrase is then
 asked on the secret terminal while the session has handed the terminal over, one question at a time,
 and never where nobody can answer or where a debugger inspector is open (a client of it reads what is
-typed and the keys it opens), so no command or tool the model runs opens the prompt and nothing typed there reaches the conversation. When an unlock catches a
+typed and the keys it opens), so no command or tool the model runs opens the prompt and nothing typed there reaches the conversation. On macOS the two secure-mode processes that can hold read keys, the terminal and the supervised runtime, refuse every debugger attach for their whole life before anything can unlock, so a program of the same user cannot read the keys from their memory. A developer who must debug one sets `__PRODUCT_ENV_PREFIX__ALLOW_DEBUGGER_ATTACH=1`; that process stays debuggable and in exchange opens no read keys, refusing an unlock or an owner grant with an error that names the variable. Debuggable and holding keys exclude each other: the refusal cannot be undone inside a process, so the keys are what is given up. When an unlock catches a
 swapped stored sealing key, a terminal may repair it with the credential, while a runtime receiving an
 owner grant reports it and leaves the file untouched; the exit status tells a repair that completed
 from one that did not.
+
+### Debugger attach in key-holding processes (macOS)
+
+`ptrace(PT_DENY_ATTACH)` is the macOS counterpart of the Linux non-dumpable attribute: a same-user `lldb -p` otherwise attaches to a stock Node process and reads its memory, keys included. It cannot be undone and makes the process undebuggable for good, so it is applied only where read keys can exist (the secure terminal and the supervised runtime, never print mode, `acp`, MCP over stdio or a command) and from the moment those processes are composed, before any unlock path can run. The developer opt-out trades the refusal for the keys instead of weakening it: a process cannot be both debuggable and key-holding, and an environment variable that merely lowered the protection would be one a program of the same user could set for a process it launches. When the call itself cannot be made (the native library does not load, or the kernel refuses), the process runs and may unlock, as on Linux, and the outcome is recorded: refusing would make secure mode unusable wherever the library is missing, and the keys are then no worse off than before the hardening existed. A process started under a debugger ends when it makes the call, which is the opt-out's case. Commands that unlock for their own short life (`secure verify`, attach commands) are not covered.
 
 ### MCP client composition
 

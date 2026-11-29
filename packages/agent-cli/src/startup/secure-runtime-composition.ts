@@ -9,6 +9,10 @@ import {
 import { productSecureMode, useProductKeyHolder } from '../product/session-sealing.js';
 import { userPaths } from '../product/user-paths.js';
 import { optionArgv } from '../utils/option-argv.js';
+import {
+  denyDebuggerAttachForReadKeys,
+  refuseReadKeysWhileDebuggable,
+} from '../secure/debugger-attach.js';
 import { processSurfaceOf } from './process-surface.js';
 
 import type { IRuntimeIdentity } from '@robota-sdk/agent-keyring';
@@ -41,7 +45,12 @@ export function startSecureRuntimeOrExit(
     },
     identity,
   );
-  if (started !== undefined) useProductKeyHolder(runtime, started.holder);
+  if (started !== undefined) {
+    // An owner hands this runtime read keys later; the refusal of debugger attach comes first.
+    denyDebuggerAttachForReadKeys({ environment: runtime.environment });
+    refuseReadKeysWhileDebuggable(started.holder);
+    useProductKeyHolder(runtime, started.holder);
+  }
   return started;
 }
 
@@ -79,6 +88,11 @@ export function registerLockedKeyHolder(
   } catch {
     // allow-fallback: without a readable sealing key nothing could be sealed; the stores refuse this process, which is the closed outcome
     return undefined;
+  }
+  // Only the terminal can ever unlock; the surfaces that hold no read key keep their debuggability.
+  if (unlocksAtTerminal(surface)) {
+    denyDebuggerAttachForReadKeys({ environment: runtime.environment });
+    refuseReadKeysWhileDebuggable(holder);
   }
   useProductKeyHolder(runtime, holder);
   return holder;

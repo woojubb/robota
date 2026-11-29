@@ -13,7 +13,7 @@ import { ArtifactLockedError } from '@robota-sdk/agent-core';
 import { SUPERVISED_SPAWNER_PAIR_FLAG } from '@robota-sdk/agent-local-host';
 import { createRuntimeIdentity } from '@robota-sdk/agent-keyring';
 import { FIXTURE_PASSPHRASE } from '@robota-sdk/agent-local-host/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   cleanupTestProductRuntimes,
@@ -23,6 +23,11 @@ import {
   enableSecureConversations,
   resolveSecureRuntime,
 } from '../../__tests__/helpers/secure-product-state.js';
+import {
+  DEBUGGER_ATTACH_OPT_OUT_ENV,
+  debuggerAttachState,
+  resetDebuggerAttachStateForTests,
+} from '../../secure/debugger-attach.js';
 import {
   overrideProductSecureMode,
   productKeyHolder,
@@ -34,7 +39,20 @@ import {
   startSecureRuntimeOrExit,
 } from '../secure-runtime-composition.js';
 
+// The wiring below is checked against a stand-in for the kernel call: running it for real would
+// make the test worker itself undebuggable on macOS (`debugger-attach-kernel.test.ts` runs it for real).
+const denyDebuggerAttachOnMacos = vi.hoisted(() => vi.fn(() => true));
+vi.mock('../../process-hardening.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../process-hardening.js')>()),
+  denyDebuggerAttachOnMacos,
+}));
+
 const homes: string[] = [];
+
+beforeEach(() => {
+  denyDebuggerAttachOnMacos.mockClear();
+  resetDebuggerAttachStateForTests();
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -255,5 +273,104 @@ describe('the locked key holder of the surfaces that run as their own process', 
 
     expect(productKeyHolder(runtime)).toBeUndefined();
     expect(() => resolveProductSessionSealing(runtime)).toThrow(REFUSAL);
+  });
+});
+
+describe('refusing debugger attach in the processes that can hold read keys', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const onDarwin = (): void => {
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+  };
+  afterEach(() => {
+    if (platform !== undefined) Object.defineProperty(process, 'platform', platform);
+  });
+  const SUPERVISED = [
+    'node',
+    'cli',
+    '--serve',
+    '--supervised-session-id',
+    'a',
+    SUPERVISED_SPAWNER_PAIR_FLAG,
+  ];
+
+  it('applies the call in the terminal before it can unlock', async () => {
+    onDarwin();
+    const runtime = await secureRuntime();
+
+    const holder = registerLockedKeyHolder(runtime, ['node', 'cli'], undefined);
+
+    expect(denyDebuggerAttachOnMacos).toHaveBeenCalledTimes(1);
+    expect(debuggerAttachState()).toBe('denied');
+    await holder?.unlock({ type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
+    expect(holder?.isUnlocked).toBe(true);
+  });
+
+  it('applies the call in a supervised runtime before an owner can hand it keys', async () => {
+    onDarwin();
+    exitSpy();
+    const runtime = await secureRuntime();
+
+    startSecureRuntimeOrExit(runtime, SUPERVISED, createRuntimeIdentity());
+
+    expect(denyDebuggerAttachOnMacos).toHaveBeenCalledTimes(1);
+    expect(debuggerAttachState()).toBe('denied');
+  });
+
+  it.each([
+    ['print mode', ['node', 'cli', '-p', 'hi']],
+    ['acp', ['node', 'cli', 'acp']],
+    ['MCP over stdio', ['node', 'cli', 'mcp', 'serve']],
+  ])('leaves %s debuggable: it never holds a read key', async (_surface, argv) => {
+    onDarwin();
+    const runtime = await secureRuntime();
+
+    registerLockedKeyHolder(runtime, argv, undefined);
+
+    expect(denyDebuggerAttachOnMacos).not.toHaveBeenCalled();
+    expect(debuggerAttachState()).toBe('not-applicable');
+  });
+
+  it('leaves a plain runtime and a command alone', async () => {
+    onDarwin();
+    const plain = createTestProductRuntime();
+    exitSpy();
+    startSecureRuntimeOrExit(plain, ['node', 'cli', '--serve'], undefined);
+    const runtime = await secureRuntime();
+    registerLockedKeyHolder(runtime, ['node', 'cli', 'session', 'list'], undefined);
+
+    expect(denyDebuggerAttachOnMacos).not.toHaveBeenCalled();
+  });
+
+  it('does nothing off macOS', async () => {
+    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    const runtime = await secureRuntime();
+
+    registerLockedKeyHolder(runtime, ['node', 'cli'], undefined);
+
+    expect(denyDebuggerAttachOnMacos).not.toHaveBeenCalled();
+    expect(debuggerAttachState()).toBe('not-applicable');
+  });
+
+  it('skips the call under the opt-out and then refuses to open read keys', async () => {
+    onDarwin();
+    const home = mkdtempSync(join(tmpdir(), 'locked-holder-optout-'));
+    homes.push(home);
+    const plain = createTestProductRuntime('test-product', {
+      HOME: home,
+      // The product-prefixed spelling, as a user sets it; the runtime folds it into the canonical name.
+      TEST_PRODUCT_ALLOW_DEBUGGER_ATTACH: '1',
+    });
+    await enableSecureConversations(plain);
+    const runtime = resolveSecureRuntime(plain);
+    expect(runtime.environment[DEBUGGER_ATTACH_OPT_OUT_ENV]).toBe('1');
+
+    const holder = registerLockedKeyHolder(runtime, ['node', 'cli'], undefined);
+
+    expect(denyDebuggerAttachOnMacos).not.toHaveBeenCalled();
+    expect(debuggerAttachState()).toBe('opted-out');
+    await expect(
+      holder?.unlock({ type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
+    ).rejects.toThrow(DEBUGGER_ATTACH_OPT_OUT_ENV);
+    expect(holder?.isUnlocked).toBe(false);
   });
 });
