@@ -1302,8 +1302,8 @@ importers:
         specifier: npm:@robota-sdk/agent-os@3.3.3
         version: 3.3.3(koffi@3.3.1)
       '@robota-sdk/agent-product':
-        specifier: npm:@robota-sdk/agent-product@3.8.0
-        version: 3.8.0
+        specifier: npm:@robota-sdk/agent-product@3.9.0
+        version: 3.9.0
       '@robota-sdk/agent-provider':
         specifier: npm:@robota-sdk/agent-provider@3.3.5
         version: 3.3.5(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
@@ -5043,8 +5043,8 @@ packages:
       koffi:
         optional: true
 
-  '@robota-sdk/agent-product@3.8.0':
-    resolution: {integrity: sha512-Yc4BqKEuUR1P2VMR0S0bxEQ2nOohZpMVKPtIdH5n5Y7+7EcUBUGzIqaO0gWVvnOI1EkLOZaC2Xt/JiI+NWarKQ==}
+  '@robota-sdk/agent-product@3.9.0':
+    resolution: {integrity: sha512-+kbKlB+ZOv3NQNqMTW2vZQdRAPyO4ZSw+q2cpyAWSAPRPi88LoFhieGkFyUc4+7XpulkjcEQc6c+RFxKhLPNRg==}
     engines: {node: '>=22.12.0'}
 
   '@robota-sdk/agent-provider@3.3.1':
@@ -15461,7 +15461,7 @@ snapshots:
     optionalDependencies:
       koffi: 3.3.1
 
-  '@robota-sdk/agent-product@3.8.0':
+  '@robota-sdk/agent-product@3.9.0':
     dependencies:
       '@robota-sdk/agent-core': 3.3.4
       '@robota-sdk/agent-framework': 3.3.7
