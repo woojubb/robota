@@ -152,6 +152,7 @@ test(
       const result = await runDriver(
         harness.config({
           arms: ['control', 'round-robin', 'ai-selector'],
+          tasks: ['bug-repair'],
           dryRun: true,
           decisionRuleUrl: undefined,
           deadlineMs: 90_000,

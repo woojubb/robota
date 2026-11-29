@@ -266,7 +266,10 @@ test('the roundtable arms run beside the control, in rotating order, each decide
       harness.gateway,
     );
     const result = await runDriver(
-      harness.config({ arms: ['control', 'round-robin', 'ai-selector'] }),
+      harness.config({
+        arms: ['control', 'round-robin', 'ai-selector'],
+        tasks: ['navigation', 'bug-repair'],
+      }),
       harness.deps({ runTrial: stub.run }),
     );
     assert.equal(result.exitCode, 0);
@@ -627,6 +630,8 @@ test('configurations the driver refuses', async () => {
       [{ tasks: ['csv', 'csv'] }, /task is listed twice/],
       [{ tasks: ['csv', 'no-such-task'] }, /Unknown task: no-such-task/],
       [{ rounds: 0 }, /rounds must be/],
+      [{ arms: ['control', 'round-robin'] }, /cannot run repository-fix/],
+      [{ arms: ['ai-selector'], tasks: ['csv', 'repository-fix'] }, /cannot run repository-fix/],
       [{ trialCap: 0 }, /trial cap/],
       [{ callCap: 1.5 }, /call cap/],
       [{ ceilingMicros: 0 }, /ceiling/],

@@ -29,7 +29,6 @@ import OpenAI from 'openai';
 
 import { childAgentDefinitions, createJobLimiter } from './outcome-delegation-limits.js';
 import { roleByMarker } from './outcome-delegation-roles.js';
-import { runRoundtableTrial } from './outcome-roundtable-run.js';
 import {
   encodeWorkerLine,
   parseHostLine,
@@ -183,6 +182,9 @@ async function main(): Promise<void> {
   };
 
   if (init.roundtable !== undefined) {
+    // Loaded only on this path: an image built for the repository task leaves out a file of the
+    // roundtable package, and the other arms must still start there.
+    const { runRoundtableTrial } = await import('./outcome-roundtable-run.js');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), init.abortAfterMs);
     const started = performance.now();
