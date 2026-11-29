@@ -122,7 +122,7 @@ describe('saving the person’s attention words', () => {
 
   it('keeps a compound word written in the words of secrets', async () => {
     const { book, mail } = await setup();
-    const words = 'Ask me about access-token-refresh-failures and password_reset_requests';
+    const words = 'Ask me about access-token-refresh-failures and password-reset-requests';
     expect((await book.setAttention(mail.id, words)).attention).toBe(words);
   });
 

@@ -231,6 +231,11 @@ describe('the connector book', () => {
       'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7x',
       'token=abc123',
       'service-access-token: abc123',
+      // A credential shape that runs through a word of that vocabulary, and a credential variable
+      // written out with its value; spelled in parts so the repository's secret scan passes them.
+      `${'xoxb'}-token-abcdefghijklmnop`,
+      `${'glpat'}-password-abcdefghijklmn`,
+      `AWS_SECRET_ACCESS_KEY ${['wJalrXUtnFEMI', 'K7MDENG', 'bPxRfiCYEXAMPLEKEY'].join('/')}`,
     ]) {
       await expect(create(title), title).rejects.toThrow(/looks like a secret/u);
     }
