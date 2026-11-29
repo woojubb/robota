@@ -386,6 +386,30 @@ It runs inside the same worker, relay and verifier; nothing about scoring change
   as a plain process; the opt-in `coding:offline` run repeats them through the container, the relay and the
   verifier container.
 
+## Roundtable arms
+
+Two more arms run the same tasks as a conversation of two agents, through the same worker, relay and verifier and
+under the same per-trial call cap, to compare a roundtable with one agent.
+
+- **Seats.** `src/outcome-roundtable-roles.ts` defines an `author` with the baseline's file tools and a `reviewer`
+  with read tools only; inside the worker (`src/outcome-roundtable-run.ts`) each is an agent session seated with
+  `sessionParticipant` from `@robota-sdk/agent-roundtable-robota/session`, holding only its own role's tools. The
+  task text is the conversation's purpose; a participant sees what the other said, quoted, and the files.
+- **Who speaks.** `round-robin` uses `roundRobin()`: author, reviewer, author. `ai-selector` uses `runtimeSelector`, an
+  agent with one decision tool that names the next speaker or finishes, within the same three-turn bound; it sees
+  what was said, never the files. Reaching the bound and the selector finishing are both normal ends; a failed turn
+  or selection fails the conversation and the trial (`not-completed`).
+- **Attribution and caps.** As in the delegation arm: every request is attributed to a role by the marker in its
+  system message, the worker trims and the relay refuses tools outside the role's set (the reviewer cannot write),
+  and an unattributed request stops the run. The measures add who spoke, how the conversation ended and the tools
+  each participant started; coordination is what the reviewer and the selector spent.
+- **Controls.** `src/outcome-roundtable-scripts.ts` scripts both arms in one flat script each: a pass, a reviewer
+  approving broken code, a reviewer trying to write, the call past the cap, and (AI selector) a decision naming no
+  participant; an unattributed call is a trial whose author prompt lacks its marker. The fast tests run them through
+  the real worker as a plain process; `coding:offline` repeats them through the container, the relay and the
+  verifier container, in an image built for a headroom task (the repository task's fix lives in the roundtable
+  package, so the first image leaves it out).
+
 ## Paid-run driver
 
 `src/outcome-live.ts` (`coding:live`) ties the ledger, the gateway client, the credential reader, the trial runner
@@ -394,7 +418,7 @@ Nothing here fixes a model, an endpoint or a provider: they are flags.
 
 ```bash
 pnpm --filter robota-capability-agent-eval coding:live \
-  --arms <delegation,control | delegation | control> [--tasks <id,...>] [--rounds <n>] \
+  --arms <comma-separated: delegation, control, round-robin, ai-selector> [--tasks <id,...>] [--rounds <n>] \
   --trial-cap <calls per trial> --call-cap <calls in the run> --ceiling-usd <dollars> \
   --evidence <folder outside the repository and outside the temporary directory> \
   --credential-file <file> --credential-name <NAME> \

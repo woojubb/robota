@@ -15,7 +15,7 @@
  */
 
 /** Every arm a trial may run; `control` is the single agent the treatment arms are compared with. */
-export const ARMS = ['delegation', 'control'] as const;
+export const ARMS = ['delegation', 'control', 'round-robin', 'ai-selector'] as const;
 export type TArm = (typeof ARMS)[number];
 export type TTreatmentArm = Exclude<TArm, 'control'>;
 export type TTopologyOutcome = 'justified' | 'not-justified' | 'inconclusive';

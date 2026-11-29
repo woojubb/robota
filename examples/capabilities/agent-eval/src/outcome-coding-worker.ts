@@ -32,7 +32,7 @@ import { roleByMarker } from './outcome-delegation-roles.js';
 import {
   encodeWorkerLine,
   parseHostLine,
-  type IDelegationInit,
+  type IRoleInit,
   type IRelayReply,
   type IWorkerInit,
   type IWorkerRequest,
@@ -81,13 +81,12 @@ function listen(): { init: Promise<IWorkerInit>; reply: (id: number) => Promise<
 function visibleToolsOnly(
   body: TJson,
   fallback: readonly string[],
-  delegation: IDelegationInit | undefined,
+  roles: readonly IRoleInit[] | undefined,
 ): TJson {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return body;
-  // In the delegation arm each role sees only its own tools; a request of no known role gets the
+  // In a multi-agent arm each role sees only its own tools; a request of no known role gets the
   // session's set and is refused by the host's attribution.
-  const allowed =
-    delegation === undefined ? fallback : (roleByMarker(delegation.roles, body)?.tools ?? fallback);
+  const allowed = roles === undefined ? fallback : (roleByMarker(roles, body)?.tools ?? fallback);
   const { tools, ...rest } = body as { readonly [key: string]: TJson };
   if (!Array.isArray(tools)) return body;
   const kept = tools.filter((tool) => {
@@ -125,6 +124,14 @@ async function main(): Promise<void> {
   process.env.GIT_DISCOVERY_ACROSS_FILESYSTEM = '1';
   prepareWorkspace(init);
 
+  const roles =
+    init.delegation?.roles ??
+    (init.roundtable === undefined
+      ? undefined
+      : [
+          ...init.roundtable.participants,
+          ...(init.roundtable.selectorRole === undefined ? [] : [init.roundtable.selectorRole]),
+        ]);
   let sequence = 0;
   const client = new OpenAI({
     apiKey: 'relay-holds-the-credential',
@@ -140,7 +147,7 @@ async function main(): Promise<void> {
         body: visibleToolsOnly(
           JSON.parse(String(options?.body ?? 'null')) as TJson,
           init.allowedTools,
-          init.delegation,
+          roles,
         ),
       });
       const answer = await waiting;
@@ -150,26 +157,77 @@ async function main(): Promise<void> {
       });
     },
   });
-  const provider = new OpenAIProvider({
-    client,
-    baseURL: baseUrlFor(init.endpoint),
-    defaultModel: init.model,
-    apiSurface: 'chat-completions',
-  });
-  // Completed headless turns only: keep the native non-streaming adapter and the pinned settings.
-  const chat = provider.chat.bind(provider);
-  provider.chat = (messages, options) => {
-    provider.onTextDelta = undefined;
-    return chat(messages, {
-      ...options,
-      onTextDelta: undefined,
-      maxTokens: init.maxTokens,
-      temperature: init.temperature,
+  const relayProvider = (): OpenAIProvider => {
+    const provider = new OpenAIProvider({
+      client,
+      baseURL: baseUrlFor(init.endpoint),
+      defaultModel: init.model,
+      apiSurface: 'chat-completions',
     });
+    // Completed headless turns only: keep the native non-streaming adapter and the pinned settings.
+    const chat = provider.chat.bind(provider);
+    provider.chat = (messages, options) => {
+      provider.onTextDelta = undefined;
+      return chat(messages, {
+        ...options,
+        onTextDelta: undefined,
+        maxTokens: init.maxTokens,
+        temperature: init.temperature,
+      });
+    };
+    provider.chatStream = async function* (messages, options) {
+      yield await provider.chat(messages, options);
+    };
+    return provider;
   };
-  provider.chatStream = async function* (messages, options) {
-    yield await provider.chat(messages, options);
-  };
+
+  if (init.roundtable !== undefined) {
+    // Loaded only on this path: an image built for the repository task leaves out a file of the
+    // roundtable package, and the other arms must still start there.
+    const { runRoundtableTrial } = await import('./outcome-roundtable-run.js');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), init.abortAfterMs);
+    const started = performance.now();
+    let result: IWorkerResult;
+    try {
+      const run = await runRoundtableTrial({
+        init,
+        roundtable: init.roundtable,
+        providerFor: () => relayProvider(),
+        signal: controller.signal,
+      });
+      result = {
+        kind: 'result',
+        completed: run.completed,
+        interrupted: run.interrupted,
+        response: run.response,
+        toolCalls: run.toolCalls,
+        toolNames: run.toolNames,
+        usage: null,
+        elapsedMs: performance.now() - started,
+        ...(run.error === undefined ? {} : { error: run.error }),
+        roundtable: run.report,
+      };
+    } catch (error) {
+      result = {
+        kind: 'result',
+        completed: false,
+        interrupted: false,
+        response: '',
+        toolCalls: 0,
+        toolNames: [],
+        usage: null,
+        elapsedMs: performance.now() - started,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+    emit(result);
+    process.exit(0);
+  }
+
+  const provider = relayProvider();
 
   const trust = createNodeWorkspaceTrustService(join(init.homeDir, 'trust.json'), {
     sessions: '.bench-state/sessions',

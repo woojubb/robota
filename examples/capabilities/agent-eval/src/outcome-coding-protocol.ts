@@ -13,8 +13,8 @@ export type TJson =
 
 export type TJsonObject = { readonly [key: string]: TJson };
 
-/** One role of the delegation arm, as data the worker needs: no task, solution or verifier text. */
-export interface IDelegationRoleInit {
+/** One role of a multi-agent arm, as data the worker needs: no task, solution or verifier text. */
+export interface IRoleInit {
   readonly name: string;
   /** Text the role's system message carries, by which both sides recognize the role. */
   readonly marker: string;
@@ -29,7 +29,7 @@ export interface IDelegationRoleInit {
 export interface IDelegationInit {
   /** The role the session itself runs as; every other role is a child job. */
   readonly parent: string;
-  readonly roles: readonly IDelegationRoleInit[];
+  readonly roles: readonly IRoleInit[];
   /** Most child jobs the trial may start; one more is refused and recorded. */
   readonly maxJobs: number;
 }
@@ -45,6 +45,31 @@ export interface IDelegationReport {
     readonly startMs: number;
     readonly endMs: number | null;
   }[];
+}
+
+/** How a roundtable arm chooses the next speaker. */
+export type TRoundtableSelector = 'round-robin' | 'ai';
+
+export interface IRoundtableInit {
+  readonly selector: TRoundtableSelector;
+  /** The participants in seating order (round-robin follows it). */
+  readonly participants: readonly IRoleInit[];
+  /** The selector's role, for an `ai` selector: its system message, and its one decision tool. */
+  readonly selectorRole?: IRoleInit;
+  /** Most participant turns the conversation may run. */
+  readonly maxTurns: number;
+}
+
+/** What the worker observed of a roundtable conversation. */
+export interface IRoundtableReport {
+  /** The run's end: `completed`, `limited`, `cancelled`, `failed` or `waiting`. */
+  readonly status: string;
+  /** The selector's reason to finish, the limit reached, or the failure message. */
+  readonly reason?: string;
+  /** Who spoke, in turn order. */
+  readonly speakers: readonly string[];
+  /** Tool calls each participant's session started, failed ones included. */
+  readonly toolCallsByRole: Readonly<Record<string, number>>;
 }
 
 /** Everything the worker needs to run one trial, supplied at runtime and never compiled in. */
@@ -70,6 +95,8 @@ export interface IWorkerInit {
   readonly abortAfterMs: number;
   /** Present for the delegation arm: the roles, and the child job limit. */
   readonly delegation?: IDelegationInit;
+  /** Present for a roundtable arm: the participants, the selector and the turn bound. */
+  readonly roundtable?: IRoundtableInit;
 }
 
 export interface IWorkerRequest {
@@ -98,6 +125,7 @@ export interface IWorkerResult {
   readonly elapsedMs: number;
   readonly error?: string;
   readonly delegation?: IDelegationReport;
+  readonly roundtable?: IRoundtableReport;
 }
 
 export function encodeHostLine(message: IWorkerInit | IRelayReply): string {
@@ -151,6 +179,9 @@ export function parseWorkerLine(line: string): IWorkerRequest | IWorkerResult | 
       ...(typeof value.error === 'string' ? { error: value.error } : {}),
       ...(isObject(value.delegation)
         ? { delegation: value.delegation as unknown as IDelegationReport }
+        : {}),
+      ...(isObject(value.roundtable)
+        ? { roundtable: value.roundtable as unknown as IRoundtableReport }
         : {}),
     };
   }

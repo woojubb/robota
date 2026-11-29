@@ -20,13 +20,15 @@ import type { ICodingTaskDefinition } from './outcome-coding-tasks.js';
  */
 
 const EXAMPLE_DIR = 'examples/capabilities/agent-eval';
-/** The only example files that reach the image: its manifest and the worker with its protocol. */
+/** The only example files that reach the image: its manifest and the worker with its protocol and roles. */
 const EXAMPLE_KEPT_FILES = ['package.json', 'tsconfig.json'];
 const WORKER_FILES = [
   'src/outcome-coding-worker.ts',
   'src/outcome-coding-protocol.ts',
   'src/outcome-delegation-limits.ts',
   'src/outcome-delegation-roles.ts',
+  'src/outcome-roundtable-roles.ts',
+  'src/outcome-roundtable-run.ts',
 ];
 /** Directories removed from the export entirely. */
 const EXCLUDED_DIRECTORIES = ['research'];

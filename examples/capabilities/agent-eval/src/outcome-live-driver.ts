@@ -243,6 +243,21 @@ function validateConfig(config: IDriverConfig): void {
     if (unknown.length > 0) fail(`Unknown task: ${unknown.join(', ')}`);
   }
   if (config.rounds !== undefined) positiveRounds(config.rounds, fail);
+  // A task taken from a real fix has that fix's files left out of the worker image; the repository
+  // task's fix lives in the package the roundtable arms run, so they cannot share a run with it.
+  const roundtableArms = config.arms.filter(
+    (arm) => arm === 'round-robin' || arm === 'ai-selector',
+  );
+  const fixTasks = (
+    config.tasks === undefined
+      ? ALL_CODING_TASKS
+      : KNOWN_CODING_TASKS.filter((task) => config.tasks?.includes(task.id))
+  ).filter((task) => task.leakNeedles !== undefined);
+  if (roundtableArms.length > 0 && fixTasks.length > 0) {
+    fail(
+      `The ${roundtableArms.join(', ')} arm cannot run ${fixTasks.map((task) => task.id).join(', ')}: its fix lives in the roundtable package the image must keep`,
+    );
+  }
   const positive = (value: number, name: string): void => {
     if (!Number.isSafeInteger(value) || value <= 0) fail(`The ${name} must be a positive integer`);
   };
@@ -805,6 +820,8 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
           ...(config.deadlineMs === undefined ? {} : { deadlineMs: config.deadlineMs }),
           maxCalls: config.trialCap,
           ...(slot.arm === 'delegation' ? { delegation: {} } : {}),
+          ...(slot.arm === 'round-robin' ? { roundtable: { selector: 'round-robin' } } : {}),
+          ...(slot.arm === 'ai-selector' ? { roundtable: { selector: 'ai' } } : {}),
           evidenceFile: join(evidenceDir, OBSERVATIONS_DIR, `${trialId}.json`),
           trialName: `robota-eval-live-${trialId}-${process.pid}`,
         };

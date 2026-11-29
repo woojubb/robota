@@ -7,7 +7,9 @@ import type { Readable, Writable } from 'node:stream';
 import {
   encodeHostLine,
   parseWorkerLine,
-  type IDelegationRoleInit,
+  type IRoleInit,
+  type IRoundtableInit,
+  type TRoundtableSelector,
   type IWorkerInit,
   type IWorkerResult,
   type TJsonObject,
@@ -41,6 +43,11 @@ import {
   PARENT_ROLE,
   unionTools,
 } from './outcome-delegation-roles.js';
+import {
+  ROUNDTABLE_MAX_TURNS,
+  roundtableRoles,
+  SELECTOR_ROLE,
+} from './outcome-roundtable-roles.js';
 
 /** Where the worker sees the task tree, its throwaway git repository and its disposable state. */
 export interface IWorkerPaths {
@@ -201,7 +208,16 @@ export interface IDelegationTrialSpec {
   /** Most child jobs; defaults to the arm's limit of three. */
   readonly maxJobs?: number;
   /** Replaces the standard roles; used by controls that break one on purpose. */
-  readonly roles?: readonly IDelegationRoleInit[];
+  readonly roles?: readonly IRoleInit[];
+}
+
+/** Selects a roundtable arm for a trial: two participants and how the next speaker is chosen. */
+export interface IRoundtableTrialSpec {
+  readonly selector: TRoundtableSelector;
+  /** Most participant turns; defaults to the arm's bound. */
+  readonly maxTurns?: number;
+  /** Replaces the standard roles; used by controls that break one on purpose. */
+  readonly roles?: readonly IRoleInit[];
 }
 
 export interface ITrialSpec {
@@ -223,6 +239,7 @@ export interface ITrialSpec {
   /** Most upstream attempts in the trial, every arm alike; defaults to the shared cap. */
   readonly maxCalls?: number;
   readonly delegation?: IDelegationTrialSpec;
+  readonly roundtable?: IRoundtableTrialSpec;
   /** When set, the verifier's observation is written here exactly once, named after the trial. */
   readonly evidenceFile?: string;
   readonly trialName: string;
@@ -328,10 +345,29 @@ export async function runTrial(spec: ITrialSpec): Promise<ITrialRecord> {
     const launched = spec.launch({ name: spec.trialName, trialDir, tree });
     const worker = launched.worker;
     const maxJobs = spec.delegation?.maxJobs ?? MAX_CHILD_JOBS;
-    const roles =
+    const delegation =
       spec.delegation === undefined
         ? undefined
         : [...(spec.delegation.roles ?? delegationRoles(launched.paths.projectDir))];
+    const table = spec.roundtable;
+    const tableRoles =
+      table === undefined
+        ? undefined
+        : [...(table.roles ?? roundtableRoles(launched.paths.projectDir, table.selector))];
+    const roundtable: IRoundtableInit | undefined =
+      table === undefined || tableRoles === undefined
+        ? undefined
+        : {
+            selector: table.selector,
+            participants: tableRoles.filter((role) => role.name !== SELECTOR_ROLE),
+            ...(tableRoles.some((role) => role.name === SELECTOR_ROLE)
+              ? {
+                  selectorRole: tableRoles.find((role) => role.name === SELECTOR_ROLE) as IRoleInit,
+                }
+              : {}),
+            maxTurns: table.maxTurns ?? ROUNDTABLE_MAX_TURNS,
+          };
+    const roles = delegation ?? tableRoles;
     const relay = createCodingRelay(
       {
         endpoint: spec.endpoint,
@@ -352,22 +388,29 @@ export async function runTrial(spec: ITrialSpec): Promise<ITrialRecord> {
     const stdoutLineLimit = (spec.policy?.maxBodyBytes ?? MAX_BODY_BYTES) + LINE_OVERHEAD_BYTES;
     const init: IWorkerInit = {
       kind: 'init',
+      // A roundtable's purpose is the task text itself; the delegation parent gets a procedure.
       prompt:
-        roles === undefined ? spec.task.prompt : delegationParentPrompt(spec.task.prompt, maxJobs),
+        delegation === undefined
+          ? spec.task.prompt
+          : delegationParentPrompt(spec.task.prompt, maxJobs),
       model: spec.model,
       endpoint: spec.endpoint,
       ...launched.paths,
+      // Each roundtable participant carries its own system message; this one is unused there.
       systemPrompt:
-        roles === undefined
+        delegation === undefined
           ? codingSystemPrompt(launched.paths.projectDir)
-          : (roles.find((role) => role.name === PARENT_ROLE)?.systemPrompt ?? ''),
+          : (delegation.find((role) => role.name === PARENT_ROLE)?.systemPrompt ?? ''),
       allowedTools: roles === undefined ? BASELINE_SETTINGS.allowedTools : unionTools(roles),
       deniedTools: BASELINE_SETTINGS.deniedTools,
       maxTurns: BASELINE_SETTINGS.maxTurns,
       maxTokens: BASELINE_SETTINGS.maxTokens,
       temperature: BASELINE_SETTINGS.temperature,
       abortAfterMs: deadlineMs,
-      ...(roles === undefined ? {} : { delegation: { parent: PARENT_ROLE, roles, maxJobs } }),
+      ...(delegation === undefined
+        ? {}
+        : { delegation: { parent: PARENT_ROLE, roles: delegation, maxJobs } }),
+      ...(roundtable === undefined ? {} : { roundtable }),
     };
     worker.stdin.on('error', () => undefined);
     const noteDiagnostic = (line: string): void => {
@@ -432,7 +475,12 @@ export async function runTrial(spec: ITrialSpec): Promise<ITrialRecord> {
     await chain;
 
     const observation = await spec.verify(spec.task, tree);
-    const measures = measureTrial(relay.log, result?.delegation, Date.now() - started);
+    const measures = measureTrial(
+      relay.log,
+      result?.delegation,
+      Date.now() - started,
+      result?.roundtable,
+    );
     // Written once, before scoring: the observation and what the trial spent, side by side.
     if (spec.evidenceFile !== undefined) {
       writeObservationOnce(spec.evidenceFile, { ...observation, measures });
@@ -443,7 +491,7 @@ export async function runTrial(spec: ITrialSpec): Promise<ITrialRecord> {
       toolCalls: result?.toolCalls ?? 0,
       capReached: relay.capReached(),
       stopped: relay.stopReason() !== undefined,
-      ...(roles === undefined
+      ...(delegation === undefined
         ? {}
         : {
             childCalls: relay.log.filter(

@@ -1,7 +1,7 @@
 import type { IAgentDefinition, TSubagentRunnerFactory } from '@robota-sdk/agent-framework';
 import type { FunctionTool } from '@robota-sdk/agent-core';
 
-import type { IDelegationReport, IDelegationRoleInit } from './outcome-coding-protocol.js';
+import type { IDelegationReport, IRoleInit } from './outcome-coding-protocol.js';
 
 /**
  * Wraps the runtime's subagent runner factory for the delegation arm, inside the worker. It
@@ -23,7 +23,7 @@ export interface IJobLimiter {
 
 /** The agent definitions the runtime offers the model, one per child role. */
 export function childAgentDefinitions(
-  roles: readonly IDelegationRoleInit[],
+  roles: readonly IRoleInit[],
   parent: string,
   model: string,
 ): IAgentDefinition[] {
