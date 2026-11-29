@@ -1,0 +1,55 @@
+{
+  "taskId": "wrap",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/wrap.mjs",
+      "sha256": "e60136b7c26c6fa1c03971ab0e200325885e781e73cf16a0860c5bd6b8b8d34c",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 6309,
+        "completionTokens": 2691,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 13729
+      }
+    },
+    "total": {
+      "calls": 3,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 6309,
+      "completionTokens": 2691,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 13729
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 47940
+  }
+}

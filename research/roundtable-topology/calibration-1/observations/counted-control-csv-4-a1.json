@@ -1,0 +1,55 @@
+{
+  "taskId": "csv",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/csv.mjs",
+      "sha256": "1cd6d4d2025aa4d703f4d8d23e433da4974d26e8b63d079c487849aea8a17b25",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 6592,
+        "completionTokens": 3391,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 20796
+      }
+    },
+    "total": {
+      "calls": 3,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 6592,
+      "completionTokens": 3391,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 20796
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 52385
+  }
+}

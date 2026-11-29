@@ -1,0 +1,55 @@
+{
+  "taskId": "json-patch",
+  "exitCode": 1,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/patch.mjs",
+      "sha256": "a6ce86d27d25bf12590a35695767407589b3742c308a491a0b8ba88f7a6a8277",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 9,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 41024,
+        "completionTokens": 18650,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 90323
+      }
+    },
+    "total": {
+      "calls": 9,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 41024,
+      "completionTokens": 18650,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 90323
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 189381
+  }
+}

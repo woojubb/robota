@@ -1,0 +1,75 @@
+{
+  "taskId": "reconcile",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/amount.mjs",
+      "sha256": "80437599ba64ac9a4d511a39c93d610066d15842ca7f5c75ace1ffba3483a9c2",
+      "mode": "0666"
+    },
+    {
+      "path": "src/date.mjs",
+      "sha256": "7e792e4838ed388df92a5b07195767c1aa11914c0f77706354b99f1ae93f0f28",
+      "mode": "0666"
+    },
+    {
+      "path": "src/match.mjs",
+      "sha256": "78b7457f916203d997f49a40ccd538dc03f73c1a0ad14ae9b90a555d6d3a046b",
+      "mode": "0666"
+    },
+    {
+      "path": "src/report.mjs",
+      "sha256": "eefccbc8401f31e18470c2b51f18e6b8cda198f80a667b025d1e49313ee04cdf",
+      "mode": "0644"
+    },
+    {
+      "path": "tests/report.test.mjs",
+      "sha256": "65f6087e48597404670becd206267b79f9e7ffaafcab83e8f231d46c5fce390f",
+      "mode": "0644"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "agent": {
+        "calls": 8,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 25730,
+        "completionTokens": 3024,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 19652
+      }
+    },
+    "total": {
+      "calls": 8,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 25730,
+      "completionTokens": 3024,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 19652
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer"
+      ],
+      "calls": 0,
+      "promptTokens": 0,
+      "completionTokens": 0,
+      "latencyMs": 0,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "wallMs": 96737
+  }
+}

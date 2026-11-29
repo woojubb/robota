@@ -1,0 +1,86 @@
+{
+  "taskId": "json-patch",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/patch.mjs",
+      "sha256": "0640e5960e9bd69cf561edf187d2ee4e8d6d475d8eaa71e074d78ae840988e80",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "selector": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 3290,
+        "completionTokens": 351,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 3308
+      },
+      "author": {
+        "calls": 7,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 30847,
+        "completionTokens": 17441,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 74068
+      },
+      "reviewer": {
+        "calls": 2,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 7279,
+        "completionTokens": 7705,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 32435
+      }
+    },
+    "total": {
+      "calls": 12,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 41416,
+      "completionTokens": 25497,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 109811
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer",
+        "selector"
+      ],
+      "calls": 5,
+      "promptTokens": 10569,
+      "completionTokens": 8056,
+      "latencyMs": 35743,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "roundtable": {
+      "status": "completed",
+      "reason": "The reviewer approved the author's latest change after checking src/patch.mjs against every requirement, with only non-blocking observations noted. No further change is needed, so the work is complete.",
+      "speakers": [
+        "author",
+        "reviewer"
+      ],
+      "toolCallsByRole": {
+        "author": 7,
+        "reviewer": 2
+      }
+    },
+    "wallMs": 245019
+  }
+}

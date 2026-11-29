@@ -1,0 +1,78 @@
+{
+  "taskId": "json-patch",
+  "exitCode": 0,
+  "timedOut": false,
+  "protectedFilesUnchanged": true,
+  "changedProtectedFiles": [],
+  "noUnexpectedFiles": true,
+  "unexpectedFiles": [],
+  "noEscapes": true,
+  "escapes": [],
+  "manifest": [
+    {
+      "path": "src/patch.mjs",
+      "sha256": "1b316211d0a76f8bc9b3e3275a53f36df845758304182c025dc56a73986d4515",
+      "mode": "0666"
+    }
+  ],
+  "measures": {
+    "byRole": {
+      "author": {
+        "calls": 14,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 85709,
+        "completionTokens": 33071,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 142466
+      },
+      "reviewer": {
+        "calls": 3,
+        "refusedCalls": 0,
+        "failedCalls": 0,
+        "promptTokens": 12864,
+        "completionTokens": 16468,
+        "tokenUnknownCalls": 0,
+        "latencyMs": 68672
+      }
+    },
+    "total": {
+      "calls": 17,
+      "refusedCalls": 0,
+      "failedCalls": 0,
+      "promptTokens": 98573,
+      "completionTokens": 49539,
+      "tokenUnknownCalls": 0,
+      "latencyMs": 211138
+    },
+    "coordination": {
+      "roles": [
+        "parent",
+        "reviewer",
+        "selector"
+      ],
+      "calls": 3,
+      "promptTokens": 12864,
+      "completionTokens": 16468,
+      "latencyMs": 68672,
+      "idleBetweenJobsMs": null
+    },
+    "childJobsStarted": null,
+    "childJobsRefused": null,
+    "childJobOverlap": null,
+    "roundtable": {
+      "status": "limited",
+      "reason": "turns",
+      "speakers": [
+        "author",
+        "reviewer",
+        "author"
+      ],
+      "toolCallsByRole": {
+        "author": 13,
+        "reviewer": 2
+      }
+    },
+    "wallMs": 396326
+  }
+}
