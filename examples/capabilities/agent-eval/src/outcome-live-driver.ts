@@ -141,6 +141,7 @@ export interface IDriverConfig {
   readonly dryRun: boolean;
   /** Host directory the container daemon can mount; the trials' working directory is made in it. */
   readonly baseDir: string;
+  /** Wall time one trial may take, every arm alike; default: the baseline's. */
   readonly deadlineMs?: number;
 }
 
@@ -1016,6 +1017,7 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
       resume: config.resume,
       tasks: taskIds,
       trialsPerTask,
+      deadlineMs: config.deadlineMs ?? BASELINE_SETTINGS.abortAfterMs,
       credential: credential === undefined ? 'absent' : 'present',
     },
     commit,

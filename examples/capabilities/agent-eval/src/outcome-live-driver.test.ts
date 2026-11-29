@@ -324,6 +324,26 @@ test('role routes reach only the roundtable arm’s trials; the other arms keep 
   });
 });
 
+test('the trial deadline reaches every arm’s trials alike and is recorded', async () => {
+  await withHarness(async (harness) => {
+    const stub = stubTrials(() => ({ calls: [{}] }), harness.gateway);
+    const deadlines = new Set<number | undefined>();
+    const result = await runDriver(
+      harness.config({ arms: ['control', 'round-robin'], tasks: ['csv'], deadlineMs: 1_200_000 }),
+      harness.deps({
+        plan: undefined,
+        runTrial: async (spec) => {
+          deadlines.add(spec.deadlineMs);
+          return stub.run(spec);
+        },
+      }),
+    );
+    assert.equal(result.exitCode, 0);
+    assert.deepEqual([...deadlines], [1_200_000]);
+    assert.equal(result.summary.config.deadlineMs, 1_200_000);
+  });
+});
+
 test('every other non-pass counts and is never replaced by a recovery trial', async () => {
   await withHarness(async (harness) => {
     const scripts: Record<number, ITrialScript> = {
