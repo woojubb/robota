@@ -1,5 +1,27 @@
 # @robota-sdk/agent-session
 
+## 3.3.0
+### Minor Changes
+
+- 91548d1: A session built on a managed provider isolates the host's helper requests from it. `createSession` accepts a managed execution provider together with an explicit model-step `helperProvider` (a managed one is refused with `ManagedHelperProviderError`; none is ever inferred from environment variables or defaults) and omits the provider timeout the managed run refuses. A managed provider may declare `isolatesHelperRequests`; only then, and only with a classifier built from the helper, does `auto` mode run, and otherwise it is refused with a message naming what to configure. Session naming uses the helper or leaves the session unnamed with one visible notice instead of failing silently. Compaction under a managed provider is refused with a reason and does not end continuation.
+- 4df38ca: `@robota-sdk/agent-session/node` gains `NodeExecutionJournalStore`, a durable, append-only, fsynced and idempotent execution journal kept in the session store's directory (`journals/<session>/`). Each execution can be sealed (`completed`, `failed`, `abandoned`), which refuses further appends; a torn or corrupt journal is refused rather than repaired and can still be abandoned without being opened. The main entry exports the neutral `IExecutionJournalStore` / `ISessionExecutionJournal` ports and `ExecutionJournalStoreError`. Deleting a session in `NodeSessionStore` also removes its journals.
+- b9a02ec: Managed turns can be journaled durably and recovered safely. `@robota-sdk/agent-session` adds `runJournaledTurn` (a managed turn through an `ISessionExecutionJournal`, sealed when it settles, refused behind an unresolved execution) and `abandonUnresolvedExecutions` (seals an unfinished execution as abandoned, so it can never be resumed, and reports what may already have happened outside), plus `Session.holdUnresolvedExecutions` / `releaseUnresolvedExecutions` for a crash the session's own history cannot show. `@robota-sdk/agent-framework`'s interactive session accepts a managed `provider`, an explicit `helperProvider` and an `executionJournals` store: a managed turn runs through the journal, a model-step turn is unchanged, unfinished executions found at start refuse input, and every code rewind ends the managed continuation. It gains `abandonUnresolvedExecutions()` on the command host and the `ABANDON_EXECUTION_COMMAND_DESCRIPTION` constant. `@robota-sdk/agent-product` adds the user-only `/abandon-execution` command, never offered to the model.
+- 9d2777d: Managed-run providers are an opt-in, fail-closed execution form. A provider with `kind: 'managed-run'` owns its native loop and submits each complete tool batch to a turn-scoped host port; the host keeps admission, durable journaling and cancellation, and requires a readable journal and a claimed Session. By default only a fresh conversation runs. A provider that declares `continuation: 'live-process'` may continue later turns on the same live native process: `Session` holds an in-memory `IManagedConnectionBinding` (Session id, connection id, committed revision, settled-action frontier and used frame identities), gives it to the provider with each turn, and records the next revision only from acknowledged journal appends so a committed turn is never reported as failed afterwards. A continuation is refused, with a distinct message per cause, when the Session is reconstructed, the process was lost, a turn failed uncommitted, the provider, model, history or tool projection changed, or a frame or native call identity repeats an earlier turn's. It also ends on a provider or model swap, a history replacement and the new `Session.invalidateManagedContinuation()`, which a host calls after a code rewind. Compaction under a managed provider is refused without ending the connection.
+
+### Patch Changes
+
+- 1ce4329: The execution journal store takes its value codec from agent-core instead of a private copy.
+- a9d1131: Every tool call of a run now receives the run's session id in its `IToolExecutionContext.sessionId`, including calls in parallel batches and in journaled continuations (`resume`, `resumeToolCalls`, which gain an optional `sessionId`). Before, only plugin hooks saw an id, so a tool that records its source conversation, such as a saved wiki claim, recorded none. A `sessionId` a direct caller sets on the context still wins. A session passes its own id when it resumes a run.
+- Updated dependencies [1ce4329]
+- Updated dependencies [91548d1]
+- Updated dependencies [9d2777d]
+- Updated dependencies [7e88f38]
+- Updated dependencies [816a38c]
+- Updated dependencies [a9d1131]
+  - @robota-sdk/agent-core@3.3.4
+  - @robota-sdk/agent-os@3.3.3
+  - @robota-sdk/agent-interface@3.3.3
+
 ## 3.2.8
 ### Patch Changes
 

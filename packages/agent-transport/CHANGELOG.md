@@ -1,5 +1,20 @@
 # @robota-sdk/agent-transport
 
+## 4.1.0
+### Minor Changes
+
+- 816a38c: A rewritten conversation reaches attached clients as `history_changed` with `rewritten: true`, and the wire decoder accepts the field; ACP clients ignore it.
+
+### Patch Changes
+
+- Updated dependencies [1ce4329]
+- Updated dependencies [91548d1]
+- Updated dependencies [9d2777d]
+- Updated dependencies [816a38c]
+- Updated dependencies [a9d1131]
+  - @robota-sdk/agent-core@3.3.4
+  - @robota-sdk/agent-interface@3.3.3
+
 ## 4.0.0
 ### Major Changes
 

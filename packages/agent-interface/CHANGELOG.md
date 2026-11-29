@@ -1,5 +1,10 @@
 # @robota-sdk/agent-interface
 
+## 3.3.3
+### Patch Changes
+
+- 816a38c: A session can announce that text in its conversation was redacted in place, so every surface re-reads its transcript.
+
 ## 3.3.2
 ### Patch Changes
 
