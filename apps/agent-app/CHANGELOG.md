@@ -1,5 +1,27 @@
 # @robota-sdk/agent-app
 
+## 3.0.17
+### Patch Changes
+
+- 19a2555: The desktop frames its bundled app sandbox page under that page's own policy, so an app view now says it is unavailable on an engine without native network isolation instead of showing an empty frame.
+- Updated dependencies [5c501bb]
+- Updated dependencies [eff2dab]
+- Updated dependencies [75ca40a]
+- Updated dependencies [4ec3bc7]
+- Updated dependencies [089164c]
+- Updated dependencies [cddd74a]
+- Updated dependencies [def5b2a]
+- Updated dependencies [4c7547e]
+- Updated dependencies [660980f]
+- Updated dependencies [c0b52b1]
+- Updated dependencies [6dba2e3]
+- Updated dependencies [8827ecc]
+- Updated dependencies [2089d9b]
+- Updated dependencies [d212bcf]
+- Updated dependencies [637e15f]
+- Updated dependencies [d40a8db]
+  - @robota-sdk/agent-cli@4.1.0
+
 ## 3.0.16
 ### Patch Changes
 
