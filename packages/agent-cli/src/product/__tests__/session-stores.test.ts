@@ -3,16 +3,27 @@
  * secure conversation is not switched on, so the answer is plain and every store the factory builds
  * writes plain bytes: the pretty-printed record envelope and the prompt-history lines.
  */
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { KeyHolder } from '@robota-sdk/agent-local-host';
+
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { resolveStartupResume } from '../../startup/startup-resume.js';
-import { resolveProductSessionSealing } from '../session-sealing.js';
 import {
+  createMemoryKeyringStore,
+  fixtureKeyring,
+} from '../../secure/__tests__/helpers.js';
+import { resolveStartupResume } from '../../startup/startup-resume.js';
+import {
+  overrideProductSecureMode,
+  resolveProductSessionSealing,
+  useProductKeyHolder,
+} from '../session-sealing.js';
+import {
+  createProductExecutionJournalStore,
   createProductPromptHistoryFile,
   createProductUserSessionStore,
 } from '../session-stores.js';
@@ -108,5 +119,24 @@ describe('the product session sealing', () => {
     expect(readFileSync(join(home, '.test-product', 'history.jsonl'), 'utf8')).toBe(
       `${JSON.stringify(entry)}\n`,
     );
+  });
+
+  it('builds the execution journal beside the user records, and none where conversations are sealed', async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'product-session-stores-')));
+    roots.push(home);
+    const plain = createTestProductRuntime('test-product', { HOME: home });
+    const journals = createProductExecutionJournalStore(plain);
+    expect(journals).toBeDefined();
+    // Nothing is created until a managed turn appends.
+    expect(existsSync(join(plain.layout.userPaths.sessions, 'journals'))).toBe(false);
+
+    const sealed = createTestProductRuntime('test-product', { HOME: home });
+    overrideProductSecureMode(sealed, true);
+    const { keyring } = await fixtureKeyring();
+    useProductKeyHolder(
+      sealed,
+      new KeyHolder({ store: createMemoryKeyringStore(keyring), policy: { idleMs: 0 } }),
+    );
+    expect(createProductExecutionJournalStore(sealed)).toBeUndefined();
   });
 });

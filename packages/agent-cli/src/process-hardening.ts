@@ -35,6 +35,10 @@ const LIBC = 'libc.so.6';
 const PRCTL =
   'int prctl(int option, unsigned long arg2, unsigned long arg3, unsigned long arg4, unsigned long arg5)';
 
+const PT_DENY_ATTACH = 31;
+const LIBSYSTEM = 'libSystem.B.dylib';
+const PTRACE = 'int ptrace(int request, int pid, intptr_t addr, int data)';
+
 /** The slice of koffi this module uses; tests supply a fake so no native library is loaded. */
 export interface IProcessHardeningKoffi {
   load(path: string): { func(declaration: string): (...args: number[]) => number };
@@ -77,6 +81,31 @@ export function hardenProcessAgainstSameUserInspection(
   } catch {
     // allow-fallback: hardening is defence in depth, and an environment that cannot load the C
     // library must still start the CLI; the caller sees `false`.
+    return false;
+  }
+}
+
+/**
+ * macOS: refuses every later debugger attach to this process for the rest of its life, which is what
+ * `prctl(PR_SET_DUMPABLE, 0)` is on Linux. A same-user `lldb -p` otherwise attaches to a stock Node
+ * process (its binary carries the `get-task-allow` entitlement) and reads its memory, keys included.
+ * `ptrace(PT_DENY_ATTACH)` cannot be undone, so only a process that is about to hold read keys calls
+ * it, and before its first unlock; see `debugger-attach.ts` for who that is. Returns `true` only when
+ * the kernel confirmed it, and never throws. A process already being debugged that makes the call is
+ * ended by the kernel: starting under a debugger is the opt-out's case.
+ */
+export function denyDebuggerAttachOnMacos(options: IProcessHardeningOptions = {}): boolean {
+  const { platform = process.platform, koffi: native = koffi } = options;
+  if (platform !== 'darwin') return false;
+  try {
+    const library = native.load(LIBSYSTEM);
+    retainedNativeHandles.push(library);
+    const ptrace = library.func(PTRACE);
+    retainedNativeHandles.push(ptrace);
+    return ptrace(PT_DENY_ATTACH, 0, 0, 0) === 0;
+  } catch {
+    // allow-fallback: hardening is defence in depth; the caller records `false`, and whether the
+    // process may then hold keys is decided there, explicitly.
     return false;
   }
 }

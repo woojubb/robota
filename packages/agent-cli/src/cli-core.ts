@@ -178,6 +178,7 @@ import {
 } from './startup/mcp-startup.js';
 import { resolveMcpApprovalStore } from './startup/mcp-approval-file-store.js';
 import { composeCliAdvisor } from './startup/advisor-composition.js';
+import { composeManagedRun } from './startup/managed-run-composition.js';
 import type { TMcpStartupMode } from './startup/mcp-startup.js';
 import type { Writable } from 'node:stream';
 import { resolveMemorySurfaceOptions } from './startup/memory-enablement.js';
@@ -1206,7 +1207,23 @@ async function runCliCore(
 
   if (mcpServe || acp) {
     if (protocolStdout === undefined) throw new Error('Protocol stdout was not reserved');
+    const { notice: managedRunNotice, ...managedRun } = await composeManagedRun({
+      productRuntime,
+      provider,
+      noSessionPersistence: args.noSessionPersistence === true,
+      userSettings,
+      safeMode,
+      orgPolicy,
+      settingsSources: [
+        ...workspaceComposition.settingsSources,
+        ...createProductUserSettingsSources(productRuntime),
+      ],
+      providerDefinitions,
+      resolveProviderCredential: providerConnectionHost.resolveCredential,
+    });
+    if (managedRunNotice !== undefined) process.stderr.write(`${managedRunNotice}\n`);
     const sessionOptions = buildServeSessionOptions({
+      ...managedRun,
       productRuntime,
       host,
       cwd,
@@ -1294,7 +1311,23 @@ async function runCliCore(
   // rendered; the WS sidecar is served by the shared `startRuntimeHost`. Placed after the runtime block so it
   // reuses the exact provider/session/transport assembly.
   if (args.serve) {
+    const { notice: managedRunNotice, ...managedRun } = await composeManagedRun({
+      productRuntime,
+      provider,
+      noSessionPersistence: args.noSessionPersistence === true,
+      userSettings,
+      safeMode,
+      orgPolicy,
+      settingsSources: [
+        ...workspaceComposition.settingsSources,
+        ...createProductUserSettingsSources(productRuntime),
+      ],
+      providerDefinitions,
+      resolveProviderCredential: providerConnectionHost.resolveCredential,
+    });
+    if (managedRunNotice !== undefined) process.stderr.write(`${managedRunNotice}\n`);
     const serveRun = runServeMode({
+      ...managedRun,
       productRuntime,
       host,
       cwd,

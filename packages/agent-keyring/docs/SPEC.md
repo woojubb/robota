@@ -113,7 +113,9 @@ is, when to lock, what each link standing may do and how link messages travel st
 - Persistence, atomic writes and file permissions; when to lock, process isolation, what a link
   standing may do, and the stream that carries link messages.
 - Defence against a program that can read the memory of an unlocked process or wait for the user to
-  unlock.
+  unlock; the process that holds the keys refuses debugger attach itself (the CLI's shipped
+  executables make themselves non-dumpable on Linux, and its secure key-holding processes refuse
+  attach on macOS).
 - Algorithm agility. One suite per format version; a new suite is a new version.
 
 ## Design Decisions

@@ -58,6 +58,7 @@ import { productSecureMode } from '../product/session-sealing.js';
 import { ensureWorkspaceRootBroker } from '../startup/workspace-root-broker-composition.js';
 import { secureServeRefusal } from './secure-serve-refusal.js';
 import type { IServeHttpOptions } from '../utils/serve-http-args.js';
+import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import type { IPresetSurfaceOptions } from '../startup/preset-surface-options.js';
 import type {
@@ -140,6 +141,10 @@ export interface IServeModeOptions {
   providerDefinitions?: readonly IProviderDefinition[];
   resolveProviderCredential?: TProviderCredentialResolver;
   providerErrorGuidance?: IProviderErrorGuidance;
+  /** The durable journal a managed turn is recorded in; absent where none may be written. */
+  executionJournals?: IExecutionJournalStore;
+  /** The model-step provider a managed session's side requests go to. */
+  helperProvider?: IAIProvider;
   promptFileReferenceTag?: string;
   modelCommandToolPrefix?: string;
   subagentHookEnvironmentNames?: TInteractiveSessionOptions['subagentHookEnvironmentNames'];
@@ -265,6 +270,8 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
     ...(opts.providerErrorGuidance !== undefined
       ? { providerErrorGuidance: opts.providerErrorGuidance }
       : {}),
+    ...(opts.executionJournals !== undefined ? { executionJournals: opts.executionJournals } : {}),
+    ...(opts.helperProvider !== undefined ? { helperProvider: opts.helperProvider } : {}),
     ...(opts.promptFileReferenceTag !== undefined
       ? { promptFileReferenceTag: opts.promptFileReferenceTag }
       : {}),

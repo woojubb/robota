@@ -58,7 +58,7 @@ and resume bridge. Stop or device revocation withdraws the affected activation a
 late identity, enrollment and reconnect work cannot revive its authority or publish a stale pairing link. The host
 identity key devices pin is kept in the host credential store, never in a plain file; a malformed
 stored key fails closed rather than being replaced.
-The complete public CLI entry and shipped executable share diagnostic, crash and worker-dispatch policy; only the shipped executables also harden their own processes against inspection by programs of the same user, best effort and from when their entry runs, because that changes the whole process, which a host embedding the entry decides for itself. Each invocation owns the product environment inherited by its child processes. The CLI selects every user- and project-scoped path and identity a session needs — storage root,
+The complete public CLI entry and shipped executable share diagnostic, crash and worker-dispatch policy; only the shipped executables also harden their own processes against inspection by programs of the same user, best effort and from when their entry runs, because that changes the whole process, which a host embedding the entry decides for itself. On macOS the secure-mode processes that can hold read keys additionally refuse every debugger attach, as set out under keyring custody. Each invocation owns the product environment inherited by its child processes. The CLI selects every user- and project-scoped path and identity a session needs — storage root,
 presets, agent-definition roots, project settings layers, project-state layout, context-discovery
 permissions, plugin/skill/command roots, task-context directory, organization policy, keybindings,
 and display name — and passes them explicitly to the neutral SDK and framework packages, preserving
@@ -400,10 +400,14 @@ keys, and so does the holder's idle bound, counted from the last key typed at th
 nothing else, because the idle lock exists for a person who walked away. The passphrase is then
 asked on the secret terminal while the session has handed the terminal over, one question at a time,
 and never where nobody can answer or where a debugger inspector is open (a client of it reads what is
-typed and the keys it opens), so no command or tool the model runs opens the prompt and nothing typed there reaches the conversation. When an unlock catches a
+typed and the keys it opens), so no command or tool the model runs opens the prompt and nothing typed there reaches the conversation. On macOS a process that can hold read keys refuses every debugger attach for its whole life, with `__PRODUCT_ENV_PREFIX__ALLOW_DEBUGGER_ATTACH=1` as the developer's opt-out that gives up the keys instead (see the design decision on debugger attach). When an unlock catches a
 swapped stored sealing key, a terminal may repair it with the credential, while a runtime receiving an
 owner grant reports it and leaves the file untouched; the exit status tells a repair that completed
 from one that did not.
+
+### Debugger attach in key-holding processes (macOS)
+
+A same-user `lldb -p` otherwise attaches to a stock Node process and reads its memory, keys included, and `ptrace(PT_DENY_ATTACH)` is the macOS counterpart of the Linux non-dumpable attribute. It cannot be undone and makes the process undebuggable for good, so it is applied only to the processes that can hold read keys (the secure terminal and the supervised runtime), when they are composed and before any unlock can run. The developer opt-out trades the refusal for the keys instead of weakening it: a process cannot be both debuggable and key-holding, and a variable that merely lowered the protection could be set by a program of the same user for a process it launches. When the call itself cannot be made, the process runs and may unlock, as on Linux, and the outcome is recorded: refusing would make secure mode unusable wherever the native library is missing, and the keys are then no worse off than before. Commands that unlock for their own short life are not covered.
 
 ### MCP client composition
 
@@ -606,6 +610,24 @@ here because the reasoning differs between them:
   reports the change that was just made. Theme/plugin ids are constrained to `[A-Za-z0-9._-]` at 24
   characters per segment so a composite id fits the 60-character name bound; a file or plugin outside
   that is skipped with a reason rather than loaded, and the first file to claim an id keeps it.
+
+### Managed runs
+
+A provider that runs its own loop (a managed run) is recorded in a durable execution journal that the
+CLI supplies to the sessions its runtime host serves (`--serve`, `acp`, `mcp serve`); print mode and
+the terminal UI carry no such provider. The journal is built by the same factory module as every
+conversation store, kept beside the user's session records whichever store holds the session so a
+managed turn writes nothing under a project, and removed with its session. It has no sealed format,
+so where the process seals its conversations, and in a run that persists no session, none is supplied
+and a managed turn is refused rather than written in plain text. A model-step session receives the
+journal too, because that is what finds an execution a managed run left unfinished and refuses to
+continue behind it.
+
+The side requests of a managed session (naming, permission classification) go only to the provider
+profile the user names in the `helperProvider` setting: never one inferred from the main provider, the
+environment or a default, because the managed provider owns its credential and must not be handed
+requests it cannot isolate. The organization's `allowedProviders` applies to it, safe mode ignores the
+saved setting, and a name that cannot be built stops the start rather than becoming no helper.
 
 ### Workspace trust and project access
 

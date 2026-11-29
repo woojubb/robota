@@ -2,7 +2,7 @@
  * What the product hands the project session store for a delete: the checkpoints facet of the same
  * grant as the records, and a subagent-log remover bound to the root this run's workers write under.
  */
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -101,5 +101,18 @@ describe('the project session store the product builds', () => {
       [join(plain.config.storage.logRoot, 'secure-v1'), 'session-b'],
     ]);
     expect(secure.layout.subagentLogsRoot).toBe(join(plain.config.storage.logRoot, 'secure-v1'));
+  });
+
+  it('removes the journals of a deleted session from the user state, where they are kept', () => {
+    const { plain } = runtimes();
+    const journals = join(plain.layout.userPaths.sessions, 'journals');
+    mkdirSync(join(journals, 'session-a'), { recursive: true });
+    mkdirSync(join(journals, 'session-b'), { recursive: true });
+    createProductProjectSessionStore(authority, plain);
+
+    framework.stores[0]?.deletion?.removeSubagentLogs?.('session-a');
+
+    expect(existsSync(join(journals, 'session-a'))).toBe(false);
+    expect(existsSync(join(journals, 'session-b'))).toBe(true);
   });
 });

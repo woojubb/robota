@@ -327,6 +327,21 @@ mode ignores the saved advisor.
 - **Subagents.** Subagents in the same process inherit the advisor; subagents in a child process do
   not.
 
+### Helper provider
+
+A session whose provider runs its own agent loop sends nothing else to that provider: the small
+requests the host makes on the side, such as naming the session or classifying a permission in `auto`
+mode, need a provider of their own. Name a provider profile for them in `<user-state>/settings.json`:
+
+```json
+{ "helperProvider": "fast" }
+```
+
+The profile must be one of your `providers`, and it is never guessed: without the setting those side
+requests are not made (a session stays unnamed and `auto` mode is unavailable). Your organization's
+`allowedProviders` policy applies, safe mode ignores the setting, and a name that cannot be built stops
+the start with a message naming the setting. Sessions on an ordinary model provider do not use it.
+
 A subagent does work in its own context; `/provider` replaces the main model; plan mode blocks changes
 until you approve a plan. The advisor changes nothing and does no work: it reads the conversation and
 gives the main model an opinion.
@@ -664,6 +679,14 @@ __PRODUCT_CLI_NAME__ secure lock               # ask every live runtime to disca
 __PRODUCT_CLI_NAME__ secure verify [--recovery]             # unlock and check the stored sealing key
 __PRODUCT_CLI_NAME__ secure change-passphrase [--recovery]  # set a new passphrase
 ```
+
+On macOS, the terminal and the background runtime refuse every debugger attach while secure mode is on,
+so another program of your account cannot read the open keys from their memory (Linux makes those
+processes non-dumpable for the same reason). To debug one of them, start it with
+`__PRODUCT_ENV_PREFIX__ALLOW_DEBUGGER_ATTACH=1`: that process can be attached to, and for that reason it
+refuses to open the keys, saying so and naming the variable. It still writes sealed conversations, and
+you unlock again by starting it without the variable. For a background runtime, set it where you start
+the session or daemon.
 
 A passphrase or recovery key is typed at an interactive terminal when asked. It is never an
 argument and is never read from the environment, a pipe or a file, so the agent's shell tool cannot
