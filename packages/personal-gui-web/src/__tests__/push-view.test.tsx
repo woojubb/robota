@@ -203,7 +203,9 @@ describe('notifications when the page is closed, in Settings', () => {
       screen.getByRole('region', { name: 'Notifications when the page is closed' }),
     );
     await waitFor(() => expect(closed.getByRole('status').textContent).toMatch(/^Off\./u));
-    fireEvent.click(closed.getByRole('button', { name: 'Also notify me when this page is closed' }));
+    fireEvent.click(
+      closed.getByRole('button', { name: 'Also notify me when this page is closed' }),
+    );
     await waitFor(() => expect(closed.getByRole('status').textContent).toMatch(/^On\./u));
     expect(above.getByRole('status').textContent).toMatch(/^Allowed\./u);
     expect(FakePermission.requested).toBe(1);

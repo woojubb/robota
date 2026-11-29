@@ -923,8 +923,9 @@ describe('using a connected service', () => {
       .spyOn(w.harness.capabilities.connectors, 'signIn')
       .mockRejectedValue(new ConnectorRefusedError('The service could not be reached'));
     try {
-      expect((await w.call('POST', ['connectors', w.id, 'connect'], { origin: w.origin })).status)
-        .toBe(400);
+      expect(
+        (await w.call('POST', ['connectors', w.id, 'connect'], { origin: w.origin })).status,
+      ).toBe(400);
     } finally {
       signIn.mockRestore();
     }
