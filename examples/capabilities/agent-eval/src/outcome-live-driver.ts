@@ -870,7 +870,9 @@ export async function runDriver(config: IDriverConfig, deps: IDriverDeps): Promi
           model: config.model,
           endpoint,
           ...(config.routeOptions === undefined ? {} : { routeOptions: config.routeOptions }),
-          ...(config.roleRoutes === undefined
+          // Only a roundtable arm has the routed roles; every other arm keeps the run's route.
+          ...(config.roleRoutes === undefined ||
+          (slot.arm !== 'round-robin' && slot.arm !== 'ai-selector')
             ? {}
             : {
                 roleRoutes: Object.fromEntries(
