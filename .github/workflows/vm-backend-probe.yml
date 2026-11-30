@@ -1,7 +1,7 @@
 name: VM backend probe
 # Temporary: runs the host's acceptance script and live runtime contract on a KVM runner, for the
 # vm backend and, as the regression control, the container backend. Removed before the pull request
-# merges. Edit the run marker to run it again: 4
+# merges. Edit the run marker to run it again: 5
 on:
   push:
     branches: [feat/personal-agent-host-vm-backend]
@@ -9,24 +9,46 @@ on:
 permissions:
   contents: read
 jobs:
-  pids:
+  acceptance:
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [vm, container]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 75
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: How the VM runtime applies a process limit
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Host facts
         run: |
-          set -uxo pipefail
+          uname -r; nproc; free -m; ls -l /dev/kvm
+          docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
+      - name: Install the VM runtime
+        if: matrix.backend == 'vm'
+        run: |
+          set -euxo pipefail
           sudo chmod 666 /dev/kvm
           gh release download 4.4.0 --repo kata-containers/kata-containers --pattern 'kata-static-4.4.0-amd64.tar.zst' --dir /tmp
           sudo tar --zstd -xf /tmp/kata-static-4.4.0-amd64.tar.zst -C /
+          rm /tmp/kata-static-4.4.0-amd64.tar.zst
           sudo ln -sf /opt/kata/runtime-rs/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
-          grep -nE '^\s*(default_maxvcpus|default_vcpus|default_memory|sandbox_cgroup_only|static_sandbox_resource_mgmt|enable_pids)\b' /opt/kata/share/defaults/kata-containers/runtime-rs/configuration*.toml /opt/kata/share/defaults/kata-containers/configuration.toml 2>/dev/null | head -12 || true
-          ls -l /opt/kata/share/defaults/kata-containers/ || true
-          for limit in 50 128 512; do
-            for rt in runc io.containerd.kata.v2; do
-              echo "== $rt pids-limit $limit"
-              docker run --rm --runtime $rt --pids-limit $limit --memory 512m node:22-alpine sh -c 'cat /proc/self/cgroup; for f in pids.max pids.current memory.max cpu.max; do printf "%s=%s\n" $f "$(cat /sys/fs/cgroup/$f 2>&1)"; done; node -e "const {spawn}=require(\"child_process\");let n=0,f=null;for(;n<1000;n++){try{const c=spawn(\"sleep\",[\"20\"],{stdio:\"ignore\"});c.on(\"error\",e=>{f=f||e.code});if(!c.pid){f=f||\"nopid\";break}}catch(e){f=e.code;break}}setTimeout(()=>{console.log(\"spawned\",n,\"failure\",f);process.exit(0)},500)"; cat /sys/fs/cgroup/pids.events 2>&1'
-            done
-          done
+          docker run --rm --runtime io.containerd.kata.v2 alpine:3.22 cat /proc/sys/kernel/osrelease
+      - name: Acceptance
+        run: |
+          if [ "${{ matrix.backend }}" = vm ]; then export ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2; fi
+          sudo -E env "PATH=$PATH" node docker/personal-agent-host/acceptance.mjs
+      - name: Live runtime contract
+        if: always()
+        run: |
+          set -euxo pipefail
+          pnpm install --frozen-lockfile --filter robota-personal-agent-host
+          docker image inspect personal-agent:local personal-agent-host-guard:local --format '{{.Id}}'
+          export PERSONAL_AGENT_HOST_LIVE_ENGINE=1
+          if [ "${{ matrix.backend }}" = vm ]; then export PERSONAL_AGENT_HOST_LIVE_VM_RUNTIME=io.containerd.kata.v2; fi
+          cd apps/personal-agent-host
+          sudo -E env "PATH=$PATH" pnpm exec vitest run src/__tests__/container-live.test.ts
