@@ -1,0 +1,65 @@
+name: VM backend probe
+# Temporary: proves a hardware-virtualized OCI runtime on a KVM runner before the backend is built.
+# Removed before the pull request merges.
+on:
+  push:
+    branches: [feat/personal-agent-host-vm-backend]
+    paths: [.github/workflows/vm-backend-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Host facts
+        run: |
+          set -x
+          uname -r
+          nproc; free -m
+          ls -l /dev/kvm || true
+          grep -cE '(vmx|svm)' /proc/cpuinfo || true
+          docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
+      - name: Install the runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          sudo chmod 666 /dev/kvm
+          gh release download 4.4.0 --repo kata-containers/kata-containers --pattern 'kata-static-4.4.0-amd64.tar.zst' --dir /tmp
+          sudo tar --zstd -xf /tmp/kata-static-4.4.0-amd64.tar.zst -C /
+          ls /opt/kata/bin
+          ls /opt/kata/share/defaults/kata-containers/ || true
+          sudo ln -sf /opt/kata/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
+          /opt/kata/bin/kata-runtime --version || true
+          sudo /opt/kata/bin/kata-runtime check --no-network-checks || true
+      - name: Own kernel
+        run: |
+          set -euxo pipefail
+          host=$(uname -r)
+          guest=$(docker run --rm --runtime io.containerd.kata.v2 alpine:3.20 uname -r)
+          echo "host=$host guest=$guest"
+          test "$host" != "$guest"
+      - name: Hardened unit on a bridge with a fixed address, a volume, a health check
+        run: |
+          set -euxo pipefail
+          echo host-secret-marker | sudo tee /tmp/host-marker
+          docker network create --subnet 10.213.0.0/29 --opt com.docker.network.bridge.enable_icc=false probe
+          docker volume create probevol
+          docker run -d --name unit --runtime io.containerd.kata.v2 --network probe --ip 10.213.0.2 \
+            --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --memory-swap 512m \
+            --cpus 1 --pids-limit 256 --user 1000:1000 --tmpfs /tmp \
+            -v probevol:/state --health-cmd 'wget -qO- http://127.0.0.1:8080/ >/dev/null' --health-interval 2s \
+            node:22-alpine node -e "require('fs').writeFileSync('/state/written-inside','yes');require('http').createServer((q,s)=>s.end('ok '+require('os').release())).listen(8080,'0.0.0.0')"
+          for i in $(seq 1 60); do s=$(docker inspect -f '{{.State.Health.Status}}' unit); [ "$s" = healthy ] && break; sleep 2; done
+          docker inspect -f '{{.State.Health.Status}} {{.HostConfig.Runtime}}' unit
+          curl -sf http://10.213.0.2:8080/
+          docker exec unit sh -c 'id; cat /proc/1/cmdline | tr "\0" " "; echo; ls /tmp; test ! -e /tmp/host-marker; ps -ef | wc -l'
+          docker exec unit sh -c 'touch /root-write' && exit 1 || echo "read-only root holds"
+          docker run --rm -v probevol:/state alpine:3.20 cat /state/written-inside
+          docker stop -t 10 unit
+          docker start unit
+          for i in $(seq 1 60); do s=$(docker inspect -f '{{.State.Health.Status}}' unit); [ "$s" = healthy ] && break; sleep 2; done
+          curl -sf http://10.213.0.2:8080/
+          docker rm -f unit
+          docker run --rm --runtime io.containerd.kata.v2 --memory 256m alpine:3.20 sh -c 'grep MemTotal /proc/meminfo; nproc'
