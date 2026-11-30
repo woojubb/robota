@@ -146,7 +146,10 @@ one DNS lookup and one HTTPS fetch, and free ports 18080 and 18443 (`ACCEPTANCE_
 `ACCEPTANCE_HTTPS_PORT` change them). It stops at once if another install is on that engine. The first run builds
 the images, so allow a quarter of an hour. No real model key or credential is used: each account gets a random fake
 key and the model is a local stand-in on an engine network of its own at a public-looking documentation address, so
-units reach it through the path the firewall allows for any public address and nothing is loosened for it.
+units reach it through the path the firewall allows for any public address and nothing is loosened for it. An
+engine that isolates its bridges from each other (Docker 28 does; Docker 29 does not) keeps even an unguarded
+container from the stand-in, and the model-turn check is then skipped with that reason. A server whose gateway answers
+nothing, as cloud routers do, skips the gateway check the same way: no control can show that block there.
 
 It is not part of CI (a heavy image and a privileged firewall helper); record each run on the pull request that
 changes isolation. A desktop VM is not a server: the run on a real server stays a separate step. The checks are

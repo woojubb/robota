@@ -78,12 +78,13 @@ if (LIVE) {
     specFor: spec,
     makeUnverified: () => {
       if (typeof pool === 'string') throw new Error(pool);
-      // A guard image that cannot apply a guard stands in for a host without the firewall.
+      // The agent image has no firewall tool, so as the guard image it stands in for a host without
+      // the firewall; it is on the engine already, and it can still read the host's routes.
       return new ContainerRuntime({
         engine: new EngineClient({ endpoint: ENDPOINT }),
         installId,
         subnetPool: pool,
-        guardImage: 'alpine:3',
+        guardImage: IMAGE,
         readyTimeoutMs: 120_000,
         ...(VM_RUNTIME ? { vmRuntime: VM_RUNTIME } : {}),
       });
