@@ -1,6 +1,7 @@
 name: Hosted runner probe
-# Temporary: finds why the acceptance fixture is unreachable from units on a hosted runner.
-# Removed before the pull request merges. Run marker: 1
+# Temporary: runs the host's acceptance script and live runtime contract on hosted runners after the
+# fixes, on the preinstalled engine and on the newest Docker, for both backends. Removed before the
+# pull request merges. Run marker: 2
 on:
   push:
     branches: [fix/personal-agent-host-hosted-runner]
@@ -8,41 +9,56 @@ on:
 permissions:
   contents: read
 jobs:
-  fixture-path:
+  acceptance:
     strategy:
       fail-fast: false
       matrix:
-        docker: [preinstalled, latest]
+        include:
+          - { docker: preinstalled, backend: container }
+          - { docker: latest, backend: container }
+          - { docker: latest, backend: vm }
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Newest Docker
+        if: matrix.docker == 'latest'
+        run: |
+          set -eux
+          sudo install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+          sudo systemctl restart docker
+      - name: Install the VM runtime
+        if: matrix.backend == 'vm'
+        run: |
+          set -euxo pipefail
+          sudo chmod 666 /dev/kvm
+          gh release download 4.4.0 --repo kata-containers/kata-containers --pattern 'kata-static-4.4.0-amd64.tar.zst' --dir /tmp
+          sudo tar --zstd -xf /tmp/kata-static-4.4.0-amd64.tar.zst -C /
+          rm /tmp/kata-static-4.4.0-amd64.tar.zst
+          sudo ln -sf /opt/kata/runtime-rs/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
+          docker run --rm --runtime io.containerd.kata.v2 alpine:3.22 cat /proc/sys/kernel/osrelease
       - name: Engine
+        run: docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
+      - name: Acceptance
         run: |
-          set -x
-          if [ "${{ matrix.docker }}" = latest ]; then
-            sudo install -m 0755 -d /etc/apt/keyrings
-            curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io >/dev/null
-            sudo systemctl restart docker
-          fi
-          docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
-          sudo iptables -S FORWARD | head -20 || true
-          sudo nft list ruleset | grep -cE 'chain|rule' || true
-      - name: Forwarded path from one bridge to a nat-unprotected bridge
+          if [ "${{ matrix.backend }}" = vm ]; then export ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2; fi
+          sudo -E env "PATH=$PATH" node docker/personal-agent-host/acceptance.mjs
+      - name: Live runtime contract
+        if: always()
         run: |
-          set -x
-          docker network create --subnet 203.0.113.0/24 --gateway 203.0.113.1 -o com.docker.network.bridge.gateway_mode_ipv4=nat-unprotected fixture
-          docker run -d --name fx --network fixture --ip 203.0.113.9 python:3-alpine python -m http.server 80
-          docker network create --subnet 10.213.0.0/29 -o com.docker.network.bridge.enable_icc=false unit
-          sleep 3
-          docker run --rm --network unit alpine:3.22 sh -c 'wget -qO- -T 5 http://203.0.113.9/ >/dev/null && echo REACHED || echo TIMEOUT'
-          docker network create --subnet 203.0.114.0/24 --gateway 203.0.114.1 -o com.docker.network.bridge.gateway_mode_ipv4=routed fixture2
-          docker run -d --name fx2 --network fixture2 --ip 203.0.114.9 python:3-alpine python -m http.server 80
-          sleep 3
-          docker run --rm --network unit alpine:3.22 sh -c 'wget -qO- -T 5 http://203.0.114.9/ >/dev/null && echo ROUTED-REACHED || echo ROUTED-TIMEOUT'
-          sudo iptables -t raw -S | head -20 || true
-          sudo iptables -S DOCKER-FORWARD 2>/dev/null | head -20 || true
-          sudo iptables -S FORWARD | head -20 || true
-          sudo iptables -t nat -S POSTROUTING | head -10 || true
+          set -euxo pipefail
+          pnpm install --frozen-lockfile --filter robota-personal-agent-host
+          export PERSONAL_AGENT_HOST_LIVE_ENGINE=1
+          if [ "${{ matrix.backend }}" = vm ]; then export PERSONAL_AGENT_HOST_LIVE_VM_RUNTIME=io.containerd.kata.v2; fi
+          cd apps/personal-agent-host
+          sudo -E env "PATH=$PATH" pnpm exec vitest run src/__tests__/container-live.test.ts
