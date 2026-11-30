@@ -7,7 +7,7 @@ import { ContainerRuntime } from '../runtime/container/backend.js';
 import { EngineClient } from '../runtime/container/engine-client.js';
 import { guardTableName } from '../runtime/container/guard-rules.js';
 import { runHelper } from '../runtime/container/helper.js';
-import { LABEL_INSTALL } from '../runtime/container/names.js';
+import { LABEL_ACCOUNT, LABEL_INSTALL } from '../runtime/container/names.js';
 import { parseHostRoutes } from '../runtime/container/routes.js';
 import type { IRuntimePort, IUnitSpec } from '../runtime/port.js';
 import { describeRuntimePortContract, unitSpecFor } from '../runtime/testing/contract.js';
@@ -145,7 +145,10 @@ if (LIVE) {
       process.stdout.write(`${error.message}\n`);
       expect(error.message).toMatch(/overlaps a route of the engine host/u);
       expect(await overlapping.list()).toEqual([]);
-      const filters = JSON.stringify({ label: [`${LABEL_INSTALL}=${installId}`] });
+      // Only this account's objects: install-wide ones (the vm backend's resolver file) may exist.
+      const filters = JSON.stringify({
+        label: [`${LABEL_INSTALL}=${installId}`, `${LABEL_ACCOUNT}=overlap`],
+      });
       const volumes = await engine.json<{ Volumes?: unknown[] | null }>('GET', '/volumes', {
         query: { filters },
       });

@@ -674,16 +674,20 @@ const PROBES = {
     bootId: readText('/proc/sys/kernel/random/boot_id').trim(),
   }),
 
-  /** Whether any visible process has the needle in its command line, and which files exist. */
-  sees: async ({ needle, files }) => {
-    let process = false;
+  /**
+   * Whether any other visible process has the needle in its command line, and which files exist.
+   * The needle arrives reversed, so no command line that carries this probe holds it.
+   */
+  sees: async ({ reversed, files }) => {
+    const needle = [...reversed].reverse().join('');
+    let found = false;
     let processes = 0;
     for (const entry of readdirSync('/proc')) {
-      if (!/^\d+$/u.test(entry)) continue;
+      if (!/^\d+$/u.test(entry) || Number(entry) === process.pid) continue;
       processes += 1;
-      if (readText(`/proc/${entry}/cmdline`).split('\0').join(' ').includes(needle)) process = true;
+      if (readText(`/proc/${entry}/cmdline`).split('\0').join(' ').includes(needle)) found = true;
     }
-    return { process, processes, files: files.map((file) => existsSync(file)) };
+    return { process: found, processes, files: files.map((file) => existsSync(file)) };
   },
 
   /** How many processes of the engine host belong to a container's cgroup. */
@@ -1670,7 +1674,8 @@ async function vmChecks() {
   await check(
     "vm: alice sees none of the engine host's processes or files (a marker process and a marker file that the controls see)",
     async () => {
-      const needle = String(3_000_000 + parseInt(RUN, 16));
+      // Never a palindrome, so its reversed form (all a probe's command line carries) cannot match.
+      const needle = `${3_000_000 + parseInt(RUN, 16)}1`;
       const marker = NAME('marker');
       const file = `${STATE_PATH}/vm-marker-${RUN}`;
       state.containers.push(marker);
@@ -1691,7 +1696,8 @@ async function vmChecks() {
         'touch',
         `/s/vm-marker-${RUN}`,
       );
-      const processes = await probe(where.pidHost, 'sees', { needle, files: [] });
+      const reversed = [...needle].reverse().join('');
+      const processes = await probe(where.pidHost, 'sees', { reversed, files: [] });
       expect(
         processes.process,
         'the control on the host process table does not see the marker process',
@@ -1706,7 +1712,7 @@ async function vmChecks() {
         files.trim() === file,
         'the control with the state directory mounted does not see the marker file',
       );
-      const inside = await probe(fromA, 'sees', { needle, files: [file] });
+      const inside = await probe(fromA, 'sees', { reversed, files: [file] });
       expect(!inside.process, 'alice sees the marker process of the engine host');
       expect(!inside.files[0], 'alice sees the marker file of the engine host');
       await docker(['rm', '-f', marker]);
@@ -2153,8 +2159,12 @@ async function limitChecks() {
   const counter = (text, name) =>
     Number(new RegExp(`^${name}\\s+(\\d+)`, 'mu').exec(text)?.[1] ?? 0);
 
+  // The vm runtime sizes each guest from the memory and CPU limits, caps a guest's processes at a
+  // value of its own and reports no out-of-memory kill to the engine; the checks prove what holds.
   await check(
-    "limits: each unit's cgroup values equal its account's limits (alice custom, bob the defaults)",
+    VM_RUNTIME
+      ? "limits: each unit's memory and CPU equal its account's limits, and its guest caps processes (alice custom, bob the defaults)"
+      : "limits: each unit's cgroup values equal its account's limits (alice custom, bob the defaults)",
     async () => {
       const lines = [];
       for (const name of ['alice', 'bob']) {
@@ -2172,9 +2182,14 @@ async function limitChecks() {
           have['cpu.max'] === `${Math.round(want.cpus * 100000)} 100000`,
           `${name}: cpu.max ${have['cpu.max']}`,
         );
-        expect(Number(have['pids.max']) === want.pids, `${name}: pids.max ${have['pids.max']}`);
+        const pids = Number(have['pids.max']);
+        expect(
+          VM_RUNTIME ? Number.isInteger(pids) && pids > 0 : pids === want.pids,
+          `${name}: pids.max ${have['pids.max']}`,
+        );
         lines.push(
-          `${name}: ${want.memoryMb} MB without swap, ${want.cpus} CPUs (${have['cpu.max']}), ${want.pids} pids`,
+          `${name}: ${want.memoryMb} MB without swap, ${want.cpus} CPUs (${have['cpu.max']}), ` +
+            (VM_RUNTIME ? `processes capped at ${pids} by the guest` : `${want.pids} pids`),
         );
       }
       return lines.join('; ');
@@ -2184,15 +2199,22 @@ async function limitChecks() {
   await check(
     'limits: process exhaustion stays inside the unit (spawns work up to the limit, then fail; the other unit is unharmed)',
     async () => {
-      const before = counter((await cgroup())['pids.events'], 'max');
-      const result = await probe(fromA, 'forkpids', { max: 400 }, { timeoutMs: 120_000 });
+      const start = await cgroup();
+      const before = counter(start['pids.events'], 'max');
+      const cap = VM_RUNTIME ? Number(start['pids.max']) : limits.pids;
+      const result = await probe(
+        fromA,
+        'forkpids',
+        { max: VM_RUNTIME ? cap + 200 : 400 },
+        { timeoutMs: 120_000 },
+      );
       expect(
         result.spawned >= 20,
         `only ${result.spawned} processes started, so the probe could not have shown the limit (${result.failure})`,
       );
       expect(
-        result.failure !== null && result.spawned < limits.pids,
-        `${result.spawned} processes started with a limit of ${limits.pids}; failure: ${result.failure}`,
+        result.failure !== null && result.spawned < cap,
+        `${result.spawned} processes started with a limit of ${cap}; failure: ${result.failure}`,
       );
       const after = counter((await cgroup())['pids.events'], 'max');
       expect(after > before, `pids.events max did not rise (${before} -> ${after})`);
@@ -2205,7 +2227,9 @@ async function limitChecks() {
   );
 
   await check(
-    'limits: exceeding the memory limit is an OOM event that kills the hog, not the unit',
+    VM_RUNTIME
+      ? 'limits: exceeding the memory limit kills the hog inside the guest, not the unit'
+      : 'limits: exceeding the memory limit is an OOM event that kills the hog, not the unit',
     async () => {
       const since = await engineTime();
       const before = counter((await cgroup())['memory.events'], 'oom_kill');
@@ -2231,12 +2255,15 @@ async function limitChecks() {
         '{{.Action}}',
       ]);
       expect(after > before, `memory.events oom_kill did not rise (${before} -> ${after})`);
-      expect(events.includes('oom'), 'the engine reported no oom event');
+      if (!VM_RUNTIME) expect(events.includes('oom'), 'the engine reported no oom event');
       expect(
         (await show(account)).runtime.healthy === true,
         'the unit is not healthy after the OOM',
       );
-      return `the hog exited ${result.code}; memory.events oom_kill ${before} -> ${after}; the engine emitted an oom event; the unit stays healthy`;
+      const reported = events.includes('oom')
+        ? 'the engine emitted an oom event'
+        : 'the runtime reported no oom event to the engine';
+      return `the hog exited ${result.code}; memory.events oom_kill ${before} -> ${after}; ${reported}; the unit stays healthy`;
     },
   );
 

@@ -58,7 +58,6 @@ const WRITE_RESOLVERS =
 const SHARED_ISOLATION: string[] = [
   'one bridge network per account: a /29, IPv4 only, no traffic between containers',
   'the image user with every capability dropped, no-new-privileges and a read-only root',
-  'memory without swap, CPUs, process count and rotated logs limited per unit',
   'the state volume is the only mount; no ports are published',
   'a firewall guard on the engine host: no new connection into a unit except from the host, ' +
     'no account-to-account traffic, DNS only to the host resolvers, no private, link-local or ' +
@@ -67,12 +66,15 @@ const SHARED_ISOLATION: string[] = [
 
 const ISOLATION: string[] = [
   ...SHARED_ISOLATION,
+  'memory without swap, CPUs, process count and rotated logs limited per unit',
   'one shared kernel and no disk quota: for trusted accounts only',
 ];
 
 function vmIsolation(runtime: string): string[] {
   return [
     ...SHARED_ISOLATION,
+    // The runtime sizes the guest from the memory and CPU limits but caps its processes itself.
+    'memory without swap, CPUs and rotated logs limited per unit; processes capped per guest by the runtime',
     `a guest kernel of its own per unit, started by the ${runtime} runtime`,
     'the resolvers the guard allows, from a read-only file; no disk quota',
   ];

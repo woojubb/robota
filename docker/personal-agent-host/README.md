@@ -61,7 +61,9 @@ Then install with `PERSONAL_AGENT_HOST_VM_RUNTIME=io.containerd.kata.v2`. The co
 verified only after a unit started under that runtime reports a kernel other than this server's, so a missing or
 broken runtime shows in `status` and no unit starts. A guest cannot reach the engine's own resolver, so the host
 writes the resolvers the firewall allows to a read-only file each unit reads when it starts. An account's memory
-limit is the size of its guest.
+and CPU limits size its guest. The runtime does not apply the account's process limit: it caps every guest at a
+number of its own (605 processes with Kata 4.4.0), so a fork bomb stays inside that guest but the `--pids` value has
+no effect, and an out-of-memory kill inside a guest is not reported to the engine.
 
 ## Install
 

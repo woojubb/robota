@@ -1002,6 +1002,7 @@ describe('the vm backend', () => {
       'the resolvers the guard allows, from a read-only file; no disk quota',
     );
     expect(description.isolation.join('\n')).not.toMatch(/one shared kernel/u);
+    expect(description.isolation.join('\n')).toMatch(/processes capped per guest by the runtime/u);
     expect(description.isolation.join('\n')).toMatch(/firewall guard/u);
   });
 
