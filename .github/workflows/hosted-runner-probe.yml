@@ -1,7 +1,7 @@
 name: Hosted runner probe
 # Temporary: runs the host's acceptance script and live runtime contract on hosted runners after the
 # fixes, on the preinstalled engine and on the newest Docker, for both backends. Removed before the
-# pull request merges. Run marker: 2
+# pull request merges. Run marker: 3
 on:
   push:
     branches: [fix/personal-agent-host-hosted-runner]
