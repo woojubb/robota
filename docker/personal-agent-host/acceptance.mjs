@@ -1224,6 +1224,12 @@ async function startInfrastructure() {
     'fixture',
     (line) => state.fixtureLog.push(JSON.parse(line)),
   );
+  // Some engines isolate every bridge from every other, a nat-unprotected one included; units then
+  // cannot reach the fixture without a firewall change, which this script never makes.
+  const [toFixture] = await reachability(where.net(unguarded), [
+    { host: SETTINGS.fixtureAddress, port: 80 },
+  ]);
+  state.fixtureReachable = reached(toFixture.outcome);
 
   const addresses = await probe(where.host, 'addresses');
   state.hostAddresses = addresses.ipv4;
@@ -1386,6 +1392,14 @@ async function isolationChecks() {
       host,
       port: state.macPort ?? state.listenerPort,
     }));
+    // A cloud router answers nothing on the listener port, not even to an unguarded container, so
+    // such a host cannot show the block; the shipped-guard check still proves the table denies the
+    // private ranges a gateway sits in.
+    const control = await reachability(unguarded, targets);
+    if (!control.some((result) => reached(result.outcome)))
+      return {
+        skip: `the gateways (${label(targets)}) answer nothing even unguarded, so this host cannot show the block`,
+      };
     return expectBlocked({ from: fromA, control: unguarded, targets, who: 'A' });
   });
 
@@ -1889,6 +1903,10 @@ async function tlsAndProxyChecks() {
   await check(
     "proxy: one model turn per account completes against the fixture with that account's own key",
     async () => {
+      if (!state.fixtureReachable)
+        return {
+          skip: 'this engine isolates its bridges from each other, so even an unguarded container cannot reach the fixture (Docker 29 or newer runs this check)',
+        };
       const lines = [];
       for (const account of ['alice', 'bob']) {
         const before = state.fixtureLog.length;

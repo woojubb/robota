@@ -22,6 +22,10 @@ export function unitSpecFor(account: string, overrides: Partial<IUnitSpec> = {})
 }
 
 /** A state archive in the port's form: relative paths, regular files only. */
+/**
+ * An archive of the given files, owner-only as a unit writes its own state: the agent refuses to start
+ * on an access code that other users can read, so a looser fixture would fail the restart below.
+ */
 function stateOf(files: Record<string, string>): StateArchive {
   const parts = Object.entries(files).map(([path, text]) =>
     encodeEntry(
@@ -29,7 +33,7 @@ function stateOf(files: Record<string, string>): StateArchive {
         path,
         kind: 'file',
         flag: '0',
-        mode: 0o644,
+        mode: 0o600,
         uid: 0,
         gid: 0,
         size: 0,
