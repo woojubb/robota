@@ -73,6 +73,27 @@ describeRuntimePortContract(
   },
 );
 
+const VM = 'io.containerd.kata.v2';
+
+async function vmEngine(): Promise<FakeEngine> {
+  const fake = await newEngine();
+  fake.vmRuntimeName = VM;
+  return fake;
+}
+
+describeRuntimePortContract(
+  'vm backend over a fake engine',
+  async () => runtimeOn(await vmEngine(), { vmRuntime: VM }),
+  {
+    makeUnverified: async () => {
+      const fake = await vmEngine();
+      fake.guestKernel = fake.kernelVersion;
+      return runtimeOn(fake, { vmRuntime: VM });
+    },
+    specFor: spec,
+  },
+);
+
 async function started(
   extra: Partial<ConstructorParameters<typeof ContainerRuntime>[0]> = {},
 ): Promise<{ fake: FakeEngine; runtime: ContainerRuntime }> {
@@ -117,6 +138,7 @@ describe('the unit as the engine is asked to build it', () => {
     expect(host.NetworkMode).toBe(NAME);
     expect(host).not.toHaveProperty('PidMode');
     expect(host).not.toHaveProperty('Devices');
+    expect(host).not.toHaveProperty('Runtime');
   });
 
   it('gives the unit a static address on its own network and a healthcheck on the app', async () => {
@@ -853,5 +875,215 @@ describe('image identity', () => {
     ).rejects.toMatchObject({
       code: 'invalid-spec',
     });
+  });
+});
+
+const RESOLVER_VOLUME = `pah-${INSTALL}-resolvers`;
+
+async function vmStarted(
+  extra: Partial<ConstructorParameters<typeof ContainerRuntime>[0]> = {},
+): Promise<{ fake: FakeEngine; runtime: ContainerRuntime }> {
+  const fake = await vmEngine();
+  const runtime = runtimeOn(fake, { vmRuntime: VM, ...extra });
+  await runtime.provision(spec('alpha'));
+  await runtime.start(spec('alpha'), { modelApiKey: KEY });
+  return { fake, runtime };
+}
+
+function createRequests(fake: FakeEngine, kind: string): number[] {
+  return fake.requests.flatMap((r, index) =>
+    r.path === '/containers/create' && r.body?.Labels?.['robota.personal-agent-host.kind'] === kind
+      ? [index]
+      : [],
+  );
+}
+
+describe('the vm backend', () => {
+  it('creates the unit under the vm runtime with the resolver file bound read-only', async () => {
+    const { fake } = await vmStarted();
+    const host = (fake.container(NAME) as Record<string, any>).HostConfig;
+    expect(host.Runtime).toBe(VM);
+    expect(host.Mounts).toEqual([
+      { Type: 'volume', Source: `${NAME}-state`, Target: '/home/node/.personal' },
+      {
+        Type: 'bind',
+        Source: `/var/lib/docker/volumes/${RESOLVER_VOLUME}/_data/resolv.conf`,
+        Target: '/etc/resolv.conf',
+        ReadOnly: true,
+      },
+    ]);
+    expect(host.CapDrop).toEqual(['ALL']);
+    expect(host.ReadonlyRootfs).toBe(true);
+  });
+
+  it('writes exactly the resolvers the guard allows before the unit is created', async () => {
+    const { fake } = await vmStarted();
+    expect(fake.resolverWrites).toEqual([['192.0.2.53']]);
+    expect(fake.volumeFiles(RESOLVER_VOLUME)?.get('resolv.conf')).toBe('nameserver 192.0.2.53\n');
+    const [writer] = fake.requests.filter((r) =>
+      String(r.body?.Entrypoint?.[2]).includes('nameserver %s'),
+    );
+    expect(writer.body?.Entrypoint?.slice(0, 2)).toEqual(['sh', '-c']);
+    expect(writer.body?.Entrypoint).not.toContain('192.0.2.53'.concat('\n'));
+    const host = (writer.body as Record<string, any>).HostConfig;
+    expect(host.NetworkMode).toBe('none');
+    expect(host).not.toHaveProperty('Runtime');
+    expect(host.Mounts).toEqual([
+      { Type: 'volume', Source: RESOLVER_VOLUME, Target: '/r', ReadOnly: false },
+    ]);
+    const writerAt = fake.requests.findIndex((r) => r === writer);
+    expect(writerAt).toBeGreaterThan(-1);
+    expect(writerAt).toBeLessThan(createRequests(fake, 'unit')[0]);
+  });
+
+  it('writes the resolvers it was told, and an empty file for none', async () => {
+    const told = await vmStarted({ resolvers: ['192.0.2.9', '192.0.2.8'] });
+    expect(told.fake.resolverWrites).toEqual([['192.0.2.9', '192.0.2.8']]);
+    const none = await vmStarted({ resolvers: [] });
+    expect(none.fake.resolverWrites).toEqual([[]]);
+    expect(none.fake.volumeFiles(RESOLVER_VOLUME)?.get('resolv.conf')).toBe('');
+  });
+
+  it('rewrites the file before every start, because a running guest never sees a rewrite', async () => {
+    const { fake, runtime } = await vmStarted();
+    await runtime.stop('alpha');
+    await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    expect(fake.resolverWrites).toHaveLength(2);
+  });
+
+  it('keeps the resolver volume out of the units, and leaves it when a unit is destroyed', async () => {
+    const { fake, runtime } = await vmStarted();
+    expect(fake.volume(RESOLVER_VOLUME)).toEqual({
+      'robota.personal-agent-host.install': INSTALL,
+      'robota.personal-agent-host.kind': 'resolvers',
+    });
+    expect((await runtime.list()).map((unit) => unit.account)).toEqual(['alpha']);
+    await runtime.destroy('alpha');
+    expect(fake.volumeNames()).toEqual([RESOLVER_VOLUME]);
+    expect(await runtime.list()).toEqual([]);
+  });
+
+  it('fails the start when the file cannot be written, and creates no unit', async () => {
+    const fake = await vmEngine();
+    const runtime = runtimeOn(fake, { vmRuntime: VM });
+    await runtime.provision(spec('alpha'));
+    fake.resolverWriteFailure = 2;
+    await expect(runtime.start(spec('alpha'), {})).rejects.toThrow(/resolver file/u);
+    expect(createRequests(fake, 'unit')).toEqual([]);
+    expect(fake.containerNames()).toEqual([]);
+  });
+
+  it('fails the start when the engine gives no absolute path for the resolver volume', async () => {
+    const fake = await vmEngine();
+    const runtime = runtimeOn(fake, { vmRuntime: VM });
+    await runtime.provision(spec('alpha'));
+    fake.mountpointOf = (name) => (name === RESOLVER_VOLUME ? 'relative/path' : undefined);
+    await expect(runtime.start(spec('alpha'), {})).rejects.toThrow(/resolver volume path/u);
+    expect(createRequests(fake, 'unit')).toEqual([]);
+  });
+
+  it('refuses a resolver that is not an address before it can reach a command', async () => {
+    const fake = await vmEngine();
+    const runtime = runtimeOn(fake, { vmRuntime: VM, resolvers: ['1.1.1.1; reboot'] });
+    await runtime.provision(spec('alpha'));
+    await expect(runtime.start(spec('alpha'), {})).rejects.toThrow();
+    expect(fake.resolverWrites).toEqual([]);
+  });
+
+  it('describes itself as the vm backend with its own isolation list, verified', async () => {
+    const { runtime } = await vmStarted();
+    const description = await runtime.describe();
+    expect(description.backend).toBe('vm');
+    expect(description.guard).toEqual({ state: 'verified' });
+    expect(description.isolation).toContain(
+      `a guest kernel of its own per unit, started by the ${VM} runtime`,
+    );
+    expect(description.isolation).toContain(
+      'the resolvers the guard allows, from a read-only file; no disk quota',
+    );
+    expect(description.isolation.join('\n')).not.toMatch(/one shared kernel/u);
+    expect(description.isolation.join('\n')).toMatch(/processes capped per guest by the runtime/u);
+    expect(description.isolation.join('\n')).toMatch(/firewall guard/u);
+  });
+
+  it('is unverified, and refuses to start, when the runtime reports the engine host kernel', async () => {
+    const fake = await vmEngine();
+    fake.guestKernel = fake.kernelVersion;
+    const runtime = runtimeOn(fake, { vmRuntime: VM });
+    await runtime.provision(spec('alpha'));
+    for (const repair of [true, false]) {
+      const description = await runtime.describe({ repair });
+      expect(description.guard.state).toBe('unverified');
+      expect(description.guard.detail).toBe(
+        `the vm runtime ${VM} did not run a guest with its own kernel: it reported the engine host's kernel`,
+      );
+    }
+    await expect(runtime.start(spec('alpha'), {})).rejects.toMatchObject({
+      code: 'guard-unverified',
+    });
+    expect(createRequests(fake, 'unit')).toEqual([]);
+  });
+
+  it('is unverified when the kernel helper fails', async () => {
+    const fake = await vmEngine();
+    fake.osreleaseFailure = 3;
+    const runtime = runtimeOn(fake, { vmRuntime: VM });
+    const description = await runtime.describe();
+    expect(description.guard.state).toBe('unverified');
+    expect(description.guard.detail).toMatch(/the helper failed with exit 3/u);
+    await runtime.provision(spec('alpha'));
+    await expect(runtime.start(spec('alpha'), {})).rejects.toMatchObject({
+      code: 'guard-unverified',
+    });
+  });
+
+  it('is unverified when the runtime is not installed on the engine', async () => {
+    const fake = await newEngine();
+    const runtime = runtimeOn(fake, { vmRuntime: VM });
+    const description = await runtime.describe();
+    expect(description.guard.state).toBe('unverified');
+    expect(description.guard.detail).toMatch(new RegExp(`${VM} did not run a guest`, 'u'));
+    expect(description.guard.detail).toMatch(/runtime/u);
+    await runtime.provision(spec('alpha'));
+    await expect(runtime.start(spec('alpha'), {})).rejects.toMatchObject({
+      code: 'guard-unverified',
+    });
+  });
+
+  it('keeps a successful runtime check for its lifetime', async () => {
+    const { fake, runtime } = await vmStarted();
+    await runtime.describe();
+    await runtime.describe({ repair: false });
+    await runtime.stop('alpha');
+    await runtime.start(spec('alpha'), {});
+    expect(fake.osreleaseReads).toBe(1);
+  });
+
+  it('asks again after a failed check', async () => {
+    const fake = await vmEngine();
+    const runtime = runtimeOn(fake, { vmRuntime: VM });
+    fake.osreleaseFailure = 3;
+    expect((await runtime.describe()).guard.state).toBe('unverified');
+    fake.osreleaseFailure = undefined;
+    expect((await runtime.describe()).guard.state).toBe('verified');
+    expect(fake.osreleaseReads).toBe(2);
+  });
+
+  it('reports a unit that runs under another runtime as unhealthy', async () => {
+    const { fake, runtime } = await vmStarted();
+    expect((await runtime.inspect('alpha')).healthy).toBe(true);
+    const other = runtimeOn(fake, { vmRuntime: 'other.runtime' });
+    expect((await other.inspect('alpha')).healthy).toBe(false);
+    expect((await other.list())[0]?.healthy).toBe(false);
+  });
+
+  it('leaves the container backend with no runtime and a single mount', async () => {
+    const { fake, runtime } = await started();
+    const host = (fake.container(NAME) as Record<string, any>).HostConfig;
+    expect(host).not.toHaveProperty('Runtime');
+    expect(host.Mounts).toHaveLength(1);
+    expect((await runtime.describe()).backend).toBe('container');
+    expect(fake.resolverWrites).toEqual([]);
+    expect(fake.osreleaseReads).toBe(0);
   });
 });

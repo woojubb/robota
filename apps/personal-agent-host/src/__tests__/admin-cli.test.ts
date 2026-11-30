@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { IAccountView, IStatusReport } from '../control-plane.js';
+import { USAGE } from '../cli/client.js';
 import { FakeRuntime } from '../runtime/fake.js';
 import type { IUnitSecrets, IUnitSpec, IUnitStatus } from '../runtime/port.js';
 import { cleanTempDirs, KEY } from './harness.js';
@@ -206,11 +207,30 @@ describe('exit codes', () => {
     expect(host.runtime.unitCount()).toBe(0);
   });
 
-  it('refuses the vm backend as not yet available', async () => {
+  it('sends no backend unless asked, so a vm host adds an account without the container setting', async () => {
+    const host = await startHost({
+      runtime: new FakeRuntime({ backend: 'vm' }),
+      extra: { PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'false' },
+    });
+    const added = await host.cli(ADD, KEY);
+    expect(added.code).toBe(0);
+    expect((await host.cli(['show', 'vera'])).out).toMatch(/backend\s+vm/u);
+    const mismatch = await host.cli(
+      [...ADD.map((arg) => (arg === 'vera' ? 'other' : arg)), '--backend', 'container'],
+      KEY,
+    );
+    expect(mismatch.code).toBe(3);
+  });
+
+  it('refuses a backend that is not the one the host runs', async () => {
     const host = await startHost();
     const result = await host.cli([...ADD, '--backend', 'vm'], KEY);
     expect(result.code).toBe(3);
-    expect(result.err).toContain('not available yet');
+    expect(result.err).toContain('This host runs the container backend, not vm');
+  });
+
+  it('names the default in the usage text', () => {
+    expect(USAGE).toContain("the host's own backend when not given");
   });
 });
 

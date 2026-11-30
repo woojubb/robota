@@ -50,6 +50,17 @@ export function volumeName(installId: string, account: string): string {
   return `${objectName(installId, account)}-state`;
 }
 
+/**
+ * The install's one volume holding the resolver file of vm units. An account volume always ends in
+ * `-state`, so the two can never collide, and it carries no account label, so it is never a unit.
+ */
+export function resolverVolumeName(installId: string): string {
+  return `pah-${installId}-resolvers`;
+}
+
+/** The file inside the resolver volume that a vm unit mounts as its resolver configuration. */
+export const RESOLVER_FILE = 'resolv.conf';
+
 /** Linux interface names are at most 15 characters: `pah`, six hex of the install id, three of the slot. */
 export function bridgePrefix(installId: string): string {
   return `pah${installId.slice(0, 6)}`;

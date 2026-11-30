@@ -29,6 +29,7 @@ Commands:
   add <id> --provider <type>  Add an account. The model key is read from stdin, or asked for
                               on a terminal without echo; it is never an argument.
       [--model <name>] [--base-url <url>] [--backend container|vm]
+                              (the host's own backend when not given)
       [--key-source account|operator|none]
       [--memory-mb <n>] [--cpus <n>] [--pids <n>]
   suspend <id>                Stop an account's unit and keep its state
@@ -187,7 +188,7 @@ async function addBody(values: Record<string, unknown>, id: string, io: ICliIo) 
   };
   return {
     id,
-    backend: (values.backend as string | undefined) ?? 'container',
+    ...(values.backend !== undefined ? { backend: values.backend } : {}),
     provider: {
       type: values.provider,
       ...(values.model !== undefined ? { model: values.model } : {}),
