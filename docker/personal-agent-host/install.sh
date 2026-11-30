@@ -9,7 +9,8 @@
 #
 # It never asks for a model key and stores none: keys are given to `personal-agent-host add`.
 # Settings (each may be given ahead as an environment variable): PERSONAL_AGENT_HOST_BASE_DOMAIN,
-# PERSONAL_AGENT_HOST_TLS (an ACME email, or "internal" for a test), PERSONAL_AGENT_HOST_ALLOW_CONTAINER,
+# PERSONAL_AGENT_HOST_TLS (an ACME email, or "internal" for a test), the backend
+# (PERSONAL_AGENT_HOST_VM_RUNTIME, or PERSONAL_AGENT_HOST_ALLOW_CONTAINER=true for trusted accounts),
 # the optional ones listed in example.env, and PERSONAL_AGENT_HOST_BIN_DIR (default /usr/local/bin).
 set -eu
 
@@ -18,7 +19,7 @@ repo_ref="${PERSONAL_AGENT_HOST_REF:-main}"
 install_dir="${PERSONAL_AGENT_HOST_DIR:-/opt/robota}"
 bin_dir="${PERSONAL_AGENT_HOST_BIN_DIR:-/usr/local/bin}"
 container='personal-agent-host-control-plane'
-settings='BASE_DOMAIN TLS ALLOW_CONTAINER HTTP_PORT HTTPS_PORT SUBNET_POOL DNS_SERVERS MEMORY_MB CPUS PIDS BACKUP_MAX_BYTES STATE_PATH ENGINE_SOCKET'
+settings='BASE_DOMAIN TLS VM_RUNTIME ALLOW_CONTAINER HTTP_PORT HTTPS_PORT SUBNET_POOL DNS_SERVERS MEMORY_MB CPUS PIDS BACKUP_MAX_BYTES STATE_PATH ENGINE_SOCKET'
 
 dry_run=0
 
@@ -84,6 +85,9 @@ check_prerequisites() {
   if [ ! -d /sys/module/nf_tables ] && ! grep -qw nf_tables /proc/modules 2>/dev/null; then
     need 'the nf_tables kernel module (the network guard cannot run without it)'
   fi
+  if [ -n "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ] && [ ! -e /dev/kvm ]; then
+    need 'KVM (/dev/kvm): the vm backend runs every account in a virtual machine'
+  fi
   if [ ! -f "$here/compose.yaml" ] && ! command -v git >/dev/null 2>&1; then
     need 'git, to fetch this repository'
   fi
@@ -129,9 +133,14 @@ ask() {
 say '== Settings'
 ask PERSONAL_AGENT_HOST_BASE_DOMAIN 'Domain accounts live under (each is <id>.<domain>; its DNS must point here)'
 ask PERSONAL_AGENT_HOST_TLS 'Email for the HTTPS certificates ("internal" only for a test)'
-if [ "${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}" != true ]; then
+if [ -n "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ]; then
+  [ "${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}" != true ] \
+    || fail 'choose one backend: to switch to the vm backend, also set PERSONAL_AGENT_HOST_ALLOW_CONTAINER=false'
+  say "Accounts run in virtual machines of their own under the $PERSONAL_AGENT_HOST_VM_RUNTIME runtime."
+elif [ "${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}" != true ]; then
   say 'Accounts run as containers that share this server'"'"'s kernel and have no disk quota, and root on'
   say 'this server can see every account'"'"'s model key: use this only for accounts you trust.'
+  say 'For people you do not trust, set PERSONAL_AGENT_HOST_VM_RUNTIME instead (README, "The vm backend").'
   ask PERSONAL_AGENT_HOST_ALLOW_CONTAINER 'Type true to confirm'
   [ "$PERSONAL_AGENT_HOST_ALLOW_CONTAINER" = true ] || fail 'not confirmed; nothing was installed'
 fi

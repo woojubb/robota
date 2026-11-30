@@ -31,7 +31,8 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
   links, special files, size and hash are checked in full before anything is replaced, and a failed restore or
   restart puts the previous state back.
 - **The guard fails closed.** No unit starts unless the network guard is verified, and a reconcile that cannot
-  restore it stops every unit. A guard removed while units run leaves them unguarded until the next reconcile
+  restore it stops every unit. In the vm backend the guard is verified only once a unit started by the configured
+  runtime has reported a kernel other than the engine host's. A guard removed while units run leaves them unguarded until the next reconcile
   pass: normally within one interval after the previous pass, and longer while a backup, restore or upgrade holds
   the control plane, which health also waits behind.
 - **A unit never reaches what a provider reserves for its host.** Besides private, link-local, carrier-grade NAT
@@ -66,13 +67,14 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
 - `serve` starts only with a backend: the in-memory fake runs solely behind a setting named for tests and
   development.
 - The container backend is used for an account only when the operator has allowed it by setting, because
-  containers share the host's kernel and have no disk quota, so it is for trusted accounts; a backend that is not
-  built yet is refused.
+  containers share the host's kernel and have no disk quota, so it is for trusted accounts. The vm backend gives
+  every unit a guest kernel of its own. A host runs one backend, and an account whose backend is not the host's
+  is refused.
 - The account record never holds a credential; a provider URL that carries one is refused.
 
 ## Non-goals
 
-Self-signup, billing, live migration, GPU, and disk quotas on containers. Accounts are created by the operator.
+Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created by the operator.
 
 ## Design decisions
 
@@ -91,6 +93,11 @@ Self-signup, billing, live migration, GPU, and disk quotas on containers. Accoun
 - **A unit's container exists only while it runs.** The engine fixes a container's environment when it is
   created, so the key goes in at start and leaves with the container at stop; the volume and network stay, and a
   unit that is destroyed is checked by label to leave nothing behind.
+- **The vm backend is a hardware-virtualized runtime under the same engine.** Every unit stays the same image,
+  network, volume, guard and archive as in the container backend and only the runtime changes; guests of a separate
+  hypervisor manager would need a second image format, an engine inside each guest and a way to move images into
+  it. The engine's embedded resolver answers only inside the unit's network namespace, which a guest cannot reach,
+  so a vm unit reads the resolvers the guard allows from a read-only file the host writes before each start.
 - **The engine is spoken to through its API, not its command line.** Hardening fields are asserted in tests, no
   client binary is needed in the control-plane image, and the same channel reaches a remote engine.
 - **The guard is applied and read back by a short-lived helper container, and counts only while it reads back

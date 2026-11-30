@@ -32,6 +32,8 @@ export interface IHostConfig {
   baseDomain: string;
   tls: TlsMode;
   allowContainer: boolean;
+  /** The OCI runtime that makes the vm backend; set instead of `allowContainer`. */
+  vmRuntime?: string;
   unitImage: string;
   subnetPool: ISubnetPool;
   defaultLimits: IUnitLimits;
@@ -54,6 +56,8 @@ const LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 /** An engine image id: the content address a unit is started from. */
 export const IMAGE_ID = /^sha256:[a-f0-9]{64}$/u;
+/** The name of an OCI runtime registered with the engine. */
+const VM_RUNTIME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 export const IMAGE = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$/u;
 /** An account hostname is `<id>.<baseDomain>`; ids are at most 31 characters. */
 const MAX_BASE_DOMAIN = 253 - 32;
@@ -275,6 +279,19 @@ export function loadConfig(env: NodeJS.ProcessEnv): IHostConfig {
     pids: integer(env, problems, 'PIDS', DEFAULTS.pids, 16, 1_000_000) ?? 0,
   };
   const allowContainer = flag(env, problems, 'ALLOW_CONTAINER');
+  const vmRuntime = get('VM_RUNTIME');
+  if (vmRuntime !== '' && !VM_RUNTIME.test(vmRuntime)) {
+    problems.add(
+      'VM_RUNTIME',
+      'must be an OCI runtime name of letters, digits, dots, hyphens and underscores',
+    );
+  } else if (vmRuntime !== '' && allowContainer) {
+    problems.add(
+      'VM_RUNTIME',
+      'cannot be set together with PERSONAL_AGENT_HOST_ALLOW_CONTAINER: choose one backend, ' +
+        'the vm runtime or containers for trusted accounts',
+    );
+  }
   const backupMaxBytes =
     integer(env, problems, 'BACKUP_MAX_BYTES', DEFAULTS.backupMaxBytes, 1024 * 1024, 1024 ** 4) ??
     DEFAULTS.backupMaxBytes;
@@ -291,6 +308,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): IHostConfig {
     baseDomain,
     tls,
     allowContainer,
+    ...(vmRuntime !== '' ? { vmRuntime } : {}),
     unitImage,
     subnetPool: pool,
     defaultLimits,

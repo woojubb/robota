@@ -41,6 +41,28 @@ describe('configuration from the environment', () => {
     expect(config.allowContainer).toBe(true);
   });
 
+  it('reads the vm runtime, and refuses it beside the container setting or in a bad shape', () => {
+    expect(loadConfig(VALID).vmRuntime).toBeUndefined();
+    const config = loadConfig({
+      ...VALID,
+      PERSONAL_AGENT_HOST_VM_RUNTIME: 'io.containerd.kata.v2',
+    });
+    expect(config.vmRuntime).toBe('io.containerd.kata.v2');
+    expect(config.allowContainer).toBe(false);
+    for (const bad of ['bad runtime', '-kata', 'kata;rm', 'k'.repeat(129)]) {
+      expect(refusal({ ...VALID, PERSONAL_AGENT_HOST_VM_RUNTIME: bad })).toContain(
+        'PERSONAL_AGENT_HOST_VM_RUNTIME',
+      );
+    }
+    expect(
+      refusal({
+        ...VALID,
+        PERSONAL_AGENT_HOST_VM_RUNTIME: 'kata',
+        PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'true',
+      }),
+    ).toContain('choose one backend');
+  });
+
   it('adds a port suffix to the public origin only for a non-default HTTPS port', () => {
     const plain = loadConfig(VALID);
     expect(publicOrigin(plain, 'a.agents.example.test')).toBe('https://a.agents.example.test');

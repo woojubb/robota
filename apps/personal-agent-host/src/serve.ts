@@ -96,8 +96,26 @@ function chooseBackend(
     return { runtime: options.runtime, proxy: chooseProxy(config, options, log) };
   }
   if (!fakeAllowed(env)) {
-    // Containers share the host's kernel, so the backend runs only when the operator has said the
-    // accounts are trusted, and only with the image that applies the network guard.
+    // The vm backend gives every unit a guest kernel of its own. Containers share the host's kernel,
+    // so that backend runs only when the operator has said the accounts are trusted. Both need the
+    // image that applies the network guard.
+    if (config.vmRuntime !== undefined && config.guardImage !== undefined) {
+      log(
+        `VM backend: every unit runs in a guest of its own under the ${config.vmRuntime} runtime; ` +
+          `engine ${config.engineEndpoint}`,
+      );
+      return {
+        runtime: new ContainerRuntime({
+          engine: new EngineClient({ endpoint: config.engineEndpoint }),
+          installId,
+          subnetPool: config.subnetPool,
+          guardImage: config.guardImage,
+          ...(config.dnsServers ? { resolvers: config.dnsServers } : {}),
+          vmRuntime: config.vmRuntime,
+        }),
+        proxy: chooseProxy(config, options, log),
+      };
+    }
     if (config.allowContainer && config.guardImage !== undefined) {
       log(
         `Container backend: accounts share this engine's kernel and are for trusted people only; ` +
@@ -116,8 +134,9 @@ function chooseBackend(
     }
     throw new HostError(
       'refused',
-      'No runtime backend is available. The container backend runs only for trusted accounts: set ' +
-        `${ALLOW_CONTAINER_SETTING}=true and PERSONAL_AGENT_HOST_GUARD_IMAGE (an image with the firewall tool). ` +
+      'No runtime backend is available. Set PERSONAL_AGENT_HOST_VM_RUNTIME for the vm backend, or ' +
+        `${ALLOW_CONTAINER_SETTING}=true for the container backend, which runs only for trusted accounts; ` +
+        'either needs PERSONAL_AGENT_HOST_GUARD_IMAGE (an image with the firewall tool). ' +
         `For tests and development only, ${FAKE_RUNTIME_SETTING}=true serves with an in-memory fake`,
     );
   }

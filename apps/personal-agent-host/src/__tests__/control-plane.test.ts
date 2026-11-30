@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { HostError } from '../errors.js';
+import { FakeRuntime } from '../runtime/fake.js';
 import { unitSpecFor } from '../runtime/testing/contract.js';
 import { addInput, cleanTempDirs, type IHost, KEY, makeHost } from './harness.js';
 
@@ -79,11 +80,46 @@ describe('add', () => {
     expect(host.runtime.calls).toEqual([]);
   });
 
-  it('refuses the vm backend as not yet available', async () => {
-    const host = await makeHost();
-    const error = await refusal(host.plane.add(addInput('alice', { backend: 'vm' })));
-    expect(error.message).toContain('not available');
+  it('uses the host backend when the input names none', async () => {
+    const container = await makeHost();
+    const view = await container.plane.add(addInput('alice', { backend: undefined }));
+    expect(view.backend).toBe('container');
+    const vm = await makeHost({
+      runtime: new FakeRuntime({ backend: 'vm' }),
+      extra: { PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'false' },
+    });
+    expect((await vm.plane.add(addInput('bob', { backend: undefined }))).backend).toBe('vm');
+    expect(vm.store.get('bob')?.backend).toBe('vm');
+  });
+
+  it('still needs the container setting when the host backend is the container one', async () => {
+    const host = await makeHost({ extra: { PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'false' } });
+    const error = await refusal(host.plane.add(addInput('alice', { backend: undefined })));
+    expect(error.message).toContain('PERSONAL_AGENT_HOST_ALLOW_CONTAINER');
     await expectNothingLeft(host, 'alice');
+  });
+
+  it('adds a vm account on a vm host without the container setting', async () => {
+    const host = await makeHost({
+      runtime: new FakeRuntime({ backend: 'vm' }),
+      extra: { PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'false' },
+    });
+    const view = await host.plane.add(addInput('alice', { backend: 'vm' }));
+    expect(view).toMatchObject({ backend: 'vm', state: 'active' });
+    const refused = await refusal(host.plane.add(addInput('bob', { backend: 'container' })));
+    expect(refused.message).toContain('PERSONAL_AGENT_HOST_ALLOW_CONTAINER');
+  });
+
+  it('refuses a vm account on a container host, and the reverse', async () => {
+    const container = await makeHost();
+    const error = await refusal(container.plane.add(addInput('alice', { backend: 'vm' })));
+    expect(error.message).toBe('This host runs the container backend, not vm');
+    await expectNothingLeft(container, 'alice');
+    const vm = await makeHost({ runtime: new FakeRuntime({ backend: 'vm' }) });
+    expect((await refusal(vm.plane.add(addInput('bob')))).message).toBe(
+      'This host runs the vm backend, not container',
+    );
+    await expectNothingLeft(vm, 'bob');
   });
 
   it('refuses bad input and duplicates without touching the runtime', async () => {

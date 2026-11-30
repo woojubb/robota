@@ -30,7 +30,10 @@ services:
     environment:
       PERSONAL_AGENT_HOST_BASE_DOMAIN: ${PERSONAL_AGENT_HOST_BASE_DOMAIN:?set PERSONAL_AGENT_HOST_BASE_DOMAIN in .env}
       PERSONAL_AGENT_HOST_TLS: ${PERSONAL_AGENT_HOST_TLS:?set PERSONAL_AGENT_HOST_TLS in .env (an email, or internal for a test)}
-      PERSONAL_AGENT_HOST_ALLOW_CONTAINER: ${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:?set PERSONAL_AGENT_HOST_ALLOW_CONTAINER=true in .env; containers are for trusted accounts only}
+      # One backend: a VM runtime's name, or ALLOW_CONTAINER=true for trusted accounts. The control
+      # plane refuses to start with neither or both.
+      PERSONAL_AGENT_HOST_VM_RUNTIME: ${PERSONAL_AGENT_HOST_VM_RUNTIME:-}
+      PERSONAL_AGENT_HOST_ALLOW_CONTAINER: ${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}
       PERSONAL_AGENT_HOST_HTTP_PORT: ${PERSONAL_AGENT_HOST_HTTP_PORT:-}
       PERSONAL_AGENT_HOST_HTTPS_PORT: ${PERSONAL_AGENT_HOST_HTTPS_PORT:-}
       PERSONAL_AGENT_HOST_SUBNET_POOL: ${PERSONAL_AGENT_HOST_SUBNET_POOL:-}
@@ -48,8 +51,8 @@ services:
       PERSONAL_AGENT_HOST_PROXY_CONFIG: /var/lib/personal-agent-host/proxy/Caddyfile
       PERSONAL_AGENT_HOST_PROXY_ADMIN_SOCKET: /var/lib/personal-agent-host/proxy/admin.sock
       PERSONAL_AGENT_HOST_PROXY_ADMIN_LISTEN: /run/personal-agent-host-proxy/admin.sock
-    # The engine socket is root on the host: that is why the container backend is for trusted
-    # accounts only, and why nothing else is mounted.
+    # The engine socket is root on the host: that is why the control plane is kept small and nothing
+    # else is mounted.
     volumes:
       - ${PERSONAL_AGENT_HOST_ENGINE_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
       - ${PERSONAL_AGENT_HOST_STATE_PATH:-/var/lib/personal-agent-host}:/var/lib/personal-agent-host

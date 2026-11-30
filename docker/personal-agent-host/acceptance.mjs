@@ -20,6 +20,10 @@
 // workstation as the orchestrator and, piped on stdin, inside containers as the probe program. It
 // uses Node's built-ins only and installs nothing.
 //
+// ACCEPTANCE_VM_RUNTIME=<runtime name> installs the vm backend instead of the container backend and
+// adds the checks that every unit boots a kernel of its own and sees nothing of the engine host; the
+// engine host then needs KVM and that runtime.
+//
 // Needs: a Linux container engine (Docker, API 1.41 or newer, cgroup v2, nf_tables), outbound
 // internet for one DNS lookup and one HTTPS fetch, and free ports 18080 and 18443 on the engine host
 // (ACCEPTANCE_HTTP_PORT and ACCEPTANCE_HTTPS_PORT change them). It uses no real model key or
@@ -664,6 +668,24 @@ const PROBES = {
     return { address: address.address, status };
   },
 
+  /** Which kernel this runs on: its release and the boot id that every boot of a kernel draws anew. */
+  kernel: async () => ({
+    release: readText('/proc/sys/kernel/osrelease').trim(),
+    bootId: readText('/proc/sys/kernel/random/boot_id').trim(),
+  }),
+
+  /** Whether any visible process has the needle in its command line, and which files exist. */
+  sees: async ({ needle, files }) => {
+    let process = false;
+    let processes = 0;
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/u.test(entry)) continue;
+      processes += 1;
+      if (readText(`/proc/${entry}/cmdline`).split('\0').join(' ').includes(needle)) process = true;
+    }
+    return { process, processes, files: files.map((file) => existsSync(file)) };
+  },
+
   /** How many processes of the engine host belong to a container's cgroup. */
   procs: async ({ id }) => {
     let count = 0;
@@ -715,6 +737,8 @@ const METADATA_ADDRESS = '169.254.169.254';
 const INSTALL_LABEL = 'robota.personal-agent-host.install';
 const ACCOUNT_LABEL = 'robota.personal-agent-host.account';
 const NAME = (suffix) => `pah-acc-${RUN}-${suffix}`;
+/** The vm backend's runtime, or empty for the container backend. */
+const VM_RUNTIME = process.env.ACCEPTANCE_VM_RUNTIME ?? '';
 
 const state = {
   repoRoot: undefined,
@@ -1008,7 +1032,9 @@ function installerContainer(command) {
   const env = {
     PERSONAL_AGENT_HOST_BASE_DOMAIN: SETTINGS.baseDomain,
     PERSONAL_AGENT_HOST_TLS: 'internal',
-    PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'true',
+    ...(VM_RUNTIME
+      ? { PERSONAL_AGENT_HOST_VM_RUNTIME: VM_RUNTIME }
+      : { PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'true' }),
     PERSONAL_AGENT_HOST_HTTP_PORT: String(SETTINGS.httpPort),
     PERSONAL_AGENT_HOST_HTTPS_PORT: String(SETTINGS.httpsPort),
     PERSONAL_AGENT_HOST_STATE_PATH: STATE_PATH,
@@ -1156,7 +1182,12 @@ async function install() {
     /^guard\s+verified/mu.test(status),
     `status: ${status.split('\n').slice(0, 3).join(' | ')}`,
   );
-  return `install id ${state.installId}; the guard is verified; install.sh finished`;
+  const backend = VM_RUNTIME ? 'vm' : 'container';
+  expect(
+    new RegExp(`^backend\\s+${backend}$`, 'mu').test(status),
+    `status: ${status.split('\n').slice(0, 3).join(' | ')}`,
+  );
+  return `install id ${state.installId}; the ${backend} backend's guard is verified; install.sh finished`;
 }
 
 async function startInfrastructure() {
@@ -1507,10 +1538,15 @@ async function hardeningChecks() {
             (restarts === '' || restarts === 'no'),
           `ports ${JSON.stringify(host.PortBindings)}, restart ${restarts}`,
         );
-        expect(
-          container.Mounts.length === 1 && container.Mounts[0].Type === 'volume',
-          `mounts: ${container.Mounts.map((m) => m.Type)}`,
-        );
+        // The vm backend adds one read-only file: the resolvers, which a guest cannot get from the
+        // engine's resolver inside the unit's network namespace.
+        const mounts = container.Mounts.map(
+          (m) => `${m.Type}${m.Type === 'bind' ? ` ${m.Destination}` : ''} ${m.RW ? 'rw' : 'ro'}`,
+        ).sort();
+        const expected = VM_RUNTIME ? ['bind /etc/resolv.conf ro', 'volume rw'] : ['volume rw'];
+        expect(JSON.stringify(mounts) === JSON.stringify(expected), `mounts: ${mounts.join(', ')}`);
+        if (VM_RUNTIME)
+          expect(host.Runtime === VM_RUNTIME, `runtime ${host.Runtime}, expected ${VM_RUNTIME}`);
         const live = await probe(where.exec(unitName(account)), 'caps');
         expect(
           /^0+$/u.test(live.capEff) && /^0+$/u.test(live.capBnd),
@@ -1607,6 +1643,84 @@ const socketArguments = (account, extra) => ({
 
 const socket = (account, extra) =>
   probe(where.host, 'ws', socketArguments(account, extra), { timeoutMs: 180_000 });
+
+async function vmChecks() {
+  heading(`Virtual machines (${VM_RUNTIME})`);
+  const fromA = where.exec(unitName('alice'));
+  const fromB = where.exec(unitName('bob'));
+  await check(
+    'vm: alice and bob each boot a kernel of their own (boot ids differ from each other and from the engine host, which two plain containers share as the control)',
+    async () => {
+      const host = await probe(where.host, 'kernel');
+      const control = await probe(where.net(state.unguardedNetwork), 'kernel');
+      expect(
+        /^[0-9a-f-]{36}$/u.test(host.bootId) && control.bootId === host.bootId,
+        `the control does not share the host's boot id: ${host.bootId} / ${control.bootId}`,
+      );
+      const alice = await probe(fromA, 'kernel');
+      const bob = await probe(fromB, 'kernel');
+      const ids = [host.bootId, alice.bootId, bob.bootId];
+      expect(
+        ids.every((id) => /^[0-9a-f-]{36}$/u.test(id)) && new Set(ids).size === 3,
+        `boot ids: host ${host.bootId}, alice ${alice.bootId}, bob ${bob.bootId}`,
+      );
+      return `host kernel ${host.release}; alice ${alice.release}, bob ${bob.release}, three boot ids`;
+    },
+  );
+  await check(
+    "vm: alice sees none of the engine host's processes or files (a marker process and a marker file that the controls see)",
+    async () => {
+      const needle = String(3_000_000 + parseInt(RUN, 16));
+      const marker = NAME('marker');
+      const file = `${STATE_PATH}/vm-marker-${RUN}`;
+      state.containers.push(marker);
+      await dockerOk([
+        'run',
+        '-d',
+        '--rm',
+        '--name',
+        marker,
+        ...LOCKDOWN,
+        BASE_IMAGE,
+        'sleep',
+        needle,
+      ]);
+      await helperOk(
+        `--network none -v ${STATE_PATH}:/s`,
+        BASE_IMAGE,
+        'touch',
+        `/s/vm-marker-${RUN}`,
+      );
+      const processes = await probe(where.pidHost, 'sees', { needle, files: [] });
+      expect(
+        processes.process,
+        'the control on the host process table does not see the marker process',
+      );
+      const files = await helperOk(
+        `--network none -v ${STATE_PATH}:${STATE_PATH}:ro`,
+        BASE_IMAGE,
+        'ls',
+        file,
+      );
+      expect(
+        files.trim() === file,
+        'the control with the state directory mounted does not see the marker file',
+      );
+      const inside = await probe(fromA, 'sees', { needle, files: [file] });
+      expect(!inside.process, 'alice sees the marker process of the engine host');
+      expect(!inside.files[0], 'alice sees the marker file of the engine host');
+      await docker(['rm', '-f', marker]);
+      await helper(
+        `--network none -v ${STATE_PATH}:/s`,
+        BASE_IMAGE,
+        'rm',
+        '-f',
+        `/s/vm-marker-${RUN}`,
+      );
+      return `alice sees ${inside.processes} processes, none of them the host's marker, and not the file`;
+    },
+  );
+}
 
 async function tlsAndProxyChecks() {
   heading('TLS and the proxy');
@@ -2706,6 +2820,7 @@ async function main() {
     if (lastResultPassed() && !state.interrupted) {
       await isolationChecks();
       await hardeningChecks();
+      if (VM_RUNTIME) await vmChecks();
       await tlsAndProxyChecks();
       await lifecycleChecks();
       await limitChecks();

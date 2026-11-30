@@ -11,6 +11,7 @@ import {
   type IUnitSpec,
   type IUnitStatus,
   RuntimePortError,
+  type RuntimeBackend,
   type StateArchive,
   type UnitRunState,
 } from './port.js';
@@ -58,6 +59,8 @@ export class FakeRuntime implements IRuntimePort {
   private guardState: GuardState = 'verified';
   private readonly sick = new Set<string>();
   private nextHost = FIRST_HOST;
+
+  constructor(private readonly options: { backend?: RuntimeBackend } = {}) {}
   /** Every call as `step:account`, in order. */
   readonly calls: string[] = [];
 
@@ -138,7 +141,7 @@ export class FakeRuntime implements IRuntimePort {
   async describe(options: { repair?: boolean } = {}): Promise<IRuntimeDescription> {
     this.enter('describe', options.repair === false ? 'verify' : '');
     return {
-      backend: 'container',
+      backend: this.options.backend ?? 'container',
       guard: { state: this.guardState },
       isolation: ['in-memory test double: no isolation'],
     };

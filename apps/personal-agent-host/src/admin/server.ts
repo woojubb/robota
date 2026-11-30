@@ -94,7 +94,7 @@ async function readJson(req: IncomingMessage, allowed: boolean): Promise<Json | 
 }
 
 function addInput(body: Json) {
-  exact(body, 'The account', ['id', 'backend', 'provider', 'keySource'], ['apiKey', 'limits']);
+  exact(body, 'The account', ['id', 'provider', 'keySource'], ['backend', 'apiKey', 'limits']);
   const provider = object(body.provider, 'The provider');
   exact(provider, 'The provider', ['type'], ['model', 'baseUrl']);
   const limits = body.limits === undefined ? undefined : object(body.limits, 'The limits');
@@ -103,7 +103,7 @@ function addInput(body: Json) {
   if (id.length > 63) throw new RequestError('"id" is too long');
   return {
     id,
-    backend: text(body, 'backend') as 'container' | 'vm',
+    ...(body.backend !== undefined ? { backend: text(body, 'backend') as 'container' | 'vm' } : {}),
     provider: provider as { type: string; model?: string; baseUrl?: string },
     keySource: text(body, 'keySource') as 'account' | 'operator' | 'none',
     ...(body.apiKey !== undefined ? { apiKey: text(body, 'apiKey') } : {}),

@@ -54,7 +54,8 @@ export interface IControlPlaneDeps {
 
 export interface IAddAccountInput {
   id: string;
-  backend: RuntimeBackend;
+  /** The host's own backend when absent. */
+  backend?: RuntimeBackend;
   provider: IProviderInfo;
   keySource: KeySource;
   /** Required when `keySource` is `account`; stored owner-only and never returned. */
@@ -367,19 +368,12 @@ export class ControlPlane {
     return this.command('add', id, actor, async () => {
       this.track(input.apiKey);
       const accountId = validateAccountId(input.id);
-      const backend = validateBackend(input.backend);
-      if (backend === 'vm') {
-        throw new HostError(
-          'refused',
-          'The vm backend is not available yet; use the container backend',
-        );
-      }
-      if (!this.deps.config.allowContainer) {
-        throw new HostError(
-          'refused',
-          `The container backend is not allowed for accounts; set ${ALLOW_CONTAINER_SETTING}=true to allow it`,
-        );
-      }
+      const requested = input.backend === undefined ? undefined : validateBackend(input.backend);
+      const containerRefusal = new HostError(
+        'refused',
+        `The container backend is not allowed for accounts; set ${ALLOW_CONTAINER_SETTING}=true to allow it`,
+      );
+      if (requested === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
       const provider = validateProvider(input.provider);
       const keySource = validateKeySource(input.keySource);
       if (keySource === 'account') validateApiKey(input.apiKey);
@@ -400,12 +394,14 @@ export class ControlPlane {
         throw new HostError('conflict', `An account named ${accountId} already exists`);
       }
       const description = await this.deps.runtime.describe();
-      if (description.backend !== backend) {
+      if (requested !== undefined && description.backend !== requested) {
         throw new HostError(
           'refused',
-          `This host runs the ${description.backend} backend, not ${backend}`,
+          `This host runs the ${description.backend} backend, not ${requested}`,
         );
       }
+      const backend = description.backend;
+      if (backend === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
 
       const now = this.timestamp();
       const record: IAccountRecord = {
