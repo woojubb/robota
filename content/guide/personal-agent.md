@@ -335,6 +335,36 @@ hidden, kept in an owner-only `secrets.env`), starts everything and prints the a
 stays the same across restarts and updates; print it again with
 `docker compose exec personal-agent personal-agent access-code` in `/opt/robota/docker/personal-agent/server`.
 Run `install.sh` again to update; your settings, key and data are kept.
+It needs Ubuntu 22.04 or later or Debian 13 or later: an older release has no Docker Compose v2
+package, and the installer stops and says so.
+
+Your data is in the `server_personal-agent-state` volume, and your settings and key are in `.env` and
+`secrets.env` beside `compose.yaml`. To back the data up, run this as root in
+`/opt/robota/docker/personal-agent/server`:
+
+```sh
+docker compose stop personal-agent
+docker run --rm -v server_personal-agent-state:/state:ro -v /var/backups:/backup alpine \
+  sh -c 'umask 077 && tar czf /backup/personal-agent-state.tgz -C /state .'
+docker compose start personal-agent
+```
+
+The archive holds your connector sign-ins, so only root can read it. Keep a copy of it, `.env` and
+`secrets.env` somewhere other than the server. To restore on a new server, run `install.sh` there
+first, copy the archive into its `/var/backups`, and put your kept `.env` and `secrets.env` back beside
+`compose.yaml`. A copy can lose the files' owner-only mode, so restore it with
+`chmod 600 .env secrets.env /var/backups/personal-agent-state.tgz`. Then, on either server:
+
+```sh
+docker compose down
+docker volume rm server_personal-agent-state
+docker compose create
+docker run --rm -v server_personal-agent-state:/state -v /var/backups:/backup:ro alpine \
+  tar xzf /backup/personal-agent-state.tgz -C /state
+docker compose up -d
+```
+
+The access code comes back with the data.
 
 Without Docker, the same is `personal-agent start --server --public-url https://your.domain` behind any
 TLS proxy that sends `/ws/` to port 7361 and everything else to port 7360 on loopback, keeping the

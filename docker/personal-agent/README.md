@@ -22,7 +22,7 @@ OPENAI_API_KEY=... docker compose -f docker/personal-agent/compose.yaml up
   the state volume and `/tmp`. The browser's crash-report database and font cache (`XDG_CONFIG_HOME`,
   `XDG_CACHE_HOME`) live in the state volume; without a writable one Chromium aborts at launch.
 - **On a server:** [`server/`](server/) publishes the agent over HTTPS with Caddy, and
-  [`server/install.sh`](server/install.sh) sets it up on a fresh Ubuntu or Debian VPS. The agent still
+  [`server/install.sh`](server/install.sh) sets it up on a fresh Ubuntu 22.04+ or Debian 13+ VPS. The agent still
   binds loopback only; set `PERSONAL_AGENT_PUBLIC_URL` and the image starts it with `--server`.
 - **Behind a proxy that re-signs TLS,** pass its CA as a build secret
   (`--secret id=extra-ca,src=<file>`). It is used for the install step only.
