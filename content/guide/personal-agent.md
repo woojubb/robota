@@ -350,8 +350,9 @@ docker compose start personal-agent
 ```
 
 The archive holds your connector sign-ins, so only root can read it. Keep a copy of it, `.env` and
-`secrets.env` somewhere other than the server. To restore, on the same server or on a new one after
-`install.sh`:
+`secrets.env` somewhere other than the server. To restore on a new server, run `install.sh` there
+first, copy the archive into its `/var/backups`, and put your kept `.env` and `secrets.env` back beside
+`compose.yaml`. Then, on either server:
 
 ```sh
 docker compose down
