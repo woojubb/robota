@@ -1,11 +1,33 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { FakeRuntime } from '../runtime/fake.js';
 import { unitSpecFor } from '../runtime/testing/contract.js';
 import { addInput, cleanTempDirs, KEY, makeHost } from './harness.js';
 
 afterEach(cleanTempDirs);
 
 describe('reconcile', () => {
+  it('never starts a vm account on a host that was switched to containers, and backs off', async () => {
+    const host = await makeHost({ runtime: new FakeRuntime({ backend: 'vm' }) });
+    await host.plane.add(addInput('alice', { backend: 'vm' }));
+    await host.runtime.stop('alice');
+    const original = host.runtime.describe.bind(host.runtime);
+    host.runtime.describe = async (options) => ({
+      ...(await original(options)),
+      backend: 'container',
+    });
+    const report = await host.plane.reconcile();
+    expect(report.started).toEqual([]);
+    expect(report.failed).toEqual([
+      {
+        account: 'alice',
+        reason: expect.stringContaining('not started on a shared kernel') as string,
+      },
+    ]);
+    expect((await host.runtime.inspect('alice')).state).toBe('stopped');
+    expect((await host.plane.reconcile()).backedOff).toEqual(['alice']);
+  });
+
   it('restarts a running unit from the recorded image when it runs an unrecorded one', async () => {
     // What a control plane that restarted in the middle of an upgrade leaves behind.
     const host = await makeHost();

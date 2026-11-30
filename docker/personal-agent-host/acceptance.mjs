@@ -20,6 +20,10 @@
 // workstation as the orchestrator and, piped on stdin, inside containers as the probe program. It
 // uses Node's built-ins only and installs nothing.
 //
+// ACCEPTANCE_VM_RUNTIME=<runtime name> installs the vm backend instead of the container backend and
+// adds the checks that every unit boots a kernel of its own and sees nothing of the engine host; the
+// engine host then needs KVM and that runtime.
+//
 // Needs: a Linux container engine (Docker, API 1.41 or newer, cgroup v2, nf_tables), outbound
 // internet for one DNS lookup and one HTTPS fetch, and free ports 18080 and 18443 on the engine host
 // (ACCEPTANCE_HTTP_PORT and ACCEPTANCE_HTTPS_PORT change them). It uses no real model key or
@@ -664,6 +668,28 @@ const PROBES = {
     return { address: address.address, status };
   },
 
+  /** Which kernel this runs on: its release and the boot id that every boot of a kernel draws anew. */
+  kernel: async () => ({
+    release: readText('/proc/sys/kernel/osrelease').trim(),
+    bootId: readText('/proc/sys/kernel/random/boot_id').trim(),
+  }),
+
+  /**
+   * Whether any other visible process has the needle in its command line, and which files exist.
+   * The needle arrives reversed, so no command line that carries this probe holds it.
+   */
+  sees: async ({ reversed, files }) => {
+    const needle = [...reversed].reverse().join('');
+    let found = false;
+    let processes = 0;
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/u.test(entry) || Number(entry) === process.pid) continue;
+      processes += 1;
+      if (readText(`/proc/${entry}/cmdline`).split('\0').join(' ').includes(needle)) found = true;
+    }
+    return { process: found, processes, files: files.map((file) => existsSync(file)) };
+  },
+
   /** How many processes of the engine host belong to a container's cgroup. */
   procs: async ({ id }) => {
     let count = 0;
@@ -715,6 +741,8 @@ const METADATA_ADDRESS = '169.254.169.254';
 const INSTALL_LABEL = 'robota.personal-agent-host.install';
 const ACCOUNT_LABEL = 'robota.personal-agent-host.account';
 const NAME = (suffix) => `pah-acc-${RUN}-${suffix}`;
+/** The vm backend's runtime, or empty for the container backend. */
+const VM_RUNTIME = process.env.ACCEPTANCE_VM_RUNTIME ?? '';
 
 const state = {
   repoRoot: undefined,
@@ -1008,7 +1036,9 @@ function installerContainer(command) {
   const env = {
     PERSONAL_AGENT_HOST_BASE_DOMAIN: SETTINGS.baseDomain,
     PERSONAL_AGENT_HOST_TLS: 'internal',
-    PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'true',
+    ...(VM_RUNTIME
+      ? { PERSONAL_AGENT_HOST_VM_RUNTIME: VM_RUNTIME }
+      : { PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'true' }),
     PERSONAL_AGENT_HOST_HTTP_PORT: String(SETTINGS.httpPort),
     PERSONAL_AGENT_HOST_HTTPS_PORT: String(SETTINGS.httpsPort),
     PERSONAL_AGENT_HOST_STATE_PATH: STATE_PATH,
@@ -1156,7 +1186,12 @@ async function install() {
     /^guard\s+verified/mu.test(status),
     `status: ${status.split('\n').slice(0, 3).join(' | ')}`,
   );
-  return `install id ${state.installId}; the guard is verified; install.sh finished`;
+  const backend = VM_RUNTIME ? 'vm' : 'container';
+  expect(
+    new RegExp(`^backend\\s+${backend}$`, 'mu').test(status),
+    `status: ${status.split('\n').slice(0, 3).join(' | ')}`,
+  );
+  return `install id ${state.installId}; the ${backend} backend's guard is verified; install.sh finished`;
 }
 
 async function startInfrastructure() {
@@ -1507,10 +1542,15 @@ async function hardeningChecks() {
             (restarts === '' || restarts === 'no'),
           `ports ${JSON.stringify(host.PortBindings)}, restart ${restarts}`,
         );
-        expect(
-          container.Mounts.length === 1 && container.Mounts[0].Type === 'volume',
-          `mounts: ${container.Mounts.map((m) => m.Type)}`,
-        );
+        // The vm backend adds one read-only file: the resolvers, which a guest cannot get from the
+        // engine's resolver inside the unit's network namespace.
+        const mounts = container.Mounts.map(
+          (m) => `${m.Type}${m.Type === 'bind' ? ` ${m.Destination}` : ''} ${m.RW ? 'rw' : 'ro'}`,
+        ).sort();
+        const expected = VM_RUNTIME ? ['bind /etc/resolv.conf ro', 'volume rw'] : ['volume rw'];
+        expect(JSON.stringify(mounts) === JSON.stringify(expected), `mounts: ${mounts.join(', ')}`);
+        if (VM_RUNTIME)
+          expect(host.Runtime === VM_RUNTIME, `runtime ${host.Runtime}, expected ${VM_RUNTIME}`);
         const live = await probe(where.exec(unitName(account)), 'caps');
         expect(
           /^0+$/u.test(live.capEff) && /^0+$/u.test(live.capBnd),
@@ -1607,6 +1647,86 @@ const socketArguments = (account, extra) => ({
 
 const socket = (account, extra) =>
   probe(where.host, 'ws', socketArguments(account, extra), { timeoutMs: 180_000 });
+
+async function vmChecks() {
+  heading(`Virtual machines (${VM_RUNTIME})`);
+  const fromA = where.exec(unitName('alice'));
+  const fromB = where.exec(unitName('bob'));
+  await check(
+    'vm: alice and bob each boot a kernel of their own (boot ids differ from each other and from the engine host, which two plain containers share as the control)',
+    async () => {
+      const host = await probe(where.host, 'kernel');
+      const control = await probe(where.net(state.unguardedNetwork), 'kernel');
+      expect(
+        /^[0-9a-f-]{36}$/u.test(host.bootId) && control.bootId === host.bootId,
+        `the control does not share the host's boot id: ${host.bootId} / ${control.bootId}`,
+      );
+      const alice = await probe(fromA, 'kernel');
+      const bob = await probe(fromB, 'kernel');
+      const ids = [host.bootId, alice.bootId, bob.bootId];
+      expect(
+        ids.every((id) => /^[0-9a-f-]{36}$/u.test(id)) && new Set(ids).size === 3,
+        `boot ids: host ${host.bootId}, alice ${alice.bootId}, bob ${bob.bootId}`,
+      );
+      return `host kernel ${host.release}; alice ${alice.release}, bob ${bob.release}, three boot ids`;
+    },
+  );
+  await check(
+    "vm: alice sees none of the engine host's processes or files (a marker process and a marker file that the controls see)",
+    async () => {
+      // Never a palindrome, so its reversed form (all a probe's command line carries) cannot match.
+      const needle = `${3_000_000 + parseInt(RUN, 16)}1`;
+      const marker = NAME('marker');
+      const file = `${STATE_PATH}/vm-marker-${RUN}`;
+      state.containers.push(marker);
+      await dockerOk([
+        'run',
+        '-d',
+        '--rm',
+        '--name',
+        marker,
+        ...LOCKDOWN,
+        BASE_IMAGE,
+        'sleep',
+        needle,
+      ]);
+      await helperOk(
+        `--network none -v ${STATE_PATH}:/s`,
+        BASE_IMAGE,
+        'touch',
+        `/s/vm-marker-${RUN}`,
+      );
+      const reversed = [...needle].reverse().join('');
+      const processes = await probe(where.pidHost, 'sees', { reversed, files: [] });
+      expect(
+        processes.process,
+        'the control on the host process table does not see the marker process',
+      );
+      const files = await helperOk(
+        `--network none -v ${STATE_PATH}:${STATE_PATH}:ro`,
+        BASE_IMAGE,
+        'ls',
+        file,
+      );
+      expect(
+        files.trim() === file,
+        'the control with the state directory mounted does not see the marker file',
+      );
+      const inside = await probe(fromA, 'sees', { reversed, files: [file] });
+      expect(!inside.process, 'alice sees the marker process of the engine host');
+      expect(!inside.files[0], 'alice sees the marker file of the engine host');
+      await docker(['rm', '-f', marker]);
+      await helper(
+        `--network none -v ${STATE_PATH}:/s`,
+        BASE_IMAGE,
+        'rm',
+        '-f',
+        `/s/vm-marker-${RUN}`,
+      );
+      return `alice sees ${inside.processes} processes, none of them the host's marker, and not the file`;
+    },
+  );
+}
 
 async function tlsAndProxyChecks() {
   heading('TLS and the proxy');
@@ -2039,8 +2159,12 @@ async function limitChecks() {
   const counter = (text, name) =>
     Number(new RegExp(`^${name}\\s+(\\d+)`, 'mu').exec(text)?.[1] ?? 0);
 
+  // The vm runtime sizes each guest from the memory and CPU limits, caps a guest's processes at a
+  // value of its own and reports no out-of-memory kill to the engine; the checks prove what holds.
   await check(
-    "limits: each unit's cgroup values equal its account's limits (alice custom, bob the defaults)",
+    VM_RUNTIME
+      ? "limits: each unit's memory and CPU equal its account's limits, and its guest caps processes (alice custom, bob the defaults)"
+      : "limits: each unit's cgroup values equal its account's limits (alice custom, bob the defaults)",
     async () => {
       const lines = [];
       for (const name of ['alice', 'bob']) {
@@ -2058,9 +2182,14 @@ async function limitChecks() {
           have['cpu.max'] === `${Math.round(want.cpus * 100000)} 100000`,
           `${name}: cpu.max ${have['cpu.max']}`,
         );
-        expect(Number(have['pids.max']) === want.pids, `${name}: pids.max ${have['pids.max']}`);
+        const pids = Number(have['pids.max']);
+        expect(
+          VM_RUNTIME ? Number.isInteger(pids) && pids > 0 : pids === want.pids,
+          `${name}: pids.max ${have['pids.max']}`,
+        );
         lines.push(
-          `${name}: ${want.memoryMb} MB without swap, ${want.cpus} CPUs (${have['cpu.max']}), ${want.pids} pids`,
+          `${name}: ${want.memoryMb} MB without swap, ${want.cpus} CPUs (${have['cpu.max']}), ` +
+            (VM_RUNTIME ? `processes capped at ${pids} by the guest` : `${want.pids} pids`),
         );
       }
       return lines.join('; ');
@@ -2070,15 +2199,22 @@ async function limitChecks() {
   await check(
     'limits: process exhaustion stays inside the unit (spawns work up to the limit, then fail; the other unit is unharmed)',
     async () => {
-      const before = counter((await cgroup())['pids.events'], 'max');
-      const result = await probe(fromA, 'forkpids', { max: 400 }, { timeoutMs: 120_000 });
+      const start = await cgroup();
+      const before = counter(start['pids.events'], 'max');
+      const cap = VM_RUNTIME ? Number(start['pids.max']) : limits.pids;
+      const result = await probe(
+        fromA,
+        'forkpids',
+        { max: VM_RUNTIME ? cap + 200 : 400 },
+        { timeoutMs: 120_000 },
+      );
       expect(
         result.spawned >= 20,
         `only ${result.spawned} processes started, so the probe could not have shown the limit (${result.failure})`,
       );
       expect(
-        result.failure !== null && result.spawned < limits.pids,
-        `${result.spawned} processes started with a limit of ${limits.pids}; failure: ${result.failure}`,
+        result.failure !== null && result.spawned < cap,
+        `${result.spawned} processes started with a limit of ${cap}; failure: ${result.failure}`,
       );
       const after = counter((await cgroup())['pids.events'], 'max');
       expect(after > before, `pids.events max did not rise (${before} -> ${after})`);
@@ -2091,7 +2227,9 @@ async function limitChecks() {
   );
 
   await check(
-    'limits: exceeding the memory limit is an OOM event that kills the hog, not the unit',
+    VM_RUNTIME
+      ? 'limits: exceeding the memory limit kills the hog inside the guest, not the unit'
+      : 'limits: exceeding the memory limit is an OOM event that kills the hog, not the unit',
     async () => {
       const since = await engineTime();
       const before = counter((await cgroup())['memory.events'], 'oom_kill');
@@ -2117,12 +2255,15 @@ async function limitChecks() {
         '{{.Action}}',
       ]);
       expect(after > before, `memory.events oom_kill did not rise (${before} -> ${after})`);
-      expect(events.includes('oom'), 'the engine reported no oom event');
+      if (!VM_RUNTIME) expect(events.includes('oom'), 'the engine reported no oom event');
       expect(
         (await show(account)).runtime.healthy === true,
         'the unit is not healthy after the OOM',
       );
-      return `the hog exited ${result.code}; memory.events oom_kill ${before} -> ${after}; the engine emitted an oom event; the unit stays healthy`;
+      const reported = events.includes('oom')
+        ? 'the engine emitted an oom event'
+        : 'the runtime reported no oom event to the engine';
+      return `the hog exited ${result.code}; memory.events oom_kill ${before} -> ${after}; ${reported}; the unit stays healthy`;
     },
   );
 
@@ -2706,6 +2847,7 @@ async function main() {
     if (lastResultPassed() && !state.interrupted) {
       await isolationChecks();
       await hardeningChecks();
+      if (VM_RUNTIME) await vmChecks();
       await tlsAndProxyChecks();
       await lifecycleChecks();
       await limitChecks();

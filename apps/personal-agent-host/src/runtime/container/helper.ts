@@ -7,6 +7,8 @@ const OUTPUT_LIMIT = 64 * 1024;
 export interface IHelperMount {
   volume: string;
   target: string;
+  /** Mounted read-only unless this is true. */
+  writable?: boolean;
 }
 
 export interface IHelperRun {
@@ -17,8 +19,10 @@ export interface IHelperRun {
   /** The engine host's own network namespace, for the firewall tool. Default: no network. */
   network?: 'host' | 'bridge' | 'none';
   capAdd?: string[];
-  /** Volumes mounted read-only. */
+  /** Volumes mounted read-only unless a mount says it is writable. */
   mounts?: IHelperMount[];
+  /** An OCI runtime to run the helper under; the engine's default when absent. */
+  runtime?: string;
 }
 
 export interface IHelperResult {
@@ -50,6 +54,7 @@ export async function runHelper(
         ...(run.capAdd ? { CapAdd: run.capAdd } : {}),
         SecurityOpt: ['no-new-privileges:true'],
         ReadonlyRootfs: true,
+        ...(run.runtime ? { Runtime: run.runtime } : {}),
         NetworkMode: run.network ?? 'none',
         Memory: 128 * MB,
         MemorySwap: 128 * MB,
@@ -59,7 +64,7 @@ export async function runHelper(
           Type: 'volume',
           Source: mount.volume,
           Target: mount.target,
-          ReadOnly: true,
+          ReadOnly: mount.writable !== true,
         })),
       },
     },

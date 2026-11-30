@@ -5,6 +5,7 @@ import type { SecretStore } from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
 import type { IAccountRecord, KeySource } from './accounts/types.js';
 import {
+  backendRefusal,
   hostnameFor,
   validateAccountId,
   validateApiKey,
@@ -54,7 +55,8 @@ export interface IControlPlaneDeps {
 
 export interface IAddAccountInput {
   id: string;
-  backend: RuntimeBackend;
+  /** The host's own backend when absent. */
+  backend?: RuntimeBackend;
   provider: IProviderInfo;
   keySource: KeySource;
   /** Required when `keySource` is `account`; stored owner-only and never returned. */
@@ -259,14 +261,16 @@ export class ControlPlane {
     return record;
   }
 
-  private async requireGuard(): Promise<void> {
-    const { guard } = await this.deps.runtime.describe();
+  private async requireGuard(record: IAccountRecord): Promise<void> {
+    const { guard, backend } = await this.deps.runtime.describe();
     if (guard.state !== 'verified') {
       throw new HostError(
         'guard-unverified',
         `The network guard is not verified${guard.detail ? ` (${guard.detail})` : ''}; refusing to start a unit`,
       );
     }
+    const refusal = backendRefusal(record, backend);
+    if (refusal !== undefined) throw new HostError('refused', refusal);
   }
 
   private async sites(replacing?: IAccountRecord): Promise<ProxySite[]> {
@@ -367,19 +371,12 @@ export class ControlPlane {
     return this.command('add', id, actor, async () => {
       this.track(input.apiKey);
       const accountId = validateAccountId(input.id);
-      const backend = validateBackend(input.backend);
-      if (backend === 'vm') {
-        throw new HostError(
-          'refused',
-          'The vm backend is not available yet; use the container backend',
-        );
-      }
-      if (!this.deps.config.allowContainer) {
-        throw new HostError(
-          'refused',
-          `The container backend is not allowed for accounts; set ${ALLOW_CONTAINER_SETTING}=true to allow it`,
-        );
-      }
+      const requested = input.backend === undefined ? undefined : validateBackend(input.backend);
+      const containerRefusal = new HostError(
+        'refused',
+        `The container backend is not allowed for accounts; set ${ALLOW_CONTAINER_SETTING}=true to allow it`,
+      );
+      if (requested === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
       const provider = validateProvider(input.provider);
       const keySource = validateKeySource(input.keySource);
       if (keySource === 'account') validateApiKey(input.apiKey);
@@ -400,12 +397,14 @@ export class ControlPlane {
         throw new HostError('conflict', `An account named ${accountId} already exists`);
       }
       const description = await this.deps.runtime.describe();
-      if (description.backend !== backend) {
+      if (requested !== undefined && description.backend !== requested) {
         throw new HostError(
           'refused',
-          `This host runs the ${description.backend} backend, not ${backend}`,
+          `This host runs the ${description.backend} backend, not ${requested}`,
         );
       }
+      const backend = description.backend;
+      if (backend === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
 
       const now = this.timestamp();
       const record: IAccountRecord = {
@@ -427,7 +426,7 @@ export class ControlPlane {
         await this.deps.runtime.provision(spec);
         if (keySource === 'account')
           await this.deps.secrets.writeAccountKey(accountId, input.apiKey ?? '');
-        await this.requireGuard();
+        await this.requireGuard(record);
         const secrets = await this.deps.secrets.resolve(record);
         this.track(secrets.modelApiKey);
         await this.deps.runtime.start(spec, secrets);
@@ -483,7 +482,7 @@ export class ControlPlane {
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
-      await this.requireGuard();
+      await this.requireGuard(record);
       const secrets = await this.deps.secrets.resolve(record);
       this.track(secrets.modelApiKey);
       const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
@@ -549,7 +548,7 @@ export class ControlPlane {
   }
 
   private async moveToImage(record: IAccountRecord, imageId: string): Promise<void> {
-    await this.requireGuard();
+    await this.requireGuard(record);
     const secrets = await this.deps.secrets.resolve(record);
     this.track(secrets.modelApiKey);
     const previous = unitSpecOf(record, this.deps.config, this.deps.store.installId);
@@ -650,7 +649,7 @@ export class ControlPlane {
     const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
     let secrets: Awaited<ReturnType<SecretStore['resolve']>> | undefined;
     if (wasActive) {
-      await this.requireGuard();
+      await this.requireGuard(record);
       secrets = await this.deps.secrets.resolve(record);
       this.track(secrets.modelApiKey);
       await this.stopUnit(record.id);

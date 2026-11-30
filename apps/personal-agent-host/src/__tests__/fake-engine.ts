@@ -7,6 +7,7 @@ import { tempDir } from './harness.js';
 
 interface IHostConfigBody {
   NetworkMode?: string;
+  Runtime?: string;
   Mounts?: Array<{ Type?: string; Source?: string; Target?: string; ReadOnly?: boolean }>;
   [key: string]: unknown;
 }
@@ -90,6 +91,23 @@ export class FakeEngine {
   hostRoutes: Array<{ iface: string; cidr: string }> = [];
   /** Reading the routes fails with this exit code. */
   routesFailure: number | undefined;
+  /** The kernel release the engine host reports, and that a container on the default runtime sees. */
+  kernelVersion = '6.8.0-host';
+  /** The one hardware-virtualized runtime this engine has installed; creating under another fails. */
+  vmRuntimeName: string | undefined;
+  /** The kernel release a guest under the vm runtime reports. */
+  guestKernel = '6.1.0-guest';
+  /** Reading the kernel release fails with this exit code. */
+  osreleaseFailure: number | undefined;
+  /** How many times a helper has read the kernel release. */
+  osreleaseReads = 0;
+  /** The resolvers each resolver-writing helper was given, in order. */
+  resolverWrites: string[][] = [];
+  /** The resolver-writing helper exits with this code. */
+  resolverWriteFailure: number | undefined;
+  /** What the engine reports as the resolver volume's path; a test may break it. */
+  mountpointOf: (name: string) => string | undefined = (name) =>
+    `/var/lib/docker/volumes/${name}/_data`;
   resolvConf = 'nameserver 192.0.2.53\nnameserver 127.0.0.11\nnameserver 192.0.2.54\n';
   /** Polls of a started unit's inspect before it reports healthy; Infinity never. */
   healthyAfterPolls = 1;
@@ -275,6 +293,8 @@ export class FakeEngine {
       method === m ? pattern.exec(path) : null;
     let match: RegExpExecArray | null;
 
+    if (is('GET', /^\/info$/u)) return send(200, { KernelVersion: this.kernelVersion });
+
     if (is('GET', /^\/version$/u)) {
       return send(200, { ApiVersion: this.apiVersion, MinAPIVersion: this.minApiVersion });
     }
@@ -321,7 +341,12 @@ export class FakeEngine {
     if ((match = is('GET', /^\/volumes\/([^/]+)$/u))) {
       const volume = this.volumes.get(match[1]);
       if (!volume) throw new Refusal(404, `get ${match[1]}: no such volume`);
-      return send(200, { Name: volume.Name, Labels: volume.Labels });
+      const Mountpoint = this.mountpointOf(volume.Name);
+      return send(200, {
+        Name: volume.Name,
+        Labels: volume.Labels,
+        ...(Mountpoint !== undefined ? { Mountpoint } : {}),
+      });
     }
     if (is('GET', /^\/volumes$/u)) {
       const filter = this.labelFilter(url);
@@ -394,6 +419,10 @@ export class FakeEngine {
       const name = url.searchParams.get('name') ?? `anon-${randomBytes(4).toString('hex')}`;
       if (this.find(name))
         throw new Refusal(409, `Conflict. The container name "${name}" is already in use`);
+      const runtime = body?.HostConfig?.Runtime;
+      if (runtime !== undefined && runtime !== this.vmRuntimeName) {
+        throw new Refusal(400, `unknown or invalid runtime name: ${runtime}`);
+      }
       const image = String(body?.Image);
       const known =
         this.images.has(image) || [...this.images].some((n) => this.imageIdOf(n) === image);
@@ -592,6 +621,7 @@ export class FakeEngine {
         Health: { Status: healthy ? 'healthy' : 'starting' },
       },
       Config: { Env: container.body.Env ?? [], Labels: container.body.Labels ?? {} },
+      HostConfig: { Runtime: container.body.HostConfig?.Runtime ?? 'runc' },
     };
   }
 
@@ -642,6 +672,30 @@ export class FakeEngine {
       return finish(0, this.routeTable());
     }
     if (joined === 'cat /etc/resolv.conf') return finish(0, this.resolvConf);
+    if (joined === 'cat /proc/sys/kernel/osrelease') {
+      this.osreleaseReads += 1;
+      if (this.osreleaseFailure !== undefined) return finish(this.osreleaseFailure, 'cat: error');
+      const runtime = container.body.HostConfig?.Runtime;
+      const guest = runtime !== undefined && runtime === this.vmRuntimeName;
+      return finish(0, `${guest ? this.guestKernel : this.kernelVersion}\n`);
+    }
+    if (entry[0] === 'sh' && String(entry[2]).includes('nameserver %s')) {
+      this.resolverWrites.push(entry.slice(4));
+      if (this.resolverWriteFailure !== undefined) {
+        return finish(this.resolverWriteFailure, 'sh: error');
+      }
+      const mount = container.body.HostConfig?.Mounts?.find((m) => m.Target === '/r');
+      const volume = this.volumes.get(String(mount?.Source));
+      if (!volume || mount?.ReadOnly) return finish(1, 'sh: cannot write /r/resolv.conf');
+      volume.files.set(
+        'resolv.conf',
+        entry
+          .slice(4)
+          .map((r) => `nameserver ${r}\n`)
+          .join(''),
+      );
+      return finish(0, '');
+    }
     if (joined === `cat ${ACCESS_CODE_PATH}`) {
       const source = String(container.body.HostConfig?.Mounts?.[0]?.Source);
       const code = this.volumes.get(source)?.files.get('server-access-code');

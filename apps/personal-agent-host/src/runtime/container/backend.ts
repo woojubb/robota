@@ -1,3 +1,5 @@
+import { posix } from 'node:path';
+
 import { TarError } from '../../archive/tar.js';
 import { IMAGE_ID, type ISubnetPool } from '../../config.js';
 import { errorMessage, scrub } from '../../errors.js';
@@ -13,9 +15,10 @@ import {
   type UnitRunState,
 } from '../port.js';
 import { createArchiveHelper, fromEngineArchive, toEngineArchive } from './archive.js';
-import { networkBody, unitContainerBody, volumeBody } from './bodies.js';
+import { networkBody, unitContainerBody, volumeBody, type IVmUnit } from './bodies.js';
 import { type EngineClient, isNotFound } from './engine-client.js';
-import { NetworkGuard } from './guard.js';
+import { NetworkGuard, type IGuardResult } from './guard.js';
+import { validResolver } from './guard-rules.js';
 import { runHelper } from './helper.js';
 import { conflictingRoute, parseHostRoutes } from './routes.js';
 import {
@@ -26,8 +29,11 @@ import {
   GUI_PORT,
   LABEL_ACCOUNT,
   LABEL_INSTALL,
+  LABEL_KIND,
   LABEL_SLOT,
   objectName,
+  RESOLVER_FILE,
+  resolverVolumeName,
   retainReference,
   slotOfAddress,
   STATE_PATH,
@@ -42,16 +48,37 @@ const STOP_GRACE_SECONDS = '10';
 const READ_MOUNT = '/state';
 const ACCESS_CODE = /^[A-Za-z0-9_-]{32,}$/u;
 
-const ISOLATION: string[] = [
+const RESOLVER_MOUNT = '/r';
+/** Fixed script: the resolvers arrive as positional arguments and are never part of the script text. */
+const WRITE_RESOLVERS =
+  `: > ${RESOLVER_MOUNT}/${RESOLVER_FILE}; for r in "$@"; do ` +
+  `printf 'nameserver %s\\n' "$r" >> ${RESOLVER_MOUNT}/${RESOLVER_FILE}; done; ` +
+  `chmod 644 ${RESOLVER_MOUNT}/${RESOLVER_FILE}`;
+
+const SHARED_ISOLATION: string[] = [
   'one bridge network per account: a /29, IPv4 only, no traffic between containers',
   'the image user with every capability dropped, no-new-privileges and a read-only root',
-  'memory without swap, CPUs, process count and rotated logs limited per unit',
   'the state volume is the only mount; no ports are published',
   'a firewall guard on the engine host: no new connection into a unit except from the host, ' +
     'no account-to-account traffic, DNS only to the host resolvers, no private, link-local or ' +
     'carrier-grade NAT ranges',
+];
+
+const ISOLATION: string[] = [
+  ...SHARED_ISOLATION,
+  'memory without swap, CPUs, process count and rotated logs limited per unit',
   'one shared kernel and no disk quota: for trusted accounts only',
 ];
+
+function vmIsolation(runtime: string): string[] {
+  return [
+    ...SHARED_ISOLATION,
+    // The runtime sizes the guest from the memory and CPU limits but caps its processes itself.
+    'memory without swap, CPUs and rotated logs limited per unit; processes capped per guest by the runtime',
+    `a guest kernel of its own per unit, started by the ${runtime} runtime`,
+    'the resolvers the guard allows, from a read-only file; no disk quota',
+  ];
+}
 
 export interface IContainerRuntimeOptions {
   engine: EngineClient;
@@ -60,6 +87,14 @@ export interface IContainerRuntimeOptions {
   guardImage: string;
   /** Resolvers the guard allows DNS to; discovered from the engine host when absent. */
   resolvers?: readonly string[];
+  /**
+   * The name of a hardware-virtualized OCI runtime installed on the engine (for example
+   * `io.containerd.kata.v2`). When set, this is the vm backend: every unit is created under that
+   * runtime and boots a guest kernel of its own, and the guard counts as verified only while a
+   * guest is proven to run a kernel other than the engine host's. Everything else is shared with
+   * the container backend.
+   */
+  vmRuntime?: string;
   readyTimeoutMs?: number;
   helperTimeoutMs?: number;
   pollMs?: number;
@@ -70,10 +105,12 @@ interface IEngineContainer {
   Image?: string;
   State: { Status: string; Running: boolean; ExitCode: number; Health?: { Status: string } };
   Config: { Env?: string[] | null; Labels?: Record<string, string> | null };
+  HostConfig?: { Runtime?: string };
 }
 
 interface IEngineVolume {
   Name: string;
+  Mountpoint?: string;
   Labels?: Record<string, string> | null;
 }
 
@@ -118,6 +155,8 @@ export class ContainerRuntime implements IRuntimePort {
   private readonly engine: EngineClient;
   private readonly guard: NetworkGuard;
   private readonly helperMs: number;
+  /** A successful runtime check holds for the life of this object; a failure is asked again. */
+  private vmVerified = false;
 
   constructor(private readonly options: IContainerRuntimeOptions) {
     this.engine = options.engine;
@@ -199,7 +238,12 @@ export class ContainerRuntime implements IRuntimePort {
     return {
       account,
       state: container ? runState(container.State.Status) : 'stopped',
-      healthy: container?.State.Running === true && container.State.Health?.Status === 'healthy',
+      healthy:
+        container?.State.Running === true &&
+        container.State.Health?.Status === 'healthy' &&
+        // A vm unit that runs under another runtime has no guest kernel of its own.
+        (this.options.vmRuntime === undefined ||
+          container.HostConfig?.Runtime === this.options.vmRuntime),
       endpoints: addresses
         ? { host: addresses.unit, guiPort: GUI_PORT, wsPort: WS_PORT }
         : { host: '', guiPort: 0, wsPort: 0 },
@@ -225,16 +269,106 @@ export class ContainerRuntime implements IRuntimePort {
 
   // ---- the port ----------------------------------------------------------------------------
 
+  /**
+   * In the vm backend, proves that a helper run under the vm runtime reports a kernel release other
+   * than the engine host's. It only reads, so it runs on every path, and only a success is kept.
+   */
+  private async checkVmRuntime(runtime: string): Promise<IGuardResult> {
+    if (this.vmVerified) return { state: 'verified' };
+    const unverified = (reason: string): IGuardResult => ({
+      state: 'unverified',
+      detail: `the vm runtime ${runtime} did not run a guest with its own kernel: ${reason}`,
+    });
+    try {
+      const info = await this.engine.json<{ KernelVersion?: string }>('GET', '/info');
+      const result = await runHelper(
+        this.engine,
+        this.options.installId,
+        {
+          image: this.options.guardImage,
+          entrypoint: ['cat', '/proc/sys/kernel/osrelease'],
+          network: 'none',
+          runtime,
+        },
+        this.helperMs,
+      );
+      if (result.exitCode !== 0)
+        return unverified(`the helper failed with exit ${result.exitCode}`);
+      const guest = result.output.trim();
+      if (guest === '') return unverified('the helper reported no kernel release');
+      if (guest === info.KernelVersion?.trim()) {
+        return unverified("it reported the engine host's kernel");
+      }
+      this.vmVerified = true;
+      return { state: 'verified' };
+    } catch (error) {
+      return unverified(scrub(errorMessage(error), []));
+    }
+  }
+
+  /** The network guard, and in the vm backend also the proof of a guest kernel. */
+  private async verifiedGuard(repair: boolean): Promise<IGuardResult> {
+    const guard = repair ? await this.guard.ensure() : await this.guard.verify();
+    const runtime = this.options.vmRuntime;
+    if (guard.state !== 'verified' || runtime === undefined) return guard;
+    return this.checkVmRuntime(runtime);
+  }
+
   async describe(options: { repair?: boolean } = {}): Promise<IRuntimeDescription> {
-    const guard = options.repair === false ? await this.guard.verify() : await this.guard.ensure();
+    const guard = await this.verifiedGuard(options.repair !== false);
+    const runtime = this.options.vmRuntime;
     return {
-      backend: 'container',
+      backend: runtime === undefined ? 'container' : 'vm',
       guard:
         guard.detail === undefined
           ? { state: guard.state }
           : { state: guard.state, detail: guard.detail },
-      isolation: ISOLATION,
+      isolation: runtime === undefined ? ISOLATION : vmIsolation(runtime),
     };
+  }
+
+  /**
+   * Writes the resolvers the guard allows into the install's resolver volume and returns the file
+   * on the engine host that a vm unit mounts. A running guest never sees a later rewrite, so this
+   * runs before every start. The helper stays on the default runtime: it runs a fixed command and
+   * never the account's code.
+   */
+  private async prepareVmUnit(runtime: string): Promise<IVmUnit> {
+    const { installId } = this.options;
+    const volume = resolverVolumeName(installId);
+    const resolvers = await this.guard.allowedResolvers();
+    for (const resolver of resolvers) {
+      if (!validResolver(resolver)) {
+        throw new RuntimePortError('failed', `"${resolver}" is not an IPv4 resolver address`);
+      }
+    }
+    if (!(await optional(this.engine.json('GET', `/volumes/${volume}`)))) {
+      await this.engine.json('POST', '/volumes/create', {
+        body: { Name: volume, Labels: { [LABEL_INSTALL]: installId, [LABEL_KIND]: 'resolvers' } },
+      });
+    }
+    const written = await runHelper(
+      this.engine,
+      installId,
+      {
+        image: this.options.guardImage,
+        entrypoint: ['sh', '-c', WRITE_RESOLVERS, 'resolvers', ...resolvers],
+        network: 'none',
+        mounts: [{ volume, target: RESOLVER_MOUNT, writable: true }],
+      },
+      this.helperMs,
+    );
+    if (written.exitCode !== 0) {
+      throw new RuntimePortError(
+        'failed',
+        `Could not write the resolver file for the vm unit (exit ${written.exitCode})`,
+      );
+    }
+    const info = await this.engine.json<IEngineVolume>('GET', `/volumes/${volume}`);
+    if (typeof info.Mountpoint !== 'string' || !posix.isAbsolute(info.Mountpoint)) {
+      throw new RuntimePortError('failed', 'The engine reported no usable resolver volume path');
+    }
+    return { runtime, resolverFile: posix.join(info.Mountpoint, RESOLVER_FILE) };
   }
 
   /**
@@ -374,7 +508,7 @@ export class ContainerRuntime implements IRuntimePort {
       if (!found.volume || !found.network) {
         throw new RuntimePortError('unknown-account', `Unit ${spec.account} is not provisioned`);
       }
-      const guard = await this.guard.ensure();
+      const guard = await this.verifiedGuard(true);
       if (guard.state !== 'verified') {
         throw new RuntimePortError(
           'guard-unverified',
@@ -390,10 +524,12 @@ export class ContainerRuntime implements IRuntimePort {
         return this.statusOf(spec.account, found);
       }
       await this.retainImage(spec.image);
+      const vmRuntime = this.options.vmRuntime;
+      const vm = vmRuntime === undefined ? undefined : await this.prepareVmUnit(vmRuntime);
       if (found.container) await this.removeContainer(name);
       await this.engine.json('POST', '/containers/create', {
         query: { name },
-        body: unitContainerBody(spec, secrets, address),
+        body: unitContainerBody(spec, secrets, address, vm),
       });
       try {
         await this.engine.text('POST', `/containers/${name}/start`);

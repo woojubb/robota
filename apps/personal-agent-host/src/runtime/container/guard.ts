@@ -64,7 +64,8 @@ export class NetworkGuard {
     return { ok: result.exitCode === 0, text: result.output };
   }
 
-  private async resolvers(): Promise<string[]> {
+  /** The resolvers the guard allows DNS to: the configured list, else the engine host's own. */
+  async allowedResolvers(): Promise<string[]> {
     if (this.options.resolvers) return [...this.options.resolvers];
     // A container on the default bridge is given the engine host's resolvers directly, the same
     // list the embedded resolver of a user network forwards to.
@@ -85,7 +86,7 @@ export class NetworkGuard {
   /** Replaces the table in one transaction and remembers how it reads back. */
   async apply(): Promise<void> {
     const rules = renderGuard(
-      buildGuard({ installId: this.options.installId, resolvers: await this.resolvers() }),
+      buildGuard({ installId: this.options.installId, resolvers: await this.allowedResolvers() }),
     );
     const result = await runHelper(
       this.options.engine,

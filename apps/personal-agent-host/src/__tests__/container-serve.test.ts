@@ -42,6 +42,50 @@ async function serveOnFakeEngine(
   return { engine, host };
 }
 
+describe('serve with the vm backend', () => {
+  it('chooses the vm backend when the runtime is set, and starts units under it', async () => {
+    const lines: string[] = [];
+    const engine = new FakeEngine();
+    await engine.listen();
+    engines.push(engine);
+    engine.vmRuntimeName = 'io.containerd.kata.v2';
+    const host = await startServe(
+      hostEnv(await tempDir(), {
+        PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'false',
+        PERSONAL_AGENT_HOST_VM_RUNTIME: 'io.containerd.kata.v2',
+        PERSONAL_AGENT_HOST_GUARD_IMAGE: 'guard:test',
+        PERSONAL_AGENT_HOST_ENGINE_ENDPOINT: engine.endpoint,
+        PERSONAL_AGENT_HOST_DNS_SERVERS: '10.0.0.2',
+      }),
+      { log: (line) => lines.push(line), reconcileMs: 3_600_000 },
+    );
+    hosts.push(host);
+    expect(lines.join('\n')).toContain(
+      'VM backend: every unit runs in a guest of its own under the io.containerd.kata.v2 runtime',
+    );
+    const view = await host.plane.add(addInput('alice', { backend: undefined }));
+    expect(view.backend).toBe('vm');
+    const [name] = engine.containerNames();
+    expect((engine.container(name) as Record<string, any>).HostConfig.Runtime).toBe(
+      'io.containerd.kata.v2',
+    );
+    expect(engine.resolverWrites).toEqual([['10.0.0.2']]);
+    expect((await host.plane.status()).runtime).toMatchObject({ backend: 'vm', guard: 'verified' });
+  });
+
+  it('names both backends when none is configured', async () => {
+    const error = await refusal(
+      hostEnv(await tempDir(), {
+        PERSONAL_AGENT_HOST_GUARD_IMAGE: 'guard:test',
+        PERSONAL_AGENT_HOST_ALLOW_CONTAINER: 'false',
+      }),
+    );
+    expect(error.message).toContain('PERSONAL_AGENT_HOST_VM_RUNTIME');
+    expect(error.message).toContain('PERSONAL_AGENT_HOST_ALLOW_CONTAINER=true');
+    expect(error.message).toContain('PERSONAL_AGENT_HOST_GUARD_IMAGE');
+  });
+});
+
 describe('serve with the container backend', () => {
   it('refuses without the setting that says accounts are trusted, naming it', async () => {
     const dir = await tempDir();

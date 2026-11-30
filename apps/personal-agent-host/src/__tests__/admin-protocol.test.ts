@@ -92,6 +92,36 @@ describe('the admin protocol', () => {
     expect(await host.audit()).not.toContain(KEY);
   });
 
+  it('takes the backend as an optional field and still refuses unknown ones', async () => {
+    const host = await startHost();
+    const { backend: _omitted, ...withoutBackend } = GOOD;
+    const created = await rawRequest(
+      host.env,
+      'POST',
+      '/v1/accounts',
+      JSON.stringify(withoutBackend),
+      JSON_HEADERS,
+    );
+    expect(created.status).toBe(200);
+    expect(created.body).toContain('"backend":"container"');
+    const unknown = await rawRequest(
+      host.env,
+      'POST',
+      '/v1/accounts',
+      JSON.stringify({ ...withoutBackend, id: 'other', engine: 'vm' }),
+      JSON_HEADERS,
+    );
+    expect(unknown.status).toBe(400);
+    const wrongType = await rawRequest(
+      host.env,
+      'POST',
+      '/v1/accounts',
+      JSON.stringify({ ...withoutBackend, id: 'other', backend: 7 }),
+      JSON_HEADERS,
+    );
+    expect(wrongType.status).toBe(400);
+  });
+
   it('accepts an empty body or an empty object for actions without parameters', async () => {
     const host = await startHost();
     await host.cli(['add', 'vera', '--provider', 'anthropic'], KEY);

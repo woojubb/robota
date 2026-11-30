@@ -9,16 +9,18 @@ is what each account runs.
  visitor ──HTTPS──▶ proxy (host network, ports 80/443 only)
                       │  one site per account, certificate per hostname
                       ▼
-                    account unit (container, private network of its own, no way out to your network)
+                    account unit (a VM of its own, or a container for trusted accounts;
+                                  a private network, no way out to your network)
                     ▲
  operator ──▶ personal-agent-host CLI ──▶ control plane (no network; engine socket + state directory)
 ```
 
 ## Who this is for, and what it trusts
 
-- **Trusted accounts only.** Units are containers: they share this server's kernel, and a kernel or engine
-  flaw would be a flaw in every account and in the host. Disk is not limited per account. Do not offer this
-  to people you do not trust.
+- **Two backends; a host runs one.** With the **vm backend** every account runs in a virtual machine of its own,
+  with its own guest kernel, through a VM runtime under the same container engine ([The vm backend](#the-vm-backend)).
+  With the **container backend** units share this server's kernel, and a kernel or engine flaw would be a flaw in
+  every account and in the host: use it for trusted accounts only. In both, disk is not limited per account.
 - **Root on this server can see every account's model key.** The control plane keeps each key in an
   owner-only file and hands it to the account's unit when the unit starts, as an environment variable. Anyone
   with root, the engine socket or the Docker group can read it (`docker inspect`, the state directory). There
@@ -39,6 +41,27 @@ is what each account runs.
   hostname over HTTP-01, and a hostname that is not an account never gets one.
 - An email address for the certificate authority's expiry notices.
 - Root on the server.
+- For the vm backend: KVM (`/dev/kvm`; bare metal, or a cloud VM with nested virtualization) and a VM runtime the
+  engine can start, below.
+
+## The vm backend
+
+Each unit is the same image, network, volume and firewall as in the container backend; a hardware-virtualized OCI
+runtime boots a small guest kernel for it. It was verified with Kata Containers 4.4.0 on Docker 28. Install the
+runtime once, as root, from the project's release page (pick the current release and your architecture):
+
+```sh
+curl -fsSLO https://github.com/kata-containers/kata-containers/releases/download/4.4.0/kata-static-4.4.0-amd64.tar.zst
+tar --zstd -xf kata-static-4.4.0-amd64.tar.zst -C /
+ln -sf /opt/kata/runtime-rs/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
+docker run --rm --runtime io.containerd.kata.v2 alpine cat /proc/sys/kernel/osrelease   # not `uname -r` of the host
+```
+
+Then install with `PERSONAL_AGENT_HOST_VM_RUNTIME=io.containerd.kata.v2`. The control plane counts its guard as
+verified only after a unit started under that runtime reports a kernel other than this server's, so a missing or
+broken runtime shows in `status` and no unit starts. A guest cannot reach the engine's own resolver, so the host
+writes the resolvers the firewall allows to a read-only file each unit reads when it starts. An account's memory
+and CPU limits size its guest. The runtime does not apply the account's process limit: it caps every guest at a number that grows with its memory (605 processes for 512 MB and 2416 for 2 GB with Kata 4.4.0), so a fork bomb stays inside that guest but the `--pids` value has no effect, and an out-of-memory kill inside a guest is not reported to the engine.
 
 ## Install
 
@@ -49,7 +72,8 @@ sudo sh docker/personal-agent-host/install.sh
 ```
 
 It asks for the domain and the email (or take them from `PERSONAL_AGENT_HOST_BASE_DOMAIN` and
-`PERSONAL_AGENT_HOST_TLS`), asks you to confirm the trust statement above, creates `/var/lib/personal-agent-host`
+`PERSONAL_AGENT_HOST_TLS`), uses the vm backend when `PERSONAL_AGENT_HOST_VM_RUNTIME` names a runtime and otherwise
+asks you to confirm the container backend's trust statement above, creates `/var/lib/personal-agent-host`
 owner-only, builds the images (the first build takes several minutes), starts the control plane and the proxy,
 and installs `/usr/local/bin/personal-agent-host`. Run it again at any time: it keeps your settings and accounts.
 `sh install.sh --dry-run` checks the prerequisites and prints the plan without changing anything.
@@ -114,6 +138,7 @@ references to them are removed and the `personal-agent:local` tag is put back; t
 
 ```sh
 node docker/personal-agent-host/acceptance.mjs          # add --keep to leave the install up for a look
+ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2 node docker/personal-agent-host/acceptance.mjs   # the vm backend
 ```
 
 It needs a Linux engine (a desktop's Linux VM does), API 1.41 or newer, cgroup v2, `nf_tables`, outbound internet for
@@ -267,6 +292,7 @@ step.
 | No unit is started without the guard; if the guard is removed or changed, the reconcile loop reapplies it, or stops every unit if it cannot, at the next reconcile pass, normally within one interval (30 s by default) after the previous pass and longer while a backup, restore or upgrade holds the control plane. | The guard is applied and read back before every start and by the reconcile loop. Until the next pass, running units are unguarded: a firewall reload that flushes the whole ruleset opens that window (see residual risk). `health` verifies without reapplying, so it reports the gap.           | `isolation: the shipped guard is in force and nothing was added for the fixture`; `install: install.sh builds the images…` (the guard is verified). Removing the guard on a real engine is not checked; the reconcile loop's tests cover it.                      |
 | The control plane has no network and is not inside a unit.                                                                                                                                                                                                                                                             | `network_mode: none`, read-only root, no capabilities, two mounts; nothing of it is mounted in a unit.                                                                                                                                                                                            | `isolation: the control plane has no network and nothing of it is mounted in a unit`                                                                                                                                                                              |
 | A unit is hardened, and its memory, CPU and processes are limited.                                                                                                                                                                                                                                                     | No capabilities, no-new-privileges, read-only root, no published port; memory (no swap), CPU and pids limits from the account.                                                                                                                                                                    | `hardening: <account>'s unit has no capability…`; `limits: each unit's cgroup values equal its account's limits`; `limits: process exhaustion stays inside the unit…`; `limits: exceeding the memory limit…`; `limits: a busy loop is throttled…`                 |
+| In the vm backend, every account boots a kernel of its own and sees none of this server's processes or files.                                                                                                                                                                                                          | A hardware-virtualized runtime gives each unit a guest kernel; the guard counts as verified only after a unit under it reported a kernel other than the host's.                                                                                                                                   | `vm: alice and bob each boot a kernel of their own…`; `vm: alice sees none of the engine host's processes or files…`                                                                                                                                              |
 | The host's state is readable by root alone.                                                                                                                                                                                                                                                                            | The state directory, account file, key files and audit log are owner-only.                                                                                                                                                                                                                        | `hardening: the host's state is owner-only`                                                                                                                                                                                                                       |
 | A model key is not in any other account's unit.                                                                                                                                                                                                                                                                        | The control plane holds it owner-only and hands it to the unit's environment at start; a backup never contains it.                                                                                                                                                                                | `keys: each key is only in its own unit, and in no output, log, audit line, volume or proxy file`; `backup: the archive holds the state and the access code and never the model key…`                                                                             |
 | Only an account that is not deleted is served and gets a certificate; a suspended one answers 503.                                                                                                                                                                                                                     | One site per listed hostname, no catch-all, no on-demand issuance.                                                                                                                                                                                                                                | `tls: known names get a certificate…`; `tls: an unknown name, a name outside the domain and no name at all fail the handshake…`; `lifecycle: suspend leaves no container…`; `lifecycle: delete leaves nothing labelled… and the name stops getting a certificate` |
@@ -283,9 +309,10 @@ step.
   default, another firewall manager, or `nft flush ruleset`) leaves every running unit without its firewall until
   the next reconcile pass: normally within one interval (30 seconds by default) after the previous pass, and longer while a backup, restore or upgrade holds the control plane, which `health` also waits behind. The pass reapplies the table, or stops every unit if it cannot. `health` verifies the
   guard without reapplying it, so a monitor that gets an answer inside that window reports it.
-- **The kernel and the engine are shared.** A flaw in either is a flaw in every account and in this server. A
-  container escape on a rootful engine is root on the host, which is why the container backend is for trusted
-  accounts only. Side channels between accounts (CPU cache, timing) come with the shared kernel.
+- **The engine is shared, and with the container backend the kernel too.** A flaw in a shared part is a flaw in
+  every account and in this server. A container escape on a rootful engine is root on the host, which is why the
+  container backend is for trusted accounts only. The vm backend shares the hypervisor and the runtime instead of
+  the kernel. Side channels between accounts (CPU cache, timing) remain with both.
 - **Root on the runtime host sees what the units hold.** A running unit's model key is in its environment
   (`docker inspect`), also on disk in the engine's container configuration and in any snapshot of the host, and
   the key files, access codes and connector tokens are in the state. There is no encryption at rest, because the
@@ -308,8 +335,9 @@ step.
 - **`health` trusts the control plane's memory of the routes.** The proxy cannot be asked what it serves, so a
   proxy that lost its saved configuration (for example, its config volume was removed) still reports the routes
   as current.
-- **The evidence is from a local engine** (a desktop's Linux VM or a test host), not from your server; a host
-  firewall manager or an unusual resolver setup can behave differently on the server.
+- **The evidence is from a local engine** (a desktop's Linux VM or a test host; for the vm backend a hosted Linux
+  machine with KVM), not from your server; a host firewall manager or an unusual resolver setup can behave
+  differently on the server.
 
 ## What lives where
 

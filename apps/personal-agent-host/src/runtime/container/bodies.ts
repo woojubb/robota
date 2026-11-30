@@ -93,11 +93,23 @@ export function unitEnvironment(spec: IUnitSpec, secrets: IUnitSecrets, address:
   return env;
 }
 
-/** Everything that hardens and limits a unit. No published ports, no restart policy, one mount. */
+/** How a unit runs under a hardware-virtualized runtime. */
+export interface IVmUnit {
+  runtime: string;
+  /** A file on the engine host that replaces the unit's resolver configuration. */
+  resolverFile: string;
+}
+
+/**
+ * Everything that hardens and limits a unit. No published ports, no restart policy, one mount; a vm
+ * unit adds its runtime and a read-only resolver file, because the engine's embedded resolver lives
+ * in a network namespace a guest cannot reach.
+ */
 export function unitContainerBody(
   spec: IUnitSpec,
   secrets: IUnitSecrets,
   network: IAccountNetwork,
+  vm?: IVmUnit,
 ): EngineBody {
   const net = objectName(spec.installId, spec.account);
   return {
@@ -118,8 +130,12 @@ export function unitContainerBody(
       SecurityOpt: ['no-new-privileges:true'],
       ReadonlyRootfs: true,
       Tmpfs: { '/tmp': `rw,nosuid,nodev,size=${TMP_SIZE_MB}m` },
+      ...(vm ? { Runtime: vm.runtime } : {}),
       Mounts: [
         { Type: 'volume', Source: volumeName(spec.installId, spec.account), Target: STATE_PATH },
+        ...(vm
+          ? [{ Type: 'bind', Source: vm.resolverFile, Target: '/etc/resolv.conf', ReadOnly: true }]
+          : []),
       ],
       NetworkMode: net,
       PublishAllPorts: false,

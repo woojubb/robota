@@ -9,7 +9,8 @@
 #
 # It never asks for a model key and stores none: keys are given to `personal-agent-host add`.
 # Settings (each may be given ahead as an environment variable): PERSONAL_AGENT_HOST_BASE_DOMAIN,
-# PERSONAL_AGENT_HOST_TLS (an ACME email, or "internal" for a test), PERSONAL_AGENT_HOST_ALLOW_CONTAINER,
+# PERSONAL_AGENT_HOST_TLS (an ACME email, or "internal" for a test), the backend
+# (PERSONAL_AGENT_HOST_VM_RUNTIME, or PERSONAL_AGENT_HOST_ALLOW_CONTAINER=true for trusted accounts),
 # the optional ones listed in example.env, and PERSONAL_AGENT_HOST_BIN_DIR (default /usr/local/bin).
 set -eu
 
@@ -18,7 +19,7 @@ repo_ref="${PERSONAL_AGENT_HOST_REF:-main}"
 install_dir="${PERSONAL_AGENT_HOST_DIR:-/opt/robota}"
 bin_dir="${PERSONAL_AGENT_HOST_BIN_DIR:-/usr/local/bin}"
 container='personal-agent-host-control-plane'
-settings='BASE_DOMAIN TLS ALLOW_CONTAINER HTTP_PORT HTTPS_PORT SUBNET_POOL DNS_SERVERS MEMORY_MB CPUS PIDS BACKUP_MAX_BYTES STATE_PATH ENGINE_SOCKET'
+settings='BASE_DOMAIN TLS VM_RUNTIME ALLOW_CONTAINER HTTP_PORT HTTPS_PORT SUBNET_POOL DNS_SERVERS MEMORY_MB CPUS PIDS BACKUP_MAX_BYTES STATE_PATH ENGINE_SOCKET'
 
 dry_run=0
 
@@ -99,6 +100,7 @@ if [ "$dry_run" = 1 ]; then
   say "  create $state_path and $state_path/proxy, owner-only (mode 700), under umask 077"
   say "  write $bundle/.env from the settings (owner-only; it never holds a model key)"
   say "  build the control-plane, unit and guard images, then start the control plane and the proxy"
+  [ -z "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ] || say "  first check that $PERSONAL_AGENT_HOST_VM_RUNTIME boots a guest kernel of its own"
   say "  install $bin_dir/personal-agent-host, which runs the CLI against the admin socket"
   exit 0
 fi
@@ -129,9 +131,14 @@ ask() {
 say '== Settings'
 ask PERSONAL_AGENT_HOST_BASE_DOMAIN 'Domain accounts live under (each is <id>.<domain>; its DNS must point here)'
 ask PERSONAL_AGENT_HOST_TLS 'Email for the HTTPS certificates ("internal" only for a test)'
-if [ "${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}" != true ]; then
+if [ -n "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ]; then
+  [ "${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}" != true ] \
+    || fail 'choose one backend: to switch to the vm backend, also set PERSONAL_AGENT_HOST_ALLOW_CONTAINER=false'
+  say "Accounts run in virtual machines of their own under the $PERSONAL_AGENT_HOST_VM_RUNTIME runtime."
+elif [ "${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}" != true ]; then
   say 'Accounts run as containers that share this server'"'"'s kernel and have no disk quota, and root on'
   say 'this server can see every account'"'"'s model key: use this only for accounts you trust.'
+  say 'For people you do not trust, set PERSONAL_AGENT_HOST_VM_RUNTIME instead (README, "The vm backend").'
   ask PERSONAL_AGENT_HOST_ALLOW_CONTAINER 'Type true to confirm'
   [ "$PERSONAL_AGENT_HOST_ALLOW_CONTAINER" = true ] || fail 'not confirmed; nothing was installed'
 fi
@@ -158,6 +165,17 @@ mv "$bundle/.env.new" "$bundle/.env"
 say '== Building and starting (the first build takes several minutes)'
 cd "$bundle"
 docker compose --profile build build
+if [ -n "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ]; then
+  # Asked of the engine, not of this machine: the engine is where KVM and the runtime must be.
+  say "== Checking that $PERSONAL_AGENT_HOST_VM_RUNTIME boots a guest kernel of its own"
+  host_kernel="$(docker info --format '{{.KernelVersion}}')"
+  guest_kernel="$(docker run --rm --runtime "$PERSONAL_AGENT_HOST_VM_RUNTIME" --network none \
+    --cap-drop ALL --security-opt no-new-privileges:true personal-agent-host-guard:local \
+    cat /proc/sys/kernel/osrelease 2>&1)" \
+    || fail "the engine cannot start a unit under $PERSONAL_AGENT_HOST_VM_RUNTIME; it needs KVM and the runtime (README, \"The vm backend\"): $guest_kernel"
+  [ -n "$guest_kernel" ] && [ "$guest_kernel" != "$host_kernel" ] \
+    || fail "$PERSONAL_AGENT_HOST_VM_RUNTIME ran on the engine host's kernel ($host_kernel), not a guest of its own"
+fi
 docker compose up -d
 
 say "== Installing $bin_dir/personal-agent-host"

@@ -106,6 +106,21 @@ export function validateBackend(value: unknown): RuntimeBackend {
 }
 
 /** A model key arrives from stdin or a prompt, so only its shape is checked, never its value. */
+/**
+ * Why an account must not be started by a host running `host`, if it must not. An account put on
+ * the vm backend is never started on a shared kernel, also after the host was switched to
+ * containers; moving the other way only tightens isolation.
+ */
+export function backendRefusal(
+  account: Pick<IAccountRecord, 'id' | 'backend'>,
+  host: RuntimeBackend,
+): string | undefined {
+  if (account.backend === 'vm' && host === 'container') {
+    return `Account ${account.id} is on the vm backend and this host runs containers; it is not started on a shared kernel`;
+  }
+  return undefined;
+}
+
 export function validateApiKey(value: unknown): string {
   if (
     typeof value !== 'string' ||

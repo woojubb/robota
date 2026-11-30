@@ -7,7 +7,7 @@ import { ContainerRuntime } from '../runtime/container/backend.js';
 import { EngineClient } from '../runtime/container/engine-client.js';
 import { guardTableName } from '../runtime/container/guard-rules.js';
 import { runHelper } from '../runtime/container/helper.js';
-import { LABEL_INSTALL } from '../runtime/container/names.js';
+import { LABEL_ACCOUNT, LABEL_INSTALL } from '../runtime/container/names.js';
 import { parseHostRoutes } from '../runtime/container/routes.js';
 import type { IRuntimePort, IUnitSpec } from '../runtime/port.js';
 import { describeRuntimePortContract, unitSpecFor } from '../runtime/testing/contract.js';
@@ -17,7 +17,8 @@ import { describeRuntimePortContract, unitSpecFor } from '../runtime/testing/con
  * the images: PERSONAL_AGENT_HOST_LIVE_IMAGE (the agent image, built from docker/personal-agent) and
  * PERSONAL_AGENT_HOST_LIVE_GUARD_IMAGE (an image with the nft tool). It creates and removes real
  * containers, networks, volumes and one firewall table, all under a random install id. Run it once;
- * it is not part of CI.
+ * it is not part of CI. Set PERSONAL_AGENT_HOST_LIVE_VM_RUNTIME to an installed hardware-virtualized
+ * runtime (for example io.containerd.kata.v2) to run the same suite as the vm backend.
  */
 const LIVE = process.env.PERSONAL_AGENT_HOST_LIVE_ENGINE === '1';
 const IMAGE = process.env.PERSONAL_AGENT_HOST_LIVE_IMAGE ?? 'personal-agent:local';
@@ -25,6 +26,7 @@ const GUARD_IMAGE =
   process.env.PERSONAL_AGENT_HOST_LIVE_GUARD_IMAGE ?? 'personal-agent-host-guard:local';
 const ENDPOINT = process.env.PERSONAL_AGENT_HOST_LIVE_ENDPOINT ?? 'unix:///var/run/docker.sock';
 const POOL = process.env.PERSONAL_AGENT_HOST_LIVE_POOL ?? '10.213.0.0/24';
+const VM_RUNTIME = process.env.PERSONAL_AGENT_HOST_LIVE_VM_RUNTIME || undefined;
 
 const installId = randomBytes(4).toString('hex');
 const pool = parseSubnetPool(POOL);
@@ -50,6 +52,7 @@ function runtime(): ContainerRuntime {
     subnetPool: pool,
     guardImage: GUARD_IMAGE,
     readyTimeoutMs: 120_000,
+    ...(VM_RUNTIME ? { vmRuntime: VM_RUNTIME } : {}),
   });
 }
 
@@ -82,8 +85,28 @@ if (LIVE) {
         subnetPool: pool,
         guardImage: 'alpine:3',
         readyTimeoutMs: 120_000,
+        ...(VM_RUNTIME ? { vmRuntime: VM_RUNTIME } : {}),
       });
     },
+  });
+
+  describe.runIf(VM_RUNTIME !== undefined)('the vm runtime on the local engine', () => {
+    it('starts the unit under the configured runtime and reports a verified guard', async () => {
+      const port = withKey(runtime());
+      await port.provision(spec('alpha'));
+      try {
+        await port.start(spec('alpha'), {});
+        const engine = new EngineClient({ endpoint: ENDPOINT });
+        const container = await engine.json<{ HostConfig?: { Runtime?: string } }>(
+          'GET',
+          `/containers/pah-${installId}-alpha/json`,
+        );
+        expect(container.HostConfig?.Runtime).toBe(VM_RUNTIME);
+        expect((await port.describe()).guard.state).toBe('verified');
+      } finally {
+        await port.destroy('alpha');
+      }
+    });
   });
 
   describe('a pool that overlaps a real route of the engine host', () => {
@@ -122,7 +145,10 @@ if (LIVE) {
       process.stdout.write(`${error.message}\n`);
       expect(error.message).toMatch(/overlaps a route of the engine host/u);
       expect(await overlapping.list()).toEqual([]);
-      const filters = JSON.stringify({ label: [`${LABEL_INSTALL}=${installId}`] });
+      // Only this account's objects: install-wide ones (the vm backend's resolver file) may exist.
+      const filters = JSON.stringify({
+        label: [`${LABEL_INSTALL}=${installId}`, `${LABEL_ACCOUNT}=overlap`],
+      });
       const volumes = await engine.json<{ Volumes?: unknown[] | null }>('GET', '/volumes', {
         query: { filters },
       });
