@@ -1,7 +1,7 @@
 name: VM backend probe
 # Temporary: runs the host's acceptance script and live runtime contract on a KVM runner, for the
 # vm backend and, as the regression control, the container backend. Removed before the pull request
-# merges. Edit the run marker to run it again: 1
+# merges. Edit the run marker to run it again: 2
 on:
   push:
     branches: [feat/personal-agent-host-vm-backend]
