@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installs a self-hosted personal agent on a fresh Ubuntu or Debian server: Docker from the
+# Installs a self-hosted personal agent on a fresh Ubuntu (22.04 or later) or Debian (13 or later)
+# server; an older release has no Docker Compose v2 package and the install stops. It sets up Docker from the
 # distribution, this repository, the domain and provider settings, the provider key in an owner-only
 # file, then the agent behind Caddy's HTTPS. Run it as root (or with sudo) on the server:
 #
