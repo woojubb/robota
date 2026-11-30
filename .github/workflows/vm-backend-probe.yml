@@ -41,19 +41,20 @@ jobs:
           guest=$(docker run --rm --runtime io.containerd.kata.v2 alpine:3.20 uname -r)
           echo "host=$host guest=$guest"
           test "$host" != "$guest"
-      - name: Resolver file mounted read-only from a volume subpath
+      - name: Resolver file bind-mounted read-only from a volume
         run: |
           set -uxo pipefail
           docker network create --subnet 10.213.0.0/29 --opt com.docker.network.bridge.enable_icc=false probe
+          docker run --rm alpine:3.20 cat /etc/resolv.conf
           up=$(docker run --rm alpine:3.20 sed -n 's/^nameserver \([0-9.]*\)$/\1/p' /etc/resolv.conf | head -1)
-          echo "upstream=$up"
           docker volume create dnsvol
           docker run --rm -v dnsvol:/dns alpine:3.20 sh -c "printf 'nameserver %s\n' $up > /dns/resolv.conf; chmod 644 /dns/resolv.conf"
+          mp=$(docker volume inspect -f '{{.Mountpoint}}' dnsvol)
           docker run --rm --runtime io.containerd.kata.v2 --network probe --read-only --cap-drop ALL --user 1000:1000 \
-            --mount type=volume,src=dnsvol,dst=/etc/resolv.conf,volume-subpath=resolv.conf,readonly \
+            --mount type=bind,src=$mp/resolv.conf,dst=/etc/resolv.conf,readonly \
             alpine:3.20 sh -c 'cat /etc/resolv.conf; nslookup example.com 2>&1 | tail -2; wget -qO- -T 5 http://example.com >/dev/null && echo outbound-ok || echo outbound-failed; echo x > /etc/resolv.conf 2>&1 || echo resolver-read-only'
           docker run -d --name keep --runtime io.containerd.kata.v2 --network probe \
-            --mount type=volume,src=dnsvol,dst=/etc/resolv.conf,volume-subpath=resolv.conf,readonly alpine:3.20 sleep 300
+            --mount type=bind,src=$mp/resolv.conf,dst=/etc/resolv.conf,readonly alpine:3.20 sleep 300
           docker run --rm -v dnsvol:/dns alpine:3.20 sh -c "printf 'nameserver %s\n# rewritten\n' $up > /dns/resolv.conf"
           docker exec keep cat /etc/resolv.conf
           docker rm -f keep
