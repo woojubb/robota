@@ -28,11 +28,12 @@ jobs:
           sudo chmod 666 /dev/kvm
           gh release download 4.4.0 --repo kata-containers/kata-containers --pattern 'kata-static-4.4.0-amd64.tar.zst' --dir /tmp
           sudo tar --zstd -xf /tmp/kata-static-4.4.0-amd64.tar.zst -C /
-          ls /opt/kata/bin
-          ls /opt/kata/share/defaults/kata-containers/ || true
-          sudo ln -sf /opt/kata/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
-          /opt/kata/bin/kata-runtime --version || true
-          sudo /opt/kata/bin/kata-runtime check --no-network-checks || true
+          find /opt/kata -maxdepth 4 \( -name 'containerd-shim*' -o -name 'kata-*' -o -name '*.toml' \) | head -60
+          ls -la /opt/kata/share/kata-containers/ | head -30
+          shim=$(find /opt/kata -name containerd-shim-kata-v2 -type f | head -1)
+          echo "shim=$shim"
+          sudo ln -sf "$shim" /usr/local/bin/containerd-shim-kata-v2
+          grep -nE '^\s*(path|kernel|image|initrd|default_memory|shared_fs)\s*=' $(dirname $(dirname "$shim"))/share/defaults/kata-containers/configuration.toml /opt/kata/share/defaults/kata-containers/configuration.toml 2>/dev/null | head -20 || true
       - name: Own kernel
         run: |
           set -euxo pipefail
