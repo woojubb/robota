@@ -68,8 +68,8 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
   development.
 - The container backend is used for an account only when the operator has allowed it by setting, because
   containers share the host's kernel and have no disk quota, so it is for trusted accounts. The vm backend gives
-  every unit a guest kernel of its own. A host runs one backend, and an account whose backend is not the host's
-  is refused.
+  every unit a guest kernel of its own. A host runs one backend: an account is added only on it, and an account
+  on the vm backend is never started by a host that runs containers.
 - The account record never holds a credential; a provider URL that carries one is refused.
 
 ## Non-goals

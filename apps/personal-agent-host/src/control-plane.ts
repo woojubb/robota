@@ -5,6 +5,7 @@ import type { SecretStore } from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
 import type { IAccountRecord, KeySource } from './accounts/types.js';
 import {
+  backendRefusal,
   hostnameFor,
   validateAccountId,
   validateApiKey,
@@ -260,14 +261,16 @@ export class ControlPlane {
     return record;
   }
 
-  private async requireGuard(): Promise<void> {
-    const { guard } = await this.deps.runtime.describe();
+  private async requireGuard(record: IAccountRecord): Promise<void> {
+    const { guard, backend } = await this.deps.runtime.describe();
     if (guard.state !== 'verified') {
       throw new HostError(
         'guard-unverified',
         `The network guard is not verified${guard.detail ? ` (${guard.detail})` : ''}; refusing to start a unit`,
       );
     }
+    const refusal = backendRefusal(record, backend);
+    if (refusal !== undefined) throw new HostError('refused', refusal);
   }
 
   private async sites(replacing?: IAccountRecord): Promise<ProxySite[]> {
@@ -423,7 +426,7 @@ export class ControlPlane {
         await this.deps.runtime.provision(spec);
         if (keySource === 'account')
           await this.deps.secrets.writeAccountKey(accountId, input.apiKey ?? '');
-        await this.requireGuard();
+        await this.requireGuard(record);
         const secrets = await this.deps.secrets.resolve(record);
         this.track(secrets.modelApiKey);
         await this.deps.runtime.start(spec, secrets);
@@ -479,7 +482,7 @@ export class ControlPlane {
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
-      await this.requireGuard();
+      await this.requireGuard(record);
       const secrets = await this.deps.secrets.resolve(record);
       this.track(secrets.modelApiKey);
       const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
@@ -545,7 +548,7 @@ export class ControlPlane {
   }
 
   private async moveToImage(record: IAccountRecord, imageId: string): Promise<void> {
-    await this.requireGuard();
+    await this.requireGuard(record);
     const secrets = await this.deps.secrets.resolve(record);
     this.track(secrets.modelApiKey);
     const previous = unitSpecOf(record, this.deps.config, this.deps.store.installId);
@@ -646,7 +649,7 @@ export class ControlPlane {
     const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
     let secrets: Awaited<ReturnType<SecretStore['resolve']>> | undefined;
     if (wasActive) {
-      await this.requireGuard();
+      await this.requireGuard(record);
       secrets = await this.deps.secrets.resolve(record);
       this.track(secrets.modelApiKey);
       await this.stopUnit(record.id);

@@ -85,9 +85,6 @@ check_prerequisites() {
   if [ ! -d /sys/module/nf_tables ] && ! grep -qw nf_tables /proc/modules 2>/dev/null; then
     need 'the nf_tables kernel module (the network guard cannot run without it)'
   fi
-  if [ -n "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ] && [ ! -e /dev/kvm ]; then
-    need 'KVM (/dev/kvm): the vm backend runs every account in a virtual machine'
-  fi
   if [ ! -f "$here/compose.yaml" ] && ! command -v git >/dev/null 2>&1; then
     need 'git, to fetch this repository'
   fi
@@ -103,6 +100,7 @@ if [ "$dry_run" = 1 ]; then
   say "  create $state_path and $state_path/proxy, owner-only (mode 700), under umask 077"
   say "  write $bundle/.env from the settings (owner-only; it never holds a model key)"
   say "  build the control-plane, unit and guard images, then start the control plane and the proxy"
+  [ -z "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ] || say "  first check that $PERSONAL_AGENT_HOST_VM_RUNTIME boots a guest kernel of its own"
   say "  install $bin_dir/personal-agent-host, which runs the CLI against the admin socket"
   exit 0
 fi
@@ -167,6 +165,17 @@ mv "$bundle/.env.new" "$bundle/.env"
 say '== Building and starting (the first build takes several minutes)'
 cd "$bundle"
 docker compose --profile build build
+if [ -n "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ]; then
+  # Asked of the engine, not of this machine: the engine is where KVM and the runtime must be.
+  say "== Checking that $PERSONAL_AGENT_HOST_VM_RUNTIME boots a guest kernel of its own"
+  host_kernel="$(docker info --format '{{.KernelVersion}}')"
+  guest_kernel="$(docker run --rm --runtime "$PERSONAL_AGENT_HOST_VM_RUNTIME" --network none \
+    --cap-drop ALL --security-opt no-new-privileges:true personal-agent-host-guard:local \
+    cat /proc/sys/kernel/osrelease 2>&1)" \
+    || fail "the engine cannot start a unit under $PERSONAL_AGENT_HOST_VM_RUNTIME; it needs KVM and the runtime (README, \"The vm backend\"): $guest_kernel"
+  [ -n "$guest_kernel" ] && [ "$guest_kernel" != "$host_kernel" ] \
+    || fail "$PERSONAL_AGENT_HOST_VM_RUNTIME ran on the engine host's kernel ($host_kernel), not a guest of its own"
+fi
 docker compose up -d
 
 say "== Installing $bin_dir/personal-agent-host"

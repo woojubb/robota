@@ -250,6 +250,22 @@ describe('suspend and resume', () => {
     expect(await host.plane.accessCode('alice')).toBe(code);
   });
 
+  it('never resumes a vm account on a host that was switched to containers', async () => {
+    const host = await makeHost({ runtime: new FakeRuntime({ backend: 'vm' }) });
+    await host.plane.add(addInput('alice', { backend: 'vm' }));
+    await host.plane.suspend('alice');
+    const original = host.runtime.describe.bind(host.runtime);
+    host.runtime.describe = async (options) => ({
+      ...(await original(options)),
+      backend: 'container',
+    });
+    const error = await refusal(host.plane.resume('alice'));
+    expect(error.code).toBe('refused');
+    expect(error.message).toContain('not started on a shared kernel');
+    expect(host.store.get('alice')?.state).toBe('suspended');
+    expect((await host.runtime.inspect('alice')).state).toBe('stopped');
+  });
+
   it('refuses resume while the guard is unverified and leaves the account suspended', async () => {
     const host = await makeHost();
     await host.plane.add(addInput('alice'));

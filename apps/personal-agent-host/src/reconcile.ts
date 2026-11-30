@@ -1,9 +1,10 @@
 import type { AccountStore } from './accounts/store.js';
 import type { SecretStore } from './accounts/secret-store.js';
+import { backendRefusal } from './accounts/validate.js';
 import type { AuditLog, AuditResult } from './audit.js';
 import type { IHostConfig } from './config.js';
 import { errorMessage, scrub } from './errors.js';
-import type { IRuntimePort, IUnitStatus } from './runtime/port.js';
+import type { IRuntimePort, IUnitStatus, RuntimeBackend } from './runtime/port.js';
 import { unitSpecOf } from './unit-spec.js';
 
 export interface IBackoff {
@@ -79,11 +80,13 @@ export class Reconciler {
     await this.deps.audit.append({ actor: ACTOR, command, account, result, reason });
   }
 
-  private async guardVerified(): Promise<boolean> {
+  /** The host's backend while the guard is verified, otherwise nothing. */
+  private async verifiedBackend(): Promise<RuntimeBackend | undefined> {
     try {
-      return (await this.deps.runtime.describe()).guard.state === 'verified';
+      const description = await this.deps.runtime.describe();
+      return description.guard.state === 'verified' ? description.backend : undefined;
     } catch {
-      return false;
+      return undefined;
     }
   }
 
@@ -126,7 +129,8 @@ export class Reconciler {
       backedOff: [],
     };
 
-    if (!(await this.guardVerified())) {
+    const hostBackend = await this.verifiedBackend();
+    if (hostBackend === undefined) {
       report.guard = 'unverified';
       await this.stopEverything(report);
       await this.record('reconcile', null, 'failed', 'network guard not verified; units stopped');
@@ -189,6 +193,9 @@ export class Reconciler {
       }
       let known: string[] = [];
       try {
+        // Refused like any failed start, so it is retried with backoff and not audited every pass.
+        const refusal = backendRefusal(account, hostBackend);
+        if (refusal !== undefined) throw new Error(refusal);
         const unitSecrets = await secrets.resolve(account);
         known = unitSecrets.modelApiKey ? [unitSecrets.modelApiKey] : [];
         const spec = unitSpecOf(account, config, store.installId);
