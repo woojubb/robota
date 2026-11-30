@@ -1,6 +1,7 @@
 name: VM backend probe
-# Temporary: proves a hardware-virtualized OCI runtime on a KVM runner before the backend is built.
-# Removed before the pull request merges.
+# Temporary: runs the host's acceptance script and live runtime contract on a KVM runner, for the
+# vm backend and, as the regression control, the container backend. Removed before the pull request
+# merges. Edit the run marker to run it again: 1
 on:
   push:
     branches: [feat/personal-agent-host-vm-backend]
@@ -8,53 +9,46 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  acceptance:
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [vm, container]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
       - name: Host facts
         run: |
-          set -x
-          uname -r
-          nproc; free -m
-          ls -l /dev/kvm || true
-          grep -cE '(vmx|svm)' /proc/cpuinfo || true
+          uname -r; nproc; free -m; ls -l /dev/kvm
           docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
-      - name: Install the runtime
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Install the VM runtime
+        if: matrix.backend == 'vm'
         run: |
           set -euxo pipefail
           sudo chmod 666 /dev/kvm
           gh release download 4.4.0 --repo kata-containers/kata-containers --pattern 'kata-static-4.4.0-amd64.tar.zst' --dir /tmp
           sudo tar --zstd -xf /tmp/kata-static-4.4.0-amd64.tar.zst -C /
-          find /opt/kata -maxdepth 4 \( -name 'containerd-shim*' -o -name 'kata-*' -o -name '*.toml' \) | head -60
-          ls -la /opt/kata/share/kata-containers/ | head -30
-          shim=$(find /opt/kata -name containerd-shim-kata-v2 -type f | head -1)
-          echo "shim=$shim"
-          sudo ln -sf "$shim" /usr/local/bin/containerd-shim-kata-v2
-          grep -nE '^\s*(path|kernel|image|initrd|default_memory|shared_fs)\s*=' $(dirname $(dirname "$shim"))/share/defaults/kata-containers/configuration.toml /opt/kata/share/defaults/kata-containers/configuration.toml 2>/dev/null | head -20 || true
-      - name: Own kernel
+          rm /tmp/kata-static-4.4.0-amd64.tar.zst
+          sudo ln -sf /opt/kata/runtime-rs/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
+          docker run --rm --runtime io.containerd.kata.v2 alpine:3.22 cat /proc/sys/kernel/osrelease
+      - name: Acceptance
+        run: |
+          if [ "${{ matrix.backend }}" = vm ]; then export ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2; fi
+          sudo -E env "PATH=$PATH" node docker/personal-agent-host/acceptance.mjs
+      - name: Live runtime contract
+        if: always()
         run: |
           set -euxo pipefail
-          host=$(uname -r)
-          guest=$(docker run --rm --runtime io.containerd.kata.v2 alpine:3.20 uname -r)
-          echo "host=$host guest=$guest"
-          test "$host" != "$guest"
-      - name: Resolver file bind-mounted read-only from a volume
-        run: |
-          set -uxo pipefail
-          docker network create --subnet 10.213.0.0/29 --opt com.docker.network.bridge.enable_icc=false probe
-          docker run --rm alpine:3.20 cat /etc/resolv.conf
-          up=$(docker run --rm alpine:3.20 sed -n 's/^nameserver \([0-9.]*\)$/\1/p' /etc/resolv.conf | head -1)
-          docker volume create dnsvol
-          docker run --rm -v dnsvol:/dns alpine:3.20 sh -c "printf 'nameserver %s\n' $up > /dns/resolv.conf; chmod 644 /dns/resolv.conf"
-          mp=$(docker volume inspect -f '{{.Mountpoint}}' dnsvol)
-          docker run --rm --runtime io.containerd.kata.v2 --network probe --read-only --cap-drop ALL --user 1000:1000 \
-            --mount type=bind,src=$mp/resolv.conf,dst=/etc/resolv.conf,readonly \
-            alpine:3.20 sh -c 'cat /etc/resolv.conf; nslookup example.com 2>&1 | tail -2; wget -qO- -T 5 http://example.com >/dev/null && echo outbound-ok || echo outbound-failed; echo x > /etc/resolv.conf 2>&1 || echo resolver-read-only'
-          docker run -d --name keep --runtime io.containerd.kata.v2 --network probe \
-            --mount type=bind,src=$mp/resolv.conf,dst=/etc/resolv.conf,readonly alpine:3.20 sleep 300
-          docker run --rm -v dnsvol:/dns alpine:3.20 sh -c "printf 'nameserver %s\n# rewritten\n' $up > /dns/resolv.conf"
-          docker exec keep cat /etc/resolv.conf
-          docker rm -f keep
+          pnpm install --frozen-lockfile --filter robota-personal-agent-host
+          docker image inspect personal-agent:local personal-agent-host-guard:local --format '{{.Id}}'
+          export PERSONAL_AGENT_HOST_LIVE_ENGINE=1
+          if [ "${{ matrix.backend }}" = vm ]; then export PERSONAL_AGENT_HOST_LIVE_VM_RUNTIME=io.containerd.kata.v2; fi
+          cd apps/personal-agent-host
+          sudo -E env "PATH=$PATH" pnpm exec vitest run src/__tests__/container-live.test.ts
