@@ -13,7 +13,7 @@ permissions:
 jobs:
   smoke:
     if: >-
-      vars.ROBOTA_LIVE_MESSAGES_ENABLED == 'true' && github.run_attempt == '1' &&
+      vars.ROBOTA_LIVE_CHAT_ENABLED == 'true' && github.run_attempt == '1' &&
       (github.event_name == 'schedule' ||
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.conclusion == 'success' &&
@@ -41,10 +41,10 @@ jobs:
           git checkout --detach "$RELEASE_SHA"
           test -f scripts/harness/cli-replay-smoke.mjs
       - uses: ./.github/actions/ci-setup
-      - name: Run the capped smoke and post the estimate
+      - name: Run the capped smoke and post reconciled billing
         env:
-          ROBOTA_LIVE_MESSAGES_CONTRACT: ${{ vars.ROBOTA_LIVE_MESSAGES_CONTRACT }}
-          ROBOTA_LIVE_MESSAGES_API_KEY: ${{ secrets.ROBOTA_LIVE_MESSAGES_API_KEY }}
+          ROBOTA_LIVE_CHAT_CONTRACT: ${{ vars.ROBOTA_LIVE_CHAT_CONTRACT }}
+          ROBOTA_LIVE_CHAT_API_KEY: ${{ secrets.ROBOTA_LIVE_CHAT_API_KEY }}
         shell: bash
         run: |
           set -euo pipefail
