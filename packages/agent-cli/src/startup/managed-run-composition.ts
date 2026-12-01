@@ -10,7 +10,6 @@ import {
   createProviderFromConfig,
   isManagedRunProvider,
   ManagedHelperProviderError,
-  ManagedRunUnavailableError,
 } from '@robota-sdk/agent-core';
 import { readProviderSettings } from '@robota-sdk/agent-framework';
 
@@ -49,6 +48,8 @@ export interface IManagedRunCompositionInput {
 }
 
 export interface IManagedRunComposition {
+  /** The CLI built the provider for every session of the run and closes it when the run ends. */
+  readonly providerOwnership: 'borrowed';
   readonly executionJournals?: IExecutionJournalStore;
   readonly helperProvider?: IAIProvider;
   readonly notice?: string;
@@ -104,7 +105,24 @@ export async function composeManagedRun(
     isManagedRunProvider(input.provider) && typeof profile === 'string' && profile.trim() !== ''
       ? await resolveHelperProvider(input, profile.trim())
       : {};
-  return { ...(executionJournals !== undefined ? { executionJournals } : {}), ...helper };
+  return {
+    providerOwnership: 'borrowed',
+    ...(executionJournals !== undefined ? { executionJournals } : {}),
+    ...helper,
+  };
+}
+
+/**
+ * Closes the provider the CLI built for the run, once the run is over. Best effort: a provider that
+ * fails to close must not hide how the run itself ended, so the failure is reported and swallowed.
+ */
+export async function closeRunProvider(provider: TExecutionProvider): Promise<void> {
+  try {
+    await provider.close?.();
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    process.stderr.write(`Provider "${provider.name}" did not close cleanly: ${reason}\n`);
+  }
 }
 
 /**
@@ -126,22 +144,6 @@ export function commandModulesForProvider(
       .filter(needsRuntime)
       .flatMap((module) => module.systemCommands?.map((command) => `/${command.name}`) ?? []),
   };
-}
-
-/**
- * `provider` for a surface that keeps no durable journal (print mode, the interactive terminal). A
- * managed provider is admitted only where its turns are journaled, so it is refused at startup here,
- * naming the surfaces that do, rather than at the first prompt.
- */
-export function requireModelStepProvider(
-  provider: TExecutionProvider,
-  surface: string,
-): IAIProvider {
-  if (!isManagedRunProvider(provider)) return provider;
-  throw new ManagedRunUnavailableError(
-    provider.name,
-    `${surface} keeps no durable journal; run it with --serve, acp or mcp serve`,
-  );
 }
 
 /**

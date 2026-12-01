@@ -18,9 +18,9 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import {
   commandModulesForProvider,
+  closeRunProvider,
   composeManagedRun,
   HELPER_PROVIDER_SETTING_KEY,
-  requireModelStepProvider,
   startupEffortFor,
 } from '../managed-run-composition.js';
 
@@ -155,6 +155,13 @@ describe('the journal a session records managed turns in', () => {
     );
   });
 
+  it('marks the provider borrowed on every composition, so no session closes the run shared one', async () => {
+    expect((await composeManagedRun(input())).providerOwnership).toBe('borrowed');
+    expect((await composeManagedRun(input({ noSessionPersistence: true }))).providerOwnership).toBe(
+      'borrowed',
+    );
+  });
+
   it('is absent from a run that persists no session', async () => {
     const result = await composeManagedRun(input({ noSessionPersistence: true }));
     expect(result.executionJournals).toBeUndefined();
@@ -284,11 +291,28 @@ describe('what a managed session offers besides its provider', () => {
   it('keeps an effort someone chose, for the session to refuse rather than drop', () => {
     expect(startupEffortFor(managedProvider(), resolution('low'))).toEqual(resolution('low'));
   });
+});
 
-  it('refuses a managed provider on a surface without the journal, naming the ones with it', () => {
-    expect(requireModelStepProvider(modelStep, 'print mode')).toBe(modelStep);
-    expect(() => requireModelStepProvider(managedProvider(), 'print mode')).toThrow(
-      /managed-fixture: print mode keeps no durable journal; run it with --serve, acp or mcp serve/,
-    );
+describe('closing the provider a run built', () => {
+  it('closes it, and reports rather than throws when it fails to close', async () => {
+    const close = vi.fn(async () => {});
+    await closeRunProvider({ name: 'p', close } as never);
+    expect(close).toHaveBeenCalledOnce();
+
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      await expect(
+        closeRunProvider({
+          name: 'p',
+          close: async () => {
+            throw new Error('stuck');
+          },
+        } as never),
+      ).resolves.toBeUndefined();
+      expect(String(write.mock.calls[0]?.[0])).toContain('stuck');
+      await expect(closeRunProvider({ name: 'p' } as never)).resolves.toBeUndefined();
+    } finally {
+      write.mockRestore();
+    }
   });
 });

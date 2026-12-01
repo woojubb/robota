@@ -1,0 +1,446 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { isUniversalValueEqual, ManagedTurnInterruptedError } from '@robota-sdk/agent-core';
+
+import type {
+  IManagedConnectionBinding,
+  IManagedTurnHost,
+  IManagedTurnInput,
+  IToolSchema,
+  TManagedTurnResult,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
+
+import { createHostToolServer, type IHostToolCall } from './host-tool-server.js';
+import { nativeEnvironment, type INativeLaunch, type TNativeNetwork } from './native-process.js';
+import type { INativeRuntime } from './native-root.js';
+import { NativeTurn, type INativeTurnConnection } from './native-turn.js';
+import { refusal } from './refusal.js';
+import { HOST_TOOL_SERVER_NAME, type IToolNameMapping } from './tool-name-mapping.js';
+
+import type {
+  INativeQuery,
+  INativeSpawnOptions,
+  INativeSpawnedProcess,
+  INativeUserMessage,
+  IToolServerResult,
+  TNativeCanUseTool,
+  TNativeHookCallback,
+} from './native-sdk.js';
+
+/** Everything one native process is started with; later turns must match it. */
+export interface INativeConnectionSetup {
+  readonly provider: string;
+  readonly id: string;
+  readonly sessionId: string;
+  readonly model: string;
+  /** The system text the process starts with. */
+  readonly system: string;
+  readonly tools: readonly IToolSchema[];
+  readonly mapping: IToolNameMapping;
+  readonly version: string;
+  readonly runtime: INativeRuntime;
+  readonly createLauncher: (
+    launch: INativeLaunch,
+  ) => (options: INativeSpawnOptions) => INativeSpawnedProcess;
+  readonly credential: string;
+  readonly network: TNativeNetwork;
+  readonly destination: URL | undefined;
+  readonly scratchRoot: string | undefined;
+  /** How long a cancelled turn may take to stop before the process is killed. */
+  readonly interruptGraceMs: number;
+  readonly onStderr: ((text: string) => void) | undefined;
+  /** Called once when the connection has closed, whatever the reason. */
+  readonly onClose: () => void;
+}
+
+/** The host prefix a turn continues from; the fresh one is empty. */
+type TBase = Pick<IManagedConnectionBinding, 'revision' | 'frameIds' | 'actionFrontier'>;
+
+type TContinuationPrompt =
+  { kind: 'accepted'; index: number; content: string } | { kind: 'tools-changed' };
+
+const sameSet = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && new Set([...left, ...right]).size === left.length;
+
+/** The leading system messages of a history, joined; and where the conversation starts. */
+export function leadingSystem(messages: readonly TUniversalMessage[]): {
+  system: string;
+  count: number;
+} {
+  let count = 0;
+  while (messages[count]?.role === 'system') count += 1;
+  return {
+    system: messages
+      .slice(0, count)
+      .map((message) => message.content)
+      .join('\n\n'),
+    count,
+  };
+}
+
+/**
+ * What a cancelled turn left on the process. The host's own binding is the authority for what the
+ * host recorded, so the next turn is accepted against these bounds instead of an exact prefix.
+ */
+interface IInterruptedFrontier {
+  /** The frames committed before the cancelled turn; the host holds at least these. */
+  readonly baseFrameCount: number;
+  /** Every frame the cancelled turn submitted, after the committed ones. */
+  readonly frameIds: readonly string[];
+  /** The actions already delivered to the native runtime; the host record must contain them. */
+  readonly delivered: readonly string[];
+}
+
+/**
+ * One native process serving one conversation across committed turns. It owns the process's
+ * scratch directory, its input and its message stream; the callbacks the process makes go to
+ * the turn that is active, and with no active turn anything the process does is a violation that
+ * closes the connection. A cancelled turn stops alone and leaves the process for the next message;
+ * any failure kills the process at once and removes the scratch directory.
+ */
+export class NativeConnection implements INativeTurnConnection {
+  readonly abortController = new AbortController();
+  readonly messageIds = new Set<string>();
+  inventoryVerified = false;
+  readonly interruptGraceMs: number;
+  readonly id: string;
+  readonly sessionId: string;
+  /** The provider's clock at this connection's last turn; it closes the least recently used idle one. */
+  lastUsed = 0;
+  #revision = 0;
+  #frameIds: readonly string[] = [];
+  #actionFrontier: readonly string[] = [];
+  #promptIndex = -1;
+  #promptContent = '';
+  #interrupted: IInterruptedFrontier | undefined;
+  readonly #setup: INativeConnectionSetup;
+  readonly #scratch: string;
+  readonly #inbox: INativeUserMessage[] = [];
+  readonly #native: INativeQuery;
+  #wake: (() => void) | undefined;
+  #turn: NativeTurn | undefined;
+  #decided = false;
+  #reading = false;
+  #closed = false;
+
+  private constructor(setup: INativeConnectionSetup, scratch: string) {
+    this.#setup = setup;
+    this.interruptGraceMs = setup.interruptGraceMs;
+    this.id = setup.id;
+    this.sessionId = setup.sessionId;
+    this.#scratch = scratch;
+    const launcher = setup.createLauncher({
+      provider: setup.provider,
+      executable: setup.runtime.executable,
+      scratch,
+      network: setup.network,
+      credential: setup.credential,
+      terminate: this.abortController.signal,
+      ...(setup.onStderr ? { onStderr: setup.onStderr } : {}),
+    });
+    const server = createHostToolServer(
+      setup.runtime.toolServer,
+      setup.mapping,
+      setup.version,
+      this.#handleToolCall,
+    );
+    this.#native = setup.runtime.query({
+      prompt: this.#prompt(),
+      options: {
+        abortController: this.abortController,
+        cwd: scratch,
+        model: setup.model,
+        systemPrompt: setup.system,
+        tools: [],
+        agents: {},
+        skills: [],
+        plugins: [],
+        settingSources: [],
+        // The executable's own built-in plugins, off so they add no hooks, skills or commands.
+        settings: {
+          enabledPlugins: {
+            'cc-plugin-agents-md@builtin': false,
+            'cc-plugin-privacy@builtin': false,
+            'cc-plugin-plugin-authoring@builtin': false,
+          },
+        },
+        strictMcpConfig: true,
+        mcpServers: {
+          [HOST_TOOL_SERVER_NAME]: {
+            type: 'sdk',
+            name: HOST_TOOL_SERVER_NAME,
+            instance: server,
+            tools: setup.mapping.entries.map((entry) => ({
+              name: entry.server,
+              permission_policy: 'always_ask',
+            })),
+          },
+        },
+        mcpServersDelivery: 'initialize',
+        permissionMode: 'default',
+        canUseTool: this.#canUseTool,
+        hooks: { PreToolUse: [{ hooks: [this.#preToolUse], onFailure: 'block' }] },
+        persistSession: false,
+        enableFileCheckpointing: false,
+        includePartialMessages: true,
+        pathToClaudeCodeExecutable: setup.runtime.executable.path,
+        spawnClaudeCodeProcess: launcher,
+        env: nativeEnvironment({ scratch, destination: setup.destination }),
+      },
+    });
+  }
+
+  /** Create the scratch directory and the query; the process itself starts with the first turn. */
+  static start(setup: INativeConnectionSetup): NativeConnection {
+    const scratch = mkdtempSync(
+      join(realpathSync(setup.scratchRoot ?? tmpdir()), 'native-runtime-'),
+    );
+    try {
+      for (const directory of ['home', 'config', 'tmp'])
+        mkdirSync(join(scratch, directory), { mode: 0o700 });
+      return new NativeConnection(setup, scratch);
+    } catch (error) {
+      rmSync(scratch, { recursive: true, force: true });
+      throw error;
+    }
+  }
+
+  get closed(): boolean {
+    return this.#closed;
+  }
+
+  /** Whether a turn is running on it. */
+  get active(): boolean {
+    return this.#turn !== undefined;
+  }
+
+  /**
+   * Decide whether `input` continues this connection and return the one user message to send.
+   * A changed tool set can be refused while leaving the original conversation usable.
+   */
+  continuationPrompt(input: IManagedTurnInput): TContinuationPrompt {
+    const provider = this.#setup.provider;
+    const { binding, messages } = input;
+    const refuse = (reason: string): never => {
+      throw refusal(provider, reason);
+    };
+    if (this.#closed)
+      refuse('the native connection for this conversation has ended; start a new conversation');
+    if (binding.sessionId !== this.sessionId)
+      refuse('the native connection belongs to a different session');
+    if (binding.revision !== this.#revision)
+      refuse('the native connection is not at the committed revision');
+    const interrupted = this.#interrupted;
+    if (interrupted !== undefined) {
+      const frames = binding.frameIds;
+      if (
+        frames.length < interrupted.baseFrameCount ||
+        frames.length > interrupted.frameIds.length ||
+        frames.some((id, index) => id !== interrupted.frameIds[index]) ||
+        !interrupted.delivered.every((action) => binding.actionFrontier.includes(action))
+      )
+        refuse('the host record of the cancelled turn differs from what the native connection saw');
+    } else if (
+      !isUniversalValueEqual([...binding.frameIds], [...this.#frameIds]) ||
+      !sameSet(binding.actionFrontier, this.#actionFrontier)
+    )
+      refuse('the committed frames or actions differ from what the native connection recorded');
+    if (input.model !== this.#setup.model)
+      refuse('the native connection was started with a different model');
+    if (messages.some((message) => (message.parts?.length ?? 0) > 0))
+      refuse('the native runtime receives text messages only');
+    const last = messages.at(-1);
+    if (last === undefined || last.role !== 'user')
+      return refuse('a managed turn must end with the user message');
+    if (leadingSystem(messages).system !== this.#setup.system)
+      refuse('the system text differs from the one the native connection started with');
+    const previous = messages[this.#promptIndex];
+    const index = messages.length - 1;
+    if (
+      index <= this.#promptIndex ||
+      previous === undefined ||
+      previous.role !== 'user' ||
+      previous.content !== this.#promptContent
+    )
+      refuse('the history does not continue the previous prompt of the native connection');
+    if (
+      messages
+        .slice(this.#promptIndex + 1, index)
+        .some((message) => message.role !== 'assistant' && message.role !== 'tool')
+    )
+      refuse('the history after the previous prompt holds more than assistant and tool messages');
+    if (!isUniversalValueEqual([...input.tools], [...this.#setup.tools]))
+      return { kind: 'tools-changed' };
+    if (interrupted !== undefined) {
+      this.#frameIds = [...binding.frameIds];
+      this.#actionFrontier = [...binding.actionFrontier];
+      this.#interrupted = undefined;
+    }
+    return { kind: 'accepted', index, content: last.content };
+  }
+
+  /**
+   * Run one turn on the process: send `prompt`, wait for the native result and verify it. On
+   * success the connection records the committed prefix it now holds; a turn the host cancelled
+   * and the native runtime stopped cleanly keeps the process and rethrows the interruption; on any
+   * other failure the process is killed and the connection closed.
+   */
+  async runTurn(
+    host: IManagedTurnHost,
+    prompt: { index: number; content: string },
+    base: TBase,
+  ): Promise<TManagedTurnResult> {
+    if (this.#turn !== undefined)
+      throw refusal(this.#setup.provider, 'a turn is already running on this native connection');
+    if (this.#closed)
+      throw refusal(
+        this.#setup.provider,
+        'the native connection for this conversation has ended; start a new conversation',
+      );
+    const turn = new NativeTurn(this.#setup.provider, this.#setup.mapping, host, this);
+    this.#turn = turn;
+    this.#decided = false;
+    try {
+      this.#inbox.push({
+        type: 'user',
+        message: { role: 'user', content: prompt.content },
+        parent_tool_use_id: null,
+      });
+      this.#wake?.();
+      // The process may speak before the first input is read, so the turn is active first.
+      if (!this.#reading) {
+        this.#reading = true;
+        void this.#read();
+      }
+      await turn.ended;
+      const result = await turn.outcome();
+      this.#revision = base.revision + 1;
+      this.#frameIds = [...base.frameIds, ...turn.frameIds];
+      this.#actionFrontier = [...base.actionFrontier, ...turn.actionIds];
+      this.#promptIndex = prompt.index;
+      this.#promptContent = prompt.content;
+      return result;
+    } catch (error) {
+      if (error instanceof ManagedTurnInterruptedError) {
+        this.#revision = base.revision + 1;
+        this.#promptIndex = prompt.index;
+        this.#promptContent = prompt.content;
+        this.#interrupted = {
+          baseFrameCount: base.frameIds.length,
+          frameIds: [...base.frameIds, ...turn.frameIds],
+          delivered: [...base.actionFrontier, ...turn.actionIds],
+        };
+        throw error;
+      }
+      // A failed turn kills the native process at once; the session cannot continue it anyway.
+      turn.latch(error);
+      this.#shutdown();
+      throw error;
+    } finally {
+      turn.release();
+      this.#turn = undefined;
+    }
+  }
+
+  /** Stop the turn the native runtime is running, keeping the process for the next message. */
+  interruptNative(): Promise<unknown> {
+    return this.#native.interrupt();
+  }
+
+  /** Latch the running turn, kill the process and remove its scratch directory. */
+  close(reason = 'the native connection was closed'): void {
+    this.#turn?.latch(refusal(this.#setup.provider, reason));
+    this.#shutdown();
+  }
+
+  #shutdown(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.abortController.abort();
+    this.#wake?.();
+    try {
+      this.#native.close();
+    } catch {
+      // The process is already being killed.
+    }
+    rmSync(this.#scratch, { recursive: true, force: true });
+    this.#setup.onClose();
+  }
+
+  /** The process did something no turn accounts for: the turn, if any, fails and nothing continues. */
+  #violation(reason: string): void {
+    this.#turn?.latch(refusal(this.#setup.provider, reason));
+    this.#shutdown();
+  }
+
+  async *#prompt(): AsyncGenerator<INativeUserMessage> {
+    for (;;) {
+      for (let next = this.#inbox.shift(); next !== undefined; next = this.#inbox.shift())
+        yield next;
+      if (this.#closed) return;
+      await new Promise<void>((resolve) => {
+        this.#wake = resolve;
+      });
+    }
+  }
+
+  /** Consume the native message stream for the whole process lifetime. */
+  async #read(): Promise<void> {
+    try {
+      for await (const message of this.#native) {
+        const turn = this.#turn;
+        if (turn === undefined || this.#decided)
+          return this.#violation('the native runtime sent a message outside a turn');
+        if (turn.observe(message) || turn.failed) this.#decided = true;
+      }
+      this.#ended(refusal(this.#setup.provider, 'the native process ended'));
+    } catch (error) {
+      this.#ended(error);
+    }
+  }
+
+  /** The stream is over: a turn still waiting fails; a decided one keeps its result. */
+  #ended(error: unknown): void {
+    if (this.#turn !== undefined && !this.#decided) this.#turn.latch(error);
+    this.#shutdown();
+  }
+
+  /** Outside a turn, the process is closed already (the answer is only an ending) or in violation. */
+  #outsideTurn(reason: string): void {
+    if (!this.#closed) this.#violation(reason);
+  }
+
+  readonly #canUseTool: TNativeCanUseTool = async (toolName, input, options) => {
+    if (this.#turn === undefined) {
+      this.#outsideTurn('the native runtime asked for permission outside a turn');
+      return { behavior: 'deny', message: 'The turn has ended.', interrupt: true };
+    }
+    return this.#turn.canUseTool(toolName, input, options);
+  };
+
+  readonly #preToolUse: TNativeHookCallback = async (input, toolUseID, options) => {
+    if (this.#turn === undefined) {
+      this.#outsideTurn('the native runtime started a tool outside a turn');
+      return {
+        continue: false,
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: 'The turn has ended.',
+        },
+      };
+    }
+    return this.#turn.preToolUse(input, toolUseID, options);
+  };
+
+  readonly #handleToolCall = async (request: IHostToolCall): Promise<IToolServerResult> => {
+    if (this.#turn === undefined) {
+      this.#outsideTurn('the native runtime called a host tool outside a turn');
+      return { isError: true, content: [{ type: 'text', text: 'The turn has ended.' }] };
+    }
+    return this.#turn.handleToolCall(request);
+  };
+}

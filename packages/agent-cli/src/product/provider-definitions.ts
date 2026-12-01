@@ -1,10 +1,16 @@
 import { isManagedRunProvider, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
+import {
+  createNativeRuntimeProviderDefinition,
+  NATIVE_RUNTIME_PROVIDER_TYPE,
+} from '@robota-sdk/agent-provider-native-runtime';
+import { readMergedProviderSettings, type TSettingsSource } from '@robota-sdk/agent-framework';
 
 import type { IProviderDefinition, TProviderDefinition } from '@robota-sdk/agent-core';
+import type { TConfigEnvironment } from '@robota-sdk/product-config';
 
 /**
- * The product's provider registry, in one place for the parent session, the commands that read
+ * The product's built-in provider registry, in one place for the parent session, the commands that read
  * provider metadata, and the child-process subagent worker, so all of them build the same providers.
  *
  * It is the built-in set plus one product choice: model-native web search is on for a profile that
@@ -20,6 +26,46 @@ export function productProviderDefinitions(): readonly IProviderDefinition[] {
   return createDefaultProviderDefinitions().map((definition) =>
     definition.nativeWebTools === undefined ? definition : withNativeWebSearchDefault(definition),
   );
+}
+
+/** A configured root opts in. Keep saved profiles recognizable even if that root is no longer set. */
+export function conversationProviderDefinitions(
+  environment: TConfigEnvironment,
+  settingsSources: readonly TSettingsSource[],
+): readonly TProviderDefinition[] {
+  const definitions = productProviderDefinitions();
+  const nativeRoot = environment['NATIVE_RUNTIME_ROOT'];
+  if (!nativeRoot?.trim()) {
+    const settings = readMergedProviderSettings(settingsSources);
+    if (
+      settings.provider?.name !== NATIVE_RUNTIME_PROVIDER_TYPE &&
+      !Object.values(settings.providers ?? {}).some(
+        ({ type }) => type === NATIVE_RUNTIME_PROVIDER_TYPE,
+      )
+    )
+      return definitions;
+  }
+  return [...definitions, createNativeRuntimeProviderDefinition({ nativeRoot })];
+}
+
+/** Check the selected native install before generic startup checks whether its credential is usable. */
+export function assertSelectedNativeRuntimeInstalled(
+  profileOverride: string | undefined,
+  definitions: readonly TProviderDefinition[],
+  settingsSources: readonly TSettingsSource[],
+): void {
+  const native = definitions.find(({ type }) => type === NATIVE_RUNTIME_PROVIDER_TYPE);
+  if (
+    native === undefined ||
+    !('assertInstalled' in native) ||
+    typeof native.assertInstalled !== 'function'
+  )
+    return;
+  const settings = readMergedProviderSettings(settingsSources);
+  const profile = profileOverride ?? settings.currentProvider;
+  const type =
+    profile === undefined ? settings.provider?.name : settings.providers?.[profile]?.type;
+  if (type === NATIVE_RUNTIME_PROVIDER_TYPE) native.assertInstalled(profile ?? type);
 }
 
 /** `definition` with `nativeWebTools: { webSearch: true }` filled into profiles that omit the key. */

@@ -83,6 +83,7 @@ import type {
   TProviderDefinition,
   IToolWithEventService,
   TProviderCredentialResolver,
+  TProviderOwnership,
 } from '@robota-sdk/agent-core';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
 import type {
@@ -146,6 +147,8 @@ export interface IServeModeOptions {
   executionJournals?: IExecutionJournalStore;
   /** The model-step provider a managed session's side requests go to. */
   helperProvider?: IAIProvider;
+  /** `'borrowed'` when the caller built the provider for every session and closes it itself. */
+  providerOwnership?: TProviderOwnership;
   promptFileReferenceTag?: string;
   modelCommandToolPrefix?: string;
   subagentHookEnvironmentNames?: TInteractiveSessionOptions['subagentHookEnvironmentNames'];
@@ -273,6 +276,7 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
       : {}),
     ...(opts.executionJournals !== undefined ? { executionJournals: opts.executionJournals } : {}),
     ...(opts.helperProvider !== undefined ? { helperProvider: opts.helperProvider } : {}),
+    ...(opts.providerOwnership !== undefined ? { providerOwnership: opts.providerOwnership } : {}),
     ...(opts.promptFileReferenceTag !== undefined
       ? { promptFileReferenceTag: opts.promptFileReferenceTag }
       : {}),

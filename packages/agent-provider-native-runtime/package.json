@@ -32,7 +32,7 @@
     "build:js": "pnpm run build",
     "build:types": "pnpm run build",
     "test": "vitest run --passWithNoTests",
-    "cli": "node --import tsx --conditions=product-source src/cli-entry.ts",
+    "cli": "node --import tsx --conditions=product-source ../../scripts/dev/native-runtime-cli.mjs",
     "install-native-runtime": "tsx src/install-native-runtime.ts",
     "qualify": "vitest run --config vitest.qualification.config.ts",
     "typecheck": "tsgo --noEmit",
@@ -40,7 +40,6 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@robota-sdk/agent-cli": "workspace:^",
     "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.3.5",
     "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.3.6"
   },

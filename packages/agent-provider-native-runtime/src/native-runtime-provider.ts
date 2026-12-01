@@ -1,7 +1,3 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import type {
   IManagedRunProvider,
   IManagedTurnHost,
@@ -10,27 +6,27 @@ import type {
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
-import { createHostToolServer } from './host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
+import { leadingSystem, NativeConnection } from './native-connection.js';
 import {
   checkedDestination,
   createNativeLauncher,
-  nativeEnvironment,
   type INativeLaunch,
   type TNativeNetwork,
 } from './native-process.js';
 import { loadNativeRuntime, type INativeRuntime } from './native-root.js';
-import { NativeTurn } from './native-turn.js';
 import { refusal } from './refusal.js';
-import { createToolNameMapping, HOST_TOOL_SERVER_NAME } from './tool-name-mapping.js';
+import { createToolNameMapping } from './tool-name-mapping.js';
 
-import type { INativeQuery, INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js';
+import type { INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js';
 
 /** What the provider needs from the outside world; replaced only by unit tests. */
 export interface INativeRuntimeDependencies {
   /** Verify the install root and load the SDK slice and executable from it. */
   loadRuntime(provider: string, root: string | undefined): Promise<INativeRuntime>;
   createLauncher(launch: INativeLaunch): (options: INativeSpawnOptions) => INativeSpawnedProcess;
+  /** How long a cancelled turn may take to stop before its process is killed. */
+  interruptGraceMs?: number;
 }
 
 export interface INativeRuntimeProviderOptions {
@@ -55,15 +51,21 @@ const DEFAULT_DEPENDENCIES: INativeRuntimeDependencies = {
   createLauncher: createNativeLauncher,
 };
 
+/** A cancelled turn the native runtime has not stopped by then kills its process. */
+const DEFAULT_INTERRUPT_GRACE_MS = 10_000;
+
+/** At most this many native processes stay alive; another conversation evicts the least recently used idle one. */
+const MAX_LIVE_CONNECTIONS = 4;
+
 /**
- * A fresh managed turn's input reduced to what the native runtime receives: the host's system
- * prompt and the one new user message. Anything else is earlier conversation, which this provider
- * cannot continue faithfully, so it is refused before a process starts.
+ * The first turn of a conversation reduced to what the native runtime receives: the host's system
+ * prompt and the one user message. Anything else is earlier conversation, which a new native
+ * process cannot rebuild faithfully, so it is refused before a process starts.
  */
 function freshTurn(
   provider: string,
   messages: readonly TUniversalMessage[],
-): { system: string; prompt: string } {
+): { system: string; prompt: string; index: number } {
   const last = messages.at(-1);
   if (last === undefined || last.role !== 'user')
     throw refusal(provider, 'a managed turn must end with the user message');
@@ -71,28 +73,41 @@ function freshTurn(
   if (earlier.some((message) => message.role !== 'system'))
     throw refusal(
       provider,
-      'continuing an earlier conversation is not qualified for the native runtime',
+      'a new native conversation starts from the system prompt and one user message; earlier conversation cannot be rebuilt',
     );
   if ([...messages].some((message) => (message.parts?.length ?? 0) > 0))
     throw refusal(provider, 'the native runtime receives text messages only');
-  return { system: earlier.map((message) => message.content).join('\n\n'), prompt: last.content };
+  return {
+    system: leadingSystem(messages).system,
+    prompt: last.content,
+    index: messages.length - 1,
+  };
 }
 
 /**
- * The managed-run provider for the pinned native agent runtime. Each turn starts one sandboxed
+ * The managed-run provider for the pinned native agent runtime. A conversation owns one sandboxed
  * native process with its built-in tools, settings, plugins, skills, subagents and session storage
  * off; the host's tools are its only tools, reached through an in-process server, and every call
- * goes through the host journal before any effect.
+ * goes through the host journal before any effect. Committed turns continue on the same live
+ * process, and so does a turn the host cancelled once the native runtime stopped it cleanly; a
+ * conversation whose process ended (a failure, an unclean cancel) starts anew.
  */
 export class NativeRuntimeProvider implements IManagedRunProvider {
   readonly kind = 'managed-run' as const;
+  readonly continuation = 'live-process' as const;
   readonly name: string;
   readonly version = `${PINNED_NATIVE_RUNTIME.sdkVersion}+${PINNED_NATIVE_RUNTIME.executableVersion}`;
   /** The native process serves only managed turns; helper requests go to a separate provider. */
   readonly isolatesHelperRequests = true as const;
   readonly #options: INativeRuntimeProviderOptions;
   readonly #dependencies: INativeRuntimeDependencies;
-  readonly #active = new Set<NativeTurn>();
+  readonly #connections = new Map<string, NativeConnection>();
+  #clock = 0;
+  /** While any native process is alive, the host process's exit kills it: nothing outlives the host. */
+  readonly #onExit = (): void => {
+    for (const connection of [...this.#connections.values()])
+      connection.close('the host process exited');
+  };
 
   constructor(
     options: INativeRuntimeProviderOptions,
@@ -115,10 +130,49 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
   }
 
   async run(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
+    const { binding } = input;
+    if (binding.revision > 0) return this.#continue(input, host);
+    if (binding.actionFrontier.length > 0 || binding.frameIds.length > 0)
+      throw refusal(this.name, 'a first turn cannot carry committed frames or actions');
+    return this.#begin(input, host);
+  }
+
+  async #continue(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
+    const { binding } = input;
+    const connection = this.#connections.get(binding.connectionId);
+    if (connection === undefined || connection.closed)
+      throw refusal(
+        this.name,
+        'the native connection for this conversation has ended; start a new conversation',
+      );
+    // The running turn owns the connection; a second caller is turned away without touching it.
+    if (connection.active)
+      throw refusal(this.name, 'a turn is already running on this native connection');
+    let prompt: ReturnType<NativeConnection['continuationPrompt']>;
+    try {
+      prompt = connection.continuationPrompt(input);
+      host.signal.throwIfAborted();
+    } catch (error) {
+      // The session cannot continue this connection after a refused or aborted turn either.
+      connection.close('the continuation was refused');
+      throw error;
+    }
+    if (prompt.kind === 'tools-changed')
+      throw refusal(
+        this.name,
+        'the offered tools differ from the ones the native connection started with; restore the original tools to continue',
+      );
+    connection.lastUsed = ++this.#clock;
+    return connection.runTurn(host, prompt, binding);
+  }
+
+  async #begin(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
     const provider = this.name;
     const { binding } = input;
-    if (binding.revision !== 0 || binding.actionFrontier.length > 0 || binding.frameIds.length > 0)
-      throw refusal(provider, 'continuing a native connection is not qualified');
+    // A fresh turn means the host holds no earlier conversation: whatever this session had is over.
+    for (const connection of [...this.#connections.values()])
+      if (connection.sessionId === binding.sessionId && !connection.active)
+        connection.close('the session started a new conversation');
     const turnInput = freshTurn(provider, input.messages);
     const credential = this.#options.credential;
     if (credential === undefined || credential.length === 0)
@@ -127,97 +181,55 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     const mapping = createToolNameMapping(provider, input.tools);
     host.signal.throwIfAborted();
     const runtime = await this.#dependencies.loadRuntime(provider, this.#options.nativeRoot);
-    const { executable } = runtime;
     host.signal.throwIfAborted();
+    this.#makeRoom();
 
-    const scratch = mkdtempSync(
-      join(realpathSync(this.#options.scratchRoot ?? tmpdir()), 'native-runtime-'),
-    );
-    const turn = new NativeTurn(provider, mapping, host);
-    this.#active.add(turn);
-    let native: INativeQuery | undefined;
-    try {
-      for (const directory of ['home', 'config', 'tmp'])
-        mkdirSync(join(scratch, directory), { mode: 0o700 });
-      const launcher = this.#dependencies.createLauncher({
-        provider,
-        executable,
-        scratch,
-        network: this.#options.network ?? 'model-service',
-        credential,
-        terminate: turn.abortController.signal,
-        ...(this.#options.onStderr ? { onStderr: this.#options.onStderr } : {}),
-      });
-      const server = createHostToolServer(
-        runtime.toolServer,
-        mapping,
-        this.version,
-        turn.handleToolCall,
-      );
-      native = runtime.query({
-        prompt: turn.prompt(turnInput.prompt),
-        options: {
-          abortController: turn.abortController,
-          cwd: scratch,
-          model: input.model,
-          systemPrompt: turnInput.system,
-          tools: [],
-          agents: {},
-          skills: [],
-          plugins: [],
-          settingSources: [],
-          // The executable's own built-in plugins, off so they add no hooks, skills or commands.
-          settings: {
-            enabledPlugins: {
-              'cc-plugin-agents-md@builtin': false,
-              'cc-plugin-privacy@builtin': false,
-              'cc-plugin-plugin-authoring@builtin': false,
-            },
-          },
-          strictMcpConfig: true,
-          mcpServers: {
-            [HOST_TOOL_SERVER_NAME]: {
-              type: 'sdk',
-              name: HOST_TOOL_SERVER_NAME,
-              instance: server,
-              tools: mapping.entries.map((entry) => ({
-                name: entry.server,
-                permission_policy: 'always_ask',
-              })),
-            },
-          },
-          mcpServersDelivery: 'initialize',
-          permissionMode: 'default',
-          canUseTool: turn.canUseTool,
-          hooks: { PreToolUse: [{ hooks: [turn.preToolUse], onFailure: 'block' }] },
-          persistSession: false,
-          enableFileCheckpointing: false,
-          includePartialMessages: true,
-          pathToClaudeCodeExecutable: executable.path,
-          spawnClaudeCodeProcess: launcher,
-          env: nativeEnvironment({ scratch, destination }),
-        },
-      });
-      try {
-        for await (const message of native) if (turn.observe(message) || turn.failed) break;
-      } catch (error) {
-        turn.latch(error);
-      }
-      return await turn.outcome();
-    } catch (error) {
-      // A failed turn kills the native process at once; only a completed one closes it cleanly.
-      turn.latch(error);
-      throw error;
-    } finally {
-      native?.close();
-      this.#active.delete(turn);
-      rmSync(scratch, { recursive: true, force: true });
+    const connection = NativeConnection.start({
+      provider,
+      id: binding.connectionId,
+      sessionId: binding.sessionId,
+      model: input.model,
+      system: turnInput.system,
+      tools: structuredClone([...input.tools]),
+      mapping,
+      version: this.version,
+      runtime,
+      createLauncher: this.#dependencies.createLauncher,
+      credential,
+      network: this.#options.network ?? 'model-service',
+      destination,
+      scratchRoot: this.#options.scratchRoot,
+      interruptGraceMs: this.#dependencies.interruptGraceMs ?? DEFAULT_INTERRUPT_GRACE_MS,
+      onStderr: this.#options.onStderr,
+      onClose: () => {
+        if (this.#connections.get(binding.connectionId) === connection)
+          this.#connections.delete(binding.connectionId);
+        if (this.#connections.size === 0) process.removeListener('exit', this.#onExit);
+      },
+    });
+    connection.lastUsed = ++this.#clock;
+    if (this.#connections.size === 0) process.on('exit', this.#onExit);
+    this.#connections.set(binding.connectionId, connection);
+    return connection.runTurn(host, { index: turnInput.index, content: turnInput.prompt }, binding);
+  }
+
+  /** Keep the number of live processes bounded: the least recently used idle one makes room. */
+  #makeRoom(): void {
+    while (this.#connections.size >= MAX_LIVE_CONNECTIONS) {
+      let oldest: NativeConnection | undefined;
+      for (const connection of this.#connections.values())
+        if (!connection.active && (oldest === undefined || connection.lastUsed < oldest.lastUsed))
+          oldest = connection;
+      if (oldest === undefined)
+        throw refusal(this.name, 'too many native conversations are running at once');
+      oldest.close('the native connection was evicted for a newer conversation');
     }
   }
 
   /** Stop every native process this provider still runs. */
   async close(): Promise<void> {
-    for (const turn of this.#active) turn.latch(refusal(this.name, 'the provider was closed'));
+    for (const connection of [...this.#connections.values()])
+      connection.close('the provider was closed');
   }
 
   async dispose(): Promise<void> {

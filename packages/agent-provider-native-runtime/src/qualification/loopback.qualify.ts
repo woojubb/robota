@@ -3,16 +3,16 @@
  *
  * The real executable runs inside the provider's sandbox with loopback-only networking against a
  * simulated model API on 127.0.0.1, a disposable home and configuration, and a synthetic
- * credential. Each scenario drives one managed Session turn through the durable host journal and
- * checks what the host recorded, what the simulated service received and what the native process
- * could see. No real credential and no outbound connection are involved.
+ * credential. Managed-turn scenarios check the durable journal, model requests and process
+ * confinement. The transcript scenario verifies the native restart mechanism in isolation.
+ * No real credential and no outbound connection are involved.
  *
  * Local only, never part of `test`; it needs an install root (see docs/README.md):
  *   pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root <dir>
  *   NATIVE_RUNTIME_ROOT=<dir> pnpm --filter @robota-sdk/agent-provider-native-runtime qualify
  */
 import { execFileSync, spawnSync, type SpawnSyncOptions } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   mkdtempSync,
   readdirSync,
@@ -37,7 +37,13 @@ import {
   NativeRuntimeProvider,
   PINNED_NATIVE_RUNTIME,
 } from '../index.js';
-import { NATIVE_CREDENTIAL_VARIABLE, sandboxProfile } from '../native-process.js';
+import {
+  createNativeLauncher,
+  nativeEnvironment,
+  NATIVE_CREDENTIAL_VARIABLE,
+  sandboxProfile,
+} from '../native-process.js';
+import type { INativeUserMessage, TNativeTranscriptOptions } from '../native-sdk.js';
 import {
   startSimulatedModelApi,
   toolResultsOf,
@@ -46,6 +52,8 @@ import {
 
 const supported = process.platform === 'darwin';
 const NATIVE_ROOT = process.env['NATIVE_RUNTIME_ROOT'];
+// Longer than the executable waits before it reports progress on a running tool call.
+const SLOW_CALL_MS = 50_000;
 const PROMPT_MARKER = `qualification-prompt-${randomBytes(6).toString('hex')}`;
 // Shaped like a subscription token so the executable routes it as one; built at run time so no
 // token-shaped literal is stored in the repository.
@@ -124,15 +132,75 @@ function createSession(
 ) {
   const hostEffects: { tool: string; value: number }[] = [];
   const observations: IObservation[] = [];
-  const provider = new NativeRuntimeProvider({
-    name: 'native-runtime',
-    credential: SYNTHETIC_CREDENTIAL,
-    nativeRoot: NATIVE_ROOT,
-    baseURL: harness.api.baseURL,
-    network: 'loopback',
-    scratchRoot: harness.scratchRoot,
-    onStderr: (text) => harness.stderr.push(text),
-  });
+  // What the real executable did, as seen from the provider's side of the SDK.
+  const spawnedPids: (number | undefined)[] = [];
+  const nativeMessages: {
+    type: string;
+    subtype: string | undefined;
+    parent: unknown;
+    heartbeat: unknown;
+    progress?: Record<string, unknown>;
+    at: number;
+  }[] = [];
+  const provider = new NativeRuntimeProvider(
+    {
+      name: 'native-runtime',
+      credential: SYNTHETIC_CREDENTIAL,
+      nativeRoot: NATIVE_ROOT,
+      baseURL: harness.api.baseURL,
+      network: 'loopback',
+      scratchRoot: harness.scratchRoot,
+      onStderr: (text) => harness.stderr.push(text),
+    },
+    {
+      createLauncher: (launch) => {
+        const launcher = createNativeLauncher(launch);
+        return (options) => {
+          const child = launcher(options);
+          spawnedPids.push((child as { pid?: number }).pid);
+          return child;
+        };
+      },
+      loadRuntime: async (name, root) => {
+        const runtime = await loadNativeRuntime(name, root);
+        return {
+          ...runtime,
+          query: (params) => {
+            const query = runtime.query(params);
+            return {
+              interrupt: () => query.interrupt(),
+              close: () => query.close(),
+              [Symbol.asyncIterator]: async function* () {
+                for await (const message of query) {
+                  const entry = message as {
+                    type?: string;
+                    subtype?: string;
+                    parent_tool_use_id?: unknown;
+                    heartbeat?: unknown;
+                  };
+                  nativeMessages.push({
+                    type: String(entry.type),
+                    subtype: entry.subtype,
+                    parent: entry.parent_tool_use_id,
+                    heartbeat: entry.heartbeat,
+                    ...(entry.type === 'tool_progress' && {
+                      progress: Object.fromEntries(
+                        Object.entries(entry).filter(
+                          ([key]) => !['uuid', 'session_id'].includes(key),
+                        ),
+                      ),
+                    }),
+                    at: Date.now(),
+                  });
+                  yield message;
+                }
+              },
+            };
+          },
+        };
+      },
+    },
+  );
   const timeline: string[] = [];
   const startedAt: number[] = [];
   let active = 0;
@@ -184,6 +252,19 @@ function createSession(
       return 'blocked effect';
     },
   );
+  // Stands for a call the host holds for a long time, such as one waiting for the person's approval.
+  const slow = new FunctionTool(
+    {
+      name: 'slow',
+      description: 'An action the host takes a long time to settle',
+      parameters: { type: 'object', properties: { value: { type: 'number' } } },
+    },
+    async (parameters) => {
+      await new Promise((resolve) => setTimeout(resolve, SLOW_CALL_MS));
+      hostEffects.push({ tool: 'slow', value: Number(parameters.value) });
+      return 'slow effect';
+    },
+  );
   const session = new Session({
     cwd: harness.root,
     sessionId,
@@ -201,13 +282,15 @@ function createSession(
       select: async () => 0,
       spinner: () => ({ stop: () => undefined, update: () => undefined }),
     },
-    tools: [act, fail, blocked],
+    tools: [act, fail, blocked, slow],
     permissions: {
-      allow: ['act', 'fail', 'blocked'].filter((name) => !deny.includes(name)),
+      allow: ['act', 'fail', 'blocked', 'slow'].filter((name) => !deny.includes(name)),
       deny: [...deny],
       ask: [],
     },
     // The second call of a frame waits for the first; the rest of the frame runs in parallel.
+    // A conversation that continues on its live process needs a committed store behind it.
+    checkpointHistory: () => undefined,
     toolExecutionPolicy: (calls) => ({
       mode: 'parallel',
       maxConcurrency: 2,
@@ -229,6 +312,8 @@ function createSession(
     observations,
     timeline,
     startedAt,
+    spawnedPids,
+    nativeMessages,
     maxActive: () => maxActive,
   };
 }
@@ -256,6 +341,150 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(executable.path.startsWith(`${root}/node_modules/`)).toBe(true);
     expect(executable.version).toBe(PINNED_NATIVE_RUNTIME.executableVersion);
     expect(executable.sha256).toBe(PINNED_NATIVE_RUNTIME.checksums[executable.platform]);
+  });
+
+  it('can start a fresh process with only an explicitly retained private transcript prefix', async () => {
+    const runtime = await loadNativeRuntime('native-runtime', NATIVE_ROOT);
+    const scratch = mkdtempSync(join(harness.root, 'resume-'));
+    for (const directory of ['home', 'config', 'tmp'])
+      execFileSync('/bin/mkdir', ['-m', '700', join(scratch, directory)]);
+    const sessionId = randomUUID();
+    const committed = 'Remember that the retained fruit is an apple.';
+    const unacknowledged = 'The discarded fruit is a banana.';
+    const next = 'Which earlier fruit did I ask you to remember?';
+    const discardedPromptId = randomUUID();
+
+    async function runPrompt(
+      transcript: TNativeTranscriptOptions,
+      content: string,
+      uuid = randomUUID(),
+    ): Promise<string> {
+      const abort = new AbortController();
+      const endInput = Promise.withResolvers<void>();
+      const exited = Promise.withResolvers<void>();
+      const destination = new URL(harness.api.baseURL);
+      const launch = createNativeLauncher({
+        provider: 'native-runtime',
+        scratch,
+        executable: runtime.executable,
+        network: 'loopback',
+        credential: SYNTHETIC_CREDENTIAL,
+        terminate: abort.signal,
+      });
+      async function* input(): AsyncGenerator<INativeUserMessage> {
+        yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, uuid };
+        await endInput.promise;
+      }
+      let launched = false;
+      const query = runtime.query({
+        prompt: input(),
+        options: {
+          ...transcript,
+          cwd: scratch,
+          abortController: abort,
+          model: 'simulated-model',
+          systemPrompt: 'You are the qualification host.',
+          tools: [],
+          agents: {},
+          skills: [],
+          plugins: [],
+          settingSources: [],
+          settings: { enabledPlugins: {} },
+          strictMcpConfig: true,
+          mcpServers: {},
+          mcpServersDelivery: 'initialize',
+          permissionMode: 'default',
+          canUseTool: async () => ({
+            behavior: 'deny',
+            message: 'No tools are available.',
+            interrupt: true,
+          }),
+          hooks: { PreToolUse: [] },
+          enableFileCheckpointing: false,
+          includePartialMessages: true,
+          pathToClaudeCodeExecutable: runtime.executable.path,
+          spawnClaudeCodeProcess: (options) => {
+            const process = launch(options);
+            process.once('exit', () => exited.resolve());
+            launched = true;
+            return process;
+          },
+          env: nativeEnvironment({ scratch, destination }),
+        },
+      });
+      let assistantId: string | undefined;
+      try {
+        for await (const item of query) {
+          if (item === null || typeof item !== 'object' || !('type' in item)) continue;
+          if (item.type === 'assistant' && 'uuid' in item && typeof item.uuid === 'string')
+            assistantId = item.uuid;
+          if (item.type !== 'result') continue;
+          expect(item).toMatchObject({ subtype: 'success' });
+          if (assistantId === undefined)
+            throw new Error('The native transcript has no assistant head');
+          return assistantId;
+        }
+        throw new Error('The native process ended without a result');
+      } finally {
+        endInput.resolve();
+        query.close();
+        if (launched) await exited.promise;
+      }
+    }
+
+    try {
+      const committedHead = await runPrompt({ persistSession: true, sessionId }, committed);
+      await runPrompt(
+        { persistSession: true, resume: sessionId },
+        unacknowledged,
+        discardedPromptId,
+      );
+      await runPrompt(
+        {
+          persistSession: true,
+          resume: sessionId,
+          forkSession: true,
+          resumeSessionAt: committedHead,
+          resumeDropsTurn: discardedPromptId,
+        },
+        next,
+      );
+      const request = harness.api.requests.findLast(({ body }) =>
+        JSON.stringify(body.messages)?.includes(next),
+      );
+      const history = JSON.stringify(request?.body.messages);
+      expect(history).toContain(committed);
+      expect(history).not.toContain(unacknowledged);
+      expect(
+        filesUnder(scratch).some((file) => readFileSync(file).includes(SYNTHETIC_CREDENTIAL)),
+      ).toBe(false);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('records cache reads and writes from an executable model request in Session history', async () => {
+    harness.api.setScenario(() => ({
+      blocks: [{ type: 'text', text: 'Usage recorded.' }],
+      cacheUsage: { readTokens: 14, writeTokens: 3 },
+    }));
+    const { session, journal } = createSession('qualification-cache-usage');
+    try {
+      await expect(
+        session.runRecoverable(`Reply with the usage fixture. ${PROMPT_MARKER}`, {
+          executionJournal: journal,
+        }),
+      ).resolves.toEqual({ status: 'completed', response: 'Usage recorded.' });
+      expect(session.getHistory().at(-1)?.metadata?.usage).toEqual({
+        promptTokens: 29,
+        completionTokens: 20,
+        totalTokens: 49,
+        cacheReadTokens: 14,
+        cacheWriteTokens: 3,
+      });
+    } finally {
+      await session.shutdown();
+    }
   });
 
   it('confines a program to its scratch directory, itself, loopback and safe services', () => {
@@ -376,6 +605,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         'mcp__host__act',
         'mcp__host__blocked',
         'mcp__host__fail',
+        'mcp__host__slow',
       ]);
     }
     const second = toolResultsOf(loop[1]!);
@@ -404,6 +634,106 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     }
     expect(readdirSync(harness.scratchRoot)).toEqual([]);
   });
+
+  it('continues a conversation on the process that started it', async () => {
+    const first = harness.api.modelLoop.length;
+    harness.api.setScenario((request, index) => {
+      const step = index - first;
+      if (step === 0)
+        return {
+          blocks: [
+            { type: 'tool_use', id: 'toolu_turn1', name: 'mcp__host__act', input: { value: 5 } },
+          ],
+        };
+      if (step === 1) return { blocks: [{ type: 'text', text: 'Recorded the first value.' }] };
+      // The second turn answers from what the first turn left in the conversation.
+      const recorded = toolResultsOf(request).get('toolu_turn1')?.text ?? 'nothing';
+      return { blocks: [{ type: 'text', text: `The earlier action returned ${recorded}.` }] };
+    });
+    const sessionId = 'qualification-continuation';
+    const { session, journal, hostEffects, spawnedPids, nativeMessages } = createSession(sessionId);
+    let turnOneEnd = 0;
+    try {
+      expect(
+        await session.runRecoverable(`Record a value. ${PROMPT_MARKER}`, {
+          executionJournal: journal,
+        }),
+      ).toEqual({ status: 'completed', response: 'Recorded the first value.' });
+      turnOneEnd = nativeMessages.length;
+      // The idle process sends nothing: the stream is quiet until the next turn's input.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      expect(nativeMessages).toHaveLength(turnOneEnd);
+      expect(
+        await session.runRecoverable('What did that action return?', {
+          executionJournal: journal,
+        }),
+      ).toEqual({ status: 'completed', response: 'The earlier action returned effect:5.' });
+    } finally {
+      await session.shutdown();
+    }
+    // Observed: the executable ends a turn with its result, says nothing while idle, and opens each
+    // later turn with a new `system/init`, which the turn verifies against the host's tools again.
+    const inits = nativeMessages.filter(
+      (entry) => entry.type === 'system' && entry.subtype === 'init',
+    );
+    expect(inits).toHaveLength(2);
+    expect(nativeMessages[turnOneEnd - 1]).toMatchObject({ type: 'result' });
+    expect(nativeMessages[turnOneEnd]).toMatchObject({ type: 'system', subtype: 'init' });
+    expect(hostEffects).toEqual([{ tool: 'act', value: 5 }]);
+    // One native process served both turns.
+    expect(spawnedPids).toHaveLength(1);
+    const loop = harness.api.modelLoop.slice(first);
+    expect(loop).toHaveLength(3);
+    // The second turn's request carries the earlier conversation: the first prompt, the call and its result.
+    const carried = JSON.stringify(loop[2]!.body.messages);
+    expect(carried).toContain(PROMPT_MARKER);
+    expect(carried).toContain('toolu_turn1');
+    expect(toolResultsOf(loop[2]!).get('toolu_turn1')).toMatchObject({
+      text: 'effect:5',
+      isError: false,
+    });
+    expect(carried).toContain('What did that action return?');
+    const records = await journalRecords(sessionId);
+    expect(records.filter((record) => record.kind === 'managed-frame')).toHaveLength(1);
+    expect(records.filter((record) => record.kind === 'tool-result')).toHaveLength(1);
+    expect(readdirSync(harness.scratchRoot)).toEqual([]);
+  });
+
+  it('keeps a turn whose host call takes long, while the executable reports progress', async () => {
+    const first = harness.api.modelLoop.length;
+    harness.api.setScenario((_request, index) =>
+      index - first === 0
+        ? {
+            blocks: [
+              { type: 'tool_use', id: 'toolu_slow', name: 'mcp__host__slow', input: { value: 1 } },
+            ],
+          }
+        : { blocks: [{ type: 'text', text: 'The slow action finished.' }] },
+    );
+    const sessionId = 'qualification-slow';
+    const { session, journal, hostEffects, nativeMessages } = createSession(sessionId);
+    let outcome: unknown;
+    try {
+      outcome = await session
+        .runRecoverable('Run the slow action.', { executionJournal: journal })
+        .catch((error: unknown) => ({ failed: String(error) }));
+    } finally {
+      await session.shutdown();
+    }
+    expect(outcome).toEqual({ status: 'completed', response: 'The slow action finished.' });
+    expect(hostEffects).toEqual([{ tool: 'slow', value: 1 }]);
+    // Observed: while the call is held the executable reports liveness, naming the call as its parent.
+    expect(nativeMessages).toContainEqual(
+      expect.objectContaining({
+        type: 'tool_progress',
+        progress: expect.objectContaining({
+          tool_use_id: 'toolu_slow-heartbeat-0',
+          parent_tool_use_id: 'toolu_slow',
+          heartbeat: true,
+        }),
+      }),
+    );
+  }, 150_000);
 
   it('delivers a failing host call as an error beside a succeeding sibling', async () => {
     const first = harness.api.modelLoop.length;
@@ -514,6 +844,100 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(
       (await journalRecords(sessionId)).filter((record) => record.kind === 'managed-frame'),
     ).toEqual([]);
+  });
+
+  it('keeps the conversation on its process after a cancel while the model writes', async () => {
+    const first = harness.api.modelLoop.length;
+    const story = Array.from({ length: 60 }, (_, index) => `word${index}`).join(' ');
+    harness.api.setScenario((_request, index) =>
+      index - first === 0
+        ? { blocks: [{ type: 'text', text: story, wordDelayMs: 100 }] }
+        : { blocks: [{ type: 'text', text: 'Continued after the cancel.' }] },
+    );
+    const sessionId = 'qualification-cancel-reply';
+    const { session, journal, spawnedPids } = createSession(sessionId);
+    let history: ReturnType<typeof session.getHistory> = [];
+    try {
+      const cancelled = session.runRecoverable('Write a long story.', {
+        executionJournal: journal,
+      });
+      const outcome = cancelled.then(
+        () => 'completed',
+        (error: unknown) => String(error),
+      );
+      while (harness.api.modelLoop.length === first)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      session.abort();
+      expect(await outcome).not.toBe('completed');
+      expect(await session.runRecoverable('Go on.', { executionJournal: journal })).toEqual({
+        status: 'completed',
+        response: 'Continued after the cancel.',
+      });
+      history = session.getHistory();
+    } finally {
+      await session.shutdown();
+    }
+    // One process served the cancelled turn and the next one.
+    expect(spawnedPids).toHaveLength(1);
+    const loop = harness.api.modelLoop.slice(first);
+    expect(loop).toHaveLength(2);
+    // Observed: the executable keeps the cut-off reply and tells the model the person interrupted it.
+    const carried = JSON.stringify(loop[1]!.body.messages);
+    expect(carried).toContain('word0 word1');
+    expect(carried).toContain('[Request interrupted by user]');
+    expect(carried).toContain('Go on.');
+    // The host keeps the same cut-off reply, marked interrupted.
+    const cut = history.find(
+      (message) => message.role === 'assistant' && message.state === 'interrupted',
+    );
+    expect(String(cut?.content)).toMatch(/^word0 word1/);
+    expect(readdirSync(harness.scratchRoot)).toEqual([]);
+  });
+
+  it('keeps the conversation on its process after a cancel while a host call runs', async () => {
+    const first = harness.api.modelLoop.length;
+    harness.api.setScenario((_request, index) =>
+      index - first === 0
+        ? {
+            blocks: [
+              {
+                type: 'tool_use',
+                id: 'toolu_cancelled',
+                name: 'mcp__host__act',
+                input: { value: 9 },
+              },
+            ],
+          }
+        : { blocks: [{ type: 'text', text: 'Continued after the cancelled call.' }] },
+    );
+    const sessionId = 'qualification-cancel-call';
+    const cancelling = createSession(sessionId, [], (value) => {
+      if (value === 9) cancelling.session.abort();
+    });
+    const { session, journal, spawnedPids, hostEffects } = cancelling;
+    try {
+      await expect(
+        session.runRecoverable('Record a value.', { executionJournal: journal }),
+      ).rejects.toThrow();
+      expect(await session.runRecoverable('Go on.', { executionJournal: journal })).toEqual({
+        status: 'completed',
+        response: 'Continued after the cancelled call.',
+      });
+    } finally {
+      await session.shutdown();
+    }
+    expect(spawnedPids).toHaveLength(1);
+    const loop = harness.api.modelLoop.slice(first);
+    expect(loop).toHaveLength(2);
+    // Observed: the executable answers the call it was waiting on as stopped, so the model checks
+    // before repeating it; the host keeps what the call actually did.
+    expect(toolResultsOf(loop[1]!).get('toolu_cancelled')).toMatchObject({ isError: true });
+    expect(JSON.stringify(loop[1]!.body.messages)).toContain(
+      '[Request interrupted by user for tool use]',
+    );
+    expect(hostEffects).toEqual([{ tool: 'act', value: 9 }]);
+    expect(readdirSync(harness.scratchRoot)).toEqual([]);
   });
 
   it('stops a runaway model within one model request of the host abort', async () => {

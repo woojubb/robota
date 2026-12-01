@@ -614,9 +614,8 @@ here because the reasoning differs between them:
 ### Managed runs
 
 A provider that runs its own loop (a managed run) is recorded in a durable execution journal that the
-CLI supplies to the sessions its runtime host serves (`--serve`, `acp`, `mcp serve`); print mode and
-the terminal UI keep no journal, so they refuse a managed provider at startup and name the surfaces
-that admit it. A managed session offers no command that starts subagents and takes no model fallback
+CLI supplies to every session it starts (the terminal UI, print mode, `--serve`, `acp`, `mcp serve`).
+A managed session offers no command that starts subagents and takes no model fallback
 chain, and a use that sends model requests itself (a subagent, a workflow, an advisor, an eval run)
 refuses a managed definition when it builds the provider, because a managed provider answers whole
 turns and no single request; each says so instead of failing later. The journal is built by the same factory module as every

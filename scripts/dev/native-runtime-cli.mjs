@@ -5,15 +5,15 @@
  *
  *   pnpm --filter @robota-sdk/agent-provider-native-runtime cli -- --native-root <dir> [CLI arguments]
  *
- * `NATIVE_RUNTIME_ROOT` names the root when the flag is absent; see docs/README.md.
+ * `NATIVE_RUNTIME_ROOT` names the root when the flag is absent.
  */
-import { startCliEntry } from '@robota-sdk/agent-cli';
+import { startCliEntry } from '../../packages/agent-cli/src/cli-entry.ts';
+import { keepInspectorClosedOnSignal } from '../../packages/agent-cli/src/process-hardening.ts';
+import { composeNativeCli } from '../../packages/agent-provider-native-runtime/src/cli-composition.ts';
 
-import { composeNativeCli } from './cli-composition.js';
-
-const { argv, providerDefinitions } = composeNativeCli(process.argv, process.env);
-process.argv.splice(0, process.argv.length, ...argv);
 // The product executable's own policy, which an embedding entry applies for itself: SIGUSR1 must not
 // open the Node inspector of a process that holds a credential.
-if (process.platform !== 'win32') process.on('SIGUSR1', () => undefined);
+keepInspectorClosedOnSignal();
+const { argv, providerDefinitions } = composeNativeCli(process.argv, process.env);
+process.argv.splice(0, process.argv.length, ...argv);
 void startCliEntry({ providerDefinitions });

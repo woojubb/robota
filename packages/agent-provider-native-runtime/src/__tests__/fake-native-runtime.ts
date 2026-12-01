@@ -51,12 +51,50 @@ export interface IFakeCall {
   readonly meta?: 'present' | 'absent';
   /** `false`: the native runtime never calls the host for this call. */
   readonly handle?: boolean;
+  /** Messages the native runtime sends while this call's host answer is still pending. */
+  readonly whileHeld?: readonly Record<string, unknown>[];
+  /**
+   * While the host answer is pending, the turn's `stop.reached` runs, and the process then waits
+   * for the host answer or the interrupt, whichever comes first.
+   */
+  readonly holdForInterrupt?: boolean;
 }
 
-export interface IFakeScript {
-  readonly tools?: readonly string[];
+/** How a turn ends when the host cancels it: what the fake process does until and after interrupt(). */
+export interface IFakeStop {
+  /** Raw messages sent after the turn's frames, instead of its final reply; then the process waits. */
+  readonly stall?: readonly unknown[];
+  /** Runs once the process waits for the interrupt (after `stall`, or while a held call waits). */
+  readonly reached?: () => void;
+  /** Messages sent once interrupt() was called; none leaves the turn silent. */
+  readonly onInterrupt: readonly unknown[];
+  /** Make interrupt() reject instead of stopping the turn. */
+  readonly interruptRejects?: boolean;
+}
+
+/** What the fake native runtime does for one user message. */
+export interface IFakeTurn {
   readonly frames: readonly (readonly IFakeCall[])[];
   readonly final: string;
+  readonly finalUsage?: {
+    readonly start: Record<string, number>;
+    readonly delta: Record<string, number>;
+  };
+  /** Present: the turn is cancelled by the host and ends as the executable ends an interrupted turn. */
+  readonly stop?: IFakeStop;
+}
+
+export interface IFakeScript extends IFakeTurn {
+  readonly tools?: readonly string[];
+  /**
+   * What the same process does for each further user message. The process stays alive after its
+   * last scripted turn, as the executable does, and ends its stream if asked for more.
+   */
+  readonly later?: readonly IFakeTurn[];
+  /** Send another `system/init` with each further user message. */
+  readonly initEachTurn?: boolean;
+  /** A message to send, or a call to make, after a turn's result while the process is idle. */
+  readonly betweenTurns?: (turn: number, options: Options) => Promise<unknown> | unknown;
   /** Called after the frame's last block streamed, before the message ends. */
   readonly beforeMessageStop?: (frame: number) => Promise<void> | void;
   /**
@@ -77,6 +115,8 @@ export interface IFakeRun {
   readonly launches: INativeLaunch[];
   readonly processes: { readonly exited: Promise<IFakeExit> }[];
   readonly queries: Options[];
+  /** The user messages the process received, in order. */
+  readonly userMessages: string[];
   readonly permissions: { id: string; decision: Promise<PermissionResult> }[];
   readonly toolResults: { id: string; isError: boolean; text: string }[];
 }
@@ -113,8 +153,15 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
   const launches: INativeLaunch[] = [];
   const processes: IFakeRun['processes'] = [];
   const queries: Options[] = [];
+  const userMessages: string[] = [];
   const permissions: IFakeRun['permissions'] = [];
   const toolResults: IFakeRun['toolResults'] = [];
+  const interruptions = { calls: 0, waiters: [] as (() => void)[] };
+  let currentStop: IFakeStop | undefined;
+  const interruptedSince = (since: number): Promise<void> =>
+    interruptions.calls > since
+      ? Promise.resolve()
+      : new Promise((resolve) => interruptions.waiters.push(resolve));
   const createQuery = (params: {
     prompt: AsyncIterable<INativeUserMessage>;
     options: Options;
@@ -150,7 +197,13 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
     }
     async function* stream(): AsyncGenerator<SDKMessage> {
       const prompt = params.prompt[Symbol.asyncIterator]();
-      await prompt.next();
+      const receive = async (): Promise<boolean> => {
+        const next = await prompt.next();
+        if (next.done) return false;
+        userMessages.push(next.value.message.content);
+        return true;
+      };
+      await receive();
       const config = options.mcpServers?.['host'] as
         { instance: IToolServerInstance; tools?: unknown } | undefined;
       const client = new Client({ name: 'fake-native', version: '0' });
@@ -158,126 +211,193 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
       await config!.instance.connect(serverTransport);
       await client.connect(clientTransport);
       const listed = await client.listTools();
-      yield message({
-        type: 'system',
-        subtype: 'init',
-        tools: script.tools ?? listed.tools.map((tool) => `mcp__host__${tool.name}`),
-        mcp_servers: [{ name: 'host', status: 'connected', source: 'sdk' }],
-        plugins: [],
-        permissionMode: 'default',
-        apiKeySource: 'none',
-        claude_code_version: PINNED_NATIVE_RUNTIME.executableVersion,
-      });
+      const init = (): SDKMessage =>
+        message({
+          type: 'system',
+          subtype: 'init',
+          tools: script.tools ?? listed.tools.map((tool) => `mcp__host__${tool.name}`),
+          mcp_servers: [{ name: 'host', status: 'connected', source: 'sdk' }],
+          plugins: [],
+          permissionMode: 'default',
+          apiKeySource: 'none',
+          claude_code_version: PINNED_NATIVE_RUNTIME.executableVersion,
+        });
+      yield init();
       let messageNumber = 0;
-      for (const [frameIndex, frame] of script.frames.entries()) {
-        messageNumber += 1;
-        yield message({
-          type: 'stream_event',
-          parent_tool_use_id: null,
-          event: {
-            type: 'message_start',
-            message: { id: `msg_${messageNumber}`, usage: { input_tokens: 3, output_tokens: 1 } },
-          },
-        });
-        const asked: Promise<PermissionResult>[] = [];
-        for (const [index, call] of frame.entries()) {
+      const turns: IFakeTurn[] = [script, ...(script.later ?? [])];
+      for (const [turnIndex, turn] of turns.entries()) {
+        if (turnIndex > 0 && script.initEachTurn === true) yield init();
+        const since = interruptions.calls;
+        currentStop = turn.stop;
+        let cut = false;
+        frames: for (const [frameIndex, frame] of turn.frames.entries()) {
+          messageNumber += 1;
           yield message({
             type: 'stream_event',
             parent_tool_use_id: null,
             event: {
-              type: 'content_block_start',
-              index,
-              content_block: { type: 'tool_use', id: call.id, name: call.name, input: {} },
+              type: 'message_start',
+              message: { id: `msg_${messageNumber}`, usage: { input_tokens: 3, output_tokens: 1 } },
             },
           });
-          yield message({
-            type: 'stream_event',
-            parent_tool_use_id: null,
-            event: {
-              type: 'content_block_delta',
-              index,
-              delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input) },
-            },
-          });
-          yield message({
-            type: 'stream_event',
-            parent_tool_use_id: null,
-            event: { type: 'content_block_stop', index },
-          });
-          if (call.permission !== 'skip') {
-            // Asked as soon as the block ends, as the executable does for a streamed call.
-            const decision = options.canUseTool(call.name, call.permissionInput ?? call.input, {
-              signal: new AbortController().signal,
-              toolUseID: call.id,
-              mcpServer: { name: 'host', source: 'sdk' },
+          const asked: Promise<PermissionResult>[] = [];
+          for (const [index, call] of frame.entries()) {
+            yield message({
+              type: 'stream_event',
+              parent_tool_use_id: null,
+              event: {
+                type: 'content_block_start',
+                index,
+                content_block: { type: 'tool_use', id: call.id, name: call.name, input: {} },
+              },
             });
-            permissions.push({ id: call.id, decision });
-            asked.push(decision);
+            yield message({
+              type: 'stream_event',
+              parent_tool_use_id: null,
+              event: {
+                type: 'content_block_delta',
+                index,
+                delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input) },
+              },
+            });
+            yield message({
+              type: 'stream_event',
+              parent_tool_use_id: null,
+              event: { type: 'content_block_stop', index },
+            });
+            if (call.permission !== 'skip') {
+              // Asked as soon as the block ends, as the executable does for a streamed call.
+              const decision = options.canUseTool(call.name, call.permissionInput ?? call.input, {
+                signal: new AbortController().signal,
+                toolUseID: call.id,
+                mcpServer: { name: 'host', source: 'sdk' },
+              });
+              permissions.push({ id: call.id, decision });
+              asked.push(decision);
+            }
+            await pause();
           }
-          await pause();
-        }
-        await script.beforeMessageStop?.(frameIndex);
-        yield message({
-          type: 'stream_event',
-          parent_tool_use_id: null,
-          event: {
-            type: 'message_delta',
-            delta: { stop_reason: 'tool_use' },
-            usage: { output_tokens: 4 },
-          },
-        });
-        yield message({
-          type: 'stream_event',
-          parent_tool_use_id: null,
-          event: { type: 'message_stop' },
-        });
-        await Promise.all(asked);
-        const delivered: { type: 'tool_result'; tool_use_id: string }[] = [];
-        for (const call of frame) {
-          if (call.handle === false) continue;
-          const server = call.name.replace(/^mcp__host__/u, '');
-          const result = (await client.callTool({
-            name: server,
-            arguments: call.input,
-            ...(call.meta === 'absent' ? {} : { _meta: { [NATIVE_CALL_ID_META_KEY]: call.id } }),
-          })) as { isError?: boolean; content: { type: string; text?: string }[] };
-          toolResults.push({
-            id: call.id,
-            isError: result.isError === true,
-            text: result.content[0]?.text ?? '',
+          await script.beforeMessageStop?.(frameIndex);
+          yield message({
+            type: 'stream_event',
+            parent_tool_use_id: null,
+            event: {
+              type: 'message_delta',
+              delta: { stop_reason: 'tool_use' },
+              usage: { output_tokens: 4 },
+            },
           });
-          delivered.push({ type: 'tool_result', tool_use_id: call.id });
+          yield message({
+            type: 'stream_event',
+            parent_tool_use_id: null,
+            event: { type: 'message_stop' },
+          });
+          await Promise.all(asked);
+          const delivered: { type: 'tool_result'; tool_use_id: string }[] = [];
+          for (const call of frame) {
+            if (call.handle === false) continue;
+            const server = call.name.replace(/^mcp__host__/u, '');
+            const pending = client.callTool({
+              name: server,
+              arguments: call.input,
+              ...(call.meta === 'absent' ? {} : { _meta: { [NATIVE_CALL_ID_META_KEY]: call.id } }),
+            });
+            for (const held of call.whileHeld ?? []) {
+              await pause();
+              yield message(held);
+            }
+            if (call.holdForInterrupt === true) {
+              await pause();
+              await pause();
+              turn.stop?.reached?.();
+              // The late host answer is ignored once the process stopped the call.
+              pending.catch(() => undefined);
+              const winner = await Promise.race([
+                pending.then(() => 'answered' as const),
+                interruptedSince(since).then(() => 'interrupted' as const),
+              ]);
+              if (winner === 'interrupted') {
+                for (const stopped of turn.stop?.onInterrupt ?? []) yield message(stopped);
+                cut = true;
+                break frames;
+              }
+            }
+            const result = (await pending) as {
+              isError?: boolean;
+              content: { type: string; text?: string }[];
+            };
+            toolResults.push({
+              id: call.id,
+              isError: result.isError === true,
+              text: result.content[0]?.text ?? '',
+            });
+            delivered.push({ type: 'tool_result', tool_use_id: call.id });
+          }
+          yield message({
+            type: 'user',
+            parent_tool_use_id: null,
+            message: { role: 'user', content: delivered },
+          });
         }
-        yield message({
-          type: 'user',
-          parent_tool_use_id: null,
-          message: { role: 'user', content: delivered },
-        });
+        if (!cut && turn.stop?.stall !== undefined) {
+          for (const event of turn.stop.stall) yield message(event);
+          turn.stop.reached?.();
+          await interruptedSince(since);
+          for (const stopped of turn.stop.onInterrupt) yield message(stopped);
+          cut = true;
+        }
+        if (cut) {
+          // The process stays alive and idle until the next user message.
+          await pause();
+          if (!(await receive())) break;
+          continue;
+        }
+        messageNumber += 1;
+        const finalEvents = [
+          {
+            type: 'message_start',
+            message: {
+              id: `msg_${messageNumber}`,
+              usage: turn.finalUsage?.start ?? { input_tokens: 5, output_tokens: 1 },
+            },
+          },
+          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+          {
+            type: 'content_block_delta',
+            index: 0,
+            delta: { type: 'text_delta', text: turn.final },
+          },
+          { type: 'content_block_stop', index: 0 },
+          {
+            type: 'message_delta',
+            delta: { stop_reason: 'end_turn' },
+            usage: turn.finalUsage?.delta ?? { output_tokens: 6 },
+          },
+          { type: 'message_stop' },
+        ];
+        for (const event of finalEvents)
+          yield message({ type: 'stream_event', parent_tool_use_id: null, event });
+        // The executable reports success here whatever happened to the host.
+        yield message({ type: 'result', subtype: 'success', is_error: false, result: turn.final });
+        // The process is idle now; whatever it does here is outside any turn.
+        await pause();
+        const stray = await script.betweenTurns?.(turnIndex, options);
+        if (stray !== undefined) yield message(stray);
+        if (!(await receive())) break;
       }
-      messageNumber += 1;
-      const finalEvents = [
-        {
-          type: 'message_start',
-          message: { id: `msg_${messageNumber}`, usage: { input_tokens: 5, output_tokens: 1 } },
-        },
-        { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-        {
-          type: 'content_block_delta',
-          index: 0,
-          delta: { type: 'text_delta', text: script.final },
-        },
-        { type: 'content_block_stop', index: 0 },
-        { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 6 } },
-        { type: 'message_stop' },
-      ];
-      for (const event of finalEvents)
-        yield message({ type: 'stream_event', parent_tool_use_id: null, event });
-      // The executable reports success here whatever happened to the host.
-      yield message({ type: 'result', subtype: 'success', is_error: false, result: script.final });
       await client.close();
     }
     const iterator = stream();
-    return { [Symbol.asyncIterator]: () => iterator, close: () => close() };
+    return {
+      [Symbol.asyncIterator]: () => iterator,
+      interrupt: async () => {
+        if (currentStop?.interruptRejects === true) throw new Error('interrupt refused');
+        interruptions.calls += 1;
+        for (const wake of interruptions.waiters.splice(0)) wake();
+        return { still_queued: [] };
+      },
+      close: () => close(),
+    };
   };
   return {
     dependencies: {
@@ -298,6 +418,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
     launches,
     processes,
     queries,
+    userMessages,
     permissions,
     toolResults,
   };
@@ -307,27 +428,53 @@ export interface IFakeHost {
   readonly host: IManagedTurnHost;
   readonly batches: TManagedToolBatch[];
   readonly events: TManagedTurnEvent[];
+  /** The frames whose host execution has settled, in order. */
+  readonly settled: string[];
   /** Abort the managed turn, as a host cancel does. */
   abort(): void;
 }
 
 /** A host that records every frame and settles each call, or fails every frame when `fail` is set. */
-export function fakeHost(options: { fail?: Error; omitReceiptFor?: string } = {}): IFakeHost {
+export function fakeHost(
+  options: {
+    fail?: Error;
+    omitReceiptFor?: string;
+    /**
+     * Hold every frame until the host is aborted, then settle it after `settleAfterMs`: the way a
+     * cancelled host call ends (`reject`) or completes anyway (`resolve`).
+     */
+    holdUntilAbort?: { settle: 'reject' | 'resolve'; settleAfterMs: number };
+  } = {},
+): IFakeHost {
   const batches: TManagedToolBatch[] = [];
   const events: TManagedTurnEvent[] = [];
   const controller = new AbortController();
+  const settled: string[] = [];
   return {
     batches,
     events,
+    settled,
     abort: () => controller.abort(new Error('the host aborted the turn')),
     host: {
       signal: controller.signal,
+      // Like the real host, a turn that was aborted takes no more events.
       emit: async (event) => {
+        if (controller.signal.aborted) throw new Error('the managed turn no longer takes events');
         events.push(event);
       },
       execute: async (batch): Promise<readonly IManagedToolReceipt[]> => {
         batches.push(structuredClone(batch));
         if (options.fail) throw options.fail;
+        const hold = options.holdUntilAbort;
+        if (hold !== undefined) {
+          await new Promise<void>((resolve) => {
+            const settle = (): void => void setTimeout(resolve, hold.settleAfterMs);
+            if (controller.signal.aborted) settle();
+            else controller.signal.addEventListener('abort', settle, { once: true });
+          });
+          settled.push(batch.id);
+          if (hold.settle === 'reject') throw new Error('the host cancelled the call');
+        }
         return batch.toolCalls
           .filter((call) => call.id !== options.omitReceiptFor)
           .map((call) => ({

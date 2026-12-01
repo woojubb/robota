@@ -12,25 +12,43 @@ machine into a directory outside the repository (owner-only; created if absent):
 pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root <dir>
 ```
 
-The script copies `native-runtime/package.json` and `native-runtime/package-lock.json` into the
-root, runs `npm ci --ignore-scripts` there, and verifies the result the same way the provider does
-before every turn. A host passes the same directory as `nativeRoot`.
+The script writes `native-runtime/install-manifest.json` as `package.json` in the install root and
+copies the pinned `package-lock.json` beside it. It runs `npm ci --ignore-scripts` there and verifies
+the result with the same checks the provider uses. A host passes the same directory as `nativeRoot`.
 
 ## CLI entry
 
-The published CLI never imports this package. `src/cli-entry.ts` starts the CLI from source with the
-built-in provider definitions plus the native-runtime one, bound to the install root:
+The Node CLI enables this provider only when `NATIVE_RUNTIME_ROOT` names a user-installed runtime
+root. The standalone binary directs you to the Node CLI when you select this provider.
+Select it with `"type": "native-runtime"` and reference your credential in the profile, for example
+`"apiKey": "$ENV:NATIVE_RUNTIME_TOKEN"`. This provider needs the macOS process sandbox and the
+CLI checks the installed runtime before running it. Install the runtime and configure the credential
+reference before selecting this profile.
+
+The workspace launcher starts the CLI from source with the built-in provider definitions and the
+native-runtime definition bound to the install root. A scoped install needs both the CLI and the
+native provider:
 
 ```sh
-pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <dir> --serve
+pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <dir>
 ```
 
 `NATIVE_RUNTIME_ROOT` names the root when the flag is absent. A profile selects the provider with
 `"type": "native-runtime"` and a credential reference (`"apiKey": "$ENV:<NAME>"` or `apiKeyRef`); a
-base URL on this machine confines the native process to loopback. Managed turns run only on the
-served surfaces (`--serve`, `acp`, `mcp serve`), which keep the durable journal; a tool call that would
-wait for a person mid-turn is refused, so the tools a turn may use need allow rules or a permission
-mode that admits them.
+base URL on this machine confines the native process to loopback. Managed turns run on every surface
+that keeps the durable journal (the terminal UI, print mode, `--serve`, `acp`, `mcp serve`; not with
+`--no-session-persistence`); a tool call that needs the person's approval is asked mid-turn while
+the native process waits, and is denied where no one can answer (print mode).
+
+## Continuation
+
+A conversation keeps one native process across its committed turns, so a later turn sends only the
+new user message. Cancelling a turn (the person pressed Esc) stops only that turn: the process
+stays, what the turn already did remains in the conversation, and the next message continues it.
+A changed tool set is refused and the original tools can still continue the conversation. A failed
+turn, a cancel the native runtime did not stop cleanly or in time, a restart or the cap of four live
+processes ends the process; that conversation cannot be
+continued from history and must start anew (in the terminal UI, `/clear` starts a new one).
 
 ## Loopback qualification
 
@@ -43,6 +61,7 @@ NATIVE_RUNTIME_ROOT=<dir> pnpm --filter @robota-sdk/agent-provider-native-runtim
 
 ## Changing the pin
 
-Edit `native-runtime/package.json`, regenerate its lockfile with
-`npm install --package-lock-only --ignore-scripts` in a scratch copy, update the checksum table in
-`src/native-executable.ts` from the new SDK manifest, reinstall the root and run the qualification.
+Edit `native-runtime/install-manifest.json` and copy it to `package.json` beside a scratch copy of
+the lockfile. Regenerate the lockfile there with `npm install --package-lock-only --ignore-scripts`
+and copy the result back. Update the checksum table in `src/native-executable.ts` from the new SDK
+manifest, reinstall the root and run the qualification.

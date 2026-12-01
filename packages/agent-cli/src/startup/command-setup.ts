@@ -2,6 +2,8 @@ import { resolveCliRuntimeContext } from './product-bootstrap.js';
 import { resolve } from 'node:path';
 
 import type { TProviderDefinition } from '@robota-sdk/agent-core';
+import { NATIVE_RUNTIME_PROVIDER_TYPE } from '@robota-sdk/agent-provider-native-runtime';
+import { withNativeProfileCommands } from './native-provider-setup.js';
 import {
   createSettingsPermissionRulesAdapter,
   OrgPolicyParseError,
@@ -48,7 +50,7 @@ import type {
 import { createOutputStyleRegistry, loadOutputStylesFromSources } from '@robota-sdk/agent-product/preset';
 import {
   modelStepProviderDefinitions,
-  productProviderDefinitions,
+  conversationProviderDefinitions,
 } from '../product/provider-definitions.js';
 import {
   createWorkspaceWorkflowProject,
@@ -141,7 +143,7 @@ export interface ICliSetup {
   providerDefinitions: readonly TProviderDefinition[];
   /**
    * Whether `providerDefinitions` above came from the caller rather than from
-   * `productProviderDefinitions()`.
+   * the product's conversation registry.
    *
    * Reported rather than re-derived, because it cannot be re-derived. The definitions carry
    * `createProvider` and `probeProfile` — functions — so a downstream reader can compare them with
@@ -222,6 +224,17 @@ export function providerSelectionSettingsPath(
   }
 }
 
+function isProviderWriteLayer(source: TSettingsSource, target: TSettingsSource): boolean {
+  if (source.kind === 'host' && target.kind === 'host')
+    return source.path !== undefined && source.path === target.path;
+  return (
+    source.kind === 'project' &&
+    target.kind === 'project' &&
+    source.relativePath === target.relativePath &&
+    source.reader === target.reader
+  );
+}
+
 /**
  * What provider setup needs from the host: the organization's policy and the credential host it
  * shapes. Nothing of a session's workspace, so a command that only sets providers up composes this
@@ -234,7 +247,22 @@ export function createProviderSetupHost(
   const orgPolicy = loadOrgPolicy(userPaths(productRuntime).orgPolicy);
   const providerConnectionHost =
     options.providerConnectionHost ?? createCliOpenRouterConnectionHost(productRuntime, orgPolicy);
-  return { orgPolicy, providerConnectionHost };
+  return {
+    orgPolicy,
+    providerConnectionHost: {
+      async connect(request, persist) {
+        // The shared setup already persists an environment reference without invoking this port.
+        if (request.type === NATIVE_RUNTIME_PROVIDER_TYPE)
+          throw new Error(
+            'Native runtime setup requires a $ENV:VARIABLE_NAME credential reference.',
+          );
+        return providerConnectionHost.connect(request, persist);
+      },
+      resolveCredential: (config) => providerConnectionHost.resolveCredential(config),
+      getResolvedSecrets: () => providerConnectionHost.getResolvedSecrets(),
+      shutdown: () => providerConnectionHost.shutdown(),
+    },
+  };
 }
 
 export function buildCommandSetup(
@@ -305,8 +333,10 @@ export function buildCommandSetup(
       : { skillCommands: options.mcpActivationAdapter.skills.commandSource }),
     outputStyleRegistry,
   };
-  const providerDefinitions = options.providerDefinitions ?? productProviderDefinitions();
   const providerSettingsSources = workspaceComposition.settingsSources;
+  const providerDefinitions =
+    options.providerDefinitions ??
+    conversationProviderDefinitions(productRuntime.environment, providerSettingsSources);
   const providerSettingsStore = resolveProviderSettingsWriteTarget(
     workspaceComposition.settingsStores,
   );
@@ -344,7 +374,7 @@ export function buildCommandSetup(
     providerDefinitions,
     env: productRuntime.environment,
   });
-  const { modules: baseCommandModules } = createDefaultCommandModules({
+  const defaultModuleOptions = {
     cwd,
     userLocalStorageRoot: userLocalStorageRoot(productRuntime),
     userLocalFileSystem: new NodeFileSystemAsync(),
@@ -401,7 +431,33 @@ export function buildCommandSetup(
     ...(packCommandModuleNames.length > 0
       ? { disabledCommandModules: packCommandModuleNames }
       : {}),
-  });
+  } satisfies Parameters<typeof createDefaultCommandModules>[0];
+  const { modules } = createDefaultCommandModules(defaultModuleOptions);
+  const baseCommandModules = withNativeProfileCommands(
+    modules,
+    {
+      providerDefinitions,
+      settings: providerSettingsAdapter,
+      connectionHost: providerConnectionHost,
+      resolveCredential: providerConnectionHost.resolveCredential,
+      env: productRuntime.environment,
+      orgPolicy: orgPolicy ?? undefined,
+      missingEnvironmentCredentialHint: defaultModuleOptions.missingEnvironmentCredentialHint,
+    },
+    {
+      cliName: productRuntime.vocabulary.cliName,
+      projectSettings(next) {
+        const candidate = JSON.stringify(next);
+        return readMergedProviderSettings(
+          providerSettingsSources.map<TSettingsSource>((source) =>
+            isProviderWriteLayer(source, providerSettingsStore.source)
+              ? { kind: 'host', scope: 'user', displayName: source.displayName, read: () => candidate }
+              : source,
+          ),
+        );
+      },
+    },
+  );
   const startupUpdateNoticePromise = shouldRunStartupCliUpdateCheck(args)
     ? getStartupCliUpdateNotice({ productRuntime, currentVersion: version })
     : undefined;
