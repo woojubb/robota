@@ -78,6 +78,58 @@ describe('the incoming npm tarball', () => {
     ]);
   });
 
+  it('rejects a dangling local re-export while retaining opaque external re-exports', () => {
+    const entry = 'export { MODEL_PRICES, External } from "./barrel.js";';
+    const barrel =
+      'export { MODEL_PRICES } from "./leaf.js"; export { External } from "fixture-dependency";';
+    const surface = {
+      ...dualFiles('entry', entry, entry),
+      ...dualFiles('barrel', barrel, barrel),
+    };
+    const previous = tarball(
+      '3.3.4',
+      { '.': dual('entry') },
+      {
+        ...surface,
+        ...dualFiles(
+          'leaf',
+          'export const MODEL_PRICES = {};',
+          'export declare const MODEL_PRICES: {};',
+        ),
+      },
+    );
+    const candidate = tarball(
+      '3.3.5',
+      { '.': dual('entry') },
+      {
+        ...surface,
+        ...dualFiles('leaf', 'export {};', 'export {};'),
+      },
+    );
+
+    expect(comparePublicApi(previous, candidate, name)).toEqual([
+      `Node ESM entry '${name}' no longer exports 'MODEL_PRICES'`,
+      `TypeScript import entry '${name}' no longer exports 'MODEL_PRICES'`,
+      `TypeScript require entry '${name}' no longer exports 'MODEL_PRICES'`,
+    ]);
+  });
+
+  it('rejects a value-only replacement for an export usable as a type', () => {
+    const runtime = 'export const Options = {};';
+    const value = 'export declare const Options: {};';
+    const previous = tarball(
+      '3.3.4',
+      { '.': dual('entry') },
+      dualFiles('entry', runtime, `${value} export type Options = {};`),
+    );
+    const candidate = tarball('3.3.5', { '.': dual('entry') }, dualFiles('entry', runtime, value));
+
+    expect(comparePublicApi(previous, candidate, name)).toEqual([
+      `TypeScript import entry '${name}' no longer exposes a type named 'Options'`,
+      `TypeScript require entry '${name}' no longer exposes a type named 'Options'`,
+    ]);
+  });
+
   it('permits moved files and additive exports but rejects an unavailable published subpath', () => {
     const declaration = 'export type Options = {};';
     const previous = tarball(

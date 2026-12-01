@@ -39,12 +39,48 @@ function subpaths(manifest) {
   );
 }
 
+function aliasSource(declaration) {
+  for (let node = declaration; node; node = node.parent) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return node.moduleSpecifier;
+    if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference))
+      return node.moduleReference.expression;
+  }
+}
+
+/** Bare dependency aliases remain opaque because only this SDK is unpacked. */
+function reachesExternalModule(symbol, checker, packageName) {
+  const visited = new Set();
+  for (
+    let alias = symbol;
+    alias && !visited.has(alias);
+    alias = checker.getImmediateAliasedSymbol(alias)
+  ) {
+    if (!(alias.flags & ts.SymbolFlags.Alias)) return false;
+    visited.add(alias);
+    for (const declaration of alias.getDeclarations() ?? []) {
+      const source = aliasSource(declaration);
+      if (!source || !ts.isStringLiteralLike(source)) continue;
+      const specifier = source.text;
+      if (
+        !ts.isExternalModuleNameRelative(specifier) &&
+        !specifier.startsWith('#') &&
+        specifier !== packageName &&
+        !specifier.startsWith(`${packageName}/`)
+      )
+        return true;
+    }
+  }
+  return false;
+}
+
 function publicEntries(root, name, entries, mode) {
   const options = {
     module: ts.ModuleKind.NodeNext,
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
     allowJs: true,
     noDtsResolution: mode.runtime,
+    // Follow relative JS imports throughout the extracted package under node_modules.
+    maxNodeModuleJsDepth: mode.runtime ? Infinity : 0,
     noLib: true,
     types: [],
   };
@@ -68,8 +104,15 @@ function publicEntries(root, name, entries, mode) {
   return new Map(
     [...targets].map(([specifier, file]) => {
       const module = checker.getSymbolAtLocation(program.getSourceFile(file));
-      const names = module ? checker.getExportsOfModule(module).map((symbol) => symbol.name) : [];
-      return [specifier, new Set(names)];
+      const exports = new Map();
+      for (const symbol of module ? checker.getExportsOfModule(module) : []) {
+        const target =
+          symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+        if (target.getDeclarations()?.length)
+          exports.set(symbol.name, Boolean(target.flags & ts.SymbolFlags.Type));
+        else if (reachesExternalModule(symbol, checker, name)) exports.set(symbol.name, undefined);
+      }
+      return [specifier, exports];
     }),
   );
 }
@@ -88,12 +131,16 @@ export function comparePublicApi(previous, candidate, name) {
     return modes.flatMap((mode) => {
       const before = publicEntries(publishedRoot, name, entries, mode);
       const after = publicEntries(candidateRoot, name, entries, mode);
-      return [...before].flatMap(([entry, names]) => {
-        if (!after.has(entry)) return [`${mode.label} entry '${entry}' is no longer available`];
-        const missing = [...names].filter((exported) => !after.get(entry).has(exported)).sort();
-        return missing.map(
-          (exported) => `${mode.label} entry '${entry}' no longer exports '${exported}'`,
-        );
+      return [...before].flatMap(([entry, exports]) => {
+        const candidateExports = after.get(entry);
+        if (!candidateExports) return [`${mode.label} entry '${entry}' is no longer available`];
+        return [...exports.keys()].sort().flatMap((exported) => {
+          if (!candidateExports.has(exported))
+            return [`${mode.label} entry '${entry}' no longer exports '${exported}'`];
+          if (!mode.runtime && exports.get(exported) && candidateExports.get(exported) === false)
+            return [`${mode.label} entry '${entry}' no longer exposes a type named '${exported}'`];
+          return [];
+        });
       });
     });
   } finally {
