@@ -130,6 +130,31 @@ describe('collectAssistantUsageMetadata', () => {
     });
   });
 
+  it('carries the cache write beside the read, and drops both when together they exceed the input', () => {
+    const message = assistantWith({
+      promptTokens: 1000,
+      completionTokens: 20,
+      cacheReadTokens: 600,
+      cacheWriteTokens: 300,
+    });
+    expect(collectAssistantUsageMetadata(message)).toMatchObject({
+      cacheReadTokens: 600,
+      cacheWriteTokens: 300,
+      usage: { cacheReadTokens: 600, cacheWriteTokens: 300 },
+    });
+
+    const tooMuch = collectAssistantUsageMetadata(
+      assistantWith({
+        promptTokens: 1000,
+        completionTokens: 20,
+        cacheReadTokens: 600,
+        cacheWriteTokens: 401,
+      }),
+    );
+    expect(tooMuch).not.toHaveProperty('cacheReadTokens');
+    expect(tooMuch).not.toHaveProperty('cacheWriteTokens');
+  });
+
   it('keeps a reported zero cache read and adds no key when none, or no valid one, was reported', () => {
     const zero = assistantWith({ promptTokens: 10, completionTokens: 2, cacheReadTokens: 0 });
     expect(collectAssistantUsageMetadata(zero)).toMatchObject({ cacheReadTokens: 0 });

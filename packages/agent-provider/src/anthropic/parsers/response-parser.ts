@@ -46,6 +46,9 @@ export class AnthropicResponseParser {
             ...(counts.cacheReadTokens !== undefined && {
               cacheReadTokens: counts.cacheReadTokens,
             }),
+            ...(counts.cacheWriteTokens !== undefined && {
+              cacheWriteTokens: counts.cacheWriteTokens,
+            }),
           }
         : undefined;
 

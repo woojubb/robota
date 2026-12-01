@@ -9,7 +9,7 @@ import type {
 } from './types';
 import type {
   IToolCall,
-  ITokenUsageWithCacheRead,
+  ITokenUsageWithPromptCache,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
@@ -28,7 +28,7 @@ interface IAssemblyState {
   toolCallTextProjected: boolean;
   model: string;
   finishReason: string | null;
-  usage?: ITokenUsageWithCacheRead;
+  usage?: ITokenUsageWithPromptCache;
   usageProvenance?: 'complete' | 'partial';
 }
 

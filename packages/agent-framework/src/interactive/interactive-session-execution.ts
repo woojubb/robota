@@ -347,6 +347,7 @@ export function collectSpanEntries(
             promptTokens: data['promptTokens'],
             completionTokens: data['completionTokens'],
             totalTokens: data['totalTokens'],
+            ...forwardedCacheCounts(data, data['promptTokens']),
           }),
           ...(data['providerRequestId'] !== undefined && { providerRequestId: data['providerRequestId'] }),
         };
@@ -372,6 +373,26 @@ export function collectSpanEntries(
     completions,
     omittedCompletions,
     dispose: () => eventService.unsubscribe(listener),
+  };
+}
+
+/**
+ * Cache reads and writes are subsets of the prompt: each is forwarded only when both are safe
+ * counts that together fit in the prompt, and otherwise neither is.
+ */
+function forwardedCacheCounts(
+  data: Record<string, unknown>,
+  promptTokens: number,
+): { cacheReadTokens?: number; cacheWriteTokens?: number } {
+  const read = data['cacheReadTokens'];
+  const write = data['cacheWriteTokens'];
+  const isCount = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  if ((read !== undefined && !isCount(read)) || (write !== undefined && !isCount(write))) return {};
+  if ((read ?? 0) + (write ?? 0) > promptTokens) return {};
+  return {
+    ...(read !== undefined && { cacheReadTokens: read }),
+    ...(write !== undefined && { cacheWriteTokens: write }),
   };
 }
 
@@ -452,7 +473,7 @@ function estimateVerifiedCallCost(
     input += call.promptTokens!;
     output += call.completionTokens!;
     const estimated = call.modelId
-      ? calculateModelCost(call.modelId, call.promptTokens!, call.completionTokens!)
+      ? calculateModelCost(call.modelId, call.promptTokens!, call.completionTokens!, call)
       : undefined;
     if (estimated === undefined || !Number.isFinite(estimated) || estimated < 0) priced = false;
     else cost += estimated;

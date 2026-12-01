@@ -14,6 +14,8 @@ import {
 } from './session-tool-execution-bridge.js';
 import type { TSessionLogData } from './session-logger.js';
 import type { IRunContext } from './session-run-context.js';
+import type { IProviderCallTraceObservation } from './session-types.js';
+
 const logger = createLogger('SessionRunObservation');
 
 /**
@@ -171,21 +173,7 @@ export function createRunObservers(
               observation['usageProvenance'] === 'absent') && {
               usageProvenance: observation['usageProvenance'],
             }),
-            ...(observation['usageProvenance'] === 'complete' &&
-              typeof observation['promptTokens'] === 'number' &&
-              Number.isSafeInteger(observation['promptTokens']) &&
-              observation['promptTokens'] >= 0 &&
-              typeof observation['completionTokens'] === 'number' &&
-              Number.isSafeInteger(observation['completionTokens']) &&
-              observation['completionTokens'] >= 0 &&
-              typeof observation['totalTokens'] === 'number' &&
-              Number.isSafeInteger(observation['totalTokens']) &&
-              observation['totalTokens'] ===
-                observation['promptTokens'] + observation['completionTokens'] && {
-                promptTokens: observation['promptTokens'],
-                completionTokens: observation['completionTokens'],
-                totalTokens: observation['totalTokens'],
-              }),
+            ...forwardedCompleteUsage(observation),
             ...(observation['disposition'] === 'invoked' &&
               typeof observation['providerRequestId'] === 'string' && {
                 providerRequestId: observation['providerRequestId'],
@@ -206,5 +194,46 @@ export function createRunObservers(
     ...(onTextDelta && { onTextDelta }),
     // Reasoning text is not the reply, so it is not in the session log's text-delta record.
     ...(ctx.onThinkingDelta && { onThinkingDelta: ctx.onThinkingDelta }),
+  };
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * The token counts of a call whose usage the agent core attested as complete. The cache read and
+ * write are subsets of the prompt: each is forwarded only when both are safe counts that together
+ * fit in the prompt, and otherwise neither is.
+ */
+function forwardedCompleteUsage(
+  observation: Record<string, unknown>,
+): Pick<
+  IProviderCallTraceObservation,
+  'promptTokens' | 'completionTokens' | 'totalTokens' | 'cacheReadTokens' | 'cacheWriteTokens'
+> {
+  const { promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheWriteTokens } =
+    observation;
+  if (
+    observation['usageProvenance'] !== 'complete' ||
+    !isCount(promptTokens) ||
+    !isCount(completionTokens) ||
+    !isCount(totalTokens) ||
+    totalTokens !== promptTokens + completionTokens
+  ) {
+    return {};
+  }
+  const cacheOk =
+    (cacheReadTokens === undefined || isCount(cacheReadTokens)) &&
+    (cacheWriteTokens === undefined || isCount(cacheWriteTokens)) &&
+    ((cacheReadTokens as number | undefined) ?? 0) + ((cacheWriteTokens as number | undefined) ?? 0) <=
+      promptTokens;
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    ...(cacheOk && cacheReadTokens !== undefined && { cacheReadTokens: cacheReadTokens as number }),
+    ...(cacheOk &&
+      cacheWriteTokens !== undefined && { cacheWriteTokens: cacheWriteTokens as number }),
   };
 }

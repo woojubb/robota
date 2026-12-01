@@ -24,10 +24,11 @@ export {
   findModelDefinition,
 } from './models.js';
 
-// Model pricing (SSOT)
-export type { IModelPrice } from './model-pricing.js';
+// Model pricing registry
+export type { IModelPrice, IModelPriceDefinition, IModelRates, IPromptCacheUsage } from './model-pricing.js';
 export {
-  MODEL_PRICES,
+  registerModelPrices,
+  clearRegisteredModelPrices,
   lookupModelPrice,
   calculateModelCost,
   estimateBlendedCostPer1000,

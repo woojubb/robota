@@ -105,4 +105,49 @@ describe('provider-reported usage verification', () => {
       totalTokens: 12,
     });
   });
+
+  it('carries an attested cache write beside the read, and drops both when together they exceed the prompt', () => {
+    expect(
+      verifiedProviderCallUsage(
+        message(
+          { usageProvenance: 'complete' },
+          {
+            promptTokens: 1000,
+            completionTokens: 20,
+            totalTokens: 1020,
+            cacheReadTokens: 600,
+            cacheWriteTokens: 400,
+          },
+        ),
+      ),
+    ).toMatchObject({ cacheReadTokens: 600, cacheWriteTokens: 400 });
+
+    const inconsistent = verifiedProviderCallUsage(
+      message(
+        { usageProvenance: 'complete' },
+        {
+          promptTokens: 1000,
+          completionTokens: 20,
+          totalTokens: 1020,
+          cacheReadTokens: 600,
+          cacheWriteTokens: 401,
+        },
+      ),
+    );
+    expect(inconsistent).toEqual({
+      provenance: 'complete',
+      promptTokens: 1000,
+      completionTokens: 20,
+      totalTokens: 1020,
+    });
+
+    expect(
+      verifiedProviderCallUsage(
+        message(
+          { usageProvenance: 'complete' },
+          { promptTokens: 10, completionTokens: 2, totalTokens: 12, cacheWriteTokens: -1 },
+        ),
+      ),
+    ).not.toHaveProperty('cacheWriteTokens');
+  });
 });

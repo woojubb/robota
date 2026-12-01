@@ -20,6 +20,9 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
   installs only the SDKs of the providers it imports. `./bytedance` uses a bespoke HTTP client and needs none.
 - The package declares `sideEffects: false`. The one import-time effect is deliberate and safe under that flag: a
   Claude model module registers its models with the core registry, and only the code that uses those models imports it.
+  List prices are contributed explicitly instead, because a bundler may drop a module whose only job is a top-level
+  call: each vendor registers the prices of the models it describes when its provider or definition is created, and a
+  vendor whose billing is not a fixed per-token rate registers none.
 - Among framework packages this package depends on `@robota-sdk/agent-core` only; `agent-framework`,
   `agent-session` and every higher-layer package must never be imported. A vendor subpath imports no other vendor
   subpath, except that `./openai`, `./deepseek`, `./qwen` and `./gemma` build on `./openai-compatible`,

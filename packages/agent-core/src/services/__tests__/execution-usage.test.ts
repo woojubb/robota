@@ -48,7 +48,12 @@ describe('sumMessagesUsage', () => {
     { id: 'u1', role: 'user', content: 'q', state: 'complete', timestamp: new Date() },
     assistantMessage('a1', { inputTokens: 1000, outputTokens: 20, cacheReadTokens: 800 }),
     assistantMessage('a2', { inputTokens: 1200, outputTokens: 30 }),
-    assistantMessage('a3', { inputTokens: 1300, outputTokens: 40, cacheReadTokens: 1100 }),
+    assistantMessage('a3', {
+      inputTokens: 1300,
+      outputTokens: 40,
+      cacheReadTokens: 1100,
+      cacheWriteTokens: 150,
+    }),
   ];
 
   it('sums assistant usage straight from messages, cache reads included', () => {
@@ -57,6 +62,7 @@ describe('sumMessagesUsage', () => {
       completionTokens: 90,
       totalTokens: 3590,
       cacheReadTokens: 1900,
+      cacheWriteTokens: 150,
     });
   });
 
@@ -70,7 +76,11 @@ describe('sumMessagesUsage', () => {
   });
 
   it('agrees with sumHistoryUsage over the same messages, which keeps exactly the triple', () => {
-    const { cacheReadTokens: _cacheReadTokens, ...triple } = sumMessagesUsage(messages)!;
+    const {
+      cacheReadTokens: _cacheReadTokens,
+      cacheWriteTokens: _cacheWriteTokens,
+      ...triple
+    } = sumMessagesUsage(messages)!;
     expect(sumHistoryUsage(messages.map(messageToHistoryEntry))).toEqual(triple);
   });
 });

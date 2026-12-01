@@ -1,4 +1,4 @@
-import { calculateModelCost, MODEL_PRICES } from '@robota-sdk/agent-core';
+import { calculateModelCost } from '@robota-sdk/agent-core';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
@@ -84,7 +84,6 @@ export interface IAcceptedProviderCallMetrics {
   readonly estimatedCostUsd: number;
   readonly unknownCost: number;
   readonly exactPriceMatches: number;
-  readonly familyPriceMatches: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -196,6 +195,23 @@ function validToken(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
+/** Cache reads and writes are subsets of the prompt; an invalid or oversized pair is ignored whole. */
+function validCacheCounts(
+  data: Record<string, unknown>,
+  input: number,
+): { cacheReadTokens?: number; cacheWriteTokens?: number } | undefined {
+  const read = data['cacheReadTokens'];
+  const write = data['cacheWriteTokens'];
+  if ((read !== undefined && !validToken(read)) || (write !== undefined && !validToken(write))) {
+    return undefined;
+  }
+  if ((read ?? 0) + (write ?? 0) > input) return undefined;
+  return {
+    ...(read !== undefined && { cacheReadTokens: read }),
+    ...(write !== undefined && { cacheWriteTokens: write }),
+  };
+}
+
 function enrichProviderSpan(
   span: IOtlpSpan,
   data: unknown,
@@ -244,13 +260,12 @@ function enrichProviderSpan(
   const model = data['modelId'];
   const estimated = typeof model === 'string' && model.length > 0 && model.length <= 128 &&
     [...model].every((char) => char.charCodeAt(0) >= 32)
-    ? calculateModelCost(model, input, output) : undefined;
+    ? calculateModelCost(model, input, output, validCacheCounts(data, input)) : undefined;
   if (estimated === undefined || !Number.isFinite(estimated) || estimated < 0) {
     metrics.unknownCost += 1;
   } else {
     metrics.estimatedCostUsd += estimated;
-    if (typeof model === 'string' && Object.hasOwn(MODEL_PRICES, model)) metrics.exactPriceMatches += 1;
-    else metrics.familyPriceMatches += 1;
+    metrics.exactPriceMatches += 1;
     attrs.push({ key: 'agent.provider.cost.usd.estimated', value: { doubleValue: estimated } });
   }
   return { ...span, attributes: attrs };
@@ -346,7 +361,7 @@ export function createOtlpPromptRootTraces(
   const providerUsage = { legacy: 0, invalid: 0, partial: 0, absent: 0, nonInvoked: 0 };
   const callMetrics = {
     invoked: 0, completeUsage: 0, inputTokens: 0, outputTokens: 0,
-    estimatedCostUsd: 0, unknownCost: 0, exactPriceMatches: 0, familyPriceMatches: 0,
+    estimatedCostUsd: 0, unknownCost: 0, exactPriceMatches: 0,
   };
   for (const child of children) {
     const { span } = child;

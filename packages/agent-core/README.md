@@ -203,8 +203,8 @@ await agent.run('Summarize the open issues.');
 const usage = sumMessagesUsage(agent.getHistory().slice(before));
 ```
 
-`cacheReadTokens`, the part of `promptTokens` the provider served from its prompt cache, is present
-only when a provider reports it (the OpenAI and OpenAI-compatible providers do).
+`cacheReadTokens` and `cacheWriteTokens`, the parts of `promptTokens` the provider served from and
+wrote into its prompt cache, are present only when a provider reports them.
 
 ## IAgentConfig
 

@@ -9,6 +9,11 @@ export interface IMessageTokenUsage {
    * Present only when the provider reported it.
    */
   readonly cacheReadTokens?: number;
+  /**
+   * The part of `inputTokens` the provider wrote into its prompt cache (a subset of `inputTokens`).
+   * Present only when the provider reported it.
+   */
+  readonly cacheWriteTokens?: number;
 }
 
 interface IProviderUsageLike {
@@ -18,6 +23,7 @@ interface IProviderUsageLike {
   readonly inputTokens?: number;
   readonly outputTokens?: number;
   readonly cacheReadTokens?: number;
+  readonly cacheWriteTokens?: number;
 }
 
 type TMessageWithProviderUsage = TUniversalMessage & {
@@ -47,6 +53,7 @@ export function readTokenUsageFromMetadata(
     completionTokens: numberFromMetadata(metadata, 'completionTokens'),
     totalTokens: numberFromMetadata(metadata, 'totalTokens'),
     cacheReadTokens: numberFromMetadata(metadata, 'cacheReadTokens'),
+    cacheWriteTokens: numberFromMetadata(metadata, 'cacheWriteTokens'),
   });
   if (direct) return direct;
 
@@ -79,14 +86,18 @@ function readTokenUsageFromProviderUsage(
   if (inputTokens === undefined || outputTokens === undefined) return undefined;
   const totalTokens = firstFiniteNumber(usage.totalTokens);
   const cacheReadTokens = firstFiniteNumber(usage.cacheReadTokens);
-  // A cache read is part of the input; a count outside [0, inputTokens] is not one.
-  const cacheRead =
-    cacheReadTokens !== undefined && cacheReadTokens >= 0 && cacheReadTokens <= inputTokens;
+  const cacheWriteTokens = firstFiniteNumber(usage.cacheWriteTokens);
+  // Cache reads and writes are parts of the input: each is >= 0 and together they fit in it.
+  const cacheValid =
+    (cacheReadTokens === undefined || cacheReadTokens >= 0) &&
+    (cacheWriteTokens === undefined || cacheWriteTokens >= 0) &&
+    (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0) <= inputTokens;
   return {
     inputTokens,
     outputTokens,
     ...(totalTokens !== undefined && { totalTokens }),
-    ...(cacheRead && { cacheReadTokens }),
+    ...(cacheValid && cacheReadTokens !== undefined && { cacheReadTokens }),
+    ...(cacheValid && cacheWriteTokens !== undefined && { cacheWriteTokens }),
   };
 }
 

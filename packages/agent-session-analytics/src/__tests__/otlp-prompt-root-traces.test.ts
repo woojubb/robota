@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createOtlpPromptRootTraces } from '../otlp-prompt-root-traces.js';
 import { createOtlpPromptEvents } from '../otlp-prompt-events.js';
@@ -7,6 +8,11 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/sess
 
 const TRACE_ID = '1234567890abcdef1234567890abcdef';
 const SPAN_ID = '1234567890abcdef';
+
+beforeEach(() => {
+  registerModelPrices({ id: 'priced-model', inputPerMillion: 2.5, outputPerMillion: 10 });
+});
+afterEach(() => clearRegisteredModelPrices());
 
 function root(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -231,7 +237,7 @@ describe('content-free OTLP prompt root trace projection', () => {
         traceId: TRACE_ID, parentSpanId: SPAN_ID, spanId: 'abcdef1234567890',
         startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
         outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
-        providerId: 'secret-provider', modelId: 'gpt-4o', callId: 'secret-call',
+        providerId: 'secret-provider', modelId: 'priced-model', callId: 'secret-call',
         promptTokens: 100, completionTokens: 50, totalTokens: 150,
       },
     });
@@ -239,13 +245,40 @@ describe('content-free OTLP prompt root trace projection', () => {
     expect(result.callMetrics).toMatchObject({ invoked: 1, completeUsage: 1, inputTokens: 100, outputTokens: 50, estimatedCostUsd: 0.00075, exactPriceMatches: 1 });
     expect(spans(result)[1]?.attributes).toContainEqual({ key: 'agent.provider.usage.input_tokens', value: { intValue: '100' } });
     expect(spans(result)[1]?.attributes).toContainEqual({ key: 'agent.provider.cost.usd.estimated', value: { doubleValue: 0.00075 } });
-    expect(JSON.stringify(result.payload)).not.toMatch(/secret|gpt-4o|callId|modelId|providerId/);
+    expect(JSON.stringify(result.payload)).not.toMatch(/secret|priced-model|callId|modelId|providerId/);
 
     (session.history![1]!.data as Record<string, unknown>)['totalTokens'] = 999;
     const invalid = createOtlpPromptRootTraces([session], 'test-version', 'agent');
     expect(invalid.coverage.providerUsage.invalid).toBe(1);
     expect(invalid.coverage.providerChildren.exported).toBe(1);
     expect(spans(invalid)[1]?.attributes).toEqual([{ key: 'agent.provider.outcome', value: { stringValue: 'success' } }]);
+  });
+
+  it('prices a cached provider call at the cache rates and leaves an inconsistent one unpriced', () => {
+    registerModelPrices({
+      id: 'cached-model', inputPerMillion: 2.5, outputPerMillion: 10,
+      cacheReadPerMillion: 0.25, cacheWritePerMillion: 3,
+    });
+    const session = record('session', [root()]);
+    session.history!.push({
+      id: 'provider', timestamp: new Date('2026-09-24T00:01:00.000Z'), category: 'event',
+      type: 'provider-call-trace', data: {
+        traceId: TRACE_ID, parentSpanId: SPAN_ID, spanId: 'abcdef1234567890',
+        startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
+        outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
+        modelId: 'cached-model', promptTokens: 1000, completionTokens: 100, totalTokens: 1100,
+        cacheReadTokens: 800, cacheWriteTokens: 100,
+      },
+    });
+    const cached = createOtlpPromptRootTraces([session], 'test-version', 'agent');
+    const expected = (100 * 2.5 + 800 * 0.25 + 100 * 3 + 100 * 10) / 1_000_000;
+    expect(cached.callMetrics.estimatedCostUsd).toBeCloseTo(expected, 10);
+    expect(cached.callMetrics.exactPriceMatches).toBe(1);
+
+    // Cache parts that together exceed the prompt are ignored, so the call prices as uncached.
+    (session.history![1]!.data as Record<string, unknown>)['cacheWriteTokens'] = 300;
+    const ignored = createOtlpPromptRootTraces([session], 'test-version', 'agent');
+    expect(ignored.callMetrics.estimatedCostUsd).toBeCloseTo((1000 * 2.5 + 100 * 10) / 1_000_000, 10);
   });
 
   it('does not export cache or preflight refusals as provider calls or completion logs', () => {

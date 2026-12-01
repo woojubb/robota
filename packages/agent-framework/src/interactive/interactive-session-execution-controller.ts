@@ -546,6 +546,12 @@ export class SessionExecutionController {
                   promptTokens: observation.promptTokens,
                   completionTokens: observation.completionTokens,
                   totalTokens: observation.totalTokens,
+                  ...(observation.cacheReadTokens !== undefined && {
+                    cacheReadTokens: observation.cacheReadTokens,
+                  }),
+                  ...(observation.cacheWriteTokens !== undefined && {
+                    cacheWriteTokens: observation.cacheWriteTokens,
+                  }),
                 }),
             },
           };

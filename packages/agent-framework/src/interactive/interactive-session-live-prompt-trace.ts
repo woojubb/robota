@@ -100,6 +100,11 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
     (trace.outcome !== 'success' && trace.outcome !== 'failure' && trace.outcome !== 'interrupted')) return undefined;
   const complete = trace.usageProvenance === 'complete' &&
     safeTokens(trace.promptTokens) && safeTokens(trace.completionTokens) && safeTokens(trace.totalTokens);
+  // Cache reads and writes are subsets of the prompt: each a safe count, together within it.
+  const cacheFits = complete &&
+    (trace.cacheReadTokens === undefined || safeTokens(trace.cacheReadTokens)) &&
+    (trace.cacheWriteTokens === undefined || safeTokens(trace.cacheWriteTokens)) &&
+    (trace.cacheReadTokens ?? 0) + (trace.cacheWriteTokens ?? 0) <= (trace.promptTokens as number);
   const usageProvenance = trace.usageProvenance === 'complete' && !complete
     ? 'partial' : trace.usageProvenance;
   const providerId = safeLabel(trace.providerId);
@@ -132,6 +137,8 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
       completionTokens: trace.completionTokens,
       totalTokens: trace.totalTokens,
     } : {}),
+    ...(cacheFits && trace.cacheReadTokens !== undefined ? { cacheReadTokens: trace.cacheReadTokens } : {}),
+    ...(cacheFits && trace.cacheWriteTokens !== undefined ? { cacheWriteTokens: trace.cacheWriteTokens } : {}),
     ...(providerRequestId !== undefined ? { providerRequestId } : {}),
   };
 }

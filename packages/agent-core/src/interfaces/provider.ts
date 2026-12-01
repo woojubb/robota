@@ -72,17 +72,22 @@ export interface ITokenUsage {
 }
 
 /**
- * The usage triple ({@link ITokenUsage}) plus the prompt-cache read a provider reported for it.
+ * The usage triple ({@link ITokenUsage}) plus the prompt-cache read and write a provider reported for it.
  *
  * Derived from the triple rather than widening it: the triple is also the persisted and wired usage
  * shape (background-task results, subagent IPC), whose decoders declare exactly its three keys.
  */
-export interface ITokenUsageWithCacheRead extends ITokenUsage {
+export interface ITokenUsageWithPromptCache extends ITokenUsage {
   /**
    * The part of `promptTokens` the provider served from its prompt cache — a subset of
    * `promptTokens`, not an addition to it. Present only when the provider reported it.
    */
   cacheReadTokens?: number;
+  /**
+   * The part of `promptTokens` the provider wrote into its prompt cache — a subset of
+   * `promptTokens`, not an addition to it. Present only when the provider reported it.
+   */
+  cacheWriteTokens?: number;
 }
 
 /**

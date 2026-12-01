@@ -19,7 +19,7 @@ const TOKENS_PER_COST_UNIT = 1000;
 const MS_PER_SECOND = 1000;
 
 /**
- * Default cost calculator: uses the agent-core pricing SSOT for a known model's blended per-1000
+ * Default cost calculator: uses the agent-core price registry for a known model's blended per-1000
  * rate, falling back to the caller-supplied `tokenCostPer1000` when the model is unknown. @internal
  */
 export function defaultCostCalculator(
