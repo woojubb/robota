@@ -22,6 +22,8 @@ export interface IManagedTurnInput {
   model: string;
   /** Host-owned live connection fence. A reconstructed Session cannot recreate it. */
   binding: IManagedConnectionBinding;
+  /** Verified native prefix to attach before sending this turn. Present only after reconstruction. */
+  restartPosition?: IManagedRestartPosition;
   options: Omit<
     IChatOptions,
     | 'tools'
@@ -79,6 +81,7 @@ export interface IManagedTurnHost {
 /** A Session-owned, turn-scoped admission that becomes invalid when its claim is released. */
 export interface IManagedTurnAdmission {
   readonly binding: IManagedConnectionBinding;
+  readonly restartPosition?: IManagedRestartPosition;
   assertActive(): void;
   /** Called once, immediately before native input is handed to the provider; refusals before it leave a connection intact. */
   beforeNativeInput(): void;
@@ -98,6 +101,11 @@ export interface IManagedRunProvider {
   readonly version: string;
   /** Opts in to continuing committed turns on one live process; without it only a fresh conversation runs. */
   readonly continuation?: 'live-process';
+  /**
+   * Accepts a verified restart position with the caller-held binding. The adapter must verify that
+   * its runtime and private transcript can attach at that position before sending new input.
+   */
+  readonly restartFromCheckpoint?: true;
   /**
    * Optionally identify the native prefix matching this newly committed host binding. Called only
    * after the host's conversation save is acknowledged. Omit a position the adapter cannot prove.

@@ -23,6 +23,7 @@ export interface IExecutionControllerCallbacks {
   getSessionOrThrow: () => Session;
   /** The durable journal of this session's managed turns; absent when the host keeps none. */
   getExecutionJournal?: () => ISessionExecutionJournal | undefined;
+  assertManagedRestartWriter?: (sessionId: string) => void;
   getCwd: () => string;
   /**
    * The host's file access, stated even when the host lends none (`undefined`): an Edit diff then

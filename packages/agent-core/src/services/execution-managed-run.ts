@@ -181,6 +181,11 @@ export async function executeManagedRun(input: {
     provider.name !== selected.provider
   )
     throw unavailable('Managed provider selection conflicts with the agent configuration');
+  if (
+    context.managedTurn!.restartPosition !== undefined &&
+    provider.restartFromCheckpoint !== true
+  )
+    throw unavailable('Managed provider cannot attach to a saved native position');
   if (!provider.validateConfig()) throw unavailable('Managed provider configuration is invalid');
   const prior = await journal.read(executionId);
   if (prior.length > 0) throw unavailable('Managed execution ID already has journal records');
@@ -359,6 +364,9 @@ export async function executeManagedRun(input: {
       tools: projectedTools,
       model: selected.model,
       binding: context.managedTurn!.binding,
+      ...(context.managedTurn!.restartPosition === undefined
+        ? {}
+        : { restartPosition: context.managedTurn!.restartPosition }),
       options: { executionId },
     });
     let result: TManagedTurnResult | undefined;

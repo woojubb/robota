@@ -43,6 +43,7 @@ export async function executeRun(
   abortSignal: AbortSignal,
   runOptions?: ISessionRunOptions,
   managedTurn?: IManagedTurnAdmission,
+  beforeHostWork?: () => void,
 ): Promise<string> {
   if (isManagedRunProvider(ctx.aiProvider)) {
     ctx.agent.assertManagedRunSupported({
@@ -65,6 +66,7 @@ export async function executeRun(
         'Managed execution requires an isolated model-helper route',
       );
   }
+  beforeHostWork?.();
   // Command hooks fired on this prompt's path name its root span; hooks elsewhere get nothing.
   const traceContext = runOptions?.traceContext;
   const hookTraceEnv = traceContext

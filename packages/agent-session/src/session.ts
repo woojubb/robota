@@ -14,7 +14,11 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { SessionBase } from './session-base.js';
-import { createManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
+import {
+  createManagedRestartCheckpoint,
+  loadManagedRestartCheckpoint,
+  revokeManagedRestartCheckpoint,
+} from './managed-restart-checkpoint.js';
 import { assertModelStepHelper } from './managed-helper.js';
 import type { IManagedTurnFence } from './managed-continuation.js';
 import {
@@ -292,7 +296,8 @@ export class Session extends SessionBase {
     message: string,
     rawInput: string | undefined,
     value:
-      | (ISessionRunOptions & Pick<ISessionRecoverableRunOptions, 'sealManagedCheckpoint'>)
+      | (ISessionRunOptions &
+          Pick<ISessionRecoverableRunOptions, 'managedRestartHost' | 'sealManagedCheckpoint'>)
       | undefined,
     checkpointedApprovals: boolean,
   ): Promise<string> {
@@ -320,19 +325,43 @@ export class Session extends SessionBase {
       // Tools added while the last turn ran join at this boundary, before any request of this turn;
       // a change already in flight finishes first, so the turn never sees a list mid-update.
       await this.serializeToolChange(async () => {
+        if (
+          managedProvider?.restartFromCheckpoint === true &&
+          options?.managedRestartHost &&
+          this.managedContinuation.hasRestoredPrefix()
+        )
+          await this.agent.ensureReady();
         await this.applyPendingTools();
         if (managedProvider?.continuation === 'live-process')
           releaseToolProjection = this.managedContinuation.claimToolProjection();
       });
-      if (managedProvider)
+      const restartHost = options?.managedRestartHost;
+      let restartCheckpoint: Awaited<ReturnType<typeof loadManagedRestartCheckpoint>>;
+      if (managedProvider) {
+        const tools = this.agent.getOfferedToolSchemas();
+        if (
+          managedProvider.restartFromCheckpoint === true &&
+          this.managedContinuation.hasRestoredPrefix() &&
+          restartHost
+        )
+          restartCheckpoint = await loadManagedRestartCheckpoint({
+            host: restartHost,
+            snapshot: this.getConversationSnapshot(),
+            provider: managedProvider,
+            model: this.model,
+            tools,
+          });
+        signal.throwIfAborted();
         fence = this.managedContinuation.admit({
           sessionId: this.sessionId,
           provider: managedProvider,
           model: this.model,
           history: this.agent.getHistory(),
-          tools: this.agent.getOfferedToolSchemas(),
+          tools,
           hasStore: !!(this.checkpointHistoryCallback || this.sessionStore),
+          restart: restartCheckpoint,
         });
+      }
       const hostJournal = options?.executionJournal
         ? sessionExecutionJournal(options.executionJournal, {
             sessionId: this.sessionId,
@@ -365,7 +394,12 @@ export class Session extends SessionBase {
         managed
           ? {
               binding: fence!.binding,
-              beforeNativeInput: () => this.managedContinuation.begin(managedProvider!),
+              ...(fence!.restartPosition === undefined ? {} : { restartPosition: fence!.restartPosition }),
+              beforeNativeInput: () => {
+                signal.throwIfAborted();
+                if (fence!.restartPosition !== undefined) restartHost!.assertWriter(this.sessionId);
+                this.managedContinuation.begin(managedProvider!, fence!);
+              },
               onInterrupted: () => {
                 interruptedCleanly = true;
               },
@@ -393,6 +427,9 @@ export class Session extends SessionBase {
               },
             }
           : undefined,
+        restartHost
+          ? () => revokeManagedRestartCheckpoint(restartHost, this.sessionId, restartCheckpoint?.executionId)
+          : undefined,
       );
       this.setPending(undefined);
       this.commitConversation();
@@ -409,8 +446,15 @@ export class Session extends SessionBase {
           ...settled,
         });
         const seal = options?.sealManagedCheckpoint;
-        if (binding && managedProvider.captureRestartPosition && seal && hostJournal?.read) {
+        if (
+          binding &&
+          managedProvider.captureRestartPosition &&
+          seal &&
+          restartHost?.journal.managedRestart &&
+          hostJournal?.read
+        ) {
           try {
+            restartHost.assertWriter(this.sessionId);
             const checkpoint = await createManagedRestartCheckpoint({
               snapshot: this.getConversationSnapshot(),
               provider: managedProvider,
@@ -420,7 +464,10 @@ export class Session extends SessionBase {
               readJournal: hostJournal.read.bind(hostJournal),
               ...settled,
             });
-            if (checkpoint && this.managedContinuation.isCurrent(binding)) await seal(checkpoint);
+            if (checkpoint && this.managedContinuation.isCurrent(binding)) {
+              restartHost.assertWriter(this.sessionId);
+              await seal(checkpoint);
+            }
           } catch {
             // The turn is already saved. If restart cannot be attested, keep only live continuation.
           }
@@ -653,6 +700,7 @@ export class Session extends SessionBase {
     for (const message of conversation.messages) this.agent.injectRawMessage(message);
     this.setPending(conversation.pendingExecution);
     this.syncContextFromHistory();
+    this.managedContinuation.markRestored();
   }
   /** Retry only persistence, never model or tool execution. A sink must acknowledge synchronously. */
   checkpoint(): void {

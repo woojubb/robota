@@ -10,9 +10,13 @@ export type {
 } from './session-recoverable.js';
 export { Session } from './session.js';
 export { ExecutionJournalStoreError } from './execution-journal-store.js';
-export { abandonUnresolvedExecutions, runJournaledTurn } from './managed-turn-journal.js';
+export {
+  abandonUnresolvedExecutions,
+  revokeSessionManagedRestart,
+  runJournaledTurn,
+} from './managed-turn-journal.js';
 export type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
-export type { IAbandonedExecutions } from './managed-turn-journal.js';
+export type { IAbandonedExecutions, IJournaledSessionRunOptions } from './managed-turn-journal.js';
 export type {
   IExecutionJournalStore,
   IExecutionSeal,

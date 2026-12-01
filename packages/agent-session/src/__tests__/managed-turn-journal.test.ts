@@ -169,7 +169,11 @@ describe('a managed turn through the durable journal', () => {
       expect(p.session.isRunning()).toBe(true);
       return seal(executionId, outcome);
     });
-    await expect(runJournaledTurn(p.session, p.journal, 'private prompt')).resolves.toBe('done');
+    await expect(
+      runJournaledTurn(p.session, p.journal, 'private prompt', {
+        assertManagedRestartWriter: () => undefined,
+      }),
+    ).resolves.toBe('done');
     const reopenedSession = new NodeSessionStore(baseDir, { sealing: 'plain' }).load(SESSION_ID);
     if (reopenedSession.status !== 'valid') throw new Error('Expected saved conversation');
     const { id, cwd, messages, pendingExecution } = reopenedSession.record;
@@ -226,6 +230,41 @@ describe('a managed turn through the durable journal', () => {
     ).rejects.toMatchObject({ code: 'sealed' });
   });
 
+  it('flushes an existing revocation after an interrupted directory sync', async () => {
+    const p = process_(
+      async () => answer('done'),
+      { checkpointHistory: () => undefined },
+      {
+        continuation: 'live-process',
+        captureRestartPosition: () => ({
+          nativeSessionId: 'native-session',
+          nativeMessageId: 'native-boundary',
+        }),
+      },
+    );
+    await runJournaledTurn(p.session, p.journal, 'go', {
+      assertManagedRestartWriter: () => undefined,
+    });
+    const executionId = p.session.getConversationSnapshot().messages.at(-1)?.metadata
+      ?.executionId as string;
+    const journalDirectory = join(baseDir, 'journals', SESSION_ID);
+    const syncDirectory = vi.fn((directory: string) => {
+      if (directory === journalDirectory) throw new Error('directory sync interrupted');
+    });
+    const restart = new NodeExecutionJournalStore(baseDir, {
+      sealing: 'plain',
+      io: { syncDirectory },
+    }).forSession(SESSION_ID).managedRestart!;
+    expect(() => restart.revoke(() => undefined, executionId)).toThrow(
+      /new content is in place/u,
+    );
+    expect(restart.checkpointOf(executionId)).toBeUndefined();
+
+    syncDirectory.mockImplementation(() => undefined);
+    expect(restart.revoke(() => undefined)).toBe(false);
+    expect(syncDirectory.mock.calls.filter(([path]) => path === journalDirectory)).toHaveLength(2);
+  });
+
   it('seals an acknowledged native turn without tool calls and skips a failed save', async () => {
     let failSave = false;
     const captureRestartPosition = vi.fn(() => ({
@@ -241,7 +280,9 @@ describe('a managed turn through the durable journal', () => {
       },
       { continuation: 'live-process', captureRestartPosition },
     );
-    await expect(runJournaledTurn(p.session, p.journal, 'go')).resolves.toBe('done');
+    await expect(
+      runJournaledTurn(p.session, p.journal, 'go', { assertManagedRestartWriter: () => undefined }),
+    ).resolves.toBe('done');
     const executionId = p.session.getConversationSnapshot().messages.at(-1)?.metadata
       ?.executionId as string;
     expect(await p.journal.sealOf(executionId)).toMatchObject({
@@ -250,7 +291,11 @@ describe('a managed turn through the durable journal', () => {
       managedCheckpoint: { executionId, binding: { actionFrontier: [], frameIds: [] } },
     });
     failSave = true;
-    await expect(runJournaledTurn(p.session, p.journal, 'again')).rejects.toThrow();
+    await expect(
+      runJournaledTurn(p.session, p.journal, 'again', {
+        assertManagedRestartWriter: () => undefined,
+      }),
+    ).rejects.toThrow();
     expect(captureRestartPosition).toHaveBeenCalledOnce();
   });
 
@@ -275,7 +320,9 @@ describe('a managed turn through the durable journal', () => {
       const records = await read(executionId);
       return inspect ? records.filter((record) => record.kind !== 'tool-result') : records;
     });
-    await expect(runJournaledTurn(p.session, p.journal, 'go')).resolves.toBe('done');
+    await expect(
+      runJournaledTurn(p.session, p.journal, 'go', { assertManagedRestartWriter: () => undefined }),
+    ).resolves.toBe('done');
     const executionId = p.session.getConversationSnapshot().messages.at(-1)?.metadata
       ?.executionId as string;
     const saved = await p.journal.sealOf(executionId);

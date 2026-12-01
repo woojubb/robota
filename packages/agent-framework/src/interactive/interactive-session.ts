@@ -5,12 +5,18 @@ import {
   createSystemMessage,
   messageToHistoryEntry,
   isManagedRunProvider,
+  ExecutionRecoveryError,
   ManagedRunUnavailableError,
   randomId,
   utf8ByteLength,
 } from '@robota-sdk/agent-core';
 import { isTurnNotRunError, OWNER_DRIVER_ID } from '@robota-sdk/agent-interface/session';
-import { abandonUnresolvedExecutions, loadSessionForUpdate } from '@robota-sdk/agent-session';
+import {
+  SessionBusyError,
+  abandonUnresolvedExecutions,
+  loadSessionForUpdate,
+  revokeSessionManagedRestart,
+} from '@robota-sdk/agent-session';
 
 import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { SessionBackgroundTaskTracker } from './interactive-session-background-tracker.js';
@@ -238,6 +244,7 @@ export class InteractiveSession
   private workspaceMovePending = false;
   private pendingRestoreMessages: TUniversalMessage[] | null = null;
   private pendingRestoreConversation: ISessionConversationSnapshot | null = null;
+  private pendingManagedRestoreOwner?: Pick<ISessionConversationSnapshot, 'id' | 'cwd'>;
   /** The resumed record's assembled prompt, applied when this session is a fork. */
   private restoredSystemPrompt?: string;
   private restoredSystemPromptManifest?: ISystemPromptManifest;
@@ -567,6 +574,9 @@ export class InteractiveSession
       getSession: () => this.session!,
       getSessionOrThrow: () => this.getSessionOrThrow(),
       getExecutionJournal: () => this.currentExecutionJournal(),
+      ...(this.executionJournals === undefined
+        ? {}
+        : { assertManagedRestartWriter: this.assertManagedRestartWriter }),
       getCwd: () => this.getCwd(),
       files: options.host.files,
       getProjectAccess: () => this.workspace.projectAccess,
@@ -800,6 +810,13 @@ export class InteractiveSession
     );
     this.pendingRestoreMessages = restored.pendingRestoreMessages;
     this.pendingRestoreConversation = restored.pendingRestoreConversation;
+    if (
+      !copy &&
+      outcome.status === 'valid' &&
+      this.executionJournals !== undefined &&
+      this.recordClaim?.holdsWriter(resumeSessionId)
+    )
+      this.pendingManagedRestoreOwner = { id: outcome.record.id, cwd: outcome.record.cwd };
     // A fork is a copy, prompt included; the deferred path applies it after assembly.
     this.restoredSystemPrompt = restored.restoredSystemPrompt;
     this.restoredSystemPromptManifest = restored.restoredSystemPromptManifest;
@@ -855,6 +872,7 @@ export class InteractiveSession
       resumeSessionId: this.resumeSessionId,
       pendingRestoreMessages: this.pendingRestoreMessages,
       pendingRestoreConversation: this.pendingRestoreConversation,
+      pendingManagedRestoreOwner: this.pendingManagedRestoreOwner,
       restoredSystemPrompt: this.restoredSystemPrompt,
       restoredSystemPromptManifest: this.restoredSystemPromptManifest,
       // `context` is optional here so this stays assignable to the narrower
@@ -944,6 +962,7 @@ export class InteractiveSession
     ]);
     this.pendingRestoreMessages = null;
     this.pendingRestoreConversation = null;
+    this.pendingManagedRestoreOwner = undefined;
     if (options.workspaceMovedFrom !== undefined && this.resumeSessionId !== undefined) {
       this.announceWorkspaceMove(options.workspaceMovedFrom, result.agentsFileEntries);
     }
@@ -2250,6 +2269,31 @@ export class InteractiveSession
     this.persistCurrentSession();
   }
 
+  private readonly assertManagedRestartWriter = (sessionId: string): void => {
+    if (
+      this.pendingAcceptedAdmission !== undefined ||
+      !this.recordClaim?.canSave() ||
+      !this.recordClaim.holdsWriter(sessionId)
+    )
+      throw new ExecutionRecoveryError(
+        'EXECUTION_RECOVERY_REQUIRED',
+        'Managed restart requires the active session writer claim',
+      );
+  };
+
+  protected invalidateManagedContinuationForWorkspaceChange(): void {
+    const session = this.getSessionOrThrow();
+    const provider = session.getExecutionProvider();
+    if (isManagedRunProvider(provider) && session.isRunning())
+      throw new SessionBusyError('Cannot rewind the workspace while a managed turn is running');
+    revokeSessionManagedRestart(
+      session,
+      this.currentExecutionJournal(),
+      this.assertManagedRestartWriter,
+    );
+    session.invalidateManagedContinuation();
+  }
+
   /** The durable journal of this session's own executions, when the host supplied a store. */
   private currentExecutionJournal(): ISessionExecutionJournal | undefined {
     const session = this.session;
@@ -2268,13 +2312,19 @@ export class InteractiveSession
         executionIds: [],
         message: 'This session keeps no execution journal, so no managed execution can be pending.',
       };
-    const abandoned = await abandonUnresolvedExecutions(this.getSessionOrThrow(), journal);
+    const abandoned = await abandonUnresolvedExecutions(
+      this.getSessionOrThrow(),
+      journal,
+      this.assertManagedRestartWriter,
+    );
     if (abandoned.executionIds.length > 0) this.persistCurrentSession();
     return abandoned;
   }
 
   clearConversationHistory(): void {
-    this.getSessionOrThrow().clearHistory();
+    const session = this.getSessionOrThrow();
+    revokeSessionManagedRestart(session, this.currentExecutionJournal(), this.assertManagedRestartWriter);
+    session.clearHistory();
     this.histTracker.clearHistory();
     this.execCtrl.appViews.clear();
     this.persistCurrentSession();

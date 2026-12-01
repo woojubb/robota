@@ -13,7 +13,7 @@ import {
   messageToHistoryEntry,
 } from '@robota-sdk/agent-core';
 import { OWNER_DRIVER_ID } from '@robota-sdk/agent-interface/session';
-import { runJournaledTurn } from '@robota-sdk/agent-session';
+import { revokeSessionManagedRestart, runJournaledTurn } from '@robota-sdk/agent-session';
 
 import {
   isAbortError,
@@ -85,6 +85,7 @@ export interface IPromptTurnContext {
   getSession: () => Session;
   /** The durable journal managed turns go through; absent when the host keeps none. */
   getExecutionJournal?: () => ISessionExecutionJournal | undefined;
+  assertManagedRestartWriter?: (sessionId: string) => void;
   getCwd: () => string;
   getProjectAccess: () => TWorkspaceProjectAccess;
   getHistory: () => IHistoryEntry[];
@@ -192,19 +193,22 @@ export async function executePromptTurn(
     };
     const session = ctx.getSession();
     const executionProvider = session.getExecutionProvider?.();
-    const journal =
-      executionProvider !== undefined && isManagedRunProvider(executionProvider)
-        ? ctx.getExecutionJournal?.()
-        : undefined;
-    // A managed provider runs the whole turn itself, so it is admitted only through the durable
-    // journal; without one the session's own `run` refuses it. A model-step turn never touches it.
+    const managed = executionProvider !== undefined && isManagedRunProvider(executionProvider);
+    const assertWriter = ctx.assertManagedRestartWriter;
+    const journal = managed || assertWriter ? ctx.getExecutionJournal?.() : undefined;
+    if (!managed && assertWriter)
+      revokeSessionManagedRestart(session, journal, assertWriter);
+    // A managed provider runs the whole turn itself and needs a durable tool journal. A model-step
+    // provider only retires a saved native position if it starts work on a checkpointed session.
     const response =
-      journal !== undefined
+      managed && journal !== undefined
         ? await runJournaledTurn(
             session,
             journal,
             preparedPrompt.modelInput,
-            runOptions,
+            assertWriter === undefined
+              ? runOptions
+              : { ...runOptions, assertManagedRestartWriter: assertWriter },
             preparedPrompt.hookInput,
           )
         : Object.keys(runOptions).length > 0

@@ -1,4 +1,5 @@
 import {
+  ExecutionRecoveryError,
   assertSettledManagedExecution,
   encodeJournalValue,
   sha256Hex,
@@ -12,11 +13,13 @@ import type {
 } from '@robota-sdk/agent-core';
 import type { ISessionConversationSnapshot } from '@robota-sdk/agent-interface/session';
 
+import { unresolvedExecutionMessage } from './execution-journal-store.js';
+import type { ISessionExecutionJournal } from './execution-journal-store.js';
 import { decodeMessage } from './session-record-codec/message-decoders.js';
 import type { TDecodeIssues } from './session-record-codec/decode-outcome.js';
 
 export interface IManagedRestartCheckpoint {
-  readonly version: 1;
+  readonly version: 1 | 2;
   readonly executionId: string;
   readonly cwd: string;
   readonly provider: string;
@@ -62,7 +65,7 @@ export function isManagedRestartCheckpoint(
   const binding = value.binding;
   return (
     Object.keys(value).length === 11 &&
-    value.version === 1 &&
+    (value.version === 1 || value.version === 2) &&
     value.executionId === executionId &&
     typeof value.cwd === 'string' &&
     typeof value.provider === 'string' &&
@@ -101,6 +104,82 @@ export function managedConversationDigest(
   return fingerprint({ id: snapshot.id, cwd: snapshot.cwd, messages });
 }
 
+export interface IManagedRestartHost {
+  readonly journal: ISessionExecutionJournal;
+  readonly assertWriter: (sessionId: string) => void;
+}
+
+function completedExecutionId(snapshot: ISessionConversationSnapshot): string | undefined {
+  const final = snapshot.messages.at(-1);
+  const user = snapshot.messages.findLast((message) => message.role === 'user');
+  const executionId = final?.metadata?.executionId;
+  return final?.role === 'assistant' &&
+    final.state === 'complete' &&
+    typeof executionId === 'string' &&
+    user?.metadata?.executionId === executionId
+    ? executionId
+    : undefined;
+}
+
+/** Select the checkpoint of the restored final assistant, verified against its sealed journal. */
+export async function loadManagedRestartCheckpoint(input: {
+  readonly host: IManagedRestartHost;
+  readonly snapshot: ISessionConversationSnapshot;
+  readonly provider: IManagedRunProvider;
+  readonly model: string;
+  readonly tools: readonly IToolSchema[];
+}): Promise<IManagedRestartCheckpoint | undefined> {
+  const { host, snapshot, provider, model, tools } = input;
+  const executionId = completedExecutionId(snapshot);
+  if (!host.journal.managedRestart || executionId === undefined || snapshot.pendingExecution)
+    return undefined;
+  host.assertWriter(snapshot.id);
+  const unresolved = await host.journal.unresolved();
+  if (unresolved.length > 0)
+    throw new ExecutionRecoveryError(
+      'EXECUTION_RECOVERY_REQUIRED',
+      unresolvedExecutionMessage(unresolved),
+    );
+  const seal = host.journal.managedRestart.checkpointOf(executionId);
+  const checkpoint = seal?.managedCheckpoint;
+  if (
+    seal?.reason !== 'completed' ||
+    !isManagedRestartCheckpoint(checkpoint, executionId, snapshot.id) ||
+    checkpoint.version !== 2 ||
+    checkpoint.cwd !== snapshot.cwd ||
+    checkpoint.provider !== provider.name ||
+    checkpoint.providerVersion !== provider.version ||
+    checkpoint.model !== model ||
+    snapshot.messages.at(-1)?.metadata?.providerId !== provider.name ||
+    snapshot.messages.at(-1)?.metadata?.modelId !== model ||
+    checkpoint.conversationDigest !== managedConversationDigest(snapshot) ||
+    checkpoint.toolDigest !== fingerprint(tools)
+  )
+    return undefined;
+  const records = await host.journal.read(executionId);
+  host.assertWriter(snapshot.id);
+  if (seal.records !== records.length || checkpoint.journalDigest !== fingerprint(records))
+    return undefined;
+  return structuredClone(checkpoint);
+}
+
+/** Retire the last saved position before later work can invalidate its prefix. */
+export function revokeManagedRestartCheckpoint(
+  host: IManagedRestartHost,
+  sessionId: string,
+  expectedExecutionId?: string,
+): void {
+  const revoked = host.journal.managedRestart?.revoke(
+    () => host.assertWriter(sessionId),
+    expectedExecutionId,
+  );
+  if (!revoked && expectedExecutionId !== undefined)
+    throw new ExecutionRecoveryError(
+      'EXECUTION_RECOVERY_CONFLICT',
+      'The managed restart position is no longer current',
+    );
+}
+
 /** Bind a confirmed native position to the host's acknowledged conversation and tool settlements. */
 export async function createManagedRestartCheckpoint(input: {
   readonly snapshot: ISessionConversationSnapshot;
@@ -115,16 +194,12 @@ export async function createManagedRestartCheckpoint(input: {
   const { snapshot, provider, model, binding, tools, readJournal, settledActions, frameIds } =
     input;
   const final = snapshot.messages.at(-1);
-  const user = snapshot.messages.findLast((message) => message.role === 'user');
-  const executionId = final?.metadata?.executionId;
+  const executionId = completedExecutionId(snapshot);
   if (
     binding.sessionId !== snapshot.id ||
     snapshot.pendingExecution !== undefined ||
-    final?.role !== 'assistant' ||
-    final.state !== 'complete' ||
-    typeof executionId !== 'string' ||
-    user?.metadata?.executionId !== executionId ||
-    final.metadata?.providerId !== provider.name ||
+    executionId === undefined ||
+    final?.metadata?.providerId !== provider.name ||
     final.metadata.modelId !== model
   )
     return undefined;
@@ -145,7 +220,7 @@ export async function createManagedRestartCheckpoint(input: {
   const conversationDigest = managedConversationDigest(snapshot);
   if (conversationDigest === undefined) return undefined;
   return {
-    version: 1,
+    version: 2,
     executionId,
     cwd: snapshot.cwd,
     provider: provider.name,

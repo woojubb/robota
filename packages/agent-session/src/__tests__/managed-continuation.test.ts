@@ -44,7 +44,7 @@ function commit(live: ManagedContinuation, p: IManagedRunProvider, settled: stri
     tools: [tool],
     hasStore: true,
   });
-  live.begin(p);
+  live.begin(p, fence);
   live.commit(fence, {
     provider: p,
     model: 'm',

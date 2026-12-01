@@ -65,6 +65,12 @@ export interface ISessionExecutionJournal extends IRecoverableExecutionJournal {
     },
   ): Promise<IExecutionSeal>;
   sealOf(executionId: string): Promise<IExecutionSeal | undefined>;
+  /** The host's restart fence, used while it owns the conversation's writer claim. */
+  readonly managedRestart?: {
+    checkpointOf(executionId: string): IExecutionSeal | undefined;
+    /** Retire the current position, optionally requiring an exact execution identity. */
+    revoke(assertWriter: () => void, expectedExecutionId?: string): boolean;
+  };
 }
 
 /** Durable journals kept beside the session records, one per session. */

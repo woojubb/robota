@@ -8,7 +8,7 @@ import type { IToolAppView, TUniversalMessagePart } from '@robota-sdk/agent-core
  * Session restore logic lives in interactive-session-restore.ts.
  */
 
-import { createLogger } from '@robota-sdk/agent-core';
+import { createLogger, isManagedRunProvider } from '@robota-sdk/agent-core';
 
 import { buildCreateSessionOptions } from './create-session-projection.js';
 import { applyForkedSystemPrompt } from './interactive-session-fork-record.js';
@@ -193,6 +193,8 @@ export interface IAsyncInitDeps {
   /** Messages deferred until the session is created (set during restore). */
   pendingRestoreMessages: TUniversalMessage[] | null;
   pendingRestoreConversation?: ISessionConversationSnapshot | null;
+  /** The scope of a complete conversation read under its own durable writer claim. */
+  pendingManagedRestoreOwner?: Pick<ISessionConversationSnapshot, 'id' | 'cwd'>;
   /** The resumed record's assembled prompt — see {@link applyForkedSystemPrompt}. */
   restoredSystemPrompt: string | undefined;
   /** The sections `restoredSystemPrompt` was composed from, when the record carried them. */
@@ -389,8 +391,20 @@ export async function initializeInteractiveSessionAsync(
   if (deps.pendingRestoreConversation) {
     created.session.restoreConversation(deps.pendingRestoreConversation);
   } else if (deps.pendingRestoreMessages) {
-    for (const msg of deps.pendingRestoreMessages) injectSavedMessage(created.session, msg);
-    created.session.syncContextFromHistory();
+    const provider = created.session.getExecutionProvider();
+    if (
+      deps.pendingManagedRestoreOwner &&
+      isManagedRunProvider(provider) &&
+      provider.restartFromCheckpoint === true
+    ) {
+      created.session.restoreConversation({
+        ...deps.pendingManagedRestoreOwner,
+        messages: deps.pendingRestoreMessages,
+      });
+    } else {
+      for (const msg of deps.pendingRestoreMessages) injectSavedMessage(created.session, msg);
+      created.session.syncContextFromHistory();
+    }
   }
 
   return {

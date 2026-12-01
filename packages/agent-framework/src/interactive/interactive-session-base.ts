@@ -99,6 +99,7 @@ export abstract class InteractiveSessionBase {
   protected abstract readonly execCtrl: SessionExecutionController;
   protected abstract getSessionOrThrow(): Session;
   protected abstract ensureInitialized(): Promise<void>;
+  protected abstract invalidateManagedContinuationForWorkspaceChange(): void;
   protected abstract getCwd(): string;
   protected abstract getProjectAccess(): TWorkspaceProjectAccess;
   /** The host's reader for a session's project log; the subclass owns the host. */
@@ -237,19 +238,11 @@ export abstract class InteractiveSessionBase {
   inspectEditCheckpoint(checkpointId: string): IEditCheckpointInspection {
     return this.histTracker.inspectEditCheckpoint(checkpointId);
   }
-  /**
-   * A code rewind restores files and never touches the session's history, so the session cannot see
-   * it. It is told here, whether or not the rewind finished: a native connection that has seen the
-   * files change under it must not continue. Nothing is done to the journal: an unfinished managed
-   * execution stays unfinished, and a sealed one is history.
-   */
+  /** Workspace changes retire the native position before the checkpoint operation changes files. */
   private async rewinding<T>(rewind: () => Promise<T>): Promise<T> {
     await this.ensureInitialized();
-    try {
-      return await rewind();
-    } finally {
-      this.getSessionOrThrow().invalidateManagedContinuation();
-    }
+    this.invalidateManagedContinuationForWorkspaceChange();
+    return rewind();
   }
   async restoreEditCheckpoint(checkpointId: string): Promise<IEditCheckpointRestoreResult> {
     return this.rewinding(() => this.histTracker.restoreEditCheckpoint(checkpointId));
@@ -265,11 +258,8 @@ export abstract class InteractiveSessionBase {
     return this.rewinding(() => this.histTracker.forkCheckpointBranch(checkpointId));
   }
   switchCheckpointBranch(checkpointId: string): void {
-    try {
-      this.histTracker.switchCheckpointBranch(checkpointId);
-    } finally {
-      this.getSessionOrThrow().invalidateManagedContinuation();
-    }
+    this.invalidateManagedContinuationForWorkspaceChange();
+    this.histTracker.switchCheckpointBranch(checkpointId);
   }
 
   getUsedMemoryReferences(): IMemoryReference[] {
