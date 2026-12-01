@@ -30,7 +30,7 @@ afterEach(async () => {
   rmSync(scratchRoot, { recursive: true, force: true });
 });
 
-function provider(script: IFakeScript, interruptGraceMs?: number) {
+function provider(script: IFakeScript, interruptGraceMs?: number, lateInterruptGraceMs = 0) {
   const fake = fakeNativeRuntime(script);
   const native = new NativeRuntimeProvider(
     {
@@ -41,7 +41,7 @@ function provider(script: IFakeScript, interruptGraceMs?: number) {
     },
     interruptGraceMs === undefined
       ? fake.dependencies
-      : { ...fake.dependencies, interruptGraceMs, lateInterruptGraceMs: 0 },
+      : { ...fake.dependencies, interruptGraceMs, lateInterruptGraceMs },
   );
   created.push(native);
   return { fake, provider: native };
@@ -1254,6 +1254,71 @@ describe('NativeRuntimeProvider', () => {
         );
         await terminated(fake);
       });
+
+      it.each([
+        {
+          name: 'a mismatched result after the initial deadline',
+          elapsedMs: 101,
+          wrongPrompt: true,
+          message: 'the late native stop did not confirm the cancelled turn',
+        },
+        {
+          name: 'a matching result after the final deadline',
+          elapsedMs: 301,
+          wrongPrompt: false,
+          message: 'the native runtime did not stop the cancelled turn in time',
+        },
+      ])(
+        'rejects $name before any timer callback runs',
+        async ({ elapsedMs, wrongPrompt, message }) => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+          let now = 1_000;
+          const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+          try {
+            const { host, abort, batches } = fakeHost();
+            const { provider: native, fake } = provider(
+              {
+                frames: [],
+                final: '',
+                stop: {
+                  stall: [],
+                  reached: () => {
+                    abort();
+                    // Elapsed time moves even while timer callbacks are suspended.
+                    now += elapsedMs;
+                  },
+                  onInterrupt: ({ promptId, resultIndex, sessionId }) => [
+                    {
+                      ...stopped(),
+                      user_message_uuid: wrongPrompt
+                        ? '00000000-0000-4000-8000-000000000008'
+                        : promptId,
+                      result_index: resultIndex,
+                      session_id: sessionId,
+                      uuid: '00000000-0000-4000-8000-000000000009',
+                    },
+                  ],
+                },
+                later,
+              },
+              100,
+              200,
+            );
+
+            await expect(native.run(first, host)).rejects.toThrow(message);
+            expect(fake.launches[0]?.terminate.aborted).toBe(true);
+            expect(batches).toEqual([]);
+            const next = continuing(first, { frameIds: [], actionFrontier: [], content: 'Next' });
+            await expect(native.run(next, fakeHost().host)).rejects.toThrow(
+              /connection.+has ended/u,
+            );
+            expect(fake.userMessages).toEqual(['Do it']);
+          } finally {
+            clock.mockRestore();
+            vi.useRealTimers();
+          }
+        },
+      );
     });
 
     describe('the binding of the turn after a cancel', () => {

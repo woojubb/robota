@@ -234,8 +234,7 @@ export class NativeTurn {
   readonly #latched = deferred();
   /** Calls the native runtime reported as stopped by the cancel. */
   readonly #cut = new Set<string>();
-  #interrupting = false;
-  #awaitingLateStop = false;
+  #interrupt: { readonly normalUntil: number; readonly stopBy: number; late: boolean } | undefined;
   #released = false;
   #graceTimer: ReturnType<typeof setTimeout> | undefined;
   /** The model message whose stream ended after the cancel; its text is the cut-off reply. */
@@ -249,6 +248,7 @@ export class NativeTurn {
   #streamed = false;
   #toolActivity = false;
   #bookkeepingSessionId: string | undefined;
+  #unexpectedRequest = false;
   #unrecognizedActivity = false;
   #resultIndexMatches = false;
   #apiErrorResult = false;
@@ -320,6 +320,10 @@ export class NativeTurn {
     return this.#failure !== undefined;
   }
 
+  get #interrupting(): boolean {
+    return this.#interrupt !== undefined;
+  }
+
   /** Record the first failure, stop the native process and release every waiter. */
   latch(error: unknown): void {
     if (this.#failure !== undefined) return;
@@ -343,11 +347,15 @@ export class NativeTurn {
       !this.#connection.inventoryVerified
     )
       return this.latch(reason);
-    this.#interrupting = true;
+    const normalUntil = performance.now() + this.#connection.interruptGraceMs;
+    this.#interrupt = {
+      normalUntil,
+      stopBy: normalUntil + this.#connection.lateInterruptGraceMs,
+      late: false,
+    };
     const cancelled = new Error('The turn was cancelled.');
     for (const waiter of this.#admissions.values()) waiter.reject(cancelled);
-    this.#graceTimer = setTimeout(() => this.#waitForLateStop(), this.#connection.interruptGraceMs);
-    this.#graceTimer.unref?.();
+    this.#scheduleStopCheck();
     // A refusal that arrives after this turn is over concerns no turn: the next one may be running.
     const failed = (error: unknown): void => {
       if (this.#released) return;
@@ -362,19 +370,30 @@ export class NativeTurn {
     }
   }
 
-  #waitForLateStop(): void {
-    const timeout = (): void =>
-      this.#refuse('the native runtime did not stop the cancelled turn in time');
+  #checkStopDeadline(now: number): void {
+    const interrupt = this.#interrupt;
+    if (interrupt === undefined || this.#result !== undefined || now < interrupt.normalUntil)
+      return;
     if (
-      this.#connection.lateInterruptGraceMs <= 0 ||
+      now >= interrupt.stopBy ||
       this.#connection.verifiedNativeSessionId === undefined ||
       this.#sent.expectedResultIndex === undefined ||
+      this.#unexpectedRequest ||
       this.#toolActivity ||
       this.#pending.size !== 0
     )
-      return timeout();
-    this.#awaitingLateStop = true;
-    this.#graceTimer = setTimeout(timeout, this.#connection.lateInterruptGraceMs);
+      return this.#refuse('the native runtime did not stop the cancelled turn in time');
+    interrupt.late = true;
+  }
+
+  #scheduleStopCheck(): void {
+    const interrupt = this.#interrupt;
+    if (interrupt === undefined || this.#result !== undefined || this.#released) return;
+    const now = performance.now();
+    this.#checkStopDeadline(now);
+    if (this.#failure !== undefined) return;
+    const next = interrupt.late ? interrupt.stopBy : interrupt.normalUntil;
+    this.#graceTimer = setTimeout(() => this.#scheduleStopCheck(), Math.ceil(next - now));
     this.#graceTimer.unref?.();
   }
 
@@ -383,8 +402,9 @@ export class NativeTurn {
   }
 
   #sawToolActivity(): void {
+    this.#checkStopDeadline(performance.now());
     this.#toolActivity = true;
-    if (this.#awaitingLateStop)
+    if (this.#interrupt?.late === true)
       this.#refuse('the native runtime reported a tool while settling the late cancellation');
     else if (this.#apiErrorResult)
       this.#refuse('the native runtime attempted a tool after its API failure');
@@ -554,15 +574,17 @@ export class NativeTurn {
 
   #observeBookkeeping(message: TRecord): void {
     const sessionId = message['session_id'];
-    if (
-      !isUuid(sessionId) ||
-      (this.#bookkeepingSessionId && this.#bookkeepingSessionId !== sessionId)
-    ) {
-      this.#unrecognizedActivity = true;
-      return;
-    }
-    const prompts = message['user_message_uuids'];
+    const verifiedSession = this.#connection.verifiedNativeSessionId;
     const requesting =
+      message['type'] === 'system' &&
+      message['subtype'] === 'status' &&
+      message['status'] === 'requesting';
+    const commandStarting =
+      message['type'] === 'command_lifecycle' &&
+      (message['state'] === 'queued' || message['state'] === 'started');
+    const prompts = message['user_message_uuids'];
+    const currentRequest =
+      requesting &&
       hasFields(message, [
         'type',
         'subtype',
@@ -571,23 +593,34 @@ export class NativeTurn {
         'uuid',
         'user_message_uuids',
       ]) &&
-      message['type'] === 'system' &&
-      message['subtype'] === 'status' &&
-      message['status'] === 'requesting' &&
       isUuid(message['uuid']) &&
       Array.isArray(prompts) &&
       prompts.length === 1 &&
       prompts[0] === this.#sent.uuid;
     if (
-      requesting ||
-      matchesNativeCommand(message, { sessionId, promptId: this.#sent.uuid }, ['queued', 'started'])
-    )
+      isUuid(sessionId) &&
+      (this.#bookkeepingSessionId === undefined || this.#bookkeepingSessionId === sessionId) &&
+      (verifiedSession === undefined || verifiedSession === sessionId) &&
+      (currentRequest ||
+        matchesNativeCommand(message, { sessionId, promptId: this.#sent.uuid }, [
+          'queued',
+          'started',
+        ]))
+    ) {
       this.#bookkeepingSessionId = sessionId;
-    else this.#unrecognizedActivity = true;
+      return;
+    }
+    this.#unrecognizedActivity = true;
+    if (requesting || commandStarting) {
+      this.#unexpectedRequest = true;
+      if (this.#interrupt?.late === true)
+        this.#refuse('the native runtime reported another request while settling the cancellation');
+    }
   }
 
   /** Consume one native message. Returns true once the turn is decided: a result or a latched failure. */
   observe(value: unknown): boolean {
+    this.#checkStopDeadline(performance.now());
     if (this.#failure !== undefined) return true;
     const message = record(value);
     if (message === undefined) {
@@ -697,7 +730,7 @@ export class NativeTurn {
             state: completed ? 'completed' : 'cancelled',
           };
         if (
-          this.#awaitingLateStop &&
+          this.#interrupt?.late === true &&
           (this.#terminalCommand === undefined ||
             !matchesPrompt ||
             !uniqueResult ||

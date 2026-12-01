@@ -131,7 +131,10 @@ function observe(): IObservation {
 
 type TQualificationInterrupt =
   | { readonly kind: 'ignore' }
-  | { readonly kind: 'hold-terminal'; readonly gate: (result: unknown) => Promise<unknown> };
+  | {
+      readonly kind: 'hold-terminal';
+      readonly gate: (result: unknown) => Promise<readonly unknown[]>;
+    };
 
 function createSession(
   sessionId: string,
@@ -232,9 +235,9 @@ function createSession(
                     interruption?.kind === 'hold-terminal' &&
                     entry.type === 'result' &&
                     entry.terminal_reason === 'aborted_streaming'
-                  )
-                    yield await interruption.gate(message);
-                  else yield message;
+                  ) {
+                    for (const frame of await interruption.gate(message)) yield frame;
+                  } else yield message;
                 }
               },
             };
@@ -1081,7 +1084,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(readdirSync(harness.scratchRoot)).toEqual([]);
   });
 
-  it.each(['matching', 'wrong prompt', 'withheld'] as const)(
+  it.each(['matching', 'wrong prompt', 'another request', 'withheld'] as const)(
     'waits beyond the initial grace for a cancellation result (%s)',
     async (witness) => {
       const first = harness.api.modelLoop.length;
@@ -1111,8 +1114,23 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
               heldTerminal = result;
               await release.promise;
               if (witness === 'wrong prompt' && typeof result === 'object' && result !== null)
-                return { ...result, user_message_uuid: randomUUID() };
-              return result;
+                return [{ ...result, user_message_uuid: randomUUID() }];
+              if (witness === 'another request') {
+                if (typeof result !== 'object' || result === null || !('session_id' in result))
+                  throw new Error('Missing native session identity');
+                return [
+                  {
+                    type: 'system',
+                    subtype: 'status',
+                    status: 'requesting',
+                    session_id: result.session_id,
+                    uuid: randomUUID(),
+                    user_message_uuids: [randomUUID()],
+                  },
+                  result,
+                ];
+              }
+              return [result];
             },
           },
         );
@@ -1203,6 +1221,12 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         } else {
           expect(cancellation).toBeInstanceOf(Error);
           expect(cancellation).not.toMatchObject({ message: 'Managed turn cancelled' });
+          if (witness === 'another request')
+            expect(cancellation).toMatchObject({
+              message: expect.stringContaining(
+                'the native runtime reported another request while settling the cancellation',
+              ),
+            });
           await expect(run('Do not replay the cancelled turn.')).rejects.toMatchObject({
             code: 'EXECUTION_RECOVERY_REQUIRED',
           });
