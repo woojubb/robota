@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { robotaEnvironment } from '../../products/robota.mjs';
 import { homedir } from 'node:os';
 
+const useWorkspaceSdk = process.argv.slice(2).includes('--workspace-sdk');
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const appRoot = join(repoRoot, 'apps', 'agent-app');
 const environment = robotaEnvironment({ ...process.env }, process.env.HOME ?? homedir());
@@ -35,7 +36,8 @@ const app = spawn(electron, [join(appRoot, 'dist', 'electron', 'main.js')], {
   env: {
     ...environment,
     PRODUCT_GUI_SIDECAR_CMD:
-      process.env.PRODUCT_GUI_SIDECAR_CMD ?? join(repoRoot, 'scripts', 'dev', 'agent'),
+      process.env.PRODUCT_GUI_SIDECAR_CMD ??
+      join(repoRoot, 'scripts', 'dev', useWorkspaceSdk ? 'agent-workspace-sdk' : 'agent'),
   },
   stdio: 'inherit',
 });
