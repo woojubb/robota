@@ -95,6 +95,19 @@ describe('Node live OTLP metrics', () => {
       'agent.provider.billed_cost_usd')).toBeUndefined();
   });
 
+  it.each([null, 0.125])('honors an explicitly observed estimate of %s', (estimatedCostUsd) => {
+    const child = provider('invoked', 'complete', 'gpt-4o');
+    if (child.kind !== 'provider') throw new Error('Expected a provider call');
+    const batch: ILivePromptTraceBatch = {
+      ...base,
+      children: [{ ...child, trace: { ...child.trace, estimatedCostUsd } }],
+    };
+    expect(value(batch, 'agent.provider.estimated_cost_usd')).toBe(estimatedCostUsd ?? undefined);
+    expect(value(batch, 'agent.provider.cost_unpriced_calls')).toBe(
+      estimatedCostUsd === null ? 1 : undefined,
+    );
+  });
+
   it('counts canonical prompt executions and observed tool completions without claiming truncated totals', () => {
     const tool = (spanId: string): ILivePromptTraceBatch['children'][number] => ({
       kind: 'tool', trace: {
