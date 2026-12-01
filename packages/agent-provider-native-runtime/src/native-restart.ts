@@ -1,5 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+} from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
 import { sha256Hex } from '@robota-sdk/agent-core';
@@ -59,35 +70,72 @@ function transcriptFile(scratch: string, nativeSessionId: string): string | unde
   return files.length === 1 ? files[0] : undefined;
 }
 
-/** Verify a final assistant boundary and bind the whole persisted continuation to the host seal. */
+function flushTranscriptDirectories(path: string, scratch: string): void {
+  for (let directory = dirname(path); ; directory = dirname(directory)) {
+    const descriptor = openSync(directory, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      fsyncSync(descriptor);
+    } finally {
+      closeSync(descriptor);
+    }
+    if (directory === dirname(scratch)) return;
+  }
+}
+
+function fingerprintTranscript(
+  contents: string,
+  position: INativeRestartPosition,
+): string | undefined {
+  if (!contents.endsWith('\n')) return undefined;
+  const durable: string[] = [];
+  let matched = false;
+  for (const line of contents.split('\n').slice(0, -1)) {
+    const row = record(JSON.parse(line));
+    if (row === undefined || row['sessionId'] !== position.nativeSessionId) return undefined;
+    const type = row['type'];
+    // These summaries are independent of the continuation and may flush after its result.
+    if (type === 'last-prompt' || type === 'cost-state') continue;
+    if ((type === 'assistant' || type === 'user') && matched) return undefined;
+    if (row['uuid'] === position.nativeMessageId) {
+      if (type !== 'assistant' || row['isSidechain'] !== false) return undefined;
+      matched = true;
+    }
+    durable.push(line);
+  }
+  return matched ? sha256Hex(durable.join('\n')) : undefined;
+}
+
+/** Verify the native boundary and flush it before the host can acknowledge a new position. */
 export function nativeTranscriptDigest(
   scratch: string,
   position: INativeRestartPosition,
+  durable = false,
 ): string | undefined {
   try {
     if (!UUID.test(position.nativeMessageId)) return undefined;
     const path = transcriptFile(scratch, position.nativeSessionId);
-    if (path === undefined || lstatSync(path).size > MAX_TRANSCRIPT_BYTES) return undefined;
-    const contents = readFileSync(path, 'utf8');
-    if (!contents.endsWith('\n')) return undefined;
-    const durable: string[] = [];
-    let matched = false;
-    for (const line of contents.split('\n').slice(0, -1)) {
-      const row = record(JSON.parse(line));
-      if (row === undefined || row['sessionId'] !== position.nativeSessionId) return undefined;
-      const type = row['type'];
-      // These summaries are independent of the continuation and may flush after its result.
-      if (type === 'last-prompt' || type === 'cost-state') continue;
-      if ((type === 'assistant' || type === 'user') && matched) return undefined;
-      if (row['uuid'] === position.nativeMessageId) {
-        if (type !== 'assistant' || row['isSidechain'] !== false) return undefined;
-        matched = true;
+    if (path === undefined) return undefined;
+    const descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const stat = fstatSync(descriptor);
+      if (
+        !stat.isFile() ||
+        stat.nlink !== 1 ||
+        stat.size > MAX_TRANSCRIPT_BYTES ||
+        (process.getuid !== undefined && stat.uid !== process.getuid())
+      )
+        return undefined;
+      const digest = fingerprintTranscript(readFileSync(descriptor, 'utf8'), position);
+      if (digest !== undefined && durable) {
+        fsyncSync(descriptor);
+        flushTranscriptDirectories(path, scratch);
       }
-      durable.push(line);
+      return digest;
+    } finally {
+      closeSync(descriptor);
     }
-    return matched ? sha256Hex(durable.join('\n')) : undefined;
   } catch {
-    // A missing, moved or unreadable transcript cannot authorize a restart.
+    // An unreadable transcript or a failed flush leaves the restart position unproven.
     return undefined;
   }
 }

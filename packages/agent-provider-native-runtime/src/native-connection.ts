@@ -246,7 +246,7 @@ export class NativeConnection implements INativeTurnConnection {
       position === undefined
     )
       return undefined;
-    const digest = nativeTranscriptDigest(this.#scratch, position);
+    const digest = nativeTranscriptDigest(this.#scratch, position, true);
     if (digest === undefined) return undefined;
     this.#keepTranscript = true;
     return { ...position, nativeTranscriptDigest: digest };
