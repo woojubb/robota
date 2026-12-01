@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
+import { createAnthropicProviderDefinition } from '../anthropic/provider-definition.js';
 import { DEFAULT_ROLE_MODELS } from './default-role-models.js';
 
 import type { IModelRef } from '@robota-sdk/agent-core';
@@ -26,5 +27,18 @@ describe('concrete role set lives in the default layer', () => {
     const planner = DEFAULT_ROLE_MODELS['planner']!;
     expect(planner.length).toBeGreaterThanOrEqual(2);
     expect(planner[0]!.provider).not.toBe(planner[1]!.provider);
+  });
+
+  it.each(['editor', 'reviewer'])('uses a supported Sonnet primary for %s', (role) => {
+    const primary = DEFAULT_ROLE_MODELS[role]?.[0];
+    const entry = createAnthropicProviderDefinition().modelCatalog?.entries?.find(
+      (model) => model.id === primary?.model,
+    );
+
+    expect(primary?.provider).toBe('anthropic');
+    expect(entry).toMatchObject({
+      displayName: expect.stringContaining('Sonnet'),
+      lifecycle: 'active',
+    });
   });
 });

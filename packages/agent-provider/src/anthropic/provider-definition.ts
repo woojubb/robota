@@ -1,6 +1,7 @@
 import {
   type IProviderDefinition,
   type IProviderModelCatalogEntry,
+  type TProviderModelLifecycle,
   readNativeWebSearchOption,
 } from '@robota-sdk/agent-core';
 
@@ -23,6 +24,13 @@ export const DEFAULT_ANTHROPIC_PROVIDER_API_KEY_REFERENCE = `$ENV:${DEFAULT_ANTH
 const ANTHROPIC_API_KEY_URL = 'https://platform.claude.com/settings/keys';
 const ANTHROPIC_SETUP_SOURCE_URL = 'https://platform.claude.com/docs/en/api/overview';
 const ANTHROPIC_SETUP_LAST_VERIFIED_AT = '2026-05-08';
+const ANTHROPIC_MODEL_LIFECYCLE: Readonly<Partial<Record<string, TProviderModelLifecycle>>> = {
+  // The advertised catalog excludes retired models; historical metadata remains registered.
+  // https://platform.claude.com/docs/en/about-claude/model-deprecations
+  'claude-sonnet-4-5': 'unavailable',
+  'claude-sonnet-4-5-20250929': 'unavailable',
+  'claude-opus-4-5': 'deprecated',
+};
 const ANTHROPIC_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLinks']> = [
   {
     kind: 'api-key',
@@ -88,14 +96,15 @@ function buildAnthropicModelCatalogEntries(): IProviderModelCatalogEntry[] {
   const seen = new Set<string>();
   const entries: IProviderModelCatalogEntry[] = [];
   for (const model of Object.values(CLAUDE_MODELS)) {
-    if (seen.has(model.name)) continue;
+    const lifecycle = ANTHROPIC_MODEL_LIFECYCLE[model.id] ?? 'active';
+    if (lifecycle === 'unavailable' || seen.has(model.name)) continue;
     seen.add(model.name);
     entries.push({
       id: model.id,
       displayName: model.name,
       contextWindow: model.contextWindow,
       capabilities: ['tools', 'vision', 'json_schema', 'reasoning', 'streaming'],
-      lifecycle: 'active',
+      lifecycle,
       sourceUrl: ANTHROPIC_MODEL_SOURCE_URL,
       lastVerifiedAt: ANTHROPIC_MODEL_LAST_VERIFIED_AT,
     });

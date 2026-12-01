@@ -44,6 +44,21 @@ describe('createAnthropicProviderDefinition', () => {
     });
   });
 
+  it('offers active and deprecated models and omits retired models from the catalog', () => {
+    const definition = createAnthropicProviderDefinition();
+    const entries = definition.modelCatalog?.entries;
+
+    expect(definition.defaults?.model).toBe('claude-sonnet-4-6');
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'claude-sonnet-4-6', lifecycle: 'active' }),
+        expect.objectContaining({ id: 'claude-opus-4-5', lifecycle: 'deprecated' }),
+      ]),
+    );
+    expect(entries?.map((entry) => entry.id)).not.toContain('claude-sonnet-4-5');
+    expect(entries?.map((entry) => entry.id)).not.toContain('claude-sonnet-4-5-20250929');
+  });
+
   it('rejects missing credentials', () => {
     const definition = createAnthropicProviderDefinition();
 

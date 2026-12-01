@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GeminiProvider } from './provider';
+import { resolveGeminiEffortOptions } from './model-effort';
 import {
   DEFAULT_GEMINI_PROVIDER_API_KEY_REFERENCE,
   DEFAULT_GEMINI_PROVIDER_MODEL,
@@ -55,6 +56,20 @@ describe('createGeminiProviderDefinition', () => {
     });
 
     expect(provider).toBeInstanceOf(GeminiProvider);
+  });
+
+  it('lists the current Pro preview and resolves its documented medium effort', () => {
+    const catalog = createGeminiProviderDefinition().modelCatalog;
+
+    expect(catalog?.entries?.map((entry) => entry.id)).toEqual([
+      DEFAULT_GEMINI_PROVIDER_MODEL,
+      'gemini-3.1-pro-preview',
+    ]);
+    expect(
+      resolveGeminiEffortOptions({ effort: 'medium' }, 'gemini-3.1-pro-preview'),
+    ).toMatchObject({
+      effortResolution: { effective: 'medium', disposition: 'exact' },
+    });
   });
 
   it('fails clearly when apiKey is missing', () => {
