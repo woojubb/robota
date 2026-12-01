@@ -8,13 +8,17 @@ afterEach(async () => {
   await cleanTempDirs();
 });
 
-const GOOD = {
-  id: 'vera',
+const PROVISION = {
   backend: 'container',
   provider: { type: 'anthropic', model: 'm' },
   keySource: 'account',
   apiKey: KEY,
 };
+const GOOD = { id: 'vera', ...PROVISION };
+
+function putAccount(env: NodeJS.ProcessEnv, id: string, body: unknown) {
+  return rawRequest(env, 'PUT', `/v1/accounts/${id}`, JSON.stringify(body), JSON_HEADERS);
+}
 
 interface IError {
   error: { code: string; message: string };
@@ -120,6 +124,96 @@ describe('the admin protocol', () => {
       JSON_HEADERS,
     );
     expect(wrongType.status).toBe(400);
+  });
+
+  it('provisions once across concurrent PUTs and keeps the original key and suspended state', async () => {
+    const host = await startHost();
+    const input = { ...PROVISION, limits: { pids: 192 } };
+    const [first, repeat] = await Promise.all([
+      putAccount(host.env, 'vera', input),
+      putAccount(host.env, 'vera', input),
+    ]);
+    expect(first.status).toBe(200);
+    expect(repeat).toEqual(first);
+    expect(JSON.parse(first.body)).toMatchObject({ result: { id: 'vera', state: 'active' } });
+    expect(first.body).not.toContain(KEY);
+    expect(host.runtime.unitCount()).toBe(1);
+    expect(host.runtime.calls.filter((call) => call === 'start:vera')).toHaveLength(1);
+
+    const differentKey = 'a-different-key-that-must-not-be-stored';
+    expect(await putAccount(host.env, 'vera', { ...input, apiKey: differentKey })).toEqual(first);
+    const suspended = await rawRequest(host.env, 'POST', '/v1/accounts/vera/suspend');
+    expect(suspended.status).toBe(200);
+    expect(JSON.parse(suspended.body)).toMatchObject({ result: { state: 'suspended' } });
+
+    await stopHosts();
+    const restarted = await startHost({
+      dir: host.dir,
+      runtime: host.runtime,
+      extra: { PERSONAL_AGENT_HOST_MEMORY_MB: '4096', PERSONAL_AGENT_HOST_PIDS: '768' },
+    });
+    const { provider, keySource } = input;
+    expect(await putAccount(restarted.env, 'vera', { provider, keySource })).toEqual(suspended);
+    expect(host.runtime.calls.filter((call) => call === 'start:vera')).toHaveLength(1);
+    expect((await rawRequest(restarted.env, 'POST', '/v1/accounts/vera/resume')).status).toBe(200);
+    expect(host.runtime.wasStartedWithKey('vera', KEY)).toBe(true);
+    const audit = await restarted.audit();
+    expect(audit).toContain('"command":"ensure-account","account":"vera","result":"ok"');
+    expect(audit).not.toContain(KEY);
+    expect(audit).not.toContain(differentKey);
+  });
+
+  it('rejects a body id, a missing creation key, and attempts to change an existing account', async () => {
+    const host = await startHost();
+    const { provider, keySource } = PROVISION;
+    const settings = { provider, keySource };
+    expect((await putAccount(host.env, 'vera', GOOD)).status).toBe(400);
+    const noKey = await putAccount(host.env, 'vera', settings);
+    expect(noKey.status).toBe(400);
+    expect(JSON.parse(noKey.body)).toMatchObject({ error: { code: 'invalid-input' } });
+    const created = await putAccount(host.env, 'vera', PROVISION);
+    expect(created.status).toBe(200);
+
+    for (const changes of [
+      { provider: { ...provider, type: 'openai' } },
+      { provider: { type: provider.type } },
+      { provider: { ...provider, baseUrl: 'https://provider.example.test' } },
+      { keySource: 'operator' },
+      { backend: 'vm' },
+      { limits: { memoryMb: 256 } },
+      { limits: { cpus: 0.5 } },
+      { limits: { pids: 64 } },
+    ]) {
+      const conflict = await putAccount(host.env, 'vera', { ...settings, ...changes });
+      expect(conflict.status).toBe(409);
+      expect(JSON.parse(conflict.body)).toMatchObject({ error: { code: 'conflict' } });
+    }
+    expect((await putAccount(host.env, 'vera', { ...settings, apiKey: '' })).status).toBe(400);
+    expect(await rawRequest(host.env, 'GET', '/v1/accounts/vera')).toEqual(created);
+  });
+
+  it('refuses PUT while failed creation or deletion is awaiting recovery', async () => {
+    const host = await startHost();
+    host.runtime.failNext('provision');
+    host.runtime.failNext('destroy');
+    expect((await putAccount(host.env, 'unfinished', PROVISION)).status).toBe(502);
+
+    expect((await putAccount(host.env, 'removing', PROVISION)).status).toBe(200);
+    host.runtime.failNext('destroy');
+    const deletion = await rawRequest(
+      host.env,
+      'POST',
+      '/v1/accounts/removing/delete',
+      JSON.stringify({ confirmation: 'removing' }),
+      JSON_HEADERS,
+    );
+    expect(deletion.status).toBe(502);
+
+    for (const id of ['unfinished', 'removing']) {
+      const busy = await putAccount(host.env, id, PROVISION);
+      expect(busy.status).toBe(409);
+      expect(JSON.parse(busy.body)).toMatchObject({ error: { code: 'busy' } });
+    }
   });
 
   it('accepts an empty body or an empty object for actions without parameters', async () => {

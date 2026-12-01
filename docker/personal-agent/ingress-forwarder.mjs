@@ -1,8 +1,10 @@
-// Byte forwarder run inside a hosted unit: it listens on the unit's own address and pipes each
+// Byte forwarder run inside a hosted unit: it listens outside loopback and pipes each
 // connection to the agent's loopback ports, so a proxy outside the unit's network namespace can
 // reach an agent that binds loopback only. It adds nothing to the stream and trusts nothing in it.
-// Used by the image's entrypoint only when PERSONAL_AGENT_INGRESS_ADDR is set.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import net from 'node:net';
+import { constants } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PORTS = [7360, 7361];
@@ -44,14 +46,35 @@ export function startForwarder({ listenHost, targetHost = '127.0.0.1', ports = D
   }));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const listenHost = process.env.PERSONAL_AGENT_INGRESS_ADDR;
-  if (!listenHost) {
-    process.stderr.write('PERSONAL_AGENT_INGRESS_ADDR is not set\n');
-    process.exit(2);
-  }
-  startForwarder({ listenHost }).catch((error) => {
-    process.stderr.write(`ingress forwarder: ${error.message}\n`);
-    process.exit(1);
+async function runBridge() {
+  await startForwarder({
+    listenHost: '0.0.0.0',
+    ports: [
+      { listen: 7362, target: DEFAULT_PORTS[0] },
+      { listen: 7363, target: DEFAULT_PORTS[1] },
+    ],
   });
+  const agent = spawn('personal-agent', ['start', '--server'], { stdio: 'inherit' });
+  process.once('SIGINT', () => agent.kill('SIGINT'));
+  process.once('SIGTERM', () => agent.kill('SIGTERM'));
+  const [code, signal] = await once(agent, 'exit');
+  return code ?? 128 + constants.signals[signal];
+}
+
+function fail(error) {
+  process.stderr.write(`ingress forwarder: ${error.message}\n`);
+  process.exit(1);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === '--bridge') {
+    runBridge().then((code) => process.exit(code), fail);
+  } else {
+    const listenHost = process.env.PERSONAL_AGENT_INGRESS_ADDR;
+    if (!listenHost) {
+      process.stderr.write('PERSONAL_AGENT_INGRESS_ADDR is not set\n');
+      process.exit(2);
+    }
+    startForwarder({ listenHost }).catch(fail);
+  }
 }

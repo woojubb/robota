@@ -93,13 +93,15 @@ async function readJson(req: IncomingMessage, allowed: boolean): Promise<Json | 
   return object(parsed, 'The request body');
 }
 
-function addInput(body: Json) {
-  exact(body, 'The account', ['id', 'provider', 'keySource'], ['backend', 'apiKey', 'limits']);
+function addInput(body: Json, pathId?: string) {
+  const required =
+    pathId === undefined ? ['id', 'provider', 'keySource'] : ['provider', 'keySource'];
+  exact(body, 'The account', required, ['backend', 'apiKey', 'limits']);
   const provider = object(body.provider, 'The provider');
   exact(provider, 'The provider', ['type'], ['model', 'baseUrl']);
   const limits = body.limits === undefined ? undefined : object(body.limits, 'The limits');
   if (limits) exact(limits, 'The limits', [], ['memoryMb', 'cpus', 'pids']);
-  const id = text(body, 'id');
+  const id = pathId ?? text(body, 'id');
   if (id.length > 63) throw new RequestError('"id" is too long');
   return {
     id,
@@ -182,8 +184,17 @@ function route(
   }
   if (!ROUTE_ID.test(id)) throw new RequestError('The account id in the path is malformed');
   if (action === undefined) {
-    if (method !== 'GET') wrongMethod();
-    return { body: false, run: () => plane.show(id, ACTOR) };
+    if (method === 'GET') return { body: false, run: () => plane.show(id, ACTOR) };
+    if (method === 'PUT') {
+      return {
+        body: true,
+        run: (body) => {
+          if (!body) throw new RequestError('Provisioning an account needs a JSON body');
+          return plane.ensureAccount(addInput(body, id), ACTOR);
+        },
+      };
+    }
+    return wrongMethod();
   }
   if (!ACTIONS.includes(action as Action)) throw new RequestError('No such route', 404);
   if (method !== 'POST') wrongMethod();
