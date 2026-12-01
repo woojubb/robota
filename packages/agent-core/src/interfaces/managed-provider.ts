@@ -1,5 +1,5 @@
 import type { IAssistantMessage, IToolCall, TUniversalMessage } from './messages';
-import type { IAIProvider, IChatOptions, ITokenUsage } from './provider';
+import type { IAIProvider, IChatOptions, ITokenUsageWithPromptCache } from './provider';
 import type { IToolExecutionResult } from './tool';
 import type { IToolSchema } from './tool-schema';
 
@@ -49,7 +49,7 @@ export interface IManagedConnectionBinding {
 
 export type TManagedTurnEvent =
   | { kind: 'thinking-delta'; frameId: string; text: string }
-  | { kind: 'usage'; frameId: string; usage: ITokenUsage };
+  | { kind: 'usage'; frameId: string; usage: ITokenUsageWithPromptCache };
 
 /** A text final frame carries no deferred actions or unverified native continuation. */
 export type TManagedTurnResult = Pick<IAssistantMessage, 'id' | 'role' | 'timestamp' | 'state'> & {
@@ -78,6 +78,11 @@ export interface IManagedTurnAdmission {
   beforeNativeInput(): void;
   /** Refuse a fork, compaction or changed tool projection before native input. */
   assertHistory(messages: readonly TUniversalMessage[]): void;
+  /**
+   * Called when the provider stopped the person's cancelled turn and kept its live process,
+   * after the turn's records are in the conversation store.
+   */
+  onInterrupted?(): void;
 }
 
 /** A provider that owns its native run and submits each complete tool batch to the host. */
@@ -118,6 +123,22 @@ export class ManagedRunUnavailableError extends Error {
       `Managed execution is not available for provider ${provider}${reason ? `: ${reason}` : ''}`,
     );
     this.name = 'ManagedRunUnavailableError';
+  }
+}
+
+/**
+ * A cancelled managed turn that the provider stopped without ending its live process. The process
+ * keeps what the turn did, so the conversation can go on from it. `partial` is the cut-off reply
+ * text the process kept, if any; the host records it as an interrupted reply.
+ */
+export class ManagedTurnInterruptedError extends Error {
+  readonly code = 'MANAGED_TURN_INTERRUPTED';
+  readonly partial: { readonly id: string; readonly content: string } | undefined;
+
+  constructor(provider: string, partial?: { readonly id: string; readonly content: string }) {
+    super(`Managed turn on provider ${provider} was cancelled`);
+    this.name = 'ManagedTurnInterruptedError';
+    this.partial = partial === undefined ? undefined : { id: partial.id, content: partial.content };
   }
 }
 

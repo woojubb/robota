@@ -51,8 +51,14 @@ pnpm --filter @robota-sdk/<pkg> build   # one package
 pnpm --filter @robota-sdk/<pkg> test
 pnpm lint:fix                           # ESLint --fix, then Prettier over the repository
 pnpm cli:dev                            # run the configured CLI from source, no build
+pnpm cli:dev --workspace-sdk            # also run the SDK from this checkout
 pnpm docs:dev                           # docs site dev server
 ```
+
+Use `--workspace-sdk` to check SDK edits before publishing them. Install the dependencies of the SDK
+packages you exercise in the checkout. `pnpm app:dev --workspace-sdk` uses the same mode for the
+desktop app's CLI sidecar. For an isolated desktop check, set `PRODUCT_USER_STATE_DIR` to a temporary
+directory so the window starts a fresh daemon.
 
 The CLI stores settings and sessions under its configured user state directory. A script or test that runs the CLI must
 point `HOME` and `PRODUCT_USER_STATE_DIR` at temporary directories so it never touches your real
@@ -118,6 +124,10 @@ change for the people who use the package: what it does now and what they need t
 A pull request that touches only tests, docs, internal tooling, or private packages needs none, unless
 it changes the desktop app and needs a new app version.
 Maintainers apply the version bumps and publish; do not bump versions in your pull request.
+
+After the SDK packages are available on npm, run
+`node scripts/product/adopt-sdk-pins.mjs <before-release> <release>` to preview the product pin
+updates. Add `--apply` to update the manifests and regenerate the lockfile together.
 
 ## Code standards
 

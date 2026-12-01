@@ -8,6 +8,8 @@ import type { ToolExecutionService } from './tool-execution-service';
 import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
 import { ExecutionSuspendedError } from '../utils/execution-suspended-error';
 import { isExecutionControlError } from '../utils/execution-control-error';
+import { createAbortError, isAbortFailure } from '../utils/abort-classification';
+import { ManagedTurnInterruptedError } from '../interfaces/managed-provider';
 import type { TAgentExecutionConfig } from '../interfaces/agent';
 import type { IRecoverableExecutionJournal } from '../interfaces/execution-journal';
 import type {
@@ -18,7 +20,7 @@ import type {
 } from '../interfaces/managed-provider';
 import type { IToolManager } from '../interfaces/manager';
 import type { TUniversalMessage } from '../interfaces/messages';
-import type { ITokenUsage } from '../interfaces/provider';
+import type { ITokenUsageWithPromptCache } from '../interfaces/provider';
 import type { TMetadata } from '../interfaces/types';
 import type { ConversationHistory } from '../managers/conversation-history-manager';
 import type { ILogger } from '../utils/logger';
@@ -109,20 +111,34 @@ function captureFinal(value: TManagedTurnResult): { id: string; content: string;
   return { id: frame.id, content: frame.content, timestamp: frame.timestamp };
 }
 
-function checkedUsage(value: ITokenUsage): ITokenUsage {
+function invalidCacheCount(value: number | undefined): boolean {
+  return value !== undefined && (!Number.isSafeInteger(value) || value < 0);
+}
+
+function checkedUsage(value: ITokenUsageWithPromptCache): ITokenUsageWithPromptCache {
   const usage = structuredClone(value);
   if (
     !usage ||
     typeof usage !== 'object' ||
     Array.isArray(usage) ||
     Object.keys(usage).some(
-      (key) => !['promptTokens', 'completionTokens', 'totalTokens'].includes(key),
+      (key) =>
+        ![
+          'promptTokens',
+          'completionTokens',
+          'totalTokens',
+          'cacheReadTokens',
+          'cacheWriteTokens',
+        ].includes(key),
     ) ||
     !Number.isSafeInteger(usage.promptTokens) ||
     usage.promptTokens < 0 ||
     !Number.isSafeInteger(usage.completionTokens) ||
     usage.completionTokens < 0 ||
-    usage.totalTokens !== usage.promptTokens + usage.completionTokens
+    usage.totalTokens !== usage.promptTokens + usage.completionTokens ||
+    invalidCacheCount(usage.cacheReadTokens) ||
+    invalidCacheCount(usage.cacheWriteTokens) ||
+    (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0) > usage.promptTokens
   )
     throw unavailable('Managed provider emitted invalid usage');
   return usage;
@@ -252,7 +268,8 @@ export async function executeManagedRun(input: {
 
     context.managedTurn!.assertActive();
     const controller = new AbortController();
-    const signal = AbortSignal.any([context.signal!, controller.signal]);
+    const turnSignal = context.signal!;
+    const signal = AbortSignal.any([turnSignal, controller.signal]);
     const currentExecutor = createManagedToolExecutor({
       journal,
       store,
@@ -269,8 +286,12 @@ export async function executeManagedRun(input: {
     let hostFailure: unknown;
     let hostFailed = false;
     let closed = false;
-    let usage: ITokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-    const usageByFrame = new Map<string, ITokenUsage>();
+    let usage: ITokenUsageWithPromptCache = {
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+    };
+    const usageByFrame = new Map<string, ITokenUsageWithPromptCache>();
     const latch = (error: unknown): void => {
       if (!hostFailed) {
         hostFailed = true;
@@ -301,16 +322,25 @@ export async function executeManagedRun(input: {
             if (
               previous.promptTokens !== value.promptTokens ||
               previous.completionTokens !== value.completionTokens ||
-              previous.totalTokens !== value.totalTokens
+              previous.totalTokens !== value.totalTokens ||
+              previous.cacheReadTokens !== value.cacheReadTokens ||
+              previous.cacheWriteTokens !== value.cacheWriteTokens
             )
               throw unavailable('Managed frame usage changed after settlement');
             return;
           }
           usageByFrame.set(saved.frameId, value);
           usage = {
+            ...usage,
             promptTokens: usage.promptTokens + value.promptTokens,
             completionTokens: usage.completionTokens + value.completionTokens,
             totalTokens: usage.totalTokens + value.totalTokens,
+            ...(value.cacheReadTokens !== undefined && {
+              cacheReadTokens: (usage.cacheReadTokens ?? 0) + value.cacheReadTokens,
+            }),
+            ...(value.cacheWriteTokens !== undefined && {
+              cacheWriteTokens: (usage.cacheWriteTokens ?? 0) + value.cacheWriteTokens,
+            }),
           };
           if (
             !Number.isSafeInteger(usage.promptTokens) ||
@@ -373,6 +403,53 @@ export async function executeManagedRun(input: {
         closeFailed = true;
       }
     }
+    // A cancel the provider stopped without ending its process keeps what the turn did. Anything
+    // else that went wrong during the turn is a plain failure and is handled below.
+    const wasCancelled = (error: unknown): boolean =>
+      error === turnSignal.reason || isAbortFailure(error);
+    const interrupted =
+      runFailed &&
+      runFailure instanceof ManagedTurnInterruptedError &&
+      turnSignal.aborted &&
+      (!hostFailed || wasCancelled(hostFailure)) &&
+      (!closeFailed || wasCancelled(closeFailure));
+    if (interrupted) {
+      const partial = (runFailure as ManagedTurnInterruptedError).partial;
+      if (partial !== undefined && partial.content.trim().length > 0) {
+        const committed = await journal.read(executionId);
+        if (
+          store.getMessages().some((message) => message.id === partial.id) ||
+          committed.some(
+            (record) => record.kind === 'managed-frame' && record.response.id === partial.id,
+          )
+        )
+          throw new ExecutionRecoveryError(
+            'EXECUTION_RECOVERY_CONFLICT',
+            'Managed interrupted reply reused a committed message identity',
+          );
+        const indexBeforePartial = store.getMessages().length;
+        store.addMessage({
+          id: partial.id,
+          role: 'assistant',
+          content: partial.content,
+          timestamp: new Date(),
+          state: 'interrupted',
+          metadata: { executionId, providerId: provider.name, modelId: selected.model },
+        });
+        const savedPartial = store.getMessages().at(-1)!;
+        context.onExecutionEvent?.('history_mutation', {
+          executionId,
+          conversationId,
+          mutation: 'append_message',
+          index: indexBeforePartial,
+          message: savedPartial,
+        });
+        await callPluginHook(plugins, 'onMessageAdded', { message: savedPartial }, logger);
+      }
+      context.managedTurn!.onInterrupted?.();
+      // The turn ends as the person's cancel, whatever the provider called the stop.
+      throw createAbortError('Managed turn cancelled', runFailure);
+    }
     if (closeFailed) {
       const closeWasAbort =
         typeof closeFailure === 'object' &&
@@ -405,13 +482,9 @@ export async function executeManagedRun(input: {
         executionId,
         providerId: provider.name,
         modelId: selected.model,
-        ...(usage.totalTokens > 0 && {
-          usage: {
-            promptTokens: usage.promptTokens,
-            completionTokens: usage.completionTokens,
-            totalTokens: usage.totalTokens,
-          },
-        }),
+        ...((usage.totalTokens > 0 ||
+          usage.cacheReadTokens !== undefined ||
+          usage.cacheWriteTokens !== undefined) && { usage: { ...usage } }),
       },
     });
     const savedFinal = store.getMessages().at(-1)!;

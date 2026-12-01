@@ -286,6 +286,9 @@ export async function createSession(
           providerTimeout: options.config.provider.timeout ?? DEFAULT_PROVIDER_IDLE_TIMEOUT_MS,
         }),
     ...(helperProvider !== undefined ? { helperProvider } : {}),
+    ...(options.providerOwnership !== undefined
+      ? { providerOwnership: options.providerOwnership }
+      : {}),
     maxTurns: options.maxTurns,
     sessionStore: options.sessionStore,
     checkpointHistory: options.checkpointHistory,

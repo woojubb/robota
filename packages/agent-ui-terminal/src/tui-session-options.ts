@@ -19,6 +19,9 @@ export function buildTuiSessionOptions(
     cwd: opts.cwd,
     ...(opts.livePromptTrace ? { livePromptTrace: opts.livePromptTrace } : {}),
     provider: opts.provider,
+    ...(opts.executionJournals !== undefined ? { executionJournals: opts.executionJournals } : {}),
+    ...(opts.helperProvider !== undefined ? { helperProvider: opts.helperProvider } : {}),
+    ...(opts.providerOwnership !== undefined ? { providerOwnership: opts.providerOwnership } : {}),
     ...(opts.providerErrorGuidance !== undefined
       ? { providerErrorGuidance: opts.providerErrorGuidance }
       : {}),

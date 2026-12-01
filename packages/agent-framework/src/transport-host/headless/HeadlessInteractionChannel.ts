@@ -30,9 +30,16 @@ import type { TSubagentRunnerFactory } from '../../subagents/in-process-subagent
 import type { IProviderErrorGuidance } from '../../utils/error-humanizer.js';
 import type { TShellExecFn } from '../../utils/skill-prompt.js';
 import type { TWorkspaceProjectAccess } from '../../workspace-trust/types.js';
-import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  IToolWithEventService,
+  TExecutionProvider,
+  TPermissionMode,
+  TProviderOwnership,
+} from '@robota-sdk/agent-core';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/session';
+import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
 
 export interface IHeadlessInteractionChannelOptions {
@@ -40,7 +47,17 @@ export interface IHeadlessInteractionChannelOptions {
   host: IFrameworkHost;
   cwd: string;
   livePromptTrace?: ILivePromptTracePort;
-  provider: IAIProvider;
+  /** A model-step provider, or a managed one that runs its own loop (then `executionJournals` is required). */
+  provider: TExecutionProvider;
+  /** The durable journal a managed provider's turns are recorded in. */
+  executionJournals?: IExecutionJournalStore;
+  /** The model-step provider for a managed session's side requests (naming, permission classification). */
+  helperProvider?: IAIProvider;
+  /**
+   * Whether the session closes `provider` when it shuts down. A host that builds one provider for
+   * several sessions passes `'borrowed'` and closes it itself; absent, the session owns it.
+   */
+  providerOwnership?: TProviderOwnership;
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;
   modelCommandToolPrefix?: string;
@@ -196,6 +213,15 @@ export class HeadlessInteractionChannel {
       cwd: this.opts.cwd,
       ...(this.opts.livePromptTrace ? { livePromptTrace: this.opts.livePromptTrace } : {}),
       provider: this.opts.provider,
+      ...(this.opts.executionJournals !== undefined
+        ? { executionJournals: this.opts.executionJournals }
+        : {}),
+      ...(this.opts.helperProvider !== undefined
+        ? { helperProvider: this.opts.helperProvider }
+        : {}),
+      ...(this.opts.providerOwnership !== undefined
+        ? { providerOwnership: this.opts.providerOwnership }
+        : {}),
       ...(this.opts.providerErrorGuidance !== undefined
         ? { providerErrorGuidance: this.opts.providerErrorGuidance }
         : {}),

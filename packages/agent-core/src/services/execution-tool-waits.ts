@@ -35,7 +35,7 @@ export function toolContinuation(
     get waits() {
       return structuredClone(waits);
     },
-    request: (value) => {
+    request: (value, answer) => {
       if (closed)
         return Promise.reject(
           new ExecutionRecoveryError(
@@ -79,6 +79,29 @@ export function toolContinuation(
           waits.push(wait);
         }
         if (wait.response) return structuredClone(wait.response.response);
+        const given = answer ? await answer() : undefined;
+        if (given !== undefined) {
+          if (started)
+            throw new ExecutionRecoveryError(
+              'EXECUTION_RECOVERY_REQUIRED',
+              'A started tool effect cannot become a pre-effect wait',
+              [action.actionId],
+            );
+          continuationObject(given);
+          const response: IToolWaitResponse = {
+            requestId: wait.request.requestId,
+            responseId: randomId(),
+            response: structuredClone(given),
+          };
+          await appendExecutionRecord(journal, {
+            ...action,
+            kind: 'tool-response',
+            recordId: `${response.requestId}:response`,
+            response,
+          });
+          wait.response = response;
+          return structuredClone(response.response);
+        }
         suspended = true;
         throw new ExecutionSuspendedError(
           waits.filter((entry) => !entry.response).map((entry) => entry.request),

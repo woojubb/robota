@@ -43,6 +43,7 @@ import type { TWorkspaceProjectAccess } from '../workspace-trust/index.js';
 import type { IHistoryEntry, TGuardrail } from '@robota-sdk/agent-core';
 import type {
   TExecutionProvider,
+  TProviderOwnership,
   IAIProvider,
   IContextWindowState,
   IToolWithEventService,
@@ -66,6 +67,7 @@ export interface IInitOptions {
   cwd: string;
   provider: TExecutionProvider;
   helperProvider?: IAIProvider;
+  providerOwnership?: TProviderOwnership;
   projectAccess?: TWorkspaceProjectAccess;
   projectSettingsPaths?: readonly IProjectSettingsPath[];
   baselinePermissionAllow?: readonly string[];

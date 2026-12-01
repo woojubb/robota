@@ -28,6 +28,7 @@ import type {
   TExecutionProvider,
   TGuardrail,
   TPermissionMode,
+  TProviderOwnership,
   TModelEffortSelection,
   TToolArgs,
   IUserInteraction,
@@ -129,6 +130,11 @@ export interface ICreateSessionOptions {
    * managed provider is refused here.
    */
   helperProvider?: IAIProvider;
+  /**
+   * Whether the session closes `provider` when it shuts down. A host that builds one provider for
+   * several sessions passes `'borrowed'` and closes it itself; absent, the session owns it.
+   */
+  providerOwnership?: TProviderOwnership;
   /** Custom permission handler (overrides terminal-based prompts, used by Ink UI) */
   permissionHandler?: TPermissionHandler;
   /** Host-authorized persistence for a project permission approved by the user. */

@@ -40,6 +40,7 @@ import type {
   IAIProvider,
   TProviderDefinition,
   TProviderCredentialResolver,
+  TProviderOwnership,
   IToolWithEventService,
 } from '@robota-sdk/agent-core';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
@@ -80,6 +81,11 @@ export interface IInteractiveSessionStandardOptions {
    * `provider` is managed; never derived from the environment. See `ICreateSessionOptions`.
    */
   helperProvider?: IAIProvider;
+  /**
+   * Whether the session closes `provider` when it shuts down. A host that builds one provider for
+   * several sessions passes `'borrowed'` and closes it itself; absent, the session owns it.
+   */
+  providerOwnership?: TProviderOwnership;
   /**
    * The durable journal the session's managed turns are written to and recovered from. Required for
    * a managed `provider`; a model-step provider never touches it.

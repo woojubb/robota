@@ -82,7 +82,7 @@ describe('ManagedContinuation admission causes', () => {
       'Managed continuation belongs to a different model',
     );
     expect(admit(live, { provider: p, tools: [] })).toThrow(
-      'Managed continuation tool projection changed',
+      'its tools changed since its native process started',
     );
     expect(admit(live, { provider: p })().binding).toMatchObject({
       revision: 1,
@@ -94,6 +94,6 @@ describe('ManagedContinuation admission causes', () => {
     const live = new ManagedContinuation();
     const p = provider();
     commit(live, p, ['a1', 'a1']);
-    expect(admit(live, { provider: p })).toThrow('previous managed native connection ended');
+    expect(admit(live, { provider: p })).toThrow('its last turn did not end in a state');
   });
 });

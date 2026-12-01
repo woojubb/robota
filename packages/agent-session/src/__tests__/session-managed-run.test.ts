@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FunctionTool, ManagedHelperProviderError } from '@robota-sdk/agent-core';
+import {
+  FunctionTool,
+  ManagedHelperProviderError,
+  ManagedTurnInterruptedError,
+} from '@robota-sdk/agent-core';
 import type {
   IAIProvider,
   IManagedRunProvider,
@@ -43,6 +47,7 @@ function fixture(
       ISessionOptions,
       | 'permissions'
       | 'permissionHandler'
+      | 'onProjectAllowTool'
       | 'checkpointHistory'
       | 'hooks'
       | 'hookTypeExecutors'
@@ -214,7 +219,7 @@ describe('managed Session turn', () => {
       restored.session.runRecoverable('second', { executionJournal: restored.journal }),
     ).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: 'Managed live continuation has ended and cannot be rebuilt from history',
+      message: expect.stringContaining('its native process is no longer running'),
     });
     expect(restored.provider.run).not.toHaveBeenCalled();
   });
@@ -244,7 +249,7 @@ describe('managed Session turn', () => {
       f.session.runRecoverable('third', { executionJournal: f.journal }),
     ).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: 'A previous managed native connection ended without a committed continuation',
+      message: expect.stringContaining('its last turn did not end in a state'),
     });
     expect(calls).toBe(2);
   });
@@ -642,28 +647,124 @@ describe('managed Session turn', () => {
     );
   });
 
-  it('does not claim an approval wait can resume an unqualified native runtime', async () => {
-    const f = fixture(
-      async (_input, host) => {
-        await host.execute(frame('first-frame', [['first-call', 1]]));
-        return {
-          id: 'final-frame',
-          role: 'assistant',
-          content: 'should not finish',
-          state: 'complete',
-          timestamp: new Date(),
-        };
-      },
-      {
-        permissions: { allow: [], deny: [], ask: ['act'] },
-        permissionHandler: vi.fn(async () => true),
-      },
-    );
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
-    expect(f.effect).not.toHaveBeenCalled();
-    expect(f.records.some((record) => record.kind === 'tool-intent')).toBe(true);
+  describe('approval in a managed turn', () => {
+    const ask = { permissions: { allow: [], deny: [], ask: ['act'] } };
+    const runCall = (callId = 'first-call') =>
+      async function run(_input: IManagedTurnInput, host: IManagedTurnHost) {
+        await host.execute(frame(`${callId}-frame`, [[callId, 1]]));
+        return finalFrame(`${callId}-final`, 'finished');
+      };
+    const kinds = (records: TExecutionJournalRecord[]) => records.map((record) => record.kind);
+
+    it('asks the handler once and saves the wait and its answer before the effect', async () => {
+      const handler = vi.fn(async () => true);
+      const f = fixture(runCall(), { ...ask, permissionHandler: handler });
+      await expect(
+        f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
+      ).resolves.toEqual({ status: 'completed', response: 'finished' });
+      expect(handler).toHaveBeenCalledOnce();
+      const order = kinds(f.records);
+      expect(order.indexOf('tool-wait')).toBeGreaterThan(-1);
+      expect(order.indexOf('tool-response')).toBe(order.indexOf('tool-wait') + 1);
+      expect(order.indexOf('tool-effect-start')).toBeGreaterThan(order.indexOf('tool-response'));
+      const response = f.records.find((record) => record.kind === 'tool-response');
+      expect(response).toMatchObject({ response: { response: { approved: true } } });
+      expect(f.effect).toHaveBeenCalledOnce();
+    });
+
+    it('keeps project permissions and tool effects unchanged when the answer cannot be saved', async () => {
+      const onProjectAllowTool = vi.fn();
+      const f = fixture(runCall(), {
+        permissions: { allow: [], deny: [], ask: [] },
+        permissionHandler: async () => 'allow-project',
+        onProjectAllowTool,
+      });
+      const append = f.journal.append.getMockImplementation()!;
+      f.journal.append.mockImplementation(async (record) => {
+        if (record.kind === 'tool-response')
+          throw new Error('Approval response could not be saved');
+        await append(record);
+      });
+
+      await expect(
+        f.session.runRecoverable('perform an action', { executionJournal: f.journal }),
+      ).rejects.toMatchObject({ cause: { message: 'Approval response could not be saved' } });
+      expect(onProjectAllowTool).not.toHaveBeenCalled();
+      expect(f.effect).not.toHaveBeenCalled();
+    });
+
+    it('refuses the call when the handler declines and still completes the turn', async () => {
+      const handler = vi.fn(async () => false);
+      const f = fixture(runCall(), { ...ask, permissionHandler: handler });
+      await expect(
+        f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
+      ).resolves.toEqual({ status: 'completed', response: 'finished' });
+      expect(handler).toHaveBeenCalledOnce();
+      expect(f.effect).not.toHaveBeenCalled();
+      expect(f.records.find((record) => record.kind === 'tool-response')).toMatchObject({
+        response: { response: { approved: false } },
+      });
+      expect(f.session.getRecentPermissionDenials()).toEqual([
+        expect.objectContaining({ toolName: 'act', reason: 'user' }),
+      ]);
+    });
+
+    it('denies in place when no approver exists and does not suspend', async () => {
+      const f = fixture(runCall(), ask);
+      await expect(
+        f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
+      ).resolves.toEqual({ status: 'completed', response: 'finished' });
+      expect(f.effect).not.toHaveBeenCalled();
+      expect(f.records.find((record) => record.kind === 'tool-response')).toMatchObject({
+        response: { response: { approved: false } },
+      });
+      expect(f.session.getRecentPermissionDenials()).toEqual([
+        expect.objectContaining({ toolName: 'act', reason: 'no-approver' }),
+      ]);
+    });
+
+    it('remembers an allow-for-session answer so a later identical call is not asked', async () => {
+      const handler = vi.fn(async () => 'allow-session' as const);
+      let turn = 0;
+      const f = fixture(
+        async (_input, host) => {
+          turn++;
+          await host.execute(frame(`frame-${turn}`, [[`call-${turn}`, 1]]));
+          return finalFrame(`final-${turn}`, `answer-${turn}`);
+        },
+        // An `ask` rule must reach the person every time, so remembering needs the default prompt.
+        {
+          permissions: { allow: [], deny: [], ask: [] },
+          permissionHandler: handler,
+          checkpointHistory: () => {},
+        },
+        'live-process',
+      );
+      await f.session.runRecoverable('first', { executionJournal: f.journal });
+      await f.session.runRecoverable('second', { executionJournal: f.journal });
+      expect(handler).toHaveBeenCalledOnce();
+      expect(f.effect).toHaveBeenCalledTimes(2);
+    });
+
+    it('saves no answer and runs no effect when the turn is cancelled during the prompt', async () => {
+      let asked!: () => void;
+      const prompted = new Promise<void>((resolve) => (asked = resolve));
+      const handler = vi.fn(async () => {
+        asked();
+        return new Promise<boolean>(() => undefined);
+      });
+      const f = fixture(runCall(), { ...ask, permissionHandler: handler });
+      const running = f.session.runRecoverable('perform actions', { executionJournal: f.journal });
+      const settled = running.then(
+        () => 'resolved',
+        () => 'rejected',
+      );
+      await prompted;
+      f.session.abort();
+      await settled;
+      expect(f.records.some((record) => record.kind === 'tool-response')).toBe(false);
+      expect(f.effect).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -674,7 +775,38 @@ function finalFrame(id: string, content: string): TManagedTurnResult {
 describe('managed continuation binding', () => {
   const live = (run: IManagedRunProvider['run']) =>
     fixture(run, { checkpointHistory: () => {} }, 'live-process');
-  const ended = 'Managed live continuation has ended and cannot be rebuilt from history';
+  const ended = /its native process is no longer running/;
+
+  it('refuses changes to bound tools before queuing them and continues with the original tools', async () => {
+    const tool = (name: string) =>
+      new FunctionTool(
+        { name, description: 'A fixture tool', parameters: { type: 'object', properties: {} } },
+        async () => 'done',
+      );
+    const seen: IManagedTurnInput[] = [];
+    const f = live(async (input) => {
+      seen.push(input);
+      if (seen.length === 1)
+        await expect(f.session.addTools([tool('during')])).rejects.toThrow(
+          'keeps its original tools',
+        );
+      return finalFrame(`fixed-tools-${seen.length}`, 'done');
+    });
+
+    await expect(f.session.addTools([tool('before')])).resolves.toEqual(['before']);
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await expect(f.session.addTools([tool('after')])).rejects.toThrow('keeps its original tools');
+    await expect(f.session.addTools([tool('act')])).resolves.toEqual([]);
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({
+      status: 'completed',
+      response: 'done',
+    });
+    expect(seen[0]?.tools.map(({ name }) => name)).toEqual(['act', 'before']);
+    expect(seen[1]?.tools).toEqual(seen[0]?.tools);
+    expect(seen[1]?.binding.connectionId).toBe(seen[0]?.binding.connectionId);
+  });
 
   it('records a committed turn even when the journal cannot be read afterwards', async () => {
     const seen: IManagedTurnInput[] = [];
@@ -850,7 +982,7 @@ describe('managed continuation binding', () => {
     await expect(
       f.session.runRecoverable('second', { executionJournal: f.journal }),
     ).rejects.toMatchObject({
-      message: 'Managed continuation history differs from the committed host prefix',
+      message: expect.stringContaining('its history changed outside a turn'),
     });
     f.session.clearHistory();
     f.session.injectMessage('user', 'replacement');
@@ -988,5 +1120,160 @@ describe('managed helper isolation', () => {
       f.session.runRecoverable('go', { executionJournal: f.journal }),
     ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
     expect(f.provider.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('cancelled managed turn on a live process', () => {
+  const poisoned = /its last turn did not end in a state/;
+
+  /** Runs one turn that waits for the person's cancel, then reports it as the provider chooses. */
+  function cancellable(
+    onCancel: (host: IManagedTurnHost) => Promise<never>,
+    before?: (host: IManagedTurnHost) => Promise<void>,
+  ) {
+    const seen: IManagedTurnInput[] = [];
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => (entered = resolve));
+    const f = fixture(
+      async (input, host) => {
+        seen.push(input);
+        if (seen.length > 1) return finalFrame(`after-${seen.length}`, 'continued');
+        await before?.(host);
+        entered();
+        await new Promise<void>((resolve) =>
+          host.signal.aborted
+            ? resolve()
+            : host.signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+        return onCancel(host);
+      },
+      { checkpointHistory: () => {} },
+      'live-process',
+    );
+    const cancelFirst = async (reason?: Error) => {
+      const controller = reason ? new AbortController() : undefined;
+      const running = f.session.runRecoverable('first', {
+        executionJournal: f.journal,
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      const rejected = expect(running).rejects.toBeDefined();
+      await started;
+      if (controller) controller.abort(reason);
+      else f.session.abort();
+      await rejected;
+    };
+    return { f, seen, cancelFirst };
+  }
+
+  const interrupted = (partial?: { id: string; content: string }) => async () => {
+    throw new ManagedTurnInterruptedError('managed-fixture', partial);
+  };
+
+  it('keeps the cut-off reply and continues the conversation on the same connection', async () => {
+    const { f, seen, cancelFirst } = cancellable(
+      interrupted({ id: 'cut-off', content: 'half an answ' }),
+    );
+    await cancelFirst();
+    const history = f.session.getHistory();
+    expect(history.map((message) => message.role)).toEqual(['system', 'user', 'assistant']);
+    expect(history.at(-1)).toMatchObject({
+      id: 'cut-off',
+      content: 'half an answ',
+      state: 'interrupted',
+    });
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    expect(seen[1].binding).toMatchObject({
+      connectionId: seen[0].binding.connectionId,
+      revision: seen[0].binding.revision + 1,
+    });
+    expect(seen[1].messages.map((message) => [message.role, message.content])).toContainEqual([
+      'assistant',
+      'half an answ',
+    ]);
+  });
+
+  it('carries a tool frame settled before the cancel into the next binding', async () => {
+    const { f, seen, cancelFirst } = cancellable(
+      interrupted({ id: 'cut-off', content: 'partial' }),
+      async (host) => {
+        await host.execute(frame('settled-frame', [['settled-call', 1]]));
+      },
+    );
+    await cancelFirst();
+    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    expect(f.effect).toHaveBeenCalledOnce();
+    expect(seen[1].binding.frameIds).toEqual(['settled-frame']);
+    expect(seen[1].binding.actionFrontier).toHaveLength(1);
+  });
+
+  it('keeps the connection when a queued host event reaches the turn after it is cancelled', async () => {
+    const reason = new Error('The caller cancelled the turn');
+    let rejectedEvent: unknown;
+    const { f, seen, cancelFirst } = cancellable(async (host) => {
+      await host
+        .emit({ kind: 'thinking-delta', frameId: 'late-frame', text: 'late' })
+        .catch((error: unknown) => {
+          rejectedEvent = error;
+        });
+      return interrupted()();
+    });
+
+    await cancelFirst(reason);
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    expect(seen[1].binding).toMatchObject({ connectionId: seen[0].binding.connectionId });
+    expect(rejectedEvent).toBe(reason);
+  });
+
+  it('records no reply for a blank cut-off and still continues', async () => {
+    const { f, seen, cancelFirst } = cancellable(interrupted({ id: 'blank', content: '   ' }));
+    await cancelFirst();
+    expect(f.session.getHistory().map((message) => message.role)).toEqual(['system', 'user']);
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toMatchObject({ status: 'completed' });
+    expect(seen).toHaveLength(2);
+  });
+
+  it('ends the conversation when the provider reports an interruption nobody asked for', async () => {
+    const f = fixture(
+      async () => {
+        throw new ManagedTurnInterruptedError('managed-fixture', { id: 'x', content: 'text' });
+      },
+      { checkpointHistory: () => {} },
+      'live-process',
+    );
+    await expect(
+      f.session.runRecoverable('first', { executionJournal: f.journal }),
+    ).rejects.toBeDefined();
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+      message: expect.stringMatching(poisoned),
+    });
+    expect(f.provider.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the conversation when a host failure other than the cancel happened during the turn', async () => {
+    const { f, cancelFirst } = cancellable(
+      interrupted({ id: 'cut-off', content: 'text' }),
+      async (host) => {
+        await host
+          .emit({ kind: 'text-delta', frameId: 'frame', text: 'x' } as unknown as TManagedTurnEvent)
+          .catch(() => undefined);
+      },
+    );
+    await cancelFirst();
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+      message: expect.stringMatching(poisoned),
+    });
+    expect(f.provider.run).toHaveBeenCalledTimes(1);
   });
 });

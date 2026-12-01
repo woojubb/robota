@@ -55,6 +55,8 @@ import type {
 export type { TPermissionHandler, TPermissionResult, ITerminalOutput, ISpinner };
 export type { IPermissionEnforcerOptions };
 
+type TApprovalOutcome = Awaited<ReturnType<typeof decideApproval>>;
+
 /**
  * Throw naming every malformed permission pattern and why. Allow rules are held to
  * the narrower allow grammar.
@@ -117,6 +119,8 @@ export class PermissionEnforcer {
   /** A turn a peer's message started is in progress: the one place the reply to that peer exists. */
   private peerTurn = false;
   private checkpointedApprovals = false;
+  /** A managed turn cannot resume after parking, so its approvals are asked now and saved. */
+  private answerInPlace = false;
   private readonly autoMode?: AutoModeGate;
 
   constructor(options: IPermissionEnforcerOptions) {
@@ -161,15 +165,17 @@ export class PermissionEnforcer {
    * Start a turn, which a peer's message started when `peerTurn` is true. That decides only whether
    * the reply to the peer exists; every other call is decided exactly as in any turn.
    */
-  beginTurn(peerTurn: boolean, checkpointedApprovals = false): void {
+  beginTurn(peerTurn: boolean, checkpointedApprovals = false, answerInPlace = false): void {
     this.peerTurn = peerTurn;
     this.checkpointedApprovals = checkpointedApprovals;
+    this.answerInPlace = answerInPlace;
   }
 
   /** End the turn; the reply to a peer is gone until the next peer turn begins. */
   endTurn(): void {
     this.peerTurn = false;
     this.checkpointedApprovals = false;
+    this.answerInPlace = false;
   }
 
   /** Whether `auto` mode can run here: it needs a classifier to decide for it. */
@@ -569,8 +575,10 @@ export class PermissionEnforcer {
   ): Promise<boolean> {
     const alreadyAllowed =
       !fresh && matchesAnyPattern(toolName, toolArgs, [...this.sessionAllowedTools]);
+    const consentScope = consentScopeFor(toolName, toolArgs);
     if ((this.checkpointedApprovals && !alreadyAllowed) || hasCheckpointedApproval(continuation)) {
       if (signal?.aborted || interaction !== 'interactive') return false;
+      let answerInPlace: TApprovalOutcome | undefined;
       const allowed = await checkpointedApproval(
         {
           sessionId: this.sessionId,
@@ -581,11 +589,55 @@ export class PermissionEnforcer {
         },
         continuation,
         true,
+        this.answerInPlace
+          ? async () => {
+              const decided = await this.askPerson(
+                toolName,
+                toolArgs,
+                signal,
+                interaction,
+                alreadyAllowed,
+                executionId,
+              );
+              // A cancelled turn saves no answer, so a cancel can never become an approval.
+              signal?.throwIfAborted();
+              answerInPlace = decided;
+              return decided.allowed;
+            }
+          : undefined,
       );
-      if (allowed !== true) this.denials.record(toolName, toolArgs, 'user');
+      if (answerInPlace !== undefined) {
+        signal?.throwIfAborted();
+        this.rememberApproval(consentScope, fresh, answerInPlace);
+      } else if (allowed !== true) {
+        this.denials.record(toolName, toolArgs, 'user');
+      }
       return allowed === true;
     }
-    const scope = consentScopeFor(toolName, toolArgs);
+    const outcome = await this.askPerson(
+      toolName,
+      toolArgs,
+      signal,
+      interaction,
+      alreadyAllowed,
+      executionId,
+    );
+    this.rememberApproval(consentScope, fresh, outcome);
+    return outcome.allowed;
+  }
+
+  /**
+   * Ask the person through the handler or the injected prompt (fail-closed deny without either),
+   * and record a refusal. Both live and journaled approvals use this path.
+   */
+  private async askPerson(
+    toolName: string,
+    toolArgs: TToolArgs,
+    signal: AbortSignal | undefined,
+    interaction: IToolExecutionContext['permissionInteraction'],
+    alreadyAllowed: boolean,
+    executionId: string | undefined,
+  ): Promise<TApprovalOutcome> {
     const cancelledBeforeAsking = signal?.aborted === true;
     const hasApprover =
       interaction === 'interactive' &&
@@ -607,9 +659,13 @@ export class PermissionEnforcer {
     if (!outcome.allowed && !cancelledBeforeAsking) {
       this.denials.record(toolName, toolArgs, hasApprover ? 'user' : 'no-approver');
     }
+    return outcome;
+  }
+
+  private rememberApproval(scope: string, fresh: boolean, outcome: TApprovalOutcome): void {
     // A fresh-approval answer covers this call only: remembering its wide scope would let it answer
     // the next critical removal or protected write too.
-    if (fresh) return outcome.allowed;
+    if (fresh) return;
     if (outcome.rememberForProject) {
       if (this.onProjectAllowTool === undefined) {
         throw new Error('Project-wide permission persistence is unavailable for this session.');
@@ -617,7 +673,6 @@ export class PermissionEnforcer {
       this.onProjectAllowTool(scope);
     }
     if (outcome.rememberForSession) this.sessionAllowedTools.add(scope);
-    return outcome.allowed;
   }
 
   /**

@@ -19,6 +19,8 @@ export async function checkpointedApproval(
   },
   continuation: IToolContinuation | undefined,
   requireApproval: boolean,
+  /** Asks the person now; when given, the continuation saves the answer instead of suspending. */
+  answer?: () => Promise<boolean>,
 ): Promise<boolean | undefined> {
   const waits = continuation?.waits.filter((wait) => wait.request.kind === kind) ?? [];
   if (!requireApproval && !waits.length) return undefined;
@@ -40,21 +42,24 @@ export async function checkpointedApproval(
         'Saved approval belongs to a different Session or tool',
       );
   }
-  const answer = await continuation.request({
-    kind,
-    data: {
-      version: 1,
-      sessionId: context.sessionId,
-      cwd,
-      toolName: context.toolName,
-      // The Core continuation port validates finite JSON before persisting this value.
-      arguments: structuredClone(context.toolArgs) as TToolParameters,
+  const response = await continuation.request(
+    {
+      kind,
+      data: {
+        version: 1,
+        sessionId: context.sessionId,
+        cwd,
+        toolName: context.toolName,
+        // The Core continuation port validates finite JSON before persisting this value.
+        arguments: structuredClone(context.toolArgs) as TToolParameters,
+      },
     },
-  });
-  if (Object.keys(answer).length !== 1 || typeof answer.approved !== 'boolean')
+    answer ? async () => ({ approved: await answer() }) : undefined,
+  );
+  if (Object.keys(response).length !== 1 || typeof response.approved !== 'boolean')
     throw new ExecutionRecoveryError(
       'EXECUTION_RECOVERY_INVALID',
       'Approval response must contain only a boolean approved decision',
     );
-  return answer.approved;
+  return response.approved;
 }

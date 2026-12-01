@@ -43,6 +43,7 @@ function fixture(
     swallowWait?: boolean;
     parallelPrompts?: boolean;
     skipAsk?: boolean;
+    answer?: () => Promise<TToolParameters | undefined>;
     effect?: (parameters: TToolParameters, context?: IToolExecutionContext) => Promise<string>;
     policy?: IAgentConfig['toolExecutionPolicy'];
   } = {},
@@ -78,10 +79,13 @@ function fixture(
                   ),
                 )
               )[0]
-            : await context.continuation.request({
-                kind: 'fixture/approval',
-                data: { arguments: parameters },
-              });
+            : await context.continuation.request(
+                {
+                  kind: 'fixture/approval',
+                  data: { arguments: parameters },
+                },
+                options.answer,
+              );
         } catch (error) {
           if (options.swallowWait) return { success: false, error: 'Normalized approval failure' };
           throw error;
@@ -547,4 +551,110 @@ describe('journaled tool suspension', () => {
       expect(f.requests).toHaveLength(1);
     },
   );
+});
+
+describe('answering a tool wait in place', () => {
+  it('saves the request and then its response before the effect runs', async () => {
+    const answer = vi.fn(async () => ({ approved: true }));
+    const f = fixture([action, { text: 'done' }], { answer });
+    const saved = journalFixture();
+    await expect(f.agent.run('input', { executionJournal: saved.journal })).resolves.toBe('done');
+    expect(answer).toHaveBeenCalledOnce();
+    expect(saved.records.map((record) => record.kind)).toEqual([
+      'model-request',
+      'model-response',
+      'tool-intent',
+      'tool-dispatch',
+      'tool-wait',
+      'tool-response',
+      'tool-effect-start',
+      'tool-result',
+      'model-request',
+      'model-response',
+    ]);
+    const wait = saved.records.find((record) => record.kind === 'tool-wait')!;
+    const response = saved.records.find((record) => record.kind === 'tool-response')!;
+    if (wait.kind !== 'tool-wait' || response.kind !== 'tool-response') throw new Error('records');
+    expect(response.response).toMatchObject({
+      requestId: wait.request.requestId,
+      response: { approved: true },
+    });
+    expect(response).toMatchObject({
+      actionId: wait.actionId,
+      parentCallId: wait.parentCallId,
+      toolCallId: wait.toolCallId,
+      toolName: 'act',
+    });
+    expect(f.effect).toHaveBeenCalledOnce();
+  });
+
+  it('suspends with no response record when the answer yields nothing', async () => {
+    const f = fixture([action, { text: 'must not run' }], { answer: async () => undefined });
+    const saved = journalFixture();
+    await expect(f.agent.run('input', { executionJournal: saved.journal })).rejects.toMatchObject({
+      code: 'EXECUTION_SUSPENDED',
+    });
+    expect(saved.records.some((record) => record.kind === 'tool-wait')).toBe(true);
+    expect(saved.records.some((record) => record.kind === 'tool-response')).toBe(false);
+    expect(f.effect).not.toHaveBeenCalled();
+  });
+
+  it('returns a saved response without asking again', async () => {
+    const source = await suspended();
+    const answer = vi.fn(async () => ({ approved: false }));
+    const fresh = fixture([{ text: 'continued' }], { answer });
+    await expect(
+      fresh.agent.resume({
+        ...source,
+        toolResponses: [
+          {
+            requestId: source.request.requestId,
+            responseId: 'reply',
+            response: { approved: true },
+          },
+        ],
+      }),
+    ).resolves.toBe('continued');
+    expect(answer).not.toHaveBeenCalled();
+    expect(fresh.effect).toHaveBeenCalledOnce();
+  });
+
+  it('rejects an answer that is not a JSON object and saves no response', async () => {
+    const f = fixture([action, { text: 'must not run' }], {
+      answer: async () => 'approved' as unknown as TToolParameters,
+    });
+    const saved = journalFixture();
+    await expect(f.agent.run('input', { executionJournal: saved.journal })).rejects.toBeDefined();
+    expect(saved.records.some((record) => record.kind === 'tool-wait')).toBe(true);
+    expect(saved.records.some((record) => record.kind === 'tool-response')).toBe(false);
+    expect(f.effect).not.toHaveBeenCalled();
+  });
+
+  it('rebuilds an in-place response from the journal exactly like a resumed answer', async () => {
+    const source = fixture([action, { text: 'must not run' }], {
+      answer: async () => ({ approved: true }),
+    });
+    const saved = journalFixture();
+    let calls = 0;
+    await expect(
+      source.agent.run('input', {
+        executionJournal: {
+          append: async (record) => {
+            if (record.kind === 'tool-effect-start') throw new Error('stop at the effect');
+            calls++;
+            await saved.journal.append(record);
+          },
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'EXECUTION_JOURNAL_FAILED' });
+    expect(calls).toBeGreaterThan(0);
+    expect(saved.records.at(-1)?.kind).toBe('tool-response');
+    const answer = vi.fn(async () => ({ approved: false }));
+    const fresh = fixture([{ text: 'continued' }], { answer });
+    await expect(
+      fresh.agent.resume({ executionId: saved.records[0].executionId, journal: saved.journal }),
+    ).resolves.toBe('continued');
+    expect(answer).not.toHaveBeenCalled();
+    expect(fresh.effect).toHaveBeenCalledOnce();
+  });
 });
