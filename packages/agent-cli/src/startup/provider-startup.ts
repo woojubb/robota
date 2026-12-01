@@ -17,6 +17,7 @@ import type {
 } from '@robota-sdk/agent-framework';
 import { productProviderDefinitions } from '../product/provider-definitions.js';
 import { assertNativeProviderCredentialReference } from '../product/user-settings.js';
+import { withNativeCredentialReferencePrompt } from './native-provider-setup.js';
 import { type IProviderSetupInput } from '@robota-sdk/agent-framework';
 import {
   ensureProviderConfig,
@@ -177,7 +178,7 @@ export async function ensureConfig(
       settingsStores: access.settingsStores,
       env: access.env,
       connectionHost: access.connectionHost,
-      interaction: access.interaction,
+      interaction: withNativeCredentialReferencePrompt(access.interaction, providerDefinitions),
       orgPolicy: access.orgPolicy,
     },
     promptInput,
@@ -211,7 +212,7 @@ export async function runInteractiveProviderSetup(
       settingsStores: access.settingsStores,
       env: access.env,
       connectionHost: access.connectionHost,
-      interaction: access.interaction,
+      interaction: withNativeCredentialReferencePrompt(access.interaction, providerDefinitions),
       orgPolicy: access.orgPolicy,
     },
     promptInput,

@@ -15,12 +15,16 @@ import {
 } from '../provider-startup.js';
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import type { ITerminalOutput, ISpinner } from '@robota-sdk/agent-core';
-import { createWorkspaceProjectSettingsWriter } from '@robota-sdk/agent-framework';
+import {
+  createWorkspaceProjectSettingsWriter,
+  type ICommandHostContext,
+} from '@robota-sdk/agent-framework';
 import { createTrustedWorkspaceProjectAccess } from '../../__tests__/helpers/trusted-workspace-project-access.js';
 import { createCliWorkspaceComposition } from '../workspace-project-composition.js';
 import { resolveCliRuntimeContext } from '../product-bootstrap.js';
 import { routeProjectSetup, runProjectSetupWithoutStores } from '../project-setup-routing.js';
-import { createProviderSetupHost } from '../command-setup.js';
+import { buildCommandSetup, createProviderSetupHost } from '../command-setup.js';
+import { createStartupProviderInteraction } from '../../cli-input.js';
 import { conversationProviderDefinitions } from '../../product/provider-definitions.js';
 import { parseCliArgs } from '../../utils/cli-args.js';
 
@@ -318,13 +322,14 @@ describe('provider startup', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const setup = (credential: string) => {
       const answers = ['1', 'native-runtime', '1', credential, 'fixture-model', ''];
+      const promptInput = async (label: string, masked?: boolean) => {
+        if (label.includes('Native runtime credential reference')) expect(masked).toBe(true);
+        return answers.shift() ?? '';
+      };
       return runInteractiveProviderSetup(
         home,
         parseCliArgs(['--configure']),
-        async (label, masked) => {
-          if (label.includes('API key or $ENV:VARIABLE_NAME')) expect(masked).toBe(true);
-          return answers.shift() ?? '';
-        },
+        promptInput,
         NOOP_TERMINAL,
         definitions,
         {
@@ -333,12 +338,26 @@ describe('provider startup', () => {
           settingsSources: workspace.settingsSources,
           settingsStores: workspace.settingsStores,
           connectionHost: providerConnectionHost,
+          interaction: createStartupProviderInteraction(promptInput),
         },
       );
     };
 
     try {
-      await expect(setup('synthetic-native-token')).rejects.toThrow('Connection failed');
+      await expect(setup('synthetic-native-token')).rejects.toThrow('as $ENV:VARIABLE_NAME');
+      expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
+      const command = buildCommandSetup(home, parseCliArgs([]), { productRuntime }, 'fixture')
+        .baseCommandModules.find(({ name }) => name === 'agent-command-provider')
+        ?.systemCommands?.find(({ name }) => name === 'provider');
+      if (command === undefined) throw new Error('Missing /provider command.');
+      const interaction = createStartupProviderInteraction(async (_label, masked) =>
+        masked ? 'synthetic-native-token' : '1',
+      );
+      const context = { getUserInteraction: () => interaction } as ICommandHostContext;
+      await expect(command.execute(context, 'add native-runtime')).resolves.toMatchObject({
+        success: false,
+        message: expect.stringContaining('as $ENV:VARIABLE_NAME'),
+      });
       expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
       await setup('$ENV:FIXTURE_NATIVE_TOKEN');
       expect(readUserSettings(home)).toMatchObject({
@@ -382,6 +401,32 @@ describe('provider startup', () => {
       ).rejects.toThrow('fixture intercepted process exit');
       expect(exit).toHaveBeenCalledWith(1);
       expect(stderr).toHaveBeenCalledWith(expect.stringContaining('set NATIVE_RUNTIME_ROOT'));
+
+      exit.mockClear();
+      stderr.mockClear();
+      const replayRuntime = createTestProductRuntime('test-product', {
+        HOME: home,
+        UNSET: 'synthetic-replay-key',
+      });
+      await expect(
+        routeProjectSetup({
+          cwd: home,
+          args: parseCliArgs([
+            '--provider',
+            'native',
+            '--session-log',
+            'fixture.jsonl',
+            '-p',
+            'fixture prompt',
+          ]),
+          startOptions: { productRuntime: replayRuntime },
+          terminal: NOOP_TERMINAL,
+          providerDefinitions,
+          workspace,
+        }),
+      ).resolves.toEqual({ handled: false });
+      expect(exit).not.toHaveBeenCalled();
+      expect(stderr).not.toHaveBeenCalled();
     } finally {
       exit.mockRestore();
       stderr.mockRestore();

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import { NATIVE_RUNTIME_PROVIDER_TYPE } from '@robota-sdk/agent-provider-native-runtime';
+import { withNativeCredentialReferenceCommand } from './native-provider-setup.js';
 import {
   createSettingsPermissionRulesAdapter,
   OrgPolicyParseError,
@@ -362,7 +363,7 @@ export function buildCommandSetup(
     providerDefinitions,
     env: productRuntime.environment,
   });
-  const { modules: baseCommandModules } = createDefaultCommandModules({
+  const defaultModuleOptions = {
     cwd,
     userLocalStorageRoot: userLocalStorageRoot(productRuntime),
     userLocalFileSystem: new NodeFileSystemAsync(),
@@ -419,6 +420,16 @@ export function buildCommandSetup(
     ...(packCommandModuleNames.length > 0
       ? { disabledCommandModules: packCommandModuleNames }
       : {}),
+  } satisfies Parameters<typeof createDefaultCommandModules>[0];
+  const { modules } = createDefaultCommandModules(defaultModuleOptions);
+  const baseCommandModules = withNativeCredentialReferenceCommand(modules, {
+    providerDefinitions,
+    settings: providerSettingsAdapter,
+    connectionHost: providerConnectionHost,
+    resolveCredential: providerConnectionHost.resolveCredential,
+    env: productRuntime.environment,
+    orgPolicy: orgPolicy ?? undefined,
+    missingEnvironmentCredentialHint: defaultModuleOptions.missingEnvironmentCredentialHint,
   });
   const startupUpdateNoticePromise = shouldRunStartupCliUpdateCheck(args)
     ? getStartupCliUpdateNotice({ productRuntime, currentVersion: version })

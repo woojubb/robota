@@ -112,11 +112,12 @@ export async function routeProjectSetup(
   if (await routeProjectSetupCommand(options)) return { handled: true };
   try {
     const settingsAccess = providerSettingsAccess(options);
-    assertSelectedNativeRuntimeInstalled(
-      args.provider,
-      providerDefinitions,
-      settingsAccess.settingsSources,
-    );
+    if (args.sessionLog === undefined)
+      assertSelectedNativeRuntimeInstalled(
+        args.provider,
+        providerDefinitions,
+        settingsAccess.settingsSources,
+      );
     await ensureConfig(
       cwd,
       args,
