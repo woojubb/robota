@@ -9,11 +9,20 @@
  */
 import { startCliEntry } from '../../packages/agent-cli/src/cli-entry.ts';
 import { keepInspectorClosedOnSignal } from '../../packages/agent-cli/src/process-hardening.ts';
+import { resolveCliRuntimeContext } from '../../packages/agent-cli/src/startup/product-bootstrap.ts';
 import { composeNativeCli } from '../../packages/agent-provider-native-runtime/src/cli-composition.ts';
 
 // The product executable's own policy, which an embedding entry applies for itself: SIGUSR1 must not
 // open the Node inspector of a process that holds a credential.
 keepInspectorClosedOnSignal();
-const { argv, providerDefinitions } = composeNativeCli(process.argv, process.env);
+const productRuntime = resolveCliRuntimeContext({});
+const storage =
+  productRuntime.conversationMode === 'plain'
+    ? {
+        userRoot: productRuntime.layout.userRoot,
+        sessions: productRuntime.layout.userPaths.sessions,
+      }
+    : undefined;
+const { argv, providerDefinitions } = composeNativeCli(process.argv, process.env, storage);
 process.argv.splice(0, process.argv.length, ...argv);
-void startCliEntry({ providerDefinitions });
+void startCliEntry({ providerDefinitions, productRuntime });

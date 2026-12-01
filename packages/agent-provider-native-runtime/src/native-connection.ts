@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { isUniversalValueEqual, ManagedTurnInterruptedError } from '@robota-sdk/agent-core';
+import { ensureOwnerOnlyDirectory } from '@robota-sdk/agent-core/node';
 
 import type {
   IManagedConnectionBinding,
@@ -16,6 +17,11 @@ import type {
 import { createHostToolServer, type IHostToolCall } from './host-tool-server.js';
 import { nativeEnvironment, type INativeLaunch, type TNativeNetwork } from './native-process.js';
 import type { INativeRuntime } from './native-root.js';
+import {
+  nativeTranscriptDigest,
+  type INativeRestartPosition,
+  type INativeTranscript,
+} from './native-restart.js';
 import { NativeTurn, type INativeTurnConnection } from './native-turn.js';
 import { refusal } from './refusal.js';
 import { HOST_TOOL_SERVER_NAME, type IToolNameMapping } from './tool-name-mapping.js';
@@ -49,6 +55,7 @@ export interface INativeConnectionSetup {
   readonly network: TNativeNetwork;
   readonly destination: URL | undefined;
   readonly scratchRoot: string | undefined;
+  readonly transcript?: INativeTranscript;
   /** How long a cancelled turn may take to stop before the process is killed. */
   readonly interruptGraceMs: number;
   readonly onStderr: ((text: string) => void) | undefined;
@@ -108,6 +115,7 @@ export class NativeConnection implements INativeTurnConnection {
   readonly interruptGraceMs: number;
   readonly id: string;
   readonly sessionId: string;
+  readonly expectedNativeSessionId?: string;
   /** The provider's clock at this connection's last turn; it closes the least recently used idle one. */
   lastUsed = 0;
   #revision = 0;
@@ -125,6 +133,8 @@ export class NativeConnection implements INativeTurnConnection {
   #decided = false;
   #reading = false;
   #closed = false;
+  #restartPosition?: INativeRestartPosition;
+  #keepTranscript = false;
 
   private constructor(setup: INativeConnectionSetup, scratch: string) {
     this.#setup = setup;
@@ -132,10 +142,13 @@ export class NativeConnection implements INativeTurnConnection {
     this.id = setup.id;
     this.sessionId = setup.sessionId;
     this.#scratch = scratch;
+    this.expectedNativeSessionId = setup.transcript?.nativeSessionId;
+    this.#keepTranscript = setup.transcript?.resumed === true;
     const launcher = setup.createLauncher({
       provider: setup.provider,
       executable: setup.runtime.executable,
       scratch,
+      privateStateRoot: setup.transcript?.userRoot,
       network: setup.network,
       credential: setup.credential,
       terminate: this.abortController.signal,
@@ -183,7 +196,11 @@ export class NativeConnection implements INativeTurnConnection {
         permissionMode: 'default',
         canUseTool: this.#canUseTool,
         hooks: { PreToolUse: [{ hooks: [this.#preToolUse], onFailure: 'block' }] },
-        persistSession: false,
+        ...(setup.transcript === undefined
+          ? { persistSession: false as const }
+          : setup.transcript.resumed
+            ? { persistSession: true as const, resume: setup.transcript.nativeSessionId }
+            : { persistSession: true as const, sessionId: setup.transcript.nativeSessionId }),
         enableFileCheckpointing: false,
         includePartialMessages: true,
         pathToClaudeCodeExecutable: setup.runtime.executable.path,
@@ -195,17 +212,44 @@ export class NativeConnection implements INativeTurnConnection {
 
   /** Create the scratch directory and the query; the process itself starts with the first turn. */
   static start(setup: INativeConnectionSetup): NativeConnection {
-    const scratch = mkdtempSync(
-      join(realpathSync(setup.scratchRoot ?? tmpdir()), 'native-runtime-'),
-    );
+    const scratch =
+      setup.transcript?.scratch ??
+      mkdtempSync(join(realpathSync(setup.scratchRoot ?? tmpdir()), 'native-runtime-'));
     try {
-      for (const directory of ['home', 'config', 'tmp'])
-        mkdirSync(join(scratch, directory), { mode: 0o700 });
+      for (const directory of ['home', 'config', 'tmp']) {
+        const path = join(scratch, directory);
+        if (setup.transcript === undefined) mkdirSync(path, { mode: 0o700 });
+        else
+          ensureOwnerOnlyDirectory(path, {
+            withinRoot: scratch,
+            rejectSymlinks: true,
+            durable: true,
+          });
+      }
       return new NativeConnection(setup, scratch);
     } catch (error) {
-      rmSync(scratch, { recursive: true, force: true });
+      if (setup.transcript?.resumed !== true) rmSync(scratch, { recursive: true, force: true });
       throw error;
     }
+  }
+
+  captureRestartPosition(binding: IManagedConnectionBinding): INativeRestartPosition | undefined {
+    const position = this.#restartPosition;
+    if (
+      this.#closed ||
+      this.active ||
+      binding.sessionId !== this.sessionId ||
+      binding.connectionId !== this.id ||
+      binding.revision !== this.#revision ||
+      !sameSet(binding.frameIds, this.#frameIds) ||
+      !sameSet(binding.actionFrontier, this.#actionFrontier) ||
+      position === undefined
+    )
+      return undefined;
+    const digest = nativeTranscriptDigest(this.#scratch, position);
+    if (digest === undefined) return undefined;
+    this.#keepTranscript = true;
+    return { ...position, nativeTranscriptDigest: digest };
   }
 
   get closed(): boolean {
@@ -300,6 +344,7 @@ export class NativeConnection implements INativeTurnConnection {
         this.#setup.provider,
         'the native connection for this conversation has ended; start a new conversation',
       );
+    this.#restartPosition = undefined;
     const turn = new NativeTurn(this.#setup.provider, this.#setup.mapping, host, this);
     this.#turn = turn;
     this.#decided = false;
@@ -322,6 +367,7 @@ export class NativeConnection implements INativeTurnConnection {
       this.#actionFrontier = [...base.actionFrontier, ...turn.actionIds];
       this.#promptIndex = prompt.index;
       this.#promptContent = prompt.content;
+      this.#restartPosition = turn.restartPosition;
       return result;
     } catch (error) {
       if (error instanceof ManagedTurnInterruptedError) {
@@ -366,7 +412,7 @@ export class NativeConnection implements INativeTurnConnection {
     } catch {
       // The process is already being killed.
     }
-    rmSync(this.#scratch, { recursive: true, force: true });
+    if (!this.#keepTranscript) rmSync(this.#scratch, { recursive: true, force: true });
     this.#setup.onClose();
   }
 

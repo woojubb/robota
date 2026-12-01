@@ -11,6 +11,7 @@ import type {
 
 import { toolResultText, type IHostToolCall } from './host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
+import type { INativeRestartPosition } from './native-restart.js';
 import { refusal } from './refusal.js';
 import {
   HOST_TOOL_SERVER_NAME,
@@ -70,6 +71,7 @@ export interface INativeTurnConnection {
   readonly messageIds: Set<string>;
   /** Whether a `system/init` of this connection already matched the host's tools. */
   inventoryVerified: boolean;
+  readonly expectedNativeSessionId?: string;
   /** How long a cancelled turn may take to stop before the process is killed. */
   readonly interruptGraceMs: number;
   /** Ask the native runtime to stop only the running turn; the process stays alive. */
@@ -187,12 +189,14 @@ export class NativeTurn {
   #failure: { error: unknown } | undefined;
   #current: IAssembledMessage | undefined;
   #final: { id: string; text: string } | undefined;
+  #reportedAssistant?: { id: string; uuid: string; nativeSessionId: string };
   #result:
     | {
         subtype: string | undefined;
         isError: boolean;
         text: string | undefined;
         terminalReason: string | undefined;
+        nativeSessionId: string | undefined;
       }
     | undefined;
 
@@ -479,9 +483,16 @@ export class NativeTurn {
           this.#refuse('the native runtime streamed before its tool inventory was verified');
         else this.#stream(record(message['event']));
         break;
-      case 'assistant':
-        this.#reportAssistant(record(message['message'])?.['content']);
+      case 'assistant': {
+        const assistant = record(message['message']);
+        const id = text(assistant?.['id']);
+        const uuid = text(message['uuid']);
+        const nativeSessionId = text(message['session_id']);
+        if (id !== undefined && uuid !== undefined && nativeSessionId !== undefined)
+          this.#reportedAssistant = { id, uuid, nativeSessionId };
+        this.#reportAssistant(assistant?.['content']);
         break;
+      }
       case 'user':
         if (this.#interrupting)
           this.#reportInterruptedUser(record(message['message'])?.['content']);
@@ -493,6 +504,7 @@ export class NativeTurn {
           isError: message['is_error'] === true,
           text: text(message['result']),
           terminalReason: text(message['terminal_reason']),
+          nativeSessionId: text(message['session_id']),
         };
         // The native runtime confirmed the stop; what remains is the host settling its own calls.
         if (this.#interrupting) {
@@ -526,6 +538,11 @@ export class NativeTurn {
     const version = text(init['claude_code_version']);
     if (version !== PINNED_NATIVE_RUNTIME.executableVersion)
       return this.#refuse(`the native runtime reports version ${version ?? 'none'}`);
+    if (
+      this.#connection.expectedNativeSessionId !== undefined &&
+      init['session_id'] !== this.#connection.expectedNativeSessionId
+    )
+      return this.#refuse('the native runtime opened a different transcript');
     if (!sameTools)
       return this.#refuse(
         `the native tool inventory is not the host's tools: ${tools.map(String).sort().join(', ')}`,
@@ -872,6 +889,21 @@ export class NativeTurn {
             `the native runtime finished the cancelled turn without delivering the host result for ${id}`,
           );
     throw new ManagedTurnInterruptedError(this.#provider, this.#partial());
+  }
+
+  /** The SDK identity of the exact final assistant frame accepted by the host. */
+  get restartPosition(): INativeRestartPosition | undefined {
+    const reported = this.#reportedAssistant;
+    const sessionId = this.#connection.expectedNativeSessionId;
+    if (
+      reported === undefined ||
+      sessionId === undefined ||
+      this.#final?.id !== reported.id ||
+      this.#result?.nativeSessionId !== sessionId ||
+      reported.nativeSessionId !== sessionId
+    )
+      return undefined;
+    return { nativeSessionId: sessionId, nativeMessageId: reported.uuid };
   }
 
   /** The turn's outcome once the native result arrived or the stream ended. */

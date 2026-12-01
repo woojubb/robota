@@ -102,11 +102,14 @@ export function sandboxProfile(input: {
   readonly home: string;
   /** The user's temporary directory, real path. */
   readonly temporary: string;
+  readonly privateStateRoot?: string;
   readonly network: TNativeNetwork;
 }): string {
   const executable = quote(input.executable);
   const scratch = quote(input.scratch);
-  const hidden = `(subpath ${quote(input.home)}) (subpath ${quote(input.temporary)})`;
+  const hidden = [input.home, input.temporary, input.privateStateRoot]
+    .flatMap((path) => (path === undefined ? [] : [`(subpath ${quote(path)})`]))
+    .join(' ');
   const lines = [
     '(version 1)',
     '(allow default)',
@@ -134,6 +137,7 @@ export interface INativeLaunch {
   readonly provider: string;
   readonly executable: IVerifiedExecutable;
   readonly scratch: string;
+  readonly privateStateRoot?: string;
   readonly network: TNativeNetwork;
   /** Held only here and handed only to the child's environment. */
   readonly credential: string;
@@ -217,6 +221,7 @@ export function createNativeLauncher(
     scratch: launch.scratch,
     home: realpathSync(homedir()),
     temporary: realpathSync(tmpdir()),
+    privateStateRoot: launch.privateStateRoot,
     network: launch.network,
   });
   return (options) => {
