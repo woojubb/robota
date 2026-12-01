@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { robotaEnvironment } from '../../products/robota.mjs';
+import { workspaceSdkBrowserAliases } from '../../scripts/dev/workspace-sdk-manifests.mjs';
 
 import {
   parsePublicProductConfig,
@@ -79,14 +80,17 @@ function selectedPublicProductConfig() {
   return product;
 }
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
   const product = selectedPublicProductConfig();
+  const useWorkspaceSdk = mode === 'workspace-sdk';
   return {
     define: { __PRODUCT_PUBLIC_CONFIG__: JSON.stringify(product) },
     base: './',
     // The dev server reads product packages from their TypeScript source (`product-source` export condition), so
     // `pnpm gui:dev` hot-reloads edits to them too and needs no build; `vite build` keeps using their `dist`.
     resolve: {
+      alias: useWorkspaceSdk ? workspaceSdkBrowserAliases(new URL('../../', import.meta.url)) : [],
+      dedupe: useWorkspaceSdk ? ['react', 'react-dom'] : [],
       conditions:
         command === 'serve' ? ['product-source', ...defaultClientConditions] : [...defaultClientConditions],
     },
