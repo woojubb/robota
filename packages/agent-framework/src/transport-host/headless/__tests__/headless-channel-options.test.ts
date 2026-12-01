@@ -123,6 +123,41 @@ describe('HeadlessInteractionChannel session options', () => {
     expect(sessionCtorSpy.mock.calls[0]?.[0]).toMatchObject({ editCheckpointStore });
   });
 
+  it('forwards a managed provider with its journal and helper, and adds neither key without them', async () => {
+    const provider = { name: 'managed' } as never;
+    const executionJournals = {} as NonNullable<
+      IHeadlessInteractionChannelOptions['executionJournals']
+    >;
+    const helperProvider = {} as IAIProvider;
+    const base = {
+      host: testHost,
+      cwd: process.cwd(),
+      provider,
+      output: processOutput,
+      outputFormat: 'text' as const,
+      shellExec: () => '',
+    };
+
+    await new HeadlessInteractionChannel({
+      ...base,
+      executionJournals,
+      helperProvider,
+      providerOwnership: 'borrowed',
+    }).run('hi');
+    expect(sessionCtorSpy.mock.calls[0]?.[0]).toMatchObject({
+      provider,
+      executionJournals,
+      helperProvider,
+      providerOwnership: 'borrowed',
+    });
+
+    await new HeadlessInteractionChannel(base).run('hi');
+    const bare = sessionCtorSpy.mock.calls[1]?.[0] as Record<string, unknown>;
+    expect('executionJournals' in bare).toBe(false);
+    expect('helperProvider' in bare).toBe(false);
+    expect('providerOwnership' in bare).toBe(false);
+  });
+
   it('forwards host model identifiers to the live session', async () => {
     const channel = new HeadlessInteractionChannel({
       host: testHost,

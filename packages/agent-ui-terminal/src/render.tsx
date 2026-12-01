@@ -44,6 +44,8 @@ import type {
   TProviderCredentialResolver,
   IToolWithEventService,
   IProviderDefinition,
+  TExecutionProvider,
+  TProviderOwnership,
 } from '@robota-sdk/agent-core';
 import type { TPermissionMode } from '@robota-sdk/agent-core';
 import type {
@@ -97,7 +99,17 @@ export interface IRenderOptions {
   /** Run no hook the settings layers declare (`--safe-mode`). */
   skipConfiguredHooks?: boolean;
   promptFileReferenceTag?: string;
-  provider: IAIProvider;
+  /** A model-step provider, or a managed one that runs its own loop (then `executionJournals` is required). */
+  provider: TExecutionProvider;
+  /**
+   * The durable journal a managed provider's turns are recorded in. DECLARED, not spread through,
+   * for the reason `orgPolicy` below is: `toChannelOptions` copies field by field.
+   */
+  executionJournals?: TInteractiveSessionOptions['executionJournals'];
+  /** The model-step provider for a managed session's side requests (naming, permission classification). */
+  helperProvider?: IAIProvider;
+  /** `'borrowed'` when the host that built `provider` closes it; the sessions then never do. */
+  providerOwnership?: TProviderOwnership;
   providerErrorGuidance?: IProviderErrorGuidance;
   projectAccess?: TWorkspaceProjectAccess;
   projectSettingsPaths?: readonly IProjectSettingsPath[];
@@ -290,6 +302,13 @@ export function toChannelOptions(
     cwd: options.cwd,
     ...(options.livePromptTrace ? { livePromptTrace: options.livePromptTrace } : {}),
     provider: options.provider,
+    ...(options.executionJournals !== undefined
+      ? { executionJournals: options.executionJournals }
+      : {}),
+    ...(options.helperProvider !== undefined ? { helperProvider: options.helperProvider } : {}),
+    ...(options.providerOwnership !== undefined
+      ? { providerOwnership: options.providerOwnership }
+      : {}),
     ...(options.providerErrorGuidance !== undefined
       ? { providerErrorGuidance: options.providerErrorGuidance }
       : {}),

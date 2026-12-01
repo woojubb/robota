@@ -4,7 +4,9 @@ import type {
   IAIProvider,
   IProviderDefinition,
   IToolWithEventService,
+  TExecutionProvider,
   TPermissionMode,
+  TProviderOwnership,
 } from '@robota-sdk/agent-core';
 import type {
   IAgentDefinition,
@@ -62,7 +64,14 @@ export interface ITuiInteractionChannelOptions {
    */
   providerDefinitions?: readonly IProviderDefinition[];
   cwd: string;
-  provider: IAIProvider;
+  /** A model-step provider, or a managed one that runs its own loop (then `executionJournals` is required). */
+  provider: TExecutionProvider;
+  /** The durable journal a managed provider's turns are recorded in; absent for a model-step run that keeps none. */
+  executionJournals?: TInteractiveSessionOptions['executionJournals'];
+  /** The model-step provider for a managed session's side requests (naming, permission classification). */
+  helperProvider?: IAIProvider;
+  /** `'borrowed'` when the host that built `provider` closes it; the session then never does. */
+  providerOwnership?: TProviderOwnership;
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;
   modelCommandToolPrefix?: string;
