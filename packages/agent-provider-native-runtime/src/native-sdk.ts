@@ -110,6 +110,8 @@ export interface INativeQueryOptions {
 
 /** The query handle: native messages arrive untyped and are checked by the turn. */
 export interface INativeQuery extends AsyncIterable<unknown> {
+  /** Stop the turn the process is running and keep the process for the next user message. */
+  interrupt(): Promise<unknown>;
   close(): void;
 }
 

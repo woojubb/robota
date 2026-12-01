@@ -22,15 +22,24 @@ The published CLI never imports this package. `src/cli-entry.ts` starts the CLI 
 built-in provider definitions plus the native-runtime one, bound to the install root:
 
 ```sh
-pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <dir> --serve
+pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <dir>
 ```
 
 `NATIVE_RUNTIME_ROOT` names the root when the flag is absent. A profile selects the provider with
 `"type": "native-runtime"` and a credential reference (`"apiKey": "$ENV:<NAME>"` or `apiKeyRef`); a
-base URL on this machine confines the native process to loopback. Managed turns run only on the
-served surfaces (`--serve`, `acp`, `mcp serve`), which keep the durable journal; a tool call that would
-wait for a person mid-turn is refused, so the tools a turn may use need allow rules or a permission
-mode that admits them.
+base URL on this machine confines the native process to loopback. Managed turns run on every surface
+that keeps the durable journal (the terminal UI, print mode, `--serve`, `acp`, `mcp serve`; not with
+`--no-session-persistence`); a tool call that needs the person's approval is asked mid-turn while
+the native process waits, and is denied where no one can answer (print mode).
+
+## Continuation
+
+A conversation keeps one native process across its committed turns, so a later turn sends only the
+new user message. Cancelling a turn (the person pressed Esc) stops only that turn: the process
+stays, what the turn already did remains in the conversation, and the next message continues it.
+A failed turn, a cancel the native runtime did not stop cleanly or in time, a restart, the cap of
+four live processes or a change to the tools ends the process; that conversation cannot be
+continued from history and must start anew (in the terminal UI, `/clear` starts a new one).
 
 ## Loopback qualification
 
