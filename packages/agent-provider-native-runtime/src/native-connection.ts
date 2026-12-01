@@ -382,11 +382,15 @@ export class NativeConnection implements INativeTurnConnection {
       if (outcome.kind === 'api-rejected') {
         host.signal.throwIfAborted();
         if (this.#closed || !('settleFailure' in host) || typeof host.settleFailure !== 'function')
-          throw refusal(this.#setup.provider, 'the native API rejected the request (HTTP 400)');
+          throw refusal(
+            this.#setup.provider,
+            `the native API rejected the request (HTTP ${outcome.status})`,
+          );
         // This private adapter still builds against hosts predating the optional capability.
         const error: unknown = host.settleFailure({
           kind: 'api-rejected',
           messageId: outcome.position.nativeMessageId,
+          ...(outcome.status === 403 ? { status: outcome.status } : {}),
         });
         if (!(error instanceof Error))
           throw refusal(this.#setup.provider, 'the host did not accept the native API failure');

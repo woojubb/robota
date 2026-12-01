@@ -94,6 +94,7 @@ describe('a positively identified native API rejection', () => {
   const failureId = '00000000-0000-4000-8000-000000000002';
   const failedTurn = (
     options: {
+      status?: 400 | 403;
       assistant?: Record<string, unknown>;
       result?: Record<string, unknown>;
       frames?: IFakeScript['frames'];
@@ -124,8 +125,8 @@ describe('a positively identified native API rejection', () => {
         session_id: sessionId,
         uuid: failureId,
         user_message_uuid: promptId,
-        api_error_status: 400,
-        error: 'unknown',
+        api_error_status: options.status ?? 400,
+        error: options.status === 403 ? 'authentication_failed' : 'unknown',
         message: {
           id: 'synthetic',
           content: [{ type: 'text', text: 'Backend detail excluded from the host error' }],
@@ -141,55 +142,79 @@ describe('a positively identified native API rejection', () => {
         user_message_uuid: promptId,
         result_index: resultIndex,
         terminal_reason: 'api_error',
-        api_error_status: 400,
+        api_error_status: options.status ?? 400,
         ...options.result,
       },
     ],
   });
 
-  it('accepts only the host error and continues on the same native query', async () => {
-    const acknowledged = vi.fn();
-    const { provider: native, fake } = provider({
-      ...failedTurn(),
-      later: [{ frames: [], final: 'Follow-up answer' }],
-      betweenTurns: (index, _options, identity) => {
-        if (index !== 0) return undefined;
-        acknowledged();
-        return {
-          type: 'command_lifecycle',
-          state: 'cancelled',
-          uuid: '00000000-0000-4000-8000-000000000006',
-          command_uuid: identity.promptId,
-          session_id: identity.sessionId,
-        };
-      },
-    });
-    const { host, batches } = fakeHost();
-    const failure = new Error('safe host error');
-    const settleFailure = vi.fn(() => failure);
-    const first = turnInput();
-    const accepting = { ...host, settleFailure };
-    await expect(native.run(first, accepting)).rejects.toBe(failure);
-    expect(settleFailure).toHaveBeenCalledExactlyOnceWith({
-      kind: 'api-rejected',
-      messageId: failureId,
-    });
-    await vi.waitFor(() => expect(acknowledged).toHaveBeenCalledOnce());
-    await expect(
-      native.run(
-        continuing(first, { frameIds: [], actionFrontier: [], content: 'Follow up' }),
-        host,
-      ),
-    ).resolves.toMatchObject({ content: 'Follow-up answer' });
-    expect(batches).toEqual([]);
-    expect(fake.queries).toHaveLength(1);
-  });
+  it.each([400, 403] as const)(
+    'accepts only the host error for %i and continues on the same native query',
+    async (status) => {
+      const acknowledged = vi.fn();
+      const { provider: native, fake } = provider({
+        ...failedTurn({ status }),
+        later: [{ frames: [], final: 'Follow-up answer' }],
+        betweenTurns: (index, _options, identity) => {
+          if (index !== 0) return undefined;
+          acknowledged();
+          return {
+            type: 'command_lifecycle',
+            state: 'cancelled',
+            uuid: '00000000-0000-4000-8000-000000000006',
+            command_uuid: identity.promptId,
+            session_id: identity.sessionId,
+          };
+        },
+      });
+      const { host, batches } = fakeHost();
+      const failure = new Error('safe host error');
+      const settleFailure = vi.fn(() => failure);
+      const first = turnInput();
+      const accepting = { ...host, settleFailure };
+      await expect(native.run(first, accepting)).rejects.toBe(failure);
+      expect(settleFailure).toHaveBeenCalledExactlyOnceWith({
+        kind: 'api-rejected',
+        messageId: failureId,
+        ...(status === 403 ? { status } : {}),
+      });
+      await vi.waitFor(() => expect(acknowledged).toHaveBeenCalledOnce());
+      await expect(
+        native.run(
+          continuing(first, { frameIds: [], actionFrontier: [], content: 'Follow up' }),
+          host,
+        ),
+      ).resolves.toMatchObject({ content: 'Follow-up answer' });
+      expect(batches).toEqual([]);
+      expect(fake.queries).toHaveLength(1);
+    },
+  );
 
   it.each([
     { name: 'different prompt', result: { user_message_uuid: 'other' } },
     { name: 'result index gap', result: { result_index: 2 } },
     { name: 'different runtime session', result: { session_id: failureId } },
     { name: 'different assistant response', assistant: { api_error_status: 401 } },
+    {
+      name: 'a terminal status differing from the witnessed permission rejection',
+      status: 403,
+      result: { api_error_status: 400 },
+    },
+    {
+      name: 'a permission response with the wrong assistant error',
+      status: 403,
+      assistant: { error: 'unknown' },
+    },
+    {
+      name: 'an authentication rejection',
+      assistant: { api_error_status: 401, error: 'authentication_failed' },
+      result: { api_error_status: 401 },
+    },
+    {
+      name: 'an unprocessable request',
+      assistant: { api_error_status: 422 },
+      result: { api_error_status: 422 },
+    },
     { name: 'unrecognized frame', beforeFailure: { type: 'unknown' } },
     { name: 'unrecognized status', beforeFailure: { status: 'unknown' } },
     { name: 'extra bookkeeping payload', beforeFailure: { request: {} } },
@@ -198,7 +223,7 @@ describe('a positively identified native API rejection', () => {
       beforeFailure: { user_message_uuids: [failureId] },
     },
     { name: 'actual tool work', frames: [[call('tool-before-error', 1)]] },
-  ])('refuses $name', async (options) => {
+  ] as const)('refuses $name', async (options) => {
     const { provider: native, fake } = provider(failedTurn(options));
     const { host } = fakeHost();
     const settleFailure = vi.fn();
@@ -251,11 +276,14 @@ describe('a positively identified native API rejection', () => {
     },
   );
 
-  it('keeps older hosts fail closed without the settlement capability', async () => {
-    const { provider: native, fake } = provider(failedTurn());
-    await expect(native.run(turnInput(), fakeHost().host)).rejects.toThrow(/rejected.*400/u);
-    expect(fake.launches[0]?.terminate.aborted).toBe(true);
-  });
+  it.each([400, 403] as const)(
+    'keeps older hosts fail closed on %i without the settlement capability',
+    async (status) => {
+      const { provider: native, fake } = provider(failedTurn({ status }));
+      await expect(native.run(turnInput(), fakeHost().host)).rejects.toThrow(`HTTP ${status}`);
+      expect(fake.launches[0]?.terminate.aborted).toBe(true);
+    },
+  );
 });
 
 describe('NativeRuntimeProvider', () => {

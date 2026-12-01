@@ -114,6 +114,39 @@ function captureFinal(value: TManagedTurnResult): { id: string; content: string;
   return { id: frame.id, content: frame.content, timestamp: frame.timestamp };
 }
 
+/** Read only the provider's own data fields, without invoking accessors or echoing its output. */
+function captureTerminalFailure(
+  failure: unknown,
+): { messageId: string; status: 400 | 403 } | undefined {
+  try {
+    if (
+      typeof failure !== 'object' ||
+      failure === null ||
+      Object.getPrototypeOf(failure) !== Object.prototype
+    )
+      return undefined;
+    const fields = Object.getOwnPropertyDescriptors(failure);
+    const { kind, messageId: identity, status: reportedStatus } = fields;
+    const messageId: unknown = identity?.value;
+    const status: unknown = reportedStatus === undefined ? 400 : reportedStatus.value;
+    if (
+      Reflect.ownKeys(fields).length !== (reportedStatus === undefined ? 2 : 3) ||
+      kind?.enumerable !== true ||
+      kind.value !== 'api-rejected' ||
+      identity?.enumerable !== true ||
+      typeof messageId !== 'string' ||
+      !/^[a-zA-Z0-9_-]{1,96}$/u.test(messageId) ||
+      (reportedStatus !== undefined && !reportedStatus.enumerable) ||
+      (status !== 400 && status !== 403)
+    )
+      return undefined;
+    return { messageId, status };
+  } catch {
+    // A provider object's inspection hooks can fail with arbitrary errors.
+    return undefined;
+  }
+}
+
 function invalidCacheCount(value: number | undefined): boolean {
   return value !== undefined && (!Number.isSafeInteger(value) || value < 0);
 }
@@ -374,18 +407,10 @@ export async function executeManagedRun(input: {
     const settleFailure = (failure: IManagedTurnFailure): Error => {
       try {
         assertOpen();
-        const saved = structuredClone(failure);
-        if (
-          attemptedTools ||
-          !saved ||
-          Object.getPrototypeOf(saved) !== Object.prototype ||
-          Object.keys(saved).length !== 2 ||
-          saved.kind !== 'api-rejected' ||
-          typeof saved.messageId !== 'string' ||
-          !/^[a-zA-Z0-9_-]{1,96}$/u.test(saved.messageId)
-        )
+        const saved = attemptedTools ? undefined : captureTerminalFailure(failure);
+        if (saved === undefined)
           throw unavailable('Managed provider reported an invalid terminal failure');
-        const error = new Error('The native API rejected the request (HTTP 400).');
+        const error = new Error(`The native API rejected the request (HTTP ${saved.status}).`);
         attestedFailure = { messageId: saved.messageId, error };
         return error;
       } catch (error) {
