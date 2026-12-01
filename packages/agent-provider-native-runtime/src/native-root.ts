@@ -3,7 +3,7 @@ import { isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import installLock from '../native-runtime/package-lock.json' with { type: 'json' };
-import installManifest from '../native-runtime/package.json' with { type: 'json' };
+import installManifest from '../native-runtime/install-manifest.json' with { type: 'json' };
 
 import {
   nativePlatformKey,

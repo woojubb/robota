@@ -12,9 +12,9 @@ machine into a directory outside the repository (owner-only; created if absent):
 pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root <dir>
 ```
 
-The script copies `native-runtime/package.json` and `native-runtime/package-lock.json` into the
-root, runs `npm ci --ignore-scripts` there, and verifies the result the same way the provider does
-before every turn. A host passes the same directory as `nativeRoot`.
+The script writes `native-runtime/install-manifest.json` as `package.json` in the install root and
+copies the pinned `package-lock.json` beside it. It runs `npm ci --ignore-scripts` there and verifies
+the result with the same checks the provider uses. A host passes the same directory as `nativeRoot`.
 
 ## CLI entry
 
@@ -61,6 +61,7 @@ NATIVE_RUNTIME_ROOT=<dir> pnpm --filter @robota-sdk/agent-provider-native-runtim
 
 ## Changing the pin
 
-Edit `native-runtime/package.json`, regenerate its lockfile with
-`npm install --package-lock-only --ignore-scripts` in a scratch copy, update the checksum table in
-`src/native-executable.ts` from the new SDK manifest, reinstall the root and run the qualification.
+Edit `native-runtime/install-manifest.json` and copy it to `package.json` beside a scratch copy of
+the lockfile. Regenerate the lockfile there with `npm install --package-lock-only --ignore-scripts`
+and copy the result back. Update the checksum table in `src/native-executable.ts` from the new SDK
+manifest, reinstall the root and run the qualification.
