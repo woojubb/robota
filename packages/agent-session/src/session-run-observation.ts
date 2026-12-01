@@ -210,7 +210,7 @@ function forwardedCompleteUsage(
   observation: Record<string, unknown>,
 ): Pick<
   IProviderCallTraceObservation,
-  'promptTokens' | 'completionTokens' | 'totalTokens' | 'cacheReadTokens' | 'cacheWriteTokens'
+  'promptTokens' | 'completionTokens' | 'totalTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'billedCostUsd'
 > {
   const { promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheWriteTokens } =
     observation;
@@ -228,10 +228,15 @@ function forwardedCompleteUsage(
     (cacheWriteTokens === undefined || isCount(cacheWriteTokens)) &&
     ((cacheReadTokens as number | undefined) ?? 0) + ((cacheWriteTokens as number | undefined) ?? 0) <=
       promptTokens;
+  const { billedCostUsd } = observation;
   return {
     promptTokens,
     completionTokens,
     totalTokens,
+    ...(observation['disposition'] === 'invoked' &&
+      (billedCostUsd === null ||
+        (typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0)) &&
+      { billedCostUsd }),
     ...(cacheOk && cacheReadTokens !== undefined && { cacheReadTokens: cacheReadTokens as number }),
     ...(cacheOk &&
       cacheWriteTokens !== undefined && { cacheWriteTokens: cacheWriteTokens as number }),

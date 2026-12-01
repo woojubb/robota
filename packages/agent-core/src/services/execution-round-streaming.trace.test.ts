@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { callProviderWithCache } from './execution-round-provider.js';
 import { callRoundProviderWithEvents } from './execution-round-streaming.js';
+import { attestProviderBilledCost } from './provider-call-usage.js';
 
 vi.mock('./execution-round-provider.js', () => ({ callProviderWithCache: vi.fn() }));
 
@@ -92,6 +93,37 @@ describe('provider-call completion observations', () => {
     });
     expect(typeof completion['callId']).toBe('string');
     expect(JSON.stringify(completion)).not.toContain('private response');
+  });
+
+  it('carries a live attested charge only for an invoked call', async () => {
+    const reply = {
+      role: 'assistant',
+      content: 'private response',
+      metadata: {
+        usageProvenance: 'complete',
+        promptTokens: 1,
+        completionTokens: 2,
+        totalTokens: 3,
+        billedCostUsd: 4,
+      },
+    };
+    const attested = attestProviderBilledCost({ ...reply } as never, 0);
+
+    for (const { response, disposition, expected } of [
+      { response: attested, disposition: 'invoked', expected: 0 },
+      { response: attested, disposition: 'cache-hit', expected: undefined },
+      { response: reply, disposition: 'invoked', expected: undefined },
+    ] as const) {
+      vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
+        args[7]?.(disposition, 'private-model');
+        return response as never;
+      });
+      const { call, events } = runProviderCall();
+      await call();
+      const completions = events.filter((event) => event.name === 'provider_call_completed');
+      expect(completions).toHaveLength(1);
+      expect(completions[0]?.data['billedCostUsd']).toBe(expected);
+    }
   });
 
   it('carries an adapter-attested providerRequestId only for an invoked call', async () => {

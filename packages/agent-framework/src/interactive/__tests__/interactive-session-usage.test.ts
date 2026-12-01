@@ -322,6 +322,24 @@ describe('attributeTurnModels pricing', () => {
     expect(cached?.costUsd).toBeCloseTo((100 * 2 + 900 * 0.2 + 100 * 10) / 1_000_000, 10);
   });
 
+  it.each([0, 0.25, null])('uses the billed amount (%s) ahead of an available list price', (billedCostUsd) => {
+    const call = {
+      outcome: 'success',
+      disposition: 'invoked',
+      providerId: 'gateway',
+      usageProvenance: 'complete',
+      promptTokens: 20,
+      completionTokens: 10,
+    };
+    const { modelShares } = attributeTurnModels([
+      { ...call, modelId: 'main-model', billedCostUsd },
+      { ...call, modelId: 'plain-model' },
+    ]);
+    const share = modelShares?.find(({ modelId }) => modelId === 'main-model');
+    expect(share?.costUsd).toBe(billedCostUsd ?? undefined);
+    expect(share?.costStatus).toBe(billedCostUsd === null ? 'unknown' : 'estimated');
+  });
+
   it('prices each call on its own so a tiered model is not charged the long-prompt rate for a summed total', () => {
     const call = (modelId: string) => ({
       outcome: 'success',

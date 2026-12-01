@@ -33,7 +33,7 @@ import {
 import { PendingInputQueue } from './interactive-session-pending-queue.js';
 import { capturePostTurnMemory } from './interactive-session-post-turn-memory.js';
 import { executePromptTurn, promptTurnAttribution } from './interactive-session-prompt.js';
-import { estimateProviderCallCost } from './interactive-session-execution.js';
+import { providerCallCost } from './interactive-session-execution.js';
 import { ToolAppViewStore, pickToolAppView } from './interactive-session-app-views.js';
 import { STREAMING_FLUSH_INTERVAL_MS } from './interactive-session-streaming.js';
 import {
@@ -547,7 +547,9 @@ export class SessionExecutionController {
                   promptTokens: observation.promptTokens,
                   completionTokens: observation.completionTokens,
                   totalTokens: observation.totalTokens,
-                  estimatedCostUsd: estimateProviderCallCost(observation) ?? null,
+                  ...(typeof observation.billedCostUsd === 'number'
+                    ? { billedCostUsd: observation.billedCostUsd, estimatedCostUsd: null }
+                    : { estimatedCostUsd: providerCallCost(observation) ?? null }),
                   ...(observation.cacheReadTokens !== undefined && {
                     cacheReadTokens: observation.cacheReadTokens,
                   }),

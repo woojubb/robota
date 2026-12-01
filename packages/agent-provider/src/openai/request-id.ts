@@ -2,7 +2,7 @@ import type { TUniversalMessage } from '@robota-sdk/agent-core';
 
 /** The subset of the OpenAI SDK's `APIPromise` this module depends on. */
 interface IWithResponseCapable<T> {
-  withResponse?: () => Promise<{ data: T; request_id?: string | null }>;
+  withResponse?: () => Promise<{ data: T; request_id?: string | null; response?: { url: string } }>;
 }
 
 /**
@@ -12,11 +12,12 @@ interface IWithResponseCapable<T> {
  */
 export async function awaitWithProviderRequestId<T>(
   call: PromiseLike<T> & IWithResponseCapable<T>,
-): Promise<{ data: T; providerRequestId?: string }> {
+): Promise<{ data: T; providerRequestId?: string; responseUrl?: string }> {
   if (typeof call.withResponse === 'function') {
-    const { data, request_id } = await call.withResponse();
+    const { data, request_id, response } = await call.withResponse();
     return {
       data,
+      ...(response?.url && { responseUrl: response.url }),
       ...(typeof request_id === 'string' && request_id.length > 0 && { providerRequestId: request_id }),
     };
   }

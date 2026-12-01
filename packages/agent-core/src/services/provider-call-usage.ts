@@ -7,10 +7,26 @@ export interface IVerifiedProviderCallUsage {
   readonly promptTokens?: number;
   readonly completionTokens?: number;
   readonly totalTokens?: number;
+  /** Provider-reported charge for this response. Null marks a missing or invalid charge. */
+  readonly billedCostUsd?: number | null;
   /** The part of `promptTokens` served from the provider's prompt cache, when it was reported. */
   readonly cacheReadTokens?: number;
   /** The part of `promptTokens` the provider wrote into its prompt cache, when it was reported. */
   readonly cacheWriteTokens?: number;
+}
+
+// Keep the attestation on the live response, outside serialized messages and arbitrary metadata.
+const billedCosts = new WeakMap<TUniversalMessage, number | null>();
+
+/** Attest a charge from an adapter that verified the billing response's origin. */
+export function attestProviderBilledCost<T extends TUniversalMessage>(
+  message: T,
+  cost: number | null | undefined,
+): T {
+  if (cost === null || (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0)) {
+    billedCosts.set(message, cost);
+  }
+  return message;
 }
 
 function safeCount(value: unknown): value is number {
@@ -21,7 +37,7 @@ function safeCount(value: unknown): value is number {
 export function verifiedProviderCallUsage(message: TUniversalMessage | undefined): IVerifiedProviderCallUsage {
   const marker = message?.metadata?.['usageProvenance'];
   if (marker === 'partial') return { provenance: 'partial' };
-  if (marker !== 'complete') return { provenance: 'absent' };
+  if (message === undefined || marker !== 'complete') return { provenance: 'absent' };
 
   const topLevel = (message as TUniversalMessage & {
     usage?: {
@@ -32,7 +48,7 @@ export function verifiedProviderCallUsage(message: TUniversalMessage | undefined
       cacheWriteTokens?: unknown;
     };
   }).usage;
-  const metadata = message?.metadata;
+  const metadata = message.metadata;
   const promptTokens = topLevel?.promptTokens ?? metadata?.['promptTokens'] ?? metadata?.['inputTokens'];
   const completionTokens = topLevel?.completionTokens ?? metadata?.['completionTokens'] ?? metadata?.['outputTokens'];
   const totalTokens = topLevel?.totalTokens ?? metadata?.['totalTokens'];
@@ -45,11 +61,13 @@ export function verifiedProviderCallUsage(message: TUniversalMessage | undefined
     (totalTokens !== undefined && totalTokens !== promptTokens + completionTokens)
   ) return { provenance: 'absent' };
 
+  const billedCostUsd = billedCosts.get(message);
   return {
     provenance: 'complete',
     promptTokens,
     completionTokens,
     totalTokens: promptTokens + completionTokens,
+    ...(billedCostUsd !== undefined && { billedCostUsd }),
     ...attestedCacheCounts(promptTokens, cacheReadTokens, cacheWriteTokens),
   };
 }

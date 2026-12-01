@@ -12,6 +12,7 @@ Aggregating, exporting and delivering spans and metrics belong to the host's Ope
 
 - The projection carries only what the batch carries. A trace batch is content-free, and so is its
   projection: no prompt, completion, tool argument or tool result can appear in a span or metric.
+  A charge attested by the provider retains its billed provenance on the call span.
 - Span identity is Robota's identity. Every span keeps the trace and span ID Robota minted and sent in
   `traceparent`, and every child's parent is the prompt root, so a recipient's spans join the trace.
   A host whose `TracerProvider` does not use the structural ID generator keeps the trace and parent
