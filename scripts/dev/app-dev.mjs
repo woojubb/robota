@@ -20,18 +20,51 @@ import { homedir } from 'node:os';
 const useWorkspaceSdk = process.argv.slice(2).includes('--workspace-sdk');
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const appRoot = join(repoRoot, 'apps', 'agent-app');
+const output = join(appRoot, 'dist');
 const environment = robotaEnvironment({ ...process.env }, process.env.HOME ?? homedir());
-const build = spawnSync('pnpm', ['--filter', '@robota-sdk/agent-app...', 'build'], {
-  cwd: repoRoot,
-  env: environment,
-  stdio: 'inherit',
-});
-if (build.error) process.stderr.write(`app:dev: could not run pnpm: ${build.error.message}\n`);
-if (build.status !== 0) process.exit(build.status ?? 1);
+
+function pnpm(args) {
+  const build = spawnSync('pnpm', args, { cwd: repoRoot, env: environment, stdio: 'inherit' });
+  if (build.error) process.stderr.write(`app:dev: could not run pnpm: ${build.error.message}\n`);
+  if (build.status !== 0) process.exit(build.status ?? 1);
+}
+
+if (useWorkspaceSdk) {
+  const development = join(appRoot, 'node_modules', '.cache', 'workspace-sdk');
+  // Keep source-mode artifacts outside the packaged app's dist directory.
+  pnpm([
+    '--filter',
+    '@robota-sdk/agent-gui-web',
+    'exec',
+    'vite',
+    'build',
+    '--mode',
+    'workspace-sdk',
+    '--outDir',
+    join(development, 'renderer'),
+  ]);
+  pnpm([
+    '--filter',
+    '@robota-sdk/agent-app',
+    'exec',
+    'node',
+    '--import',
+    join(repoRoot, 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs'),
+    '--import',
+    join(repoRoot, 'scripts', 'dev', 'workspace-sdk.mjs'),
+    'scripts/build-electron.mjs',
+    '--workspace-sdk',
+  ]);
+} else {
+  pnpm(['--filter', '@robota-sdk/agent-app...', 'build']);
+}
 
 /** The `electron` package's main export is the path of its binary. */
 const electron = createRequire(join(appRoot, 'package.json'))('electron');
-const app = spawn(electron, [join(appRoot, 'dist', 'electron', 'main.js')], {
+const entry = useWorkspaceSdk
+  ? join(repoRoot, 'scripts', 'dev', 'electron-workspace-sdk.mjs')
+  : join(output, 'electron', 'main.js');
+const app = spawn(electron, [entry], {
   cwd: process.env.PRODUCT_DEV_CWD ?? process.env.INIT_CWD ?? process.cwd(),
   env: {
     ...environment,
