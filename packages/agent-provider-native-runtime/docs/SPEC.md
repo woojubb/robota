@@ -20,7 +20,9 @@ bundle, and the user supplies the separately installed runtime and their own sub
   anything else is refused before the process receives any input. A different tool set leaves the
   original conversation usable with its unchanged tools, while other mismatches end it. After
   reconstruction, the provider accepts only the host's verified position and the exact private
-  native transcript for that binding and provider route.
+  native transcript for that binding and provider route. A verified terminal API rejection before
+  streamed output or tool activity preserves live continuation once the host records the failure.
+  Restart also requires the saved failure and journal to match the private transcript position.
 - The native runtime's only tools are the host's offered tools, reached through an in-process tool
   server. Its built-in tools, settings sources, plugins, skills, subagents and tool search are off,
   and its effective tool inventory must equal the host's mapped tools before the turn may continue.
@@ -55,8 +57,8 @@ bundle, and the user supplies the separately installed runtime and their own sub
   conversation in a first turn, a continuation the connection cannot fence, missing credentials, an
   unmappable tool set or an unverified executable. Selecting the provider reports a platform without
   a supported process sandbox before a turn can run.
-- A native process that speaks or calls back while no turn is active is in violation: the connection
-  closes and nothing continues on it.
+- Outside a turn, the connection accepts one lifecycle acknowledgement tied to the terminal result
+  by command and session identity. Any other message or callback closes the connection.
 - A frame naming a tool the host did not offer is refused before any host effect; at most a native
   model request may already have been made.
 - The host owns the lifetime of every native process and limits how many stay alive. The adapter
@@ -90,10 +92,9 @@ bundle, and the user supplies the separately installed runtime and their own sub
   the host's binding, not the process, is the authority for what the host recorded: it may lack a
   frame the cancel overtook or hold calls the host settled that the native runtime was told were
   stopped, but it must still contain everything the native runtime was given.
-- **Continuation only on the live process.** The native runtime holds context the host's normalized
-  history cannot faithfully rebuild, so a conversation continues only while the same process holds
-  it, fenced by the host's connection binding; once the process is gone the host history cannot
-  stand in for it.
+- **Continuation requires native context.** The native runtime holds context the host’s normalized
+  history cannot faithfully rebuild. Live turns use the same process under the host’s binding.
+  Restart uses the private native transcript at the host’s verified position.
 - **Identity over order.** Calls are matched by the native call identity the executable sends with
   each in-process tool call, not by name or position. That identity is an observed property of the
   pinned executable rather than a documented guarantee, so its absence fails the turn.

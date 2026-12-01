@@ -337,9 +337,9 @@ export class NativeConnection implements INativeTurnConnection {
 
   /**
    * Run one turn on the process: send `prompt`, wait for the native result and verify it. On
-   * success the connection records the committed prefix it now holds; a turn the host cancelled
-   * and the native runtime stopped cleanly keeps the process and rethrows the interruption; on any
-   * other failure the process is killed and the connection closed.
+   * success the connection records the committed prefix. Confirmed interruptions and verified
+   * API rejections preserve the process and propagate the turn error. An unverified failure closes
+   * the connection and kills the process.
    */
   async runTurn(
     host: IManagedTurnHost,
@@ -415,7 +415,7 @@ export class NativeConnection implements INativeTurnConnection {
         };
         throw error;
       }
-      // A failed turn kills the native process at once; the session cannot continue it anyway.
+      // A failure without a verified boundary ends the live session.
       turn.latch(error);
       this.#shutdown();
       throw error;
