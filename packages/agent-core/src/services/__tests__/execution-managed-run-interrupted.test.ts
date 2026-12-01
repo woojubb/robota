@@ -130,6 +130,22 @@ describe('managed frame usage', () => {
   });
 
   it.each([
+    ['read', { cacheReadTokens: 0 }],
+    ['write', { cacheWriteTokens: 0 }],
+    ['legacy', {}],
+  ])('preserves the %s usage convention when the token total is zero', async (_kind, cache) => {
+    const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, ...cache };
+    const f = setup(async (_input, host) => {
+      await host.emit({ kind: 'usage', frameId: 'first', usage });
+      return finalReply();
+    });
+    await expect(f.execute()).resolves.toMatchObject({ success: true });
+    expect(f.history().at(-1)?.metadata?.usage).toEqual(
+      Object.keys(cache).length ? usage : undefined,
+    );
+  });
+
+  it.each([
     { cacheReadTokens: -1 },
     { cacheWriteTokens: 0.5 },
     { cacheReadTokens: 5, cacheWriteTokens: 4 },

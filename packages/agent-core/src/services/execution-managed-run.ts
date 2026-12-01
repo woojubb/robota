@@ -482,7 +482,9 @@ export async function executeManagedRun(input: {
         executionId,
         providerId: provider.name,
         modelId: selected.model,
-        ...(usage.totalTokens > 0 && { usage: { ...usage } }),
+        ...((usage.totalTokens > 0 ||
+          usage.cacheReadTokens !== undefined ||
+          usage.cacheWriteTokens !== undefined) && { usage: { ...usage } }),
       },
     });
     const savedFinal = store.getMessages().at(-1)!;
