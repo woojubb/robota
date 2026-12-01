@@ -69,27 +69,27 @@ describe('the private CLI entry composition', () => {
         providerDefinitions.at(-1)?.createProvider({
           ...PROFILE,
           baseURL: 'http://127.0.0.1:4100',
-          apiKeyEnv: 'NATIVE_RUNTIME_LOOPBACK_TOKEN',
         }),
-      ).toThrow('reserved for the owner-local native fixture');
+      ).toThrow('the native model service requires');
     } finally {
       platform.mockRestore();
     }
   });
   it('uses the fixture credential only for the private entry and the exact referenced endpoint', () => {
     const endpoint = 'http://127.0.0.1:4100/';
+    const credentialEnv = 'OWNER_NATIVE_FIXTURE_TOKEN';
     const { providerDefinitions } = composeNativeCli(
       ['node', 'entry'],
       { NATIVE_RUNTIME_ROOT: '/fixture/runtime' },
       undefined,
-      { endpoint, credential: 'synthetic-fixture-credential' },
+      { endpoint, credential: 'synthetic-fixture-credential', credentialEnv },
     );
     const fixture = providerDefinitions.at(-1);
     const config = {
       name: 'native-runtime',
       model: 'fixture-model',
       baseURL: endpoint,
-      apiKeyEnv: 'NATIVE_RUNTIME_LOOPBACK_TOKEN',
+      apiKeyEnv: credentialEnv,
     };
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     try {

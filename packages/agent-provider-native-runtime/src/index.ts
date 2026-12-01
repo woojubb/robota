@@ -11,8 +11,6 @@ export {
 export {
   createNativeRuntimeProviderDefinition,
   NATIVE_RUNTIME_PROVIDER_TYPE,
-  NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV,
-  NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV,
 } from './provider-definition.js';
 export { PINNED_NATIVE_RUNTIME, type IVerifiedExecutable } from './native-executable.js';
 export {

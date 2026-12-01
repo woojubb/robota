@@ -10,12 +10,11 @@ import {
 
 /** The provider profile `type` that selects the native runtime. */
 export const NATIVE_RUNTIME_PROVIDER_TYPE = 'native-runtime';
-export const NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV = 'NATIVE_RUNTIME_LOOPBACK_ENDPOINT';
-export const NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV = 'NATIVE_RUNTIME_LOOPBACK_TOKEN';
 
 export interface INativeRuntimeLoopbackFixture {
   readonly endpoint: string;
   readonly credential: string;
+  readonly credentialEnv: string;
 }
 
 interface INativeRuntimeProviderDefinition extends IProviderDefinition<IManagedRunProvider> {
@@ -35,12 +34,15 @@ export function createNativeRuntimeProviderDefinition(
     'nativeRoot' | 'scratchRoot' | 'onStderr' | 'restartStorage'
   > & {
     readonly loopbackFixture?: INativeRuntimeLoopbackFixture;
+    readonly reservedCredentialEnv?: string;
   },
 ): INativeRuntimeProviderDefinition {
-  const { loopbackFixture, ...providerOptions } = options;
+  const { loopbackFixture, reservedCredentialEnv, ...providerOptions } = options;
   if (
     loopbackFixture !== undefined &&
-    (!isLoopbackDestination(loopbackFixture.endpoint) || loopbackFixture.credential.length === 0)
+    (!isLoopbackDestination(loopbackFixture.endpoint) ||
+      loopbackFixture.credential.length === 0 ||
+      !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(loopbackFixture.credentialEnv))
   )
     throw refusal(
       NATIVE_RUNTIME_PROVIDER_TYPE,
@@ -70,20 +72,19 @@ export function createNativeRuntimeProviderDefinition(
     },
     createProvider: (config) => {
       assertSupportedRoot(config.name);
-      const dedicatedToken = config.apiKeyEnv === NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV;
       if (loopbackFixture !== undefined) {
         if (
           config.baseURL !== loopbackFixture.endpoint ||
-          !dedicatedToken ||
+          config.apiKeyEnv !== loopbackFixture.credentialEnv ||
           config.apiKeyRef !== undefined ||
           config.apiKey !== undefined
         )
           throw refusal(
             config.name,
-            'the native fixture requires its exact endpoint and the $ENV:NATIVE_RUNTIME_LOOPBACK_TOKEN reference',
+            'the native fixture requires its exact endpoint and dedicated environment reference',
           );
       } else {
-        if (dedicatedToken)
+        if (reservedCredentialEnv !== undefined && config.apiKeyEnv === reservedCredentialEnv)
           throw refusal(
             config.name,
             'the loopback credential is reserved for the owner-local native fixture',

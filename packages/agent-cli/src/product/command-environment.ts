@@ -8,16 +8,15 @@
  */
 import { ENV_REFERENCE_PREFIX, type TProviderDefinition } from '@robota-sdk/agent-core';
 import {
-  NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV,
-  NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV,
-} from '@robota-sdk/agent-provider-native-runtime';
-import {
   inspectSettingsLayers,
   readMergedProviderSettings,
   type TSettingsSource,
 } from '@robota-sdk/agent-framework';
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+export const NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV = 'NATIVE_RUNTIME_LOOPBACK_ENDPOINT';
+export const NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV = 'NATIVE_RUNTIME_LOOPBACK_TOKEN';
 
 export const NATIVE_FIXTURE_ENVIRONMENT = [
   NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV,

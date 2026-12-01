@@ -13,7 +13,7 @@ import { composeNativeCli } from '../../packages/agent-provider-native-runtime/s
 import {
   NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV,
   NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV,
-} from '../../packages/agent-provider-native-runtime/src/provider-definition.ts';
+} from '../../packages/agent-cli/src/product/command-environment.ts';
 
 // The product executable's own policy, which an embedding entry applies for itself: SIGUSR1 must not
 // open the Node inspector of a process that holds a credential.
@@ -25,7 +25,7 @@ delete process.env[NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV];
 if ((endpoint === undefined) !== (credential === undefined))
   throw new Error('Set both native loopback fixture environment variables.');
 const loopbackFixture = endpoint !== undefined && credential !== undefined
-  ? { endpoint, credential }
+  ? { endpoint, credential, credentialEnv: NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV }
   : undefined;
 const productRuntime = resolveCliRuntimeContext({});
 const storage =
