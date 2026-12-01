@@ -66,7 +66,11 @@ import {
   warnSealingKeyMismatch,
   type ISecureOutput,
 } from './sealing-key-warning.js';
-import { createStoreMigrationSteps, type IStoreMigrationStepOptions } from './migration-steps.js';
+import {
+  createStoreMigrationSteps,
+  reportLegacyManagedJournals,
+  type IStoreMigrationStepOptions,
+} from './migration-steps.js';
 import { unlockAtTerminal } from './secure-conversations.js';
 
 import type { ISecretTerminalSession } from '../devices/secret-terminal.js';
@@ -644,6 +648,15 @@ async function migrateUnder(
     options.stderr('Secure conversations cannot be enabled while another product process or migration is active or uncertain. Close every current-version process and try again.\n');
     return EXIT_FAILED;
   }
+  if (activation !== undefined) {
+    const journals = reportLegacyManagedJournals(runtime);
+    if (!journals.complete) {
+      options.stderr(
+        `Secure conversations cannot be enabled while managed execution journals remain.\n${journals.lines.join('\n')}\n`,
+      );
+      return EXIT_INCOMPLETE;
+    }
+  }
   if (refuseOthers(found, options, 'this')) return EXIT_FAILED;
   // What is left are processes that cannot be checked, accepted only by typing `proceed`; anything
   // else that appears stops the run.
@@ -745,6 +758,9 @@ export async function runSecureEnable(
           await importSealedUserArchive(runtime, holder, context.recheckPresence);
           await importSealedProjectArchives(runtime, holder, context.recheckPresence);
           context.recheckPresence();
+          if (!reportLegacyManagedJournals(runtime).complete) {
+            throw new Error('Managed execution journals appeared during secure preparation.');
+          }
           writeProductConversationMode(runtime.layout.userRoot, 'preparing', 'secure');
         },
       },

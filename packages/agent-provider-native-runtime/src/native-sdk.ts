@@ -11,6 +11,7 @@ export interface INativeUserMessage {
   readonly type: 'user';
   readonly message: { readonly role: 'user'; readonly content: string };
   readonly parent_tool_use_id: null;
+  readonly uuid?: string;
 }
 
 /** The native permission callback's options, reduced to what the provider checks. */
@@ -67,7 +68,7 @@ export interface INativeSpawnedProcess {
 }
 
 /** The query options the provider sets; the SDK accepts more, and none of the rest is used. */
-export interface INativeQueryOptions {
+interface INativeRunOptions {
   readonly abortController: AbortController;
   readonly cwd: string;
   readonly model: string;
@@ -100,7 +101,6 @@ export interface INativeQueryOptions {
       readonly onFailure: 'block';
     }[];
   };
-  readonly persistSession: false;
   readonly enableFileCheckpointing: false;
   readonly includePartialMessages: true;
   readonly pathToClaudeCodeExecutable: string;
@@ -108,8 +108,24 @@ export interface INativeQueryOptions {
   readonly env: Record<string, string>;
 }
 
+export type TNativeTranscriptOptions =
+  | { readonly persistSession: false }
+  | { readonly persistSession: true; readonly sessionId: string }
+  | { readonly persistSession: true; readonly resume: string }
+  | {
+      readonly persistSession: true;
+      readonly resume: string;
+      readonly forkSession: true;
+      readonly resumeSessionAt: string;
+      readonly resumeDropsTurn: string;
+    };
+
+export type INativeQueryOptions = INativeRunOptions & TNativeTranscriptOptions;
+
 /** The query handle: native messages arrive untyped and are checked by the turn. */
 export interface INativeQuery extends AsyncIterable<unknown> {
+  /** Stop the turn the process is running and keep the process for the next user message. */
+  interrupt(): Promise<unknown>;
   close(): void;
 }
 

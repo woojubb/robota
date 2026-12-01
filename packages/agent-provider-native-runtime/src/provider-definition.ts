@@ -1,6 +1,8 @@
 import type { IManagedRunProvider, IProviderDefinition } from '@robota-sdk/agent-core';
 
-import { isLoopbackDestination } from './native-process.js';
+import { assertSandboxAvailable, isLoopbackDestination } from './native-process.js';
+import { verifyInstallRoot } from './native-root.js';
+import { refusal } from './refusal.js';
 import {
   NativeRuntimeProvider,
   type INativeRuntimeProviderOptions,
@@ -8,6 +10,10 @@ import {
 
 /** The provider profile `type` that selects the native runtime. */
 export const NATIVE_RUNTIME_PROVIDER_TYPE = 'native-runtime';
+
+interface INativeRuntimeProviderDefinition extends IProviderDefinition<IManagedRunProvider> {
+  assertInstalled(profile: string): void;
+}
 
 /**
  * The definition a local host adds to its own provider registry. The profile holds a credential
@@ -19,25 +25,45 @@ export const NATIVE_RUNTIME_PROVIDER_TYPE = 'native-runtime';
 export function createNativeRuntimeProviderDefinition(
   options: Pick<
     INativeRuntimeProviderOptions,
-    'nativeRoot' | 'network' | 'scratchRoot' | 'onStderr'
+    'nativeRoot' | 'network' | 'scratchRoot' | 'onStderr' | 'restartStorage'
   >,
-): IProviderDefinition<IManagedRunProvider> {
+): INativeRuntimeProviderDefinition {
+  const assertSupportedRoot = (profile: string): string => {
+    assertSandboxAvailable(profile);
+    if (process.versions.bun !== undefined)
+      throw refusal(profile, 'use the Node CLI from npm to load the external native SDK');
+    if (options.nativeRoot === undefined || options.nativeRoot.trim() === '')
+      throw refusal(profile, 'set NATIVE_RUNTIME_ROOT to the installed native runtime directory');
+    return options.nativeRoot;
+  };
   return {
     type: NATIVE_RUNTIME_PROVIDER_TYPE,
-    displayName: 'Native runtime (private)',
+    displayName: 'Native runtime',
     description:
-      'Runs the pinned local native agent runtime as a managed run under the host journal.',
+      'Runs the pinned local native agent runtime using an environment credential reference.',
     category: 'cloud-paid',
     requiresApiKey: true,
+    connectionMethods: ['api-key'],
+    setupSteps: [{ key: 'model', title: 'Native runtime model', required: true }],
     destinationEnvironment: [],
-    createProvider: (config) =>
-      new NativeRuntimeProvider({
+    assertInstalled: (profile) => {
+      verifyInstallRoot(profile, assertSupportedRoot(profile));
+    },
+    createProvider: (config) => {
+      assertSupportedRoot(config.name);
+      if (!config.apiKeyEnv && config.apiKeyRef === undefined)
+        throw refusal(config.name, 'configure a credential reference using $ENV:VARIABLE_NAME');
+      return new NativeRuntimeProvider({
         ...options,
         network:
           options.network ?? (isLoopbackDestination(config.baseURL) ? 'loopback' : 'model-service'),
         name: config.name,
         credential: config.apiKey,
+        credentialReference: config.apiKeyRef
+          ? ['key-reference', config.apiKeyRef.service, config.apiKeyRef.account]
+          : ['environment-reference', config.apiKeyEnv!],
         ...(config.baseURL !== undefined ? { baseURL: config.baseURL } : {}),
-      }),
+      });
+    },
   };
 }

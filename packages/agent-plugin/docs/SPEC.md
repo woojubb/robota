@@ -31,7 +31,9 @@ bus, or any provider or tool infrastructure — those, and hook dispatch on a re
   (only `memory` is implemented); selecting any other throws a `ConfigurationError` at construction
   rather than accepting metrics it cannot keep.
 - `LimitsPlugin` exposes a rate limiter (tokens/requests/cost) and an orthogonal per-run
-  cumulative cost budget, tracked independently and reset independently of each other.
+  cumulative cost budget, tracked independently and reset independently of each other. The budget
+  refuses a new turn after observed priced requests reach the cap. Unpriced requests and costs
+  incurred during a turn already admitted can leave actual spend above that threshold.
 - Storage and rate-limiting behavior is injected via option objects rather than requiring
   subclassing, so a consumer supplies a custom backend without extending plugin internals.
 - `WebhookPlugin` signs outgoing payloads (HMAC) using a browser-compatible signing library kept

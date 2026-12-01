@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net';
 
 /** One block of a simulated model reply. */
 export type TSimulatedBlock =
-  | { readonly type: 'text'; readonly text: string }
+  /** With `wordDelayMs`, the text streams one word at a time, so a turn can be cancelled mid-reply. */
+  | { readonly type: 'text'; readonly text: string; readonly wordDelayMs?: number }
   | {
       readonly type: 'tool_use';
       readonly id: string;
@@ -13,6 +14,7 @@ export type TSimulatedBlock =
 
 export interface ISimulatedReply {
   readonly blocks: readonly TSimulatedBlock[];
+  readonly cacheUsage?: { readonly readTokens: number; readonly writeTokens: number };
 }
 
 /** What the simulated service saw: enough to check routing, credentials and the offered tools. */
@@ -102,8 +104,8 @@ async function streamReply(
       usage: {
         input_tokens: 12,
         output_tokens: 1,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: reply.cacheUsage?.writeTokens ?? 0,
+        cache_read_input_tokens: reply.cacheUsage?.readTokens ?? 0,
       },
     },
   });
@@ -115,11 +117,18 @@ async function streamReply(
         index,
         content_block: { type: 'text', text: '' },
       });
-      send('content_block_delta', {
-        type: 'content_block_delta',
-        index,
-        delta: { type: 'text_delta', text: block.text },
-      });
+      const pieces =
+        block.wordDelayMs === undefined ? [block.text] : (block.text.match(/\S+\s*/g) ?? []);
+      for (const piece of pieces) {
+        // The client went away (the turn was cancelled): stop streaming.
+        if (response.destroyed) return;
+        send('content_block_delta', {
+          type: 'content_block_delta',
+          index,
+          delta: { type: 'text_delta', text: piece },
+        });
+        if (block.wordDelayMs !== undefined) await pause(block.wordDelayMs);
+      }
     } else {
       send('content_block_start', {
         type: 'content_block_start',
@@ -152,14 +161,16 @@ function replyMessage(id: string, model: string, reply: ISimulatedReply): unknow
     type: 'message',
     role: 'assistant',
     model,
-    content: reply.blocks.map((block) => (block.type === 'text' ? block : { ...block })),
+    content: reply.blocks.map((block) =>
+      block.type === 'text' ? { type: 'text', text: block.text } : { ...block },
+    ),
     stop_reason: reply.blocks.some((block) => block.type === 'tool_use') ? 'tool_use' : 'end_turn',
     stop_sequence: null,
     usage: {
       input_tokens: 12,
       output_tokens: 20,
-      cache_creation_input_tokens: 0,
-      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: reply.cacheUsage?.writeTokens ?? 0,
+      cache_read_input_tokens: reply.cacheUsage?.readTokens ?? 0,
     },
   };
 }

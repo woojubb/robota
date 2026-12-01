@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { callProviderWithCache } from './execution-round-provider.js';
 import { callRoundProviderWithEvents } from './execution-round-streaming.js';
-import { attestProviderBilledCost } from './provider-call-usage.js';
+import { attestProviderBilledCost, captureProviderCallSettlement } from './provider-call-usage.js';
 
 vi.mock('./execution-round-provider.js', () => ({ callProviderWithCache: vi.fn() }));
 
@@ -77,6 +77,7 @@ describe('provider-call completion observations', () => {
     };
     vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
       args[7]?.('invoked', 'private-model');
+      args[11]?.(captureProviderCallSettlement(response as never));
       return response as never;
     });
     const { call, events } = runProviderCall();
@@ -116,6 +117,7 @@ describe('provider-call completion observations', () => {
     ] as const) {
       vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
         args[7]?.(disposition, 'private-model');
+        if (disposition === 'invoked') args[11]?.(captureProviderCallSettlement(response as never));
         return response as never;
       });
       const { call, events } = runProviderCall();
@@ -134,6 +136,7 @@ describe('provider-call completion observations', () => {
     };
     vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
       args[7]?.('invoked', 'private-model');
+      args[11]?.(captureProviderCallSettlement(response as never));
       return response as never;
     });
     const { call, events } = runProviderCall();

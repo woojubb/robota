@@ -6,6 +6,7 @@ import type {
   IPluginOptions,
   IPluginStats,
   IPluginErrorContext,
+  IPluginExecutionRefusal,
 } from '../abstracts/abstract-plugin';
 import type { IPluginExecutionContext, IPluginContext } from '../abstracts/abstract-plugin-types';
 import type { ILogger } from '../utils/logger';
@@ -98,6 +99,11 @@ const HOOK_HANDLERS: Record<string, TPluginHookHandler> = {
       await plugin.beforeProviderCall(context.messages);
     }
   },
+  afterProviderCallCost: async (plugin, context) => {
+    if (context.providerCallCost) {
+      await plugin.afterProviderCallCost?.(toExecutionContext(context), context.providerCallCost);
+    }
+  },
   afterProviderCall: async (plugin, context) => {
     if (plugin.afterProviderCall && context.messages && context.responseMessage) {
       await plugin.afterProviderCall(context.messages, context.responseMessage);
@@ -128,6 +134,35 @@ const HOOK_HANDLERS: Record<string, TPluginHookHandler> = {
   },
 };
 
+/** Admission decisions block execution. An ordinary plugin exception remains advisory. */
+export async function checkPluginExecutionAdmission(
+  plugins: ReadonlyArray<TPluginWithHooks>,
+  context: IPluginExecutionContext,
+  logger: ILogger,
+): Promise<IPluginExecutionRefusal | void> {
+  for (const plugin of plugins) {
+    try {
+      const refusal = await plugin.checkExecutionAdmission?.({ ...context });
+      if (refusal?.error instanceof Error) return refusal;
+    } catch (error) {
+      warnHookFailure(logger, plugin, 'checkExecutionAdmission', error);
+    }
+  }
+}
+
+function warnHookFailure(
+  logger: ILogger,
+  plugin: TPluginWithHooks,
+  hookName: string,
+  error: unknown,
+): void {
+  logger.warn('Plugin hook failed', {
+    pluginName: plugin.name,
+    hookName,
+    error: error instanceof Error ? error.message : String(error),
+  });
+}
+
 /**
  * Dispatch a hook call to all plugins that implement it.
  * Uses a handler map instead of a switch for lower cyclomatic complexity.
@@ -153,11 +188,7 @@ export async function callPluginHook(
     try {
       await handler(plugin, context);
     } catch (error) {
-      logger.warn('Plugin hook failed', {
-        pluginName: plugin.name,
-        hookName,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      warnHookFailure(logger, plugin, hookName, error);
     }
   }
 }

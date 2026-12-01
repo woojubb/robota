@@ -3,7 +3,9 @@ import type { ISandboxClient } from '@robota-sdk/agent-tools';
 import type {
   IAIProvider,
   IToolWithEventService,
+  TExecutionProvider,
   TProviderCredentialResolver,
+  TProviderOwnership,
 } from '@robota-sdk/agent-core';
 import type { IPresetSurfaceOptions } from '../startup/preset-surface-options.js';
 import type {
@@ -25,6 +27,7 @@ import type {
 import type { createProjectSessionStore } from '@robota-sdk/agent-framework/node';
 import { HeadlessInteractionChannel } from '@robota-sdk/agent-framework';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
+import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
@@ -55,6 +58,14 @@ export interface IPrintModeSessionResolution {
   forkSession?: boolean;
 }
 
+/** What a managed provider's print run needs besides the provider; absent for a model-step run with no journal. */
+export interface IPrintModeManagedRun {
+  readonly executionJournals?: IExecutionJournalStore;
+  readonly helperProvider?: IAIProvider;
+  /** `'borrowed'`: the caller closes the provider, never the session. */
+  readonly providerOwnership?: TProviderOwnership;
+}
+
 /** Preset-resolved identity/persona the thin-shell CLI forwards into the headless session. */
 /**
  * ONE declaration. This used to be a hand-written copy of `IPresetSurfaceOptions`, and the
@@ -71,7 +82,7 @@ export async function runPrintMode(
   host: IFrameworkHost,
   cwd: string,
   args: IParsedCliArgs,
-  provider: IAIProvider,
+  provider: TExecutionProvider,
   sessionStore: ReturnType<typeof createProjectSessionStore>,
   backgroundTaskRunners: IBackgroundTaskRunner[],
   subagentRunnerFactory: ReturnType<typeof createChildProcessSubagentRunnerFactory>,
@@ -104,6 +115,8 @@ export async function runPrintMode(
   /** A print run checkpoints its edits like any session, so resuming it can rewind them. */
   editCheckpointStore?: IEditCheckpointStore,
   resolveProviderCredential?: TProviderCredentialResolver,
+  /** The journal and helper a managed provider's run needs, from `composeManagedRun`. */
+  managedRun: IPrintModeManagedRun = {},
 ): Promise<void> {
   const goalObjective = args.goal?.trim();
   let prompt = args.positional.join(' ').trim();
@@ -142,6 +155,15 @@ export async function runPrintMode(
     cwd,
     ...(livePromptTrace ? { livePromptTrace } : {}),
     provider,
+    ...(managedRun.executionJournals !== undefined
+      ? { executionJournals: managedRun.executionJournals }
+      : {}),
+    ...(managedRun.helperProvider !== undefined
+      ? { helperProvider: managedRun.helperProvider }
+      : {}),
+    ...(managedRun.providerOwnership !== undefined
+      ? { providerOwnership: managedRun.providerOwnership }
+      : {}),
     shellExec: (command, env) =>
       runShellCommand(command, commandEnvironment(productRuntime.environment), env),
     ...(providerErrorGuidance !== undefined ? { providerErrorGuidance } : {}),

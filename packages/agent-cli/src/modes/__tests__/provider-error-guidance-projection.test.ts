@@ -57,4 +57,17 @@ describe('serve and MCP provider recovery guidance', () => {
     expect('executionJournals' in options && options.executionJournals).toBe(executionJournals);
     expect('helperProvider' in options && options.helperProvider).toBe(helperProvider);
   });
+
+  it('forwards provider ownership, so a session never closes the provider the run shares', () => {
+    const options = buildServeSessionOptions({
+      host: testHost,
+      productRuntime: createTestProductRuntime(),
+      cwd: '/work',
+      args: { noSessionPersistence: true } as never,
+      preset: {},
+      providerOwnership: 'borrowed',
+    } as never);
+
+    expect(options).toHaveProperty('providerOwnership', 'borrowed');
+  });
 });

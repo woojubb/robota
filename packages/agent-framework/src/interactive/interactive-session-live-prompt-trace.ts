@@ -98,7 +98,7 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
     !SPAN_ID.test(trace.spanId) || !validInterval(trace.startedAt, trace.endedAt) ||
     !Number.isSafeInteger(trace.round) || trace.round < 1 ||
     (trace.outcome !== 'success' && trace.outcome !== 'failure' && trace.outcome !== 'interrupted')) return undefined;
-  const { promptTokens, completionTokens, totalTokens, billedCostUsd } = trace;
+  const { promptTokens, completionTokens, totalTokens, billedCostUsd, estimatedCostUsd } = trace;
   const complete = trace.usageProvenance === 'complete' &&
     safeTokens(promptTokens) && safeTokens(completionTokens) &&
     safeTokens(totalTokens) && promptTokens + completionTokens === totalTokens;
@@ -116,7 +116,8 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
   // arriving on a non-invoked disposition is dropped like any other unsafe label (`providerId`,
   // `modelId`) — a gateway ID outside the opaque-ID shape must not withhold usage/cost for the whole
   // child, unlike the tool-call-ID rule this otherwise mirrors.
-  const providerRequestId = trace.disposition === 'invoked' &&
+  const invoked = trace.disposition === 'invoked';
+  const providerRequestId = invoked &&
     typeof trace.providerRequestId === 'string' && ID.test(trace.providerRequestId)
     ? trace.providerRequestId : undefined;
   return {
@@ -138,9 +139,16 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
       promptTokens,
       completionTokens,
       totalTokens,
-      ...(trace.disposition === 'invoked' &&
+      ...(invoked &&
         typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0 &&
         { billedCostUsd }),
+      // A malformed recorded estimate is explicitly unknown to prevent a fresh price guess.
+      ...(invoked && estimatedCostUsd !== undefined && {
+        estimatedCostUsd:
+          typeof estimatedCostUsd === 'number' && Number.isFinite(estimatedCostUsd) && estimatedCostUsd >= 0
+            ? estimatedCostUsd
+            : null,
+      }),
     } : {}),
     ...(cacheFits && trace.cacheReadTokens !== undefined ? { cacheReadTokens: trace.cacheReadTokens } : {}),
     ...(cacheFits && trace.cacheWriteTokens !== undefined ? { cacheWriteTokens: trace.cacheWriteTokens } : {}),

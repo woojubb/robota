@@ -1,6 +1,8 @@
 import {
   AbstractPlugin,
   type IPluginExecutionContext,
+  type IPluginExecutionRefusal,
+  type TPluginProviderCallCost,
   type IPluginExecutionResult,
   PluginCategory,
   PluginPriority,
@@ -60,11 +62,12 @@ export class LimitsPlugin extends AbstractPlugin<ILimitsPluginOptions> {
   private logger: ILogger;
   private windows = new Map<string, ILimitWindow>();
   private buckets = new Map<string, ITokenBucket>();
-  /** Per-run cumulative EXACT cost (USD) keyed by run (sessionId); never time-resets. */
+  /** Known per-request charges and estimates, accumulated by session ID without a time window. */
   private runCosts = new Map<string, number>();
 
   constructor(options: ILimitsPluginOptions) {
     super();
+    this.enabled = options.enabled ?? true;
     this.logger = createLogger('LimitsPlugin');
     validateLimitsOptions(options, this.name, this.logger);
     this.pluginOptions = {
@@ -90,10 +93,23 @@ export class LimitsPlugin extends AbstractPlugin<ILimitsPluginOptions> {
     };
   }
 
+  override checkExecutionAdmission(
+    context: IPluginExecutionContext,
+  ): IPluginExecutionRefusal | void {
+    const error = this.runBudgetRefusal(context);
+    if (error) return { error };
+  }
+
+  override async afterProviderCallCost(
+    context: IPluginExecutionContext,
+    cost: TPluginProviderCallCost,
+  ): Promise<void> {
+    if (cost.status !== 'unknown') this.addRunCost(context, cost.costUsd);
+  }
+
   override async beforeExecution(context: IPluginExecutionContext): Promise<void> {
-    // The per-run cumulative cap is orthogonal to the time-window strategy — it halts
-    // the NEXT turn once the run's accrued cost has exceeded the budget (checked before 'none' returns).
-    this.enforceRunBudget(context);
+    const refusal = this.runBudgetRefusal(context);
+    if (refusal) throw refusal;
     if (this.pluginOptions.strategy === 'none') return;
     const key = this.getKey(context);
     const now = Date.now();
@@ -117,7 +133,7 @@ export class LimitsPlugin extends AbstractPlugin<ILimitsPluginOptions> {
     context: IPluginExecutionContext,
     result: IPluginExecutionResult,
   ): Promise<void> {
-    // Accrue this turn's EXACT cost to the run budget first (orthogonal to the strategy).
+    // Preserve the lifecycle API for hosts that supply one call's usage themselves.
     this.accrueRunCost(context, result);
     if (this.pluginOptions.strategy === 'none') return;
     const key = this.getKey(context);
@@ -171,25 +187,20 @@ export class LimitsPlugin extends AbstractPlugin<ILimitsPluginOptions> {
    * Halt (throw) when the run's already-accrued cumulative cost has reached the per-run
    * budget cap — blocking the next turn. No-op when the cap is unset (+Infinity).
    */
-  private enforceRunBudget(context: ILimitsPluginExecutionContext): void {
-    if (!Number.isFinite(this.pluginOptions.maxRunCost)) return;
+  private runBudgetRefusal(context: ILimitsPluginExecutionContext): PluginError | undefined {
+    if (!this.enabled || !Number.isFinite(this.pluginOptions.maxRunCost)) return undefined;
     const runKey = this.getRunKey(context);
     const accrued = this.runCosts.get(runKey) ?? 0;
     if (accrued >= this.pluginOptions.maxRunCost) {
-      throw new PluginError(
+      return new PluginError(
         `Per-run budget exhausted. Run: ${runKey}, spent: $${accrued.toFixed(4)}, max: $${this.pluginOptions.maxRunCost}`,
         this.name,
         { runKey, accrued, maxRunCost: this.pluginOptions.maxRunCost },
       );
     }
+    return undefined;
   }
 
-  /**
-   * Accrue this turn's EXACT cost to the run budget, using the SAME `calculateModelCost`
-   * SSOT (exact input/output split) that produces the displayed `costUsd` — so the enforced and
-   * displayed figures share ONE computation path (never the blended estimate). Unpriced turns (no
-   * model price) accrue nothing, mirroring `costStatus: 'unknown'`. Warns on crossing the cap.
-   */
   private accrueRunCost(
     context: ILimitsPluginExecutionContext,
     result: IPluginExecutionResult,
@@ -202,11 +213,15 @@ export class LimitsPlugin extends AbstractPlugin<ILimitsPluginOptions> {
       usage.promptTokens ?? 0,
       usage.completionTokens ?? 0,
     );
-    if (exact === undefined) return; // unpriced model — cannot enforce an exact budget
+    if (exact !== undefined) this.addRunCost(context, exact);
+  }
 
+  private addRunCost(context: IPluginExecutionContext, costUsd: number): void {
+    if (!this.enabled || !Number.isFinite(this.pluginOptions.maxRunCost) ||
+        !Number.isFinite(costUsd) || costUsd < 0) return;
     const runKey = this.getRunKey(context);
     const before = this.runCosts.get(runKey) ?? 0;
-    const after = before + exact;
+    const after = before + costUsd;
     this.runCosts.set(runKey, after);
     if (before < this.pluginOptions.maxRunCost && after >= this.pluginOptions.maxRunCost) {
       this.logger.warn?.(

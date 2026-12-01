@@ -23,7 +23,7 @@ import { goneProcessOwner, leaveProcessScopedDirectory } from '@robota-sdk/agent
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { sweepMigrationLeftovers } from '../migration-leftovers.js';
+import { inspectLegacyManagedJournals, sweepMigrationLeftovers } from '../migration-leftovers.js';
 
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
@@ -66,6 +66,52 @@ const handoffDirectory = (sender: string): string =>
 
 const sweep = (apply: boolean) =>
   sweepMigrationLeftovers(runtime, { apply, temporaryDirectory: temporary });
+
+describe.skipIf(posixOnly)('inspectLegacyManagedJournals', () => {
+  const session = () => join(runtime.layout.userPaths.sessions, 'journals', 'native-session');
+
+  it('accepts empty owned scaffolding and refuses a link to an empty directory deep inside it', () => {
+    const native = join(session(), 'native', 'connection');
+    const outside = join(home, 'outside');
+    mkdirSync(native, { mode: 0o700, recursive: true });
+    mkdirSync(outside);
+    expect(inspectLegacyManagedJournals(runtime)).toEqual([]);
+
+    const link = join(native, 'linked-scratch');
+    symlinkSync(outside, link);
+    expect(inspectLegacyManagedJournals(runtime)).toEqual([session()]);
+    expect(existsSync(link)).toBe(true);
+    expect(existsSync(outside)).toBe(true);
+  });
+
+  it('refuses an empty group-writable directory nested inside an otherwise empty scaffold', () => {
+    const native = join(session(), 'native', 'connection');
+    mkdirSync(native, { mode: 0o700, recursive: true });
+    chmodSync(native, 0o770);
+
+    expect(inspectLegacyManagedJournals(runtime)).toEqual([session()]);
+    expect(existsSync(native)).toBe(true);
+  });
+
+  it.skipIf(process.getuid?.() === 0)('refuses a directory it cannot list', () => {
+    const native = join(session(), 'native', 'connection');
+    mkdirSync(native, { mode: 0o700, recursive: true });
+    chmodSync(native, 0o000);
+    try {
+      expect(inspectLegacyManagedJournals(runtime)).toEqual([session()]);
+    } finally {
+      chmodSync(native, 0o700);
+    }
+  });
+
+  it('refuses an empty tree whose depth it cannot attest', () => {
+    const deep = join(session(), ...Array.from({ length: 16 }, () => 'nested'));
+    mkdirSync(deep, { mode: 0o700, recursive: true });
+
+    expect(inspectLegacyManagedJournals(runtime)).toEqual([session()]);
+    expect(existsSync(deep)).toBe(true);
+  });
+});
 
 describe.skipIf(posixOnly)('sweepMigrationLeftovers', () => {
   it('removes kept-aside hand-offs and partial transfers, nothing else beside them', () => {

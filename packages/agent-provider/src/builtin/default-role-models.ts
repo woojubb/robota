@@ -16,12 +16,12 @@ export const DEFAULT_ROLE_MODELS: TRoleModelMap = {
   ],
   // Fast/cheaper model for edits; fall back across providers.
   editor: [
-    { provider: 'anthropic', model: 'claude-sonnet-4-5' },
+    { provider: 'anthropic', model: 'claude-sonnet-4-6' },
     { provider: 'openai', model: 'gpt-4o' },
   ],
   // Balanced model for review.
   reviewer: [
-    { provider: 'anthropic', model: 'claude-sonnet-4-5' },
+    { provider: 'anthropic', model: 'claude-sonnet-4-6' },
     { provider: 'openai', model: 'gpt-4o' },
   ],
 };

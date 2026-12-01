@@ -1,10 +1,9 @@
-import { isUniversalValueEqual } from '@robota-sdk/agent-core';
+import { isUniversalValueEqual, ManagedTurnInterruptedError } from '@robota-sdk/agent-core';
 
 import type {
   IManagedToolReceipt,
   IManagedTurnHost,
   IToolCall,
-  ITokenUsage,
   TManagedToolBatch,
   TManagedTurnResult,
   TUniversalValue,
@@ -12,6 +11,7 @@ import type {
 
 import { toolResultText, type IHostToolCall } from './host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
+import type { INativeRestartPosition } from './native-restart.js';
 import { refusal } from './refusal.js';
 import {
   HOST_TOOL_SERVER_NAME,
@@ -20,7 +20,6 @@ import {
 } from './tool-name-mapping.js';
 
 import type {
-  INativeUserMessage,
   IToolServerResult,
   TNativeCanUseTool,
   TNativeHookCallback,
@@ -42,8 +41,14 @@ interface IAssembledBlock {
 interface IAssembledMessage {
   id: string;
   blocks: Map<number, IAssembledBlock>;
-  inputTokens: number;
-  outputTokens: number;
+  usage: INativeMessageUsage;
+}
+
+interface INativeMessageUsage {
+  inputTokens: number | undefined;
+  outputTokens: number | undefined;
+  cacheReadTokens: number | undefined;
+  cacheWriteTokens: number | undefined;
 }
 
 /** One native call the host admitted, and how far it got through the native protocol. */
@@ -54,6 +59,23 @@ interface IAdmittedCall {
   approved: boolean;
   handled: boolean;
   delivered: boolean;
+  /** The host action the delivered receipt settled. */
+  actionId?: string;
+}
+
+/** What a turn shares with the connection (one native process) it runs on. */
+export interface INativeTurnConnection {
+  /** Aborting it kills the native process at once. */
+  readonly abortController: AbortController;
+  /** Native model message identities seen on this connection; they stay unique across turns. */
+  readonly messageIds: Set<string>;
+  /** Whether a `system/init` of this connection already matched the host's tools. */
+  inventoryVerified: boolean;
+  readonly expectedNativeSessionId?: string;
+  /** How long a cancelled turn may take to stop before the process is killed. */
+  readonly interruptGraceMs: number;
+  /** Ask the native runtime to stop only the running turn; the process stays alive. */
+  interruptNative(): Promise<unknown>;
 }
 
 interface IDeferred {
@@ -105,39 +127,120 @@ const TURN_ENDED: IToolServerResult = {
   content: [{ type: 'text', text: 'The turn has ended.' }],
 };
 
-function tokens(value: unknown): number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+/** The answer to a call the host did not deliver because the person cancelled the turn. */
+const TURN_CANCELLED: IToolServerResult = {
+  isError: true,
+  content: [{ type: 'text', text: 'The turn was cancelled.' }],
+};
+
+/** The marker the native runtime puts into the conversation where a turn was interrupted. */
+const INTERRUPT_MARKER = '[Request interrupted by user';
+
+/** How the pinned executable ends a turn it stopped on request. */
+const STOPPED_REASONS = new Set(['aborted_streaming', 'aborted_tools']);
+
+function reportedTokens(previous: number | undefined, value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? Math.max(previous ?? 0, value)
+    : previous;
+}
+
+/** Start and delta counts are cumulative snapshots of the same request. */
+function nativeUsage(value: unknown, previous?: INativeMessageUsage): INativeMessageUsage {
+  const usage = record(value);
+  return {
+    inputTokens: reportedTokens(previous?.inputTokens, usage?.['input_tokens']),
+    outputTokens: reportedTokens(previous?.outputTokens, usage?.['output_tokens']),
+    cacheReadTokens: reportedTokens(previous?.cacheReadTokens, usage?.['cache_read_input_tokens']),
+    cacheWriteTokens: reportedTokens(
+      previous?.cacheWriteTokens,
+      usage?.['cache_creation_input_tokens'],
+    ),
+  };
 }
 
 /**
- * One managed turn on one native process. Native messages arrive untyped; each is checked against
+ * One managed turn on a native connection. Native messages arrive untyped; each is checked against
  * the host's own record before the turn may succeed, and the first violation is latched: from then
- * on the turn fails, whatever the native runtime later reports.
+ * on the turn fails, whatever the native runtime later reports. A host abort of a healthy turn is
+ * not a violation: it stops only the turn (the process stays), under stricter rules, and ends the
+ * turn as interrupted once the native runtime confirmed the stop.
  */
 export class NativeTurn {
-  readonly abortController = new AbortController();
   readonly #provider: string;
   readonly #mapping: IToolNameMapping;
   readonly #host: IManagedTurnHost;
   readonly #calls = new Map<string, IAdmittedCall>();
   readonly #admissions = new Map<string, IDeferred>();
   readonly #reported = new Map<string, { name: string; input: unknown }>();
-  readonly #messageIds = new Set<string>();
+  readonly #connection: INativeTurnConnection;
   readonly #ended = deferred();
+  readonly #frameIds: string[] = [];
+  readonly #onAbort: () => void;
   readonly #pending: Promise<unknown>[] = [];
+  readonly #latched = deferred();
+  /** Calls the native runtime reported as stopped by the cancel. */
+  readonly #cut = new Set<string>();
+  #interrupting = false;
+  #released = false;
+  #graceTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The model message whose stream ended after the cancel; its text is the cut-off reply. */
+  #cutMessage: IAssembledMessage | undefined;
   #failure: { error: unknown } | undefined;
-  #inventoryVerified = false;
   #current: IAssembledMessage | undefined;
   #final: { id: string; text: string } | undefined;
-  #result: { subtype: string | undefined; isError: boolean; text: string | undefined } | undefined;
+  #reportedAssistant?: { id: string; uuid: string; nativeSessionId: string };
+  #result:
+    | {
+        subtype: string | undefined;
+        isError: boolean;
+        text: string | undefined;
+        terminalReason: string | undefined;
+        nativeSessionId: string | undefined;
+      }
+    | undefined;
 
-  constructor(provider: string, mapping: IToolNameMapping, host: IManagedTurnHost) {
+  constructor(
+    provider: string,
+    mapping: IToolNameMapping,
+    host: IManagedTurnHost,
+    connection: INativeTurnConnection,
+  ) {
     this.#provider = provider;
     this.#mapping = mapping;
     this.#host = host;
-    const onAbort = (): void => this.latch(host.signal.reason ?? new Error('Managed turn aborted'));
-    if (host.signal.aborted) onAbort();
-    else host.signal.addEventListener('abort', onAbort, { once: true });
+    this.#connection = connection;
+    this.#onAbort = (): void =>
+      this.#cancel(host.signal.reason ?? new Error('Managed turn aborted'));
+    // A signal already aborted never reached the native runtime, so there is no turn to stop.
+    if (host.signal.aborted) this.latch(host.signal.reason ?? new Error('Managed turn aborted'));
+    else host.signal.addEventListener('abort', this.#onAbort, { once: true });
+  }
+
+  /** Resolves once the turn is decided: a native result or a latched failure. */
+  get ended(): Promise<void> {
+    return this.#ended.promise;
+  }
+
+  /** The host signal no longer concerns the connection once the turn is over. */
+  release(): void {
+    this.#released = true;
+    this.#host.signal.removeEventListener('abort', this.#onAbort);
+    clearTimeout(this.#graceTimer);
+    this.#graceTimer = undefined;
+  }
+
+  /** Identities of the tool frames this turn submitted to the host. */
+  get frameIds(): readonly string[] {
+    return this.#frameIds;
+  }
+
+  /** The host actions of the receipts this turn delivered to the native runtime. */
+  get actionIds(): readonly string[] {
+    const ids: string[] = [];
+    for (const call of this.#calls.values())
+      if (call.actionId !== undefined) ids.push(call.actionId);
+    return ids;
   }
 
   get failed(): boolean {
@@ -150,17 +253,47 @@ export class NativeTurn {
     this.#failure = { error };
     for (const waiter of this.#admissions.values()) waiter.reject(error);
     this.#ended.resolve();
-    this.abortController.abort(error);
+    this.#latched.resolve();
+    this.#connection.abortController.abort(error);
+  }
+
+  /**
+   * The host aborted the turn. A healthy turn on a verified connection is stopped alone and the
+   * process kept; anything else (an earlier failure, a process not yet verified, a turn already
+   * decided) keeps the process-killing latch.
+   */
+  #cancel(reason: unknown): void {
+    if (
+      this.#failure !== undefined ||
+      this.#interrupting ||
+      this.#result !== undefined ||
+      !this.#connection.inventoryVerified
+    )
+      return this.latch(reason);
+    this.#interrupting = true;
+    const cancelled = new Error('The turn was cancelled.');
+    for (const waiter of this.#admissions.values()) waiter.reject(cancelled);
+    this.#graceTimer = setTimeout(
+      () => this.#refuse('the native runtime did not stop the cancelled turn in time'),
+      this.#connection.interruptGraceMs,
+    );
+    this.#graceTimer.unref?.();
+    // A refusal that arrives after this turn is over concerns no turn: the next one may be running.
+    const failed = (error: unknown): void => {
+      if (this.#released) return;
+      this.#refuse(
+        `the native runtime could not interrupt the cancelled turn: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    };
+    try {
+      this.#connection.interruptNative().catch(failed);
+    } catch (error) {
+      failed(error);
+    }
   }
 
   #refuse(reason: string): void {
     this.latch(refusal(this.#provider, reason));
-  }
-
-  /** The single user message, held open until the turn ends so the process keeps its input. */
-  async *prompt(content: string): AsyncGenerator<INativeUserMessage> {
-    yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null };
-    await this.#ended.promise;
   }
 
   readonly canUseTool: TNativeCanUseTool = async (toolName, input, options) => {
@@ -170,6 +303,7 @@ export class NativeTurn {
       interrupt: true,
     });
     if (this.#failure !== undefined) return deny('The turn has ended.');
+    if (this.#interrupting) return deny('The turn was cancelled.');
     const entry = this.#mapping.byNative(toolName);
     if (entry === undefined) {
       this.#refuse(`the native runtime asked to run ${toolName}, which the host did not offer`);
@@ -191,7 +325,11 @@ export class NativeTurn {
     try {
       await this.#admission(id).promise;
     } catch {
-      return deny('The turn has ended.');
+      return deny(
+        this.#interrupting && this.#failure === undefined
+          ? 'The turn was cancelled.'
+          : 'The turn has ended.',
+      );
     }
     const call = this.#calls.get(id);
     if (call === undefined || call.entry !== entry || !sameObject(call.input, input)) {
@@ -207,6 +345,8 @@ export class NativeTurn {
   };
 
   readonly preToolUse: TNativeHookCallback = async (input) => {
+    if (this.#interrupting && this.#failure === undefined)
+      return this.#denyHook('The turn was cancelled.');
     const hook = record(input);
     const name = text(hook?.['tool_name']);
     if (
@@ -217,15 +357,19 @@ export class NativeTurn {
     )
       return {};
     this.#refuse(`the native runtime started ${name ?? 'a tool'}, which the host did not offer`);
+    return this.#denyHook('This tool is not available.');
+  };
+
+  #denyHook(reason: string): Record<string, unknown> {
     return {
       continue: false,
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
-        permissionDecisionReason: 'This tool is not available.',
+        permissionDecisionReason: reason,
       },
     };
-  };
+  }
 
   /** A host tool call from the native runtime, answered only with the host's settled receipt. */
   readonly handleToolCall = async (request: IHostToolCall): Promise<IToolServerResult> => {
@@ -243,16 +387,22 @@ export class NativeTurn {
     if (request.handlerCallId !== undefined && request.handlerCallId !== id)
       return refused(`a host tool call carried two native call identities for ${id}`);
     const call = this.#calls.get(id);
+    // A frame that completed after the cancel was never admitted; it gets no host effect.
+    if (call === undefined && this.#interrupting && this.#reported.has(id)) return TURN_CANCELLED;
     if (call === undefined) return refused(`host tool call ${id} was never admitted by the host`);
     if (!call.approved) return refused(`host tool call ${id} bypassed the permission gate`);
     if (call.entry !== entry || !sameObject(call.input, request.arguments))
       return refused(`host tool call ${id} differs from the admitted frame`);
     if (call.handled) return refused(`host tool call ${id} was delivered twice`);
     call.handled = true;
+    if (this.#interrupting) return TURN_CANCELLED;
     let receipt: IManagedToolReceipt;
     try {
       receipt = await call.receipt;
     } catch (error) {
+      // A receipt that fails because the host cancelled the call is expected; the executable
+      // ignores this answer once it stopped the call.
+      if (this.#interrupting) return TURN_CANCELLED;
       // Already latched where the receipt failed; latching again keeps the first cause.
       this.latch(error);
       return {
@@ -261,10 +411,35 @@ export class NativeTurn {
       };
     }
     if (this.#failure !== undefined) return TURN_ENDED;
+    // Not delivered: the executable was already told this call was stopped.
+    if (this.#interrupting) return TURN_CANCELLED;
     const settled = toolResultText(receipt.result);
     call.delivered = true;
+    call.actionId = receipt.actionId;
     return { isError: settled.isError, content: [{ type: 'text', text: settled.text }] };
   };
+
+  /**
+   * A liveness report for a host call the executable is waiting on, sent while the host holds the
+   * call (for example while the person decides on its approval). The pinned executable names the
+   * held call as the parent and gives the report its own derived identity; only that shape is
+   * accepted, so progress for any other call, or from a nested agent, is nested agent activity.
+   */
+  #progress(message: TRecord): void {
+    const parent = text(message['parent_tool_use_id']);
+    const id = text(message['tool_use_id']);
+    const call = parent === undefined ? undefined : this.#calls.get(parent);
+    if (
+      message['heartbeat'] !== true ||
+      call?.approved !== true ||
+      id === undefined ||
+      !id.startsWith(`${parent}-heartbeat-`) ||
+      message['subagent_type'] !== undefined ||
+      message['subagent_retry'] !== undefined ||
+      message['task_id'] !== undefined
+    )
+      this.#refuse('the native runtime started nested agent activity');
+  }
 
   #admission(id: string): IDeferred {
     let waiter = this.#admissions.get(id);
@@ -272,6 +447,7 @@ export class NativeTurn {
       waiter = deferred();
       if (this.#failure !== undefined) waiter.reject(this.#failure.error);
       else if (this.#calls.has(id)) waiter.resolve();
+      else if (this.#interrupting) waiter.reject(new Error('The turn was cancelled.'));
       this.#admissions.set(id, waiter);
     }
     return waiter;
@@ -284,6 +460,10 @@ export class NativeTurn {
     if (message === undefined) {
       this.#refuse('the native runtime sent a message that is not an object');
       return true;
+    }
+    if (message['type'] === 'tool_progress') {
+      this.#progress(message);
+      return this.#failure !== undefined;
     }
     const parent = message['parent_tool_use_id'];
     if (parent !== undefined && parent !== null) {
@@ -299,22 +479,38 @@ export class NativeTurn {
           );
         break;
       case 'stream_event':
-        if (!this.#inventoryVerified)
+        if (!this.#connection.inventoryVerified)
           this.#refuse('the native runtime streamed before its tool inventory was verified');
         else this.#stream(record(message['event']));
         break;
-      case 'assistant':
-        this.#reportAssistant(record(message['message'])?.['content']);
+      case 'assistant': {
+        const assistant = record(message['message']);
+        const id = text(assistant?.['id']);
+        const uuid = text(message['uuid']);
+        const nativeSessionId = text(message['session_id']);
+        if (id !== undefined && uuid !== undefined && nativeSessionId !== undefined)
+          this.#reportedAssistant = { id, uuid, nativeSessionId };
+        this.#reportAssistant(assistant?.['content']);
         break;
+      }
       case 'user':
-        this.#reportToolResults(record(message['message'])?.['content']);
+        if (this.#interrupting)
+          this.#reportInterruptedUser(record(message['message'])?.['content']);
+        else this.#reportToolResults(record(message['message'])?.['content']);
         break;
       case 'result':
         this.#result = {
           subtype: text(message['subtype']),
           isError: message['is_error'] === true,
           text: text(message['result']),
+          terminalReason: text(message['terminal_reason']),
+          nativeSessionId: text(message['session_id']),
         };
+        // The native runtime confirmed the stop; what remains is the host settling its own calls.
+        if (this.#interrupting) {
+          clearTimeout(this.#graceTimer);
+          this.#graceTimer = undefined;
+        }
         this.#ended.resolve();
         return true;
       default:
@@ -342,6 +538,11 @@ export class NativeTurn {
     const version = text(init['claude_code_version']);
     if (version !== PINNED_NATIVE_RUNTIME.executableVersion)
       return this.#refuse(`the native runtime reports version ${version ?? 'none'}`);
+    if (
+      this.#connection.expectedNativeSessionId !== undefined &&
+      init['session_id'] !== this.#connection.expectedNativeSessionId
+    )
+      return this.#refuse('the native runtime opened a different transcript');
     if (!sameTools)
       return this.#refuse(
         `the native tool inventory is not the host's tools: ${tools.map(String).sort().join(', ')}`,
@@ -358,7 +559,7 @@ export class NativeTurn {
       return this.#refuse(
         'the native runtime chose a credential other than the one this provider bound',
       );
-    this.#inventoryVerified = true;
+    this.#connection.inventoryVerified = true;
   }
 
   #stream(event: TRecord | undefined): void {
@@ -371,18 +572,13 @@ export class NativeTurn {
           return this.#refuse('the native runtime continued after its final answer');
         const message = record(event['message']);
         const id = text(message?.['id']);
-        if (id === undefined || id.length === 0 || this.#messageIds.has(id))
+        if (id === undefined || id.length === 0 || this.#connection.messageIds.has(id))
           return this.#refuse('a native model message has no unique identity');
-        this.#messageIds.add(id);
-        const usage = record(message?.['usage']);
+        this.#connection.messageIds.add(id);
         this.#current = {
           id,
           blocks: new Map(),
-          inputTokens:
-            tokens(usage?.['input_tokens']) +
-            tokens(usage?.['cache_creation_input_tokens']) +
-            tokens(usage?.['cache_read_input_tokens']),
-          outputTokens: tokens(usage?.['output_tokens']),
+          usage: nativeUsage(message?.['usage']),
         };
         return;
       }
@@ -420,15 +616,17 @@ export class NativeTurn {
           block.text += text(delta?.['text']) ?? '';
         else if (type === 'input_json_delta' && block.kind === 'tool')
           block.json += text(delta?.['partial_json']) ?? '';
-        else if (type === 'thinking_delta' && block.kind === 'thinking')
-          this.#track(
-            this.#host.emit({
-              kind: 'thinking-delta',
-              frameId: this.#current!.id,
-              text: text(delta?.['thinking']) ?? '',
-            }),
-          );
-        else if (type !== 'signature_delta')
+        else if (type === 'thinking_delta' && block.kind === 'thinking') {
+          // Reasoning streamed after the cancel goes nowhere: the host turn no longer takes events.
+          if (!this.#interrupting)
+            this.#track(
+              this.#host.emit({
+                kind: 'thinking-delta',
+                frameId: this.#current!.id,
+                text: text(delta?.['thinking']) ?? '',
+              }),
+            );
+        } else if (type !== 'signature_delta')
           this.#refuse(`the native stream sent an unexpected ${String(type)}`);
         return;
       }
@@ -451,16 +649,15 @@ export class NativeTurn {
       }
       case 'message_delta': {
         const current = this.#open();
-        const output = record(event['usage'])?.['output_tokens'];
-        if (current !== undefined && output !== undefined && output !== null)
-          current.outputTokens = tokens(output);
+        if (current !== undefined) current.usage = nativeUsage(event['usage'], current.usage);
         return;
       }
       case 'message_stop': {
         const current = this.#open();
         if (current === undefined) return;
         this.#current = undefined;
-        this.#complete(current);
+        if (this.#interrupting) this.#cutOff(current);
+        else this.#complete(current);
         return;
       }
       default:
@@ -474,9 +671,33 @@ export class NativeTurn {
     return this.#current;
   }
 
-  #track(promise: Promise<unknown>): void {
+  /** A host promise the outcome waits for; `cancellable` ones may fail once the turn is cancelled. */
+  #track(promise: Promise<unknown>, cancellable = false): void {
     this.#pending.push(promise);
-    promise.catch((error: unknown) => this.latch(error));
+    promise.catch((error: unknown) => {
+      if (!(cancellable && this.#interrupting)) this.latch(error);
+    });
+  }
+
+  /**
+   * A model message whose stream ended after the cancel: nothing of it reaches the host. Its calls
+   * were never admitted, so only their identities are kept, to recognise the executable's
+   * statement that they were stopped.
+   */
+  #cutOff(message: IAssembledMessage): void {
+    this.#cutMessage = message;
+    for (const block of message.blocks.values()) {
+      if (block.kind !== 'tool' || block.id === undefined || block.input === undefined) continue;
+      if (this.#calls.has(block.id))
+        return this.#refuse(`native call identity ${block.id} was used twice`);
+      const reported = this.#reported.get(block.id);
+      if (
+        reported !== undefined &&
+        (reported.name !== block.name || !sameObject(block.input, reported.input))
+      )
+        return this.#refuse(`native call ${block.id} was reported two ways`);
+      this.#reported.set(block.id, { name: block.name ?? '', input: block.input });
+    }
   }
 
   #complete(message: IAssembledMessage): void {
@@ -487,10 +708,14 @@ export class NativeTurn {
       .filter((block) => block.kind === 'text')
       .map((block) => block.text)
       .join('');
-    const usage: ITokenUsage = {
-      promptTokens: message.inputTokens,
-      completionTokens: message.outputTokens,
-      totalTokens: message.inputTokens + message.outputTokens,
+    const { inputTokens = 0, outputTokens = 0, cacheReadTokens, cacheWriteTokens } = message.usage;
+    const promptTokens = inputTokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+    const usage = {
+      promptTokens,
+      completionTokens: outputTokens,
+      totalTokens: promptTokens + outputTokens,
+      ...(cacheReadTokens !== undefined && { cacheReadTokens }),
+      ...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
     };
     if (usage.totalTokens > 0)
       this.#track(this.#host.emit({ kind: 'usage', frameId: message.id, usage }));
@@ -530,14 +755,15 @@ export class NativeTurn {
         function: { name: call.entry.host, arguments: JSON.stringify(call.input) },
       })) as TManagedToolBatch['toolCalls'],
     };
+    this.#frameIds.push(batch.id);
     const receipts = this.#host.execute(batch);
-    this.#track(receipts);
+    this.#track(receipts, true);
     for (const call of calls) {
       const receipt = receipts.then((settled) => {
         const match = settled.find((candidate) => candidate.toolCallId === call.id);
         if (match === undefined) {
           const missing = refusal(this.#provider, `the host returned no receipt for ${call.id}`);
-          this.latch(missing);
+          if (!this.#interrupting) this.latch(missing);
           throw missing;
         }
         return match;
@@ -587,8 +813,102 @@ export class NativeTurn {
     }
   }
 
+  /**
+   * While the turn is being cancelled the executable reports what it stopped: calls the host did
+   * not deliver (an error result each), and the marker of the interruption. Anything else is a
+   * violation, as it is outside a cancel.
+   */
+  #reportInterruptedUser(content: unknown): void {
+    const blocks = Array.isArray(content) ? content.map(record) : [];
+    const only = blocks.length === 1 ? blocks[0] : undefined;
+    if (only?.['type'] === 'text') {
+      if (text(only['text'])?.startsWith(INTERRUPT_MARKER) === true) return;
+      return this.#refuse('the native runtime sent an unexpected message while stopping the turn');
+    }
+    if (blocks.length === 0 || blocks.some((block) => block?.['type'] !== 'tool_result'))
+      return this.#refuse('the native runtime sent an unexpected message while stopping the turn');
+    for (const block of blocks) {
+      const id = text(block?.['tool_use_id']);
+      const call = id === undefined ? undefined : this.#calls.get(id);
+      if (id !== undefined && call?.delivered === true) continue;
+      const stopped = block?.['is_error'] === true;
+      if (id !== undefined && stopped && (call !== undefined || this.#reported.has(id))) {
+        this.#cut.add(id);
+        continue;
+      }
+      return this.#refuse(
+        `the native runtime answered call ${String(id)} without the host's result`,
+      );
+    }
+  }
+
+  /** The reply text the cancel cut off: the completed final answer, else the message in progress. */
+  #partial(): { id: string; content: string } | undefined {
+    if (this.#final !== undefined)
+      return this.#final.text.trim().length === 0
+        ? undefined
+        : { id: this.#final.id, content: this.#final.text };
+    const message = this.#current ?? this.#cutMessage;
+    if (message === undefined) return undefined;
+    const content = [...message.blocks.entries()]
+      .sort(([left], [right]) => left - right)
+      .map(([, block]) => block)
+      .filter((block) => block.kind === 'text')
+      .map((block) => block.text)
+      .join('');
+    return content.trim().length === 0 ? undefined : { id: message.id, content };
+  }
+
+  /** The end of a cancelled turn: the executable stopped it, and the host has settled what it held. */
+  async #interruptedOutcome(): Promise<never> {
+    const receipts = [...this.#calls.values()].map((call) => call.receipt);
+    await Promise.race([
+      Promise.allSettled([...this.#pending, ...receipts]),
+      this.#latched.promise,
+    ]);
+    if (this.#failure !== undefined) throw this.#failure.error;
+    const result = this.#result;
+    if (result === undefined)
+      throw refusal(this.#provider, 'the native runtime ended without a result');
+    const stopped =
+      result.subtype === 'error_during_execution' &&
+      result.isError &&
+      result.terminalReason !== undefined &&
+      STOPPED_REASONS.has(result.terminalReason);
+    const finished = result.subtype === 'success' && !result.isError;
+    if (!stopped && !finished)
+      throw refusal(
+        this.#provider,
+        `the native runtime ended the cancelled turn with ${String(result.subtype)} (${String(result.terminalReason)})`,
+      );
+    if (finished)
+      for (const [id, call] of this.#calls)
+        if (!call.delivered || this.#cut.has(id))
+          throw refusal(
+            this.#provider,
+            `the native runtime finished the cancelled turn without delivering the host result for ${id}`,
+          );
+    throw new ManagedTurnInterruptedError(this.#provider, this.#partial());
+  }
+
+  /** The SDK identity of the exact final assistant frame accepted by the host. */
+  get restartPosition(): INativeRestartPosition | undefined {
+    const reported = this.#reportedAssistant;
+    const sessionId = this.#connection.expectedNativeSessionId;
+    if (
+      reported === undefined ||
+      sessionId === undefined ||
+      this.#final?.id !== reported.id ||
+      this.#result?.nativeSessionId !== sessionId ||
+      reported.nativeSessionId !== sessionId
+    )
+      return undefined;
+    return { nativeSessionId: sessionId, nativeMessageId: reported.uuid };
+  }
+
   /** The turn's outcome once the native result arrived or the stream ended. */
   async outcome(): Promise<TManagedTurnResult> {
+    if (this.#interrupting && this.#failure === undefined) return this.#interruptedOutcome();
     await Promise.allSettled(this.#pending);
     if (this.#failure !== undefined) throw this.#failure.error;
     const result = this.#result;
