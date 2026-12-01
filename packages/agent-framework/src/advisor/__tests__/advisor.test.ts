@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createSession } from '../../assembly/create-session.js';
 import { createSubagentSession } from '../../assembly/create-subagent-session.js';
@@ -629,6 +630,8 @@ describe('advisorTurnId', () => {
 });
 
 describe('Advisor tool in assembled sessions', () => {
+  afterEach(() => clearRegisteredModelPrices());
+
   const terminal = {
     write: () => undefined,
     writeLine: () => undefined,
@@ -692,9 +695,10 @@ describe('Advisor tool in assembled sessions', () => {
   });
 
   it('records usage where the host records turn usage, priced on the advisor model', async () => {
+    registerModelPrices({ id: 'advisor-model', inputPerMillion: 3, outputPerMillion: 15 });
     const advisor = provider('vendor-b');
     const c = controller(advisor, {
-      resolveTarget: () => ({ provider: advisor, model: 'claude-sonnet-4-5', destination: MAIN }),
+      resolveTarget: () => ({ provider: advisor, model: 'advisor-model', destination: MAIN }),
     });
     const recorded: IHistoryEntry[] = [];
     const { session } = await createSession(
@@ -707,10 +711,38 @@ describe('Advisor tool in assembled sessions', () => {
     await session.invokeRuntimeTool(ADVISOR_TOOL_NAME, {});
     expect(recorded[0]).toMatchObject({
       type: 'usage-observation',
-      data: { modelId: 'claude-sonnet-4-5', providerId: 'vendor-b' },
+      data: { modelId: 'advisor-model', providerId: 'vendor-b' },
     });
     expect((recorded[1]?.data as { costUsd?: number }).costUsd).toBeGreaterThan(0);
     expect(session.getSessionTokenUsage()).toBeUndefined();
+  });
+
+  it('prices advisor usage with the cache rates of the advisor model', async () => {
+    registerModelPrices({
+      id: 'advisor-cached-model',
+      inputPerMillion: 3,
+      outputPerMillion: 15,
+      cacheReadPerMillion: 0.3,
+    });
+    const advisor = provider('vendor-b', 'Check the failing test first.', {
+      inputTokens: 1000,
+      outputTokens: 100,
+      cacheReadTokens: 800,
+    });
+    const c = controller(advisor, {
+      resolveTarget: () => ({ provider: advisor, model: 'advisor-cached-model', destination: MAIN }),
+    });
+    const recorded: IHistoryEntry[] = [];
+    const { session } = await createSession(
+      options({
+        additionalTools: [createAdvisorTool(c)],
+        onUsageRecorded: (entries) => recorded.push(...entries),
+      }),
+    );
+    session.injectMessage('user', 'hello');
+    await session.invokeRuntimeTool(ADVISOR_TOOL_NAME, {});
+    const costUsd = (recorded[1]?.data as { costUsd?: number }).costUsd;
+    expect(costUsd).toBeCloseTo((200 * 3 + 800 * 0.3 + 100 * 15) / 1_000_000, 10);
   });
 
   it('asks for consent once the main model is switched to another destination', async () => {

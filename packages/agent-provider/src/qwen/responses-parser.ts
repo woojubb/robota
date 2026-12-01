@@ -13,14 +13,14 @@ import type {
 } from './types';
 import type {
   IToolCall,
-  ITokenUsageWithCacheRead,
+  ITokenUsageWithPromptCache,
   TTextDeltaCallback,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
 /** Message usage; `totalTokens` is absent when the response omitted `total_tokens`. */
-type TResponsesMessageUsage = Omit<ITokenUsageWithCacheRead, 'totalTokens'> &
-  Partial<Pick<ITokenUsageWithCacheRead, 'totalTokens'>>;
+type TResponsesMessageUsage = Omit<ITokenUsageWithPromptCache, 'totalTokens'> &
+  Partial<Pick<ITokenUsageWithPromptCache, 'totalTokens'>>;
 
 interface IQwenResponsesParseOptions {
   enabledBuiltInTools: readonly TQwenBuiltInWebToolName[];

@@ -5,7 +5,7 @@ import { verifiedProviderCallUsage } from './provider-call-usage';
 
 import type { TProviderUsageProvenance } from './provider-call-usage';
 import type { IHistoryEntry, TUniversalMessage } from '../interfaces/messages';
-import type { ITokenUsage, ITokenUsageWithCacheRead } from '../interfaces/provider';
+import type { ITokenUsage, ITokenUsageWithPromptCache } from '../interfaces/provider';
 
 /**
  * Aggregate token totals over a whole session/sub-session history.
@@ -20,9 +20,9 @@ export type ISessionUsageTotals = ITokenUsage;
  *
  * `promptTokens` sums each message's input tokens, `completionTokens` its output tokens, and
  * `totalTokens` is their sum — which can differ from the totals providers reported (a thinking
- * model's total also counts thought tokens). `cacheReadTokens` — the part of `promptTokens` served
- * from the provider's prompt cache — is present only when at least one message reported it, and is a
- * lower bound when only some did. Returns undefined when no assistant message reported usage.
+ * model's total also counts thought tokens). `cacheReadTokens` and `cacheWriteTokens` — the parts of
+ * `promptTokens` served from and written to the provider's prompt cache — are each present only when
+ * at least one message reported them, and are lower bounds when only some did. Returns undefined when no assistant message reported usage.
  *
  * One run's usage (every provider call it made, tool rounds and a forced summary included):
  *
@@ -34,10 +34,11 @@ export type ISessionUsageTotals = ITokenUsage;
  */
 export function sumMessagesUsage(
   messages: readonly TUniversalMessage[],
-): ITokenUsageWithCacheRead | undefined {
+): ITokenUsageWithPromptCache | undefined {
   let promptTokens = 0;
   let completionTokens = 0;
   let cacheReadTokens: number | undefined;
+  let cacheWriteTokens: number | undefined;
   let found = false;
   for (const message of messages) {
     if (message.role !== 'assistant') continue;
@@ -49,6 +50,9 @@ export function sumMessagesUsage(
     if (usage.cacheReadTokens !== undefined) {
       cacheReadTokens = (cacheReadTokens ?? 0) + usage.cacheReadTokens;
     }
+    if (usage.cacheWriteTokens !== undefined) {
+      cacheWriteTokens = (cacheWriteTokens ?? 0) + usage.cacheWriteTokens;
+    }
   }
   if (!found) return undefined;
   return {
@@ -56,6 +60,7 @@ export function sumMessagesUsage(
     completionTokens,
     totalTokens: promptTokens + completionTokens,
     ...(cacheReadTokens !== undefined && { cacheReadTokens }),
+    ...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
   };
 }
 
@@ -65,7 +70,7 @@ export function sumMessagesUsage(
  * Returns undefined when no usage was reported (so callers can skip recording an empty entry).
  *
  * The result is exactly the usage triple: it is persisted as a background task's usage, whose record
- * declares no other key. Use {@link sumMessagesUsage} for the prompt-cache read as well.
+ * declares no other key. Use {@link sumMessagesUsage} for the prompt-cache read and write as well.
  */
 export function sumHistoryUsage(
   history: readonly IHistoryEntry[],
@@ -87,11 +92,14 @@ export interface IAssistantUsageMetadata {
   outputTokens: number;
   /** The part of `inputTokens` served from the provider's prompt cache, when it was reported. */
   cacheReadTokens?: number;
+  /** The part of `inputTokens` written into the provider's prompt cache, when it was reported. */
+  cacheWriteTokens?: number;
   usage: {
     totalTokens: number;
     inputTokens: number;
     outputTokens: number;
     cacheReadTokens?: number;
+    cacheWriteTokens?: number;
   };
 }
 
@@ -106,8 +114,10 @@ export function collectAssistantUsageMetadata(
   if (!usage) return undefined;
 
   const totalTokens = usage.totalTokens ?? usage.inputTokens + usage.outputTokens;
-  const cacheRead =
-    usage.cacheReadTokens !== undefined ? { cacheReadTokens: usage.cacheReadTokens } : {};
+  const cacheRead = {
+    ...(usage.cacheReadTokens !== undefined && { cacheReadTokens: usage.cacheReadTokens }),
+    ...(usage.cacheWriteTokens !== undefined && { cacheWriteTokens: usage.cacheWriteTokens }),
+  };
   return {
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,

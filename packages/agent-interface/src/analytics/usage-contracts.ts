@@ -34,8 +34,8 @@ export interface IUsageSnapshot {
   costStatus: 'unknown' | 'estimated' | 'exact';
   /**
    * Derived turn cost in USD, present iff `costStatus !== 'unknown'` (i.e. the turn's
-   * model was priced). Computed from the `agent-core/model-pricing.ts` SSOT (`calculateModelCost`,
-   * exact input/output split). Optional = backward-compatible; a turn on an unpriced model omits it.
+   * model was priced). Computed per call with `calculateModelCost` from the prices provider packages
+   * register in agent-core, prompt-cache reads and writes at their own rates. A turn on an unpriced model omits it.
    */
   costUsd?: number;
   /** Which execution unit consumed these tokens. Defaults to the main thread. */
@@ -100,6 +100,12 @@ export interface IProviderCallTraceEntry {
   promptTokens?: number;
   completionTokens?: number;
   totalTokens?: number;
+  /** The part of `promptTokens` served from the provider's prompt cache; present only when the adapter reported it. */
+  cacheReadTokens?: number;
+  /** The part of `promptTokens` written into the provider's prompt cache; present only when the adapter reported it. */
+  cacheWriteTokens?: number;
+  /** Recorded list-price estimate. Null means the running provider could not price the call. */
+  estimatedCostUsd?: number | null;
   /**
    * Opaque ID the provider returned for this invoked call. On THIS entry it is live-projection
    * only — never written to the persisted `provider-call-trace` history entry. The adapter also

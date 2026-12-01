@@ -8,6 +8,7 @@ import {
   convertToolsToGeminiFormat,
 } from './message-converter';
 import { readGeminiResponseId, withProviderRequestId } from './provider-request-id';
+import { mapGeminiUsageMetadata } from './usage';
 import {
   createGeminiReplyRecord,
   geminiReplyMetadata,
@@ -354,26 +355,14 @@ function convertStreamChunk(chunk: GenerateContentResponse): TUniversalMessage |
   if (candidate?.content?.parts && candidate.content.parts.length > 0) {
     return convertFromGeminiResponse(chunk);
   }
-  const usageMetadata = chunk.usageMetadata;
-  if (
-    usageMetadata &&
-    typeof usageMetadata.promptTokenCount === 'number' &&
-    typeof usageMetadata.candidatesTokenCount === 'number' &&
-    typeof usageMetadata.totalTokenCount === 'number'
-  ) {
-    return {
-      id: randomId(),
-      role: 'assistant',
-      content: null,
-      state: 'complete',
-      timestamp: new Date(),
-      metadata: {
-        promptTokens: usageMetadata.promptTokenCount,
-        completionTokens: usageMetadata.candidatesTokenCount,
-        totalTokens: usageMetadata.totalTokenCount,
-        usageProvenance: 'complete',
-      },
-    };
-  }
-  return undefined;
+  const usage = mapGeminiUsageMetadata(chunk.usageMetadata);
+  if (!usage) return undefined;
+  return {
+    id: randomId(),
+    role: 'assistant',
+    content: null,
+    state: 'complete',
+    timestamp: new Date(),
+    metadata: usage,
+  };
 }

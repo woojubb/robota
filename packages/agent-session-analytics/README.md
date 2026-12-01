@@ -66,7 +66,8 @@ identity.
 | `createOtlpPromptRootTraces(records, version)`         | Prompt-root trace spans, only for roots whose identity validates; returns coverage counts for what it skipped |
 | `createOtlpPromptEvents(records, version, observedAt)` | One outcome-only completion log event per accepted span                                                       |
 
-Unknown cost or token splits stay visible as unknown rather than being reported as zero.
+Unknown cost or token splits remain visible as unknown. Provider-call exports use the estimate
+recorded with each call. For older records, an exact model ID with a known rate can yield an estimate.
 
 The record and history types are the canonical `IInteractiveSessionRecord` and `IHistoryEntry`; this
 package defines no duplicates. The usage and trace report types (`IUsageBySourceReport`,

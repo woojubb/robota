@@ -27,7 +27,7 @@ import type { IOpenAIWebSearchUsage } from './responses-web-search';
 import type {
   IAssistantMessage,
   IToolCall,
-  ITokenUsageWithCacheRead,
+  ITokenUsageWithPromptCache,
   TTextDeltaCallback,
   TThinkingDeltaCallback,
   TUniversalMessage,
@@ -37,8 +37,8 @@ import type {
 const THOUGHT_PART_SEPARATOR = '\n\n';
 
 /** Message usage; `totalTokens` is absent when the response omitted `total_tokens`. */
-type TResponsesMessageUsage = Omit<ITokenUsageWithCacheRead, 'totalTokens'> &
-  Partial<Pick<ITokenUsageWithCacheRead, 'totalTokens'>>;
+type TResponsesMessageUsage = Omit<ITokenUsageWithPromptCache, 'totalTokens'> &
+  Partial<Pick<ITokenUsageWithPromptCache, 'totalTokens'>>;
 
 /** What the request that produced the response carried, which decides what its metadata may claim. */
 interface IOpenAIResponsesParseOptions {

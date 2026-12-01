@@ -9,6 +9,7 @@ import {
   ANTHROPIC_MODEL_LAST_VERIFIED_AT,
   ANTHROPIC_MODEL_SOURCE_URL,
 } from './model-catalog-metadata.js';
+import { registerAnthropicModelPrices } from './model-prices.js';
 import { AnthropicProvider } from './provider';
 
 export {
@@ -33,6 +34,7 @@ const ANTHROPIC_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLink
 ];
 
 export function createAnthropicProviderDefinition(): IProviderDefinition {
+  registerAnthropicModelPrices();
   return {
     type: 'anthropic',
     displayName: 'Anthropic',

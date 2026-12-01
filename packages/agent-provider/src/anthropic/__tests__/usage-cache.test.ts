@@ -55,6 +55,7 @@ describe('countAnthropicUsage', () => {
       inputTokens: 1000,
       outputTokens: 7,
       cacheReadTokens: 900,
+      cacheWriteTokens: 60,
     });
   });
 
@@ -66,7 +67,12 @@ describe('countAnthropicUsage', () => {
         cache_read_input_tokens: 0,
         cache_creation_input_tokens: 0,
       }),
-    ).toEqual({ inputTokens: 10, outputTokens: 1, cacheReadTokens: 0 });
+    ).toEqual({
+      inputTokens: 10,
+      outputTokens: 1,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+    });
   });
 
   it('counts a cache write without inventing a cache read', () => {
@@ -75,7 +81,7 @@ describe('countAnthropicUsage', () => {
       output_tokens: 1,
       cache_creation_input_tokens: 500,
     });
-    expect(counts).toEqual({ inputTokens: 510, outputTokens: 1 });
+    expect(counts).toEqual({ inputTokens: 510, outputTokens: 1, cacheWriteTokens: 500 });
     expect(counts).not.toHaveProperty('cacheReadTokens');
   });
 
@@ -90,6 +96,7 @@ describe('countAnthropicUsage', () => {
     expect(nulls).toEqual({ inputTokens: 10, outputTokens: 1 });
     expect(omitted).toEqual({ inputTokens: 10, outputTokens: 1 });
     expect(nulls).not.toHaveProperty('cacheReadTokens');
+    expect(nulls).not.toHaveProperty('cacheWriteTokens');
   });
 });
 
@@ -119,6 +126,7 @@ describe('Anthropic non-streaming response usage', () => {
       completionTokens: 10,
       totalTokens: 1010,
       cacheReadTokens: 900,
+      cacheWriteTokens: 60,
     });
   });
 
@@ -161,6 +169,7 @@ describe('Anthropic streamed response usage', () => {
       inputTokens: 1000,
       outputTokens: 50,
       cacheReadTokens: 900,
+      cacheWriteTokens: 60,
       usageProvenance: 'complete',
     });
     expect(sumMessagesUsage([result])).toEqual({
@@ -168,6 +177,7 @@ describe('Anthropic streamed response usage', () => {
       completionTokens: 50,
       totalTokens: 1050,
       cacheReadTokens: 900,
+      cacheWriteTokens: 60,
     });
   });
 
@@ -177,6 +187,52 @@ describe('Anthropic streamed response usage', () => {
 
     expect(result.metadata).toMatchObject({ inputTokens: 40, outputTokens: 50 });
     expect(result.metadata).not.toHaveProperty('cacheReadTokens');
+  });
+
+  it('takes the input count from the closing delta when the start reported zero', async () => {
+    mockClient.messages.create.mockResolvedValue(
+      streamOf({ input_tokens: 0, output_tokens: 0 }, { input_tokens: 1019, output_tokens: 4 }),
+    );
+    const result = await provider.chat(userMessage, { model: 'claude-test' });
+
+    expect(result.metadata).toMatchObject({
+      inputTokens: 1019,
+      outputTokens: 4,
+      usageProvenance: 'complete',
+    });
+    expect(sumMessagesUsage([result])).toEqual({
+      promptTokens: 1019,
+      completionTokens: 4,
+      totalTokens: 1023,
+    });
+  });
+
+  it('keeps the start counts when the closing delta reports only output tokens', async () => {
+    mockClient.messages.create.mockResolvedValue(
+      streamOf({ input_tokens: 500, output_tokens: 0, cache_read_input_tokens: 300 }),
+    );
+    const result = await provider.chat(userMessage, { model: 'claude-test' });
+
+    expect(result.metadata).toMatchObject({
+      inputTokens: 800,
+      outputTokens: 50,
+      cacheReadTokens: 300,
+    });
+  });
+
+  it('uses the larger cache read when the closing delta reports more than the start', async () => {
+    mockClient.messages.create.mockResolvedValue(
+      streamOf(
+        { input_tokens: 100, output_tokens: 0, cache_read_input_tokens: 300 },
+        { output_tokens: 5, cache_read_input_tokens: 900, cache_creation_input_tokens: null },
+      ),
+    );
+    const result = await provider.chat(userMessage, { model: 'claude-test' });
+
+    expect(result.metadata).toMatchObject({
+      inputTokens: 1000,
+      cacheReadTokens: 900,
+    });
   });
 
   it('keeps the cache read of a call that was cut short', async () => {

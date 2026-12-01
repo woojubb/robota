@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import { calculateModelCost } from '@robota-sdk/agent-core';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  calculateModelCost,
+  clearRegisteredModelPrices,
+  registerModelPrices,
+} from '@robota-sdk/agent-core';
 
 import { summarizePersonalUsage } from '../personal-usage.js';
 
@@ -26,6 +30,8 @@ function record(
 }
 
 describe('summarizePersonalUsage', () => {
+  afterEach(() => clearRegisteredModelPrices());
+
   it('relabels legacy table-derived exact cost as an estimate', () => {
     const report = summarizePersonalUsage({
       request: { period: '7d', timezone: 'UTC' },
@@ -531,7 +537,8 @@ describe('summarizePersonalUsage', () => {
      * only this one session, since both readers are summing the same recorded per-turn prices.
      */
     it('matches what /cost reports for the same session (built from the same per-turn records)', () => {
-      const own = calculateModelCost('claude-sonnet-4-5', 40_000, 10_000)!;
+      registerModelPrices({ id: 'main-model', inputPerMillion: 3, outputPerMillion: 15 });
+      const own = calculateModelCost('main-model', 40_000, 10_000)!;
       const report = summarizePersonalUsage({
         request: { period: '7d', timezone: 'UTC' },
         now: new Date('2026-09-06T12:00:00.000Z'),
@@ -541,8 +548,8 @@ describe('summarizePersonalUsage', () => {
               id: 'e1',
               at: '2026-09-05T10:00:00.000Z',
               data: priced('turn-1', 40_000, 10_000, own, {
-                modelId: 'claude-sonnet-4-5',
-                providerId: 'anthropic',
+                modelId: 'main-model',
+                providerId: 'vendor-a',
               }),
             },
             {
