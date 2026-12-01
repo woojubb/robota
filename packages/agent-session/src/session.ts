@@ -14,6 +14,11 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { SessionBase } from './session-base.js';
+import {
+  createManagedRestartCheckpoint,
+  loadManagedRestartCheckpoint,
+  revokeManagedRestartCheckpoint,
+} from './managed-restart-checkpoint.js';
 import { assertModelStepHelper } from './managed-helper.js';
 import type { IManagedTurnFence } from './managed-continuation.js';
 import {
@@ -290,7 +295,10 @@ export class Session extends SessionBase {
   private async runTurn(
     message: string,
     rawInput: string | undefined,
-    value: ISessionRunOptions | undefined,
+    value:
+      | (ISessionRunOptions &
+          Pick<ISessionRecoverableRunOptions, 'managedRestartHost' | 'sealManagedCheckpoint'>)
+      | undefined,
     checkpointedApprovals: boolean,
   ): Promise<string> {
     const options = value ? { ...value } : undefined;
@@ -314,22 +322,56 @@ export class Session extends SessionBase {
     this.permissionEnforcer.beginTurn(options?.peerTurn === true, checkpointedApprovals, managed);
     try {
       signal.throwIfAborted();
+      const requestedRestartHost = options?.managedRestartHost;
+      const restartJournal = requestedRestartHost?.journal?.managedRestart;
+      const restartHost =
+        typeof requestedRestartHost?.assertWriter === 'function' &&
+        typeof restartJournal?.checkpointOf === 'function' &&
+        typeof restartJournal?.revoke === 'function'
+          ? {
+              journal: requestedRestartHost.journal,
+              assertWriter: (sessionId: string) =>
+                assertSynchronousCheckpoint(requestedRestartHost.assertWriter(sessionId)),
+            }
+          : undefined;
+      const seal = options?.sealManagedCheckpoint;
+      const checkpointNativeRestart =
+        restartHost !== undefined &&
+        typeof seal === 'function' &&
+        managedProvider?.continuation === 'live-process' &&
+        managedProvider.restartFromCheckpoint === true &&
+        typeof managedProvider.captureRestartPosition === 'function';
       // Tools added while the last turn ran join at this boundary, before any request of this turn;
       // a change already in flight finishes first, so the turn never sees a list mid-update.
       await this.serializeToolChange(async () => {
+        if (checkpointNativeRestart && this.managedContinuation.hasRestoredPrefix())
+          await this.agent.ensureReady();
         await this.applyPendingTools();
         if (managedProvider?.continuation === 'live-process')
           releaseToolProjection = this.managedContinuation.claimToolProjection();
       });
-      if (managedProvider)
+      let restartCheckpoint: Awaited<ReturnType<typeof loadManagedRestartCheckpoint>>;
+      if (managedProvider) {
+        const tools = this.agent.getOfferedToolSchemas();
+        if (checkpointNativeRestart && this.managedContinuation.hasRestoredPrefix())
+          restartCheckpoint = await loadManagedRestartCheckpoint({
+            host: restartHost,
+            snapshot: this.getConversationSnapshot(),
+            provider: managedProvider,
+            model: this.model,
+            tools,
+          });
+        signal.throwIfAborted();
         fence = this.managedContinuation.admit({
           sessionId: this.sessionId,
           provider: managedProvider,
           model: this.model,
           history: this.agent.getHistory(),
-          tools: this.agent.getOfferedToolSchemas(),
+          tools,
           hasStore: !!(this.checkpointHistoryCallback || this.sessionStore),
+          restart: restartCheckpoint,
         });
+      }
       const hostJournal = options?.executionJournal
         ? sessionExecutionJournal(options.executionJournal, {
             sessionId: this.sessionId,
@@ -362,7 +404,13 @@ export class Session extends SessionBase {
         managed
           ? {
               binding: fence!.binding,
-              beforeNativeInput: () => this.managedContinuation.begin(managedProvider!),
+              ...(checkpointNativeRestart ? { checkpointNativeRestart: true as const } : {}),
+              ...(fence!.restartPosition === undefined ? {} : { restartPosition: fence!.restartPosition }),
+              beforeNativeInput: () => {
+                signal.throwIfAborted();
+                if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
+                this.managedContinuation.begin(managedProvider!, fence!);
+              },
               onInterrupted: () => {
                 interruptedCleanly = true;
               },
@@ -390,20 +438,54 @@ export class Session extends SessionBase {
               },
             }
           : undefined,
+        restartHost
+          ? () => {
+              if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
+              revokeManagedRestartCheckpoint(restartHost, this.sessionId, restartCheckpoint?.executionId);
+            }
+          : undefined,
       );
       this.setPending(undefined);
       this.commitConversation();
       this.messageCount += 1;
-      // The turn is committed; recording its continuation does no I/O and cannot fail the turn.
-      if (managedProvider?.continuation === 'live-process')
-        this.managedContinuation.commit(fence!, {
+      if (managedProvider?.continuation === 'live-process') {
+        const history = this.agent.getHistory();
+        const tools = this.agent.getOfferedToolSchemas();
+        const settled = { settledActions: [...settledActions], frameIds: [...settledFrames] };
+        const binding = this.managedContinuation.commit(fence!, {
           provider: this.aiProvider,
           model: this.model,
-          history: this.agent.getHistory(),
-          tools: this.agent.getOfferedToolSchemas(),
-          settledActions: [...settledActions],
-          frameIds: [...settledFrames],
+          history,
+          tools,
+          ...settled,
         });
+        if (
+          binding &&
+          typeof managedProvider.captureRestartPosition === 'function' &&
+          typeof seal === 'function' &&
+          restartHost &&
+          hostJournal?.read
+        ) {
+          try {
+            restartHost.assertWriter(this.sessionId);
+            const checkpoint = await createManagedRestartCheckpoint({
+              snapshot: this.getConversationSnapshot(),
+              provider: managedProvider,
+              model: this.model,
+              binding,
+              tools,
+              readJournal: hostJournal.read.bind(hostJournal),
+              ...settled,
+            });
+            if (checkpoint && this.managedContinuation.isCurrent(binding)) {
+              restartHost.assertWriter(this.sessionId);
+              await seal(checkpoint);
+            }
+          } catch {
+            // The turn is already saved. If restart cannot be attested, keep only live continuation.
+          }
+        }
+      }
       return response;
     } catch (error) {
       if (error instanceof ExecutionSuspendedError) {
@@ -631,6 +713,7 @@ export class Session extends SessionBase {
     for (const message of conversation.messages) this.agent.injectRawMessage(message);
     this.setPending(conversation.pendingExecution);
     this.syncContextFromHistory();
+    this.managedContinuation.markRestored();
   }
   /** Retry only persistence, never model or tool execution. A sink must acknowledge synchronously. */
   checkpoint(): void {

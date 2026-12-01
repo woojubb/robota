@@ -1,6 +1,7 @@
 import { ExecutionRecoveryError, isUniversalValueEqual, randomId } from '@robota-sdk/agent-core';
 import type {
   IManagedConnectionBinding,
+  IManagedRestartPosition,
   IManagedRunProvider,
   IToolSchema,
   TExecutionProvider,
@@ -18,6 +19,7 @@ interface ILiveContinuation {
 /** What a managed turn was admitted against; used to fence the provider input and the commit. */
 export interface IManagedTurnFence {
   binding: IManagedConnectionBinding;
+  restartPosition?: IManagedRestartPosition;
   history: TUniversalMessage[];
   tools: IToolSchema[];
   model: string;
@@ -32,6 +34,9 @@ const POISONED =
 const ENDED =
   'This conversation cannot continue: its native process is no longer running, and a new process ' +
   'cannot rebuild it from the saved history. Start a new conversation to keep working.';
+const RESTART_UNAVAILABLE =
+  'No verified native restart position is available for this saved conversation. ' +
+  'Start a new conversation to keep working.';
 const HISTORY_CHANGED =
   'This conversation cannot continue: its history changed outside a turn, so it no longer matches ' +
   'what its native process holds. Start a new conversation to keep working.';
@@ -47,13 +52,14 @@ function refuse(message: string): ExecutionRecoveryError {
 
 /**
  * Host-owned, in-memory record of the one live native connection a Session may continue.
- * It is never persisted, so a reconstructed Session cannot claim a process it does not hold.
+ * A reconstructed Session can present a separately verified position only at its first admission.
  */
 export class ManagedContinuation {
   private live: ILiveContinuation | undefined;
   private poisoned = false;
   private epoch = 0;
   private projectingTools = false;
+  private restoredPrefix = false;
 
   /** Keep the tools fixed from live-turn admission until the Session releases the turn. */
   claimToolProjection(): () => void {
@@ -70,7 +76,16 @@ export class ManagedContinuation {
   /** End continuation because history, provider, model or code state moved outside a turn. */
   end(): void {
     this.live = undefined;
+    this.restoredPrefix = false;
     this.epoch += 1;
+  }
+
+  markRestored(): void {
+    this.restoredPrefix = true;
+  }
+
+  hasRestoredPrefix(): boolean {
+    return this.restoredPrefix;
   }
 
   /** Decide whether a turn may start, and bind it to the committed host prefix. */
@@ -81,6 +96,10 @@ export class ManagedContinuation {
     history: TUniversalMessage[];
     tools: IToolSchema[];
     hasStore: boolean;
+    restart?: {
+      binding: IManagedConnectionBinding;
+      position: IManagedRestartPosition;
+    };
   }): IManagedTurnFence {
     const { provider, model, history, tools } = input;
     const liveProvider = provider.continuation === 'live-process';
@@ -104,12 +123,20 @@ export class ManagedContinuation {
     if (!history.some((entry) => entry.role !== 'system')) {
       this.live = undefined;
       this.poisoned = false;
+      this.restoredPrefix = false;
       return fence(fresh);
     }
     if (!liveProvider) throw refuse('Managed provider cannot continue an existing conversation');
     if (this.poisoned) throw refuse(POISONED);
     const prior = this.live;
-    if (!prior) throw refuse(ENDED);
+    if (!prior) {
+      if (this.restoredPrefix && provider.restartFromCheckpoint === true) {
+        if (input.restart)
+          return { ...fence(input.restart.binding), restartPosition: input.restart.position };
+        throw refuse(RESTART_UNAVAILABLE);
+      }
+      throw refuse(ENDED);
+    }
     if (prior.provider !== provider)
       throw refuse('Managed continuation belongs to a different provider');
     if (prior.model !== model) throw refuse('Managed continuation belongs to a different model');
@@ -118,10 +145,16 @@ export class ManagedContinuation {
     return fence(prior.binding);
   }
 
+  isCurrent(binding: IManagedConnectionBinding): boolean {
+    return isUniversalValueEqual(this.live?.binding, binding);
+  }
+
   /** A live connection stays unusable until its turn commits; a failed turn leaves it so. */
-  begin(provider: IManagedRunProvider): void {
+  begin(provider: IManagedRunProvider, fence: IManagedTurnFence): void {
     if (provider.continuation !== 'live-process') return;
+    if (fence.epoch !== this.epoch) throw refuse(HISTORY_CHANGED);
     this.live = undefined;
+    this.restoredPrefix = false;
     this.poisoned = true;
   }
 
@@ -136,7 +169,7 @@ export class ManagedContinuation {
       settledActions: readonly string[];
       frameIds: readonly string[];
     },
-  ): void {
+  ): IManagedConnectionBinding | undefined {
     if (fence.epoch !== this.epoch) return;
     const actionFrontier = [...fence.binding.actionFrontier, ...committed.settledActions];
     const frameIds = [...fence.binding.frameIds, ...committed.frameIds];
@@ -158,5 +191,6 @@ export class ManagedContinuation {
       },
     };
     this.poisoned = false;
+    return structuredClone(this.live.binding);
   }
 }
