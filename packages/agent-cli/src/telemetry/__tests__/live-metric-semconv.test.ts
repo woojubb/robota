@@ -2,18 +2,24 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { JsonMetricsSerializer, ProtobufMetricsSerializer } from '@opentelemetry/otlp-transformer';
 import type { ResourceMetrics } from '@opentelemetry/sdk-metrics';
+import { clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 import {
   GEN_AI_SCHEMA_URL,
   GEN_AI_AGENT_DURATION_BUCKETS_S, GEN_AI_CALL_COUNT_BUCKETS, GEN_AI_DURATION_BUCKETS_S, GEN_AI_TOKEN_BUCKETS,
 } from '@robota-sdk/agent-telemetry-otel';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createNodeLiveConsolePort } from '../live-console.js';
 import { createNodeOtlpLiveMetricPort, projectLivePromptMetrics } from '../live-metric-otlp.js';
 import type { ILiveMetricNaming, TLiveMetricAttribute } from '../live-metric-otlp.js';
 import type { ILiveTelemetryHostResource } from '../live-resource.js';
 import { createConfiguredNodeOtlpLiveTelemetryPort } from '../live-trace-otlp.js';
 import { completeBatch, FIXED_RESOURCE, FIXED_WINDOW, richBatch } from './semconv-fixture-shared.js';
+
+beforeAll(() => {
+  registerModelPrices({ id: 'claude-sonnet-4-5', inputPerMillion: 3, outputPerMillion: 15 });
+});
+afterAll(clearRegisteredModelPrices);
 
 const fixture = JSON.parse(readFileSync(new URL('./__fixtures__/agent-mode-metric-export.json', import.meta.url), 'utf8')) as
   Record<'default' | 'allAttributes' | 'completeDefault' | 'completeAllAttributes', string>;
