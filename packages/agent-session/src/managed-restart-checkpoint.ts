@@ -5,11 +5,13 @@ import {
   sha256Hex,
 } from '@robota-sdk/agent-core';
 import type {
+  IAssistantMessage,
   IManagedConnectionBinding,
   IManagedRestartPosition,
   IManagedRunProvider,
   IRecoverableExecutionJournal,
   IToolSchema,
+  IUserMessage,
   TExecutionJournalRecord,
 } from '@robota-sdk/agent-core';
 import type { ISessionConversationSnapshot } from '@robota-sdk/agent-interface/session';
@@ -30,17 +32,52 @@ function nativeId(value: unknown): value is string {
   return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,96}$/u.test(value);
 }
 
-function position(value: unknown): value is IManagedRestartPosition {
-  return (
-    object(value) &&
-    nativeId(value.nativeSessionId) &&
-    nativeId(value.nativeMessageId) &&
-    (value.nativeTranscriptDigest === undefined || digest(value.nativeTranscriptDigest))
-  );
-}
-
 function digest(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/u.test(value);
+}
+
+type TManagedCheckpointOutcome = IManagedRestartCheckpoint['outcome'];
+
+const INTERRUPTION_PROOF_FIELDS = new Set([
+  'nativePromptId',
+  'nativeAssistantId',
+  'hostMessageId',
+  'promptDigest',
+  'replyDigest',
+]);
+
+function position(
+  value: unknown,
+  outcome: TManagedCheckpointOutcome,
+): value is IManagedRestartPosition {
+  if (
+    !object(value) ||
+    !nativeId(value.nativeSessionId) ||
+    !nativeId(value.nativeMessageId) ||
+    (outcome === undefined
+      ? value.nativeTranscriptDigest !== undefined && !digest(value.nativeTranscriptDigest)
+      : !digest(value.nativeTranscriptDigest))
+  )
+    return false;
+
+  if (outcome !== 'interrupted')
+    return value.interruption === undefined && !Object.hasOwn(value, 'interruption');
+
+  const proof = value.interruption;
+  if (!Object.hasOwn(value, 'interruption') || !object(proof)) return false;
+  const fields = Object.keys(proof);
+  return (
+    Object.keys(value).length === 4 &&
+    fields.length === INTERRUPTION_PROOF_FIELDS.size &&
+    fields.every((field) => INTERRUPTION_PROOF_FIELDS.has(field)) &&
+    nativeId(proof.nativePromptId) &&
+    nativeId(proof.nativeAssistantId) &&
+    new Set([value.nativeMessageId, proof.nativePromptId, proof.nativeAssistantId]).size === 3 &&
+    typeof proof.hostMessageId === 'string' &&
+    proof.hostMessageId.length > 0 &&
+    digest(proof.promptDigest) &&
+    digest(proof.replyDigest)
+  );
 }
 
 function idList(value: unknown): value is string[] {
@@ -58,12 +95,13 @@ export function isManagedRestartCheckpoint(
 ): value is IManagedRestartCheckpoint {
   if (!object(value) || !object(value.binding)) return false;
   const binding = value.binding;
+  const outcome = value.outcome;
+  if (outcome !== undefined && outcome !== 'settled-failure' && outcome !== 'interrupted')
+    return false;
   return (
-    (value.outcome === undefined
+    (outcome === undefined
       ? Object.keys(value).length === 11 && !Object.hasOwn(value, 'outcome')
-      : value.outcome === 'settled-failure' &&
-        value.version === 2 &&
-        Object.keys(value).length === 12) &&
+      : value.version === 2 && Object.keys(value).length === 12) &&
     (value.version === 1 || value.version === 2) &&
     value.executionId === executionId &&
     typeof value.cwd === 'string' &&
@@ -79,10 +117,10 @@ export function isManagedRestartCheckpoint(
     binding.revision > 0 &&
     idList(binding.frameIds) &&
     idList(binding.actionFrontier) &&
-    position(value.position) &&
-    Object.keys(value.position).length ===
-      (value.position.nativeTranscriptDigest === undefined ? 2 : 3) &&
-    (value.outcome === undefined || digest(value.position.nativeTranscriptDigest)) &&
+    position(value.position, outcome) &&
+    (outcome === 'interrupted' ||
+      Object.keys(value.position).length ===
+        (value.position.nativeTranscriptDigest === undefined ? 2 : 3)) &&
     digest(value.conversationDigest) &&
     digest(value.toolDigest) &&
     digest(value.journalDigest)
@@ -113,25 +151,54 @@ export interface IManagedRestartHost {
 export function managedRestartSealReason(
   checkpoint: IManagedRestartCheckpoint,
 ): 'completed' | 'failed' {
-  return checkpoint.outcome === 'settled-failure' ? 'failed' : 'completed';
+  return checkpoint.outcome === undefined ? 'completed' : 'failed';
 }
 
 function finalManagedExecution(snapshot: ISessionConversationSnapshot) {
   const final = snapshot.messages.at(-1);
-  const user = snapshot.messages.findLast((message) => message.role === 'user');
   const executionId = final?.metadata?.executionId;
-  return final?.role === 'assistant' &&
-    final.state === 'complete' &&
-    typeof executionId === 'string' &&
-    user?.metadata?.executionId === executionId
-    ? {
-        executionId,
-        message: final,
-        ...(final.metadata?.managedTurnOutcome === 'settled-failure' && {
-          outcome: 'settled-failure' as const,
-        }),
-      }
-    : undefined;
+  if (final?.role !== 'assistant' || typeof executionId !== 'string') return undefined;
+  if (final.state === 'interrupted') {
+    const user = snapshot.messages.at(-2);
+    if (
+      user?.role !== 'user' ||
+      user.metadata?.executionId !== executionId ||
+      final.metadata?.managedTurnOutcome !== undefined
+    )
+      return undefined;
+    return { executionId, message: final, user, outcome: 'interrupted' as const };
+  }
+
+  const user = snapshot.messages.findLast((message) => message.role === 'user');
+  if (final.state !== 'complete' || user?.metadata?.executionId !== executionId) return undefined;
+  return {
+    executionId,
+    message: final,
+    outcome:
+      final.metadata?.managedTurnOutcome === 'settled-failure'
+        ? ('settled-failure' as const)
+        : undefined,
+  };
+}
+
+function interruptionMatches(
+  position: IManagedRestartPosition,
+  user: IUserMessage,
+  reply: IAssistantMessage,
+): boolean {
+  const proof = position.interruption;
+  return (
+    proof !== undefined &&
+    user.state === 'complete' &&
+    user.parts === undefined &&
+    reply.parts === undefined &&
+    reply.toolCalls === undefined &&
+    typeof reply.content === 'string' &&
+    reply.content.trim().length > 0 &&
+    proof.hostMessageId === reply.id &&
+    proof.promptDigest === sha256Hex(user.content) &&
+    proof.replyDigest === sha256Hex(reply.content)
+  );
 }
 
 function failureIsJournaled(
@@ -201,7 +268,9 @@ export async function loadManagedRestartCheckpoint(input: {
     checkpoint.journalDigest !== fingerprint(records) ||
     (outcome === 'settled-failure' &&
       (checkpoint.position.nativeMessageId !== message.id ||
-        !failureIsJournaled(records, executionId, message.id, provider.name, model)))
+        !failureIsJournaled(records, executionId, message.id, provider.name, model))) ||
+    (settled.outcome === 'interrupted' &&
+      (records.length !== 0 || !interruptionMatches(checkpoint.position, settled.user, message)))
   )
     return undefined;
   return structuredClone(checkpoint);
@@ -247,15 +316,27 @@ export async function createManagedRestartCheckpoint(input: {
   )
     return undefined;
   const { executionId, message, outcome } = settled;
+  if (outcome === 'interrupted' && (settledActions.length !== 0 || frameIds.length !== 0))
+    return undefined;
   const captured = provider.captureRestartPosition?.(structuredClone(binding));
   if (
-    !position(captured) ||
-    (outcome === 'settled-failure' &&
-      (captured.nativeMessageId !== message.id || !digest(captured.nativeTranscriptDigest)))
+    !position(captured, outcome) ||
+    (outcome === 'settled-failure' && captured.nativeMessageId !== message.id) ||
+    (settled.outcome === 'interrupted' && !interruptionMatches(captured, settled.user, message))
   )
     return undefined;
+  const nativePosition: IManagedRestartPosition = {
+    nativeSessionId: captured.nativeSessionId,
+    nativeMessageId: captured.nativeMessageId,
+    ...(captured.nativeTranscriptDigest === undefined
+      ? {}
+      : { nativeTranscriptDigest: captured.nativeTranscriptDigest }),
+    ...(captured.interruption === undefined ? {} : { interruption: { ...captured.interruption } }),
+  };
   const records = await readJournal(executionId);
-  if (outcome === 'settled-failure') {
+  if (outcome === 'interrupted') {
+    if (records.length !== 0) return undefined;
+  } else if (outcome === 'settled-failure') {
     if (
       settledActions.length !== 0 ||
       frameIds.length !== 0 ||
@@ -286,13 +367,7 @@ export async function createManagedRestartCheckpoint(input: {
     providerVersion: provider.version,
     model,
     binding,
-    position: {
-      nativeSessionId: captured.nativeSessionId,
-      nativeMessageId: captured.nativeMessageId,
-      ...(captured.nativeTranscriptDigest === undefined
-        ? {}
-        : { nativeTranscriptDigest: captured.nativeTranscriptDigest }),
-    },
+    position: nativePosition,
     conversationDigest,
     toolDigest: fingerprint(tools),
     journalDigest: fingerprint(records),

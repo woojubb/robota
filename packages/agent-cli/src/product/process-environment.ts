@@ -1,5 +1,10 @@
 import { enableOwnChildSessions } from '@robota-sdk/agent-core/node';
 
+import {
+  NATIVE_FIXTURE_ENVIRONMENT,
+  withholdEnvironmentVariables,
+  withoutNativeFixtureEnvironment,
+} from './command-environment.js';
 import { productSecureMode } from './session-sealing.js';
 
 import type { ICliRuntimeContext } from './runtime-context.js';
@@ -9,11 +14,12 @@ export function installProductProcessEnvironment(
   runtime: ICliRuntimeContext,
   target: NodeJS.ProcessEnv = process.env,
 ): void {
+  withholdEnvironmentVariables(NATIVE_FIXTURE_ENVIRONMENT, target);
   const prefix = runtime.config.identity.envPrefix;
   const owns = (key: string): boolean =>
     /^(?:PRODUCT|PROJECT|SERVICE|SECURITY|DEPLOY)_/u.test(key) || key.startsWith(prefix);
   for (const key of Object.keys(target)) if (owns(key)) delete target[key];
-  for (const [key, value] of Object.entries(runtime.environment)) {
+  for (const [key, value] of Object.entries(withoutNativeFixtureEnvironment(runtime.environment))) {
     if (owns(key) && value !== undefined) target[key] = value;
   }
 }

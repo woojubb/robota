@@ -1,3 +1,4 @@
+import { sha256Hex } from '@robota-sdk/agent-core';
 import type {
   IManagedConnectionBinding,
   IManagedRunProvider,
@@ -45,7 +46,7 @@ export interface INativeRuntimeProviderOptions {
   readonly credential: string | undefined;
   /** The owner-local directory the install script put the pinned native runtime in. */
   readonly nativeRoot: string | undefined;
-  /** The model service base URL; the native default when absent. */
+  /** The official model service root or an explicit local qualification endpoint. */
   readonly baseURL?: string;
   /** Where the native process may connect; `model-service` unless the caller confines it further. */
   readonly network?: TNativeNetwork;
@@ -99,14 +100,34 @@ function freshTurn(
 function resumedTurn(
   provider: string,
   messages: readonly TUniversalMessage[],
+  position: INativeRestartPosition,
 ): ReturnType<typeof freshTurn> {
   const last = messages.at(-1);
   const prior = messages.at(-2);
-  if (last?.role !== 'user' || prior?.role !== 'assistant' || prior.state !== 'complete')
+  const interruption = position.interruption;
+  if (
+    last?.role !== 'user' ||
+    prior?.role !== 'assistant' ||
+    prior.state !== (interruption === undefined ? 'complete' : 'interrupted')
+  )
     throw refusal(
       provider,
       'the native restart needs the acknowledged final assistant and a new prompt',
     );
+  if (interruption !== undefined) {
+    const priorPrompt = messages.at(-3);
+    if (
+      priorPrompt?.role !== 'user' ||
+      prior.id !== interruption.hostMessageId ||
+      typeof prior.content !== 'string' ||
+      sha256Hex(priorPrompt.content) !== interruption.promptDigest ||
+      sha256Hex(prior.content) !== interruption.replyDigest
+    )
+      throw refusal(
+        provider,
+        'the saved interrupted reply differs from the native restart position',
+      );
+  }
   if (messages.some((message) => (message.parts?.length ?? 0) > 0))
     throw refusal(provider, 'the native runtime receives text messages only');
   return {
@@ -131,6 +152,8 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
   /** The native process serves only managed turns; helper requests go to a separate provider. */
   readonly isolatesHelperRequests = true as const;
   readonly #options: INativeRuntimeProviderOptions;
+  readonly #network: TNativeNetwork;
+  readonly #destination: URL | undefined;
   readonly #dependencies: INativeRuntimeDependencies;
   readonly #connections = new Map<string, NativeConnection>();
   #clock = 0;
@@ -147,7 +170,8 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     this.name = options.name;
     this.#options = options;
     this.#dependencies = { ...DEFAULT_DEPENDENCIES, ...dependencies };
-    checkedDestination(options.name, options.baseURL);
+    this.#network = options.network ?? 'model-service';
+    this.#destination = checkedDestination(options.name, options.baseURL, this.#network);
   }
 
   validateConfig(): boolean {
@@ -226,11 +250,11 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     const turnInput =
       input.restartPosition === undefined
         ? freshTurn(provider, input.messages)
-        : resumedTurn(provider, input.messages);
+        : resumedTurn(provider, input.messages, input.restartPosition);
     const credential = this.#options.credential;
     if (credential === undefined || credential.length === 0)
       throw refusal(provider, 'no credential is configured');
-    const destination = checkedDestination(provider, this.#options.baseURL);
+    const destination = this.#destination;
     const mapping = createToolNameMapping(provider, input.tools);
     host.signal.throwIfAborted();
     const runtime = await this.#dependencies.loadRuntime(provider, this.#options.nativeRoot);
@@ -269,7 +293,7 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
       runtime,
       createLauncher: this.#dependencies.createLauncher,
       credential,
-      network: this.#options.network ?? 'model-service',
+      network: this.#network,
       destination,
       scratchRoot: this.#options.scratchRoot,
       ...(transcript === undefined ? {} : { transcript }),

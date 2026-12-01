@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExecutionRecoveryError, FunctionTool, isManagedRunProvider } from '@robota-sdk/agent-core';
+import {
+  ExecutionRecoveryError,
+  FunctionTool,
+  ManagedTurnInterruptedError,
+  isManagedRunProvider,
+  sha256Hex,
+} from '@robota-sdk/agent-core';
 import type {
   IManagedRunProvider,
   IManagedTurnHost,
@@ -13,7 +19,10 @@ import type {
 } from '@robota-sdk/agent-core';
 
 import { abandonUnresolvedExecutions, runJournaledTurn } from '../managed-turn-journal.js';
-import { managedConversationDigest } from '../managed-restart-checkpoint.js';
+import {
+  isManagedRestartCheckpoint,
+  managedConversationDigest,
+} from '../managed-restart-checkpoint.js';
 import { NodeExecutionJournalStore, NodeSessionStore } from '../node.js';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
@@ -321,6 +330,149 @@ describe('a managed turn through the durable journal', () => {
         },
       }),
     ).rejects.toMatchObject({ code: 'sealed' });
+  });
+
+  it.each([
+    'verified',
+    'mismatched host reply',
+    'mismatched captured prompt',
+    'mismatched persisted reply',
+    'settled tool call',
+  ] as const)('restores an interrupted turn only with exact evidence (%s)', async (mode) => {
+    const prompt = 'private prompt';
+    const partial = { id: 'partial-id', content: '  partial reply\n' };
+    const proof = {
+      nativePromptId: 'native-prompt',
+      nativeAssistantId: 'native-assistant',
+      hostMessageId: partial.id,
+      promptDigest: sha256Hex(prompt),
+      replyDigest: sha256Hex(partial.content),
+    };
+    const position = {
+      nativeSessionId: 'native-session',
+      nativeMessageId: 'native-interrupt',
+      nativeTranscriptDigest: 'a'.repeat(64),
+      interruption: {
+        ...proof,
+        ...(mode === 'mismatched host reply' ? { hostMessageId: 'different-id' } : {}),
+        ...(mode === 'mismatched captured prompt'
+          ? { promptDigest: sha256Hex('different prompt') }
+          : {}),
+      },
+    };
+    const sessionStore = new NodeSessionStore(baseDir, { sealing: 'plain' });
+    const writer = { assertManagedRestartWriter: () => undefined };
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => (markStarted = resolve));
+    const first = process_(
+      async (_input, host) => {
+        if (mode === 'settled tool call') await host.execute(frame('frame-1', 'call-1', 1));
+        const stopped = new Promise<void>((resolve) =>
+          host.signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+        markStarted();
+        await stopped;
+        throw new ManagedTurnInterruptedError('managed-fixture', partial);
+      },
+      { sessionStore },
+      {
+        continuation: 'live-process',
+        restartFromCheckpoint: true,
+        captureRestartPosition: () => position,
+      },
+    );
+    const running = runJournaledTurn(first.session, first.journal, prompt, writer);
+    const cancelled = expect(running).rejects.toMatchObject({ name: 'AbortError' });
+    await started;
+    first.session.abort();
+    await cancelled;
+    const saved = sessionStore.load(SESSION_ID);
+    if (saved.status !== 'valid') throw new Error('Expected saved conversation');
+    const reply = saved.record.messages.at(-1);
+    expect(reply).toMatchObject({ ...partial, role: 'assistant', state: 'interrupted' });
+    const executionId = reply?.metadata?.executionId;
+    if (typeof executionId !== 'string') throw new Error('Expected journal identity');
+    const seal = await first.journal.sealOf(executionId);
+    if (mode === 'verified' || mode === 'mismatched persisted reply') {
+      const checkpoint = seal?.managedCheckpoint;
+      if (!checkpoint) throw new Error('Expected interrupted checkpoint');
+      expect(seal).toMatchObject({
+        reason: 'failed',
+        records: 0,
+        managedCheckpoint: {
+          version: 2,
+          outcome: 'interrupted',
+          binding: { revision: 1, actionFrontier: [], frameIds: [] },
+          position,
+        },
+      });
+      const { outcome: _outcome, ...completion } = checkpoint;
+      expect(isManagedRestartCheckpoint(completion, executionId, SESSION_ID)).toBe(false);
+      expect(
+        isManagedRestartCheckpoint(
+          { ...checkpoint, outcome: 'settled-failure' },
+          executionId,
+          SESSION_ID,
+        ),
+      ).toBe(false);
+      expect(
+        isManagedRestartCheckpoint(
+          {
+            ...checkpoint,
+            position: { ...position, interruption: { ...proof, extra: true } },
+          },
+          executionId,
+          SESSION_ID,
+        ),
+      ).toBe(false);
+      if (mode === 'mismatched persisted reply') {
+        const sealPath = join(
+          baseDir,
+          'journals',
+          SESSION_ID,
+          `${Buffer.from(executionId).toString('hex')}.sealed`,
+        );
+        writeFileSync(
+          sealPath,
+          JSON.stringify({
+            ...JSON.parse(readFileSync(sealPath, 'utf8')),
+            managedCheckpoint: {
+              ...checkpoint,
+              position: {
+                ...position,
+                interruption: { ...proof, replyDigest: sha256Hex('different reply') },
+              },
+            },
+          }),
+        );
+      }
+    } else {
+      expect(seal?.managedCheckpoint).toBeUndefined();
+    }
+    expect(await first.journal.unresolved()).toEqual([]);
+    const following = process_(
+      async () => answer('follow-up'),
+      { sessionStore },
+      {
+        continuation: 'live-process',
+        restartFromCheckpoint: true,
+        captureRestartPosition: () => undefined,
+      },
+    );
+    following.session.restoreConversation(saved.record);
+    if (mode === 'verified') {
+      await expect(
+        runJournaledTurn(following.session, following.journal, 'again', writer),
+      ).resolves.toBe('follow-up');
+      expect(vi.mocked(following.provider.run).mock.calls[0]?.[0].restartPosition).toEqual(
+        position,
+      );
+    } else {
+      await expect(
+        runJournaledTurn(following.session, following.journal, 'again', writer),
+      ).rejects.toThrow('No verified native restart position is available');
+      expect(following.provider.run).not.toHaveBeenCalled();
+    }
   });
 
   it.each([

@@ -11,6 +11,12 @@ import {
 /** The provider profile `type` that selects the native runtime. */
 export const NATIVE_RUNTIME_PROVIDER_TYPE = 'native-runtime';
 
+export interface INativeRuntimeLoopbackFixture {
+  readonly endpoint: string;
+  readonly credential: string;
+  readonly credentialEnv: string;
+}
+
 interface INativeRuntimeProviderDefinition extends IProviderDefinition<IManagedRunProvider> {
   assertInstalled(profile: string): void;
 }
@@ -19,15 +25,29 @@ interface INativeRuntimeProviderDefinition extends IProviderDefinition<IManagedR
  * The definition a local host adds to its own provider registry. The profile holds a credential
  * reference (`apiKey: "$ENV:NAME"` or `apiKeyRef`), which the host resolves for this provider only;
  * the provider reads no environment of its own, so nothing else decides where the credential goes.
- * The install root is the host's explicit choice, never discovered. A profile whose base URL is on
- * this machine confines the native process to loopback unless the host chose a network itself.
+ * An owner-local test entry may supply a fixture credential separately from provider settings.
+ * Its definition only builds the fixture profile with the exact endpoint and reference.
  */
 export function createNativeRuntimeProviderDefinition(
   options: Pick<
     INativeRuntimeProviderOptions,
-    'nativeRoot' | 'network' | 'scratchRoot' | 'onStderr' | 'restartStorage'
-  >,
+    'nativeRoot' | 'scratchRoot' | 'onStderr' | 'restartStorage'
+  > & {
+    readonly loopbackFixture?: INativeRuntimeLoopbackFixture;
+    readonly reservedCredentialEnv?: string;
+  },
 ): INativeRuntimeProviderDefinition {
+  const { loopbackFixture, reservedCredentialEnv, ...providerOptions } = options;
+  if (
+    loopbackFixture !== undefined &&
+    (!isLoopbackDestination(loopbackFixture.endpoint) ||
+      loopbackFixture.credential.length === 0 ||
+      !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(loopbackFixture.credentialEnv))
+  )
+    throw refusal(
+      NATIVE_RUNTIME_PROVIDER_TYPE,
+      'the native loopback fixture requires an HTTP loopback IP root and a dedicated credential',
+    );
   const assertSupportedRoot = (profile: string): string => {
     assertSandboxAvailable(profile);
     if (process.versions.bun !== undefined)
@@ -42,7 +62,8 @@ export function createNativeRuntimeProviderDefinition(
     description:
       'Runs the pinned local native agent runtime using an environment credential reference.',
     category: 'cloud-paid',
-    requiresApiKey: true,
+    // The fixture's credential is held by the private entry, outside the provider environment.
+    ...(loopbackFixture === undefined ? { requiresApiKey: true } : {}),
     connectionMethods: ['api-key'],
     setupSteps: [{ key: 'model', title: 'Native runtime model', required: true }],
     destinationEnvironment: [],
@@ -51,14 +72,31 @@ export function createNativeRuntimeProviderDefinition(
     },
     createProvider: (config) => {
       assertSupportedRoot(config.name);
-      if (!config.apiKeyEnv && config.apiKeyRef === undefined)
-        throw refusal(config.name, 'configure a credential reference using $ENV:VARIABLE_NAME');
+      if (loopbackFixture !== undefined) {
+        if (
+          config.baseURL !== loopbackFixture.endpoint ||
+          config.apiKeyEnv !== loopbackFixture.credentialEnv ||
+          config.apiKeyRef !== undefined ||
+          config.apiKey !== undefined
+        )
+          throw refusal(
+            config.name,
+            'the native fixture requires its exact endpoint and dedicated environment reference',
+          );
+      } else {
+        if (reservedCredentialEnv !== undefined && config.apiKeyEnv === reservedCredentialEnv)
+          throw refusal(
+            config.name,
+            'the loopback credential is reserved for the owner-local native fixture',
+          );
+        if (!config.apiKeyEnv && config.apiKeyRef === undefined)
+          throw refusal(config.name, 'configure a credential reference using $ENV:VARIABLE_NAME');
+      }
       return new NativeRuntimeProvider({
-        ...options,
-        network:
-          options.network ?? (isLoopbackDestination(config.baseURL) ? 'loopback' : 'model-service'),
+        ...providerOptions,
+        network: loopbackFixture === undefined ? 'model-service' : 'loopback',
         name: config.name,
-        credential: config.apiKey,
+        credential: loopbackFixture?.credential ?? config.apiKey,
         credentialReference: config.apiKeyRef
           ? ['key-reference', config.apiKeyRef.service, config.apiKeyRef.account]
           : ['environment-reference', config.apiKeyEnv!],

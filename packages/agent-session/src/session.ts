@@ -318,7 +318,7 @@ export class Session extends SessionBase {
     const settledFrames = new Set<string>();
     let interruptedCleanly = false;
     let settledFailure: Error | undefined;
-    let commitManagedTurn: ((saveRestartPosition: boolean) => Promise<void>) | undefined;
+    let commitManagedTurn: (() => Promise<void>) | undefined;
     let releaseToolProjection: (() => void) | undefined;
     // Whether the reply to a peer exists is decided per turn.
     this.permissionEnforcer.beginTurn(options?.peerTurn === true, checkpointedApprovals, managed);
@@ -399,7 +399,7 @@ export class Session extends SessionBase {
         : options;
       if (managedProvider?.continuation === 'live-process' && fence) {
         const admitted = fence;
-        commitManagedTurn = async (saveRestartPosition) => {
+        commitManagedTurn = async () => {
           const history = this.agent.getHistory();
           const tools = this.agent.getOfferedToolSchemas();
           const settled = { settledActions: [...settledActions], frameIds: [...settledFrames] };
@@ -411,7 +411,6 @@ export class Session extends SessionBase {
             ...settled,
           });
           if (
-            saveRestartPosition &&
             binding &&
             typeof managedProvider.captureRestartPosition === 'function' &&
             typeof seal === 'function' &&
@@ -495,7 +494,7 @@ export class Session extends SessionBase {
       this.setPending(undefined);
       this.commitConversation();
       this.messageCount += 1;
-      await commitManagedTurn?.(true);
+      await commitManagedTurn?.();
       return response;
     } catch (error) {
       if (error instanceof ExecutionSuspendedError) {
@@ -505,12 +504,13 @@ export class Session extends SessionBase {
         this.setPending(unfinishedExecution(this.agent.getHistory(), undefined, new Set()));
       }
       const saved = this.saveAfterFailure(error);
-      if (saved && this.pendingExecution === undefined) {
-        if (settledFailure !== undefined && error === settledFailure && !signal.aborted)
-          await commitManagedTurn?.(true);
-        else if (interruptedCleanly && signal.aborted)
-          await commitManagedTurn?.(false);
-      }
+      if (
+        saved &&
+        this.pendingExecution === undefined &&
+        ((settledFailure !== undefined && error === settledFailure && !signal.aborted) ||
+          (interruptedCleanly && signal.aborted))
+      )
+        await commitManagedTurn?.();
       throw error;
     } finally {
       releaseToolProjection?.();

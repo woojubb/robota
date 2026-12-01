@@ -35,16 +35,25 @@ pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <d
 
 `NATIVE_RUNTIME_ROOT` names the root when the flag is absent. A profile selects the provider with
 `"type": "native-runtime"` and a credential reference (`"apiKey": "$ENV:<NAME>"` or `apiKeyRef`); a
-base URL on this machine confines the native process to loopback. Managed turns run on every surface
-that keeps the durable journal (the terminal UI, print mode, `--serve`, `acp`, `mcp serve`; not with
-`--no-session-persistence`); a tool call that needs the person's approval is asked mid-turn while
-the native process waits, and is denied where no one can answer (print mode).
+model-service profile can omit `baseURL` or set it to `https://api.anthropic.com` with an optional
+trailing slash. For a local fixture, run the owner-local source entry with
+`NATIVE_RUNTIME_LOOPBACK_ENDPOINT` set to an HTTP root at `127.0.0.1` or `[::1]` with an explicit test
+port, and put the synthetic credential in `NATIVE_RUNTIME_LOOPBACK_TOKEN`. Set the fixture
+profile's `baseURL` to the exact endpoint and its `apiKey` to `"$ENV:NATIVE_RUNTIME_LOOPBACK_TOKEN"`.
+The source entry hands the credential to the native fixture and confines its process to loopback.
+
+Managed turns run on every surface that keeps the durable journal (the terminal UI, print mode,
+`--serve`, `acp`, `mcp serve`; not with `--no-session-persistence`); a tool call that needs the
+person's approval is asked mid-turn while the native process waits, and is denied where no one can
+answer (print mode).
 
 ## Continuation
 
 A conversation keeps one native process across its committed turns, so a later turn sends only the
 new user message. When the native runtime confirms a clean stop after Esc, the process and the
 turn’s recorded work stay available for the next message.
+A confirmed interruption with a saved partial reply and no tool activity can also be resumed from a
+new CLI process. The CLI saves a fresh restart position once it verifies and records the interruption.
 
 A changed tool set is refused and the original tools can still continue the conversation. A plain
 session can use `--resume <session-id>` after its process ends if the host sealed its latest native
