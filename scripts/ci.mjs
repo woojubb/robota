@@ -49,6 +49,10 @@ const NATIVE_WORKSPACES = new Set([
 const SDK_WINDOWS_WORKSPACES = new Set(['agent-executor', 'agent-keyring', 'agent-organization-host',
   'agent-os', 'agent-tools', 'agent-transport', 'agent-ui-terminal'].map((name) => `packages/${name}`));
 const WINDOWS_WORKSPACES = new Set([...NATIVE_WORKSPACES, ...SDK_WINDOWS_WORKSPACES, 'packages/agent-local-host']);
+// The source launcher exercises workspace SDK packages even when the product pins their published versions.
+const CLI_WIRE_WORKSPACES = new Set(['agent-cli', 'agent-core', 'agent-executor', 'agent-framework',
+  'agent-interface', 'agent-local-host', 'agent-product', 'agent-provider', 'agent-session',
+  'agent-tools', 'agent-ui-terminal'].map((name) => 'packages/' + name));
 const PRODUCT_WORKSPACES = new Set(['agent-cli', 'agent-gui-web', 'agent-local-host',
   'agent-provider-replay'].map((name) => `packages/${name}`));
 // Root inputs outside every workspace that no binary build reads; any other unmapped input (shared tsconfig, npm and
@@ -305,6 +309,7 @@ async function main() {
     try {
       followup = process.env.CI_EVENT !== 'push' || !/\n  schedule:\s*\n/.test(git(cwd, 'show', 'refs/remotes/origin/main:.github/workflows/native-windows-ci.yml'));
     } catch { /* Keep develop validation until the schedule is available on main. */ }
+    plan.cliWireReplay = plan.checks.some((dir) => CLI_WIRE_WORKSPACES.has(dir));
     appendFileSync(
       process.env.GITHUB_OUTPUT,
       `plan=${JSON.stringify(plan)}\nnative=${needsNative(plan)}\nwindows=${needsWindows(plan)}\nsdk_windows=${needsSdkWindows(plan)}\nfollowup=${followup}\ndeveloper_docs=${plan.developerDocs}\nreuse_main=${plan.reuseMain === true}\n`,
@@ -362,6 +367,8 @@ async function main() {
     run('deps:check');
     if (plan.docs) run('--filter', './apps/docs', 'build');
   } else if (/^tests-cli-[1-4]$/.test(kind)) {
+    if (kind === 'tests-cli-1' && plan.cliWireReplay && !plan.checks.includes('packages/agent-cli'))
+      run('--filter', './packages/agent-cli', 'exec', 'vitest', 'run', 'src/__tests__/cli-wire-replay.test.ts');
     if (plan.checks.includes('packages/agent-cli'))
       run('--filter', './packages/agent-cli', 'exec', 'vitest', 'run', '--passWithNoTests',
         `--shard=${kind.at(-1)}/4`);

@@ -19,7 +19,8 @@ permissions:
 jobs:
   check:
     name: ${{ inputs.kind }}
-    runs-on: ubuntu-latest
+    if: inputs.kind != 'tests-cli-wire-macos' || fromJSON(inputs.plan).cliWireReplay
+    runs-on: ${{ inputs.kind == 'tests-cli-wire-macos' && 'macos-26' || 'ubuntu-latest' }}
     timeout-minutes: 25
     outputs:
       artifact-id: ${{ steps.archive.outputs.artifact-id }}
@@ -34,18 +35,21 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ci-setup
       - name: Require the successful build's artifact ID
-        if: (inputs.kind == 'static' || startsWith(inputs.kind, 'tests-')) && !fromJSON(inputs.plan).developerDocs
+        if: inputs.kind != 'tests-cli-wire-macos' && (inputs.kind == 'static' || startsWith(inputs.kind, 'tests-')) && !fromJSON(inputs.plan).developerDocs
         shell: bash
         run: test -n "$CI_ARTIFACT_ID"
         env:
           CI_ARTIFACT_ID: ${{ inputs.artifact-id }}
       - uses: actions/download-artifact@v5
-        if: (inputs.kind == 'static' || startsWith(inputs.kind, 'tests-')) && !fromJSON(inputs.plan).developerDocs
+        if: inputs.kind != 'tests-cli-wire-macos' && (inputs.kind == 'static' || startsWith(inputs.kind, 'tests-')) && !fromJSON(inputs.plan).developerDocs
         with:
           artifact-ids: ${{ inputs.artifact-id }}
           merge-multiple: true
           path: ${{ runner.temp }}
-      - run: node scripts/ci.mjs "${CI_KIND}"
+      - if: inputs.kind == 'tests-cli-wire-macos'
+        run: pnpm --filter './packages/agent-cli' exec vitest run src/__tests__/cli-wire-replay.test.ts
+      - if: inputs.kind != 'tests-cli-wire-macos'
+        run: node scripts/ci.mjs "${CI_KIND}"
         env:
           CI_KIND: ${{ inputs.kind }}
       - uses: actions/upload-artifact@v4
