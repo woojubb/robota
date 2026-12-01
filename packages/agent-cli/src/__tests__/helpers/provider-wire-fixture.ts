@@ -96,6 +96,7 @@ export function respondAnthropic(
     finalContent = 'Done',
     startUsage = { input_tokens: 1, output_tokens: 0 },
     finalUsage = { output_tokens: 1 },
+    delivery = 'stream',
   }: {
     round: number;
     model?: string;
@@ -103,22 +104,37 @@ export function respondAnthropic(
     finalContent?: string;
     startUsage?: AnthropicUsage;
     finalUsage?: AnthropicUsage;
+    delivery?: 'stream' | 'hold' | 'json';
   },
 ): void {
   const hasTools = steps.length > 0;
+  const message = {
+    id: 'reply-' + round,
+    type: 'message',
+    role: 'assistant',
+    model,
+    content: [],
+    stop_reason: null,
+    stop_sequence: null,
+    usage: startUsage,
+  };
+  if (delivery === 'json') {
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(
+      JSON.stringify({
+        ...message,
+        content: hasTools
+          ? steps.map(({ id, name, args }) => ({ type: 'tool_use', id, name, input: args }))
+          : [{ type: 'text', text: finalContent }],
+        stop_reason: hasTools ? 'tool_use' : 'end_turn',
+        usage: { ...startUsage, ...finalUsage },
+      }),
+    );
+    return;
+  }
   const events = [
     {
       type: 'message_start',
-      message: {
-        id: `reply-${round}`,
-        type: 'message',
-        role: 'assistant',
-        model,
-        content: [],
-        stop_reason: null,
-        stop_sequence: null,
-        usage: startUsage,
-      },
+      message,
     },
     ...(hasTools ? steps : [undefined]).flatMap((entry, index) => [
       {
@@ -144,8 +160,14 @@ export function respondAnthropic(
     },
     { type: 'message_stop' },
   ];
+  const frames = delivery === 'hold' ? events.slice(0, -2) : events;
+  const encoded = frames
+    .map((event) => ['event: ' + event.type, 'data: ' + JSON.stringify(event), '', ''].join('\n'))
+    .join('');
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  response.end(
-    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
-  );
+  if (delivery === 'hold') {
+    response.write(encoded);
+  } else {
+    response.end(encoded);
+  }
 }

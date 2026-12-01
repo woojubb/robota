@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -9,155 +10,306 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { createBuiltInBinaryEnvironment } from './helpers/product-runtime.js';
-import { respondAnthropic } from './helpers/provider-wire-fixture.js';
+import { respondAnthropic, wireReceipts } from './helpers/provider-wire-fixture.js';
 import { TestTerminal } from './helpers/terminal.js';
 
 const launcher = fileURLToPath(new URL('../../../../scripts/dev/agent', import.meta.url));
+const launchArgs = ['--workspace-sdk', '--restricted-workspace', '--disable-update-check'];
 const MODEL = 'claude-sonnet-4-6';
-const PROMPT = 'Exercise the streaming usage replay.';
-const ANSWER = 'WIRE_REPLAY_OK';
-const FINAL_USAGE = {
-  input_tokens: 400,
-  cache_read_input_tokens: 9_000,
-  cache_creation_input_tokens: 600,
-  output_tokens: 200,
-  // The endpoint's bill for this response, independent of the SDK's price calculation.
-  cost: 0.00915,
-};
-const promptRequest = z.object({ stream: z.literal(true), model: z.literal(MODEL) });
+const READY = /Type a message or \/help/u;
+const runFile = promisify(execFile);
+const promptRequest = z.object({
+  stream: z.boolean().optional(),
+  model: z.literal(MODEL),
+  messages: z.array(z.object({ role: z.string(), content: z.unknown() })),
+});
 const sessionRecord = z.object({
   record: z.object({ history: z.array(z.object({ type: z.string(), data: z.unknown() })) }),
 });
+type Request = z.infer<typeof promptRequest>;
+
+async function withReplay(
+  respond: (request: Request, response: ServerResponse, round: number, raw: string) => void,
+  run: (fixture: {
+    workspace: string;
+    terminal: () => TestTerminal;
+    print: (prompt: string) => Promise<string>;
+    history: () => z.infer<typeof sessionRecord>['record']['history'];
+  }) => Promise<void>,
+  ask?: readonly string[],
+): Promise<void> {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'robota-cli-wire-')));
+  const home = join(scratch, 'home');
+  const state = join(scratch, 'state');
+  const workspace = join(scratch, 'workspace');
+  const credential = randomUUID();
+  const terminals: TestTerminal[] = [];
+  let printed = '';
+  let round = 0;
+  let fixtureFailure: unknown;
+  const server = createServer(async (request, response) => {
+    try {
+      expect([request.method, request.url]).toEqual(['POST', '/v1/messages']);
+      expect(request.headers['x-api-key'] === credential).toBe(true);
+      let body = '';
+      for await (const chunk of request) body += String(chunk);
+      respond(promptRequest.parse(JSON.parse(body)), response, ++round, body);
+    } catch (error) {
+      fixtureFailure = error;
+      response.writeHead(400).end();
+    }
+  });
+
+  try {
+    for (const directory of [home, state, workspace]) mkdirSync(directory, { mode: 0o700 });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('Missing replay port.');
+    writeFileSync(join(state, 'onboarded'), '1\n');
+    writeFileSync(
+      join(state, 'settings.json'),
+      JSON.stringify({
+        currentProvider: 'replay',
+        providers: {
+          replay: { type: 'anthropic', model: MODEL, apiKey: '$ENV:REPLAY_CREDENTIAL' },
+        },
+        ...(ask && { permissions: { ask } }),
+      }),
+    );
+    const env = createBuiltInBinaryEnvironment(home, {
+      PRODUCT_USER_STATE_DIR: state,
+      PRODUCT_TELEMETRY_ENABLED: '0',
+      ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + address.port,
+      REPLAY_CREDENTIAL: credential,
+      TERM: 'xterm-256color',
+      NO_COLOR: '1',
+    });
+    await run({
+      workspace,
+      terminal: () => {
+        const terminal = new TestTerminal(
+          launcher,
+          [...launchArgs, '--name', 'Wire replay'],
+          env,
+          workspace,
+        );
+        terminals.push(terminal);
+        return terminal;
+      },
+      print: async (prompt) => {
+        const { stdout, stderr } = await runFile(
+          launcher,
+          [...launchArgs, '--continue', '-p', prompt, '--output-format', 'json'],
+          { cwd: workspace, env, timeout: 30_000 },
+        );
+        printed += stdout + stderr;
+        return stdout;
+      },
+      history: () => {
+        const sessions = join(state, 'sessions');
+        const records = readdirSync(sessions).filter((name) => name.endsWith('.json'));
+        expect(records).toHaveLength(1);
+        const [record] = records;
+        if (record === undefined) throw new Error('The CLI did not write a session record.');
+        return sessionRecord.parse(JSON.parse(readFileSync(join(sessions, record), 'utf8'))).record
+          .history;
+      },
+    });
+    expect(fixtureFailure).toBeUndefined();
+    expect(
+      (terminals.map((terminal) => terminal.all()).join('') + printed).includes(credential),
+    ).toBe(false);
+    for (const entry of readdirSync(scratch, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      expect(
+        readFileSync(join(entry.parentPath, entry.name)).includes(credential),
+        entry.name,
+      ).toBe(false);
+    }
+  } catch (error) {
+    throw fixtureFailure ?? error;
+  } finally {
+    for (const terminal of terminals) if (terminal.exited === undefined) terminal.pty.kill();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+async function exit(terminal: TestTerminal): Promise<void> {
+  await terminal.type('/exit');
+  await terminal.waitFor(/Exit the session\?/u);
+  terminal.pty.write('\r');
+  await terminal.exit();
+  expect(terminal.exited?.exitCode, terminal.fresh().slice(-800)).toBe(0);
+}
 
 it.skipIf(process.platform === 'win32')(
   'replays final-delta cache usage through the source CLI and /cost',
   async () => {
-    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'robota-cli-wire-')));
-    const home = join(scratch, 'home');
-    const state = join(scratch, 'state');
-    const workspace = join(scratch, 'workspace');
-    const credential = randomUUID();
-    let requestCount = 0;
-    let fixtureFailure: unknown;
+    const prompt = 'Exercise the streaming usage replay.';
+    const finalUsage = {
+      input_tokens: 400,
+      cache_read_input_tokens: 9_000,
+      cache_creation_input_tokens: 600,
+      output_tokens: 200,
+      // The endpoint's bill for this response, independent of the SDK's price calculation.
+      cost: 0.00915,
+    };
     let cacheMarkersSent = false;
-    let terminal: TestTerminal | undefined;
-    const server = createServer(async (request, response) => {
-      ++requestCount;
-      try {
-        expect([request.method, request.url]).toEqual(['POST', '/v1/messages']);
-        expect(request.headers['x-api-key'] === credential).toBe(true);
-        let body = '';
-        for await (const chunk of request) body += String(chunk);
-        promptRequest.parse(JSON.parse(body));
-        expect(body).toContain(PROMPT);
+    await withReplay(
+      (request, response, round, body) => {
+        expect(round).toBe(1);
+        expect(request.stream).toBe(true);
+        expect(body).toContain(prompt);
         cacheMarkersSent = /"cache_control"\s*:\s*\{\s*"type"\s*:\s*"ephemeral"/u.test(body);
         respondAnthropic(response, {
-          round: requestCount,
+          round,
           model: MODEL,
-          finalContent: ANSWER,
+          finalContent: 'WIRE_REPLAY_OK',
           startUsage: { output_tokens: 0 },
-          finalUsage: FINAL_USAGE,
+          finalUsage,
         });
-      } catch (error) {
-        fixtureFailure = error;
-        response.writeHead(400).end();
-      }
-    });
-
-    try {
-      for (const directory of [home, state, workspace]) mkdirSync(directory, { mode: 0o700 });
-      server.listen(0, '127.0.0.1');
-      await once(server, 'listening');
-      const address = server.address();
-      if (address === null || typeof address === 'string') throw new Error('Missing replay port.');
-      writeFileSync(join(state, 'onboarded'), '1\n');
-      writeFileSync(
-        join(state, 'settings.json'),
-        JSON.stringify({
-          currentProvider: 'replay',
-          providers: {
-            replay: { type: 'anthropic', model: MODEL, apiKey: '$ENV:REPLAY_CREDENTIAL' },
-          },
-        }),
-      );
-
-      terminal = new TestTerminal(
-        launcher,
-        [
-          '--workspace-sdk',
-          '--restricted-workspace',
-          '--disable-update-check',
-          '--name',
-          'Wire replay',
-        ],
-        createBuiltInBinaryEnvironment(home, {
-          PRODUCT_USER_STATE_DIR: state,
-          PRODUCT_TELEMETRY_ENABLED: '0',
-          ANTHROPIC_BASE_URL: 'http://127.0.0.1:' + address.port,
-          REPLAY_CREDENTIAL: credential,
-          TERM: 'xterm-256color',
-          NO_COLOR: '1',
-        }),
-        workspace,
-      );
-      await terminal.waitFor(/Type a message or \/help/u);
-      await terminal.type(PROMPT);
-      await terminal.waitFor(/WIRE_REPLAY_OK[\s\S]*Type a message or \/help/u);
-      await terminal.type('/cost');
-      const cost = await terminal.waitFor(/Tokens:[\s\S]*Type a message or \/help/u);
-      expect(fixtureFailure).toBeUndefined();
-      expect(requestCount).toBe(1);
-      expect(cacheMarkersSent, 'The streamed request should mark the cacheable prompt prefix').toBe(
-        true,
-      );
-      expect(cost).toMatch(/Tokens:\s*10,000 input\s*\/\s*200 output/u);
-      expect(cost).toMatch(/Cost:\s*\$0\.0092\b/u);
-      await terminal.type('/exit');
-      await terminal.waitFor(/Exit the session\?/u);
-      terminal.pty.write('\r');
-      await terminal.exit();
-      expect(terminal.exited?.exitCode).toBe(0);
-
-      const sessions = join(state, 'sessions');
-      const records = readdirSync(sessions).filter((name) => name.endsWith('.json'));
-      expect(records).toHaveLength(1);
-      const [record] = records;
-      if (record === undefined) throw new Error('The CLI did not write a session record.');
-      const {
-        record: { history },
-      } = sessionRecord.parse(JSON.parse(readFileSync(join(sessions, record), 'utf8')));
-      expect(history.find((entry) => entry.type === 'usage-observation')?.data).toMatchObject({
-        usage: { costUsd: expect.closeTo(FINAL_USAGE.cost, 12) },
-      });
-      expect(history.find((entry) => entry.type === 'provider-call-trace')?.data).toMatchObject({
-        promptTokens: 10_000,
-        completionTokens: 200,
-        cacheReadTokens: 9_000,
-        cacheWriteTokens: 600,
-      });
-      expect(terminal.all().includes(credential)).toBe(false);
-      for (const entry of readdirSync(scratch, { recursive: true, withFileTypes: true })) {
-        if (!entry.isFile()) continue;
+      },
+      async ({ terminal, history }) => {
+        const tui = terminal();
+        await tui.waitFor(READY);
+        await tui.type(prompt);
+        await tui.waitFor(/WIRE_REPLAY_OK[\s\S]*Type a message or \/help/u);
+        await tui.type('/cost');
+        const cost = await tui.waitFor(/Tokens:[\s\S]*Type a message or \/help/u);
         expect(
-          readFileSync(join(entry.parentPath, entry.name)).includes(credential),
-          entry.name,
-        ).toBe(false);
-      }
-    } finally {
-      if (terminal && terminal.exited === undefined) terminal.pty.kill();
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      rmSync(scratch, { recursive: true, force: true });
-    }
+          cacheMarkersSent,
+          'The streamed request should mark the cacheable prompt prefix',
+        ).toBe(true);
+        expect(cost).toMatch(/Tokens:\s*10,000 input\s*\/\s*200 output/u);
+        expect(cost).toMatch(/Cost:\s*\$0\.0092\b/u);
+        await exit(tui);
+
+        const entries = history();
+        expect(entries.find((entry) => entry.type === 'usage-observation')?.data).toMatchObject({
+          usage: { costUsd: expect.closeTo(finalUsage.cost, 12) },
+        });
+        expect(entries.find((entry) => entry.type === 'provider-call-trace')?.data).toMatchObject({
+          promptTokens: 10_000,
+          completionTokens: 200,
+          cacheReadTokens: 9_000,
+          cacheWriteTokens: 600,
+        });
+      },
+    );
+  },
+  150_000,
+);
+
+it.skipIf(process.platform === 'win32')(
+  'approves a tool, cancels a stream, and follows up in terminal and print mode',
+  async () => {
+    const note = 'APPROVED_NOTE_CANARY';
+    const prompts = {
+      approval: 'Read the workspace note.',
+      cancel: 'Start the answer I will cancel.',
+      followup: 'Follow up in this terminal.',
+      print: 'Continue in print mode.',
+    };
+    let disconnected = false;
+    await withReplay(
+      (request, response, round, body) => {
+        const respond = (finalContent: string) =>
+          respondAnthropic(response, {
+            round,
+            model: MODEL,
+            finalContent,
+            delivery: request.stream ? 'stream' : 'json',
+          });
+        switch (round) {
+          case 1:
+            expect(body).toContain(prompts.approval);
+            expect(request.stream).toBe(true);
+            respondAnthropic(response, {
+              round,
+              model: MODEL,
+              steps: [{ id: 'note-read', name: 'Read', args: { filePath: 'note.txt' } }],
+            });
+            break;
+          case 2:
+            expect(wireReceipts('anthropic', request)).toEqual([
+              expect.objectContaining({ id: 'note-read', failed: false }),
+            ]);
+            expect(body).toContain(note);
+            respond('TOOL_APPROVED_OK');
+            break;
+          case 3:
+            expect(body).toContain(prompts.cancel);
+            expect(request.stream).toBe(true);
+            response.once('close', () => {
+              disconnected = true;
+            });
+            respondAnthropic(response, {
+              round,
+              model: MODEL,
+              finalContent: 'CANCELLABLE_REPLY',
+              delivery: 'hold',
+            });
+            break;
+          case 4:
+            expect(body).toContain(prompts.followup);
+            expect(body).toContain('TOOL_APPROVED_OK');
+            respond('FOLLOWUP_TERMINAL_OK');
+            break;
+          case 5:
+            expect(body).toContain(prompts.print);
+            expect(body).toContain('FOLLOWUP_TERMINAL_OK');
+            respond('FOLLOWUP_PRINT_OK');
+            break;
+          default:
+            throw new Error('Unexpected request after print continuation.');
+        }
+      },
+      async ({ workspace, terminal, print, history }) => {
+        writeFileSync(join(workspace, 'note.txt'), note);
+        const tui = terminal();
+        await tui.waitFor(READY);
+        await tui.type(prompts.approval);
+        await tui.waitFor(/> Allow \[y\]/u);
+        tui.pty.write('y');
+        await tui.waitFor(/TOOL_APPROVED_OK[\s\S]*Type a message or \/help/u);
+
+        await tui.type(prompts.cancel);
+        await tui.waitFor(/CANCELLABLE_REPLY/u);
+        tui.pty.write('\x1b');
+        await vi.waitFor(() => expect(disconnected).toBe(true), { timeout: 5_000 });
+        await tui.waitFor(READY, 10_000);
+        await tui.type(prompts.followup);
+        await tui.waitFor(/FOLLOWUP_TERMINAL_OK[\s\S]*Type a message or \/help/u);
+        tui.pty.kill('SIGTERM');
+        await vi.waitFor(() => expect(tui.exited).toBeDefined(), { timeout: 5_000 });
+        expect(history()).toContainEqual(
+          expect.objectContaining({
+            type: 'system',
+            data: expect.objectContaining({ content: 'Interrupted by user.' }),
+          }),
+        );
+
+        expect(JSON.parse(await print(prompts.print))).toMatchObject({
+          type: 'result',
+          subtype: 'success',
+          result: 'FOLLOWUP_PRINT_OK',
+        });
+      },
+      ['Read'],
+    );
   },
   150_000,
 );
