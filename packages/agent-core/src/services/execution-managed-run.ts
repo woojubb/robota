@@ -20,7 +20,7 @@ import type {
 } from '../interfaces/managed-provider';
 import type { IToolManager } from '../interfaces/manager';
 import type { TUniversalMessage } from '../interfaces/messages';
-import type { ITokenUsage } from '../interfaces/provider';
+import type { ITokenUsageWithPromptCache } from '../interfaces/provider';
 import type { TMetadata } from '../interfaces/types';
 import type { ConversationHistory } from '../managers/conversation-history-manager';
 import type { ILogger } from '../utils/logger';
@@ -111,20 +111,34 @@ function captureFinal(value: TManagedTurnResult): { id: string; content: string;
   return { id: frame.id, content: frame.content, timestamp: frame.timestamp };
 }
 
-function checkedUsage(value: ITokenUsage): ITokenUsage {
+function invalidCacheCount(value: number | undefined): boolean {
+  return value !== undefined && (!Number.isSafeInteger(value) || value < 0);
+}
+
+function checkedUsage(value: ITokenUsageWithPromptCache): ITokenUsageWithPromptCache {
   const usage = structuredClone(value);
   if (
     !usage ||
     typeof usage !== 'object' ||
     Array.isArray(usage) ||
     Object.keys(usage).some(
-      (key) => !['promptTokens', 'completionTokens', 'totalTokens'].includes(key),
+      (key) =>
+        ![
+          'promptTokens',
+          'completionTokens',
+          'totalTokens',
+          'cacheReadTokens',
+          'cacheWriteTokens',
+        ].includes(key),
     ) ||
     !Number.isSafeInteger(usage.promptTokens) ||
     usage.promptTokens < 0 ||
     !Number.isSafeInteger(usage.completionTokens) ||
     usage.completionTokens < 0 ||
-    usage.totalTokens !== usage.promptTokens + usage.completionTokens
+    usage.totalTokens !== usage.promptTokens + usage.completionTokens ||
+    invalidCacheCount(usage.cacheReadTokens) ||
+    invalidCacheCount(usage.cacheWriteTokens) ||
+    (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0) > usage.promptTokens
   )
     throw unavailable('Managed provider emitted invalid usage');
   return usage;
@@ -272,8 +286,12 @@ export async function executeManagedRun(input: {
     let hostFailure: unknown;
     let hostFailed = false;
     let closed = false;
-    let usage: ITokenUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
-    const usageByFrame = new Map<string, ITokenUsage>();
+    let usage: ITokenUsageWithPromptCache = {
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+    };
+    const usageByFrame = new Map<string, ITokenUsageWithPromptCache>();
     const latch = (error: unknown): void => {
       if (!hostFailed) {
         hostFailed = true;
@@ -304,16 +322,25 @@ export async function executeManagedRun(input: {
             if (
               previous.promptTokens !== value.promptTokens ||
               previous.completionTokens !== value.completionTokens ||
-              previous.totalTokens !== value.totalTokens
+              previous.totalTokens !== value.totalTokens ||
+              previous.cacheReadTokens !== value.cacheReadTokens ||
+              previous.cacheWriteTokens !== value.cacheWriteTokens
             )
               throw unavailable('Managed frame usage changed after settlement');
             return;
           }
           usageByFrame.set(saved.frameId, value);
           usage = {
+            ...usage,
             promptTokens: usage.promptTokens + value.promptTokens,
             completionTokens: usage.completionTokens + value.completionTokens,
             totalTokens: usage.totalTokens + value.totalTokens,
+            ...(value.cacheReadTokens !== undefined && {
+              cacheReadTokens: (usage.cacheReadTokens ?? 0) + value.cacheReadTokens,
+            }),
+            ...(value.cacheWriteTokens !== undefined && {
+              cacheWriteTokens: (usage.cacheWriteTokens ?? 0) + value.cacheWriteTokens,
+            }),
           };
           if (
             !Number.isSafeInteger(usage.promptTokens) ||
@@ -455,13 +482,7 @@ export async function executeManagedRun(input: {
         executionId,
         providerId: provider.name,
         modelId: selected.model,
-        ...(usage.totalTokens > 0 && {
-          usage: {
-            promptTokens: usage.promptTokens,
-            completionTokens: usage.completionTokens,
-            totalTokens: usage.totalTokens,
-          },
-        }),
+        ...(usage.totalTokens > 0 && { usage: { ...usage } }),
       },
     });
     const savedFinal = store.getMessages().at(-1)!;

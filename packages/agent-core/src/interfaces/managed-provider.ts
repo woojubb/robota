@@ -1,5 +1,5 @@
 import type { IAssistantMessage, IToolCall, TUniversalMessage } from './messages';
-import type { IAIProvider, IChatOptions, ITokenUsage } from './provider';
+import type { IAIProvider, IChatOptions, ITokenUsageWithPromptCache } from './provider';
 import type { IToolExecutionResult } from './tool';
 import type { IToolSchema } from './tool-schema';
 
@@ -49,7 +49,7 @@ export interface IManagedConnectionBinding {
 
 export type TManagedTurnEvent =
   | { kind: 'thinking-delta'; frameId: string; text: string }
-  | { kind: 'usage'; frameId: string; usage: ITokenUsage };
+  | { kind: 'usage'; frameId: string; usage: ITokenUsageWithPromptCache };
 
 /** A text final frame carries no deferred actions or unverified native continuation. */
 export type TManagedTurnResult = Pick<IAssistantMessage, 'id' | 'role' | 'timestamp' | 'state'> & {

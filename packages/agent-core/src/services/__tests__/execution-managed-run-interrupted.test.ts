@@ -95,6 +95,75 @@ function setup(run: TRun) {
   };
 }
 
+const finalReply = (): TManagedTurnResult => ({
+  id: 'final-frame',
+  role: 'assistant',
+  content: 'done',
+  timestamp: new Date(),
+  state: 'complete',
+});
+
+describe('managed frame usage', () => {
+  const triple = { promptTokens: 8, completionTokens: 2, totalTokens: 10 };
+
+  it('records the cache portions of each frame once, including an explicitly reported zero', async () => {
+    const f = setup(async (_input, host) => {
+      const usage = { ...triple, cacheReadTokens: 3, cacheWriteTokens: 0 };
+      await host.emit({ kind: 'usage', frameId: 'first', usage });
+      await host.emit({ kind: 'usage', frameId: 'first', usage });
+      await host.emit({ kind: 'usage', frameId: 'second', usage: triple });
+      await host.emit({
+        kind: 'usage',
+        frameId: 'third',
+        usage: { ...triple, cacheReadTokens: 5 },
+      });
+      return finalReply();
+    });
+    await expect(f.execute()).resolves.toMatchObject({ success: true });
+    expect(f.history().at(-1)?.metadata?.usage).toEqual({
+      promptTokens: 24,
+      completionTokens: 6,
+      totalTokens: 30,
+      cacheReadTokens: 8,
+      cacheWriteTokens: 0,
+    });
+  });
+
+  it.each([
+    { cacheReadTokens: -1 },
+    { cacheWriteTokens: 0.5 },
+    { cacheReadTokens: 5, cacheWriteTokens: 4 },
+  ])('refuses impossible cache counts %o', async (cache) => {
+    const f = setup(async (_input, host) => {
+      await host.emit({ kind: 'usage', frameId: 'first', usage: { ...triple, ...cache } });
+      return finalReply();
+    });
+    await expect(f.execute()).rejects.toMatchObject({
+      message: 'Managed provider emitted invalid usage',
+    });
+    expect(f.history().map((message) => message.role)).toEqual(['user']);
+  });
+
+  it('refuses repeat usage whose cache counts changed', async () => {
+    const f = setup(async (_input, host) => {
+      await host.emit({
+        kind: 'usage',
+        frameId: 'first',
+        usage: { ...triple, cacheReadTokens: 3 },
+      });
+      await host.emit({
+        kind: 'usage',
+        frameId: 'first',
+        usage: { ...triple, cacheReadTokens: 5 },
+      });
+      return finalReply();
+    });
+    await expect(f.execute()).rejects.toMatchObject({
+      message: 'Managed frame usage changed after settlement',
+    });
+  });
+});
+
 describe('cancelled managed turn that the provider stopped cleanly', () => {
   it('keeps the cut-off reply as interrupted and reports the interruption once', async () => {
     const f = setup(async () => {
