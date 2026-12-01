@@ -149,7 +149,14 @@ describe('Groq on-demand Chat Completions list price', () => {
   });
 
   it.each(['standard', 'native'] as const)('settles the %s terminal usage in streamed chat and the iterator', async (streamUsage) => {
-    const { provider } = createProvider({ streamUsage });
+    const duplicate = streamUsage === 'native'
+      ? {
+          model,
+          choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+          x_groq: { id: 'req_synthetic', usage },
+        }
+      : { model, choices: [], usage };
+    const { provider } = createProvider({ streamUsage, tail: [duplicate] });
     const deltas: string[] = [];
     const rawFrames: unknown[] = [];
     const reply = await provider.chat(messages, {
@@ -170,6 +177,55 @@ describe('Groq on-demand Chat Completions list price', () => {
     }
     expect(estimates).toHaveLength(1);
     expect(estimates[0]).toBeCloseTo(listPriceUsd, 12);
+  });
+
+  it.each([null, 'stop'])('preserves text after a usage frame without pricing the extended response (%j)', async (finishReason) => {
+    const { provider } = createProvider({
+      streamUsage: 'native',
+      tail: [{
+        model,
+        choices: [{ index: 0, delta: { content: ' again' }, finish_reason: finishReason }],
+      }],
+    });
+    const reply = await provider.chat(messages, { onTextDelta: () => undefined });
+    expect(reply.content).toBe('Hello again');
+    expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBeNull();
+
+    let streamedText = '';
+    for await (const chunk of provider.chatStream(messages)) {
+      streamedText += chunk.content;
+      expect(verifiedProviderCallUsage(chunk).estimatedCostUsd).not.toBeTypeOf('number');
+    }
+    expect(streamedText).toBe('Hello again');
+  });
+
+  it('does not price a response with a late tool delta even when it repeats the usage', async () => {
+    const lateTool = {
+      index: 0,
+      type: 'function',
+      id: 'call_read_note',
+      function: { name: 'read_note', arguments: '{}' },
+    };
+    const { provider } = createProvider({
+      streamUsage: 'native',
+      tail: [{
+        model,
+        choices: [{ index: 0, delta: { tool_calls: [lateTool] }, finish_reason: 'tool_calls' }],
+        usage,
+      }],
+    });
+    const reply = await provider.chat(messages, { onTextDelta: () => undefined });
+    expect(reply).toMatchObject({ toolCalls: [{ id: lateTool.id, function: lateTool.function }] });
+    expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBeNull();
+
+    const streamed = [];
+    for await (const chunk of provider.chatStream(messages)) {
+      streamed.push(chunk);
+      expect(verifiedProviderCallUsage(chunk).estimatedCostUsd).not.toBeTypeOf('number');
+    }
+    expect(streamed).toEqual(expect.arrayContaining([
+      expect.objectContaining({ toolCalls: [expect.objectContaining({ id: lateTool.id })] }),
+    ]));
   });
 
   it.each([

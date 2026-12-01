@@ -91,6 +91,8 @@ export function createGroqStreamUsage() {
   function observe(chunk: OpenAI.Chat.ChatCompletionChunk): OpenAI.Chat.ChatCompletionChunk | undefined {
     const extendedUsage = readField(readField(chunk, 'x_groq'), 'usage');
     if (!isGroqTokenOnlyResponse(chunk)) valid = false;
+    // Content after a usage frame prevents those counts from describing the whole response.
+    if (candidate && !hasOnlyTerminalMetadata(chunk)) valid = false;
     if (chunk.usage == null && extendedUsage == null) return;
 
     const top = readGroqUsage(chunk.usage);
@@ -118,6 +120,19 @@ export function createGroqStreamUsage() {
       return valid ? candidate : undefined;
     },
   };
+}
+
+function hasOnlyTerminalMetadata(chunk: OpenAI.Chat.ChatCompletionChunk): boolean {
+  return Array.isArray(chunk.choices) && chunk.choices.every((choice) => {
+    const delta = readField(choice, 'delta');
+    return (
+      typeof readField(choice, 'finish_reason') === 'string' &&
+      typeof delta === 'object' && delta !== null && !Array.isArray(delta) &&
+      Object.entries(delta).every(([field, value]) => (
+        field === 'role' || value == null || value === '' || (Array.isArray(value) && value.length === 0)
+      ))
+    );
+  });
 }
 
 export function isTerminalGroqChunk(chunk: OpenAI.Chat.ChatCompletionChunk): boolean {
