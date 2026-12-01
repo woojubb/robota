@@ -41,7 +41,7 @@ ENV HOME=/home/node \
     XDG_CONFIG_HOME=/home/node/.personal/xdg/config \
     XDG_CACHE_HOME=/home/node/.personal/xdg/cache
 
-# Used only when a host sets PERSONAL_AGENT_INGRESS_ADDR (see the entrypoint).
+# The forwarder for managed and bridge-network units (see the entrypoint).
 COPY --chown=root:root --chmod=0444 docker/personal-agent/ingress-forwarder.mjs /opt/personal-agent-ingress.mjs
 
 RUN mkdir -p /home/node/.personal && chown node:node /home/node/.personal && chmod 0700 /home/node/.personal
@@ -52,12 +52,29 @@ RUN mkdir -p /home/node/.personal && chown node:node /home/node/.personal && chm
 COPY --chmod=0755 <<'EOF' /usr/local/bin/personal-agent-entrypoint
 #!/bin/sh
 set -eu
+bridge_ingress="${PERSONAL_AGENT_BRIDGE_INGRESS-false}"
+case "$bridge_ingress" in
+  true)
+    if [ -z "${PERSONAL_AGENT_PUBLIC_URL:-}" ] || [ -n "${PERSONAL_AGENT_INGRESS_ADDR:-}" ]; then
+      echo 'PERSONAL_AGENT_BRIDGE_INGRESS=true requires PERSONAL_AGENT_PUBLIC_URL and cannot be combined with PERSONAL_AGENT_INGRESS_ADDR' >&2
+      exit 2
+    fi
+    ;;
+  false) ;;
+  *)
+    echo 'PERSONAL_AGENT_BRIDGE_INGRESS must be true or false' >&2
+    exit 2
+    ;;
+esac
 if [ -n "${PERSONAL_AGENT_PROVIDER:-}" ]; then
   set -- --type "$PERSONAL_AGENT_PROVIDER" --model "${PERSONAL_AGENT_MODEL:?PERSONAL_AGENT_MODEL is required with PERSONAL_AGENT_PROVIDER}"
   if [ -n "${PERSONAL_AGENT_BASE_URL:-}" ]; then set -- "$@" --base-url "$PERSONAL_AGENT_BASE_URL"; fi
   if [ -n "${PERSONAL_AGENT_API_KEY_ENV:-}" ]; then set -- "$@" --api-key-env "$PERSONAL_AGENT_API_KEY_ENV"; fi
   personal-agent configure "$@"
 fi
+# The bridge has dynamically assigned addresses. Forward two separate ingress ports and keep
+# their listeners and the agent under one process so a bind failure stops the container.
+if [ "$bridge_ingress" = true ]; then exec node /opt/personal-agent-ingress.mjs --bridge; fi
 # A host that runs this unit on a network of its own sets PERSONAL_AGENT_INGRESS_ADDR to the unit's
 # address; the forwarder then relays that address's ports to the agent's loopback ones.
 if [ -n "${PERSONAL_AGENT_INGRESS_ADDR:-}" ]; then node /opt/personal-agent-ingress.mjs & fi

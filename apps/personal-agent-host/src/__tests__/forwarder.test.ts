@@ -139,15 +139,14 @@ describe('ingress forwarder', () => {
 });
 
 describe('image entrypoint', () => {
-  it('runs the forwarder only when the host sets the ingress address', async () => {
+  it('keeps the explicit-address forwarder and the standalone launch paths', async () => {
     const dockerfile = await readFile(resolve(IMAGE_DIR, 'Dockerfile'), 'utf8');
     const start = dockerfile.indexOf('personal-agent-entrypoint\n#!/bin/sh');
     const script = dockerfile.slice(start, dockerfile.indexOf('\nEOF', start));
     const branch =
       'if [ -n "${PERSONAL_AGENT_INGRESS_ADDR:-}" ]; then node /opt/personal-agent-ingress.mjs & fi';
     expect(script).toContain(branch);
-    // The forwarder is the only addition: it comes before the agent starts, and the two ways the
-    // agent starts are exactly as they were.
+    // The host sets a static unit address, and the standalone agent still starts on loopback.
     expect(script.indexOf(branch)).toBeLessThan(
       script.indexOf('exec personal-agent start --server'),
     );
