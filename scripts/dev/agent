@@ -3,4 +3,8 @@
 # tool which spawns a command binary can use too (the desktop app's configured CLI command, the
 # browser GUI's sidecar). No build needed: product packages resolve through their `product-source` condition.
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
+if [ "${1:-}" = --workspace-sdk ]; then
+  shift
+  exec node --import "$root/node_modules/tsx/dist/esm/index.mjs" --import "$root/scripts/dev/workspace-sdk.mjs" --conditions=product-source "$root/packages/agent-cli/src/bin.ts" "$@"
+fi
 exec node --import "$root/node_modules/tsx/dist/loader.mjs" --conditions=product-source "$root/packages/agent-cli/src/bin.ts" "$@"
