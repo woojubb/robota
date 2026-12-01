@@ -435,7 +435,81 @@ describe('provider startup', () => {
     };
     await expect(provider.execute(edit, 'edit native')).resolves.toMatchObject(guidance);
     expect(readFileSync(settingsPath, 'utf8')).toBe(nativeCurrent);
+
+    const applyModelOptions = vi.fn();
+    const getModelId = vi.fn(() => 'startup-model-override');
+    const activeNative = {
+      ...plain,
+      getSession: () => ({
+        getModelId,
+        getExecutionProvider: () => ({ kind: 'managed-run', name: 'native-runtime' }),
+        applyModelOptions,
+      }),
+    } as unknown as ICommandHostContext;
+    await expect(model.execute(activeNative, 'fixture-native-model')).resolves.toMatchObject({
+      success: false,
+      message: expect.stringContaining('--provider <profile> --model <model>'),
+    });
+    getModelId.mockReturnValue('fixture-native-model');
+    await expect(model.execute(activeNative, 'fixture-native-model')).resolves.toMatchObject({
+      success: true,
+    });
+    expect(applyModelOptions).not.toHaveBeenCalled();
+    expect(readFileSync(settingsPath, 'utf8')).toBe(nativeCurrent);
   });
+
+  it.each([
+    { userType: 'openai', projectType: 'native-runtime', success: false },
+    { userType: 'native-runtime', projectType: 'openai', success: true },
+  ])(
+    'uses the effective project provider when $userType in user settings is overridden by $projectType',
+    async ({ userType, projectType, success }) => {
+      const home = join(TMP_BASE, 'native-layered-switch');
+      const cwd = join(home, 'workspace');
+      const productRuntime = createTestProductRuntime('test-product', {
+        HOME: home,
+        NATIVE_RUNTIME_ROOT: '/owner/runtime',
+        FIXTURE_NATIVE_TOKEN: 'synthetic-native-token',
+      });
+      const settingsPath = productRuntime.layout.userPaths.settings;
+      const projectSettingsPath = join(cwd, '.test-product', 'settings.json');
+      const profile = (type: string) => ({
+        type,
+        model: 'fixture-model',
+        apiKey: '$ENV:FIXTURE_NATIVE_TOKEN',
+      });
+      writeJson(settingsPath, {
+        currentProvider: 'ordinary',
+        providers: { ordinary: profile('openai'), shared: profile(userType) },
+      });
+      writeJson(projectSettingsPath, { providers: { shared: profile(projectType) } });
+      const userBefore = readFileSync(settingsPath, 'utf8');
+      const projectBefore = readFileSync(projectSettingsPath, 'utf8');
+      const projectAccess = await createTrustedWorkspaceProjectAccess(cwd, productRuntime);
+      const provider = buildCommandSetup(
+        cwd,
+        parseCliArgs([]),
+        { productRuntime, projectAccess },
+        'fixture',
+      )
+        .baseCommandModules.flatMap(({ systemCommands }) => systemCommands ?? [])
+        .find(({ name }) => name === 'provider');
+      if (provider === undefined) throw new Error('Missing provider command.');
+      const result = await provider.execute(
+        { getUserInteraction: () => undefined } as ICommandHostContext,
+        'switch shared',
+      );
+      expect(result.success).toBe(success);
+      if (success) {
+        expect(result.hostActions).toEqual([{ type: 'provider-hot-swap', profileName: 'shared' }]);
+        expect(readUserSettings(home)).toMatchObject({ currentProvider: 'shared' });
+      } else {
+        expect(result.message).toContain('--provider <profile>');
+        expect(readFileSync(settingsPath, 'utf8')).toBe(userBefore);
+      }
+      expect(readFileSync(projectSettingsPath, 'utf8')).toBe(projectBefore);
+    },
+  );
 
   it('keeps a native setup write only when its live command returns a restart', async () => {
     const home = join(TMP_BASE, 'native-setup-selection');

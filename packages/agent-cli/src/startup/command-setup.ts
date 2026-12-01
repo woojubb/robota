@@ -224,6 +224,17 @@ export function providerSelectionSettingsPath(
   }
 }
 
+function isProviderWriteLayer(source: TSettingsSource, target: TSettingsSource): boolean {
+  if (source.kind === 'host' && target.kind === 'host')
+    return source.path !== undefined && source.path === target.path;
+  return (
+    source.kind === 'project' &&
+    target.kind === 'project' &&
+    source.relativePath === target.relativePath &&
+    source.reader === target.reader
+  );
+}
+
 /**
  * What provider setup needs from the host: the organization's policy and the credential host it
  * shapes. Nothing of a session's workspace, so a command that only sets providers up composes this
@@ -433,7 +444,19 @@ export function buildCommandSetup(
       orgPolicy: orgPolicy ?? undefined,
       missingEnvironmentCredentialHint: defaultModuleOptions.missingEnvironmentCredentialHint,
     },
-    productRuntime.vocabulary.cliName,
+    {
+      cliName: productRuntime.vocabulary.cliName,
+      projectSettings(next) {
+        const candidate = JSON.stringify(next);
+        return readMergedProviderSettings(
+          providerSettingsSources.map<TSettingsSource>((source) =>
+            isProviderWriteLayer(source, providerSettingsStore.source)
+              ? { kind: 'host', scope: 'user', displayName: source.displayName, read: () => candidate }
+              : source,
+          ),
+        );
+      },
+    },
   );
   const startupUpdateNoticePromise = shouldRunStartupCliUpdateCheck(args)
     ? getStartupCliUpdateNotice({ productRuntime, currentVersion: version })

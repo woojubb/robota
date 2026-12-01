@@ -4,12 +4,18 @@ import { NATIVE_RUNTIME_PROVIDER_TYPE } from '@robota-sdk/agent-provider-native-
 
 import type { IUserInteraction, TProviderDefinition } from '@robota-sdk/agent-core';
 import type {
+  ICommandHostContext,
   ICommandModule,
   IProviderCommandModuleOptions,
   IProviderCommandSettingsAdapter,
   TProviderSettingsDocument,
 } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
+
+interface INativeProfileCommandPolicy {
+  readonly cliName: string;
+  projectSettings(next: TProviderSettingsDocument): TProviderSettingsDocument;
+}
 
 class NativeCredentialReferenceRequiredError extends Error {
   constructor() {
@@ -57,7 +63,7 @@ export function withNativeCredentialReferencePrompt(
 
 async function guardNativeSelectionWrite(
   settings: IProviderCommandSettingsAdapter,
-  cliName: string,
+  policy: INativeProfileCommandPolicy,
   execute: (settings: IProviderCommandSettingsAdapter) => Promise<ICommandResult>,
 ): Promise<ICommandResult> {
   let nativeWrite: { next: TProviderSettingsDocument; target: string; merged: string } | undefined;
@@ -66,11 +72,12 @@ async function guardNativeSelectionWrite(
     writeTargetSettings(next) {
       const merged = settings.readMergedSettings();
       const target = settings.readTargetSettings();
+      const projected = policy.projectSettings(next);
       const nativeSelections = [next.currentProvider, merged.currentProvider].filter(
         (name): name is string =>
           name !== undefined &&
-          (next.providers?.[name]?.type ?? merged.providers?.[name]?.type) ===
-            NATIVE_RUNTIME_PROVIDER_TYPE,
+          (projected.providers?.[name]?.type === NATIVE_RUNTIME_PROVIDER_TYPE ||
+            merged.providers?.[name]?.type === NATIVE_RUNTIME_PROVIDER_TYPE),
       );
       if (nativeSelections.length > 0 && JSON.stringify(next) === JSON.stringify(target)) return;
       if (
@@ -92,13 +99,14 @@ async function guardNativeSelectionWrite(
   const switchAction = result.hostActions?.find((action) => action.type === 'provider-hot-swap');
   if (
     switchAction?.type === 'provider-hot-swap' &&
-    (nativeWrite?.next.providers?.[switchAction.profileName]?.type ??
-      settings.readMergedSettings().providers?.[switchAction.profileName]?.type) ===
-      NATIVE_RUNTIME_PROVIDER_TYPE
+    (nativeWrite === undefined
+      ? settings.readMergedSettings()
+      : policy.projectSettings(nativeWrite.next)
+    ).providers?.[switchAction.profileName]?.type === NATIVE_RUNTIME_PROVIDER_TYPE
   ) {
     return {
       success: false,
-      message: `The native runtime cannot be switched in a running session. Configure it with \`${cliName} --configure\` or start a new session with \`${cliName} --provider <profile>\`.`,
+      message: `The native runtime cannot be switched in a running session. Configure it with \`${policy.cliName} --configure\` or start a new session with \`${policy.cliName} --provider <profile>\`.`,
     };
   }
   if (nativeWrite === undefined) return result;
@@ -115,10 +123,65 @@ async function guardNativeSelectionWrite(
   return result;
 }
 
+function runModelCommand(
+  context: ICommandHostContext,
+  args: string,
+  options: IProviderCommandModuleOptions,
+  policy: INativeProfileCommandPolicy,
+): Promise<ICommandResult> {
+  const session = context.getSession();
+  const active: unknown =
+    'getExecutionProvider' in session && typeof session.getExecutionProvider === 'function'
+      ? session.getExecutionProvider()
+      : undefined;
+  const native =
+    typeof active === 'object' &&
+    active !== null &&
+    'kind' in active &&
+    active.kind === 'managed-run' &&
+    'name' in active &&
+    active.name === NATIVE_RUNTIME_PROVIDER_TYPE;
+  if (!native)
+    return guardNativeSelectionWrite(options.settings, policy, (settings) =>
+      executeModelCommand(context, args, { ...options, settings }),
+    );
+
+  let unchanged = false;
+  return guardNativeSelectionWrite(options.settings, policy, (settings) =>
+    executeModelCommand(
+      {
+        ...context,
+        getUserInteraction: () => context.getUserInteraction(),
+        getSession: () => ({
+          ...session,
+          getModelId: () => session.getModelId(),
+          applyModelOptions(update) {
+            if (update.model !== session.getModelId())
+              throw new Error(
+                `Start a new session with \`${policy.cliName} --provider <profile> --model <model>\` to change the native model.`,
+              );
+            unchanged = true;
+          },
+        }),
+      },
+      args,
+      {
+        ...options,
+        settings: {
+          ...settings,
+          writeTargetSettings(next) {
+            if (!unchanged) settings.writeTargetSettings(next);
+          },
+        },
+      },
+    ),
+  );
+}
+
 export function withNativeProfileCommands(
   modules: readonly ICommandModule[],
   options: IProviderCommandModuleOptions,
-  cliName: string,
+  policy: INativeProfileCommandPolicy,
 ): readonly ICommandModule[] {
   if (!options.providerDefinitions.some(({ type }) => type === NATIVE_RUNTIME_PROVIDER_TYPE))
     return modules;
@@ -134,27 +197,22 @@ export function withNativeProfileCommands(
                   ...command,
                   async execute(context, args) {
                     if (command.name === 'model') {
-                      return guardNativeSelectionWrite(options.settings, cliName, (settings) =>
-                        executeModelCommand(context, args, { ...options, settings }),
-                      );
+                      return runModelCommand(context, args, options, policy);
                     }
                     const interaction = withNativeCredentialReferencePrompt(
                       context.getUserInteraction(),
                       options.providerDefinitions,
                     );
                     try {
-                      return await guardNativeSelectionWrite(
-                        options.settings,
-                        cliName,
-                        (settings) =>
-                          executeProviderCommand(
-                            {
-                              getUserInteraction: () => interaction,
-                              isSetupRequired: () => context.isSetupRequired?.() === true,
-                            },
-                            args,
-                            { ...options, settings },
-                          ),
+                      return await guardNativeSelectionWrite(options.settings, policy, (settings) =>
+                        executeProviderCommand(
+                          {
+                            getUserInteraction: () => interaction,
+                            isSetupRequired: () => context.isSetupRequired?.() === true,
+                          },
+                          args,
+                          { ...options, settings },
+                        ),
                       );
                     } catch (error) {
                       if (!(error instanceof NativeCredentialReferenceRequiredError)) throw error;
