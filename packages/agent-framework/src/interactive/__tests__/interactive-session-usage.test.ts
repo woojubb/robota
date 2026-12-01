@@ -332,7 +332,7 @@ describe('attributeTurnModels pricing', () => {
       completionTokens: 10,
     };
     const { modelShares } = attributeTurnModels([
-      { ...call, modelId: 'main-model', billedCostUsd },
+      { ...call, modelId: 'main-model', billedCostUsd, estimatedCostUsd: 0.5 },
       { ...call, modelId: 'plain-model' },
     ]);
     const share = modelShares?.find(({ modelId }) => modelId === 'main-model');

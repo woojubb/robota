@@ -5,6 +5,14 @@ import {
 } from '../openai-compatible/index';
 
 import { extraBodyWire } from './extra-body';
+import {
+  attestGroqListPrice,
+  createGroqStreamUsage,
+  isGroqCompletionsUrl,
+  isGroqListPriceRequest,
+  isTerminalGroqChunk,
+  readGroqListPriceUsage,
+} from './groq-list-price';
 import { convertToOpenAIMessages, convertToOpenAITools } from './message-converter';
 import { buildOpenAIChatResponseFormat, mergeChatResponseFormat } from './openai-request-format';
 import { openRouterChargeReader } from './openrouter-charge';
@@ -61,13 +69,18 @@ export async function chatWithOpenAIChatCompletions(
       payloadKind: 'request',
       payload: requestParams,
     });
+    const baseUrl = client.baseURL;
+    const groqListPriceApplies = isGroqListPriceRequest(baseUrl, requestParams);
     const requestOptions = openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders);
     const { data: response, responseUrl, providerRequestId } = await awaitWithProviderRequestId(
       requestOptions
         ? client.chat.completions.create(requestParams, requestOptions)
         : client.chat.completions.create(requestParams),
     );
-    const billedCostUsd = openRouterChargeReader(client.baseURL, responseUrl)?.(response.usage);
+    const billedCostUsd = openRouterChargeReader(baseUrl, responseUrl)?.(response.usage);
+    const groqUsage = groqListPriceApplies && isGroqCompletionsUrl(responseUrl)
+      ? readGroqListPriceUsage(response)
+      : undefined;
     input.chatOptions?.onProviderNativeRawPayload?.({
       provider: 'openai',
       apiSurface: 'chat-completions',
@@ -89,7 +102,9 @@ export async function chatWithOpenAIChatCompletions(
       },
       providerRequestId ?? readOpenAIRequestId(response),
     );
-    return attestProviderBilledCost(reply, billedCostUsd);
+    return billedCostUsd !== undefined
+      ? attestProviderBilledCost(reply, billedCostUsd)
+      : attestGroqListPrice(reply, requestParams.model, groqUsage);
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI chat failed');
   }
@@ -114,43 +129,69 @@ export async function* chatStreamWithOpenAIChatCompletions(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const { stream, providerRequestId, charge } = await startChatCompletionStream(
+    const { stream, providerRequestId, charge, groq } = await startChatCompletionStream(
       client,
       input,
       requestParams,
     );
 
     let yieldedCharge = false;
+    let groqSettlement: { reply: TUniversalMessage; chunk: OpenAI.Chat.ChatCompletionChunk } | undefined;
     for await (const chunk of stream) {
+      // A later frame can contradict the candidate. Only settle the final usage frame.
+      if (groqSettlement) {
+        yield groqSettlement.reply;
+        groqSettlement = undefined;
+      }
       const message = input.responseParser.parseStreamingChunk(chunk);
       if (!message) continue;
       const reply = withProviderRequestId(message, providerRequestId);
+      if (groq && chunk.usage && isTerminalGroqChunk(chunk)) {
+        groqSettlement = { reply, chunk };
+        continue;
+      }
       // Only the first terminal usage chunk may carry the per-request charge.
       if (!yieldedCharge && charge.chunk === chunk && chunk.usage) {
         yieldedCharge = true;
         yield attestProviderBilledCost(
-          {
-            ...reply,
-            metadata: {
-              ...reply.metadata,
-              model: chunk.model || requestParams.model,
-              usageProvenance:
-                chunk.usage.prompt_tokens !== undefined &&
-                chunk.usage.completion_tokens !== undefined &&
-                chunk.usage.total_tokens !== undefined
-                  ? 'complete'
-                  : 'partial',
-            },
-          },
+          withStreamUsageProvenance(reply, chunk, requestParams.model),
           charge.cost,
         );
       } else {
         yield reply;
       }
     }
+    if (groqSettlement) {
+      yield attestGroqListPrice(
+        withStreamUsageProvenance(groqSettlement.reply, groqSettlement.chunk, requestParams.model),
+        requestParams.model,
+        input.chatOptions?.signal?.aborted ? undefined : groq?.usage,
+      );
+    }
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI stream failed');
   }
+}
+
+function withStreamUsageProvenance(
+  reply: TUniversalMessage,
+  chunk: OpenAI.Chat.ChatCompletionChunk,
+  requestedModel: string,
+): TUniversalMessage {
+  const usage = chunk.usage;
+  return {
+    ...reply,
+    metadata: {
+      ...reply.metadata,
+      model: chunk.model || requestedModel,
+      usageProvenance:
+        usage?.prompt_tokens !== undefined &&
+        usage.completion_tokens !== undefined &&
+        usage.total_tokens !== undefined
+          ? 'complete'
+          : 'partial',
+    },
+  };
 }
 
 async function startChatCompletionStream(
@@ -158,6 +199,8 @@ async function startChatCompletionStream(
   input: IOpenAIChatCompletionsOptions,
   requestParams: OpenAI.Chat.ChatCompletionCreateParamsStreaming,
 ) {
+  const baseUrl = client.baseURL;
+  const groqListPriceApplies = isGroqListPriceRequest(baseUrl, requestParams);
   const { data, providerRequestId, responseUrl } = await awaitWithProviderRequestId(
     client.chat.completions.create(
       requestParams,
@@ -165,7 +208,11 @@ async function startChatCompletionStream(
     ),
   );
 
-  const readCharge = openRouterChargeReader(client.baseURL, responseUrl);
+  const readCharge = openRouterChargeReader(baseUrl, responseUrl);
+  const groq = groqListPriceApplies && isGroqCompletionsUrl(responseUrl)
+    ? createGroqStreamUsage()
+    : undefined;
+  let normalizedChunk: OpenAI.Chat.ChatCompletionChunk | undefined;
   const charge: { chunk?: OpenAI.Chat.ChatCompletionChunk; cost: number | null | undefined } = {
     cost: readCharge?.(),
   };
@@ -175,19 +222,24 @@ async function startChatCompletionStream(
         charge.chunk = chunk;
         charge.cost = readCharge(chunk.usage);
       }
+      normalizedChunk = groq?.observe(chunk);
       yield chunk;
     }
   }
 
-  const stream = observeProviderNativeRawPayloadStream(
-    readCharge ? captureTerminalUsage() : data,
+  const rawStream = observeProviderNativeRawPayloadStream(
+    readCharge || groq ? captureTerminalUsage() : data,
     {
       provider: 'openai',
       apiSurface: 'chat-completions',
       onProviderNativeRawPayload: input.chatOptions?.onProviderNativeRawPayload,
     },
   );
-  return { stream, providerRequestId, charge };
+  async function* withNormalizedGroqUsage() {
+    for await (const chunk of rawStream) yield normalizedChunk ?? chunk;
+  }
+
+  return { stream: groq ? withNormalizedGroqUsage() : rawStream, providerRequestId, charge, groq };
 }
 
 /**
@@ -248,7 +300,7 @@ async function chatWithStreamingAssembly(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const { stream, providerRequestId, charge } = await startChatCompletionStream(
+    const { stream, providerRequestId, charge, groq } = await startChatCompletionStream(
       client,
       input,
       requestParams,
@@ -258,7 +310,10 @@ async function chatWithStreamingAssembly(
       onTextDelta: input.chatOptions?.onTextDelta ?? input.onTextDelta,
       signal: input.chatOptions?.signal,
     });
-    return attestProviderBilledCost(withProviderRequestId(assembled, providerRequestId), charge.cost);
+    const reply = withProviderRequestId(assembled, providerRequestId);
+    return charge.cost !== undefined
+      ? attestProviderBilledCost(reply, charge.cost)
+      : attestGroqListPrice(reply, requestParams.model, groq?.usage);
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI stream failed');
   }

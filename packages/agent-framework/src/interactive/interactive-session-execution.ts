@@ -331,6 +331,7 @@ export function collectSpanEntries(
           data['outcome'] === 'failure' ||
           data['outcome'] === 'interrupted')
       ) {
+        const estimatedCostUsd = data['estimatedCostUsd'];
         const observation: TRawProviderCallTraceObservation = {
           round: data['round'],
           startedAt: data['startedAt'],
@@ -353,6 +354,12 @@ export function collectSpanEntries(
                 (typeof data['billedCostUsd'] === 'number' &&
                   Number.isFinite(data['billedCostUsd']) && data['billedCostUsd'] >= 0)) &&
               { billedCostUsd: data['billedCostUsd'] }),
+            ...(data['disposition'] === 'invoked' && estimatedCostUsd !== undefined && {
+              estimatedCostUsd:
+                typeof estimatedCostUsd === 'number' && Number.isFinite(estimatedCostUsd) && estimatedCostUsd >= 0
+                  ? estimatedCostUsd
+                  : null,
+            }),
           }),
           ...(data['providerRequestId'] !== undefined && { providerRequestId: data['providerRequestId'] }),
         };
