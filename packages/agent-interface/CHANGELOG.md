@@ -1,5 +1,10 @@
 # @robota-sdk/agent-interface
 
+## 3.3.5
+### Patch Changes
+
+- 56e764d: Record charges from the official OpenRouter Chat Completions endpoint once per request, including streamed turns and non-streamed session titles. Provider-call traces and usage exports distinguish reported billing from list-price estimates, including verified zero charges.
+
 ## 3.3.4
 ### Patch Changes
 

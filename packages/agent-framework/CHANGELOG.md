@@ -1,5 +1,20 @@
 # @robota-sdk/agent-framework
 
+## 3.3.9
+### Patch Changes
+
+- 741a200: The session cost command preserves an explicitly unknown turn cost. It no longer estimates that turn from aggregate input and output counts without a verified per-request split.
+- f7ba655: Allow an opted-in managed provider to attach to a verified saved position under the session's writer claim. Retire the position before later work or a workspace rewind.
+- 56e764d: Record charges from the official OpenRouter Chat Completions endpoint once per request, including streamed turns and non-streamed session titles. Provider-call traces and usage exports distinguish reported billing from list-price estimates, including verified zero charges.
+- 797fa10: Include automatically generated session titles in session token and cost totals when the provider attests the usage. Report Session title separately with its provider and model. Cost remains unknown when the model has no registered price.
+- Updated dependencies [f7ba655]
+- Updated dependencies [6e8159d]
+- Updated dependencies [56e764d]
+- Updated dependencies [b03404f]
+  - @robota-sdk/agent-core@3.3.6
+  - @robota-sdk/agent-session@3.3.2
+  - @robota-sdk/agent-interface@3.3.5
+
 ## 3.3.8
 ### Patch Changes
 
