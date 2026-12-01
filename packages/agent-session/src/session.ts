@@ -362,11 +362,12 @@ export class Session extends SessionBase {
                 interruptedCleanly = true;
               },
               assertActive: () => {
-                if (!this.turnClaim.holds(controller) || signal.aborted)
+                if (!this.turnClaim.holds(controller))
                   throw new ExecutionRecoveryError(
                     'EXECUTION_RECOVERY_CONFLICT',
                     'Managed turn no longer owns the Session',
                   );
+                signal.throwIfAborted();
               },
               assertHistory: (messages) => {
                 if (!isUniversalValueEqual(messages, fence!.history))

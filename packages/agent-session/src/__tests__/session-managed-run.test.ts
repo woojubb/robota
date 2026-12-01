@@ -47,6 +47,7 @@ function fixture(
       ISessionOptions,
       | 'permissions'
       | 'permissionHandler'
+      | 'onProjectAllowTool'
       | 'checkpointHistory'
       | 'hooks'
       | 'hookTypeExecutors'
@@ -671,6 +672,27 @@ describe('managed Session turn', () => {
       expect(f.effect).toHaveBeenCalledOnce();
     });
 
+    it('keeps project permissions and tool effects unchanged when the answer cannot be saved', async () => {
+      const onProjectAllowTool = vi.fn();
+      const f = fixture(runCall(), {
+        permissions: { allow: [], deny: [], ask: [] },
+        permissionHandler: async () => 'allow-project',
+        onProjectAllowTool,
+      });
+      const append = f.journal.append.getMockImplementation()!;
+      f.journal.append.mockImplementation(async (record) => {
+        if (record.kind === 'tool-response')
+          throw new Error('Approval response could not be saved');
+        await append(record);
+      });
+
+      await expect(
+        f.session.runRecoverable('perform an action', { executionJournal: f.journal }),
+      ).rejects.toMatchObject({ cause: { message: 'Approval response could not be saved' } });
+      expect(onProjectAllowTool).not.toHaveBeenCalled();
+      expect(f.effect).not.toHaveBeenCalled();
+    });
+
     it('refuses the call when the handler declines and still completes the turn', async () => {
       const handler = vi.fn(async () => false);
       const f = fixture(runCall(), { ...ask, permissionHandler: handler });
@@ -1097,11 +1119,16 @@ describe('cancelled managed turn on a live process', () => {
       { checkpointHistory: () => {} },
       'live-process',
     );
-    const cancelFirst = async () => {
-      const running = f.session.runRecoverable('first', { executionJournal: f.journal });
+    const cancelFirst = async (reason?: Error) => {
+      const controller = reason ? new AbortController() : undefined;
+      const running = f.session.runRecoverable('first', {
+        executionJournal: f.journal,
+        ...(controller ? { signal: controller.signal } : {}),
+      });
       const rejected = expect(running).rejects.toBeDefined();
       await started;
-      f.session.abort();
+      if (controller) controller.abort(reason);
+      else f.session.abort();
       await rejected;
     };
     return { f, seen, cancelFirst };
@@ -1148,6 +1175,26 @@ describe('cancelled managed turn on a live process', () => {
     expect(f.effect).toHaveBeenCalledOnce();
     expect(seen[1].binding.frameIds).toEqual(['settled-frame']);
     expect(seen[1].binding.actionFrontier).toHaveLength(1);
+  });
+
+  it('keeps the connection when a queued host event reaches the turn after it is cancelled', async () => {
+    const reason = new Error('The caller cancelled the turn');
+    let rejectedEvent: unknown;
+    const { f, seen, cancelFirst } = cancellable(async (host) => {
+      await host
+        .emit({ kind: 'thinking-delta', frameId: 'late-frame', text: 'late' })
+        .catch((error: unknown) => {
+          rejectedEvent = error;
+        });
+      return interrupted()();
+    });
+
+    await cancelFirst(reason);
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    expect(seen[1].binding).toMatchObject({ connectionId: seen[0].binding.connectionId });
+    expect(rejectedEvent).toBe(reason);
   });
 
   it('records no reply for a blank cut-off and still continues', async () => {

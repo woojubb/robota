@@ -254,7 +254,8 @@ export async function executeManagedRun(input: {
 
     context.managedTurn!.assertActive();
     const controller = new AbortController();
-    const signal = AbortSignal.any([context.signal!, controller.signal]);
+    const turnSignal = context.signal!;
+    const signal = AbortSignal.any([turnSignal, controller.signal]);
     const currentExecutor = createManagedToolExecutor({
       journal,
       store,
@@ -377,12 +378,14 @@ export async function executeManagedRun(input: {
     }
     // A cancel the provider stopped without ending its process keeps what the turn did. Anything
     // else that went wrong during the turn is a plain failure and is handled below.
+    const wasCancelled = (error: unknown): boolean =>
+      error === turnSignal.reason || isAbortFailure(error);
     const interrupted =
       runFailed &&
       runFailure instanceof ManagedTurnInterruptedError &&
-      context.signal!.aborted &&
-      (!hostFailed || isAbortFailure(hostFailure)) &&
-      (!closeFailed || isAbortFailure(closeFailure));
+      turnSignal.aborted &&
+      (!hostFailed || wasCancelled(hostFailure)) &&
+      (!closeFailed || wasCancelled(closeFailure));
     if (interrupted) {
       const partial = (runFailure as ManagedTurnInterruptedError).partial;
       if (partial !== undefined && partial.content.trim().length > 0) {

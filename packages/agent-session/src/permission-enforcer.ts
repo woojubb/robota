@@ -55,6 +55,8 @@ import type {
 export type { TPermissionHandler, TPermissionResult, ITerminalOutput, ISpinner };
 export type { IPermissionEnforcerOptions };
 
+type TApprovalOutcome = Awaited<ReturnType<typeof decideApproval>>;
+
 /**
  * Throw naming every malformed permission pattern and why. Allow rules are held to
  * the narrower allow grammar.
@@ -573,10 +575,10 @@ export class PermissionEnforcer {
   ): Promise<boolean> {
     const alreadyAllowed =
       !fresh && matchesAnyPattern(toolName, toolArgs, [...this.sessionAllowedTools]);
+    const consentScope = consentScopeFor(toolName, toolArgs);
     if ((this.checkpointedApprovals && !alreadyAllowed) || hasCheckpointedApproval(continuation)) {
       if (signal?.aborted || interaction !== 'interactive') return false;
-      // An answer given in place is recorded where it is asked; only a saved answer is recorded here.
-      let askedInPlace = false;
+      let answerInPlace: TApprovalOutcome | undefined;
       const allowed = await checkpointedApproval(
         {
           sessionId: this.sessionId,
@@ -589,51 +591,53 @@ export class PermissionEnforcer {
         true,
         this.answerInPlace
           ? async () => {
-              askedInPlace = true;
               const decided = await this.askPerson(
                 toolName,
                 toolArgs,
                 signal,
                 interaction,
-                fresh,
                 alreadyAllowed,
                 executionId,
               );
               // A cancelled turn saves no answer, so a cancel can never become an approval.
               signal?.throwIfAborted();
-              return decided;
+              answerInPlace = decided;
+              return decided.allowed;
             }
           : undefined,
       );
-      if (allowed !== true && !askedInPlace) this.denials.record(toolName, toolArgs, 'user');
+      if (answerInPlace !== undefined) {
+        signal?.throwIfAborted();
+        this.rememberApproval(consentScope, fresh, answerInPlace);
+      } else if (allowed !== true) {
+        this.denials.record(toolName, toolArgs, 'user');
+      }
       return allowed === true;
     }
-    return this.askPerson(
+    const outcome = await this.askPerson(
       toolName,
       toolArgs,
       signal,
       interaction,
-      fresh,
       alreadyAllowed,
       executionId,
     );
+    this.rememberApproval(consentScope, fresh, outcome);
+    return outcome.allowed;
   }
 
   /**
    * Ask the person through the handler or the injected prompt (fail-closed deny without either),
-   * record a refusal, and apply what the answer remembers. One path for every approval, whether the
-   * answer is returned at once or saved as a continuation response.
+   * and record a refusal. Both live and journaled approvals use this path.
    */
   private async askPerson(
     toolName: string,
     toolArgs: TToolArgs,
     signal: AbortSignal | undefined,
     interaction: IToolExecutionContext['permissionInteraction'],
-    fresh: boolean,
     alreadyAllowed: boolean,
     executionId: string | undefined,
-  ): Promise<boolean> {
-    const scope = consentScopeFor(toolName, toolArgs);
+  ): Promise<TApprovalOutcome> {
     const cancelledBeforeAsking = signal?.aborted === true;
     const hasApprover =
       interaction === 'interactive' &&
@@ -655,9 +659,13 @@ export class PermissionEnforcer {
     if (!outcome.allowed && !cancelledBeforeAsking) {
       this.denials.record(toolName, toolArgs, hasApprover ? 'user' : 'no-approver');
     }
+    return outcome;
+  }
+
+  private rememberApproval(scope: string, fresh: boolean, outcome: TApprovalOutcome): void {
     // A fresh-approval answer covers this call only: remembering its wide scope would let it answer
     // the next critical removal or protected write too.
-    if (fresh) return outcome.allowed;
+    if (fresh) return;
     if (outcome.rememberForProject) {
       if (this.onProjectAllowTool === undefined) {
         throw new Error('Project-wide permission persistence is unavailable for this session.');
@@ -665,7 +673,6 @@ export class PermissionEnforcer {
       this.onProjectAllowTool(scope);
     }
     if (outcome.rememberForSession) this.sessionAllowedTools.add(scope);
-    return outcome.allowed;
   }
 
   /**
