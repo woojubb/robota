@@ -144,8 +144,8 @@ interface ICostTotals {
 
 /**
  * Total the session's usage records. A record priced on its own model (the advisor's) keeps that
- * price; a main-thread record without one is priced on the session's model. A consulted model whose
- * price is unknown is left unpriced rather than priced as the main model.
+ * price. Older main-thread records without pricing status may still use the session's model. An
+ * explicitly unpriced turn has no reliable per-request split for a fallback estimate.
  */
 function totalSessionUsage(
   records: readonly ISessionUsageRecord[],
@@ -162,7 +162,7 @@ function totalSessionUsage(
     const consulted = record.source?.scope === 'tool';
     const recordCost =
       record.costUsd ??
-      (!consulted && modelId
+      (!consulted && record.costStatus === undefined && modelId
         ? calculateCost(modelId, record.promptTokens, record.completionTokens)
         : undefined);
     if (recordCost === undefined) {

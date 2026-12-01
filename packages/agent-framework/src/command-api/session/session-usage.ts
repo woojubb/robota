@@ -5,13 +5,15 @@
  */
 
 import type { IHistoryEntry } from '@robota-sdk/agent-core';
-import type { IUsageSource } from '@robota-sdk/agent-interface/analytics';
+import type { IUsageSnapshot, IUsageSource } from '@robota-sdk/agent-interface/analytics';
 
 export interface ISessionUsageRecord {
   readonly promptTokens: number;
   readonly completionTokens: number;
   /** Present when the usage was priced on the model that produced it. */
   readonly costUsd?: number;
+  /** Absent on older records that did not identify their pricing status. */
+  readonly costStatus?: IUsageSnapshot['costStatus'];
   /** Who spent it; absent for the main thread. */
   readonly source?: IUsageSource;
 }
@@ -29,13 +31,17 @@ export function readSessionUsageRecords(history: readonly IHistoryEntry[]): ISes
       promptTokens?: unknown;
       completionTokens?: unknown;
       costUsd?: unknown;
+      costStatus?: unknown;
       source?: IUsageSource;
     };
-    const costUsd = data.costUsd;
+    const { costUsd, costStatus } = data;
     records.push({
       promptTokens: count(data.promptTokens),
       completionTokens: count(data.completionTokens),
       ...(typeof costUsd === 'number' && Number.isFinite(costUsd) ? { costUsd } : {}),
+      ...(costStatus === 'unknown' || costStatus === 'estimated' || costStatus === 'exact'
+        ? { costStatus }
+        : {}),
       ...(data.source !== undefined ? { source: data.source } : {}),
     });
   }
