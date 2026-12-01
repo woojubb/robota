@@ -16,6 +16,7 @@ import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { SessionBackgroundTaskTracker } from './interactive-session-background-tracker.js';
 import { InteractiveSessionBase } from './interactive-session-base.js';
 import { SessionExecutionController } from './interactive-session-execution-controller.js';
+import { createUsageSummaryEntry } from './interactive-session-execution.js';
 import { writeForkedSessionRecord } from './interactive-session-fork-record.js';
 import { runSkillInFork } from './interactive-session-fork.js';
 import {
@@ -648,6 +649,11 @@ export class InteractiveSession
         emitRenamed: (name) => this.emit('session_renamed', { name }),
         getProvider: () => this.session?.getExecutionProvider?.() ?? this.session?.getProvider(),
         getHelperProvider: () => this.session?.getHelperProvider?.(),
+        recordUsage: (usage) => {
+          if (this.execCtrl.shuttingDown) return;
+          this.histTracker.append(createUsageSummaryEntry(usage));
+          this.persistCurrentSession();
+        },
         notify: (message) =>
           this.histTracker.append(messageToHistoryEntry(createSystemMessage(message))),
       });
