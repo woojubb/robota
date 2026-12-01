@@ -1,3 +1,4 @@
+import { sha256Hex } from '@robota-sdk/agent-core';
 import type {
   IManagedConnectionBinding,
   IManagedRunProvider,
@@ -99,14 +100,34 @@ function freshTurn(
 function resumedTurn(
   provider: string,
   messages: readonly TUniversalMessage[],
+  position: INativeRestartPosition,
 ): ReturnType<typeof freshTurn> {
   const last = messages.at(-1);
   const prior = messages.at(-2);
-  if (last?.role !== 'user' || prior?.role !== 'assistant' || prior.state !== 'complete')
+  const interruption = position.interruption;
+  if (
+    last?.role !== 'user' ||
+    prior?.role !== 'assistant' ||
+    prior.state !== (interruption === undefined ? 'complete' : 'interrupted')
+  )
     throw refusal(
       provider,
       'the native restart needs the acknowledged final assistant and a new prompt',
     );
+  if (interruption !== undefined) {
+    const priorPrompt = messages.at(-3);
+    if (
+      priorPrompt?.role !== 'user' ||
+      prior.id !== interruption.hostMessageId ||
+      typeof prior.content !== 'string' ||
+      sha256Hex(priorPrompt.content) !== interruption.promptDigest ||
+      sha256Hex(prior.content) !== interruption.replyDigest
+    )
+      throw refusal(
+        provider,
+        'the saved interrupted reply differs from the native restart position',
+      );
+  }
   if (messages.some((message) => (message.parts?.length ?? 0) > 0))
     throw refusal(provider, 'the native runtime receives text messages only');
   return {
@@ -226,7 +247,7 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     const turnInput =
       input.restartPosition === undefined
         ? freshTurn(provider, input.messages)
-        : resumedTurn(provider, input.messages);
+        : resumedTurn(provider, input.messages, input.restartPosition);
     const credential = this.#options.credential;
     if (credential === undefined || credential.length === 0)
       throw refusal(provider, 'no credential is configured');

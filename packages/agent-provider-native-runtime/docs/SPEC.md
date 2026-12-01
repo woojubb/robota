@@ -22,7 +22,9 @@ bundle, and the user supplies the separately installed runtime and their own sub
   reconstruction, the provider accepts only the host's verified position and the exact private
   native transcript for that binding and provider route. A verified terminal API rejection before
   streamed output or tool activity preserves live continuation once the host records the failure.
-  Restart also requires the saved failure and journal to match the private transcript position.
+  Restart also requires the saved outcome and journal to match the private transcript position. A
+  confirmed interruption can retain a partial reply across restart when no tool work was admitted
+  and the transcript proves the exact stopped turn.
 - The native runtime's only tools are the host's offered tools, reached through an in-process tool
   server. Its built-in tools, settings sources, plugins, skills, subagents and tool search are off,
   and its effective tool inventory must equal the host's mapped tools before the turn may continue.
