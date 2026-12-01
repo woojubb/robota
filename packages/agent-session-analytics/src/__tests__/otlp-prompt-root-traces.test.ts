@@ -1,5 +1,5 @@
 import { clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { createOtlpPromptRootTraces } from '../otlp-prompt-root-traces.js';
 import { createOtlpPromptEvents } from '../otlp-prompt-events.js';
@@ -9,9 +9,6 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/sess
 const TRACE_ID = '1234567890abcdef1234567890abcdef';
 const SPAN_ID = '1234567890abcdef';
 
-beforeEach(() => {
-  registerModelPrices({ id: 'priced-model', inputPerMillion: 2.5, outputPerMillion: 10 });
-});
 afterEach(() => clearRegisteredModelPrices());
 
 function root(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -238,7 +235,7 @@ describe('content-free OTLP prompt root trace projection', () => {
         startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
         outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
         providerId: 'secret-provider', modelId: 'priced-model', callId: 'secret-call',
-        promptTokens: 100, completionTokens: 50, totalTokens: 150,
+        promptTokens: 100, completionTokens: 50, totalTokens: 150, estimatedCostUsd: 0.00075,
       },
     });
     const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');
@@ -254,11 +251,8 @@ describe('content-free OTLP prompt root trace projection', () => {
     expect(spans(invalid)[1]?.attributes).toEqual([{ key: 'agent.provider.outcome', value: { stringValue: 'success' } }]);
   });
 
-  it('prices a cached provider call at the cache rates and leaves an inconsistent one unpriced', () => {
-    registerModelPrices({
-      id: 'cached-model', inputPerMillion: 2.5, outputPerMillion: 10,
-      cacheReadPerMillion: 0.25, cacheWritePerMillion: 3,
-    });
+  it('exports the recorded cache-adjusted estimate and ignores an invalid amount', () => {
+    const expected = (100 * 2.5 + 800 * 0.25 + 100 * 3 + 100 * 10) / 1_000_000;
     const session = record('session', [root()]);
     session.history!.push({
       id: 'provider', timestamp: new Date('2026-09-24T00:01:00.000Z'), category: 'event',
@@ -267,18 +261,16 @@ describe('content-free OTLP prompt root trace projection', () => {
         startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
         outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
         modelId: 'cached-model', promptTokens: 1000, completionTokens: 100, totalTokens: 1100,
-        cacheReadTokens: 800, cacheWriteTokens: 100,
+        cacheReadTokens: 800, cacheWriteTokens: 100, estimatedCostUsd: expected,
       },
     });
     const cached = createOtlpPromptRootTraces([session], 'test-version', 'agent');
-    const expected = (100 * 2.5 + 800 * 0.25 + 100 * 3 + 100 * 10) / 1_000_000;
     expect(cached.callMetrics.estimatedCostUsd).toBeCloseTo(expected, 10);
     expect(cached.callMetrics.exactPriceMatches).toBe(1);
 
-    // Cache parts that together exceed the prompt are ignored, so the call prices as uncached.
-    (session.history![1]!.data as Record<string, unknown>)['cacheWriteTokens'] = 300;
+    (session.history![1]!.data as Record<string, unknown>)['estimatedCostUsd'] = -1;
     const ignored = createOtlpPromptRootTraces([session], 'test-version', 'agent');
-    expect(ignored.callMetrics.estimatedCostUsd).toBeCloseTo((1000 * 2.5 + 100 * 10) / 1_000_000, 10);
+    expect(ignored.callMetrics).toMatchObject({ estimatedCostUsd: 0, unknownCost: 1 });
   });
 
   it('exports recorded costs and preserves exact historical estimates without a provider', () => {
@@ -305,6 +297,8 @@ describe('content-free OTLP prompt root trace projection', () => {
     expect(result.callMetrics).toMatchObject({
       estimatedCostUsd: 0.001, exactPriceMatches: 2, familyPriceMatches: 0, unknownCost: 2,
     });
+    registerModelPrices({ id: 'gpt-4o', inputPerMillion: 100, outputPerMillion: 300 });
+    expect(createOtlpPromptRootTraces([session], 'test-version', 'agent')).toEqual(result);
   });
 
   it('does not export cache or preflight refusals as provider calls or completion logs', () => {

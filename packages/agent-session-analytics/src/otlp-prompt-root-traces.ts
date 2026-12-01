@@ -1,5 +1,3 @@
-import { calculateModelCost } from '@robota-sdk/agent-core';
-
 import { estimateLegacyExactModelCost } from './legacy-provider-prices.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
@@ -199,23 +197,6 @@ function validToken(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
-/** Cache reads and writes are subsets of the prompt; an invalid or oversized pair is ignored whole. */
-function validCacheCounts(
-  data: Record<string, unknown>,
-  input: number,
-): { cacheReadTokens?: number; cacheWriteTokens?: number } | undefined {
-  const read = data['cacheReadTokens'];
-  const write = data['cacheWriteTokens'];
-  if ((read !== undefined && !validToken(read)) || (write !== undefined && !validToken(write))) {
-    return undefined;
-  }
-  if ((read ?? 0) + (write ?? 0) > input) return undefined;
-  return {
-    ...(read !== undefined && { cacheReadTokens: read }),
-    ...(write !== undefined && { cacheWriteTokens: write }),
-  };
-}
-
 function enrichProviderSpan(
   span: IOtlpSpan,
   data: unknown,
@@ -265,8 +246,7 @@ function enrichProviderSpan(
   const recorded = data['estimatedCostUsd'];
   const estimated = recorded === undefined && typeof model === 'string' && model.length > 0 &&
     model.length <= 128 && [...model].every((char) => char.charCodeAt(0) >= 32)
-    ? calculateModelCost(model, input, output, validCacheCounts(data, input)) ??
-      estimateLegacyExactModelCost(model, input, output)
+    ? estimateLegacyExactModelCost(model, input, output)
     : recorded;
   if (typeof estimated !== 'number' || !Number.isFinite(estimated) || estimated < 0) {
     metrics.unknownCost += 1;

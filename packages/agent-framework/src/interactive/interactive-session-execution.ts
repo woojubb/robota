@@ -480,7 +480,9 @@ function estimateVerifiedCallCost(
   return { tokensMatch, ...(tokensMatch && priced && { costUsd: cost }) };
 }
 
-export function estimateProviderCallCost(call: IProviderCallTraceObservation): number | undefined {
+export function estimateProviderCallCost(
+  call: Omit<IProviderCallTraceObservation, 'providerRequestId'>,
+): number | undefined {
   if (
     call.disposition !== 'invoked' || call.usageProvenance !== 'complete' || !call.modelId ||
     call.promptTokens === undefined || call.completionTokens === undefined ||
