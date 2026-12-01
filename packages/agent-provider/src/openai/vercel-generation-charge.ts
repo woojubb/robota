@@ -160,17 +160,8 @@ async function readReceipt(
 ): Promise<number | null | 'not-ingested'> {
   const url = `${BASE_URL}/generation?id=${generation.id}`;
   try {
-    // Use the client's authenticated request and Fetch. Its ordinary error path buffers error bodies.
-    const { req, url: resolvedUrl, timeout } = await client.buildRequest({
-      method: 'get',
-      path: url,
-      maxRetries: 0,
-      timeout: LOOKUP_DEADLINE_MS,
-      signal,
-    });
-    if (resolvedUrl !== url || signal.aborted) return null;
-    const request = { ...req, method: 'GET', body: null, redirect: 'error', signal } satisfies RequestInit;
-    const response = await client.fetchWithTimeout(resolvedUrl, request, timeout, new AbortController());
+    const response = await fetchReceipt(client, url, signal);
+    if (!response) return null;
     const trusted = response.url === url && !response.redirected && !signal.aborted;
     if (!trusted || !response.ok || Number(response.headers.get('content-length')) > MAX_RECEIPT_BYTES) {
       void response.body?.cancel().catch(() => undefined);
@@ -180,6 +171,35 @@ async function readReceipt(
   } catch {
     return null;
   }
+}
+
+type TSdkRequestOptions = Parameters<OpenAI['buildRequest']>[0];
+
+async function fetchReceipt(client: OpenAI, url: string, signal: AbortSignal): Promise<Response | null> {
+  // Retain the SDK's documented protected hooks for key refresh and signing. Its normal
+  // request path buffers HTTP error bodies, so use the same client's raw transport after preparation.
+  const prepareOptions: unknown = Reflect.get(client, 'prepareOptions');
+  const prepareRequest: unknown = Reflect.get(client, 'prepareRequest');
+  if (signal.aborted || typeof prepareOptions !== 'function' || typeof prepareRequest !== 'function') return null;
+
+  const bounds = { maxRetries: 0, timeout: LOOKUP_DEADLINE_MS, signal };
+  const options: TSdkRequestOptions = { method: 'get', path: url, ...bounds };
+  await Reflect.apply(prepareOptions, client, [options]);
+  if (options.path !== url || options.method !== 'get' || options.body != null || signal.aborted) return null;
+  const preparedOptions: TSdkRequestOptions = { ...options, ...bounds };
+  const { req, url: resolvedUrl } = await client.buildRequest(preparedOptions);
+  if (resolvedUrl !== url || signal.aborted) return null;
+
+  const request: RequestInit = { ...req, method: 'get', body: null, redirect: 'error', signal };
+  const context = { url: resolvedUrl, options: preparedOptions };
+  await Reflect.apply(prepareRequest, client, [request, context]);
+  if (context.url !== url || request.method?.toUpperCase() !== 'GET' || request.body != null || signal.aborted) {
+    return null;
+  }
+  return client.fetchWithTimeout(
+    url, { ...request, method: 'GET', body: null, redirect: 'error', signal },
+    LOOKUP_DEADLINE_MS, new AbortController(),
+  );
 }
 
 async function readReceiptBody(response: Response, signal: AbortSignal): Promise<unknown> {

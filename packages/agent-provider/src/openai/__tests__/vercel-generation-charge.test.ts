@@ -4,7 +4,7 @@ import {
   PROVIDER_CALL_EVENTS,
   verifiedProviderCallUsage,
 } from '@robota-sdk/agent-core';
-import OpenAI from 'openai';
+import OpenAI, { type ClientOptions } from 'openai';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OpenAIProvider } from '../provider';
@@ -56,6 +56,12 @@ interface IRecordedRequest {
   signal?: AbortSignal | null;
 }
 
+type TSdkRequestOptions = Parameters<OpenAI['buildRequest']>[0];
+interface ISdkRequestContext {
+  url: string;
+  options: TSdkRequestOptions;
+}
+
 function wireProvider(options: {
   configuredUrl?: string;
   completion?: object;
@@ -66,6 +72,7 @@ function wireProvider(options: {
   receiptUrl?: string;
   receiptRedirected?: boolean;
   lookUp?: (request: IRecordedRequest) => Response;
+  createClient?: (options: ClientOptions) => OpenAI;
 } = {}) {
   const requests: IRecordedRequest[] = [];
   const fetch: typeof globalThis.fetch = async (url, init) => {
@@ -92,11 +99,12 @@ function wireProvider(options: {
     });
     return response;
   };
-  const client = new OpenAI({
+  const clientOptions = {
     apiKey: 'synthetic',
     baseURL: options.configuredUrl ?? baseUrl,
     fetch,
-  });
+  };
+  const client = options.createClient?.(clientOptions) ?? new OpenAI(clientOptions);
   return { provider: new OpenAIProvider({ client, defaultModel: model, apiSurface: 'chat-completions' }), requests };
 }
 
@@ -114,6 +122,56 @@ describe('Vercel AI Gateway Chat Completions charges', () => {
         authorization: 'Bearer synthetic', redirect: 'error',
       }),
     ]);
+  });
+
+  it('refreshes the original client key and preserves SDK request signing for the receipt', async () => {
+    class SignedClient extends OpenAI {
+      protected override async prepareRequest(request: RequestInit, context: ISdkRequestContext): Promise<void> {
+        await super.prepareRequest(request, context);
+        const headers = new Headers(request.headers);
+        headers.set('authorization', `Signed ${request.method?.toUpperCase()} ${context.url} ${headers.get('authorization')}`);
+        request.headers = headers;
+        if (context.options.method === 'get') request.redirect = 'follow';
+      }
+    }
+    let refreshed = 0;
+    const apiKey = vi.fn(async () => `synthetic-${++refreshed}`);
+    const lookupUrl = `${baseUrl}/generation?id=${generationId}`;
+    const { provider, requests } = wireProvider({
+      createClient: (options) => new SignedClient({ ...options, apiKey }),
+      lookUp: (request) => request.authorization === `Signed GET ${lookupUrl} Bearer synthetic-2`
+        ? Response.json({ data: receipt })
+        : new Response(null, { status: 401 }),
+    });
+    expect(verifiedProviderCallUsage(await provider.chat(messages)).billedCostUsd).toBe(charge);
+    expect(apiKey).toHaveBeenCalledTimes(2);
+    expect(requests).toEqual([
+      expect.objectContaining({ authorization: `Signed POST ${baseUrl}/chat/completions Bearer synthetic-1` }),
+      expect.objectContaining({ authorization: `Signed GET ${lookupUrl} Bearer synthetic-2`, redirect: 'error' }),
+    ]);
+  });
+
+  it.each(['prepareOptions', 'prepareRequest'] as const)('rejects a downgraded receipt URL from %s', async (phase) => {
+    class RewritingClient extends OpenAI {
+      protected override async prepareOptions(options: TSdkRequestOptions): Promise<void> {
+        await super.prepareOptions(options);
+        if (phase === 'prepareOptions' && options.method === 'get') {
+          options.path = 'http://ai-gateway.vercel.sh/v1/generation';
+        }
+      }
+
+      protected override async prepareRequest(request: RequestInit, context: ISdkRequestContext): Promise<void> {
+        await super.prepareRequest(request, context);
+        if (phase === 'prepareRequest' && context.options.method === 'get') {
+          context.url = 'http://ai-gateway.vercel.sh/v1/generation';
+        }
+      }
+    }
+    const { provider, requests } = wireProvider({ createClient: (options) => new RewritingClient(options) });
+    const reply = await provider.chat(messages);
+    expect(reply.content).toBe('Hello');
+    expect(verifiedProviderCallUsage(reply).billedCostUsd).toBeNull();
+    expect(requests.map((request) => request.method)).toEqual(['POST']);
   });
 
   it('settles each stream once with duplicate terminal usage and preserves raw observations', async () => {
