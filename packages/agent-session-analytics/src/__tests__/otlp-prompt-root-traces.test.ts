@@ -281,6 +281,32 @@ describe('content-free OTLP prompt root trace projection', () => {
     expect(ignored.callMetrics.estimatedCostUsd).toBeCloseTo((1000 * 2.5 + 100 * 10) / 1_000_000, 10);
   });
 
+  it('exports recorded costs and preserves exact historical estimates without a provider', () => {
+    const session = record('session', [root()]);
+    const providerCall = {
+      traceId: TRACE_ID, parentSpanId: SPAN_ID,
+      startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
+      outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
+      modelId: 'gpt-4o', promptTokens: 100, completionTokens: 50, totalTokens: 150,
+    };
+    for (const [index, pricing] of [
+      { spanId: 'aaaaaaaaaaaaaaaa' },
+      { spanId: 'bbbbbbbbbbbbbbbb', estimatedCostUsd: 0.00025 },
+      { spanId: 'cccccccccccccccc', estimatedCostUsd: null },
+      { spanId: 'dddddddddddddddd', modelId: 'gpt-4o-unregistered' },
+    ].entries()) {
+      session.history!.push({
+        id: `provider-${index}`, timestamp: new Date('2026-09-24T00:01:00.000Z'), category: 'event',
+        type: 'provider-call-trace', data: { ...providerCall, ...pricing },
+      });
+    }
+
+    const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');
+    expect(result.callMetrics).toMatchObject({
+      estimatedCostUsd: 0.001, exactPriceMatches: 2, familyPriceMatches: 0, unknownCost: 2,
+    });
+  });
+
   it('does not export cache or preflight refusals as provider calls or completion logs', () => {
     const session = record('session', [root()]);
     for (const [index, disposition] of ['cache-hit', 'preflight-refused'].entries()) {

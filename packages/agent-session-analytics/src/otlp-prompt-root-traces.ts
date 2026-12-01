@@ -1,5 +1,7 @@
 import { calculateModelCost } from '@robota-sdk/agent-core';
 
+import { estimateLegacyExactModelCost } from './legacy-provider-prices.js';
+
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
 const MAX_UINT64 = (1n << 64n) - 1n;
@@ -84,6 +86,8 @@ export interface IAcceptedProviderCallMetrics {
   readonly estimatedCostUsd: number;
   readonly unknownCost: number;
   readonly exactPriceMatches: number;
+  /** @deprecated Family guesses have been removed. This field is always zero. */
+  readonly familyPriceMatches: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -258,10 +262,13 @@ function enrichProviderSpan(
     { key: 'agent.provider.usage.output_tokens', value: { intValue: String(output) } },
   ];
   const model = data['modelId'];
-  const estimated = typeof model === 'string' && model.length > 0 && model.length <= 128 &&
-    [...model].every((char) => char.charCodeAt(0) >= 32)
-    ? calculateModelCost(model, input, output, validCacheCounts(data, input)) : undefined;
-  if (estimated === undefined || !Number.isFinite(estimated) || estimated < 0) {
+  const recorded = data['estimatedCostUsd'];
+  const estimated = recorded === undefined && typeof model === 'string' && model.length > 0 &&
+    model.length <= 128 && [...model].every((char) => char.charCodeAt(0) >= 32)
+    ? calculateModelCost(model, input, output, validCacheCounts(data, input)) ??
+      estimateLegacyExactModelCost(model, input, output)
+    : recorded;
+  if (typeof estimated !== 'number' || !Number.isFinite(estimated) || estimated < 0) {
     metrics.unknownCost += 1;
   } else {
     metrics.estimatedCostUsd += estimated;
@@ -361,7 +368,7 @@ export function createOtlpPromptRootTraces(
   const providerUsage = { legacy: 0, invalid: 0, partial: 0, absent: 0, nonInvoked: 0 };
   const callMetrics = {
     invoked: 0, completeUsage: 0, inputTokens: 0, outputTokens: 0,
-    estimatedCostUsd: 0, unknownCost: 0, exactPriceMatches: 0,
+    estimatedCostUsd: 0, unknownCost: 0, exactPriceMatches: 0, familyPriceMatches: 0,
   };
   for (const child of children) {
     const { span } = child;

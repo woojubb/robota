@@ -49,8 +49,11 @@ export interface IModelPriceDefinition extends IModelPrice {
   id: string;
 }
 
-/** The registry is the only source: a model nobody registered has no price, not a borrowed one. */
-const registeredPrices = new Map<string, IModelPriceDefinition>();
+/**
+ * @deprecated Use {@link lookupModelPrice} to read a price and {@link registerModelPrices} to contribute one.
+ * This export exposes the live registry for SDK consumers that check exact model IDs.
+ */
+export const MODEL_PRICES: Record<string, IModelPrice> = Object.create(null);
 
 /**
  * Contribute prices from the package that owns the models. The last registration wins; a
@@ -59,7 +62,7 @@ const registeredPrices = new Map<string, IModelPriceDefinition>();
  */
 export function registerModelPrices(...definitions: IModelPriceDefinition[]): void {
   for (const definition of definitions) {
-    const existing = registeredPrices.get(definition.id);
+    const existing = lookupModelPrice(definition.id);
     if (existing && !samePrice(existing, definition)) {
       logger.warn(
         `Model "${definition.id}" was already registered with a different price ` +
@@ -69,7 +72,7 @@ export function registerModelPrices(...definitions: IModelPriceDefinition[]): vo
           'The later registration wins; one of the two owners is wrong.',
       );
     }
-    registeredPrices.set(definition.id, definition);
+    MODEL_PRICES[definition.id] = definition;
   }
 }
 
@@ -82,7 +85,7 @@ function sameRates(a: IModelRates, b: IModelRates): boolean {
   );
 }
 
-function samePrice(a: IModelPriceDefinition, b: IModelPriceDefinition): boolean {
+function samePrice(a: IModelPrice, b: IModelPrice): boolean {
   if (!sameRates(a, b)) return false;
   const x = a.longPrompt;
   const y = b.longPrompt;
@@ -92,12 +95,12 @@ function samePrice(a: IModelPriceDefinition, b: IModelPriceDefinition): boolean 
 
 /** Forget contributed prices. Exposed for tests and for hosts that rebuild a registry. */
 export function clearRegisteredModelPrices(): void {
-  registeredPrices.clear();
+  for (const id of Object.keys(MODEL_PRICES)) delete MODEL_PRICES[id];
 }
 
 /** The registered price of a model, or undefined when no package registered one. */
 export function lookupModelPrice(modelId: string): IModelPrice | undefined {
-  return registeredPrices.get(modelId);
+  return Object.hasOwn(MODEL_PRICES, modelId) ? MODEL_PRICES[modelId] : undefined;
 }
 
 function validCount(value: number): boolean {

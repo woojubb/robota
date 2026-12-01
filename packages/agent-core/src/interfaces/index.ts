@@ -79,6 +79,7 @@ export type {
   IProviderRequest,
   IRawProviderResponse,
   ITokenUsage,
+  ITokenUsageWithCacheRead,
   ITokenUsageWithPromptCache,
   IProviderSpecificOptions,
   TProviderConfigValue,

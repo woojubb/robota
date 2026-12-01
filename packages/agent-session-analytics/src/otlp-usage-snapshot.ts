@@ -97,6 +97,7 @@ export function createOtlpUsageSnapshot(
               gauge('agent.provider_call.usage.invalid_count', '{call}', acceptedCalls.coverage.providerUsage.invalid),
               gauge('agent.provider_call.usage.legacy_count', '{call}', acceptedCalls.coverage.providerUsage.legacy),
               gauge('agent.provider_call.price.exact_id_count', '{call}', calls.exactPriceMatches),
+              gauge('agent.provider_call.price.family_fallback_count', '{call}', calls.familyPriceMatches),
             ],
           },
         ],

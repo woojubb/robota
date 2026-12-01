@@ -390,6 +390,7 @@ export {
   registerModelMetadata,
   readTokenUsageFromMessage,
   readTokenUsageFromMetadata,
+  MODEL_PRICES,
   registerModelPrices,
   clearRegisteredModelPrices,
   lookupModelPrice,

@@ -99,6 +99,10 @@ export interface IProviderModelCatalogEntry {
   lifecycle?: TProviderModelLifecycle;
   lastVerifiedAt?: string;
   sourceUrl?: string;
+  /** @deprecated Providers contribute model rates through `registerModelPrices`. */
+  costPerInputToken?: number;
+  /** @deprecated Providers contribute model rates through `registerModelPrices`. */
+  costPerOutputToken?: number;
 }
 
 export interface IProviderModelCatalog {

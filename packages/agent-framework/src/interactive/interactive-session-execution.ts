@@ -472,14 +472,22 @@ function estimateVerifiedCallCost(
     ) return { tokensMatch: false };
     input += call.promptTokens!;
     output += call.completionTokens!;
-    const estimated = call.modelId
-      ? calculateModelCost(call.modelId, call.promptTokens!, call.completionTokens!, call)
-      : undefined;
-    if (estimated === undefined || !Number.isFinite(estimated) || estimated < 0) priced = false;
+    const estimated = estimateProviderCallCost(call);
+    if (estimated === undefined) priced = false;
     else cost += estimated;
   }
   const tokensMatch = invoked > 0 && input === promptTokens && output === completionTokens;
   return { tokensMatch, ...(tokensMatch && priced && { costUsd: cost }) };
+}
+
+export function estimateProviderCallCost(call: IProviderCallTraceObservation): number | undefined {
+  if (
+    call.disposition !== 'invoked' || call.usageProvenance !== 'complete' || !call.modelId ||
+    call.promptTokens === undefined || call.completionTokens === undefined ||
+    call.totalTokens !== call.promptTokens + call.completionTokens
+  ) return undefined;
+  const cost = calculateModelCost(call.modelId, call.promptTokens, call.completionTokens, call);
+  return cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
 }
 
 /** No-op terminal implementation used during async initialization. */

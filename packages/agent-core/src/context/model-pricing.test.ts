@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MODEL_PRICES } from '../index.js';
 
 const warn = vi.hoisted(() => vi.fn());
 vi.mock('../utils/logger', () => ({
@@ -63,6 +64,13 @@ describe('a registered model', () => {
 
   it('resolves its price', () => {
     expect(lookupModelPrice('test-model')).toEqual(PLAIN);
+  });
+
+  it('exposes exact registrations through the older SDK export', () => {
+    expect(Object.hasOwn(MODEL_PRICES, PLAIN.id)).toBe(true);
+    expect(MODEL_PRICES[PLAIN.id]).toEqual(PLAIN);
+    clearRegisteredModelPrices();
+    expect(Object.hasOwn(MODEL_PRICES, PLAIN.id)).toBe(false);
   });
 
   it('computes input and output cost', () => {

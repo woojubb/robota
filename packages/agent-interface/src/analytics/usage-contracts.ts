@@ -104,6 +104,8 @@ export interface IProviderCallTraceEntry {
   cacheReadTokens?: number;
   /** The part of `promptTokens` written into the provider's prompt cache; present only when the adapter reported it. */
   cacheWriteTokens?: number;
+  /** Recorded list-price estimate. Null means the running provider could not price the call. */
+  estimatedCostUsd?: number | null;
   /**
    * Opaque ID the provider returned for this invoked call. On THIS entry it is live-projection
    * only — never written to the persisted `provider-call-trace` history entry. The adapter also
