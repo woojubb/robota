@@ -5,9 +5,16 @@ import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import {
+  enableSecureConversations,
+  resolveSecureRuntime,
+} from '../../__tests__/helpers/secure-product-state.js';
+import { registerLockedKeyHolder } from '../../startup/secure-runtime-composition.js';
+import { parseCliArgs } from '../../utils/cli-args.js';
 import { buildCommandSetup } from '../../startup/command-setup.js';
 import { readCliProviderSettings } from '../../startup/provider-startup.js';
 import {
+  conversationProviderDefinitions,
   modelStepProviderDefinitions,
   productProviderDefinitions,
 } from '../provider-definitions.js';
@@ -211,6 +218,71 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       } finally {
         versions.mockRestore();
       }
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  it('opts in to native restart only for persisted plain conversations', () => {
+    const workspace = join(cwd, 'native-restart');
+    mkdirSync(workspace);
+    const plain = createTestProductRuntime('test-product', {
+      HOME: workspace,
+      NATIVE_RUNTIME_ROOT: '/owner/runtime',
+    });
+    const argv = ['--disable-update-check', '-p', 'fixture prompt'];
+    const settings = {
+      name: 'native-runtime',
+      model: 'fixture-model',
+      apiKey: 'synthetic-key',
+      apiKeyEnv: 'NATIVE_TEST_TOKEN',
+    };
+    const restartFrom = (definitions: readonly TProviderDefinition[]) => {
+      const definition = definitions.find(({ type }) => type === settings.name);
+      if (definition === undefined) throw new Error('no native runtime definition');
+      const provider = definition.createProvider(settings);
+      return 'restartFromCheckpoint' in provider ? provider.restartFromCheckpoint : undefined;
+    };
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    try {
+      const persistent = buildCommandSetup(workspace, parseCliArgs(argv), { productRuntime: plain }, 'fixture');
+      expect(restartFrom(persistent.providerDefinitions)).toBe(true);
+      const ephemeral = buildCommandSetup(
+        workspace,
+        parseCliArgs([...argv, '--no-session-persistence']),
+        { productRuntime: plain },
+        'fixture',
+      );
+      expect(restartFrom(ephemeral.providerDefinitions)).toBeUndefined();
+      expect(restartFrom(conversationProviderDefinitions(plain.environment, []))).toBeUndefined();
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('does not opt sealed conversations in to native restart', async () => {
+    const workspace = join(cwd, 'native-restart-sealed');
+    mkdirSync(workspace);
+    const plain = createTestProductRuntime('test-product', {
+      HOME: workspace,
+      NATIVE_RUNTIME_ROOT: '/owner/runtime',
+    });
+    await enableSecureConversations(plain);
+    const sealed = resolveSecureRuntime(plain);
+    const argv = ['--disable-update-check', '-p', 'fixture prompt'];
+    expect(registerLockedKeyHolder(sealed, ['node', 'cli', ...argv], undefined)).toBeDefined();
+
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    try {
+      const setup = buildCommandSetup(workspace, parseCliArgs(argv), { productRuntime: sealed }, 'fixture');
+      const native = setup.providerDefinitions.find(({ type }) => type === 'native-runtime');
+      expect(native).toBeDefined();
+      expect(native?.createProvider({
+        name: 'native-runtime',
+        model: 'fixture-model',
+        apiKey: 'synthetic-key',
+        apiKeyEnv: 'NATIVE_TEST_TOKEN',
+      })).toHaveProperty('restartFromCheckpoint', undefined);
     } finally {
       platform.mockRestore();
     }

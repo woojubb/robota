@@ -6,6 +6,7 @@ import {
 } from '@robota-sdk/agent-provider-native-runtime';
 import { readMergedProviderSettings, type TSettingsSource } from '@robota-sdk/agent-framework';
 
+import type { INativeRuntimeProviderOptions } from '@robota-sdk/agent-provider-native-runtime';
 import type { IProviderDefinition, TProviderDefinition } from '@robota-sdk/agent-core';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
 
@@ -32,6 +33,7 @@ export function productProviderDefinitions(): readonly IProviderDefinition[] {
 export function conversationProviderDefinitions(
   environment: TConfigEnvironment,
   settingsSources: readonly TSettingsSource[],
+  restartStorage?: INativeRuntimeProviderOptions['restartStorage'],
 ): readonly TProviderDefinition[] {
   const definitions = productProviderDefinitions();
   const nativeRoot = environment['NATIVE_RUNTIME_ROOT'];
@@ -45,7 +47,13 @@ export function conversationProviderDefinitions(
     )
       return definitions;
   }
-  return [...definitions, createNativeRuntimeProviderDefinition({ nativeRoot })];
+  return [
+    ...definitions,
+    createNativeRuntimeProviderDefinition({
+      nativeRoot,
+      ...(restartStorage === undefined ? {} : { restartStorage }),
+    }),
+  ];
 }
 
 /** Check the selected native install before generic startup checks whether its credential is usable. */
