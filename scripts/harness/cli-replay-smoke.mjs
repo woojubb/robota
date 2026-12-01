@@ -1,118 +1,72 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import {
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { robotaEnvironment } from '../../products/robota.mjs';
+import { createCappedChatRelay, model } from './cli-replay-live.mjs';
 import { isEntryPoint } from './entrypoint.mjs';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
-const endpoint = 'https://api.anthropic.com/v1/messages';
-const model = 'claude-haiku-4-5-20251001';
-const ceilingNanoUsd = 580_000_000;
+const launcher = fileURLToPath(new URL('../dev/agent', import.meta.url));
 const completion = 'CAPPED_SMOKE_OK';
 
-function readResult(output) {
-  const result = JSON.parse(output);
-  if (
-    result?.type !== 'result' ||
-    result.subtype !== 'success' ||
-    typeof result.result !== 'string'
-  ) {
-    throw new Error('CLI completion missing.');
-  }
-  return result.result;
-}
-
-function spendReport(audit, slash) {
-  const usage = audit[1];
+function spendReport({ attempts, ceilingNanoUsd }, slash) {
+  const [usage] = attempts;
   const tokens = /Tokens:\s*([\d,]+) input\s*\/\s*([\d,]+) output/u.exec(slash);
-  const cost = /Cost:\s*\$([\d.]+)/u.exec(slash);
+  const estimate = /Cost:\s*\$(\d+(?:\.\d+)?)/u.exec(slash);
   if (
-    audit.length !== 2 ||
+    attempts.length !== 1 ||
     usage?.status !== 'reported' ||
-    usage.attempt !== 1 ||
-    !Number.isSafeInteger(usage.reservedNanoUsd) ||
-    usage.reservedNanoUsd <= 0 ||
-    usage.reservedNanoUsd > ceilingNanoUsd ||
     !tokens ||
-    !cost ||
     Number(tokens[1].replaceAll(',', '')) !== usage.promptTokens ||
-    Number(tokens[2].replaceAll(',', '')) !== usage.outputTokens ||
-    !Number.isFinite(Number(cost[1]))
-  ) {
-    throw new Error('CLI usage and bounded transport usage did not match.');
-  }
+    Number(tokens[2].replaceAll(',', '')) !== usage.outputTokens
+  )
+    throw new Error('CLI usage and reconciled usage did not match.');
   return {
     mode: 'capped-source-cli',
-    attempts: 1,
+    attempts: attempts.length,
     ceilingNanoUsd,
     reservedNanoUsd: usage.reservedNanoUsd,
     inputTokens: usage.promptTokens,
     outputTokens: usage.outputTokens,
-    estimateSource: 'source CLI list-price estimate',
-    displayedEstimateUsd: Number(cost[1]),
+    billedNanoUsd: usage.billedNanoUsd,
+    ...(estimate && { displayedEstimateUsd: Number(estimate[1]) }),
   };
 }
 
-function checkCredential(credential, captured, scratch) {
-  if (captured.join('').includes(credential))
+function checkCredentials(keys, captured, scratch) {
+  const output = captured.join('');
+  if (keys.some((key) => output.includes(key)))
     throw new Error('Credential found in captured output.');
   for (const entry of readdirSync(scratch, { recursive: true, withFileTypes: true })) {
-    if (
-      entry.name.includes(credential) ||
-      (entry.isFile() && readFileSync(join(entry.parentPath, entry.name)).includes(credential))
-    ) {
+    const contents = entry.isFile() ? readFileSync(join(entry.parentPath, entry.name)) : undefined;
+    if (keys.some((key) => entry.name.includes(key) || contents?.includes(key)))
       throw new Error('Credential found in disposable state.');
-    }
   }
 }
 
-export async function runCappedCliSmoke({ contract, credential, tlsCaFile }) {
-  const route = new URL(contract?.endpoint);
-  if (tlsCaFile) {
-    if (route.protocol !== 'https:' || route.hostname !== '127.0.0.1') {
-      throw new Error('Test certificate requires a TLS loopback endpoint.');
-    }
-  } else if (
-    contract.endpoint !== endpoint ||
-    contract.model !== model ||
-    contract.maxPromptTokens !== 200_000 ||
-    !Number.isSafeInteger(contract.maxOutputTokens) ||
-    contract.maxOutputTokens > 64_000 ||
-    !Number.isSafeInteger(contract.maxPromptNanoUsdPerToken) ||
-    contract.maxPromptNanoUsdPerToken < 1_250 ||
-    !Number.isSafeInteger(contract.maxOutputNanoUsdPerToken) ||
-    contract.maxOutputNanoUsdPerToken < 5_000
-  ) {
-    throw new Error('Explicit reviewed first-party Messages contract required.');
-  }
-  if (typeof credential !== 'string' || !credential || /[\r\n]/u.test(credential)) {
-    throw new Error('Missing Messages credential.');
-  }
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'capped-cli-smoke-')));
+export async function runCappedCliSmoke({ contract, credential, fixture }) {
+  const relayCredential = randomUUID();
+  const { server, snapshot } = createCappedChatRelay({
+    contract,
+    credential,
+    relayCredential,
+    fixture,
+  });
+  const scratch = mkdtempSync(join(tmpdir(), 'capped-cli-smoke-'));
   const home = join(scratch, 'home');
   const state = join(scratch, 'state');
   const cwd = join(scratch, 'workspace');
-  const contractPath = join(scratch, 'contract.json');
-  const audit = [];
   const captured = [];
-  let proxy;
-  let stopped;
   try {
+    const listening = once(server, 'listening', { signal: AbortSignal.timeout(5_000) });
+    server.listen(0, '127.0.0.1');
+    await listening;
+    const baseURL = 'http://127.0.0.1:' + server.address().port + '/v1';
     for (const directory of [home, state, cwd]) mkdirSync(directory, { mode: 0o700 });
-    writeFileSync(contractPath, JSON.stringify(contract), { mode: 0o600 });
     writeFileSync(join(state, 'onboarded'), '1\n');
     writeFileSync(
       join(state, 'settings.json'),
@@ -120,68 +74,30 @@ export async function runCappedCliSmoke({ contract, credential, tlsCaFile }) {
         currentProvider: 'capped',
         providers: {
           capped: {
-            type: 'anthropic',
-            model: contract.model,
-            apiKey: '$ENV:ROBOTA_LIVE_MESSAGES_API_KEY',
-            options: { nativeWebTools: { webSearch: false } },
+            type: 'openai',
+            model,
+            baseURL,
+            apiKey: '$ENV:ROBOTA_CAPPED_RELAY_KEY',
+            options: { apiSurface: 'chat-completions' },
           },
         },
         permissions: { deny: ['*'] },
       }),
       { mode: 0o600 },
     );
-
-    proxy = spawn(
-      process.execPath,
-      [
-        join(root, 'scripts/harness/cli-replay-live.mjs'),
-        '--live',
-        '--endpoint',
-        contract.endpoint,
-        '--model',
-        contract.model,
-        '--contract',
-        contractPath,
-        '--ceiling-nano-usd',
-        String(ceilingNanoUsd),
-      ],
-      {
-        cwd,
-        env: { HOME: home, ...(tlsCaFile ? { NODE_EXTRA_CA_CERTS: tlsCaFile } : {}) },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      },
-    );
-    stopped = new Promise((resolve) => proxy.once('close', resolve));
-    proxy.on('error', () => {});
-    proxy.stderr.on('data', (chunk) => captured.push(chunk));
-    const events = createInterface({ input: proxy.stdout });
-    events.on('line', (line) => {
-      captured.push(line);
-      try {
-        audit.push(JSON.parse(line));
-      } catch {
-        audit.push(null);
-      }
-    });
-    await once(events, 'line', { signal: AbortSignal.timeout(5_000) });
-    const address = audit[0]?.baseUrl;
-    if (typeof address !== 'string' || !/^http:\/\/127\.0\.0\.1:[1-9]\d*$/u.test(address)) {
-      throw new Error('Bounded transport did not start.');
-    }
-
     const env = {
       ...robotaEnvironment({}, home),
       PATH: process.env.PATH,
       HOME: home,
+      TMPDIR: scratch,
       PRODUCT_USER_STATE_DIR: state,
       PRODUCT_TELEMETRY_ENABLED: '0',
-      ANTHROPIC_BASE_URL: address,
-      ROBOTA_LIVE_MESSAGES_API_KEY: credential,
+      ROBOTA_CAPPED_RELAY_KEY: relayCredential,
     };
     const launch = (args) =>
       new Promise((resolve, reject) => {
         execFile(
-          join(root, 'scripts/dev/agent'),
+          launcher,
           [
             '--workspace-sdk',
             '--restricted-workspace',
@@ -197,7 +113,20 @@ export async function runCappedCliSmoke({ contract, credential, tlsCaFile }) {
             else resolve(stdout);
           },
         );
-      }).then(readResult);
+      }).then((output) => {
+        try {
+          const result = JSON.parse(output);
+          if (
+            result?.type === 'result' &&
+            result.subtype === 'success' &&
+            typeof result.result === 'string'
+          )
+            return result.result;
+        } catch {
+          /* Output is checked for credentials during disposal. */
+        }
+        throw new Error('CLI completion missing.');
+      });
     if (
       (await launch([
         '--name',
@@ -205,19 +134,17 @@ export async function runCappedCliSmoke({ contract, credential, tlsCaFile }) {
         '-p',
         'Reply with exactly ' + completion + '. Do not use tools.',
       ])) !== completion
-    ) {
+    )
       throw new Error('Source CLI smoke reply missing.');
-    }
     const slash = await launch(['--continue', '-p', '/cost']);
-    if (!audit[1]) {
-      await once(events, 'line', { signal: AbortSignal.timeout(2_000) });
-    }
-    return spendReport(audit, slash);
+    return spendReport(snapshot(), slash);
   } finally {
     try {
-      if (proxy && proxy.exitCode === null && proxy.signalCode === null) proxy.kill();
-      await stopped;
-      checkCredential(credential, captured, scratch);
+      await new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections();
+      });
+      checkCredentials([credential, relayCredential], captured, scratch);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
@@ -226,13 +153,11 @@ export async function runCappedCliSmoke({ contract, credential, tlsCaFile }) {
 
 if (isEntryPoint(import.meta)) {
   try {
-    const contract = JSON.parse(process.env.ROBOTA_LIVE_MESSAGES_CONTRACT ?? 'null');
-    if (process.argv.length !== 3 || process.argv[2] !== '--live') {
+    if (process.argv.length !== 3 || process.argv[2] !== '--live')
       throw new Error('Explicit live opt-in required.');
-    }
     const report = await runCappedCliSmoke({
-      contract,
-      credential: process.env.ROBOTA_LIVE_MESSAGES_API_KEY,
+      contract: JSON.parse(process.env.ROBOTA_LIVE_CHAT_CONTRACT ?? 'null'),
+      credential: process.env.ROBOTA_LIVE_CHAT_API_KEY,
     });
     process.stdout.write(JSON.stringify(report) + '\n');
   } catch {

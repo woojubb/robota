@@ -1,271 +1,317 @@
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
 
-import { expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
-const entry = fileURLToPath(new URL('../harness/cli-replay-live.mjs', import.meta.url));
-const model = 'synthetic-model-v1';
-const canary = 'synthetic-request-auth-canary';
-const escapedCanary = '\\u0073' + canary.slice(1);
-const requestBody = {
+import { createCappedChatRelay, model } from '../harness/cli-replay-live.mjs';
+import { runCappedCliSmoke } from '../harness/cli-replay-smoke.mjs';
+
+const upstreamKey = 'synthetic-upstream-scope';
+const relayKey = 'synthetic-local-scope';
+const id = 'gen-synthetic-exact';
+const contract = {
+  endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+  provider: 'deepinfra/turbo',
   model,
-  max_tokens: 10,
-  stream: true,
-  messages: [{ role: 'user', content: 'synthetic private prompt' }],
+  validUntil: new Date(Date.now() + 600_000).toISOString(),
+  sharedCapacityOnly: true,
+  evidence: {
+    limits: 'https://openrouter.ai/limits',
+    pricing: 'https://openrouter.ai/pricing',
+    routing: 'https://openrouter.ai/routing',
+  },
 };
-const frames = [
-  {
-    type: 'message_start',
-    message: { model, usage: { output_tokens: 0 } },
-  },
-  {
-    type: 'content_block_delta',
-    delta: { type: 'text_delta', text: 'synthetic private reply' },
-  },
-  {
-    type: 'message_delta',
-    usage: {
-      input_tokens: 4,
-      output_tokens: 5,
-      cache_read_input_tokens: 2,
-      cache_creation_input_tokens: 1,
-    },
-  },
-  { type: 'message_stop' },
-]
-  .map((event) => ['event: ' + event.type, 'data: ' + JSON.stringify(event), '', ''].join('\n'))
-  .join('');
+const prompt = {
+  model,
+  max_tokens: 16,
+  stream: true,
+  messages: [{ role: 'user', content: 'Synthetic private prompt' }],
+};
 
-it('binds only after explicit opt-in and exact, current HTTPS contract validation', () => {
-  const noOptions = spawnSync(process.execPath, [entry], { encoding: 'utf8', timeout: 5_000 });
-  expect(noOptions.status).toBe(1);
-  expect(noOptions.stdout).toBe('');
+let scratch;
+let tls;
+
+beforeAll(() => {
+  scratch = mkdtempSync(join(tmpdir(), 'capped-chat-fixture-'));
+  const key = join(scratch, 'key.pem');
+  const cert = join(scratch, 'cert.pem');
+  const config = join(scratch, 'openssl.cnf');
+  writeFileSync(
+    config,
+    '[req]\ndistinguished_name = dn\nx509_extensions = ext\n' +
+      'prompt = no\n[dn]\nCN = 127.0.0.1\n[ext]\nsubjectAltName = IP:127.0.0.1\n',
+  );
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '1',
+      '-config',
+      config,
+      '-out',
+      cert,
+      '-keyout',
+      key,
+    ],
+    { stdio: 'ignore' },
+  );
+  tls = { key: readFileSync(key), cert: readFileSync(cert) };
+});
+afterAll(() => {
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
-async function verifyPinnedTransport(status, headers, rejectedReply) {
-  const scratch = mkdtempSync(join(tmpdir(), 'capped-wire-proof-'));
-  const certificate = join(scratch, 'server.pem');
-  const tlsKey = join(scratch, 'server-key.pem');
-  const config = join(scratch, 'openssl.cnf');
-  const proofContract = join(scratch, 'contract.json');
-  let proxy;
-  let upstream;
-  const received = [];
-  const facts = [];
+const address = async (server) => {
+  const listening = once(server, 'listening');
+  server.listen(0, '127.0.0.1');
+  await listening;
+  return '127.0.0.1:' + server.address().port;
+};
+const close = (server) =>
+  new Promise((resolve) => {
+    server.close(resolve);
+    server.closeAllConnections();
+  });
 
+async function withUpstream(run, options = {}) {
+  const requests = [];
+  const chargeUsd = options.chargeUsd ?? 0.0000016;
+  const upstream = createServer(tls, async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += String(chunk);
+    requests.push({
+      method: req.method,
+      url: req.url,
+      body,
+      authorization: req.headers.authorization,
+    });
+    if (req.method === 'GET') {
+      if (options.receiptRedirect) return res.writeHead(307, { location: '/away' }).end();
+      if (options.receiptNotFound || (options.delayed && requests.length === 2))
+        return res.writeHead(404).end();
+      return res.writeHead(200, { 'content-type': 'application/json' }).end(
+        JSON.stringify({
+          data: {
+            id,
+            model,
+            provider_name: 'DeepInfra',
+            is_byok: false,
+            cancelled: false,
+            streamed: true,
+            native_tokens_prompt: 10,
+            native_tokens_completion: 2,
+            total_cost: chargeUsd,
+            ...options.receipt,
+          },
+        }),
+      );
+    }
+    if (options.redirect) return res.writeHead(307, { location: '/away' }).end();
+    const frame = (choices, usage) =>
+      'data: ' +
+      JSON.stringify({
+        id,
+        model: options.streamModel ?? model,
+        choices,
+        usage,
+        object: 'chat.completion.chunk',
+      }) +
+      '\n\n';
+    res.writeHead(200, { 'content-type': 'text/event-stream' }).end(
+      ': OPENROUTER PROCESSING\n\n' +
+        frame([
+          {
+            index: 0,
+            delta: { role: 'assistant', content: options.reply ?? 'CAPPED_SMOKE_OK' },
+            finish_reason: null,
+          },
+        ]) +
+        frame([{ index: 0, delta: {}, finish_reason: 'stop' }]) +
+        (options.noUsage
+          ? ''
+          : frame([], {
+              prompt_tokens: 10,
+              completion_tokens: 2,
+              total_tokens: 12,
+              cost: chargeUsd,
+            })) +
+        'data: [DONE]\n\n',
+    );
+  });
   try {
-    writeFileSync(
-      config,
-      [
-        '[req]',
-        'distinguished_name = subject',
-        'x509_extensions = extensions',
-        'prompt = no',
-        '[subject]',
-        'CN = 127.0.0.1',
-        '[extensions]',
-        'subjectAltName = IP:127.0.0.1',
-      ].join('\n'),
-    );
-    execFileSync(
-      'openssl',
-      [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-days',
-        '1',
-        '-config',
-        config,
-        '-out',
-        certificate,
-        '-keyout',
-        tlsKey,
-      ],
-      { stdio: 'ignore' },
-    );
-    upstream = createServer(
-      { key: readFileSync(tlsKey), cert: readFileSync(certificate) },
-      async (req, res) => {
-        let body = '';
-        for await (const chunk of req) body += String(chunk);
-        received.push({ url: req.url, body: JSON.parse(body), headers: req.headers });
-        if (received.length === 2) {
-          res.writeHead(status, headers).end(rejectedReply);
-          return;
-        }
-        res.writeHead(200, { 'content-type': 'text/event-stream' }).end(frames);
-      },
-    );
-    upstream.listen(0, '127.0.0.1');
-    await once(upstream, 'listening');
-    const endpoint = 'https://127.0.0.1:' + upstream.address().port + '/v1/messages';
-    const contract = {
-      surface: 'messages-sse-text-and-client-tools',
-      endpoint,
-      model,
-      apiVersion: '2023-06-01',
-      validUntil: new Date(Date.now() + 60_000).toISOString(),
-      evidence: {
-        limits: 'https://provider.example/limits',
-        pricing: 'https://provider.example/pricing',
-        routing: 'https://provider.example/routing',
-      },
-      maxPromptTokens: 100,
-      maxOutputTokens: 10,
-      maxPromptNanoUsdPerToken: 50,
-      maxOutputNanoUsdPerToken: 100,
+    const fixture = {
+      endpoint: 'https://' + (await address(upstream)) + '/api/v1/chat/completions',
+      ca: tls.cert,
     };
-    writeFileSync(proofContract, JSON.stringify(contract));
-    const args = [
-      entry,
-      '--live',
-      '--endpoint',
-      endpoint,
-      '--model',
-      model,
-      '--contract',
-      proofContract,
-      '--ceiling-nano-usd',
-      '18000',
-    ];
-    const wrongRoute = spawnSync(
-      process.execPath,
-      [...args, '--endpoint', endpoint.replace('/v1/messages', '/unbounded')],
-      { encoding: 'utf8', timeout: 5_000 },
-    );
-    expect(wrongRoute.status).toBe(1);
-    expect(wrongRoute.stdout).toBe('');
-    writeFileSync(
-      proofContract,
-      JSON.stringify({ ...contract, validUntil: new Date(0).toISOString() }),
-    );
-    const expired = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 5_000 });
-    expect(expired.status).toBe(1);
-    expect(expired.stdout).toBe('');
-    writeFileSync(proofContract, JSON.stringify(contract));
-
-    proxy = spawn(process.execPath, args, {
-      cwd: scratch,
-      env: {
-        HOME: scratch,
-        PRODUCT_USER_STATE_DIR: scratch,
-        NODE_EXTRA_CA_CERTS: certificate,
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const audit = createInterface({ input: proxy.stdout });
-    audit.on('line', (line) => facts.push(line));
-    await vi.waitFor(() => expect(facts).toHaveLength(1), { timeout: 5_000 });
-    const address = JSON.parse(facts[0]).baseUrl;
-    const send = (body, headers = {}, route = '/v1/messages') =>
-      fetch(address + route, {
-        method: 'POST',
-        headers: { 'x-api-key': canary, ...headers },
-        body: typeof body === 'string' ? body : JSON.stringify(body),
-        signal: AbortSignal.timeout(5_000),
-      });
-    const unsupported = [
-      [{ ...requestBody, tools: [{ type: 'web_search', name: 'search' }] }],
-      [{ ...requestBody, model: 'unregistered' }],
-      [{ ...requestBody, max_tokens: 11 }],
-      [requestBody, { 'x-stainless-retry-count': '1' }],
-      [requestBody, {}, '/v1/messages/count_tokens'],
-      [{ ...requestBody, system: canary }],
-      [JSON.stringify({ ...requestBody, system: canary }).replace(canary, escapedCanary)],
-    ];
-    for (const rejection of unsupported) {
-      const response = await send(...rejection);
-      expect(response.status).toBe(400);
-      expect(await response.text()).not.toContain(canary);
-    }
-    expect(received).toHaveLength(0);
-
-    const allowed = await send(requestBody, {
-      'anthropic-beta': 'untrusted-beta',
-      'anthropic-version': '9999-12-31',
-      authorization: 'untrusted-authorization',
-    });
-    expect(allowed.status).toBe(200);
-    expect(await allowed.text()).toBe(frames);
-    expect(received[0]).toMatchObject({
-      url: '/v1/messages',
-      body: requestBody,
-      headers: { 'anthropic-version': contract.apiVersion, 'x-api-key': canary },
-    });
-    expect(received[0].headers).not.toHaveProperty('anthropic-beta');
-    expect(received[0].headers).not.toHaveProperty('authorization');
-    const refused = await send(requestBody);
-    expect(refused.status).toBe(400);
-    const refusal = await refused.text();
-    expect(refusal).not.toContain(canary);
-    expect(refusal).not.toContain(escapedCanary);
-    expect((await send(requestBody)).status).toBe(400);
-    expect(received.map(({ url }) => url)).toEqual(['/v1/messages', '/v1/messages']);
-    await vi.waitFor(() => expect(facts.length).toBeGreaterThanOrEqual(4));
-    expect(facts.map((line) => JSON.parse(line)).slice(-3)).toEqual([
-      {
-        attempt: 1,
-        status: 'reported',
-        maxPromptTokens: 100,
-        maxOutputTokens: 10,
-        reservedNanoUsd: 6_000,
-        promptTokens: 7,
-        outputTokens: 5,
-        cacheReadTokens: 2,
-        cacheWriteTokens: 1,
-      },
-      {
-        attempt: 2,
-        status: 'bound-violated',
-        maxPromptTokens: 100,
-        maxOutputTokens: 10,
-        reservedNanoUsd: 6_000,
-      },
-      { status: 'refused', reason: 'bound-violated' },
-    ]);
-    const record = facts.join('\n');
-    expect(record).not.toContain(canary);
-    expect(record).not.toContain('synthetic private prompt');
-    expect(record).not.toContain('synthetic private reply');
+    await run(fixture, requests);
   } finally {
-    if (proxy && proxy.exitCode === null && proxy.signalCode === null) {
-      const closed = once(proxy, 'close');
-      proxy.kill();
-      await closed;
-    }
-    if (upstream) {
-      upstream.closeAllConnections();
-      await new Promise((resolve) => upstream.close(resolve));
-    }
-    rmSync(scratch, { recursive: true, force: true });
+    await close(upstream);
   }
 }
 
+async function withRelay(run, options) {
+  await withUpstream(async (fixture, requests) => {
+    const { server, snapshot } = createCappedChatRelay({
+      contract,
+      credential: upstreamKey,
+      relayCredential: relayKey,
+      fixture,
+    });
+    try {
+      const endpoint = 'http://' + (await address(server)) + '/v1/chat/completions';
+      const submit = (data = prompt, headers = {}, url = endpoint) =>
+        fetch(url, {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + relayKey, ...headers },
+          body: typeof data === 'string' ? data : JSON.stringify(data),
+          signal: AbortSignal.timeout(7_000),
+        });
+      await run({ submit, requests, snapshot });
+    } finally {
+      await close(server);
+    }
+  }, options);
+}
+
+it('limits the outgoing request and reconciles the one POST with a bounded generation lookup', async () => {
+  await withRelay(
+    async ({ submit, requests, snapshot }) => {
+      const malformed = [
+        [prompt, { authorization: 'Bearer ' + upstreamKey }],
+        [prompt, { 'x-stainless-retry-count': '1' }],
+        [{ ...prompt, plugins: [{ id: 'web' }] }],
+        [{ ...prompt, tools: [{ type: 'web_search' }] }],
+        [
+          JSON.stringify({ ...prompt, messages: [{ role: 'user', content: relayKey }] }).replace(
+            relayKey,
+            '\\u0073' + relayKey.slice(1),
+          ),
+        ],
+      ];
+      for (const input of malformed) {
+        const refusal = await submit(...input);
+        expect(refusal.status).toBe(400);
+        expect(await refusal.text()).not.toMatch(/synthetic-(?:upstream|local)-scope/);
+      }
+      expect(requests).toHaveLength(0);
+
+      const response = await submit({
+        ...prompt,
+        tools: [{ type: 'function', function: { name: 'localOnly' } }],
+      });
+      expect(response.status).toBe(200);
+      const content = await response.text();
+      expect(content).toContain('CAPPED_SMOKE_OK');
+      expect(content).not.toContain('"cost"');
+      expect((await submit()).status).toBe(400);
+      expect(requests.map(({ method, url }) => [method, url])).toEqual([
+        ['POST', '/api/v1/chat/completions'],
+        ['GET', '/api/v1/generation?id=' + id],
+        ['GET', '/api/v1/generation?id=' + id],
+      ]);
+      expect(
+        requests.every(
+          ({ authorization, body }) =>
+            authorization === 'Bearer ' + upstreamKey &&
+            !body.includes(upstreamKey) &&
+            !body.includes(relayKey),
+        ),
+      ).toBe(true);
+      expect(JSON.parse(requests[0].body)).toEqual({
+        ...prompt,
+        stream_options: { include_usage: true },
+        provider: {
+          only: ['deepinfra/turbo'],
+          allow_fallbacks: false,
+          require_parameters: true,
+          max_price: { prompt: 0.1, completion: 0.32, request: 0 },
+        },
+      });
+      const audit = snapshot();
+      expect(audit).toMatchObject({
+        ceilingNanoUsd: 18_350_080,
+        attempts: [{ status: 'reported', billedNanoUsd: 1_600, promptTokens: 10, outputTokens: 2 }],
+      });
+      expect(JSON.stringify(audit)).not.toMatch(
+        /gen-synthetic-exact|synthetic-(?:upstream|local)-scope|CAPPED_SMOKE_OK/,
+      );
+    },
+    { delayed: true },
+  );
+});
+
 it.each([
-  ['redirect', 307, { location: '/unbounded' }, ''],
-  [
-    'JSON-escaped response credential',
-    200,
-    { 'content-type': 'text/event-stream' },
-    frames.replace('synthetic private reply', escapedCanary),
-  ],
-  [
-    'missing terminal output usage',
-    200,
-    { 'content-type': 'text/event-stream' },
-    frames.replace('"output_tokens":5,', ''),
-  ],
-])(
-  'retains the reservation and rejects %s at the pinned HTTPS route',
-  (_scenario, status, headers, reply) => verifyPinnedTransport(status, headers, reply),
-  15_000,
+  ['different generation', { receipt: { id: 'gen-another' } }],
+  ['wrong stream model', { streamModel: 'malformed' }],
+  ['missing terminal usage', { noUsage: true }],
+  ['receipt that never becomes visible', { receiptNotFound: true }],
+  ['different model', { receipt: { model: 'malformed' } }],
+  ['different provider', { receipt: { provider_name: 'other' } }],
+  ['BYOK receipt', { receipt: { is_byok: true } }],
+  ['disagreeing native tokens', { receipt: { native_tokens_prompt: 9 } }],
+  ['disagreeing debit', { receipt: { total_cost: 0.000001 } }],
+  ['above the per-token envelope', { chargeUsd: 0.001 }],
+  ['sub-nanoUSD charge', { chargeUsd: 0.0000000001 }],
+  ['redirected POST', { redirect: true }],
+  ['redirected lookup', { receiptRedirect: true }],
+  ['response credential', { reply: upstreamKey }],
+])('retains its reservation and refuses %s without retrying the POST', async (_case, options) => {
+  await withRelay(async ({ submit, requests, snapshot }) => {
+    const response = await submit();
+    expect(response.status).toBe(400);
+    expect(await response.text()).not.toMatch(/synthetic-upstream-scope|CAPPED_SMOKE_OK/);
+    expect((await submit()).status).toBe(400);
+    expect(requests.filter(({ method }) => method === 'POST')).toHaveLength(1);
+    if (options.receiptNotFound) {
+      expect(requests.filter(({ method }) => method === 'GET')).toHaveLength(3);
+    }
+    expect(requests.every(({ url }) => url !== '/away')).toBe(true);
+    expect(snapshot()).toMatchObject({ reservedNanoUsd: 13_112_320, attempts: [{ attempt: 1 }] });
+  }, options);
+});
+
+it('preserves a reconciled zero charge', async () => {
+  await withRelay(
+    async ({ submit, snapshot }) => {
+      expect((await submit()).status).toBe(200);
+      expect(snapshot().attempts).toMatchObject([{ status: 'reported', billedNanoUsd: 0 }]);
+    },
+    { chargeUsd: 0 },
+  );
+});
+
+it.runIf(process.env.ROBOTA_CAPPED_SOURCE_PROOF === '1')(
+  'runs a source CLI prompt and local cost command through the reconciled loopback route',
+  async () => {
+    const workspace = join(scratch, 'source');
+    mkdirSync(workspace);
+    vi.stubEnv('TMPDIR', workspace);
+    try {
+      await withUpstream(async (fixture, requests) => {
+        const report = await runCappedCliSmoke({ contract, credential: upstreamKey, fixture });
+        expect(report).toMatchObject({
+          attempts: 1,
+          ceilingNanoUsd: 18_350_080,
+          reservedNanoUsd: 13_127_680,
+          inputTokens: 10,
+          outputTokens: 2,
+          billedNanoUsd: 1_600,
+        });
+        expect(requests.map(({ method }) => method)).toEqual(['POST', 'GET']);
+        expect(readdirSync(workspace)).toEqual([]);
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+  30_000,
 );
