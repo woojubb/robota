@@ -5,9 +5,17 @@ import {
   enqueueLivePromptTrace,
 } from '../interactive-session-live-prompt-trace.js';
 
+import type { IProviderCallTraceEntry } from '@robota-sdk/agent-interface/analytics';
+
 const TRACE_ID = '0123456789abcdef0123456789abcdef';
 const ROOT_SPAN_ID = '0123456789abcdef';
 const AT = '2026-09-24T00:00:00.000Z';
+const completeCall = {
+  traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID, spanId: 'aaaaaaaaaaaaaaaa',
+  startedAt: AT, endedAt: AT, outcome: 'success', round: 1,
+  disposition: 'invoked', usageProvenance: 'complete',
+  promptTokens: 100, completionTokens: 50, totalTokens: 150,
+} as const satisfies IProviderCallTraceEntry;
 
 function makeAccumulator(): LivePromptTraceAccumulator {
   return new LivePromptTraceAccumulator();
@@ -102,6 +110,38 @@ describe('live prompt trace boundary', () => {
     });
     expect(batch.children[1]).not.toHaveProperty('trace.cacheReadTokens');
     expect(batch.children[1]).not.toHaveProperty('trace.cacheWriteTokens');
+  });
+
+  it.each([
+    [0.125, 0.125],
+    [0, 0],
+    [null, null],
+    [-1, null],
+    [Number.POSITIVE_INFINITY, null],
+    [Number.NaN, null],
+    ['private credential', null],
+    [undefined, undefined],
+  ])('projects a complete invoked call estimate of %s as %s', (estimate, expected) => {
+    const accumulator = makeAccumulator();
+    const trace = { ...completeCall, estimatedCostUsd: estimate };
+    accumulator.addProvider(trace as IProviderCallTraceEntry);
+    const batch = finish(accumulator);
+    const child = batch.children[0];
+    expect(child?.kind).toBe('provider');
+    if (expected === undefined) expect(child).not.toHaveProperty('trace.estimatedCostUsd');
+    else expect(child).toHaveProperty('trace.estimatedCostUsd', expected);
+    expect(JSON.stringify(batch)).not.toContain('private credential');
+  });
+
+  it.each([
+    { disposition: 'cache-hit' },
+    { disposition: 'preflight-refused' },
+    { usageProvenance: 'partial' },
+    { totalTokens: 149 },
+  ] as const)('omits pricing outside complete invoked calls (%o)', (overrides) => {
+    const accumulator = makeAccumulator();
+    accumulator.addProvider({ ...completeCall, ...overrides, estimatedCostUsd: 0.125 });
+    expect(finish(accumulator).children[0]).not.toHaveProperty('trace.estimatedCostUsd');
   });
 
   it('carries a safe permission decision with its call ID and omits unsafe ones under the shared cap', () => {
