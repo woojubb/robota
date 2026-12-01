@@ -99,13 +99,9 @@ export interface IProviderModelCatalogEntry {
   lifecycle?: TProviderModelLifecycle;
   lastVerifiedAt?: string;
   sourceUrl?: string;
-  /**
-   * Per-model USD cost per input/output token. This is the correct SSOT home for
-   * cost — it is a per-**model** attribute, not per-provider — consumed by cost-estimating nodes/commands
-   * so pricing is not hardcoded in the execution layer. Both optional; absent means cost is unknown for
-   * this model and estimators must degrade explicitly rather than assume a default price.
-   */
+  /** @deprecated Providers contribute model rates through `registerModelPrices`. */
   costPerInputToken?: number;
+  /** @deprecated Providers contribute model rates through `registerModelPrices`. */
   costPerOutputToken?: number;
 }
 
@@ -176,10 +172,10 @@ export interface IProviderDefinition<P extends TExecutionProvider = IAIProvider>
   allowedModels?: readonly string[];
   /**
    * INTERIM provider-level cost per token in USD, migrated verbatim from the per-vendor
-   * LLM nodes' single `COST_PER_TOKEN_USD` scalar. The correct long-term home is the per-model
-   * {@link IProviderModelCatalogEntry.costPerInputToken}/`costPerOutputToken`; this flat scalar is a
-   * fidelity-preserving interim used only while model catalogs are `status:'unavailable'` (no per-model
-   * entries to attach cost to). Consumed by the collapsed `llm-text` node's cost estimate. Absent
+   * LLM nodes' single `COST_PER_TOKEN_USD` scalar. Per-model list prices belong in the price registry
+   * (`registerModelPrices`), not on catalog entries; this flat scalar is a fidelity-preserving interim
+   * used only while model catalogs are `status:'unavailable'` (no per-model entries to attach cost to).
+   * Consumed by the collapsed `llm-text` node's cost estimate. Absent
    * means cost is unknown for this provider and estimators must degrade explicitly.
    */
   costPerTokenUsd?: number;

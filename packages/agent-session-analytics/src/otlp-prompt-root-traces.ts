@@ -1,4 +1,4 @@
-import { calculateModelCost, MODEL_PRICES } from '@robota-sdk/agent-core';
+import { estimateLegacyExactModelCost } from './legacy-provider-prices.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
@@ -84,6 +84,7 @@ export interface IAcceptedProviderCallMetrics {
   readonly estimatedCostUsd: number;
   readonly unknownCost: number;
   readonly exactPriceMatches: number;
+  /** @deprecated Family guesses have been removed. This field is always zero. */
   readonly familyPriceMatches: number;
 }
 
@@ -242,15 +243,16 @@ function enrichProviderSpan(
     { key: 'agent.provider.usage.output_tokens', value: { intValue: String(output) } },
   ];
   const model = data['modelId'];
-  const estimated = typeof model === 'string' && model.length > 0 && model.length <= 128 &&
-    [...model].every((char) => char.charCodeAt(0) >= 32)
-    ? calculateModelCost(model, input, output) : undefined;
-  if (estimated === undefined || !Number.isFinite(estimated) || estimated < 0) {
+  const recorded = data['estimatedCostUsd'];
+  const estimated = recorded === undefined && typeof model === 'string' && model.length > 0 &&
+    model.length <= 128 && [...model].every((char) => char.charCodeAt(0) >= 32)
+    ? estimateLegacyExactModelCost(model, input, output)
+    : recorded;
+  if (typeof estimated !== 'number' || !Number.isFinite(estimated) || estimated < 0) {
     metrics.unknownCost += 1;
   } else {
     metrics.estimatedCostUsd += estimated;
-    if (typeof model === 'string' && Object.hasOwn(MODEL_PRICES, model)) metrics.exactPriceMatches += 1;
-    else metrics.familyPriceMatches += 1;
+    metrics.exactPriceMatches += 1;
     attrs.push({ key: 'agent.provider.cost.usd.estimated', value: { doubleValue: estimated } });
   }
   return { ...span, attributes: attrs };

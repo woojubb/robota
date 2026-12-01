@@ -372,6 +372,9 @@ export async function callRoundProviderWithEvents(
             completionTokens: usage.completionTokens,
             totalTokens: usage.totalTokens,
             ...(usage.cacheReadTokens !== undefined && { cacheReadTokens: usage.cacheReadTokens }),
+            ...(usage.cacheWriteTokens !== undefined && {
+              cacheWriteTokens: usage.cacheWriteTokens,
+            }),
           }),
       } as TExecutionEventData);
     }, journalFailure);

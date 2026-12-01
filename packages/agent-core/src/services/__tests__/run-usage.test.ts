@@ -129,6 +129,7 @@ describe('prompt-cache reads reach the committed reply and the provider-call eve
           completionTokens: 20,
           totalTokens: 1020,
           cacheReadTokens: 800,
+          cacheWriteTokens: 150,
         },
         provenance: 'complete',
       },
@@ -142,6 +143,7 @@ describe('prompt-cache reads reach the committed reply and the provider-call eve
         outputTokens: 20,
         totalTokens: 1020,
         cacheReadTokens: 800,
+        cacheWriteTokens: 150,
       });
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
       expect(completed?.data).toMatchObject({
@@ -150,6 +152,7 @@ describe('prompt-cache reads reach the committed reply and the provider-call eve
         completionTokens: 20,
         totalTokens: 1020,
         cacheReadTokens: 800,
+        cacheWriteTokens: 150,
       });
     } finally {
       await agent.destroy();
@@ -172,6 +175,7 @@ describe('prompt-cache reads reach the committed reply and the provider-call eve
       );
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
       expect(completed?.data).not.toHaveProperty('cacheReadTokens');
+      expect(completed?.data).not.toHaveProperty('cacheWriteTokens');
     } finally {
       await agent.destroy();
     }

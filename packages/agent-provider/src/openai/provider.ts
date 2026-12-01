@@ -13,6 +13,7 @@ import {
 import { assertExtraBodyExecutor, parseExtraBody } from './extra-body';
 import { OPENAI_MODEL_EFFORT_TABLE } from './model-effort-table';
 import { assertParallelToolCallsExecutor, parseParallelToolCalls } from './parallel-tool-policy';
+import { registerOpenAIModelPrices } from './model-prices.js';
 import { OpenAIResponseParser } from './parsers/response-parser';
 import { chatStreamWithOpenAIResponsesApi, chatWithOpenAIResponsesApi } from './responses-chat';
 import { modelOffersWebSearch } from './responses-web-search';
@@ -64,6 +65,7 @@ export class OpenAIProvider extends AbstractAIProvider {
 
   constructor(options: IOpenAIProviderOptions) {
     super(options.logger || SilentLogger);
+    registerOpenAIModelPrices();
     this.options = options;
     this.parallelToolCalls = parseParallelToolCalls(options.parallelToolCalls, options.apiSurface);
     assertParallelToolCallsExecutor(this.parallelToolCalls, options.executor !== undefined);

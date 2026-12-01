@@ -179,6 +179,8 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
         promptTokens: 100,
         completionTokens: 50,
         totalTokens: 150,
+        cacheReadTokens: 60,
+        cacheWriteTokens: 30,
       });
       listener?.('provider_call_completed', {
         startedAt: observedAt,
@@ -217,6 +219,8 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
       promptTokens: 100,
       completionTokens: 50,
       totalTokens: 150,
+      cacheReadTokens: 60,
+      cacheWriteTokens: 30,
     });
     expect(JSON.stringify(children)).not.toMatch(/private prompt|private response/);
   });

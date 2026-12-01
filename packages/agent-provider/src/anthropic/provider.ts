@@ -19,6 +19,7 @@ import {
   toAnthropicToolChoice,
 } from './message-converter';
 import { ANTHROPIC_MODEL_EFFORT_TABLE } from './model-effort-table';
+import { registerAnthropicModelPrices } from './model-prices.js';
 import { buildOutputConfig } from './output-schema.js';
 import { anthropicProviderCapabilities } from './provider-capabilities';
 import { awaitWithProviderRequestId, withProviderRequestId } from './provider-request-id';
@@ -79,6 +80,7 @@ export class AnthropicProvider extends AbstractAIProvider {
 
   constructor(options: IAnthropicProviderOptions) {
     super();
+    registerAnthropicModelPrices();
     this.options = options;
     this.enableWebTools = options.enableWebTools === true;
 

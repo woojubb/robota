@@ -4,6 +4,7 @@ import {
   GEMINI_MODEL_LAST_VERIFIED_AT,
   GEMINI_MODEL_SOURCE_URL,
 } from './model-catalog-metadata.js';
+import { registerGeminiModelPrices } from './model-prices.js';
 import { GeminiProvider } from './provider';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
@@ -30,6 +31,7 @@ const GEMINI_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLinks']
 ];
 
 export function createGeminiProviderDefinition(): IProviderDefinition {
+  registerGeminiModelPrices();
   return {
     type: 'gemini',
     aliases: ['google'],

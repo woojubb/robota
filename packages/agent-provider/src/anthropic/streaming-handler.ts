@@ -84,7 +84,8 @@ export async function streamAndAssemble(
       sequence++;
       switch (event.type) {
         case 'message_start':
-          usage = event.message.usage;
+          // Copy: the raw event is also reported, and later updates must not mutate it.
+          usage = { ...event.message.usage };
           sawUsageStart = true;
           model = event.message.model;
           break;
@@ -138,7 +139,19 @@ export async function streamAndAssemble(
 
         case 'message_delta':
           if (event.usage) {
+            // The delta's counts are cumulative and supersede the start's, so keep the larger.
             usage.output_tokens = event.usage.output_tokens;
+            usage.input_tokens = largerCount(usage.input_tokens, event.usage.input_tokens) ?? 0;
+            const cacheCreation = largerCount(
+              usage.cache_creation_input_tokens,
+              event.usage.cache_creation_input_tokens,
+            );
+            if (cacheCreation !== undefined) usage.cache_creation_input_tokens = cacheCreation;
+            const cacheRead = largerCount(
+              usage.cache_read_input_tokens,
+              event.usage.cache_read_input_tokens,
+            );
+            if (cacheRead !== undefined) usage.cache_read_input_tokens = cacheRead;
             sawUsageEnd = true;
           }
           stopReason = event.delta.stop_reason;
@@ -187,6 +200,16 @@ export async function streamAndAssemble(
   }
 
   return result;
+}
+
+/** The larger of the start and delta counts; a count the delta omits or nulls keeps the start's. */
+function largerCount(
+  start: number | null | undefined,
+  delta: number | null | undefined,
+): number | undefined {
+  const startCount = typeof start === 'number' && Number.isFinite(start) ? start : undefined;
+  if (typeof delta !== 'number' || !Number.isFinite(delta)) return startCount;
+  return startCount === undefined ? delta : Math.max(startCount, delta);
 }
 
 function serverToolQuery(json: string): string {

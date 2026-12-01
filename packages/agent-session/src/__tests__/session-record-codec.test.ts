@@ -463,6 +463,8 @@ describe('decodeInteractiveSessionRecord — a maximal record round-trips', () =
       promptTokens: 100,
       completionTokens: 50,
       totalTokens: 150,
+      cacheReadTokens: 60,
+      cacheWriteTokens: 30,
     };
     record.history!.push({
       id: 'provider-call-trace-1',

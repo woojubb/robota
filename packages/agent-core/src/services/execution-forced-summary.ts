@@ -250,6 +250,9 @@ export async function forceSummaryCall(
               ...(usage.cacheReadTokens !== undefined && {
                 cacheReadTokens: usage.cacheReadTokens,
               }),
+              ...(usage.cacheWriteTokens !== undefined && {
+                cacheWriteTokens: usage.cacheWriteTokens,
+              }),
             }),
         } as TExecutionEventData);
       }, journalFailure);

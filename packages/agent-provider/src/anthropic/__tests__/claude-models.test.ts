@@ -62,13 +62,31 @@ describe('registration with the core registry', () => {
    * `provider.ts` asks for `max_tokens` and the answer comes from the core registry, so the models
    * must be registered wherever the provider is reachable. The first shape imported the table only
    * from the definition module, and the provider's own test caught it: Sonnet received the 16 384
-   * default instead of its 64 000. The fix routes the question through the owner
+   * default instead of its own limit. The fix routes the question through the owner
    * (`resolveAnthropicMaxTokens`), so asking it necessarily brings the answers.
    */
   it('is reachable from the provider module itself, not only from the definition module', async () => {
     vi.resetModules();
     await import('../provider.js');
     const core = await import('@robota-sdk/agent-core');
-    expect(core.getModelMaxOutput('claude-sonnet-4-6')).toBe(64_000);
+    expect(core.getModelMaxOutput('claude-sonnet-4-6')).toBe(128_000);
+  });
+
+  it('registers the Claude 5 family and Opus 4.7/4.8 with their window and output limit', async () => {
+    vi.resetModules();
+    await import('../claude-models.js');
+    const core = await import('@robota-sdk/agent-core');
+    for (const id of [
+      'claude-fable-5-2',
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
+      'claude-opus-4-8',
+      'claude-opus-4-7',
+    ]) {
+      expect(core.getModelContextWindow(id)).toBe(1_000_000);
+      expect(core.getModelMaxOutput(id)).toBe(128_000);
+    }
+    expect(core.getModelName('claude-haiku-5-5')).toBe('Claude Haiku 5.5');
   });
 });
