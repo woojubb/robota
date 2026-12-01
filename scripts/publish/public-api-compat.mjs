@@ -20,7 +20,9 @@ export function previousCompatibleVersion(candidate, published) {
     .find((version) => semver.lt(version, candidate) && semver.satisfies(candidate, `^${version}`));
 }
 
-function unpack(tarball, root, name) {
+export function unpack(tarball, root, name) {
+  if (!/^@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/u.test(name))
+    throw new Error('Expected an exact scoped SDK name.');
   const directory = path.join(root, 'node_modules', name);
   mkdirSync(directory, { recursive: true });
   execFileSync('tar', ['-xzf', tarball, '-C', directory, '--strip-components=1'], {
@@ -73,7 +75,7 @@ function reachesExternalModule(symbol, checker, packageName) {
   return false;
 }
 
-function publicEntries(root, name, entries, mode) {
+export function publicEntries(root, name, entries, mode) {
   const options = {
     module: ts.ModuleKind.NodeNext,
     moduleResolution: ts.ModuleResolutionKind.NodeNext,
@@ -119,8 +121,6 @@ function publicEntries(root, name, entries, mode) {
 
 /** Compare public named JavaScript and declaration exports as a downstream Node consumer sees them. */
 export function comparePublicApi(previous, candidate, name) {
-  if (!/^@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/u.test(name))
-    throw new Error('Expected an exact scoped SDK name.');
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'sdk-export-compat-'));
   try {
     const publishedRoot = path.join(scratch, 'published');
@@ -158,6 +158,30 @@ function registryCommand(args, cwd, { allowMissing = false } = {}) {
   );
 }
 
+export function packArgs(name, version, registry, directory) {
+  return [
+    'pack',
+    `${name}@${version}`,
+    '--ignore-scripts',
+    '--registry',
+    registry,
+    '--pack-destination',
+    directory,
+  ];
+}
+
+export function packedArchive(result, name, version, directory) {
+  const [archive] = result;
+  if (
+    archive?.name !== name ||
+    archive.version !== version ||
+    typeof archive.filename !== 'string' ||
+    path.basename(archive.filename) !== archive.filename
+  )
+    throw new Error(`npm did not return the expected ${name}@${version} tarball.`);
+  return path.join(directory, archive.filename);
+}
+
 export function publishedCompatibilityProblems(candidate, manifest) {
   const registry = process.env.PROJECT_NPM_REGISTRY_URL;
   const scope = process.env.PRODUCT_PACKAGE_SCOPE;
@@ -183,26 +207,9 @@ export function publishedCompatibilityProblems(candidate, manifest) {
       throw new Error(`${name} has no valid npm version history.`);
     const previous = previousCompatibleVersion(version, [versions].flat());
     if (!previous) return [];
-    const [archive] = registryCommand(
-      [
-        'pack',
-        `${name}@${previous}`,
-        '--ignore-scripts',
-        '--registry',
-        registry,
-        '--pack-destination',
-        scratch,
-      ],
-      scratch,
-    );
-    if (
-      archive?.name !== name ||
-      archive.version !== previous ||
-      typeof archive.filename !== 'string' ||
-      path.basename(archive.filename) !== archive.filename
-    )
-      throw new Error(`npm did not return the expected ${name}@${previous} tarball.`);
-    return comparePublicApi(path.join(scratch, archive.filename), candidate, name).map(
+    const pack = registryCommand(packArgs(name, previous, registry, scratch), scratch);
+    const archive = packedArchive(pack, name, previous, scratch);
+    return comparePublicApi(archive, candidate, name).map(
       (problem) => `${problem} since ${name}@${previous}`,
     );
   } finally {
