@@ -41,7 +41,12 @@ function nativeId(value: unknown): value is string {
 }
 
 function position(value: unknown): value is IManagedRestartPosition {
-  return object(value) && nativeId(value.nativeSessionId) && nativeId(value.nativeMessageId);
+  return (
+    object(value) &&
+    nativeId(value.nativeSessionId) &&
+    nativeId(value.nativeMessageId) &&
+    (value.nativeTranscriptDigest === undefined || digest(value.nativeTranscriptDigest))
+  );
 }
 
 function digest(value: unknown): value is string {
@@ -81,7 +86,7 @@ export function isManagedRestartCheckpoint(
     idList(binding.frameIds) &&
     idList(binding.actionFrontier) &&
     position(value.position) &&
-    Object.keys(value.position).length === 2 &&
+    Object.keys(value.position).length === (value.position.nativeTranscriptDigest === undefined ? 2 : 3) &&
     digest(value.conversationDigest) &&
     digest(value.toolDigest) &&
     digest(value.journalDigest)
@@ -230,6 +235,9 @@ export async function createManagedRestartCheckpoint(input: {
     position: {
       nativeSessionId: captured.nativeSessionId,
       nativeMessageId: captured.nativeMessageId,
+      ...(captured.nativeTranscriptDigest === undefined
+        ? {}
+        : { nativeTranscriptDigest: captured.nativeTranscriptDigest }),
     },
     conversationDigest,
     toolDigest: fingerprint(tools),

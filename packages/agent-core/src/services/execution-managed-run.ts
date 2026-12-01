@@ -182,7 +182,8 @@ export async function executeManagedRun(input: {
   )
     throw unavailable('Managed provider selection conflicts with the agent configuration');
   if (
-    context.managedTurn!.restartPosition !== undefined &&
+    (context.managedTurn!.restartPosition !== undefined ||
+      context.managedTurn!.checkpointNativeRestart === true) &&
     provider.restartFromCheckpoint !== true
   )
     throw unavailable('Managed provider cannot attach to a saved native position');
@@ -367,6 +368,9 @@ export async function executeManagedRun(input: {
       ...(context.managedTurn!.restartPosition === undefined
         ? {}
         : { restartPosition: context.managedTurn!.restartPosition }),
+      ...(context.managedTurn!.checkpointNativeRestart === true
+        ? { checkpointNativeRestart: true as const }
+        : {}),
       options: { executionId },
     });
     let result: TManagedTurnResult | undefined;

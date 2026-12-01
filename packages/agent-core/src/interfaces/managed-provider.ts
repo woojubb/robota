@@ -24,6 +24,8 @@ export interface IManagedTurnInput {
   binding: IManagedConnectionBinding;
   /** Verified native prefix to attach before sending this turn. Present only after reconstruction. */
   restartPosition?: IManagedRestartPosition;
+  /** The current host owns a durable writer and can acknowledge a private restart position. */
+  checkpointNativeRestart?: true;
   options: Omit<
     IChatOptions,
     | 'tools'
@@ -42,6 +44,8 @@ export interface IManagedTurnInput {
 export interface IManagedRestartPosition {
   readonly nativeSessionId: string;
   readonly nativeMessageId: string;
+  /** A runtime-proved fingerprint of the private prefix, when the adapter validates one. */
+  readonly nativeTranscriptDigest?: string;
 }
 
 /** The committed host prefix a live native process may continue from. */
@@ -82,6 +86,7 @@ export interface IManagedTurnHost {
 export interface IManagedTurnAdmission {
   readonly binding: IManagedConnectionBinding;
   readonly restartPosition?: IManagedRestartPosition;
+  readonly checkpointNativeRestart?: true;
   assertActive(): void;
   /** Called once, immediately before native input is handed to the provider; refusals before it leave a connection intact. */
   beforeNativeInput(): void;

@@ -336,6 +336,8 @@ export class Session extends SessionBase {
           releaseToolProjection = this.managedContinuation.claimToolProjection();
       });
       const restartHost = options?.managedRestartHost;
+      const checkpointNativeRestart =
+        managedProvider?.restartFromCheckpoint === true && restartHost !== undefined;
       let restartCheckpoint: Awaited<ReturnType<typeof loadManagedRestartCheckpoint>>;
       if (managedProvider) {
         const tools = this.agent.getOfferedToolSchemas();
@@ -394,10 +396,11 @@ export class Session extends SessionBase {
         managed
           ? {
               binding: fence!.binding,
+              ...(checkpointNativeRestart ? { checkpointNativeRestart: true as const } : {}),
               ...(fence!.restartPosition === undefined ? {} : { restartPosition: fence!.restartPosition }),
               beforeNativeInput: () => {
                 signal.throwIfAborted();
-                if (fence!.restartPosition !== undefined) restartHost!.assertWriter(this.sessionId);
+                if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
                 this.managedContinuation.begin(managedProvider!, fence!);
               },
               onInterrupted: () => {
