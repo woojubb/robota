@@ -1,9 +1,20 @@
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
-import { describe, expect, it } from 'vitest';
-import { calculateModelCost } from '@robota-sdk/agent-core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { calculateModelCost, clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
 import { projectLivePromptMetrics } from '../live-metric-otlp.js';
 import type { TLiveMetricAttribute } from '../live-metric-otlp.js';
 import { createConfiguredNodeOtlpLiveTelemetryPort } from '../live-trace-otlp.js';
+
+beforeAll(() => {
+  registerModelPrices({
+    id: 'gpt-4o',
+    inputPerMillion: 2.5,
+    outputPerMillion: 10,
+    cacheReadPerMillion: 1.25,
+    cacheWritePerMillion: 3,
+  });
+});
+afterAll(clearRegisteredModelPrices);
 
 const base: ILivePromptTraceBatch = {
   schemaVersion: 1,
