@@ -15,7 +15,11 @@ import { LimitsPlugin, type ILimitsPluginOptions } from '../limits-plugin';
 
 import type {
   IPluginExecutionContext,
+  IToolExecutionContext,
+  TExecutionJournalRecord,
   TPluginProviderCallCost,
+  TToolEffectAdmission,
+  TToolParameters,
 } from '@robota-sdk/agent-core';
 
 const model = 'observed-budget-model';
@@ -81,7 +85,7 @@ function setup(
     plugins: [new AdvisoryHooks(), limits],
     logging: { level: 'silent', enabled: false },
   });
-  return { agent, limits, chat, observed };
+  return { agent, limits, chat, observed, ping };
 }
 
 afterEach(() => clearRegisteredModelPrices());
@@ -133,6 +137,117 @@ describe('observed run budget through ConversationAgent', () => {
       await agent.destroy();
     }
   });
+
+  it.each([
+    { failedResponse: 1, abortDuringWrite: false, expectedCost: 0.008 },
+    { failedResponse: 2, abortDuringWrite: true, expectedCost: 0.0105 },
+  ])('retains model charges when response append $failedResponse fails', async ({
+    failedResponse, abortDuringWrite, expectedCost,
+  }) => {
+    const { agent, limits, observed, chat } = setup();
+    const abort = new AbortController();
+    let responses = 0;
+    try {
+      await expect(agent.run('Journal write fails', {
+        sessionId: 'journal-session',
+        maxExecutionRounds: 1,
+        signal: abort.signal,
+        executionJournal: {
+          append: async (record) => {
+            if (record.kind !== 'model-response' || ++responses !== failedResponse) return;
+            if (abortDuringWrite) abort.abort();
+            throw new Error('Model response could not be stored');
+          },
+        },
+      })).rejects.toMatchObject({
+        code: 'EXECUTION_JOURNAL_FAILED',
+        kind: 'model-response',
+        cause: { message: 'Model response could not be stored' },
+      });
+      expect(chat).toHaveBeenCalledTimes(failedResponse);
+      expect(limits.getRunCost('journal-session')).toBeCloseTo(expectedCost, 10);
+      expect(observed.mock.calls).toEqual([
+        ['journal-session', { status: 'estimated', costUsd: 0.008 }],
+        ...(failedResponse === 2 ? [['journal-session', { status: 'billed', costUsd: 0.0025 }]] : []),
+      ]);
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it.each([
+    { originalSession: 'original-session', sessionId: undefined },
+    { originalSession: 'original-session', sessionId: 'tool-context-session' },
+    { originalSession: undefined, sessionId: 'tool-context-session' },
+  ])(
+    'charges the original budget for public resume $originalSession / $sessionId',
+    async ({ originalSession, sessionId }) => {
+      const budgetKey = originalSession ?? 'budget-conversation';
+      const { agent, limits, observed, ping, chat } = setup();
+      const records: TExecutionJournalRecord[] = [];
+      const journal = {
+        append: async (record: TExecutionJournalRecord) => { records.push(structuredClone(record)); },
+        read: async () => structuredClone(records),
+      };
+      const effect = vi.fn();
+      Object.assign(ping, {
+        executeWithAdmission: async (
+          parameters: TToolParameters,
+          context: IToolExecutionContext,
+          admit: TToolEffectAdmission,
+        ) => {
+          const answer = await context.continuation?.request({
+            kind: 'fixture/approval',
+            data: {},
+          });
+          if (answer?.approved !== true) return { success: false, error: 'Denied by host' };
+          await admit(parameters);
+          effect(context.sessionId);
+          return ping.execute(parameters, context);
+        },
+      });
+
+      try {
+        await expect(agent.run('Suspend for approval', {
+          sessionId: originalSession,
+          executionJournal: journal,
+          maxExecutionRounds: 1,
+        })).rejects.toMatchObject({ code: 'EXECUTION_SUSPENDED' });
+        expect(limits.getRunCost(budgetKey)).toBeCloseTo(0.008, 10);
+        expect(effect).not.toHaveBeenCalled();
+
+        const wait = records.find((record) => record.kind === 'tool-wait');
+        if (!wait) throw new Error('Missing persisted approval request');
+        await expect(agent.resume({
+          executionId: wait.executionId,
+          journal,
+          ...(sessionId !== undefined && { sessionId }),
+          toolResponses: [{
+            requestId: wait.request.requestId,
+            responseId: 'approved-reply',
+            response: { approved: true },
+          }],
+        })).resolves.toBe('First answer');
+        expect(effect).toHaveBeenCalledExactlyOnceWith(sessionId);
+        expect(chat).toHaveBeenCalledTimes(2);
+        expect(observed.mock.calls).toEqual([
+          [budgetKey, { status: 'estimated', costUsd: 0.008 }],
+          [budgetKey, { status: 'billed', costUsd: 0.0025 }],
+        ]);
+        expect(limits.getRunCost(budgetKey)).toBeCloseTo(0.0105, 10);
+        if (originalSession) expect(limits.getRunCost('budget-conversation')).toBe(0);
+        expect(limits.getRunCost('tool-context-session')).toBe(0);
+        expect(records.findLast((record) => record.kind === 'model-request')).toMatchObject({
+          checkpoint: { continuation: { options: { sessionId: budgetKey } } },
+        });
+        await expect(agent.run('Refused after resume', { sessionId: originalSession }))
+          .rejects.toBeInstanceOf(PluginError);
+        expect(chat).toHaveBeenCalledTimes(2);
+      } finally {
+        await agent.destroy();
+      }
+    },
+  );
 
   it('keeps session identities separate and distinguishes zero from a reported unknown charge', async () => {
     const { agent, limits, observed } = setup();

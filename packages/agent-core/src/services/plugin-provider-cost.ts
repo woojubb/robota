@@ -11,7 +11,7 @@ import type { TPluginWithHooks } from './plugin-hook-dispatcher';
 export function pluginRunIdentity(context: IExecutionContext) {
   return {
     executionId: context.executionId,
-    sessionId: context.sessionId ?? context.conversationId,
+    sessionId: context.budgetSessionId ?? context.sessionId ?? context.conversationId,
     ...(context.userId !== undefined && { userId: context.userId }),
   };
 }

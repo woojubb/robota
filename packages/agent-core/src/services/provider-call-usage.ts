@@ -29,6 +29,19 @@ export function attestProviderBilledCost<T extends TUniversalMessage>(
   return message;
 }
 
+export interface IProviderCallSettlement {
+  readonly usage: IVerifiedProviderCallUsage;
+  readonly providerRequestId?: string;
+}
+
+export function captureProviderCallSettlement(message: TUniversalMessage): IProviderCallSettlement {
+  const providerRequestId = message.metadata?.['providerRequestId'];
+  return {
+    usage: verifiedProviderCallUsage(message),
+    ...(typeof providerRequestId === 'string' && { providerRequestId }),
+  };
+}
+
 function safeCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }

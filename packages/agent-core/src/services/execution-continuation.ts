@@ -149,6 +149,11 @@ export async function continueJournaledExecution(
       onExecutionEvent: options.onExecutionEvent,
       traceContext: options.traceContext,
       sessionId: options.sessionId,
+      // Resume callers may supply a tool-context session without changing the original ledger key.
+      budgetSessionId:
+        typeof saved.options.sessionId === 'string' && saved.options.sessionId.length > 0
+          ? saved.options.sessionId
+          : conversationId,
     },
   );
   const reportProviderCosts = observePluginProviderCosts(deps.plugins, context, deps.logger);

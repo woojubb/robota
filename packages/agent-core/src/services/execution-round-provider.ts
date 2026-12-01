@@ -13,6 +13,7 @@ import { randomId } from '../utils/random-id.js';
 import { isCacheIdentitySafe, isPlainDataObject } from './cache/cache-key-builder';
 import { appendExecutionRecord, callJournaledProvider } from './execution-journal';
 import type { IModelJournalContext } from '../interfaces/execution-journal';
+import type { IProviderCallSettlement } from './provider-call-usage';
 
 import type { IModelRoute } from './execution-model-route';
 import type { IStructuredOutputTransportOutcome } from './execution-structured-output-guard';
@@ -247,6 +248,7 @@ export async function callProviderWithCache(
    */
   route: IModelRoute = {},
   journalContext?: IModelJournalContext,
+  onSettled?: (settlement: IProviderCallSettlement) => void,
 ): Promise<TUniversalMessage> {
   if (!config.defaultModel?.model) {
     throw new Error('Model is required in defaultModel configuration. Please specify a model.');
@@ -288,6 +290,7 @@ export async function callProviderWithCache(
       messages,
       options,
       journalContext,
+      onSettled,
     );
   // The SESSION's effort selection is the cache identity — never a locally resolved
   // effective value. An earlier version of this fix resolved the effort against
