@@ -997,11 +997,30 @@ describe('NativeRuntimeProvider', () => {
         stop: {
           stall: textStream('msg_cut', 'Partial te'),
           reached: abort,
-          onInterrupt: [abortedText('msg_cut', 'Partial te'), messageStop, marker(), stopped()],
+          onInterrupt: ({ promptId, resultIndex, sessionId }) => [
+            abortedText('msg_cut', 'Partial te'),
+            messageStop,
+            marker(),
+            {
+              ...stopped(),
+              user_message_uuid: promptId,
+              result_index: resultIndex,
+              session_id: sessionId,
+              uuid: '00000000-0000-4000-8000-000000000009',
+            },
+            {
+              type: 'command_lifecycle',
+              state: 'cancelled',
+              command_uuid: promptId,
+              session_id: sessionId,
+              uuid: '00000000-0000-4000-8000-000000000010',
+            },
+          ],
         },
         later,
       });
       const error = await cancelled(native.run(first, host));
+      await new Promise<void>((resolve) => setImmediate(resolve));
       expect(error.partial).toEqual({ id: 'msg_cut', content: 'Partial te' });
       expect(batches).toEqual([]);
       expect(fake.launches[0]!.terminate.aborted).toBe(false);

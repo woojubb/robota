@@ -67,20 +67,22 @@ export interface IFakeStop {
   /** Runs once the process waits for the interrupt (after `stall`, or while a held call waits). */
   readonly reached?: () => void;
   /** Messages sent once interrupt() was called; none leaves the turn silent. */
-  readonly onInterrupt: readonly unknown[];
+  readonly onInterrupt: readonly unknown[] | ((turn: IFakeTurnIdentity) => readonly unknown[]);
   /** Make interrupt() reject instead of stopping the turn. */
   readonly interruptRejects?: boolean;
+}
+
+interface IFakeTurnIdentity {
+  readonly promptId: string | undefined;
+  readonly sessionId: string;
+  readonly resultIndex: number;
 }
 
 /** What the fake native runtime does for one user message. */
 export interface IFakeTurn {
   readonly frames: readonly (readonly IFakeCall[])[];
   readonly final: string;
-  readonly terminalFailure?: (input: {
-    readonly promptId: string | undefined;
-    readonly sessionId: string;
-    readonly resultIndex: number;
-  }) => readonly unknown[];
+  readonly terminalFailure?: (input: IFakeTurnIdentity) => readonly unknown[];
   readonly finalUsage?: {
     readonly start: Record<string, number>;
     readonly delta: Record<string, number>;
@@ -242,6 +244,10 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
       const turns: IFakeTurn[] = [script, ...(script.later ?? [])];
       for (const [turnIndex, turn] of turns.entries()) {
         if (turnIndex > 0 && script.initEachTurn === true) yield init();
+        const identity = { promptId: input.uuid, sessionId, resultIndex: turnIndex };
+        const onInterrupt = turn.stop?.onInterrupt;
+        const interruptedMessages =
+          typeof onInterrupt === 'function' ? onInterrupt(identity) : (onInterrupt ?? []);
         const since = interruptions.calls;
         currentStop = turn.stop;
         let cut = false;
@@ -332,7 +338,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
                 interruptedSince(since).then(() => 'interrupted' as const),
               ]);
               if (winner === 'interrupted') {
-                for (const stopped of turn.stop?.onInterrupt ?? []) yield message(stopped);
+                for (const stopped of interruptedMessages) yield message(stopped);
                 cut = true;
                 break frames;
               }
@@ -358,7 +364,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
           for (const event of turn.stop.stall) yield message(event);
           turn.stop.reached?.();
           await interruptedSince(since);
-          for (const stopped of turn.stop.onInterrupt) yield message(stopped);
+          for (const stopped of interruptedMessages) yield message(stopped);
           cut = true;
         }
         if (cut) {
@@ -369,12 +375,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
           continue;
         }
         if (turn.terminalFailure) {
-          for (const frame of turn.terminalFailure({
-            promptId: input.uuid,
-            sessionId,
-            resultIndex: turnIndex,
-          }))
-            yield message(frame);
+          for (const frame of turn.terminalFailure(identity)) yield message(frame);
         } else {
           messageNumber += 1;
           const finalEvents = [

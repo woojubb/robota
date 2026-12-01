@@ -80,7 +80,8 @@ export function isManagedRestartCheckpoint(
     idList(binding.frameIds) &&
     idList(binding.actionFrontier) &&
     position(value.position) &&
-    Object.keys(value.position).length === (value.position.nativeTranscriptDigest === undefined ? 2 : 3) &&
+    Object.keys(value.position).length ===
+      (value.position.nativeTranscriptDigest === undefined ? 2 : 3) &&
     (value.outcome === undefined || digest(value.position.nativeTranscriptDigest)) &&
     digest(value.conversationDigest) &&
     digest(value.toolDigest) &&
@@ -126,8 +127,9 @@ function finalManagedExecution(snapshot: ISessionConversationSnapshot) {
     ? {
         executionId,
         message: final,
-        ...(final.metadata?.managedTurnOutcome === 'settled-failure' &&
-          { outcome: 'settled-failure' as const }),
+        ...(final.metadata?.managedTurnOutcome === 'settled-failure' && {
+          outcome: 'settled-failure' as const,
+        }),
       }
     : undefined;
 }
@@ -198,7 +200,8 @@ export async function loadManagedRestartCheckpoint(input: {
     seal.records !== records.length ||
     checkpoint.journalDigest !== fingerprint(records) ||
     (outcome === 'settled-failure' &&
-      !failureIsJournaled(records, executionId, message.id, provider.name, model))
+      (checkpoint.position.nativeMessageId !== message.id ||
+        !failureIsJournaled(records, executionId, message.id, provider.name, model)))
   )
     return undefined;
   return structuredClone(checkpoint);
@@ -245,7 +248,11 @@ export async function createManagedRestartCheckpoint(input: {
     return undefined;
   const { executionId, message, outcome } = settled;
   const captured = provider.captureRestartPosition?.(structuredClone(binding));
-  if (!position(captured) || (outcome === 'settled-failure' && !digest(captured.nativeTranscriptDigest)))
+  if (
+    !position(captured) ||
+    (outcome === 'settled-failure' &&
+      (captured.nativeMessageId !== message.id || !digest(captured.nativeTranscriptDigest)))
+  )
     return undefined;
   const records = await readJournal(executionId);
   if (outcome === 'settled-failure') {

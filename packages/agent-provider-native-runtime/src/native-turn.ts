@@ -636,6 +636,14 @@ export class NativeTurn {
         break;
       case 'result': {
         const promptIds = message['user_message_uuids'];
+        const matchesPrompt =
+          message['user_message_uuid'] === this.#sent.uuid &&
+          (promptIds === undefined ||
+            (Array.isArray(promptIds) &&
+              promptIds.length === 1 &&
+              promptIds[0] === this.#sent.uuid));
+        const resultUuid = message['uuid'];
+        const uniqueResult = isUuid(resultUuid) && resultUuid !== this.#sent.uuid;
         this.#resultIndexMatches =
           this.#sent.expectedResultIndex !== undefined &&
           message['result_index'] === this.#sent.expectedResultIndex;
@@ -644,14 +652,9 @@ export class NativeTurn {
           message['is_error'] === true &&
           message['terminal_reason'] === 'api_error' &&
           message['api_error_status'] === 400 &&
-          message['user_message_uuid'] === this.#sent.uuid &&
-          (promptIds === undefined ||
-            (Array.isArray(promptIds) &&
-              promptIds.length === 1 &&
-              promptIds[0] === this.#sent.uuid)) &&
-          isUuid(message['uuid']) &&
-          message['uuid'] !== this.#sent.uuid &&
-          message['uuid'] !== this.#apiErrorAssistant?.uuid;
+          matchesPrompt &&
+          uniqueResult &&
+          resultUuid !== this.#apiErrorAssistant?.uuid;
         this.#result = {
           subtype: text(message['subtype']),
           isError: message['is_error'] === true,
@@ -660,18 +663,20 @@ export class NativeTurn {
           nativeSessionId: text(message['session_id']),
         };
         const verifiedSession = this.#connection.verifiedNativeSessionId;
+        const completed = this.#result.subtype === 'success' && message['is_error'] === false;
+        const stopped =
+          this.#interrupting && matchesPrompt && uniqueResult && this.#stoppedByInterrupt();
         if (
           this.#resultIndexMatches &&
           verifiedSession !== undefined &&
           this.#result.nativeSessionId === verifiedSession &&
           message['user_message_uuid'] === this.#sent.uuid &&
-          this.#result.subtype === 'success' &&
-          (message['is_error'] === false || this.#provedApiRejection())
+          (completed || stopped || this.#provedApiRejection())
         )
           this.#terminalCommand = {
             sessionId: verifiedSession,
             promptId: this.#sent.uuid,
-            state: this.#apiErrorResult ? 'cancelled' : 'completed',
+            state: completed ? 'completed' : 'cancelled',
           };
         // The native runtime confirmed the stop; what remains is the host settling its own calls.
         if (this.#interrupting) {
@@ -1029,6 +1034,16 @@ export class NativeTurn {
     return content.trim().length === 0 ? undefined : { id: message.id, content };
   }
 
+  #stoppedByInterrupt(): boolean {
+    const result = this.#result;
+    return (
+      result?.subtype === 'error_during_execution' &&
+      result.isError &&
+      result.terminalReason !== undefined &&
+      STOPPED_REASONS.has(result.terminalReason)
+    );
+  }
+
   /** The end of a cancelled turn: the executable stopped it, and the host has settled what it held. */
   async #interruptedOutcome(): Promise<never> {
     const receipts = [...this.#calls.values()].map((call) => call.receipt);
@@ -1040,13 +1055,8 @@ export class NativeTurn {
     const result = this.#result;
     if (result === undefined)
       throw refusal(this.#provider, 'the native runtime ended without a result');
-    const stopped =
-      result.subtype === 'error_during_execution' &&
-      result.isError &&
-      result.terminalReason !== undefined &&
-      STOPPED_REASONS.has(result.terminalReason);
     const finished = result.subtype === 'success' && !result.isError;
-    if (!stopped && !finished)
+    if (!this.#stoppedByInterrupt() && !finished)
       throw refusal(
         this.#provider,
         `the native runtime ended the cancelled turn with ${String(result.subtype)} (${String(result.terminalReason)})`,

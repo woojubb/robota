@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -323,95 +323,122 @@ describe('a managed turn through the durable journal', () => {
     ).rejects.toMatchObject({ code: 'sealed' });
   });
 
-  it.each(['same process', 'reopened process', 'altered saved failure'] as const)(
-    'uses only matching native failure evidence in the %s',
-    async (mode) => {
-      const position = {
-        nativeSessionId: 'native-session',
-        nativeMessageId: 'native-error',
-        nativeTranscriptDigest: 'a'.repeat(64),
-      };
-      const sessionStore = new NodeSessionStore(baseDir, { sealing: 'plain' });
-      const writer = { assertManagedRestartWriter: () => undefined };
-      const managed = {
-        continuation: 'live-process' as const,
-        restartFromCheckpoint: true as const,
-        captureRestartPosition: (binding: { revision: number }) =>
-          binding.revision === 1 ? position : undefined,
-      };
-      const continuation = vi.fn(async (_input: IManagedTurnInput) => answer('follow-up'));
-      const first = process_(
-        async (input, host) => {
-          if (input.binding.revision === 0) {
-            if (!host.settleFailure) throw new Error('Host does not accept terminal failures');
-            throw host.settleFailure({ kind: 'api-rejected', messageId: position.nativeMessageId });
-          }
-          return continuation(input);
-        },
-        { sessionStore },
-        managed,
-      );
+  it.each([
+    'same process',
+    'reopened process',
+    'altered saved failure',
+    'mismatched captured cursor',
+    'mismatched persisted cursor',
+  ] as const)('uses only matching native failure evidence in the %s', async (mode) => {
+    const position = {
+      nativeSessionId: 'native-session',
+      nativeMessageId: 'native-error',
+      nativeTranscriptDigest: 'a'.repeat(64),
+    };
+    const mismatched = { ...position, nativeMessageId: 'different-native-boundary' };
+    const sessionStore = new NodeSessionStore(baseDir, { sealing: 'plain' });
+    const writer = { assertManagedRestartWriter: () => undefined };
+    const managed = {
+      continuation: 'live-process' as const,
+      restartFromCheckpoint: true as const,
+      captureRestartPosition: (binding: { revision: number }) => {
+        if (binding.revision !== 1) return undefined;
+        return mode === 'mismatched captured cursor' ? mismatched : position;
+      },
+    };
+    const continuation = vi.fn(async (_input: IManagedTurnInput) => answer('follow-up'));
+    const first = process_(
+      async (input, host) => {
+        if (input.binding.revision === 0) {
+          if (!host.settleFailure) throw new Error('Host does not accept terminal failures');
+          throw host.settleFailure({ kind: 'api-rejected', messageId: position.nativeMessageId });
+        }
+        return continuation(input);
+      },
+      { sessionStore },
+      managed,
+    );
 
-      await expect(runJournaledTurn(first.session, first.journal, 'try', writer)).rejects.toThrow(
-        'The native API rejected the request (HTTP 400).',
+    await expect(runJournaledTurn(first.session, first.journal, 'try', writer)).rejects.toThrow(
+      'The native API rejected the request (HTTP 400).',
+    );
+    expect(first.effect).not.toHaveBeenCalled();
+    expect(first.session.getPendingExecution()).toBeUndefined();
+    const saved = sessionStore.load(SESSION_ID);
+    if (saved.status !== 'valid') throw new Error('Expected saved conversation');
+    const failure = saved.record.messages.at(-1);
+    expect(failure).toMatchObject({
+      id: position.nativeMessageId,
+      role: 'assistant',
+      metadata: { managedTurnOutcome: 'settled-failure' },
+    });
+    const executionId = failure?.metadata?.executionId;
+    if (typeof executionId !== 'string') throw new Error('Expected journal identity');
+    const seal = await first.journal.sealOf(executionId);
+    if (mode === 'mismatched captured cursor') {
+      expect(seal).toMatchObject({ reason: 'failed', records: 1 });
+      expect(seal?.managedCheckpoint).toBeUndefined();
+      return;
+    }
+    expect(seal).toMatchObject({
+      reason: 'failed',
+      records: 1,
+      managedCheckpoint: {
+        version: 2,
+        outcome: 'settled-failure',
+        binding: { revision: 1, actionFrontier: [], frameIds: [] },
+        position,
+      },
+    });
+    expect(await first.journal.unresolved()).toEqual([]);
+    if (mode === 'mismatched persisted cursor') {
+      const sealPath = join(
+        baseDir,
+        'journals',
+        SESSION_ID,
+        `${Buffer.from(executionId).toString('hex')}.sealed`,
       );
-      expect(first.effect).not.toHaveBeenCalled();
-      expect(first.session.getPendingExecution()).toBeUndefined();
-      const saved = sessionStore.load(SESSION_ID);
-      if (saved.status !== 'valid') throw new Error('Expected saved conversation');
-      const failure = saved.record.messages.at(-1);
-      expect(failure).toMatchObject({
-        id: position.nativeMessageId,
-        role: 'assistant',
-        metadata: { managedTurnOutcome: 'settled-failure' },
-      });
-      const executionId = failure?.metadata?.executionId;
-      if (typeof executionId !== 'string') throw new Error('Expected journal identity');
-      expect(await first.journal.sealOf(executionId)).toMatchObject({
-        reason: 'failed',
-        records: 1,
-        managedCheckpoint: {
-          version: 2,
-          outcome: 'settled-failure',
-          binding: { revision: 1, actionFrontier: [], frameIds: [] },
-          position,
-        },
-      });
-      expect(await first.journal.unresolved()).toEqual([]);
+      const savedSeal = JSON.parse(readFileSync(sealPath, 'utf8')) as Record<string, unknown>;
+      writeFileSync(
+        sealPath,
+        JSON.stringify({
+          ...savedSeal,
+          managedCheckpoint: { ...seal?.managedCheckpoint, position: mismatched },
+        }),
+      );
+    }
 
-      let continuing = first;
-      if (mode !== 'same process') {
-        continuing = process_((input) => continuation(input), { sessionStore }, managed);
-        const restored =
-          mode === 'reopened process'
-            ? saved.record
-            : {
-                ...saved.record,
-                messages: saved.record.messages.map((message) =>
-                  message.id === position.nativeMessageId
-                    ? { ...message, content: 'The saved failure was altered.' }
-                    : message,
-                ),
-              };
-        continuing.session.restoreConversation(restored);
-      }
-      if (mode === 'altered saved failure') {
-        await expect(runJournaledTurn(continuing.session, continuing.journal, 'again', writer))
-          .rejects.toThrow('No verified native restart position is available');
-        expect(continuation).not.toHaveBeenCalled();
-        return;
-      }
+    let continuing = first;
+    if (mode !== 'same process') {
+      continuing = process_((input) => continuation(input), { sessionStore }, managed);
+      const restored =
+        mode === 'altered saved failure'
+          ? {
+              ...saved.record,
+              messages: saved.record.messages.map((message) =>
+                message.id === position.nativeMessageId
+                  ? { ...message, content: 'The saved failure was altered.' }
+                  : message,
+              ),
+            }
+          : saved.record;
+      continuing.session.restoreConversation(restored);
+    }
+    if (mode === 'altered saved failure' || mode === 'mismatched persisted cursor') {
       await expect(
         runJournaledTurn(continuing.session, continuing.journal, 'again', writer),
-      ).resolves.toBe('follow-up');
-      expect(continuation).toHaveBeenCalledOnce();
-      const nextInput = continuation.mock.calls[0]?.[0];
-      expect(nextInput?.binding.revision).toBe(1);
-      expect(nextInput?.restartPosition).toEqual(
-        mode === 'reopened process' ? position : undefined,
-      );
-    },
-  );
+      ).rejects.toThrow('No verified native restart position is available');
+      expect(continuation).not.toHaveBeenCalled();
+      return;
+    }
+    await expect(
+      runJournaledTurn(continuing.session, continuing.journal, 'again', writer),
+    ).resolves.toBe('follow-up');
+    expect(continuation).toHaveBeenCalledOnce();
+    const nextInput = continuation.mock.calls[0]?.[0];
+    expect(nextInput?.binding.revision).toBe(1);
+    expect(nextInput?.restartPosition).toEqual(mode === 'reopened process' ? position : undefined);
+  });
 
   it('does not accept a reported terminal failure after host tool work', async () => {
     const captureRestartPosition = vi.fn();
