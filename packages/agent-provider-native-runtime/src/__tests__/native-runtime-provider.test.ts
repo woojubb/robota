@@ -39,7 +39,9 @@ function provider(script: IFakeScript, interruptGraceMs?: number) {
       nativeRoot: '/fake/root',
       scratchRoot,
     },
-    interruptGraceMs === undefined ? fake.dependencies : { ...fake.dependencies, interruptGraceMs },
+    interruptGraceMs === undefined
+      ? fake.dependencies
+      : { ...fake.dependencies, interruptGraceMs, lateInterruptGraceMs: 0 },
   );
   created.push(native);
   return { fake, provider: native };

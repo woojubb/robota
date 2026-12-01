@@ -61,8 +61,8 @@ export interface INativeConnectionSetup {
   readonly destination: URL | undefined;
   readonly scratchRoot: string | undefined;
   readonly transcript?: INativeTranscript;
-  /** How long a cancelled turn may take to stop before the process is killed. */
   readonly interruptGraceMs: number;
+  readonly lateInterruptGraceMs: number;
   readonly onStderr: ((text: string) => void) | undefined;
   /** Called once when the connection has closed, whatever the reason. */
   readonly onClose: () => void;
@@ -119,6 +119,7 @@ export class NativeConnection implements INativeTurnConnection {
   inventoryVerified = false;
   verifiedNativeSessionId?: string;
   readonly interruptGraceMs: number;
+  readonly lateInterruptGraceMs: number;
   readonly id: string;
   readonly sessionId: string;
   readonly expectedNativeSessionId?: string;
@@ -147,6 +148,7 @@ export class NativeConnection implements INativeTurnConnection {
   private constructor(setup: INativeConnectionSetup, scratch: string) {
     this.#setup = setup;
     this.interruptGraceMs = setup.interruptGraceMs;
+    this.lateInterruptGraceMs = setup.lateInterruptGraceMs;
     this.id = setup.id;
     this.sessionId = setup.sessionId;
     this.#scratch = scratch;
@@ -405,6 +407,8 @@ export class NativeConnection implements INativeTurnConnection {
     } catch (error) {
       if (settledFailure !== undefined && error === settledFailure) throw error;
       if (error instanceof ManagedTurnInterruptedError) {
+        if (this.#closed)
+          throw refusal(this.#setup.provider, 'the native connection ended during cancellation');
         this.#revision = base.revision + 1;
         this.#promptIndex = prompt.index;
         this.#promptContent = prompt.content;

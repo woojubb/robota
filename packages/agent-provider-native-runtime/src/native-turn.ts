@@ -73,8 +73,8 @@ export interface INativeTurnConnection {
   inventoryVerified: boolean;
   verifiedNativeSessionId?: string;
   readonly expectedNativeSessionId?: string;
-  /** How long a cancelled turn may take to stop before the process is killed. */
   readonly interruptGraceMs: number;
+  readonly lateInterruptGraceMs: number;
   /** Ask the native runtime to stop only the running turn; the process stays alive. */
   interruptNative(): Promise<unknown>;
 }
@@ -230,11 +230,12 @@ export class NativeTurn {
   readonly #ended = deferred();
   readonly #frameIds: string[] = [];
   readonly #onAbort: () => void;
-  readonly #pending: Promise<unknown>[] = [];
+  readonly #pending = new Set<Promise<unknown>>();
   readonly #latched = deferred();
   /** Calls the native runtime reported as stopped by the cancel. */
   readonly #cut = new Set<string>();
   #interrupting = false;
+  #awaitingLateStop = false;
   #released = false;
   #graceTimer: ReturnType<typeof setTimeout> | undefined;
   /** The model message whose stream ended after the cancel; its text is the cut-off reply. */
@@ -345,10 +346,7 @@ export class NativeTurn {
     this.#interrupting = true;
     const cancelled = new Error('The turn was cancelled.');
     for (const waiter of this.#admissions.values()) waiter.reject(cancelled);
-    this.#graceTimer = setTimeout(
-      () => this.#refuse('the native runtime did not stop the cancelled turn in time'),
-      this.#connection.interruptGraceMs,
-    );
+    this.#graceTimer = setTimeout(() => this.#waitForLateStop(), this.#connection.interruptGraceMs);
     this.#graceTimer.unref?.();
     // A refusal that arrives after this turn is over concerns no turn: the next one may be running.
     const failed = (error: unknown): void => {
@@ -364,13 +362,31 @@ export class NativeTurn {
     }
   }
 
+  #waitForLateStop(): void {
+    const timeout = (): void =>
+      this.#refuse('the native runtime did not stop the cancelled turn in time');
+    if (
+      this.#connection.lateInterruptGraceMs <= 0 ||
+      this.#connection.verifiedNativeSessionId === undefined ||
+      this.#sent.expectedResultIndex === undefined ||
+      this.#toolActivity ||
+      this.#pending.size !== 0
+    )
+      return timeout();
+    this.#awaitingLateStop = true;
+    this.#graceTimer = setTimeout(timeout, this.#connection.lateInterruptGraceMs);
+    this.#graceTimer.unref?.();
+  }
+
   #refuse(reason: string): void {
     this.latch(refusal(this.#provider, reason));
   }
 
   #sawToolActivity(): void {
     this.#toolActivity = true;
-    if (this.#apiErrorResult)
+    if (this.#awaitingLateStop)
+      this.#refuse('the native runtime reported a tool while settling the late cancellation');
+    else if (this.#apiErrorResult)
       this.#refuse('the native runtime attempted a tool after its API failure');
   }
 
@@ -410,6 +426,8 @@ export class NativeTurn {
           : 'The turn has ended.',
       );
     }
+    if (this.#failure !== undefined) return deny('The turn has ended.');
+    if (this.#interrupting) return deny('The turn was cancelled.');
     const call = this.#calls.get(id);
     if (call === undefined || call.entry !== entry || !sameObject(call.input, input)) {
       this.#refuse(`the permission request for native call ${id} differs from the admitted frame`);
@@ -678,6 +696,16 @@ export class NativeTurn {
             promptId: this.#sent.uuid,
             state: completed ? 'completed' : 'cancelled',
           };
+        if (
+          this.#awaitingLateStop &&
+          (this.#terminalCommand === undefined ||
+            !matchesPrompt ||
+            !uniqueResult ||
+            (!completed && this.#result.terminalReason !== 'aborted_streaming'))
+        ) {
+          this.#refuse('the late native stop did not confirm the cancelled turn');
+          return true;
+        }
         // The native runtime confirmed the stop; what remains is the host settling its own calls.
         if (this.#interrupting) {
           clearTimeout(this.#graceTimer);
@@ -765,6 +793,8 @@ export class NativeTurn {
         if (type === 'text')
           current.blocks.set(index, { kind: 'text', text: text(block?.['text']) ?? '', json: '' });
         else if (type === 'tool_use') {
+          this.#sawToolActivity();
+          if (this.#failure !== undefined) return;
           const name = text(block?.['name']) ?? '';
           // Refused as soon as the name is known: the native runtime answers an unknown tool on its
           // own, possibly before the message ends.
@@ -848,10 +878,14 @@ export class NativeTurn {
 
   /** A host promise the outcome waits for; `cancellable` ones may fail once the turn is cancelled. */
   #track(promise: Promise<unknown>, cancellable = false): void {
-    this.#pending.push(promise);
-    promise.catch((error: unknown) => {
-      if (!(cancellable && this.#interrupting)) this.latch(error);
-    });
+    this.#pending.add(promise);
+    void promise.then(
+      () => this.#pending.delete(promise),
+      (error: unknown) => {
+        this.#pending.delete(promise);
+        if (!(cancellable && this.#interrupting)) this.latch(error);
+      },
+    );
   }
 
   /**
@@ -961,8 +995,11 @@ export class NativeTurn {
     if (!Array.isArray(content)) return;
     for (const value of content) {
       const block = record(value);
-      const id = text(block?.['id']);
-      if (block?.['type'] !== 'tool_use' || id === undefined) continue;
+      if (block?.['type'] !== 'tool_use') continue;
+      this.#sawToolActivity();
+      if (this.#failure !== undefined) return;
+      const id = text(block['id']);
+      if (id === undefined) continue;
       const name = text(block['name']) ?? '';
       const admitted = this.#calls.get(id);
       if (
@@ -1002,6 +1039,8 @@ export class NativeTurn {
     }
     if (blocks.length === 0 || blocks.some((block) => block?.['type'] !== 'tool_result'))
       return this.#refuse('the native runtime sent an unexpected message while stopping the turn');
+    this.#sawToolActivity();
+    if (this.#failure !== undefined) return;
     for (const block of blocks) {
       const id = text(block?.['tool_use_id']);
       const call = id === undefined ? undefined : this.#calls.get(id);
@@ -1105,7 +1144,7 @@ export class NativeTurn {
       this.#reported.size !== 0 ||
       this.#admissions.size !== 0 ||
       this.#calls.size !== 0 ||
-      this.#pending.length !== 0
+      this.#pending.size !== 0
     )
       return undefined;
     return { nativeSessionId: assistant.sessionId, nativeMessageId: assistant.uuid };
