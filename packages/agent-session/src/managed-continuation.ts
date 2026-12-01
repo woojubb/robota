@@ -24,7 +24,7 @@ export interface IManagedTurnFence {
   epoch: number;
 }
 
-// Each refusal ends a conversation for good, so it says what the person can do next.
+// A refused continuation says how the person can keep working.
 const POISONED =
   'This conversation cannot continue: its last turn did not end in a state this session could ' +
   'record on its native process (for example, the turn failed, or a cancel could not stop it ' +
@@ -38,6 +38,8 @@ const HISTORY_CHANGED =
 const TOOLS_CHANGED =
   'This conversation cannot continue: its tools changed since its native process started (for ' +
   'example, a tool server was added). Start a new conversation to keep working.';
+const TOOL_CHANGE_REFUSED =
+  'A live managed conversation keeps its original tools. Continue here with those tools or start a new conversation to use the new tools.';
 
 function refuse(message: string): ExecutionRecoveryError {
   return new ExecutionRecoveryError('EXECUTION_RECOVERY_REQUIRED', message);
@@ -51,6 +53,19 @@ export class ManagedContinuation {
   private live: ILiveContinuation | undefined;
   private poisoned = false;
   private epoch = 0;
+  private projectingTools = false;
+
+  /** Keep the tools fixed from live-turn admission until the Session releases the turn. */
+  claimToolProjection(): () => void {
+    this.projectingTools = true;
+    return () => {
+      this.projectingTools = false;
+    };
+  }
+
+  assertToolChangeAllowed(): void {
+    if (this.projectingTools || this.live !== undefined) throw refuse(TOOL_CHANGE_REFUSED);
+  }
 
   /** End continuation because history, provider, model or code state moved outside a turn. */
   end(): void {

@@ -777,6 +777,37 @@ describe('managed continuation binding', () => {
     fixture(run, { checkpointHistory: () => {} }, 'live-process');
   const ended = /its native process is no longer running/;
 
+  it('refuses changes to bound tools before queuing them and continues with the original tools', async () => {
+    const tool = (name: string) =>
+      new FunctionTool(
+        { name, description: 'A fixture tool', parameters: { type: 'object', properties: {} } },
+        async () => 'done',
+      );
+    const seen: IManagedTurnInput[] = [];
+    const f = live(async (input) => {
+      seen.push(input);
+      if (seen.length === 1)
+        await expect(f.session.addTools([tool('during')])).rejects.toThrow(
+          'keeps its original tools',
+        );
+      return finalFrame(`fixed-tools-${seen.length}`, 'done');
+    });
+
+    await expect(f.session.addTools([tool('before')])).resolves.toEqual(['before']);
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await expect(f.session.addTools([tool('after')])).rejects.toThrow('keeps its original tools');
+    await expect(f.session.addTools([tool('act')])).resolves.toEqual([]);
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({
+      status: 'completed',
+      response: 'done',
+    });
+    expect(seen[0]?.tools.map(({ name }) => name)).toEqual(['act', 'before']);
+    expect(seen[1]?.tools).toEqual(seen[0]?.tools);
+    expect(seen[1]?.binding.connectionId).toBe(seen[0]?.binding.connectionId);
+  });
+
   it('records a committed turn even when the journal cannot be read afterwards', async () => {
     const seen: IManagedTurnInput[] = [];
     let committed = false;

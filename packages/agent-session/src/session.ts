@@ -309,13 +309,18 @@ export class Session extends SessionBase {
     const settledActions = new Set<string>();
     const settledFrames = new Set<string>();
     let interruptedCleanly = false;
+    let releaseToolProjection: (() => void) | undefined;
     // Whether the reply to a peer exists is decided per turn.
     this.permissionEnforcer.beginTurn(options?.peerTurn === true, checkpointedApprovals, managed);
     try {
       signal.throwIfAborted();
       // Tools added while the last turn ran join at this boundary, before any request of this turn;
       // a change already in flight finishes first, so the turn never sees a list mid-update.
-      await this.serializeToolChange(() => this.applyPendingTools());
+      await this.serializeToolChange(async () => {
+        await this.applyPendingTools();
+        if (managedProvider?.continuation === 'live-process')
+          releaseToolProjection = this.managedContinuation.claimToolProjection();
+      });
       if (managedProvider)
         fence = this.managedContinuation.admit({
           sessionId: this.sessionId,
@@ -427,6 +432,7 @@ export class Session extends SessionBase {
         });
       throw error;
     } finally {
+      releaseToolProjection?.();
       this.permissionEnforcer.endTurn();
       unlink();
       this.turnClaim.release(controller);
@@ -711,6 +717,7 @@ export class Session extends SessionBase {
         if (!this.turnClaim.isRunning()) await this.applyPendingTools();
         return [];
       }
+      this.managedContinuation.assertToolChangeAllowed();
       this.pendingTools.push(...fresh);
       if (!this.turnClaim.isRunning()) await this.applyPendingTools();
       return fresh.map((tool) => tool.schema.name);
