@@ -210,7 +210,13 @@ function forwardedCompleteUsage(
   observation: Record<string, unknown>,
 ): Pick<
   IProviderCallTraceObservation,
-  'promptTokens' | 'completionTokens' | 'totalTokens' | 'cacheReadTokens' | 'cacheWriteTokens' | 'billedCostUsd'
+  | 'promptTokens'
+  | 'completionTokens'
+  | 'totalTokens'
+  | 'cacheReadTokens'
+  | 'cacheWriteTokens'
+  | 'billedCostUsd'
+  | 'estimatedCostUsd'
 > {
   const { promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheWriteTokens } =
     observation;
@@ -228,15 +234,22 @@ function forwardedCompleteUsage(
     (cacheWriteTokens === undefined || isCount(cacheWriteTokens)) &&
     ((cacheReadTokens as number | undefined) ?? 0) + ((cacheWriteTokens as number | undefined) ?? 0) <=
       promptTokens;
-  const { billedCostUsd } = observation;
+  const { billedCostUsd, estimatedCostUsd } = observation;
+  const invoked = observation['disposition'] === 'invoked';
   return {
     promptTokens,
     completionTokens,
     totalTokens,
-    ...(observation['disposition'] === 'invoked' &&
+    ...(invoked &&
       (billedCostUsd === null ||
         (typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0)) &&
       { billedCostUsd }),
+    ...(invoked && estimatedCostUsd !== undefined && {
+      estimatedCostUsd:
+        typeof estimatedCostUsd === 'number' && Number.isFinite(estimatedCostUsd) && estimatedCostUsd >= 0
+          ? estimatedCostUsd
+          : null,
+    }),
     ...(cacheOk && cacheReadTokens !== undefined && { cacheReadTokens: cacheReadTokens as number }),
     ...(cacheOk &&
       cacheWriteTokens !== undefined && { cacheWriteTokens: cacheWriteTokens as number }),

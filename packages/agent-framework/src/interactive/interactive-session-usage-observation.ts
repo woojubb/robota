@@ -107,21 +107,23 @@ export interface ITurnModelAttribution {
   modelShares?: IUsageModelShare[];
 }
 
-/** Use the reported charge and keep missing gateway charges unknown. Price other calls at their own tier. */
+/** Use the reported charge or route estimate when present, keeping explicit unknown prices unknown. */
 export function providerUsageCost(
   modelId: string | undefined,
   promptTokens: number,
   completionTokens: number,
   usage: {
     billedCostUsd?: number | null;
+    estimatedCostUsd?: number | null;
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
   },
 ): number | undefined {
+  const recordedCost = usage.billedCostUsd === undefined ? usage.estimatedCostUsd : usage.billedCostUsd;
   const cost =
-    usage.billedCostUsd === undefined && modelId
+    recordedCost === undefined && modelId
       ? calculateModelCost(modelId, promptTokens, completionTokens, usage)
-      : usage.billedCostUsd;
+      : recordedCost;
   return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
 }
 
@@ -135,6 +137,7 @@ export interface ITurnModelCall {
   promptTokens?: number;
   completionTokens?: number;
   billedCostUsd?: number | null;
+  estimatedCostUsd?: number | null;
   /** The part of `promptTokens` served from the prompt cache, when the adapter reported it. */
   cacheReadTokens?: number;
   /** The part of `promptTokens` written into the prompt cache, when the adapter reported it. */

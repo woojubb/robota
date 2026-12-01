@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { verifiedProviderCallUsage } from './provider-call-usage';
-import { verifiedProviderCallUsage as verifiedProviderCallUsageFromEntry } from '../index.js';
+import {
+  attestProviderEstimatedCost,
+  verifiedProviderCallUsage as verifiedProviderCallUsageFromEntry,
+} from '../index.js';
 
 import type { TUniversalMessage } from '../interfaces/messages';
 import type { IVerifiedProviderCallUsage } from '../index.js';
@@ -26,6 +29,24 @@ describe('provider-reported usage verification', () => {
     expect(verifiedProviderCallUsageFromEntry).toBe(verifiedProviderCallUsage);
     const shape: IVerifiedProviderCallUsage = verifiedProviderCallUsageFromEntry(undefined);
     expect(shape).toEqual({ provenance: 'absent' });
+  });
+
+  it.each([
+    { estimate: 0, expected: 0 },
+    { estimate: 0.25, expected: 0.25 },
+    { estimate: null, expected: null },
+    { estimate: Number.NaN, expected: null },
+    { estimate: -1, expected: null },
+    { estimate: undefined, expected: undefined },
+  ])('only reads request-local estimates and preserves $expected', ({ estimate, expected }) => {
+    const reply = message(
+      { usageProvenance: 'complete', estimatedCostUsd: 50 },
+      { promptTokens: 1, completionTokens: 2, totalTokens: 3 },
+    );
+    expect(attestProviderEstimatedCost(reply, estimate)).toBe(reply);
+    expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBe(expected);
+    expect(verifiedProviderCallUsage(structuredClone(reply))).not.toHaveProperty('estimatedCostUsd');
+    expect(verifiedProviderCallUsage(reply)).not.toHaveProperty('billedCostUsd');
   });
 
   it('accepts a complete attested zero only when both counters and consistent total are present', () => {

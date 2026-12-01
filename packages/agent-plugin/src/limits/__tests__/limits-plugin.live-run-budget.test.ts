@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AbstractPlugin,
   attestProviderBilledCost,
+  attestProviderEstimatedCost,
   clearRegisteredModelPrices,
   ConversationAgent,
   FunctionTool,
@@ -34,6 +35,13 @@ const turns = [
 function setup(
   script: readonly TScriptedTurn[] = turns,
   limitsOptions: Partial<ILimitsPluginOptions> = {},
+  {
+    charges = [undefined, 0.0025, null, 0],
+    estimates = [],
+  }: {
+    charges?: readonly (number | null | undefined)[];
+    estimates?: readonly (number | null | undefined)[];
+  } = {},
 ) {
   registerModelPrices({
     id: model,
@@ -44,13 +52,13 @@ function setup(
   });
   const fixture = createScriptedProvider(script);
   const originalChat = fixture.provider.chat.bind(fixture.provider);
-  const charges: readonly (number | null | undefined)[] = [undefined, 0.0025, null, 0];
   const chat = vi.fn<typeof originalChat>(async (messages, options) => {
     const reply = await originalChat(messages, options);
     const index = fixture.requests.length - 1;
     if (index === 0) {
       reply.metadata = { ...reply.metadata, cacheReadTokens: 1_000, cacheWriteTokens: 500 };
     }
+    attestProviderEstimatedCost(reply, estimates[index]);
     return attestProviderBilledCost(reply, charges[index]);
   });
   fixture.provider.chat = chat;
@@ -106,6 +114,34 @@ describe('observed run budget through ConversationAgent', () => {
       await expect(agent.run('Refused turn')).rejects.toBeInstanceOf(PluginError);
       expect(agent.getHistory()).toEqual(history);
       expect(chat).toHaveBeenCalledTimes(2);
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it('uses route estimates from tool and forced-summary calls in the next-turn budget', async () => {
+    const { agent, limits, chat, observed } = setup([...turns, { text: 'Budget reached', usage }], {}, {
+      charges: [undefined, undefined, undefined, 0],
+      estimates: [0.004, 0.005, null, 0.1, 0.002],
+    });
+    try {
+      await expect(agent.run('Run a tool and summarize', { maxExecutionRounds: 1 })).resolves.toBe('First answer');
+      await expect(agent.run('Unpriced operation')).resolves.toBe('Unpriced answer');
+      await expect(agent.run('No charge')).resolves.toBe('Free answer');
+      await expect(agent.run('Spend the remainder')).resolves.toBe('Budget reached');
+
+      expect(observed.mock.calls).toEqual([
+        ['budget-conversation', { status: 'estimated', costUsd: 0.004 }],
+        ['budget-conversation', { status: 'estimated', costUsd: 0.005 }],
+        ['budget-conversation', { status: 'unknown' }],
+        ['budget-conversation', { status: 'billed', costUsd: 0 }],
+        ['budget-conversation', { status: 'estimated', costUsd: 0.002 }],
+      ]);
+      expect(limits.getRunCost('budget-conversation')).toBeCloseTo(0.011);
+      const history = agent.getHistory();
+      await expect(agent.run('Refused turn')).rejects.toBeInstanceOf(PluginError);
+      expect(agent.getHistory()).toEqual(history);
+      expect(chat).toHaveBeenCalledTimes(5);
     } finally {
       await agent.destroy();
     }
