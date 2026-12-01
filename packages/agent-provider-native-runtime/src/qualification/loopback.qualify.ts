@@ -25,10 +25,11 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { FunctionTool } from '@robota-sdk/agent-core';
-import { runJournaledTurn, Session } from '@robota-sdk/agent-session';
+import { runJournaledTurn, Session, SessionBusyError } from '@robota-sdk/agent-session';
 import { NodeExecutionJournalStore, NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -55,6 +56,8 @@ const supported = process.platform === 'darwin';
 const NATIVE_ROOT = process.env['NATIVE_RUNTIME_ROOT'];
 // Longer than the executable waits before it reports progress on a running tool call.
 const SLOW_CALL_MS = 50_000;
+const INITIAL_INTERRUPT_GRACE_MS = 100;
+const LATE_INTERRUPT_GRACE_MS = 2_000;
 const PROMPT_MARKER = `qualification-prompt-${randomBytes(6).toString('hex')}`;
 // Shaped like a subscription token so the executable routes it as one; built at run time so no
 // token-shaped literal is stored in the repository.
@@ -126,11 +129,19 @@ function observe(): IObservation {
   };
 }
 
+type TQualificationInterrupt =
+  | { readonly kind: 'ignore' }
+  | {
+      readonly kind: 'hold-terminal';
+      readonly gate: (result: unknown) => Promise<readonly unknown[]>;
+    };
+
 function createSession(
   sessionId: string,
   deny: readonly string[] = [],
   onAct: (value: number) => void = () => undefined,
-  persistence?: { store: NodeSessionStore; fresh: boolean; ignoreNativeInterrupt?: true },
+  persistence?: { store: NodeSessionStore; fresh: boolean },
+  interruption?: TQualificationInterrupt,
 ) {
   const claim = persistence?.store.claim(
     sessionId,
@@ -140,6 +151,7 @@ function createSession(
   const observations: IObservation[] = [];
   // What the real executable did, as seen from the provider's side of the SDK.
   const spawnedPids: (number | undefined)[] = [];
+  let nativeExits = 0;
   const nativeMessages: {
     type: string;
     subtype: string | undefined;
@@ -165,12 +177,22 @@ function createSession(
       onStderr: (text) => harness.stderr.push(text),
     },
     {
-      ...(persistence?.ignoreNativeInterrupt === true ? { interruptGraceMs: 40 } : {}),
+      ...(interruption === undefined
+        ? {}
+        : interruption.kind === 'ignore'
+          ? { interruptGraceMs: 40, lateInterruptGraceMs: 0 }
+          : {
+              interruptGraceMs: INITIAL_INTERRUPT_GRACE_MS,
+              lateInterruptGraceMs: LATE_INTERRUPT_GRACE_MS,
+            }),
       createLauncher: (launch) => {
         const launcher = createNativeLauncher(launch);
         return (options) => {
           const child = launcher(options);
           spawnedPids.push((child as { pid?: number }).pid);
+          child.once('exit', () => {
+            nativeExits++;
+          });
           return child;
         };
       },
@@ -182,7 +204,7 @@ function createSession(
             const query = runtime.query(params);
             return {
               interrupt: () =>
-                persistence?.ignoreNativeInterrupt === true
+                interruption?.kind === 'ignore'
                   ? new Promise<never>(() => undefined)
                   : query.interrupt(),
               close: () => query.close(),
@@ -191,6 +213,7 @@ function createSession(
                   const entry = message as {
                     type?: string;
                     subtype?: string;
+                    terminal_reason?: unknown;
                     parent_tool_use_id?: unknown;
                     heartbeat?: unknown;
                   };
@@ -208,7 +231,13 @@ function createSession(
                     }),
                     at: Date.now(),
                   });
-                  yield message;
+                  if (
+                    interruption?.kind === 'hold-terminal' &&
+                    entry.type === 'result' &&
+                    entry.terminal_reason === 'aborted_streaming'
+                  ) {
+                    for (const frame of await interruption.gate(message)) yield frame;
+                  } else yield message;
                 }
               },
             };
@@ -341,6 +370,7 @@ function createSession(
     timeline,
     startedAt,
     spawnedPids,
+    nativeExits: () => nativeExits,
     nativeMessages,
     maxActive: () => maxActive,
   };
@@ -576,11 +606,13 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     );
     const sessionId = 'qualification-restart-cancel';
     const store = new NodeSessionStore(harness.sessions, { sealing: 'plain' });
-    const original = createSession(sessionId, [], undefined, {
-      store,
-      fresh: true,
-      ignoreNativeInterrupt: true,
-    });
+    const original = createSession(
+      sessionId,
+      [],
+      undefined,
+      { store, fresh: true },
+      { kind: 'ignore' },
+    );
     const assertManagedRestartWriter = () => expect(original.claim?.holdsWriter?.()).toBe(true);
     try {
       await runJournaledTurn(original.session, original.journal, 'Save one turn.', {
@@ -1051,6 +1083,169 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(String(cut?.content)).toMatch(/^word0 word1/);
     expect(readdirSync(harness.scratchRoot)).toEqual([]);
   });
+
+  it.each(['matching', 'wrong prompt', 'another request', 'withheld'] as const)(
+    'waits beyond the initial grace for a cancellation result (%s)',
+    async (witness) => {
+      const first = harness.api.modelLoop.length;
+      const story = Array.from({ length: 60 }, (_, index) => `word${index}`).join(' ');
+      harness.api.setScenario((_request, index) => {
+        if (index === first)
+          return { blocks: [{ type: 'text', text: 'Saved before cancellation.' }] };
+        if (index === first + 1)
+          return { blocks: [{ type: 'text', text: story, wordDelayMs: 100 }] };
+        return { blocks: [{ type: 'text', text: 'Continued after the late cancel.' }] };
+      });
+
+      const sessionId = `qualification-late-cancel-${witness.replace(' ', '-')}`;
+      const store = new NodeSessionStore(harness.sessions, { sealing: 'plain' });
+      const release = Promise.withResolvers<void>();
+      let heldTerminal: unknown;
+      const { session, journal, claim, spawnedPids, nativeExits, nativeMessages, hostEffects } =
+        createSession(
+          sessionId,
+          [],
+          undefined,
+          { store, fresh: true },
+          {
+            kind: 'hold-terminal',
+            gate: async (result) => {
+              // Keep the genuine SDK terminal and its following frames behind the same gate.
+              heldTerminal = result;
+              await release.promise;
+              if (witness === 'wrong prompt' && typeof result === 'object' && result !== null)
+                return [{ ...result, user_message_uuid: randomUUID() }];
+              if (witness === 'another request') {
+                if (typeof result !== 'object' || result === null || !('session_id' in result))
+                  throw new Error('Missing native session identity');
+                return [
+                  {
+                    type: 'system',
+                    subtype: 'status',
+                    status: 'requesting',
+                    session_id: result.session_id,
+                    uuid: randomUUID(),
+                    user_message_uuids: [randomUUID()],
+                  },
+                  result,
+                ];
+              }
+              return [result];
+            },
+          },
+        );
+      const run = (prompt: string) =>
+        runJournaledTurn(session, journal, prompt, {
+          assertManagedRestartWriter: () => expect(claim?.holdsWriter?.()).toBe(true),
+        });
+      const latestExecution = (): string => {
+        const executionId = session.getHistory().at(-1)?.metadata?.executionId;
+        if (typeof executionId !== 'string') throw new Error('Missing execution identity');
+        return executionId;
+      };
+      try {
+        await expect(run('Save one turn.')).resolves.toBe('Saved before cancellation.');
+        const initialExecution = latestExecution();
+        const initialCheckpoint =
+          journal.managedRestart?.checkpointOf(initialExecution)?.managedCheckpoint;
+        if (initialCheckpoint === undefined) throw new Error('Missing initial native checkpoint');
+
+        const beforeStream = nativeMessages.length;
+        let finished = false;
+        const outcome = run('Write a long story.')
+          .catch((error: unknown) => error)
+          .finally(() => {
+            finished = true;
+          });
+        await expect
+          .poll(
+            () =>
+              nativeMessages.slice(beforeStream).filter(({ type }) => type === 'stream_event')
+                .length,
+          )
+          .toBeGreaterThanOrEqual(4);
+        const cancelledAt = performance.now();
+        session.abort();
+        await expect
+          .poll(() => heldTerminal)
+          .toMatchObject({
+            type: 'result',
+            subtype: 'error_during_execution',
+            is_error: true,
+            terminal_reason: 'aborted_streaming',
+            result_index: 1,
+            user_message_uuid: expect.any(String),
+            session_id: initialCheckpoint.position.nativeSessionId,
+          });
+
+        await delay(INITIAL_INTERRUPT_GRACE_MS * 2);
+        expect(performance.now() - cancelledAt).toBeGreaterThan(INITIAL_INTERRUPT_GRACE_MS);
+        expect(finished).toBe(false);
+        expect(session.isRunning()).toBe(true);
+        await expect(
+          run('This prompt must not run while cancellation settles.'),
+        ).rejects.toBeInstanceOf(SessionBusyError);
+        expect(harness.api.modelLoop.slice(first)).toHaveLength(2);
+        expect(hostEffects).toEqual([]);
+        expect(journal.managedRestart?.checkpointOf(initialExecution)).toBeUndefined();
+
+        if (witness !== 'withheld') release.resolve();
+        await expect.poll(() => finished, { timeout: LATE_INTERRUPT_GRACE_MS + 2_000 }).toBe(true);
+        const cancellation = await outcome;
+
+        if (witness === 'matching') {
+          expect(cancellation).toMatchObject({
+            name: 'AbortError',
+            message: 'Managed turn cancelled',
+          });
+          expect(session.getHistory()).toContainEqual(
+            expect.objectContaining({
+              role: 'assistant',
+              state: 'interrupted',
+              content: expect.stringMatching(/^word0 word1/u),
+            }),
+          );
+          expect(session.getPendingExecution()).toBeUndefined();
+          await expect(run('Go on.')).resolves.toBe('Continued after the late cancel.');
+          const followup = harness.api.modelLoop.slice(first);
+          expect(followup).toHaveLength(3);
+          const carried = JSON.stringify(followup[2]?.body.messages);
+          expect(carried).toContain('Saved before cancellation.');
+          expect(carried).toContain('[Request interrupted by user]');
+          const newCheckpoint =
+            journal.managedRestart?.checkpointOf(latestExecution())?.managedCheckpoint;
+          expect(newCheckpoint?.position.nativeSessionId).toBe(
+            initialCheckpoint.position.nativeSessionId,
+          );
+          expect(nativeExits()).toBe(0);
+        } else {
+          expect(cancellation).toBeInstanceOf(Error);
+          expect(cancellation).not.toMatchObject({ message: 'Managed turn cancelled' });
+          if (witness === 'another request')
+            expect(cancellation).toMatchObject({
+              message: expect.stringContaining(
+                'the native runtime reported another request while settling the cancellation',
+              ),
+            });
+          await expect(run('Do not replay the cancelled turn.')).rejects.toMatchObject({
+            code: 'EXECUTION_RECOVERY_REQUIRED',
+          });
+          expect(harness.api.modelLoop.slice(first)).toHaveLength(2);
+          await expect.poll(nativeExits).toBe(1);
+        }
+
+        expect(spawnedPids).toHaveLength(1);
+        expect(hostEffects).toEqual([]);
+        expect(await journalRecords(sessionId)).toEqual([]);
+        expect(await journal.unresolved()).toEqual([]);
+      } finally {
+        release.resolve();
+        await session.shutdown();
+        claim?.release();
+        store.delete(sessionId);
+      }
+    },
+  );
 
   it('keeps the conversation on its process after a cancel while a host call runs', async () => {
     const first = harness.api.modelLoop.length;

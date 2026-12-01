@@ -32,8 +32,10 @@ export interface INativeRuntimeDependencies {
   /** Verify the install root and load the SDK slice and executable from it. */
   loadRuntime(provider: string, root: string | undefined): Promise<INativeRuntime>;
   createLauncher(launch: INativeLaunch): (options: INativeSpawnOptions) => INativeSpawnedProcess;
-  /** How long a cancelled turn may take to stop before its process is killed. */
+  /** How long a cancelled turn has to stop before the host checks for outstanding work. */
   interruptGraceMs?: number;
+  /** Additional time to confirm an exact stop when no tools or host work remain. */
+  lateInterruptGraceMs?: number;
 }
 
 export interface INativeRuntimeProviderOptions {
@@ -61,8 +63,8 @@ const DEFAULT_DEPENDENCIES: INativeRuntimeDependencies = {
   createLauncher: createNativeLauncher,
 };
 
-/** A cancelled turn the native runtime has not stopped by then kills its process. */
 const DEFAULT_INTERRUPT_GRACE_MS = 10_000;
+const DEFAULT_LATE_INTERRUPT_GRACE_MS = 20_000;
 
 /** At most this many native processes stay alive; another conversation evicts the least recently used idle one. */
 const MAX_LIVE_CONNECTIONS = 4;
@@ -272,6 +274,8 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
       scratchRoot: this.#options.scratchRoot,
       ...(transcript === undefined ? {} : { transcript }),
       interruptGraceMs: this.#dependencies.interruptGraceMs ?? DEFAULT_INTERRUPT_GRACE_MS,
+      lateInterruptGraceMs:
+        this.#dependencies.lateInterruptGraceMs ?? DEFAULT_LATE_INTERRUPT_GRACE_MS,
       onStderr: this.#options.onStderr,
       onClose: () => {
         if (this.#connections.get(binding.connectionId) === connection)
