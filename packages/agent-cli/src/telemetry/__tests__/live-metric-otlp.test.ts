@@ -77,6 +77,24 @@ describe('Node live OTLP metrics', () => {
     expect(value(batch, 'agent.provider.estimated_cost_usd')).toBeCloseTo(expected, 12);
   });
 
+  it.each([0, 0.25])('exports a reported charge of %s without a second list-price estimate', (billedCostUsd) => {
+    const child = provider('invoked', 'complete', 'gpt-4o');
+    if (child.kind !== 'provider') throw new Error('Expected a provider call');
+    const batch: ILivePromptTraceBatch = {
+      ...base,
+      children: [{ ...child, trace: { ...child.trace, billedCostUsd } }],
+    };
+    expect(value(batch, 'agent.provider.billed_cost_usd')).toBe(billedCostUsd);
+    expect(value(batch, 'agent.provider.estimated_cost_usd')).toBeUndefined();
+    expect(value(batch, 'agent.provider.cost_unpriced_calls')).toBeUndefined();
+    const metric = projectLivePromptMetrics(batch, metricWindow).scopeMetrics[0]?.metrics.find(
+      (item) => item.descriptor.name === 'agent.provider.billed_cost_usd',
+    );
+    expect(metric?.dataPoints[0]?.attributes).toEqual({ 'agent.cost.provenance': 'provider-reported' });
+    expect(value({ ...batch, omittedChildren: { ...batch.omittedChildren, provider: 1 } },
+      'agent.provider.billed_cost_usd')).toBeUndefined();
+  });
+
   it('counts canonical prompt executions and observed tool completions without claiming truncated totals', () => {
     const tool = (spanId: string): ILivePromptTraceBatch['children'][number] => ({
       kind: 'tool', trace: {

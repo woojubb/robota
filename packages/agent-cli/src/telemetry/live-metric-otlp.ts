@@ -56,6 +56,8 @@ interface IProviderMetricGroup {
   unpricedCalls: number;
   pricedCalls: number;
   estimatedCost: number;
+  billedCalls: number;
+  billedCost: number;
 }
 
 /**
@@ -140,6 +142,7 @@ export function projectLivePromptMetrics(
         group = {
           attributes, calls: 0, inputTokens: 0, outputTokens: 0,
           missingUsage: 0, unpricedCalls: 0, pricedCalls: 0, estimatedCost: 0,
+          billedCalls: 0, billedCost: 0,
         };
         groups.set(key, group);
       }
@@ -157,6 +160,15 @@ export function projectLivePromptMetrics(
       }
       group.inputTokens += call.promptTokens;
       group.outputTokens += call.completionTokens;
+      if (call.billedCostUsd !== undefined) {
+        if (Number.isFinite(call.billedCostUsd) && call.billedCostUsd >= 0) {
+          group.billedCalls += 1;
+          group.billedCost += call.billedCostUsd;
+        } else {
+          group.unpricedCalls += 1;
+        }
+        continue;
+      }
       const cost = call.modelId === undefined ? undefined
         : calculateModelCost(call.modelId, call.promptTokens, call.completionTokens, call);
       if (cost === undefined) group.unpricedCalls += 1;
@@ -188,18 +200,31 @@ export function projectLivePromptMetrics(
     }
     addGroupedSum('agent.provider.usage_unavailable_calls', '1', ValueType.INT, (group) => group.missingUsage);
     addGroupedSum('agent.provider.cost_unpriced_calls', '1', ValueType.INT, (group) => group.unpricedCalls);
-    const pricedGroups = orderedGroups.filter((group) => group.pricedCalls > 0 && group.estimatedCost >= 0);
-    if (pricedGroups.length > 0) metrics.push({
-      descriptor: { name: 'agent.provider.estimated_cost_usd', description: '', unit: 'USD', valueType: ValueType.DOUBLE },
-      aggregationTemporality: AggregationTemporality.DELTA,
-      dataPointType: DataPointType.SUM,
-      isMonotonic: true,
-      dataPoints: pricedGroups.map((group) => ({
-        startTime, endTime,
-        attributes: { ...group.attributes, 'agent.cost.provenance': 'price-table-calculated' },
-        value: group.estimatedCost,
-      })),
-    });
+    const addGroupedCost = (
+      name: string,
+      provenance: 'price-table-calculated' | 'provider-reported',
+      callCount: (group: IProviderMetricGroup) => number,
+      cost: (group: IProviderMetricGroup) => number,
+    ): void => {
+      const dataPoints = orderedGroups.filter((group) => callCount(group) > 0)
+        .map((group) => ({
+          startTime, endTime,
+          attributes: { ...group.attributes, 'agent.cost.provenance': provenance },
+          value: cost(group),
+        }))
+        .filter((point) => Number.isFinite(point.value) && point.value >= 0);
+      if (dataPoints.length > 0) metrics.push({
+        descriptor: { name, description: '', unit: 'USD', valueType: ValueType.DOUBLE },
+        aggregationTemporality: AggregationTemporality.DELTA,
+        dataPointType: DataPointType.SUM,
+        isMonotonic: true,
+        dataPoints,
+      });
+    };
+    addGroupedCost('agent.provider.estimated_cost_usd', 'price-table-calculated',
+      (group) => group.pricedCalls, (group) => group.estimatedCost);
+    addGroupedCost('agent.provider.billed_cost_usd', 'provider-reported',
+      (group) => group.billedCalls, (group) => group.billedCost);
   }
   const scope = { name: 'agent.live-prompt-metrics', version: '1' };
   // GenAI points carry the request model by convention, so that never depends on the `model` opt-in.
