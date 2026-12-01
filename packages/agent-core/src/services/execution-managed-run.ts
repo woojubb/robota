@@ -1,5 +1,6 @@
 import { EXECUTION_EVENTS } from './execution-constants';
 import { createManagedToolExecutor } from './execution-managed-host';
+import { appendExecutionRecord } from './execution-journal';
 import { finalizeExecution } from './execution-pipeline';
 import { initializeConversationStore } from './execution-service-helpers';
 import { userMessageMetadata } from './execution-user-message';
@@ -15,6 +16,7 @@ import type { TAgentExecutionConfig } from '../interfaces/agent';
 import type { IRecoverableExecutionJournal } from '../interfaces/execution-journal';
 import type {
   IManagedRunProvider,
+  IManagedTurnFailure,
   IManagedTurnInput,
   TManagedTurnEvent,
   TManagedTurnResult,
@@ -293,6 +295,8 @@ export async function executeManagedRun(input: {
     let hostFailure: unknown;
     let hostFailed = false;
     let closed = false;
+    let attemptedTools = false;
+    let attestedFailure: { messageId: string; error: Error } | undefined;
     let usage: ITokenUsageWithPromptCache = {
       promptTokens: 0,
       completionTokens: 0,
@@ -308,7 +312,7 @@ export async function executeManagedRun(input: {
     };
     const assertOpen = (): void => {
       if (hostFailed) throw hostFailure;
-      if (closed) throw unavailable('Managed turn has ended');
+      if (closed || attestedFailure) throw unavailable('Managed turn has ended');
       context.managedTurn!.assertActive();
       signal.throwIfAborted();
     };
@@ -367,6 +371,28 @@ export async function executeManagedRun(input: {
         throw error;
       }
     };
+    const settleFailure = (failure: IManagedTurnFailure): Error => {
+      try {
+        assertOpen();
+        const saved = structuredClone(failure);
+        if (
+          attemptedTools ||
+          !saved ||
+          Object.getPrototypeOf(saved) !== Object.prototype ||
+          Object.keys(saved).length !== 2 ||
+          saved.kind !== 'api-rejected' ||
+          typeof saved.messageId !== 'string' ||
+          !/^[a-zA-Z0-9_-]{1,96}$/u.test(saved.messageId)
+        )
+          throw unavailable('Managed provider reported an invalid terminal failure');
+        const error = new Error('The native API rejected the request (HTTP 400).');
+        attestedFailure = { messageId: saved.messageId, error };
+        return error;
+      } catch (error) {
+        latch(error);
+        throw error;
+      }
+    };
     const providerInput: IManagedTurnInput = structuredClone({
       messages: store.getMessages(),
       tools: projectedTools,
@@ -396,7 +422,10 @@ export async function executeManagedRun(input: {
       result = await provider.run(providerInput, {
         signal,
         emit,
+        ...(provider.continuation === 'live-process' &&
+          context.managedTurn!.onSettledFailure && { settleFailure }),
         execute: (frame) => {
+          attemptedTools = true;
           try {
             assertOpen();
             return currentExecutor.execute(frame).catch((error: unknown) => {
@@ -479,6 +508,53 @@ export async function executeManagedRun(input: {
       throw closeFailure;
     }
     if (hostFailed) throw hostFailure;
+    if (attestedFailure !== undefined) {
+      if (!runFailed || runFailure !== attestedFailure.error || attemptedTools)
+        throw unavailable('Managed provider did not end with its reported terminal failure');
+      currentExecutor.assertHealthy();
+      assertManagedRunPreflight([], context, config);
+      const { messageId, error } = attestedFailure;
+      const records = await journal.read(executionId);
+      assertManagedRunPreflight([], context, config);
+      if (records.length !== 0 || store.getMessages().some((message) => message.id === messageId))
+        throw unavailable('Managed terminal failure conflicts with the turn journal or history');
+      const recordId = `${executionId}:managed-failure`;
+      await appendExecutionRecord(journal, {
+        kind: 'managed-failure',
+        recordId,
+        callId: recordId,
+        executionId,
+        providerId: provider.name,
+        modelId: selected.model,
+        messageId,
+      });
+      assertManagedRunPreflight([], context, config);
+      const index = store.getMessages().length;
+      store.addMessage({
+        id: messageId,
+        role: 'assistant',
+        content: error.message,
+        timestamp: new Date(),
+        state: 'complete',
+        metadata: {
+          executionId,
+          providerId: provider.name,
+          modelId: selected.model,
+          managedTurnOutcome: 'settled-failure',
+        },
+      });
+      const message = store.getMessages().at(-1)!;
+      context.onExecutionEvent?.('history_mutation', {
+        executionId,
+        conversationId,
+        mutation: 'append_message',
+        index,
+        message,
+      });
+      await callPluginHook(plugins, 'onMessageAdded', { message }, logger);
+      context.managedTurn!.onSettledFailure?.(error);
+      throw error;
+    }
     if (runFailed) throw runFailure;
     assertManagedRunPreflight([], context, config);
     const final = captureFinal(result!);

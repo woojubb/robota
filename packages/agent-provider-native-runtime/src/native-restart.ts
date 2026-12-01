@@ -85,6 +85,7 @@ function flushTranscriptDirectories(path: string, scratch: string): void {
 function fingerprintTranscript(
   contents: string,
   position: INativeRestartPosition,
+  apiError?: true,
 ): string | undefined {
   if (!contents.endsWith('\n')) return undefined;
   const durable: string[] = [];
@@ -97,7 +98,12 @@ function fingerprintTranscript(
     if (type === 'last-prompt' || type === 'cost-state') continue;
     if ((type === 'assistant' || type === 'user') && matched) return undefined;
     if (row['uuid'] === position.nativeMessageId) {
-      if (type !== 'assistant' || row['isSidechain'] !== false) return undefined;
+      if (
+        type !== 'assistant' ||
+        row['isSidechain'] !== false ||
+        (apiError === true && row['isApiErrorMessage'] !== true)
+      )
+        return undefined;
       matched = true;
     }
     durable.push(line);
@@ -110,6 +116,7 @@ export function nativeTranscriptDigest(
   scratch: string,
   position: INativeRestartPosition,
   durable = false,
+  apiError?: true,
 ): string | undefined {
   try {
     if (!UUID.test(position.nativeMessageId)) return undefined;
@@ -125,7 +132,7 @@ export function nativeTranscriptDigest(
         (process.getuid !== undefined && stat.uid !== process.getuid())
       )
         return undefined;
-      const digest = fingerprintTranscript(readFileSync(descriptor, 'utf8'), position);
+      const digest = fingerprintTranscript(readFileSync(descriptor, 'utf8'), position, apiError);
       if (digest !== undefined && durable) {
         fsyncSync(descriptor);
         flushTranscriptDirectories(path, scratch);

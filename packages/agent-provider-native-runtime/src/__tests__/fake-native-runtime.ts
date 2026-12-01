@@ -76,6 +76,11 @@ export interface IFakeStop {
 export interface IFakeTurn {
   readonly frames: readonly (readonly IFakeCall[])[];
   readonly final: string;
+  readonly terminalFailure?: (input: {
+    readonly promptId: string | undefined;
+    readonly sessionId: string;
+    readonly resultIndex: number;
+  }) => readonly unknown[];
   readonly finalUsage?: {
     readonly start: Record<string, number>;
     readonly delta: Record<string, number>;
@@ -94,7 +99,11 @@ export interface IFakeScript extends IFakeTurn {
   /** Send another `system/init` with each further user message. */
   readonly initEachTurn?: boolean;
   /** A message to send, or a call to make, after a turn's result while the process is idle. */
-  readonly betweenTurns?: (turn: number, options: Options) => Promise<unknown> | unknown;
+  readonly betweenTurns?: (
+    turn: number,
+    options: Options,
+    notice: { readonly promptId: string | undefined; readonly sessionId: string },
+  ) => Promise<unknown> | unknown;
   /** Called after the frame's last block streamed, before the message ends. */
   readonly beforeMessageStop?: (frame: number) => Promise<void> | void;
   /**
@@ -197,13 +206,18 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
     }
     async function* stream(): AsyncGenerator<SDKMessage> {
       const prompt = params.prompt[Symbol.asyncIterator]();
-      const receive = async (): Promise<boolean> => {
+      const receive = async (): Promise<INativeUserMessage | undefined> => {
         const next = await prompt.next();
-        if (next.done) return false;
+        if (next.done) return undefined;
         userMessages.push(next.value.message.content);
-        return true;
+        return next.value;
       };
-      await receive();
+      let input = await receive();
+      if (input === undefined) return;
+      const sessionId =
+        ('resume' in options ? options.resume : undefined) ??
+        ('sessionId' in options ? options.sessionId : undefined) ??
+        '00000000-0000-4000-8000-000000000001';
       const config = options.mcpServers?.['host'] as
         { instance: IToolServerInstance; tools?: unknown } | undefined;
       const client = new Client({ name: 'fake-native', version: '0' });
@@ -215,6 +229,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
         message({
           type: 'system',
           subtype: 'init',
+          session_id: sessionId,
           tools: script.tools ?? listed.tools.map((tool) => `mcp__host__${tool.name}`),
           mcp_servers: [{ name: 'host', status: 'connected', source: 'sdk' }],
           plugins: [],
@@ -349,41 +364,63 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
         if (cut) {
           // The process stays alive and idle until the next user message.
           await pause();
-          if (!(await receive())) break;
+          input = await receive();
+          if (input === undefined) break;
           continue;
         }
-        messageNumber += 1;
-        const finalEvents = [
-          {
-            type: 'message_start',
-            message: {
-              id: `msg_${messageNumber}`,
-              usage: turn.finalUsage?.start ?? { input_tokens: 5, output_tokens: 1 },
+        if (turn.terminalFailure) {
+          for (const frame of turn.terminalFailure({
+            promptId: input.uuid,
+            sessionId,
+            resultIndex: turnIndex,
+          }))
+            yield message(frame);
+        } else {
+          messageNumber += 1;
+          const finalEvents = [
+            {
+              type: 'message_start',
+              message: {
+                id: `msg_${messageNumber}`,
+                usage: turn.finalUsage?.start ?? { input_tokens: 5, output_tokens: 1 },
+              },
             },
-          },
-          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-          {
-            type: 'content_block_delta',
-            index: 0,
-            delta: { type: 'text_delta', text: turn.final },
-          },
-          { type: 'content_block_stop', index: 0 },
-          {
-            type: 'message_delta',
-            delta: { stop_reason: 'end_turn' },
-            usage: turn.finalUsage?.delta ?? { output_tokens: 6 },
-          },
-          { type: 'message_stop' },
-        ];
-        for (const event of finalEvents)
-          yield message({ type: 'stream_event', parent_tool_use_id: null, event });
-        // The executable reports success here whatever happened to the host.
-        yield message({ type: 'result', subtype: 'success', is_error: false, result: turn.final });
+            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+            {
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'text_delta', text: turn.final },
+            },
+            { type: 'content_block_stop', index: 0 },
+            {
+              type: 'message_delta',
+              delta: { stop_reason: 'end_turn' },
+              usage: turn.finalUsage?.delta ?? { output_tokens: 6 },
+            },
+            { type: 'message_stop' },
+          ];
+          for (const event of finalEvents)
+            yield message({ type: 'stream_event', parent_tool_use_id: null, event });
+          // The executable reports success here whatever happened to the host.
+          yield message({
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            result: turn.final,
+            result_index: turnIndex,
+            user_message_uuid: input.uuid,
+            session_id: sessionId,
+          });
+        }
         // The process is idle now; whatever it does here is outside any turn.
         await pause();
-        const stray = await script.betweenTurns?.(turnIndex, options);
+        const stray = await script.betweenTurns?.(turnIndex, options, {
+          promptId: input.uuid,
+          sessionId,
+        });
         if (stray !== undefined) yield message(stray);
-        if (!(await receive())) break;
+        input = await receive();
+        if (input === undefined) break;
       }
       await client.close();
     }

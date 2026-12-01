@@ -88,6 +88,174 @@ const call = (id: string, value: number, extra: object = {}) => ({
   ...extra,
 });
 
+describe('a positively identified native API rejection', () => {
+  const failureId = '00000000-0000-4000-8000-000000000002';
+  const failedTurn = (
+    options: {
+      assistant?: Record<string, unknown>;
+      result?: Record<string, unknown>;
+      frames?: IFakeScript['frames'];
+      beforeFailure?: Record<string, unknown>;
+    } = {},
+  ): IFakeScript => ({
+    frames: options.frames ?? [],
+    final: '',
+    terminalFailure: ({ sessionId, resultIndex, promptId }) => [
+      ...['queued', 'started'].map((state) => ({
+        type: 'command_lifecycle',
+        state,
+        uuid: '00000000-0000-4000-8000-000000000004',
+        command_uuid: promptId,
+        session_id: sessionId,
+      })),
+      {
+        type: 'system',
+        subtype: 'status',
+        status: 'requesting',
+        uuid: '00000000-0000-4000-8000-000000000005',
+        user_message_uuids: [promptId],
+        session_id: sessionId,
+        ...options.beforeFailure,
+      },
+      {
+        type: 'assistant',
+        session_id: sessionId,
+        uuid: failureId,
+        user_message_uuid: promptId,
+        api_error_status: 400,
+        error: 'unknown',
+        message: {
+          id: 'synthetic',
+          content: [{ type: 'text', text: 'Backend detail excluded from the host error' }],
+        },
+        ...options.assistant,
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        session_id: sessionId,
+        uuid: '00000000-0000-4000-8000-000000000003',
+        user_message_uuid: promptId,
+        result_index: resultIndex,
+        terminal_reason: 'api_error',
+        api_error_status: 400,
+        ...options.result,
+      },
+    ],
+  });
+
+  it('accepts only the host error and continues on the same native query', async () => {
+    const acknowledged = vi.fn();
+    const { provider: native, fake } = provider({
+      ...failedTurn(),
+      later: [{ frames: [], final: 'Follow-up answer' }],
+      betweenTurns: (index, _options, identity) => {
+        if (index !== 0) return undefined;
+        acknowledged();
+        return {
+          type: 'command_lifecycle',
+          state: 'cancelled',
+          uuid: '00000000-0000-4000-8000-000000000006',
+          command_uuid: identity.promptId,
+          session_id: identity.sessionId,
+        };
+      },
+    });
+    const { host, batches } = fakeHost();
+    const failure = new Error('safe host error');
+    const settleFailure = vi.fn(() => failure);
+    const first = turnInput();
+    const accepting = { ...host, settleFailure };
+    await expect(native.run(first, accepting)).rejects.toBe(failure);
+    expect(settleFailure).toHaveBeenCalledExactlyOnceWith({
+      kind: 'api-rejected',
+      messageId: failureId,
+    });
+    await vi.waitFor(() => expect(acknowledged).toHaveBeenCalledOnce());
+    await expect(
+      native.run(
+        continuing(first, { frameIds: [], actionFrontier: [], content: 'Follow up' }),
+        host,
+      ),
+    ).resolves.toMatchObject({ content: 'Follow-up answer' });
+    expect(batches).toEqual([]);
+    expect(fake.queries).toHaveLength(1);
+  });
+
+  it.each([
+    { name: 'different prompt', result: { user_message_uuid: 'other' } },
+    { name: 'result index gap', result: { result_index: 2 } },
+    { name: 'different runtime session', result: { session_id: failureId } },
+    { name: 'different assistant response', assistant: { api_error_status: 401 } },
+    { name: 'unrecognized frame', beforeFailure: { type: 'unknown' } },
+    { name: 'unrecognized status', beforeFailure: { status: 'unknown' } },
+    { name: 'extra bookkeeping payload', beforeFailure: { request: {} } },
+    {
+      name: 'bookkeeping for a different prompt',
+      beforeFailure: { user_message_uuids: [failureId] },
+    },
+    { name: 'actual tool work', frames: [[call('tool-before-error', 1)]] },
+  ])('refuses $name', async (options) => {
+    const { provider: native, fake } = provider(failedTurn(options));
+    const { host } = fakeHost();
+    const settleFailure = vi.fn();
+    const accepting = { ...host, settleFailure };
+    await expect(native.run(turnInput(), accepting)).rejects.toThrow();
+    expect(settleFailure).not.toHaveBeenCalled();
+    expect(fake.launches[0]?.terminate.aborted).toBe(true);
+  });
+
+  it.each([
+    { name: 'matching completion', expectContinuation: true, override: {} },
+    { name: 'unrelated command', expectContinuation: false, override: { command_uuid: failureId } },
+    { name: 'unknown payload', expectContinuation: false, override: { request: {} } },
+  ])(
+    'handles a post-result $name before the next prompt',
+    async ({ expectContinuation, override }) => {
+      const emitted = vi.fn();
+      const { provider: native, fake } = provider({
+        frames: [],
+        final: 'Seed answer',
+        later: [{ frames: [], final: 'Follow-up answer' }],
+        betweenTurns: (index, _options, identity) => {
+          if (index > 0) return undefined;
+          emitted();
+          return {
+            type: 'command_lifecycle',
+            state: 'completed',
+            uuid: '00000000-0000-4000-8000-000000000004',
+            command_uuid: identity.promptId,
+            session_id: identity.sessionId,
+            ...override,
+          };
+        },
+      });
+      const { host } = fakeHost();
+      const first = turnInput();
+      await expect(native.run(first, host)).resolves.toMatchObject({ content: 'Seed answer' });
+      await vi.waitFor(() => expect(emitted).toHaveBeenCalledOnce());
+      const follow = continuing(first, { frameIds: [], actionFrontier: [], content: 'Follow up' });
+      if (expectContinuation) {
+        expect(fake.launches[0]?.terminate.aborted).toBe(false);
+        await expect(native.run(follow, host)).resolves.toMatchObject({
+          content: 'Follow-up answer',
+        });
+        expect(fake.queries).toHaveLength(1);
+      } else {
+        await terminated(fake);
+        await expect(native.run(follow, host)).rejects.toThrow(/connection.+has ended/u);
+      }
+    },
+  );
+
+  it('keeps older hosts fail closed without the settlement capability', async () => {
+    const { provider: native, fake } = provider(failedTurn());
+    await expect(native.run(turnInput(), fakeHost().host)).rejects.toThrow(/rejected.*400/u);
+    expect(fake.launches[0]?.terminate.aborted).toBe(true);
+  });
+});
+
 describe('NativeRuntimeProvider', () => {
   it('admits a whole frame through the host and returns the native final answer', async () => {
     const { provider: native, fake } = provider({

@@ -317,6 +317,8 @@ export class Session extends SessionBase {
     const settledActions = new Set<string>();
     const settledFrames = new Set<string>();
     let interruptedCleanly = false;
+    let settledFailure: Error | undefined;
+    let commitManagedTurn: ((saveRestartPosition: boolean) => Promise<void>) | undefined;
     let releaseToolProjection: (() => void) | undefined;
     // Whether the reply to a peer exists is decided per turn.
     this.permissionEnforcer.beginTurn(options?.peerTurn === true, checkpointedApprovals, managed);
@@ -395,6 +397,48 @@ export class Session extends SessionBase {
       const runOptions = trackedJournal
         ? { ...options, executionJournal: trackedJournal }
         : options;
+      if (managedProvider?.continuation === 'live-process' && fence) {
+        const admitted = fence;
+        commitManagedTurn = async (saveRestartPosition) => {
+          const history = this.agent.getHistory();
+          const tools = this.agent.getOfferedToolSchemas();
+          const settled = { settledActions: [...settledActions], frameIds: [...settledFrames] };
+          const binding = this.managedContinuation.commit(admitted, {
+            provider: this.aiProvider,
+            model: this.model,
+            history,
+            tools,
+            ...settled,
+          });
+          if (
+            saveRestartPosition &&
+            binding &&
+            typeof managedProvider.captureRestartPosition === 'function' &&
+            typeof seal === 'function' &&
+            restartHost &&
+            hostJournal?.read
+          ) {
+            try {
+              restartHost.assertWriter(this.sessionId);
+              const checkpoint = await createManagedRestartCheckpoint({
+                snapshot: this.getConversationSnapshot(),
+                provider: managedProvider,
+                model: this.model,
+                binding,
+                tools,
+                readJournal: hostJournal.read.bind(hostJournal),
+                ...settled,
+              });
+              if (checkpoint && this.managedContinuation.isCurrent(binding)) {
+                restartHost.assertWriter(this.sessionId);
+                await seal(checkpoint);
+              }
+            } catch {
+              // A saved turn can continue live when its restart position cannot be attested.
+            }
+          }
+        };
+      }
       const response = await executeRun(
         message,
         rawInput,
@@ -413,6 +457,9 @@ export class Session extends SessionBase {
               },
               onInterrupted: () => {
                 interruptedCleanly = true;
+              },
+              onSettledFailure: (error) => {
+                settledFailure = error;
               },
               assertActive: () => {
                 if (!this.turnClaim.holds(controller))
@@ -448,44 +495,7 @@ export class Session extends SessionBase {
       this.setPending(undefined);
       this.commitConversation();
       this.messageCount += 1;
-      if (managedProvider?.continuation === 'live-process') {
-        const history = this.agent.getHistory();
-        const tools = this.agent.getOfferedToolSchemas();
-        const settled = { settledActions: [...settledActions], frameIds: [...settledFrames] };
-        const binding = this.managedContinuation.commit(fence!, {
-          provider: this.aiProvider,
-          model: this.model,
-          history,
-          tools,
-          ...settled,
-        });
-        if (
-          binding &&
-          typeof managedProvider.captureRestartPosition === 'function' &&
-          typeof seal === 'function' &&
-          restartHost &&
-          hostJournal?.read
-        ) {
-          try {
-            restartHost.assertWriter(this.sessionId);
-            const checkpoint = await createManagedRestartCheckpoint({
-              snapshot: this.getConversationSnapshot(),
-              provider: managedProvider,
-              model: this.model,
-              binding,
-              tools,
-              readJournal: hostJournal.read.bind(hostJournal),
-              ...settled,
-            });
-            if (checkpoint && this.managedContinuation.isCurrent(binding)) {
-              restartHost.assertWriter(this.sessionId);
-              await seal(checkpoint);
-            }
-          } catch {
-            // The turn is already saved. If restart cannot be attested, keep only live continuation.
-          }
-        }
-      }
+      await commitManagedTurn?.(true);
       return response;
     } catch (error) {
       if (error instanceof ExecutionSuspendedError) {
@@ -495,23 +505,12 @@ export class Session extends SessionBase {
         this.setPending(unfinishedExecution(this.agent.getHistory(), undefined, new Set()));
       }
       const saved = this.saveAfterFailure(error);
-      // The provider stopped the cancelled turn and kept its process, and the turn's records are
-      // saved: the conversation continues from them.
-      if (
-        interruptedCleanly &&
-        managedProvider?.continuation === 'live-process' &&
-        signal.aborted &&
-        this.pendingExecution === undefined &&
-        saved
-      )
-        this.managedContinuation.commit(fence!, {
-          provider: this.aiProvider,
-          model: this.model,
-          history: this.agent.getHistory(),
-          tools: this.agent.getOfferedToolSchemas(),
-          settledActions: [...settledActions],
-          frameIds: [...settledFrames],
-        });
+      if (saved && this.pendingExecution === undefined) {
+        if (settledFailure !== undefined && error === settledFailure && !signal.aborted)
+          await commitManagedTurn?.(true);
+        else if (interruptedCleanly && signal.aborted)
+          await commitManagedTurn?.(false);
+      }
       throw error;
     } finally {
       releaseToolProjection?.();

@@ -13,6 +13,8 @@ export type TExecutionSealReason = 'completed' | 'failed' | 'abandoned';
 
 export interface IManagedRestartCheckpoint {
   readonly version: 1 | 2;
+  /** A verified terminal failure forms a distinct boundary from a successful reply. */
+  readonly outcome?: 'settled-failure';
   readonly executionId: string;
   readonly cwd: string;
   readonly provider: string;

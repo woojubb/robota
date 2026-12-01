@@ -71,10 +71,21 @@ export type TManagedTurnResult = Pick<IAssistantMessage, 'id' | 'role' | 'timest
   parts?: never;
 };
 
+/** The adapter's positively identified terminal rejection before tool work. */
+export interface IManagedTurnFailure {
+  readonly kind: 'api-rejected';
+  readonly messageId: string;
+}
+
 /** Host-owned operations available only while the session turn is active. */
 export interface IManagedTurnHost {
   readonly signal: AbortSignal;
   emit(event: TManagedTurnEvent): Promise<void>;
+  /**
+   * Report a positively verified terminal native rejection before any tool work. Throw the returned
+   * error to end the turn. The host independently checks the turn and owns the committed failure.
+   */
+  settleFailure?(failure: IManagedTurnFailure): Error;
   /**
    * The host journals and validates the complete frame before admitting any of its effects.
    * Receipts are returned only after the corresponding results are durable.
@@ -97,6 +108,8 @@ export interface IManagedTurnAdmission {
    * after the turn's records are in the conversation store.
    */
   onInterrupted?(): void;
+  /** Called after an attested native failure has been recorded by the host. */
+  onSettledFailure?(error: Error): void;
 }
 
 /** A provider that owns its native run and submits each complete tool batch to the host. */

@@ -7,6 +7,7 @@ import { ExecutionRecoveryError, FunctionTool, isManagedRunProvider } from '@rob
 import type {
   IManagedRunProvider,
   IManagedTurnHost,
+  IManagedTurnInput,
   TManagedToolBatch,
   TManagedTurnResult,
 } from '@robota-sdk/agent-core';
@@ -320,6 +321,119 @@ describe('a managed turn through the durable journal', () => {
         },
       }),
     ).rejects.toMatchObject({ code: 'sealed' });
+  });
+
+  it.each(['same process', 'reopened process', 'altered saved failure'] as const)(
+    'uses only matching native failure evidence in the %s',
+    async (mode) => {
+      const position = {
+        nativeSessionId: 'native-session',
+        nativeMessageId: 'native-error',
+        nativeTranscriptDigest: 'a'.repeat(64),
+      };
+      const sessionStore = new NodeSessionStore(baseDir, { sealing: 'plain' });
+      const writer = { assertManagedRestartWriter: () => undefined };
+      const managed = {
+        continuation: 'live-process' as const,
+        restartFromCheckpoint: true as const,
+        captureRestartPosition: (binding: { revision: number }) =>
+          binding.revision === 1 ? position : undefined,
+      };
+      const continuation = vi.fn(async (_input: IManagedTurnInput) => answer('follow-up'));
+      const first = process_(
+        async (input, host) => {
+          if (input.binding.revision === 0) {
+            if (!host.settleFailure) throw new Error('Host does not accept terminal failures');
+            throw host.settleFailure({ kind: 'api-rejected', messageId: position.nativeMessageId });
+          }
+          return continuation(input);
+        },
+        { sessionStore },
+        managed,
+      );
+
+      await expect(runJournaledTurn(first.session, first.journal, 'try', writer)).rejects.toThrow(
+        'The native API rejected the request (HTTP 400).',
+      );
+      expect(first.effect).not.toHaveBeenCalled();
+      expect(first.session.getPendingExecution()).toBeUndefined();
+      const saved = sessionStore.load(SESSION_ID);
+      if (saved.status !== 'valid') throw new Error('Expected saved conversation');
+      const failure = saved.record.messages.at(-1);
+      expect(failure).toMatchObject({
+        id: position.nativeMessageId,
+        role: 'assistant',
+        metadata: { managedTurnOutcome: 'settled-failure' },
+      });
+      const executionId = failure?.metadata?.executionId;
+      if (typeof executionId !== 'string') throw new Error('Expected journal identity');
+      expect(await first.journal.sealOf(executionId)).toMatchObject({
+        reason: 'failed',
+        records: 1,
+        managedCheckpoint: {
+          version: 2,
+          outcome: 'settled-failure',
+          binding: { revision: 1, actionFrontier: [], frameIds: [] },
+          position,
+        },
+      });
+      expect(await first.journal.unresolved()).toEqual([]);
+
+      let continuing = first;
+      if (mode !== 'same process') {
+        continuing = process_((input) => continuation(input), { sessionStore }, managed);
+        const restored =
+          mode === 'reopened process'
+            ? saved.record
+            : {
+                ...saved.record,
+                messages: saved.record.messages.map((message) =>
+                  message.id === position.nativeMessageId
+                    ? { ...message, content: 'The saved failure was altered.' }
+                    : message,
+                ),
+              };
+        continuing.session.restoreConversation(restored);
+      }
+      if (mode === 'altered saved failure') {
+        await expect(runJournaledTurn(continuing.session, continuing.journal, 'again', writer))
+          .rejects.toThrow('No verified native restart position is available');
+        expect(continuation).not.toHaveBeenCalled();
+        return;
+      }
+      await expect(
+        runJournaledTurn(continuing.session, continuing.journal, 'again', writer),
+      ).resolves.toBe('follow-up');
+      expect(continuation).toHaveBeenCalledOnce();
+      const nextInput = continuation.mock.calls[0]?.[0];
+      expect(nextInput?.binding.revision).toBe(1);
+      expect(nextInput?.restartPosition).toEqual(
+        mode === 'reopened process' ? position : undefined,
+      );
+    },
+  );
+
+  it('does not accept a reported terminal failure after host tool work', async () => {
+    const captureRestartPosition = vi.fn();
+    const p = process_(
+      async (_input, host) => {
+        await host.execute(frame('frame-1', 'call-1', 1));
+        if (!host.settleFailure) throw new Error('Host does not accept terminal failures');
+        throw host.settleFailure({ kind: 'api-rejected', messageId: 'native-error' });
+      },
+      { checkpointHistory: () => undefined },
+      { continuation: 'live-process', restartFromCheckpoint: true, captureRestartPosition },
+    );
+    const writer = { assertManagedRestartWriter: () => undefined };
+    await expect(runJournaledTurn(p.session, p.journal, 'try', writer)).rejects.toThrow(
+      'Managed provider reported an invalid terminal failure',
+    );
+    expect(p.effect).toHaveBeenCalledOnce();
+    expect(captureRestartPosition).not.toHaveBeenCalled();
+    await expect(runJournaledTurn(p.session, p.journal, 'again', writer)).rejects.toThrow(
+      'This conversation cannot continue',
+    );
+    expect(p.provider.run).toHaveBeenCalledOnce();
   });
 
   it('flushes an existing revocation after an interrupted directory sync', async () => {

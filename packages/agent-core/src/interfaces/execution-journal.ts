@@ -120,6 +120,7 @@ export type TExecutionJournalRecord = IJournalIdentity &
         checkpoint?: IExecutionRoundCheckpoint;
       })
     | (IJournalModelIdentity & { kind: 'model-failure'; error: { name: string; message: string } })
+    | (IJournalModelIdentity & { kind: 'managed-failure'; messageId: string })
     | (IJournalActionIdentity & {
         kind: 'tool-intent';
         parameters: TToolParameters;
