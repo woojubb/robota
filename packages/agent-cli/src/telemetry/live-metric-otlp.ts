@@ -158,7 +158,7 @@ export function projectLivePromptMetrics(
       group.inputTokens += call.promptTokens;
       group.outputTokens += call.completionTokens;
       const cost = call.modelId === undefined ? undefined
-        : calculateModelCost(call.modelId, call.promptTokens, call.completionTokens);
+        : calculateModelCost(call.modelId, call.promptTokens, call.completionTokens, call);
       if (cost === undefined) group.unpricedCalls += 1;
       else {
         group.pricedCalls += 1;

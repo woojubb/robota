@@ -3,13 +3,19 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { context, ROOT_CONTEXT, trace, TraceFlags } from '@opentelemetry/api';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
 import { InteractiveSession } from '@robota-sdk/agent-framework';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 import { createConfiguredNodeOtlpLiveTelemetryPort, createNodeOtlpLiveTracePort, resolveNodeOtlpLiveTraceEndpoint } from '../live-trace-otlp.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 const testHost = createTestFrameworkHost();
+
+beforeAll(() => {
+  registerModelPrices({ id: 'gpt-4o', inputPerMillion: 2.5, outputPerMillion: 10 });
+});
+afterAll(clearRegisteredModelPrices);
 
 const TRACE_ID = '1234567890abcdef1234567890abcdef';
 const ROOT_ID = '1234567890abcdef';
