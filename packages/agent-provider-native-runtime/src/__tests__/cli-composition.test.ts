@@ -1,5 +1,5 @@
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { composeNativeCli } from '../cli-composition.js';
 import { isLoopbackDestination } from '../native-process.js';
@@ -23,13 +23,36 @@ describe('the private CLI entry composition', () => {
   });
 
   it('binds the provider to the flag, else the environment, and leaves a missing root to the provider', () => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const native = (argv: string[], environment: Record<string, string>) =>
       composeNativeCli(argv, environment).providerDefinitions.at(-1)?.createProvider(PROFILE);
-    expect(native(['--native-root', '/flag'], {})?.validateConfig()).toBe(true);
-    expect(native([], { NATIVE_RUNTIME_ROOT: '/environment' })?.validateConfig()).toBe(true);
-    expect(native([], {})?.validateConfig()).toBe(false);
-    expect(native([], { NATIVE_RUNTIME_ROOT: ' ' })?.validateConfig()).toBe(false);
+    try {
+      expect(native(['--native-root', '/flag'], {})?.validateConfig()).toBe(true);
+      expect(native([], { NATIVE_RUNTIME_ROOT: '/environment' })?.validateConfig()).toBe(true);
+      expect(native([], {})?.validateConfig()).toBe(false);
+      expect(native([], { NATIVE_RUNTIME_ROOT: ' ' })?.validateConfig()).toBe(false);
+    } finally {
+      platform.mockRestore();
+    }
   });
+
+  it.each(['linux', 'win32'] as const)(
+    'reports unavailable isolation when selected on %s',
+    (host) => {
+      const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue(host);
+      try {
+        const { providerDefinitions } = composeNativeCli(['node', 'entry'], {});
+        const native = providerDefinitions.find(
+          ({ type }) => type === NATIVE_RUNTIME_PROVIDER_TYPE,
+        );
+        expect(() => native?.createProvider(PROFILE)).toThrow(
+          `no supported process sandbox exists on ${host}`,
+        );
+      } finally {
+        platform.mockRestore();
+      }
+    },
+  );
 
   it('recognizes a base URL on this machine, which needs no other network', () => {
     expect(isLoopbackDestination('http://127.0.0.1:4100')).toBe(true);

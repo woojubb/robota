@@ -52,7 +52,8 @@ offered to other users.
   as a clean stop, in time, is a violation like any other.
 - A refusal that can be decided before a process starts or receives input is decided there: earlier
   conversation in a first turn, a continuation the connection cannot fence, missing credentials, an
-  unmappable tool set, an unverified executable, an unsupported platform.
+  unmappable tool set or an unverified executable. Selecting the provider reports a platform without
+  a supported process sandbox before a turn can run.
 - A native process that speaks or calls back while no turn is active is in violation: the connection
   closes and nothing continues on it.
 - A frame naming a tool the host did not offer is refused before any host effect; at most a native

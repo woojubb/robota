@@ -1,6 +1,6 @@
 import type { IManagedRunProvider, IProviderDefinition } from '@robota-sdk/agent-core';
 
-import { isLoopbackDestination } from './native-process.js';
+import { assertSandboxAvailable, isLoopbackDestination } from './native-process.js';
 import {
   NativeRuntimeProvider,
   type INativeRuntimeProviderOptions,
@@ -30,14 +30,16 @@ export function createNativeRuntimeProviderDefinition(
     category: 'cloud-paid',
     requiresApiKey: true,
     destinationEnvironment: [],
-    createProvider: (config) =>
-      new NativeRuntimeProvider({
+    createProvider: (config) => {
+      assertSandboxAvailable(config.name);
+      return new NativeRuntimeProvider({
         ...options,
         network:
           options.network ?? (isLoopbackDestination(config.baseURL) ? 'loopback' : 'model-service'),
         name: config.name,
         credential: config.apiKey,
         ...(config.baseURL !== undefined ? { baseURL: config.baseURL } : {}),
-      }),
+      });
+    },
   };
 }
