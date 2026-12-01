@@ -402,7 +402,13 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       mkdirSync(dirname(artifact), { recursive: true });
       writeFileSync(artifact, CANARY);
     }
-    mkdirSync(join(journals, 'empty-session'));
+    const scaffold = join(
+      journals,
+      'empty-session',
+      'native',
+      '4459df06-a299-4877-954a-fd09aeb36a31',
+    );
+    mkdirSync(scaffold, { mode: 0o700, recursive: true });
     const current = () => resolveCliRuntimeContext({
       productConfig: runtime.config,
       environment: runtime.environment,
@@ -422,7 +428,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     expect(readFileSync(managed, 'utf8')).toBe(CANARY);
     expect(readFileSync(native, 'utf8')).toBe(CANARY);
 
-    // The owner removed the data they reviewed. Empty journal directories do not block activation.
+    // The owner removed the data they reviewed. A failed native launch's empty scaffold can stay.
     rmSync(join(journals, 'managed-session'), { recursive: true });
     rmSync(join(journals, 'native-session'), { recursive: true });
     expect((await secure(['enable'], 'y', undefined, {
@@ -430,6 +436,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       interactive: false,
     })).code).toBe(0);
     expect(current().conversationMode).toBe('secure');
+    expect(readdirSync(scaffold)).toEqual([]);
   });
 
   it.each([true, false])('preserves legacy managed data during secure migrate, dry run %s', async (dryRun) => {
