@@ -1885,9 +1885,6 @@ importers:
 
   packages/agent-provider-native-runtime:
     dependencies:
-      '@robota-sdk/agent-cli':
-        specifier: workspace:^
-        version: link:../agent-cli
       '@robota-sdk/agent-core':
         specifier: npm:@robota-sdk/agent-core@3.3.5
         version: 3.3.5

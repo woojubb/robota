@@ -18,8 +18,9 @@ before every turn. A host passes the same directory as `nativeRoot`.
 
 ## CLI entry
 
-The published CLI never imports this package. `src/cli-entry.ts` starts the CLI from source with the
-built-in provider definitions plus the native-runtime one, bound to the install root:
+The workspace launcher starts the CLI from source with the built-in provider definitions and the
+native-runtime definition bound to the install root. A scoped install needs both the CLI and the
+native provider:
 
 ```sh
 pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <dir>
