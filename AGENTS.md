@@ -31,7 +31,7 @@ or dates; when the contract changes, rewrite the existing sentence instead of ap
 
 ## Checks
 
-During implementation, check each meaningful behavior early with a fast, focused check; isolate failures and group fixes before pushing to rerun long CI. Keep final PR CI focused on integration. For CLI runtime changes, personally run the actual source CLI with disposable HOME and PRODUCT_USER_STATE_DIR, submit a normal prompt and a slash command, and verify session initialization and completed responses; record the exact commit, invocations, provider mode and results in the issue/PR. Scripts and tests that run the CLI also use disposable HOME and PRODUCT_USER_STATE_DIR. Run each verification once and repeat it only to investigate a failure; do not run heavy suites in parallel on one machine. Before a long cycle (release, publish, a chain of PRs), check every prerequisite that could force a second pass, then run it once.
+During implementation, check each meaningful behavior early with a fast, focused check; isolate failures and group fixes before pushing to rerun long CI. Keep final PR CI focused on integration. For CLI runtime changes, use the [CLI wire replay](packages/agent-cli/src/__tests__/cli-wire-replay.test.ts) to verify session startup, a normal prompt and a slash command through scripts/dev/agent --workspace-sdk. Keep HOME and PRODUCT_USER_STATE_DIR disposable in every CLI check. Record the exact commit, invocations, provider mode and results in the issue or PR. Run each verification once and repeat it only to investigate a failure; do not run heavy suites in parallel on one machine. Before a long cycle (release, publish, a chain of PRs), check every prerequisite that could force a second pass, then run it once.
 
 ## Non-obvious facts
 
