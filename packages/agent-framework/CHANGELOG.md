@@ -1,5 +1,21 @@
 # @robota-sdk/agent-framework
 
+## 3.3.8
+### Patch Changes
+
+- c9d727e: Model prices now come from a registry that each provider fills for its own models. `MODEL_PRICES` remains a deprecated view of the registry for existing SDK consumers. Claude, OpenAI and Gemini register their list prices when a provider or definition is created. Models without a registered price have no estimated cost. A model with prompt-length pricing (Haiku 5.5) is priced per request. `/cost` leaves its turn unpriced when only turn totals are available.
+- b1be823: The headless channel and the terminal UI accept a managed-run provider together with the durable execution journal its turns are recorded in and the model-step helper provider for its side requests, and pass both to the session they build, as the served runtime host already did. A host can now run a managed provider in print mode and in the interactive terminal.
+- c9d727e: Costs now price prompt-cache reads and writes at the rates each provider registers, and a part of the prompt with no declared cache rate bills at the input rate. Usage carries the cache write count beside the read count through the provider call, the session observation and the persisted trace. Gemini usage now counts thinking tokens as output, so those calls are priced instead of rejected, and reports cached prompt tokens as cache reads. These packages ship together.
+- Updated dependencies [c9d727e]
+- Updated dependencies [ecdf682]
+- Updated dependencies [b1be823]
+- Updated dependencies [b1be823]
+- Updated dependencies [daf9fbd]
+- Updated dependencies [c9d727e]
+  - @robota-sdk/agent-core@3.3.5
+  - @robota-sdk/agent-session@3.3.1
+  - @robota-sdk/agent-interface@3.3.4
+
 ## 3.3.7
 ### Patch Changes
 

@@ -1,5 +1,19 @@
 # @robota-sdk/agent-ui-terminal
 
+## 3.3.1
+### Patch Changes
+
+- b1be823: The headless channel and the terminal UI accept a managed-run provider together with the durable execution journal its turns are recorded in and the model-step helper provider for its side requests, and pass both to the session they build, as the served runtime host already did. A host can now run a managed provider in print mode and in the interactive terminal.
+- Updated dependencies [c9d727e]
+- Updated dependencies [b1be823]
+- Updated dependencies [b1be823]
+- Updated dependencies [daf9fbd]
+- Updated dependencies [b1be823]
+- Updated dependencies [c9d727e]
+  - @robota-sdk/agent-core@3.3.5
+  - @robota-sdk/agent-framework@3.3.8
+  - @robota-sdk/agent-interface@3.3.4
+
 ## 3.3.0
 ### Minor Changes
 
