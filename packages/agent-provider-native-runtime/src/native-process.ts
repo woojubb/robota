@@ -19,29 +19,38 @@ const PROCESS_TABLE = '/bin/ps';
  */
 export type TNativeNetwork = 'loopback' | 'model-service';
 
-const LOOPBACK_HOSTS = ['127.0.0.1', '[::1]', 'localhost'];
+const MODEL_SERVICE_ORIGIN = 'https://api.anthropic.com';
 
-/** Whether `baseURL` names this machine, so the native process needs no other network. */
+/** An HTTP API root on a literal loopback address with an explicit, non-default port. */
 export function isLoopbackDestination(baseURL: string | undefined): boolean {
   if (baseURL === undefined || !URL.canParse(baseURL)) return false;
-  return LOOPBACK_HOSTS.includes(new URL(baseURL).hostname);
+  const url = new URL(baseURL);
+  return (
+    url.protocol === 'http:' &&
+    (url.hostname === '127.0.0.1' || url.hostname === '[::1]') &&
+    url.port !== '' &&
+    url.port !== '0' &&
+    (baseURL === url.origin || baseURL === url.origin + '/')
+  );
 }
 
-/** The destination the credential is bound to; anything else is refused before a launch. */
-export function checkedDestination(provider: string, baseURL: string | undefined): URL | undefined {
-  if (baseURL === undefined) return undefined;
-  let url: URL;
-  try {
-    url = new URL(baseURL);
-  } catch {
-    throw refusal(provider, 'the configured base URL is not a URL');
+/** Bind the credential destination before the runtime or its launcher can be loaded. */
+export function checkedDestination(
+  provider: string,
+  baseURL: string | undefined,
+  network: TNativeNetwork = 'model-service',
+): URL | undefined {
+  if (network === 'loopback') {
+    if (baseURL !== undefined && isLoopbackDestination(baseURL)) return new URL(baseURL);
+    throw refusal(provider, 'use an HTTP loopback IP root with an explicit test port');
   }
-  const loopback = LOOPBACK_HOSTS.includes(url.hostname);
-  if (url.username !== '' || url.password !== '')
-    throw refusal(provider, 'the configured base URL must not carry credentials');
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
-    throw refusal(provider, 'the credential is sent only over HTTPS or to this machine');
-  return url;
+  if (baseURL === undefined) return undefined;
+  if (baseURL === MODEL_SERVICE_ORIGIN || baseURL === MODEL_SERVICE_ORIGIN + '/')
+    return new URL(baseURL);
+  throw refusal(
+    provider,
+    'the native model service requires https://api.anthropic.com/ or no base URL',
+  );
 }
 
 /**

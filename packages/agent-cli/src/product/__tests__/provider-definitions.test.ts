@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
+
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -218,6 +220,56 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       } finally {
         versions.mockRestore();
       }
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  it('keeps the dedicated fixture credential out of generic provider resolution after settings merge', () => {
+    const folder = join(cwd, 'fixture-environment');
+    mkdirSync(folder);
+    const endpoint = 'http://127.0.0.1:4100/';
+    const runtime = createTestProductRuntime('test-product', {
+      HOME: folder,
+      NATIVE_RUNTIME_ROOT: '/fixture/runtime',
+      NATIVE_RUNTIME_LOOPBACK_ENDPOINT: endpoint,
+      NATIVE_RUNTIME_LOOPBACK_TOKEN: 'synthetic-private-value',
+    });
+    const initial = join(folder, 'initial.json');
+    const override = join(folder, 'override.json');
+    writeFileSync(initial, JSON.stringify({
+      currentProvider: 'fixture',
+      providers: {
+        fixture: {
+          type: 'native-runtime',
+          model: 'fixture-model',
+          baseURL: endpoint,
+          apiKey: '$ENV:NATIVE_RUNTIME_LOOPBACK_TOKEN',
+        },
+      },
+    }));
+    writeFileSync(override, JSON.stringify({ providers: { fixture: { type: 'openai' } } }));
+    const nativeSource = createNodeHostSettingsSource('user', initial);
+    const sources = [nativeSource, createNodeHostSettingsSource('user', override)];
+    const definitions = conversationProviderDefinitions(runtime.environment, sources);
+
+    const config = readCliProviderSettings(runtime, sources, definitions);
+    expect(config).toMatchObject({
+      name: 'openai',
+      apiKeyEnv: 'NATIVE_RUNTIME_LOOPBACK_TOKEN',
+      apiKey: undefined,
+    });
+    expect(runtime.environment).not.toHaveProperty('NATIVE_RUNTIME_LOOPBACK_TOKEN');
+    expect(runtime.environment).not.toHaveProperty('NATIVE_RUNTIME_LOOPBACK_ENDPOINT');
+
+    const native = definitions.find(({ type }) => type === 'native-runtime');
+    expect(native).toBeDefined();
+    const nativeConfig = readCliProviderSettings(runtime, [nativeSource], definitions);
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    try {
+      expect(() => native?.createProvider(nativeConfig)).toThrow(
+        'reserved for the owner-local native fixture',
+      );
     } finally {
       platform.mockRestore();
     }

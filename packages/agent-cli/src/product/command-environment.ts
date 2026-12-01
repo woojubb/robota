@@ -15,6 +15,23 @@ import {
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
 
+export const NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV = 'NATIVE_RUNTIME_LOOPBACK_ENDPOINT';
+export const NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV = 'NATIVE_RUNTIME_LOOPBACK_TOKEN';
+
+export const NATIVE_FIXTURE_ENVIRONMENT = [
+  NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV,
+  NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV,
+] as const;
+
+/** The private native fixture inputs are unavailable to generic resolution or inheritance. */
+export function withoutNativeFixtureEnvironment(
+  snapshot: Readonly<Record<string, string | undefined>>,
+): Record<string, string | undefined> {
+  const environment = { ...snapshot };
+  for (const name of NATIVE_FIXTURE_ENVIRONMENT) delete environment[name];
+  return environment;
+}
+
 function referencedName(value: string | undefined): string | undefined {
   if (value?.startsWith(ENV_REFERENCE_PREFIX) !== true) return undefined;
   const name = value.slice(ENV_REFERENCE_PREFIX.length).trim();
@@ -55,7 +72,7 @@ export function commandEnvironmentAllowList(
 }
 
 /** Names this process withheld from its commands; process-wide, like the environment it edits. */
-const withheldFromCommands = new Set<string>();
+const withheldFromCommands = new Set<string>(NATIVE_FIXTURE_ENVIRONMENT);
 
 /** Removes runtime-owned values from live inheritance and records them for snapshot commands. */
 export function withholdEnvironmentVariables(
@@ -83,9 +100,12 @@ export function withholdProviderCredentials(
 ): readonly string[] {
   const allowed = commandEnvironmentAllowList(settingsSources);
   return withholdEnvironmentVariables(
-    providerCredentialVariables(settingsSources, providerDefinitions).filter(
-      (name) => !allowed.has(name),
-    ),
+    [
+      ...NATIVE_FIXTURE_ENVIRONMENT,
+      ...providerCredentialVariables(settingsSources, providerDefinitions).filter(
+        (name) => !allowed.has(name),
+      ),
+    ],
     environment,
   );
 }

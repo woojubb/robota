@@ -2,7 +2,6 @@ import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/bui
 import { describe, expect, it, vi } from 'vitest';
 
 import { composeNativeCli } from '../cli-composition.js';
-import { isLoopbackDestination } from '../native-process.js';
 import { NATIVE_RUNTIME_PROVIDER_TYPE } from '../provider-definition.js';
 
 const PROFILE = {
@@ -59,11 +58,57 @@ describe('the private CLI entry composition', () => {
     },
   );
 
-  it('recognizes a base URL on this machine, which needs no other network', () => {
-    expect(isLoopbackDestination('http://127.0.0.1:4100')).toBe(true);
-    expect(isLoopbackDestination('http://localhost:4100/v1')).toBe(true);
-    expect(isLoopbackDestination('https://api.example.com')).toBe(false);
-    expect(isLoopbackDestination(undefined)).toBe(false);
-    expect(isLoopbackDestination('not a url')).toBe(false);
+  it('refuses a loopback profile without a host grant', () => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    try {
+      const { providerDefinitions } = composeNativeCli(
+        ['node', 'entry', '--native-root', '/owner/root'],
+        {},
+      );
+      expect(() =>
+        providerDefinitions.at(-1)?.createProvider({
+          ...PROFILE,
+          baseURL: 'http://127.0.0.1:4100',
+        }),
+      ).toThrow('the native model service requires');
+    } finally {
+      platform.mockRestore();
+    }
   });
+  it('uses the fixture credential only for the private entry and the exact referenced endpoint', () => {
+    const endpoint = 'http://127.0.0.1:4100/';
+    const credentialEnv = 'OWNER_NATIVE_FIXTURE_TOKEN';
+    const { providerDefinitions } = composeNativeCli(
+      ['node', 'entry'],
+      { NATIVE_RUNTIME_ROOT: '/fixture/runtime' },
+      undefined,
+      { endpoint, credential: 'synthetic-fixture-credential', credentialEnv },
+    );
+    const fixture = providerDefinitions.at(-1);
+    const config = {
+      name: 'native-runtime',
+      model: 'fixture-model',
+      baseURL: endpoint,
+      apiKeyEnv: credentialEnv,
+    };
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    try {
+      expect(fixture?.requiresApiKey).toBeUndefined();
+      expect(fixture?.createProvider(config).validateConfig()).toBe(true);
+      for (const override of [
+        { baseURL: 'http://127.0.0.1:4100' },
+        { baseURL: 'http://127.0.0.1:4101/' },
+        { baseURL: 'https://api.anthropic.com/' },
+        { apiKeyEnv: 'OTHER_FIXTURE_TOKEN' },
+        { apiKey: 'a-generic-resolver-value' },
+        { apiKeyRef: { service: 'fixture-service', account: 'fixture-account' } },
+      ])
+        expect(() => fixture?.createProvider({ ...config, ...override })).toThrow(
+          'the native fixture requires its exact endpoint',
+        );
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
 });

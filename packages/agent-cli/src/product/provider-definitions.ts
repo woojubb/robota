@@ -6,6 +6,8 @@ import {
 } from '@robota-sdk/agent-provider-native-runtime';
 import { readMergedProviderSettings, type TSettingsSource } from '@robota-sdk/agent-framework';
 
+import { NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV } from './command-environment.js';
+
 import type { INativeRuntimeProviderOptions } from '@robota-sdk/agent-provider-native-runtime';
 import type { IProviderDefinition, TProviderDefinition } from '@robota-sdk/agent-core';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
@@ -51,6 +53,7 @@ export function conversationProviderDefinitions(
     ...definitions,
     createNativeRuntimeProviderDefinition({
       nativeRoot,
+      reservedCredentialEnv: NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV,
       ...(restartStorage === undefined ? {} : { restartStorage }),
     }),
   ];

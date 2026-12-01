@@ -1,6 +1,9 @@
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 
-import { createNativeRuntimeProviderDefinition } from './provider-definition.js';
+import {
+  createNativeRuntimeProviderDefinition,
+  type INativeRuntimeLoopbackFixture,
+} from './provider-definition.js';
 import type { INativeRestartStorage } from './native-restart.js';
 
 import type { TProviderDefinition } from '@robota-sdk/agent-core';
@@ -23,6 +26,7 @@ export function composeNativeCli(
   argv: readonly string[],
   environment: Readonly<Record<string, string | undefined>>,
   restartStorage?: INativeRestartStorage,
+  loopbackFixture?: INativeRuntimeLoopbackFixture,
 ): INativeCliComposition {
   const rest: string[] = [];
   let nativeRoot: string | undefined;
@@ -43,6 +47,7 @@ export function composeNativeCli(
       createNativeRuntimeProviderDefinition({
         nativeRoot: root === undefined || root.trim() === '' ? undefined : root,
         ...(restartStorage === undefined ? {} : { restartStorage }),
+        ...(loopbackFixture === undefined ? {} : { loopbackFixture }),
         // The owner's own terminal is where a failed native start can be diagnosed.
         onStderr: (text) => process.stderr.write(`native-runtime: ${text}`),
       }),
