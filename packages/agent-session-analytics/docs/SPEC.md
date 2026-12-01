@@ -25,8 +25,8 @@ lifecycle/persistence (`agent-session`) and from any CLI shell.
 - For an explicit OTLP usage export, this package only projects normalized, de-duplicated stored
   observations and root-validated provider calls into separate content-free aggregate snapshots,
   emitting Gauges rather than additive Sums so repeating an export cannot claim new usage or add
-  call totals to turn totals; unknown cost and token splits stay separately visible
-  instead of becoming invented zero-priced usage. Network delivery belongs to the CLI, never to this
+  call totals to turn totals. Provider-reported charges retain their billed provenance, while
+  list-price estimates, unknown costs, and unknown token splits stay distinguishable. Network delivery belongs to the CLI, never to this
   pure package.
 - Explicit prompt-root trace projection reads only canonical observations carrying a complete, valid
   root identity, cannot infer roots from legacy summaries or tool events, and excludes duplicate or

@@ -1,9 +1,9 @@
 import { createOpenAIProviderDefinition } from '../openai/index';
+import { OPENROUTER_BASE_URL } from '../openai/openrouter-charge';
 import { probeOpenAICompatibleProfile } from '../openai-compatible/index';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 
-const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 const OPENROUTER_DEFAULT_MODEL = 'anthropic/claude-sonnet-4.6';
 const OPENROUTER_API_KEY_REFERENCE = '$ENV:OPENROUTER_API_KEY';
 const OPENROUTER_AUTH_DOCUMENTATION = 'https://openrouter.ai/docs/guides/overview/auth/oauth';

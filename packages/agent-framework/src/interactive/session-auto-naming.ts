@@ -17,11 +17,11 @@
  */
 
 import {
-  calculateModelCost,
   isManagedRunProvider,
   verifiedProviderCallUsage,
 } from '@robota-sdk/agent-core';
 
+import { providerUsageCost } from './interactive-session-usage-observation.js';
 import { generateSessionNameResponse } from './session-naming.js';
 
 import type { IAIProvider, TExecutionProvider, TUniversalMessage } from '@robota-sdk/agent-core';
@@ -65,11 +65,7 @@ function titleUsage(response: TUniversalMessage, providerId: string): TTitleUsag
 
   const model = response.metadata?.['model'];
   const modelId = typeof model === 'string' && model.trim() ? model : undefined;
-  const costUsd =
-    modelId === undefined
-      ? undefined
-      : calculateModelCost(modelId, promptTokens, completionTokens, usage);
-  const priced = costUsd !== undefined && Number.isFinite(costUsd) && costUsd >= 0;
+  const costUsd = providerUsageCost(modelId, promptTokens, completionTokens, usage);
   return {
     kind: 'exact',
     scope: 'turn',
@@ -79,7 +75,7 @@ function titleUsage(response: TUniversalMessage, providerId: string): TTitleUsag
     contextUsedTokens: 0,
     contextMaxTokens: 0,
     contextUsedPercentage: 0,
-    ...(priced ? { costStatus: 'estimated', costUsd } : { costStatus: 'unknown' }),
+    ...(costUsd !== undefined ? { costStatus: 'estimated', costUsd } : { costStatus: 'unknown' }),
     source: { scope: 'tool', id: 'session-title', label: 'Session title' },
     providerId,
     ...(modelId !== undefined && { modelId }),

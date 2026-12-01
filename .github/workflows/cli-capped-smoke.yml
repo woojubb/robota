@@ -1,0 +1,53 @@
+name: Capped source CLI smoke
+
+on:
+  schedule:
+    - cron: '23 6 * * 2'
+  workflow_run:
+    workflows: ['Release — Bun binaries']
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: >-
+      vars.ROBOTA_LIVE_MESSAGES_ENABLED == 'true' && github.run_attempt == '1' &&
+      (github.event_name == 'schedule' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.run_attempt == 1 &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind the smoke to the tagged source on main
+        if: github.event_name == 'workflow_run'
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+[0-9A-Za-z.+-]*$ && "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$RELEASE_SHA"
+          git merge-base --is-ancestor "$RELEASE_SHA" refs/remotes/origin/main
+          git checkout --detach "$RELEASE_SHA"
+          test -f scripts/harness/cli-replay-smoke.mjs
+      - uses: ./.github/actions/ci-setup
+      - name: Run the capped smoke and post the estimate
+        env:
+          ROBOTA_LIVE_MESSAGES_CONTRACT: ${{ vars.ROBOTA_LIVE_MESSAGES_CONTRACT }}
+          ROBOTA_LIVE_MESSAGES_API_KEY: ${{ secrets.ROBOTA_LIVE_MESSAGES_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          head_sha="$(git rev-parse HEAD)"
+          report="$(node scripts/harness/cli-replay-smoke.mjs --live)"
+          printf 'Source commit: %s\n\n%s\n' "$head_sha" "$report" | tee -a "$GITHUB_STEP_SUMMARY"

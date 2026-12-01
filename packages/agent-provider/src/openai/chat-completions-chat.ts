@@ -1,4 +1,4 @@
-import { toProviderError } from '@robota-sdk/agent-core';
+import { attestProviderBilledCost, toProviderError } from '@robota-sdk/agent-core';
 import {
   observeProviderNativeRawPayloadStream,
   toOpenAICompatibleToolChoice,
@@ -7,6 +7,7 @@ import {
 import { extraBodyWire } from './extra-body';
 import { convertToOpenAIMessages, convertToOpenAITools } from './message-converter';
 import { buildOpenAIChatResponseFormat, mergeChatResponseFormat } from './openai-request-format';
+import { openRouterChargeReader } from './openrouter-charge';
 import { parallelToolCallsWire } from './parallel-tool-policy';
 import {
   awaitWithProviderRequestId,
@@ -61,9 +62,12 @@ export async function chatWithOpenAIChatCompletions(
       payload: requestParams,
     });
     const requestOptions = openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders);
-    const response = requestOptions
-      ? await client.chat.completions.create(requestParams, requestOptions)
-      : await client.chat.completions.create(requestParams);
+    const { data: response, responseUrl, providerRequestId } = await awaitWithProviderRequestId(
+      requestOptions
+        ? client.chat.completions.create(requestParams, requestOptions)
+        : client.chat.completions.create(requestParams),
+    );
+    const billedCostUsd = openRouterChargeReader(client.baseURL, responseUrl)?.(response.usage);
     input.chatOptions?.onProviderNativeRawPayload?.({
       provider: 'openai',
       apiSurface: 'chat-completions',
@@ -72,7 +76,7 @@ export async function chatWithOpenAIChatCompletions(
     });
     const message = input.responseParser.parseResponse(response);
     const reportedModel = response.model;
-    return withProviderRequestId(
+    const reply = withProviderRequestId(
       {
         ...message,
         metadata: {
@@ -83,8 +87,9 @@ export async function chatWithOpenAIChatCompletions(
               : requestParams.model,
         },
       },
-      readOpenAIRequestId(response),
+      providerRequestId ?? readOpenAIRequestId(response),
     );
+    return attestProviderBilledCost(reply, billedCostUsd);
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI chat failed');
   }
@@ -109,26 +114,80 @@ export async function* chatStreamWithOpenAIChatCompletions(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const { data: stream, providerRequestId } = await awaitWithProviderRequestId(
-      client.chat.completions.create(
-        requestParams,
-        openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders),
-      ),
+    const { stream, providerRequestId, charge } = await startChatCompletionStream(
+      client,
+      input,
+      requestParams,
     );
 
-    for await (const chunk of observeProviderNativeRawPayloadStream(stream, {
-      provider: 'openai',
-      apiSurface: 'chat-completions',
-      onProviderNativeRawPayload: input.chatOptions?.onProviderNativeRawPayload,
-    })) {
-      const universalMessage = input.responseParser.parseStreamingChunk(chunk);
-      if (universalMessage) {
-        yield withProviderRequestId(universalMessage, providerRequestId);
+    let yieldedCharge = false;
+    for await (const chunk of stream) {
+      const message = input.responseParser.parseStreamingChunk(chunk);
+      if (!message) continue;
+      const reply = withProviderRequestId(message, providerRequestId);
+      // Only the first terminal usage chunk may carry the per-request charge.
+      if (!yieldedCharge && charge.chunk === chunk && chunk.usage) {
+        yieldedCharge = true;
+        yield attestProviderBilledCost(
+          {
+            ...reply,
+            metadata: {
+              ...reply.metadata,
+              model: chunk.model || requestParams.model,
+              usageProvenance:
+                chunk.usage.prompt_tokens !== undefined &&
+                chunk.usage.completion_tokens !== undefined &&
+                chunk.usage.total_tokens !== undefined
+                  ? 'complete'
+                  : 'partial',
+            },
+          },
+          charge.cost,
+        );
+      } else {
+        yield reply;
       }
     }
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI stream failed');
   }
+}
+
+async function startChatCompletionStream(
+  client: OpenAI,
+  input: IOpenAIChatCompletionsOptions,
+  requestParams: OpenAI.Chat.ChatCompletionCreateParamsStreaming,
+) {
+  const { data, providerRequestId, responseUrl } = await awaitWithProviderRequestId(
+    client.chat.completions.create(
+      requestParams,
+      openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders),
+    ),
+  );
+
+  const readCharge = openRouterChargeReader(client.baseURL, responseUrl);
+  const charge: { chunk?: OpenAI.Chat.ChatCompletionChunk; cost: number | null | undefined } = {
+    cost: readCharge?.(),
+  };
+  async function* captureTerminalUsage() {
+    for await (const chunk of data) {
+      if (readCharge && !charge.chunk && chunk.choices?.length === 0 && chunk.usage) {
+        charge.chunk = chunk;
+        charge.cost = readCharge(chunk.usage);
+      }
+      yield chunk;
+    }
+  }
+
+  const stream = observeProviderNativeRawPayloadStream(
+    readCharge ? captureTerminalUsage() : data,
+    {
+      provider: 'openai',
+      apiSurface: 'chat-completions',
+      onProviderNativeRawPayload: input.chatOptions?.onProviderNativeRawPayload,
+    },
+  );
+  return { stream, providerRequestId, charge };
 }
 
 /**
@@ -189,23 +248,17 @@ async function chatWithStreamingAssembly(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const { data: stream, providerRequestId } = await awaitWithProviderRequestId(
-      client.chat.completions.create(
-        requestParams,
-        openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders),
-      ),
+    const { stream, providerRequestId, charge } = await startChatCompletionStream(
+      client,
+      input,
+      requestParams,
     );
-
     const assembled = await assembleOpenAIStream({
-      stream: observeProviderNativeRawPayloadStream(stream, {
-        provider: 'openai',
-        apiSurface: 'chat-completions',
-        onProviderNativeRawPayload: input.chatOptions?.onProviderNativeRawPayload,
-      }),
+      stream,
       onTextDelta: input.chatOptions?.onTextDelta ?? input.onTextDelta,
       signal: input.chatOptions?.signal,
     });
-    return withProviderRequestId(assembled, providerRequestId);
+    return attestProviderBilledCost(withProviderRequestId(assembled, providerRequestId), charge.cost);
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI stream failed');
   }

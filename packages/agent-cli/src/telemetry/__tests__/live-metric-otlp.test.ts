@@ -1,14 +1,25 @@
 import { createServer } from 'node:http';
 import { ProtobufMetricsSerializer } from '@opentelemetry/otlp-transformer';
 import type { ResourceMetrics } from '@opentelemetry/sdk-metrics';
-import { calculateModelCost } from '@robota-sdk/agent-core';
+import { calculateModelCost, clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createNodeOtlpLiveMetricPort, projectLivePromptMetrics } from '../live-metric-otlp.js';
 import {
   createConfiguredNodeOtlpLiveTelemetryPort,
   resolveNodeOtlpLiveMetricEndpoint,
 } from '../live-trace-otlp.js';
+
+beforeAll(() => {
+  registerModelPrices({
+    id: 'gpt-4o',
+    inputPerMillion: 2.5,
+    outputPerMillion: 10,
+    cacheReadPerMillion: 1.25,
+    cacheWritePerMillion: 3,
+  });
+});
+afterAll(clearRegisteredModelPrices);
 
 const base: ILivePromptTraceBatch = {
   schemaVersion: 1,
@@ -52,6 +63,20 @@ function value(batch: ILivePromptTraceBatch, name: string): number | undefined {
 }
 
 describe('Node live OTLP metrics', () => {
+  it('prices each provider call with its observed prompt-cache reads and writes', () => {
+    const child = provider('invoked', 'complete', 'gpt-4o');
+    if (child.kind !== 'provider') throw new Error('Expected a provider call');
+    const batch: ILivePromptTraceBatch = {
+      ...base,
+      children: [{
+        ...child,
+        trace: { ...child.trace, cacheReadTokens: 60, cacheWriteTokens: 10 },
+      }],
+    };
+    const expected = (30 * 2.5 + 60 * 1.25 + 10 * 3 + 50 * 10) / 1_000_000;
+    expect(value(batch, 'agent.provider.estimated_cost_usd')).toBeCloseTo(expected, 12);
+  });
+
   it('counts canonical prompt executions and observed tool completions without claiming truncated totals', () => {
     const tool = (spanId: string): ILivePromptTraceBatch['children'][number] => ({
       kind: 'tool', trace: {

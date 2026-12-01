@@ -115,6 +115,15 @@ function rootAttributes(batch: ILivePromptTraceBatch, options: IOtelProjectionOp
 function providerAttributes(trace: IProviderCallTraceEntry, mode: TOtelProjectionMode): TOtelAttributes {
   const complete = trace.usageProvenance === 'complete';
   const requestId = opaqueId(trace.providerRequestId);
+  const { billedCostUsd, promptTokens, completionTokens, totalTokens } = trace;
+  const billed =
+    trace.disposition === 'invoked' && complete &&
+    typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0 &&
+    promptTokens !== undefined && completionTokens !== undefined &&
+    Number.isSafeInteger(promptTokens) && Number.isSafeInteger(completionTokens) &&
+    promptTokens >= 0 && completionTokens >= 0 &&
+    totalTokens === promptTokens + completionTokens && Number.isSafeInteger(totalTokens);
+
   const agentOnly = mode !== 'gen_ai';
   // The CLI's attribute order, with the facts GenAI names differently present only outside `gen_ai`.
   const robota = {
@@ -133,6 +142,10 @@ function providerAttributes(trace: IProviderCallTraceEntry, mode: TOtelProjectio
       'agent.usage.total_tokens': trace.totalTokens ?? 0,
     } : {}),
     ...(requestId ? { 'agent.provider.request_id': requestId } : {}),
+    ...(billed ? {
+      'agent.provider.cost.usd.billed': billedCostUsd,
+      'agent.cost.provenance': 'provider-reported',
+    } : {}),
   };
   const providerName = genAiProviderName(trace.providerId);
   const genAi = {

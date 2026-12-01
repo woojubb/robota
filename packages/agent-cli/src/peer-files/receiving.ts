@@ -38,7 +38,7 @@ export interface IFileReceivingOptions {
   /** Names the sender's quarantine directory. */
   readonly senderId: string;
   /** The connection's authority: it asks the operator about every file. */
-  readonly authority: ConnectionAuthority;
+  readonly authority: Pick<ConnectionAuthority, 'authorizeFile'>;
   readonly maxBytes?: number;
 }
 

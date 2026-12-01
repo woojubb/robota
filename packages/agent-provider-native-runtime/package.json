@@ -41,12 +41,12 @@
   },
   "dependencies": {
     "@robota-sdk/agent-cli": "workspace:^",
-    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.3.4",
-    "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.3.5"
+    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.3.5",
+    "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.3.6"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.3.0",
+    "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.3.1",
     "@types/node": "^20.19.43",
     "rimraf": "^6.1.4",
     "tsdown": "^0.22.14",
