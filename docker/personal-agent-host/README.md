@@ -131,8 +131,9 @@ sudo curl --silent --show-error --fail-with-body \
 The worker sends `provider` (`type`, `model`, optional `baseUrl`) and `keySource` (`account`,
 `operator` or `none`). It may also set `backend` and `limits` (`memoryMb`, `cpus`, `pids`). For
 `keySource: "account"`, supply the `apiKey` when creating the account. Send the JSON from memory or
-standard input and keep it out of logs. An `operator` key requires a configured host key and `none`
-requires a provider that can run without one.
+standard input and keep it out of logs. If you use a file as in the example, create it with mode
+`0600` before writing the key. An `operator` key requires a configured host key and `none` requires
+a provider that can run without one.
 
 `PUT /v1/accounts/<id>` returns HTTP `200` and `{"result": {...}}` with the account's `id`, `url`,
 `state`, `runtime` and effective settings on both creation and replay. Retry the same request for

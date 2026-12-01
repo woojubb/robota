@@ -65,9 +65,9 @@ docker port "$account"
   run `docker exec "$account" personal-agent access-code` and deliver the code to its authenticated
   owner. Keep the unit's startup logs private because they contain local credentials.
 - Mount the same volume when replacing an instance. It holds the access code, conversations,
-  goals, workspace and connector state. A platform-provided mount must be writable by UID `1000`
-  and private to that account. Keep the account's HTTPS origin stable so browser and connector
-  sign-ins keep working.
+  goals, workspace and connector state. Initialize platform-provided state directories with UID
+  `1000` ownership and mode `0700` before mounting them. Keep the account's HTTPS origin stable so
+  browser and connector sign-ins keep working.
 - The hosting platform owns TLS, quotas, network policy and backups. Ordinary Docker containers
   share the host kernel. Use the [Personal Agent host's VM backend](../personal-agent-host/README.md#the-vm-backend)
   or platform-provided VM isolation when hosting untrusted accounts.
