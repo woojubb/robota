@@ -6,7 +6,6 @@
 
 import {
   collectAssistantUsageMetadata,
-  calculateModelCost,
   isAbortFailure,
   randomId,
   SPAN_EVENTS,
@@ -36,6 +35,7 @@ import type { IUsageSource, ISpanEntry } from '@robota-sdk/agent-interface/analy
 import type { IProviderCallTraceObservation } from '@robota-sdk/agent-session';
 import type { ILivePromptQueueSummary } from '@robota-sdk/agent-interface/analytics';
 import { LiveQueueSummary } from './interactive-session-queue-summary.js';
+import { providerUsageCost } from './interactive-session-usage-observation.js';
 
 export { createUsageObservationEntry } from './interactive-session-usage-observation.js';
 
@@ -348,6 +348,11 @@ export function collectSpanEntries(
             completionTokens: data['completionTokens'],
             totalTokens: data['totalTokens'],
             ...forwardedCacheCounts(data, data['promptTokens']),
+            ...(data['disposition'] === 'invoked' &&
+              (data['billedCostUsd'] === null ||
+                (typeof data['billedCostUsd'] === 'number' &&
+                  Number.isFinite(data['billedCostUsd']) && data['billedCostUsd'] >= 0)) &&
+              { billedCostUsd: data['billedCostUsd'] }),
           }),
           ...(data['providerRequestId'] !== undefined && { providerRequestId: data['providerRequestId'] }),
         };
@@ -472,24 +477,23 @@ function estimateVerifiedCallCost(
     ) return { tokensMatch: false };
     input += call.promptTokens!;
     output += call.completionTokens!;
-    const estimated = estimateProviderCallCost(call);
-    if (estimated === undefined) priced = false;
-    else cost += estimated;
+    const callCost = providerCallCost(call);
+    if (callCost === undefined) priced = false;
+    else cost += callCost;
   }
   const tokensMatch = invoked > 0 && input === promptTokens && output === completionTokens;
-  return { tokensMatch, ...(tokensMatch && priced && { costUsd: cost }) };
+  return { tokensMatch, ...(tokensMatch && priced && Number.isFinite(cost) && { costUsd: cost }) };
 }
 
-export function estimateProviderCallCost(
+export function providerCallCost(
   call: Omit<IProviderCallTraceObservation, 'providerRequestId'>,
 ): number | undefined {
   if (
-    call.disposition !== 'invoked' || call.usageProvenance !== 'complete' || !call.modelId ||
+    call.disposition !== 'invoked' || call.usageProvenance !== 'complete' ||
     call.promptTokens === undefined || call.completionTokens === undefined ||
     call.totalTokens !== call.promptTokens + call.completionTokens
   ) return undefined;
-  const cost = calculateModelCost(call.modelId, call.promptTokens, call.completionTokens, call);
-  return cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+  return providerUsageCost(call.modelId, call.promptTokens, call.completionTokens, call);
 }
 
 /** No-op terminal implementation used during async initialization. */

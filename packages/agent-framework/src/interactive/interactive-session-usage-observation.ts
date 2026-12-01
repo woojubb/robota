@@ -107,6 +107,24 @@ export interface ITurnModelAttribution {
   modelShares?: IUsageModelShare[];
 }
 
+/** Use the reported charge and keep missing gateway charges unknown. Price other calls at their own tier. */
+export function providerUsageCost(
+  modelId: string | undefined,
+  promptTokens: number,
+  completionTokens: number,
+  usage: {
+    billedCostUsd?: number | null;
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+  },
+): number | undefined {
+  const cost =
+    usage.billedCostUsd === undefined && modelId
+      ? calculateModelCost(modelId, promptTokens, completionTokens, usage)
+      : usage.billedCostUsd;
+  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
+}
+
 /** The per-call facts the attribution reads. */
 export interface ITurnModelCall {
   outcome: string;
@@ -116,6 +134,7 @@ export interface ITurnModelCall {
   usageProvenance?: string;
   promptTokens?: number;
   completionTokens?: number;
+  billedCostUsd?: number | null;
   /** The part of `promptTokens` served from the prompt cache, when the adapter reported it. */
   cacheReadTokens?: number;
   /** The part of `promptTokens` written into the prompt cache, when the adapter reported it. */
@@ -166,7 +185,7 @@ export function attributeTurnModels(calls: readonly ITurnModelCall[]): ITurnMode
         promptTokens += call.promptTokens;
         completionTokens += call.completionTokens;
         // Each call is one request; a total priced as one request would overstate a tiered model.
-        const callCost = calculateModelCost(
+        const callCost = providerUsageCost(
           modelId,
           call.promptTokens,
           call.completionTokens,

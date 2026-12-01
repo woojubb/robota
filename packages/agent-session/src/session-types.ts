@@ -309,6 +309,8 @@ export interface IProviderCallTraceObservation {
   readonly promptTokens?: number;
   readonly completionTokens?: number;
   readonly totalTokens?: number;
+  /** Provider-reported charge for the call. Null marks a missing or invalid charge. */
+  readonly billedCostUsd?: number | null;
   /** The part of `promptTokens` served from the provider's prompt cache; present only when the adapter reported it. */
   readonly cacheReadTokens?: number;
   /** The part of `promptTokens` written into the provider's prompt cache; present only when the adapter reported it. */

@@ -247,6 +247,7 @@ export async function forceSummaryCall(
               promptTokens: usage.promptTokens,
               completionTokens: usage.completionTokens,
               totalTokens: usage.totalTokens,
+              ...(usage.billedCostUsd !== undefined && { billedCostUsd: usage.billedCostUsd }),
               ...(usage.cacheReadTokens !== undefined && {
                 cacheReadTokens: usage.cacheReadTokens,
               }),

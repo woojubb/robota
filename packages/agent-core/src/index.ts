@@ -264,6 +264,7 @@ export {
   type ISessionUsageTotals,
 } from './services/execution-usage';
 export {
+  attestProviderBilledCost,
   verifiedProviderCallUsage,
   type IVerifiedProviderCallUsage,
   type TProviderUsageProvenance,
