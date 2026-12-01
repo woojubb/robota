@@ -19,6 +19,9 @@ import { createWorkspaceProjectSettingsWriter } from '@robota-sdk/agent-framewor
 import { createTrustedWorkspaceProjectAccess } from '../../__tests__/helpers/trusted-workspace-project-access.js';
 import { createCliWorkspaceComposition } from '../workspace-project-composition.js';
 import { resolveCliRuntimeContext } from '../product-bootstrap.js';
+import { runProjectSetupWithoutStores } from '../project-setup-routing.js';
+import { conversationProviderDefinitions } from '../../product/provider-definitions.js';
+import { parseCliArgs } from '../../utils/cli-args.js';
 
 const NOOP_TERMINAL: ITerminalOutput = {
   write: () => {},
@@ -240,6 +243,90 @@ describe('provider startup', () => {
       configurable: true,
     });
     rmSync(TMP_BASE, { recursive: true, force: true });
+  });
+
+  it('keeps settings untouched when the standalone provider setup receives a literal native credential', async () => {
+    const home = join(TMP_BASE, 'native-flags');
+    const productRuntime = createTestProductRuntime('test-product', {
+      HOME: home,
+      NATIVE_RUNTIME_ROOT: '/owner/runtime',
+      FIXTURE_NATIVE_TOKEN: 'synthetic-native-token',
+    });
+    const settingsPath = productRuntime.layout.userPaths.settings;
+    writeJson(settingsPath, { language: 'en' });
+    const previous = readFileSync(settingsPath, 'utf8');
+    const common = [
+      '--configure-provider',
+      'native',
+      '--type',
+      'native-runtime',
+      '--model',
+      'fixture-model',
+      '--set-current',
+    ];
+    const setup = (flags: readonly string[]) =>
+      runProjectSetupWithoutStores({
+        cwd: home,
+        args: parseCliArgs([...common, ...flags]),
+        startOptions: { productRuntime },
+        terminal: NOOP_TERMINAL,
+      });
+
+    await expect(setup(['--api-key', 'synthetic-native-token'])).rejects.toThrow(
+      'require a reference',
+    );
+    expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
+
+    await setup(['--api-key-env', 'FIXTURE_NATIVE_TOKEN']);
+    expect(readUserSettings(home)).toMatchObject({
+      language: 'en',
+      currentProvider: 'native',
+      providers: { native: { apiKey: '$ENV:FIXTURE_NATIVE_TOKEN' } },
+    });
+    expect(readFileSync(settingsPath, 'utf8')).not.toContain('synthetic-native-token');
+  });
+
+  it('prompts for a native credential reference and keeps the settings file on literal wizard input', async () => {
+    const home = join(TMP_BASE, 'native-interactive');
+    const productRuntime = createTestProductRuntime('test-product', {
+      HOME: home,
+      NATIVE_RUNTIME_ROOT: '/owner/runtime',
+      FIXTURE_NATIVE_TOKEN: 'synthetic-native-token',
+    });
+    const settingsPath = productRuntime.layout.userPaths.settings;
+    writeJson(settingsPath, { language: 'en' });
+    const workspace = createCliWorkspaceComposition({ cwd: home, productRuntime });
+    const definitions = conversationProviderDefinitions(
+      productRuntime.environment,
+      workspace.settingsSources,
+    );
+    const previous = readFileSync(settingsPath, 'utf8');
+    const setup = (credential: string) => {
+      const answers = ['1', 'native-runtime', 'fixture-model', credential, ''];
+      return runInteractiveProviderSetup(
+        home,
+        parseCliArgs(['--configure']),
+        async (label, masked) => {
+          if (label.includes('Credential reference')) expect(masked).toBe(true);
+          return answers.shift() ?? '';
+        },
+        NOOP_TERMINAL,
+        definitions,
+        {
+          cliName: 'test-product',
+          env: productRuntime.environment,
+          settingsSources: workspace.settingsSources,
+          settingsStores: workspace.settingsStores,
+        },
+      );
+    };
+
+    await expect(setup('synthetic-native-token')).rejects.toThrow('require a reference');
+    expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
+    await setup('$ENV:FIXTURE_NATIVE_TOKEN');
+    expect(readUserSettings(home)).toMatchObject({
+      providers: { 'native-runtime': { apiKey: '$ENV:FIXTURE_NATIVE_TOKEN' } },
+    });
   });
 
   it('writes OpenAI settings during interactive setup', async () => {

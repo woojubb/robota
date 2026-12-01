@@ -305,9 +305,10 @@ export function buildCommandSetup(
       : { skillCommands: options.mcpActivationAdapter.skills.commandSource }),
     outputStyleRegistry,
   };
-  const providerDefinitions =
-    options.providerDefinitions ?? conversationProviderDefinitions(productRuntime.environment);
   const providerSettingsSources = workspaceComposition.settingsSources;
+  const providerDefinitions =
+    options.providerDefinitions ??
+    conversationProviderDefinitions(productRuntime.environment, providerSettingsSources);
   const providerSettingsStore = resolveProviderSettingsWriteTarget(
     workspaceComposition.settingsStores,
   );

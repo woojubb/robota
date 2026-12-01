@@ -4,7 +4,7 @@ import { createWorkspaceProjectMutation, ProviderConfigError } from '@robota-sdk
 import { supportsWorkspaceProjectMutation } from '@robota-sdk/agent-framework/node';
 
 import { runInitCommand, type IInitCommandOptions } from '../init/init-command.js';
-import { productProviderDefinitions } from '../product/provider-definitions.js';
+import { conversationProviderDefinitions } from '../product/provider-definitions.js';
 import {
   ensureConfig,
   handleProviderConfigurationArgs,
@@ -177,7 +177,9 @@ export async function runProjectSetupWithoutStores(input: {
       args,
       startOptions,
       terminal,
-      providerDefinitions: startOptions.providerDefinitions ?? productProviderDefinitions(),
+      providerDefinitions:
+        startOptions.providerDefinitions ??
+        conversationProviderDefinitions(runtime.environment, workspace.settingsSources),
       workspace,
       providerConnectionHost: host.providerConnectionHost,
       orgPolicy: host.orgPolicy ?? undefined,

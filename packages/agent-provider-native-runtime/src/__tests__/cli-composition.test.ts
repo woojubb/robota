@@ -27,15 +27,15 @@ describe('the private CLI entry composition', () => {
     ]);
   });
 
-  it('binds the provider to the flag, else the environment, and leaves a missing root to the provider', () => {
+  it('binds the provider to the flag or environment and refuses when both are absent', () => {
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const native = (argv: string[], environment: Record<string, string>) =>
       composeNativeCli(argv, environment).providerDefinitions.at(-1)?.createProvider(PROFILE);
     try {
       expect(native(['--native-root', '/flag'], {})?.validateConfig()).toBe(true);
       expect(native([], { NATIVE_RUNTIME_ROOT: '/environment' })?.validateConfig()).toBe(true);
-      expect(native([], {})?.validateConfig()).toBe(false);
-      expect(native([], { NATIVE_RUNTIME_ROOT: ' ' })?.validateConfig()).toBe(false);
+      expect(() => native([], {})).toThrow('set NATIVE_RUNTIME_ROOT');
+      expect(() => native([], { NATIVE_RUNTIME_ROOT: ' ' })).toThrow('set NATIVE_RUNTIME_ROOT');
     } finally {
       platform.mockRestore();
     }

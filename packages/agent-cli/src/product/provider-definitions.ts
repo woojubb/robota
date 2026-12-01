@@ -1,6 +1,10 @@
 import { isManagedRunProvider, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
-import { createNativeRuntimeProviderDefinition } from '@robota-sdk/agent-provider-native-runtime';
+import {
+  createNativeRuntimeProviderDefinition,
+  NATIVE_RUNTIME_PROVIDER_TYPE,
+} from '@robota-sdk/agent-provider-native-runtime';
+import { readMergedProviderSettings, type TSettingsSource } from '@robota-sdk/agent-framework';
 
 import type { IProviderDefinition, TProviderDefinition } from '@robota-sdk/agent-core';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
@@ -24,13 +28,23 @@ export function productProviderDefinitions(): readonly IProviderDefinition[] {
   );
 }
 
-/** Only a conversation host can opt in to the managed adapter, using a user-supplied install root. */
+/** A configured root opts in. Keep saved profiles recognizable even if that root is no longer set. */
 export function conversationProviderDefinitions(
   environment: TConfigEnvironment,
+  settingsSources: readonly TSettingsSource[],
 ): readonly TProviderDefinition[] {
   const definitions = productProviderDefinitions();
   const nativeRoot = environment['NATIVE_RUNTIME_ROOT'];
-  if (nativeRoot === undefined || nativeRoot.trim() === '') return definitions;
+  if (!nativeRoot?.trim()) {
+    const settings = readMergedProviderSettings(settingsSources);
+    if (
+      settings.provider?.name !== NATIVE_RUNTIME_PROVIDER_TYPE &&
+      !Object.values(settings.providers ?? {}).some(
+        ({ type }) => type === NATIVE_RUNTIME_PROVIDER_TYPE,
+      )
+    )
+      return definitions;
+  }
   return [...definitions, createNativeRuntimeProviderDefinition({ nativeRoot })];
 }
 

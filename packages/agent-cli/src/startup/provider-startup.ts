@@ -16,6 +16,7 @@ import type {
   IOrgPolicy,
 } from '@robota-sdk/agent-framework';
 import { productProviderDefinitions } from '../product/provider-definitions.js';
+import { assertNativeProviderCredentialReference } from '../product/user-settings.js';
 import { type IProviderSetupInput } from '@robota-sdk/agent-framework';
 import {
   ensureProviderConfig,
@@ -107,6 +108,7 @@ export async function handleProviderConfigurationArgs(
   const settingsSources = access.settingsSources;
   if (args.configureProvider) {
     const input = buildSetupInputFromArgs(args);
+    assertNativeProviderCredentialReference(input.type, input.apiKey);
     const persist = (setup: IProviderSetupInput): void => {
       applyProviderConfiguration(settingsStore, setup, { providerDefinitions, env: access.env });
     };

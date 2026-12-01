@@ -30,12 +30,25 @@ export function createNativeRuntimeProviderDefinition(
       'Runs the pinned local native agent runtime as a managed run under the host journal.',
     category: 'cloud-paid',
     requiresApiKey: true,
-    setupSteps: [],
+    setupSteps: [
+      { key: 'model', title: 'Native runtime model', required: true },
+      {
+        key: 'apiKey',
+        title: 'Credential reference ($ENV:VARIABLE_NAME)',
+        required: true,
+        masked: true,
+      },
+    ],
     destinationEnvironment: [],
     createProvider: (config) => {
       assertSandboxAvailable(config.name);
       if (process.versions.bun !== undefined)
         throw refusal(config.name, 'use the Node CLI from npm to load the external native SDK');
+      if (options.nativeRoot === undefined || options.nativeRoot.trim() === '')
+        throw refusal(
+          config.name,
+          'set NATIVE_RUNTIME_ROOT to the installed native runtime directory',
+        );
       if (!config.apiKeyEnv && config.apiKeyRef === undefined)
         throw refusal(config.name, 'configure a credential reference using $ENV:VARIABLE_NAME');
       return new NativeRuntimeProvider({
