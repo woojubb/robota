@@ -1,4 +1,9 @@
-import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import {
+  ConversationAgent,
+  createUserMessage,
+  PROVIDER_CALL_EVENTS,
+  verifiedProviderCallUsage,
+} from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -260,14 +265,88 @@ describe('Vercel AI Gateway Chat Completions charges', () => {
     expect(requests.map((request) => request.method)).toEqual(['POST', 'GET']);
   });
 
+  it.each([200, 404, 503])('bounds oversized receipt responses before decoding (%s)', async (status) => {
+    vi.useFakeTimers();
+    const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+      controller.enqueue(new Uint8Array(32 * 1024));
+    });
+    const cancel = vi.fn();
+    try {
+      const { provider, requests } = wireProvider({
+        lookUp: () => new Response(new ReadableStream({ pull, cancel }, { highWaterMark: 0 }), { status }),
+      });
+      const pending = provider.chat(messages);
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalledTimes(1));
+      await vi.advanceTimersByTimeAsync(2_000);
+      const reply = await pending;
+      expect(reply.content).toBe('Hello');
+      expect(verifiedProviderCallUsage(reply).billedCostUsd).toBeNull();
+      expect(pull).toHaveBeenCalledTimes(status === 200 ? 3 : 0);
+      expect(cancel).toHaveBeenCalledTimes(status === 404 ? 2 : 1);
+      expect(requests.map((request) => request.method)).toEqual(
+        status === 404 ? ['POST', 'GET', 'GET'] : ['POST', 'GET'],
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('bounds a receipt body that stalls after response headers', async () => {
+    const cancel = vi.fn();
     const { provider, requests } = wireProvider({
-      lookUp: () => new Response(new ReadableStream(), { headers: { 'content-type': 'application/json' } }),
+      lookUp: () => new Response(new ReadableStream({ cancel }), { headers: { 'content-type': 'application/json' } }),
     });
     const reply = await provider.chat(messages);
     expect(reply.content).toBe('Hello');
     expect(verifiedProviderCallUsage(reply).billedCostUsd).toBeNull();
     expect(requests.map((request) => request.method)).toEqual(['POST', 'GET']);
     expect(requests[1]?.signal?.aborted).toBe(true);
+    expect(cancel).toHaveBeenCalledTimes(1);
   }, 6_000);
+
+  it.each(['settle', 'cancel'] as const)('keeps the complete model stream past the inference watchdog (%s)', async (outcome) => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    let lookUps = 0;
+    let text = '';
+    const completed = vi.fn();
+    const { provider, requests } = wireProvider({
+      chunks: [contentChunk, terminalChunk],
+      lookUp: () => ++lookUps === 1 ? new Response(null, { status: 404 }) : Response.json({ data: receipt }),
+    });
+    const agent = new ConversationAgent({
+      name: 'receipt-wire',
+      aiProviders: [provider],
+      defaultModel: { provider: provider.name, model },
+      timeout: 100,
+    });
+    try {
+      const pending = agent.run('Hello', {
+        signal: caller.signal,
+        onTextDelta: (delta) => { text += delta; },
+        onExecutionEvent: (event, data) => {
+          if (event === PROVIDER_CALL_EVENTS.COMPLETED) completed(data);
+        },
+      }).catch((error: unknown) => error);
+      await vi.waitFor(() => expect(lookUps).toBe(1));
+      await vi.advanceTimersByTimeAsync(200);
+      expect(text).toBe('Hello');
+      expect(completed).not.toHaveBeenCalled();
+      if (outcome === 'cancel') caller.abort();
+      await vi.advanceTimersByTimeAsync(2_000);
+      if (outcome === 'cancel') {
+        expect(await pending).toBe('Hello');
+        expect(completed).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'interrupted' }));
+        expect(completed.mock.calls[0]?.[0]?.billedCostUsd).not.toBeTypeOf('number');
+        expect(requests[1]?.signal?.aborted).toBe(true);
+        expect(requests.map((request) => request.method)).toEqual(['POST', 'GET']);
+      } else {
+        expect(await pending).toBe('Hello');
+        expect(completed).toHaveBeenCalledWith(expect.objectContaining({ billedCostUsd: charge }));
+        expect(requests.map((request) => request.method)).toEqual(['POST', 'GET', 'GET']);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

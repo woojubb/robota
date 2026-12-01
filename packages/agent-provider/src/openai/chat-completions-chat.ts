@@ -81,7 +81,7 @@ export async function chatWithOpenAIChatCompletions(
     );
     const billedCostUsd = openRouterChargeReader(baseUrl, responseUrl)?.(response.usage);
     const vercel = vercelChatCharge(
-      client, { baseUrl, responseUrl, responseRedirected, model: requestedModel }, input.chatOptions?.signal,
+      client, { baseUrl, responseUrl, responseRedirected, model: requestedModel }, input.chatOptions,
     );
     vercel?.observeCompletion(response);
     const groqUsage = groqListPriceApplies && isGroqCompletionsUrl(responseUrl)
@@ -223,7 +223,7 @@ async function startChatCompletionStream(
 
   const readCharge = openRouterChargeReader(baseUrl, responseUrl);
   const vercel = vercelChatCharge(
-    client, { baseUrl, responseUrl, responseRedirected, model: requestedModel }, input.chatOptions?.signal,
+    client, { baseUrl, responseUrl, responseRedirected, model: requestedModel }, input.chatOptions,
   );
   const groq = groqListPriceApplies && isGroqCompletionsUrl(responseUrl)
     ? createGroqStreamUsage()

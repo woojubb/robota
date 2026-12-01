@@ -1,12 +1,13 @@
 import { attestProviderBilledCost, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
 
-import type { TUniversalMessage } from '@robota-sdk/agent-core';
+import type { IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 const BASE_URL = 'https://ai-gateway.vercel.sh/v1';
 const GENERATION_ID = /^gen_[0-7][0-9A-HJKMNP-TV-Z]{25}$/u;
 const LOOKUP_DEADLINE_MS = 3_000;
 const INGESTION_RETRY_MS = 2_000;
+const MAX_RECEIPT_BYTES = 64 * 1024;
 
 interface IChatRoute {
   baseUrl: string;
@@ -22,7 +23,11 @@ interface IChatTokenCounts {
 }
 
 /** Keep the generation and usage evidence private to the provider call that produced it. */
-export function vercelChatCharge(client: OpenAI, route: IChatRoute, signal?: AbortSignal) {
+export function vercelChatCharge(
+  client: OpenAI,
+  route: IChatRoute,
+  options?: Pick<IChatOptions, 'signal' | 'onInferenceComplete'>,
+) {
   if (route.baseUrl !== BASE_URL && route.baseUrl !== `${BASE_URL}/`) return undefined;
 
   let valid = route.responseUrl === `${BASE_URL}/chat/completions` && !route.responseRedirected;
@@ -73,12 +78,14 @@ export function vercelChatCharge(client: OpenAI, route: IChatRoute, signal?: Abo
 
   async function attest(reply: TUniversalMessage): Promise<TUniversalMessage> {
     const usage = verifiedProviderCallUsage(reply);
-    const charge = valid && id !== undefined && counts !== undefined &&
-      reply.metadata?.['model'] === route.model && usage.provenance === 'complete' &&
-      usage.promptTokens === counts.prompt && usage.completionTokens === counts.completion &&
-      usage.totalTokens === counts.total
-      ? await lookUpCharge(client, { id, model: route.model }, signal)
-      : null;
+    if (
+      !valid || id === undefined || counts === undefined || options?.signal?.aborted ||
+      reply.metadata?.['model'] !== route.model || usage.provenance !== 'complete' ||
+      usage.promptTokens !== counts.prompt || usage.completionTokens !== counts.completion ||
+      usage.totalTokens !== counts.total
+    ) return attestProviderBilledCost(reply, null);
+    options?.onInferenceComplete?.();
+    const charge = await lookUpCharge(client, { id, model: route.model }, options?.signal);
     return attestProviderBilledCost(reply, charge);
   }
 
@@ -153,22 +160,56 @@ async function readReceipt(
 ): Promise<number | null | 'not-ingested'> {
   const url = `${BASE_URL}/generation?id=${generation.id}`;
   try {
-    const response = await client.get<unknown>(url, {
-      fetchOptions: { redirect: 'error' },
+    // Use the client's authenticated request and Fetch. Its ordinary error path buffers error bodies.
+    const { req, url: resolvedUrl, timeout } = await client.buildRequest({
+      method: 'get',
+      path: url,
       maxRetries: 0,
       timeout: LOOKUP_DEADLINE_MS,
       signal,
-    }).asResponse();
-    if (response.redirected || response.url !== url) {
+    });
+    if (resolvedUrl !== url || signal.aborted) return null;
+    const request = { ...req, method: 'GET', body: null, redirect: 'error', signal } satisfies RequestInit;
+    const response = await client.fetchWithTimeout(resolvedUrl, request, timeout, new AbortController());
+    const trusted = response.url === url && !response.redirected && !signal.aborted;
+    if (!trusted || !response.ok || Number(response.headers.get('content-length')) > MAX_RECEIPT_BYTES) {
       void response.body?.cancel().catch(() => undefined);
-      return null;
+      return trusted && response.status === 404 ? 'not-ingested' : null;
     }
-    const body: unknown = await response.json();
-    return signal.aborted ? null : parseCharge(body, generation);
-  } catch (error) {
-    return typeof error === 'object' && error !== null && 'status' in error && error.status === 404
-      ? 'not-ingested'
-      : null;
+    return parseCharge(await readReceiptBody(response, signal), generation);
+  } catch {
+    return null;
+  }
+}
+
+async function readReceiptBody(response: Response, signal: AbortSignal): Promise<unknown> {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const bytes = new Uint8Array(MAX_RECEIPT_BYTES);
+  let size = 0;
+  let ended = false;
+  const cancel = (): void => { void reader.cancel().catch(() => undefined); };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) {
+        ended = true;
+        if (signal.aborted) return null;
+        const body: unknown = JSON.parse(
+          new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)),
+        );
+        return body;
+      }
+      if (size + value.byteLength > MAX_RECEIPT_BYTES) return null;
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+    return null;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    if (!ended) cancel();
+    reader.releaseLock();
   }
 }
 
