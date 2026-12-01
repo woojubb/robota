@@ -130,7 +130,7 @@ function createSession(
   sessionId: string,
   deny: readonly string[] = [],
   onAct: (value: number) => void = () => undefined,
-  persistence?: { store: NodeSessionStore; fresh: boolean },
+  persistence?: { store: NodeSessionStore; fresh: boolean; ignoreNativeInterrupt?: true },
 ) {
   const claim = persistence?.store.claim(
     sessionId,
@@ -165,6 +165,7 @@ function createSession(
       onStderr: (text) => harness.stderr.push(text),
     },
     {
+      ...(persistence?.ignoreNativeInterrupt === true ? { interruptGraceMs: 40 } : {}),
       createLauncher: (launch) => {
         const launcher = createNativeLauncher(launch);
         return (options) => {
@@ -180,7 +181,10 @@ function createSession(
           query: (params) => {
             const query = runtime.query(params);
             return {
-              interrupt: () => query.interrupt(),
+              interrupt: () =>
+                persistence?.ignoreNativeInterrupt === true
+                  ? new Promise<never>(() => undefined)
+                  : query.interrupt(),
               close: () => query.close(),
               [Symbol.asyncIterator]: async function* () {
                 for await (const message of query) {
@@ -560,6 +564,60 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     }
     store.delete(sessionId);
     expect(existsSync(join(harness.sessions, 'journals', sessionId))).toBe(false);
+  });
+
+  it('keeps a timed-out cancellation from reusing the previously advertised native position', async () => {
+    const first = harness.api.modelLoop.length;
+    const slowReply = Array.from({ length: 30 }, () => 'waiting').join(' ');
+    harness.api.setScenario((_request, index) =>
+      index === first
+        ? { blocks: [{ type: 'text', text: 'Saved before cancellation.' }] }
+        : { blocks: [{ type: 'text', text: slowReply, wordDelayMs: 200 }] },
+    );
+    const sessionId = 'qualification-restart-cancel';
+    const store = new NodeSessionStore(harness.sessions, { sealing: 'plain' });
+    const original = createSession(sessionId, [], undefined, {
+      store,
+      fresh: true,
+      ignoreNativeInterrupt: true,
+    });
+    const assertManagedRestartWriter = () => expect(original.claim?.holdsWriter?.()).toBe(true);
+    try {
+      await runJournaledTurn(original.session, original.journal, 'Save one turn.', {
+        assertManagedRestartWriter,
+      });
+      const executionId = original.session.getConversationSnapshot().messages.at(-1)?.metadata
+        ?.executionId as string;
+      expect(original.journal.managedRestart?.checkpointOf(executionId)).toBeDefined();
+
+      const cancelled = runJournaledTurn(original.session, original.journal, 'Write slowly.', {
+        assertManagedRestartWriter,
+      }).then(
+        () => 'completed',
+        (error: unknown) => String(error),
+      );
+      await expect.poll(() => harness.api.modelLoop.length).toBe(first + 2);
+      original.session.abort();
+      expect(await cancelled).toMatch(/cancel|abort/u);
+      expect(original.journal.managedRestart?.checkpointOf(executionId)).toBeUndefined();
+    } finally {
+      await original.session.shutdown();
+      original.claim?.release();
+    }
+
+    const restored = createSession(sessionId, [], undefined, { store, fresh: false });
+    try {
+      await expect(
+        runJournaledTurn(restored.session, restored.journal, 'Do not replay.', {
+          assertManagedRestartWriter: () => expect(restored.claim?.holdsWriter?.()).toBe(true),
+        }),
+      ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+      expect(restored.spawnedPids).toHaveLength(0);
+      expect(harness.api.modelLoop.slice(first)).toHaveLength(2);
+    } finally {
+      await restored.session.shutdown();
+      restored.claim?.release();
+    }
   });
 
   it('records cache reads and writes from an executable model request in Session history', async () => {
