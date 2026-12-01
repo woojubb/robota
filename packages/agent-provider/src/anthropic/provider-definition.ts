@@ -30,6 +30,7 @@ const ANTHROPIC_MODEL_LIFECYCLE: Readonly<Partial<Record<string, TProviderModelL
   'claude-sonnet-4-5': 'unavailable',
   'claude-sonnet-4-5-20250929': 'unavailable',
   'claude-opus-4-5': 'deprecated',
+  'claude-opus-4-5-20251101': 'deprecated',
 };
 const ANTHROPIC_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLinks']> = [
   {

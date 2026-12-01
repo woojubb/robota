@@ -29,16 +29,20 @@ describe('concrete role set lives in the default layer', () => {
     expect(planner[0]!.provider).not.toBe(planner[1]!.provider);
   });
 
-  it.each(['editor', 'reviewer'])('uses a supported Sonnet primary for %s', (role) => {
+  it.each([
+    ['planner', 'claude-opus-4-6'],
+    ['editor', 'claude-sonnet-4-6'],
+    ['reviewer', 'claude-sonnet-4-6'],
+  ])('chooses an active Anthropic primary for %s', (role, modelId) => {
     const primary = DEFAULT_ROLE_MODELS[role]?.[0];
     const entry = createAnthropicProviderDefinition().modelCatalog?.entries?.find(
       (model) => model.id === primary?.model,
     );
 
-    expect(primary?.provider).toBe('anthropic');
+    expect(primary).toEqual({ provider: 'anthropic', model: modelId });
     expect(entry).toMatchObject({
-      displayName: expect.stringContaining('Sonnet'),
       lifecycle: 'active',
+      capabilities: expect.arrayContaining(['tools', 'reasoning', 'streaming']),
     });
   });
 });

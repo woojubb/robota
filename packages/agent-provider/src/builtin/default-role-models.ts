@@ -11,7 +11,7 @@ import type { TRoleModelMap } from '@robota-sdk/agent-core';
 export const DEFAULT_ROLE_MODELS: TRoleModelMap = {
   // Strong reasoning for planning; fall back to a different provider's reasoning model.
   planner: [
-    { provider: 'anthropic', model: 'claude-opus-4-5' },
+    { provider: 'anthropic', model: 'claude-opus-4-6' },
     { provider: 'openai', model: 'o3' },
   ],
   // Fast/cheaper model for edits; fall back across providers.
