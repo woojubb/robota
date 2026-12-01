@@ -1,6 +1,11 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterAll, describe, it, expect, vi } from 'vitest';
 import type { IPluginExecutionContext, IPluginExecutionResult } from '@robota-sdk/agent-core';
-import { PluginError, calculateModelCost } from '@robota-sdk/agent-core';
+import {
+  PluginError,
+  calculateModelCost,
+  clearRegisteredModelPrices,
+  registerModelPrices,
+} from '@robota-sdk/agent-core';
 
 // Mock logger (mirrors limits-plugin.test.ts) so warn() is a spy we can assert.
 // `vi.hoisted` so the spy exists before the hoisted vi.mock factory runs.
@@ -32,7 +37,10 @@ import { LimitsPlugin } from '../limits-plugin';
  *         displayed `costUsd`; unpriced models accrue nothing; enforcement lives ONLY in this plugin.
  */
 
-const MODEL = 'gpt-4o'; // priced: $2.5/M in, $10/M out
+const MODEL = 'budget-model'; // priced: $2.5/M in, $10/M out
+// Registered at load because TURN_COST below is computed at load.
+registerModelPrices({ id: MODEL, inputPerMillion: 2.5, outputPerMillion: 10 });
+afterAll(() => clearRegisteredModelPrices());
 // prompt 200k + completion 100k → 0.5 + 1.0 = $1.5 per turn (via calculateModelCost).
 const TURN_COST = calculateModelCost(MODEL, 200_000, 100_000)!;
 

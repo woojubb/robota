@@ -80,6 +80,7 @@ export type {
   IRawProviderResponse,
   ITokenUsage,
   ITokenUsageWithCacheRead,
+  ITokenUsageWithPromptCache,
   IProviderSpecificOptions,
   TProviderConfigValue,
   TProviderOwnership,

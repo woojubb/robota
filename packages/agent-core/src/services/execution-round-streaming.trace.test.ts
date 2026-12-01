@@ -66,7 +66,13 @@ describe('provider-call completion observations', () => {
       role: 'assistant',
       content: 'private response',
       metadata: { usageProvenance: 'complete' },
-      usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+      usage: {
+        promptTokens: 100,
+        completionTokens: 50,
+        totalTokens: 150,
+        cacheReadTokens: 60,
+        cacheWriteTokens: 30,
+      },
     };
     vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
       args[7]?.('invoked', 'private-model');
@@ -81,6 +87,8 @@ describe('provider-call completion observations', () => {
       promptTokens: 100,
       completionTokens: 50,
       totalTokens: 150,
+      cacheReadTokens: 60,
+      cacheWriteTokens: 30,
     });
     expect(typeof completion['callId']).toBe('string');
     expect(JSON.stringify(completion)).not.toContain('private response');

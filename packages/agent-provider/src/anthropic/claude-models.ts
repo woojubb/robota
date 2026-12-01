@@ -12,9 +12,69 @@ import {
  * the vendor-neutral foundation carried one vendor's catalogue, and `getModelContextWindow` handed
  * every model NOT in this table a 200 000-token window — Claude's number — with no signal at all.
  *
- * Source: https://platform.claude.com/docs/en/about-claude/models/overview
+ * Source: https://platform.claude.com/docs/en/models/overview
  */
 export const CLAUDE_MODELS: Record<string, IModelDefinition> = {
+  'claude-fable-5-2': {
+    name: 'Claude Fable 5.2',
+    id: 'claude-fable-5-2',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-opus-5-5': {
+    name: 'Claude Opus 5.5',
+    id: 'claude-opus-5-5',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-sonnet-5-5': {
+    name: 'Claude Sonnet 5.5',
+    id: 'claude-sonnet-5-5',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-haiku-5-5': {
+    name: 'Claude Haiku 5.5',
+    id: 'claude-haiku-5-5',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-fable-5-1': {
+    name: 'Claude Fable 5.1',
+    id: 'claude-fable-5-1',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-fable-5': {
+    name: 'Claude Fable 5',
+    id: 'claude-fable-5',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-opus-5': {
+    name: 'Claude Opus 5',
+    id: 'claude-opus-5',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-sonnet-5': {
+    name: 'Claude Sonnet 5',
+    id: 'claude-sonnet-5',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-opus-4-8': {
+    name: 'Claude Opus 4.8',
+    id: 'claude-opus-4-8',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
+  'claude-opus-4-7': {
+    name: 'Claude Opus 4.7',
+    id: 'claude-opus-4-7',
+    contextWindow: 1_000_000,
+    maxOutput: 128_000,
+  },
   'claude-opus-4-6': {
     name: 'Claude Opus 4.6',
     id: 'claude-opus-4-6',
@@ -25,7 +85,7 @@ export const CLAUDE_MODELS: Record<string, IModelDefinition> = {
     name: 'Claude Sonnet 4.6',
     id: 'claude-sonnet-4-6',
     contextWindow: 1_000_000,
-    maxOutput: 64_000,
+    maxOutput: 128_000,
   },
   'claude-haiku-4-5': {
     name: 'Claude Haiku 4.5',

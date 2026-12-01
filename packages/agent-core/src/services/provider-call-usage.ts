@@ -9,6 +9,12 @@ export interface IVerifiedProviderCallUsage {
   readonly totalTokens?: number;
   /** The part of `promptTokens` served from the provider's prompt cache, when it was reported. */
   readonly cacheReadTokens?: number;
+  /** The part of `promptTokens` the provider wrote into its prompt cache, when it was reported. */
+  readonly cacheWriteTokens?: number;
+}
+
+function safeCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /** Keep billing/telemetry stricter than context-window heuristics: only adapter-attested totals count. */
@@ -23,6 +29,7 @@ export function verifiedProviderCallUsage(message: TUniversalMessage | undefined
       completionTokens?: unknown;
       totalTokens?: unknown;
       cacheReadTokens?: unknown;
+      cacheWriteTokens?: unknown;
     };
   }).usage;
   const metadata = message?.metadata;
@@ -30,6 +37,7 @@ export function verifiedProviderCallUsage(message: TUniversalMessage | undefined
   const completionTokens = topLevel?.completionTokens ?? metadata?.['completionTokens'] ?? metadata?.['outputTokens'];
   const totalTokens = topLevel?.totalTokens ?? metadata?.['totalTokens'];
   const cacheReadTokens = topLevel?.cacheReadTokens ?? metadata?.['cacheReadTokens'];
+  const cacheWriteTokens = topLevel?.cacheWriteTokens ?? metadata?.['cacheWriteTokens'];
   if (
     typeof promptTokens !== 'number' || !Number.isSafeInteger(promptTokens) || promptTokens < 0 ||
     typeof completionTokens !== 'number' || !Number.isSafeInteger(completionTokens) || completionTokens < 0 ||
@@ -42,10 +50,27 @@ export function verifiedProviderCallUsage(message: TUniversalMessage | undefined
     promptTokens,
     completionTokens,
     totalTokens: promptTokens + completionTokens,
-    // A cache read is a subset of the prompt; a count outside [0, promptTokens] is not attested.
-    ...(typeof cacheReadTokens === 'number' &&
-      Number.isSafeInteger(cacheReadTokens) &&
-      cacheReadTokens >= 0 &&
-      cacheReadTokens <= promptTokens && { cacheReadTokens }),
+    ...attestedCacheCounts(promptTokens, cacheReadTokens, cacheWriteTokens),
+  };
+}
+
+/**
+ * Cache reads and writes are subsets of the prompt. Each must be a safe integer >= 0 and together
+ * they must fit in the prompt; an inconsistent pair is dropped whole, keeping the rest of the usage.
+ */
+function attestedCacheCounts(
+  promptTokens: number,
+  cacheReadTokens: unknown,
+  cacheWriteTokens: unknown,
+): { cacheReadTokens?: number; cacheWriteTokens?: number } {
+  const readOk = cacheReadTokens === undefined || safeCount(cacheReadTokens);
+  const writeOk = cacheWriteTokens === undefined || safeCount(cacheWriteTokens);
+  if (!readOk || !writeOk) return {};
+  const read = (cacheReadTokens as number | undefined) ?? 0;
+  const write = (cacheWriteTokens as number | undefined) ?? 0;
+  if (read + write > promptTokens) return {};
+  return {
+    ...(cacheReadTokens !== undefined && { cacheReadTokens: cacheReadTokens as number }),
+    ...(cacheWriteTokens !== undefined && { cacheWriteTokens: cacheWriteTokens as number }),
   };
 }

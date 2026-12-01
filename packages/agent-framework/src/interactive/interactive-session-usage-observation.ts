@@ -116,6 +116,10 @@ export interface ITurnModelCall {
   usageProvenance?: string;
   promptTokens?: number;
   completionTokens?: number;
+  /** The part of `promptTokens` served from the prompt cache, when the adapter reported it. */
+  cacheReadTokens?: number;
+  /** The part of `promptTokens` written into the prompt cache, when the adapter reported it. */
+  cacheWriteTokens?: number;
 }
 
 /**
@@ -149,6 +153,7 @@ export function attributeTurnModels(calls: readonly ITurnModelCall[]): ITurnMode
       let promptTokens = 0;
       let completionTokens = 0;
       let complete = true;
+      let summedCost: number | undefined = 0;
       for (const call of modelCalls) {
         if (
           call.usageProvenance !== 'complete' ||
@@ -160,10 +165,17 @@ export function attributeTurnModels(calls: readonly ITurnModelCall[]): ITurnMode
         }
         promptTokens += call.promptTokens;
         completionTokens += call.completionTokens;
+        // Each call is one request; a total priced as one request would overstate a tiered model.
+        const callCost = calculateModelCost(
+          modelId,
+          call.promptTokens,
+          call.completionTokens,
+          call,
+        );
+        summedCost =
+          callCost === undefined || summedCost === undefined ? undefined : summedCost + callCost;
       }
-      const cost = complete
-        ? calculateModelCost(modelId, promptTokens, completionTokens)
-        : undefined;
+      const cost = complete ? summedCost : undefined;
       const priced = cost !== undefined && Number.isFinite(cost) && cost >= 0;
       return {
         providerId,

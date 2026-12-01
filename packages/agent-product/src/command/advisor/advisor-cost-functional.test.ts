@@ -1,6 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { calculateModelCost } from '@robota-sdk/agent-core';
+import {
+  calculateModelCost,
+  clearRegisteredModelPrices,
+  registerModelPrices,
+} from '@robota-sdk/agent-core';
 import { AdvisorController, createAdvisorTool } from '@robota-sdk/agent-framework';
 import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-framework/testing';
 
@@ -8,8 +12,8 @@ import { createSessionCommandModule } from '../session/session-command-module.js
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
 
-const ADVISOR_MODEL = 'claude-opus-4-6';
-const MAIN_MODEL = 'claude-haiku-4-5';
+const ADVISOR_MODEL = 'advisor-model';
+const MAIN_MODEL = 'main-model';
 
 function advisorProvider(): IAIProvider {
   return {
@@ -29,7 +33,15 @@ function advisorProvider(): IAIProvider {
 describe('advisor usage in a real session', () => {
   let harness: ScriptedSessionHarness | undefined;
 
+  beforeEach(() => {
+    registerModelPrices(
+      { id: ADVISOR_MODEL, inputPerMillion: 5, outputPerMillion: 25 },
+      { id: MAIN_MODEL, inputPerMillion: 1, outputPerMillion: 5 },
+    );
+  });
+
   afterEach(async () => {
+    clearRegisteredModelPrices();
     await harness?.dispose();
     harness = undefined;
   });

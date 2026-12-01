@@ -1,4 +1,4 @@
-import type { ITokenUsageWithCacheRead } from '@robota-sdk/agent-core';
+import type { ITokenUsageWithPromptCache } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 /**
@@ -6,7 +6,7 @@ import type OpenAI from 'openai';
  * message usage agent-core normalizes. `prompt_tokens_details.cached_tokens` is the part of
  * `prompt_tokens` served from the prompt cache; it is carried only when the endpoint reported it.
  */
-export function parseChatCompletionUsage(usage: OpenAI.CompletionUsage): ITokenUsageWithCacheRead {
+export function parseChatCompletionUsage(usage: OpenAI.CompletionUsage): ITokenUsageWithPromptCache {
   const cachedTokens = usage.prompt_tokens_details?.cached_tokens;
   return {
     promptTokens: usage.prompt_tokens,

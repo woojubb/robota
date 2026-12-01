@@ -18,6 +18,7 @@ import {
   resolveGeminiEffortOptions,
   withGeminiTextDeltaCallback,
 } from './model-effort';
+import { registerGeminiModelPrices } from './model-prices.js';
 
 import type { IGeminiProviderOptions } from './types';
 import type {
@@ -96,6 +97,7 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
 
   constructor(options: IGeminiProviderOptions) {
     super();
+    registerGeminiModelPrices();
     this.options = options;
     this.enableWebTools = options.enableWebTools === true;
 

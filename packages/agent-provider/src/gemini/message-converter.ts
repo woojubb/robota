@@ -1,5 +1,6 @@
 import { randomId } from '@robota-sdk/agent-core';
 
+import { mapGeminiUsageMetadata } from './usage';
 import type { Part, FunctionCall, GenerateContentResponse } from '@google/genai';
 import type {
   TUniversalMessage,
@@ -116,20 +117,7 @@ function collectInlineImagePart(part: Part, messageParts: TUniversalMessagePart[
 }
 
 function mapUsageMetadata(response: GenerateContentResponse): TUniversalMessage['metadata'] {
-  if (
-    !response.usageMetadata ||
-    typeof response.usageMetadata.promptTokenCount !== 'number' ||
-    typeof response.usageMetadata.candidatesTokenCount !== 'number' ||
-    typeof response.usageMetadata.totalTokenCount !== 'number'
-  ) {
-    return undefined;
-  }
-  return {
-    promptTokens: response.usageMetadata.promptTokenCount,
-    completionTokens: response.usageMetadata.candidatesTokenCount,
-    totalTokens: response.usageMetadata.totalTokenCount,
-    usageProvenance: 'complete',
-  };
+  return mapGeminiUsageMetadata(response.usageMetadata);
 }
 
 export { convertToolsToGeminiFormat } from './tool-schema-converter';
