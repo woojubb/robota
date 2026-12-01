@@ -60,9 +60,9 @@ describe('advisor usage in a real session', () => {
       turns: [
         {
           toolCalls: [{ name: 'Advisor', args: { question: 'done?' } }],
-          usage: { inputTokens: 1_000, outputTokens: 100 },
+          usage: { inputTokens: 1_000, outputTokens: 100, provenance: 'complete' },
         },
-        { text: 'All done.', usage: { inputTokens: 1_200, outputTokens: 50 } },
+        { text: 'All done.', usage: { inputTokens: 1_200, outputTokens: 50, provenance: 'complete' } },
       ],
       model: MAIN_MODEL,
       persistence: true,
@@ -87,7 +87,8 @@ describe('advisor usage in a real session', () => {
     expect(summaries).toHaveLength(2);
     expect(data.inputTokens).toBe(turn!.promptTokens + 3_000);
     expect(data.outputTokens).toBe(turn!.completionTokens + 400);
-    expect(data.estimatedCostUsd as number).toBeGreaterThan(advisorCost);
+    const mainCost = calculateModelCost(MAIN_MODEL, 2_200, 150)!;
+    expect(data.estimatedCostUsd).toBeCloseTo(advisorCost + mainCost, 12);
     expect(result?.message).toContain(`Advisor (${ADVISOR_MODEL})`);
     expect(result?.message).toContain('mixed');
 

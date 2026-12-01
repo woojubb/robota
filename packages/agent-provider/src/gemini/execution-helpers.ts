@@ -75,11 +75,16 @@ export async function executeDirect(
   }
   const record = createGeminiReplyRecord();
   recordGeminiResponse(record, result, convertedResponse);
-  const metadata = geminiReplyMetadata(record, usesGoogleSearch(request));
+  const reportedModel = result.modelVersion;
   return withProviderRequestId(
-    Object.keys(metadata).length > 0
-      ? { ...convertedResponse, metadata: { ...convertedResponse.metadata, ...metadata } }
-      : convertedResponse,
+    {
+      ...convertedResponse,
+      metadata: {
+        ...convertedResponse.metadata,
+        ...geminiReplyMetadata(record, usesGoogleSearch(request)),
+        model: typeof reportedModel === 'string' && reportedModel.trim() ? reportedModel : model,
+      },
+    },
     readGeminiResponseId(result),
   );
 }

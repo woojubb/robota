@@ -59,7 +59,7 @@ export interface IAddAccountInput {
   backend?: RuntimeBackend;
   provider: IProviderInfo;
   keySource: KeySource;
-  /** Required when `keySource` is `account`; stored owner-only and never returned. */
+  /** Required to create an account with `keySource: 'account'`; never returned. */
   apiKey?: string;
   limits?: Partial<IUnitLimits>;
 }
@@ -366,34 +366,75 @@ export class ControlPlane {
     });
   }
 
-  async add(input: IAddAccountInput, actor = DEFAULT_ACTOR): Promise<IAccountView> {
+  add(input: IAddAccountInput, actor = DEFAULT_ACTOR): Promise<IAccountView> {
+    return this.provisionAccount('add', input, actor);
+  }
+
+  ensureAccount(input: IAddAccountInput, actor = DEFAULT_ACTOR): Promise<IAccountView> {
+    return this.provisionAccount('ensure-account', input, actor);
+  }
+
+  private provisionAccount(
+    command: 'add' | 'ensure-account',
+    input: IAddAccountInput,
+    actor: string,
+  ): Promise<IAccountView> {
     const id = typeof input?.id === 'string' ? input.id : null;
-    return this.command('add', id, actor, async () => {
+    return this.command(command, id, actor, async () => {
       this.track(input.apiKey);
       const accountId = validateAccountId(input.id);
+      const stored = this.deps.store.get(accountId);
+      const existing = command === 'ensure-account' ? stored : undefined;
+      if (existing?.state === 'provisioning' || existing?.state === 'deleting') {
+        throw new HostError('busy', `Account ${accountId} is ${existing.state}`);
+      }
       const requested = input.backend === undefined ? undefined : validateBackend(input.backend);
       const containerRefusal = new HostError(
         'refused',
         `The container backend is not allowed for accounts; set ${ALLOW_CONTAINER_SETTING}=true to allow it`,
       );
-      if (requested === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
+      if (!existing && requested === 'container' && !this.deps.config.allowContainer) {
+        throw containerRefusal;
+      }
       const provider = validateProvider(input.provider);
       const keySource = validateKeySource(input.keySource);
-      if (keySource === 'account') validateApiKey(input.apiKey);
-      else if (input.apiKey !== undefined) {
+      if (keySource === 'account') {
+        if (!existing || input.apiKey !== undefined) validateApiKey(input.apiKey);
+      } else if (input.apiKey !== undefined) {
         throw new HostError(
           'invalid-input',
           'A model key is only accepted with key source account',
         );
       }
-      if (keySource === 'operator' && !(await this.deps.secrets.hasOperatorKey())) {
+      if (!existing && keySource === 'operator' && !(await this.deps.secrets.hasOperatorKey())) {
         throw new HostError(
           'refused',
           'Key source operator needs the operator-wide key to be set first',
         );
       }
-      const limits = validateLimits({ ...this.deps.config.defaultLimits, ...input.limits });
-      if (this.deps.store.get(accountId)) {
+      const limits = validateLimits({
+        ...(existing?.limits ?? this.deps.config.defaultLimits),
+        ...input.limits,
+      });
+      if (existing) {
+        if (
+          (requested !== undefined && existing.backend !== requested) ||
+          existing.provider.type !== provider.type ||
+          existing.provider.model !== provider.model ||
+          existing.provider.baseUrl !== provider.baseUrl ||
+          existing.keySource !== keySource ||
+          existing.limits.memoryMb !== limits.memoryMb ||
+          existing.limits.cpus !== limits.cpus ||
+          existing.limits.pids !== limits.pids
+        ) {
+          throw new HostError(
+            'conflict',
+            `Account ${accountId} already exists with different settings`,
+          );
+        }
+        return this.view(existing);
+      }
+      if (stored) {
         throw new HostError('conflict', `An account named ${accountId} already exists`);
       }
       const description = await this.deps.runtime.describe();

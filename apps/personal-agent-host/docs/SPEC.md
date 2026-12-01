@@ -18,8 +18,8 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
 - **The store is owner-only.** The state directory, the account file, each secret file and the audit log are
   readable by their owner alone. Writes are atomic; a store that is malformed or too open is refused, never
   repaired by starting empty.
-- **Secrets are never output.** A model key enters through stdin or a hidden prompt, never an argument or the
-  environment, is held in a file of its own and is read only to start that account's unit. Listing and showing accounts never load it, and it appears in no result, audit line, error message,
+- **Secrets are never output.** A model key enters through the owner-only socket, is held in a file of its
+  own and is read only to start that account's unit. It appears in no result, audit line, error message,
   proxy configuration or unit description, including text an underlying runtime returns.
 - **An account runs the image recorded for it.** The configured unit image is resolved to an image id when an
   account is added or upgraded, so rebuilding a tag never changes a running account. An upgrade is proven
@@ -45,8 +45,9 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
 - **Nothing unvalidated reaches the proxy configuration.** Every hostname, address, port, email and path is
   checked first and a bad value is refused, never escaped, so no input can add a directive to it. A
   configuration the proxy does not accept is never written and the proxy keeps the last good one.
-- **A failed command leaves nothing half-made.** Every step of an add is undone on failure; a crash leaves at
-  most a `provisioning` or `deleting` record, finished by removal at the next start and audited as recovered.
+- **Provisioning is atomic and can be retried.** A failed creation is undone, and a crash leaves at most an
+  incomplete record to remove at the next start. Retrying an account with matching settings preserves its
+  volume, credentials and lifecycle state.
 - **Commands arrive over an owner-only Unix socket and nothing else.** No port is opened, so only the
   operator's own user can reach the control plane. A second server on the same state directory is refused, and
   the CLI is merely a client of that socket.

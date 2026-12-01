@@ -112,6 +112,48 @@ result.
 A deleted account's name stops being served and fails the TLS handshake. A suspended account keeps its site and
 certificate and answers 503.
 
+## Provision from another service
+
+Run the provisioning worker on the Robota host with access to
+`/var/lib/personal-agent-host/run/admin.sock` (`run/admin.sock` under a custom state directory).
+The socket grants operator authority over every account. The service authenticates the person,
+looks up their account mapping and sends the request from its trusted worker. Use an opaque account
+ID that you reserve and store before the first request. IDs appear in public hostnames and consist
+of 1–31 lowercase letters, digits and hyphens. They start with a letter and end with a letter or digit.
+
+```sh
+sudo curl --silent --show-error --fail-with-body \
+  --unix-socket /var/lib/personal-agent-host/run/admin.sock \
+  --request PUT --header 'Content-Type: application/json' --data-binary @- \
+  http://localhost/v1/accounts/agent-alice < account-request.json
+```
+
+The worker sends `provider` (`type`, `model`, optional `baseUrl`) and `keySource` (`account`,
+`operator` or `none`). It may also set `backend` and `limits` (`memoryMb`, `cpus`, `pids`). For
+`keySource: "account"`, supply the `apiKey` when creating the account. Send the JSON from memory or
+standard input and keep it out of logs. If you use a file as in the example, create it with mode
+`0600` before writing the key. An `operator` key requires a configured host key and `none` requires
+a provider that can run without one.
+
+`PUT /v1/accounts/<id>` returns HTTP `200` and `{"result": {...}}` with the account's `id`, `url`,
+`state`, `runtime` and effective settings on both creation and replay. Retry the same request for
+that ID when the outcome is unknown. The provider, key source and any explicitly supplied backend
+and limits must match for an existing account. A mismatch returns HTTP `409` with `error.code`
+`conflict`. An incomplete operation returns `409` with `error.code` `busy`. The key is used only
+for creation and an existing account retains its credentials, volume and lifecycle state. In
+particular, a suspended account stays suspended until the service explicitly resumes it. For an
+active account, use its `runtime` to check availability before handing off the URL.
+
+| Request | Service use |
+| --- | --- |
+| `GET /v1/accounts/<id>` | Read the current state and URL. A missing account returns `404`. |
+| `POST /v1/accounts/<id>/access-code` | Get `result.code` for the authenticated owner. Keep the code out of URLs and logs. |
+| `POST /v1/accounts/<id>/suspend` or `/resume` | Stop a unit while retaining its volume, or bring it back. |
+| `POST /v1/accounts/<id>/delete` | Permanently remove the account and its data with `{"confirmation":"<id>"}`. |
+
+Use account IDs for retries within the same account lifetime. After a permanent deletion, retire the
+ID and any jobs that still refer to it before assigning a new ID to that person.
+
 ## Testing with a local certificate authority
 
 Set `PERSONAL_AGENT_HOST_TLS=internal` and the proxy issues certificates from its own CA, so no public DNS or

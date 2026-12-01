@@ -502,6 +502,19 @@ describe('createSessionCommandModule', () => {
     expect(result?.message).toContain('some usage could not be priced');
   });
 
+  it('keeps explicitly unknown turn costs out of the total even for a priced session model', async () => {
+    const result = await cost([
+      { promptTokens: 40_000, completionTokens: 10_000, costStatus: 'unknown' },
+      advisorRecord,
+    ]);
+    expect(result?.data).toMatchObject({
+      inputTokens: 45_000,
+      outputTokens: 12_000,
+      estimatedCostUsd: 1.5,
+      costPartial: true,
+    });
+  });
+
   it('does not price an unpriced advisor model at the main model rate', async () => {
     const own = calculateModelCost('main-model', 40_000, 10_000)!;
     const { costUsd: _price, ...unpricedAdvisor } = advisorRecord;

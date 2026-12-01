@@ -9,9 +9,9 @@ import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/produ
 export function copyProductIdentity({
   appDirectory = join(dirname(fileURLToPath(import.meta.url)), '..'),
   workspaceRoot = join(appDirectory, '..', '..'),
+  outputDirectory = join(appDirectory, 'dist', 'electron'),
 } = {}) {
   const source = join(workspaceRoot, '.product', 'identity.json');
-  const outputDirectory = join(appDirectory, 'dist', 'electron');
   const destination = join(outputDirectory, 'product-identity.json');
   mkdirSync(outputDirectory, { recursive: true });
   const policy = readFileSync(join(workspaceRoot, 'products', 'robota.mjs'), 'utf8');

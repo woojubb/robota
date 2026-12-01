@@ -16,11 +16,14 @@ import type {
   IRawProviderResponse,
   TUniversalMessage,
 } from '../index.js';
+import type { TProviderUsageProvenance } from '../services/provider-call-usage.js';
 
 /** Optional token usage a scripted turn reports, so usage-based tests are possible. */
 export interface IScriptedTurnUsage {
   inputTokens: number;
   outputTokens: number;
+  /** Mark fixture totals as adapter-attested when the caller needs a price. */
+  provenance?: TProviderUsageProvenance;
 }
 
 /**
@@ -74,6 +77,9 @@ export function createScriptedProvider(turns: readonly TScriptedTurn[]): IScript
               inputTokens: turn.usage.inputTokens,
               outputTokens: turn.usage.outputTokens,
               totalTokens: turn.usage.inputTokens + turn.usage.outputTokens,
+              ...(turn.usage.provenance !== undefined && {
+                usageProvenance: turn.usage.provenance,
+              }),
             },
           }
         : {};

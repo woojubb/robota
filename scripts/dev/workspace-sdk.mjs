@@ -1,18 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { listManifestPackageDirs } from '../harness/workspace-packages.mjs';
+import { fileURLToPath } from 'node:url';
+import { workspaceSdkManifests } from './workspace-sdk-manifests.mjs';
 
 const repo = new URL('../../', import.meta.url);
-const manifests = new Map();
-for (const dir of listManifestPackageDirs(fileURLToPath(repo))) {
-  const file = join(dir, 'package.json');
-  const { name, exports, type } = JSON.parse(readFileSync(file, 'utf8'));
-  if (Object.values(exports ?? {}).some((entry) => entry && Object.hasOwn(entry, 'source'))) {
-    manifests.set(name, { exports, manifest: pathToFileURL(file), type });
-  }
-}
+const manifests = workspaceSdkManifests(repo);
 
 // Redirect only entries declared by the package. CommonJS resolution ignores a replacement parent
 // URL in Node 22, so use the declared source path for both loader modes.

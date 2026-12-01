@@ -57,8 +57,8 @@ pnpm docs:dev                           # docs site dev server
 
 Use `--workspace-sdk` to check SDK edits before publishing them. Install the dependencies of the SDK
 packages you exercise in the checkout. `pnpm app:dev --workspace-sdk` uses the same mode for the
-desktop app's CLI sidecar. For an isolated desktop check, set `PRODUCT_USER_STATE_DIR` to a temporary
-directory so the window starts a fresh daemon.
+desktop app's Electron shell, renderer, and CLI sidecar. For an isolated desktop check, set
+`PRODUCT_USER_STATE_DIR` to a temporary directory so the window starts a fresh daemon.
 
 The CLI stores settings and sessions under its configured user state directory. A script or test that runs the CLI must
 point `HOME` and `PRODUCT_USER_STATE_DIR` at temporary directories so it never touches your real

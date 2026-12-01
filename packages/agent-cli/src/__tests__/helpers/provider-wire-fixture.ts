@@ -44,11 +44,11 @@ export function respond(
   if (provider === 'openai') {
     const toolCalls = hasTools
       ? steps.map((entry, index) => ({
-            index,
-            id: entry.id,
-            type: 'function',
-            function: { name: entry.name, arguments: JSON.stringify(entry.args) },
-          }))
+          index,
+          id: entry.id,
+          type: 'function',
+          function: { name: entry.name, arguments: JSON.stringify(entry.args) },
+        }))
       : undefined;
     const message = {
       role: 'assistant',
@@ -76,46 +76,98 @@ export function respond(
     response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
     return;
   }
+  respondAnthropic(response, { round, steps, finalContent });
+}
+
+type AnthropicUsage = {
+  input_tokens?: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cost?: number;
+};
+
+export function respondAnthropic(
+  response: ServerResponse,
+  {
+    round,
+    model = 'fixture-model',
+    steps = [],
+    finalContent = 'Done',
+    startUsage = { input_tokens: 1, output_tokens: 0 },
+    finalUsage = { output_tokens: 1 },
+    delivery = 'stream',
+  }: {
+    round: number;
+    model?: string;
+    steps?: Step[];
+    finalContent?: string;
+    startUsage?: AnthropicUsage;
+    finalUsage?: AnthropicUsage;
+    delivery?: 'stream' | 'hold' | 'json';
+  },
+): void {
+  const hasTools = steps.length > 0;
+  const message = {
+    id: 'reply-' + round,
+    type: 'message',
+    role: 'assistant',
+    model,
+    content: [],
+    stop_reason: null,
+    stop_sequence: null,
+    usage: startUsage,
+  };
+  if (delivery === 'json') {
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(
+      JSON.stringify({
+        ...message,
+        content: hasTools
+          ? steps.map(({ id, name, args }) => ({ type: 'tool_use', id, name, input: args }))
+          : [{ type: 'text', text: finalContent }],
+        stop_reason: hasTools ? 'tool_use' : 'end_turn',
+        usage: { ...startUsage, ...finalUsage },
+      }),
+    );
+    return;
+  }
   const events = [
     {
       type: 'message_start',
-      message: {
-        id: `reply-${round}`,
-        type: 'message',
-        role: 'assistant',
-        model: 'fixture-model',
-        content: [],
-        stop_reason: null,
-        stop_sequence: null,
-        usage: { input_tokens: 1, output_tokens: 0 },
-      },
+      message,
     },
     ...(hasTools ? steps : [undefined]).flatMap((entry, index) => [
-    {
-      type: 'content_block_start',
-      index,
-      content_block: entry
-        ? { type: 'tool_use', id: entry.id, name: entry.name, input: {} }
-        : { type: 'text', text: '' },
-    },
-    {
-      type: 'content_block_delta',
-      index,
-      delta: entry
-        ? { type: 'input_json_delta', partial_json: JSON.stringify(entry.args) }
-        : { type: 'text_delta', text: finalContent },
-    },
-    { type: 'content_block_stop', index },
+      {
+        type: 'content_block_start',
+        index,
+        content_block: entry
+          ? { type: 'tool_use', id: entry.id, name: entry.name, input: {} }
+          : { type: 'text', text: '' },
+      },
+      {
+        type: 'content_block_delta',
+        index,
+        delta: entry
+          ? { type: 'input_json_delta', partial_json: JSON.stringify(entry.args) }
+          : { type: 'text_delta', text: finalContent },
+      },
+      { type: 'content_block_stop', index },
     ]),
     {
       type: 'message_delta',
       delta: { stop_reason: hasTools ? 'tool_use' : 'end_turn', stop_sequence: null },
-      usage: { output_tokens: 1 },
+      usage: finalUsage,
     },
     { type: 'message_stop' },
   ];
+  const frames = delivery === 'hold' ? events.slice(0, -2) : events;
+  const encoded = frames
+    .map((event) => ['event: ' + event.type, 'data: ' + JSON.stringify(event), '', ''].join('\n'))
+    .join('');
   response.writeHead(200, { 'Content-Type': 'text/event-stream' });
-  response.end(
-    events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''),
-  );
+  if (delivery === 'hold') {
+    response.write(encoded);
+  } else {
+    response.end(encoded);
+  }
 }
