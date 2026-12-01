@@ -75,6 +75,50 @@ describe('OpenAI model prices', () => {
     );
   });
 
+  it.each([
+    ['gpt-4o', 'gpt-4o-mini'],
+    [undefined, 'gpt-4o'],
+  ])(
+    'prices a Chat Completions reply from model %s with request model %s',
+    async (reported, requested) => {
+      vi.resetModules();
+      const { default: OpenAI } = await import('openai');
+      const { OpenAIProvider } = await import('../provider.js');
+      const core = await import('@robota-sdk/agent-core');
+      const client = new OpenAI({
+        apiKey: 'test-key',
+        maxRetries: 0,
+        fetch: async () =>
+          Response.json({
+            model: reported,
+            choices: [
+              { message: { role: 'assistant', content: 'generated title' }, finish_reason: 'stop' },
+            ],
+            usage: {
+              prompt_tokens: 1000,
+              completion_tokens: 100,
+              total_tokens: 1100,
+              prompt_tokens_details: { cached_tokens: 600 },
+            },
+          }),
+      });
+      const provider = new OpenAIProvider({
+        client,
+        apiSurface: 'chat-completions',
+        defaultModel: requested,
+      });
+      const response = await provider.chat([core.createUserMessage('Make a title')]);
+      const usage = core.verifiedProviderCallUsage(response);
+      expect(response.metadata?.['model']).toBe('gpt-4o');
+      expect(usage).toMatchObject({
+        provenance: 'complete',
+        promptTokens: 1000,
+        completionTokens: 100,
+      });
+      expect(core.calculateModelCost('gpt-4o', 1000, 100, usage)).toBeCloseTo(0.00275, 10);
+    },
+  );
+
   it('does not borrow a family price for an unlisted model', async () => {
     vi.resetModules();
     const { registerOpenAIModelPrices } = await import('../model-prices.js');

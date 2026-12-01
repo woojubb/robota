@@ -246,8 +246,12 @@ export function normalizeRecord(record: IInteractiveSessionRecord): INormalizedO
       continue;
     }
     if (entry.type !== 'usage-summary' || shadowedLegacyIds.has(entry.id)) continue;
-    const usage = usageSnapshot(entry.data as TUniversalValue);
+    const data = entry.data as TUniversalValue;
+    if (!isRecord(data)) continue;
+    const usage = usageSnapshot(data);
     if (!usage) continue;
+    const modelId = optionalString(data['modelId']);
+    const providerId = optionalString(data['providerId']);
     const id = `legacy:${record.id}:${entry.id}`;
     observations.push({
       id,
@@ -259,6 +263,8 @@ export function normalizeRecord(record: IInteractiveSessionRecord): INormalizedO
         turnId: `legacy:${entry.id}`,
         outcome: 'success',
         usage,
+        ...(modelId && { modelId }),
+        ...(providerId && { providerId }),
         ...(usage.source ? { source: usage.source } : {}),
         surface: 'unknown',
       },

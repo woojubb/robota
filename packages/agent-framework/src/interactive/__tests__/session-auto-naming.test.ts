@@ -216,13 +216,19 @@ describe('InteractiveSession auto-naming', () => {
     await vi.waitFor(() =>
       expect(stored?.history?.filter((entry) => entry.type === 'usage-summary')).toEqual([
         expect.objectContaining({
-          data: expect.objectContaining({ costStatus: 'estimated', costUsd, source }),
+          data: expect.objectContaining({
+            costStatus: 'estimated',
+            costUsd,
+            source,
+            providerId: 'fake',
+            modelId: 'title-model',
+          }),
         }),
       ]),
     );
     expect(stored?.name).toBe('owner-title');
     expect(session.getSessionUsage()).toEqual([
-      { promptTokens: 100, completionTokens: 10, costUsd, source },
+      expect.objectContaining({ promptTokens: 100, completionTokens: 10, costUsd, source }),
     ]);
     expect(
       JSON.stringify(stored?.history?.find((entry) => entry.type === 'usage-summary')),

@@ -25,11 +25,13 @@ import {
 import { generateSessionNameResponse } from './session-naming.js';
 
 import type { IAIProvider, TExecutionProvider, TUniversalMessage } from '@robota-sdk/agent-core';
-import type { IUsageSnapshot } from '@robota-sdk/agent-interface/analytics';
+import type { IUsageObservation, IUsageSnapshot } from '@robota-sdk/agent-interface/analytics';
 import type {
   IInteractiveSessionEvents,
   TInteractiveEventName,
 } from '@robota-sdk/agent-interface/session';
+
+type TTitleUsage = IUsageSnapshot & Pick<IUsageObservation, 'providerId' | 'modelId'>;
 
 export interface ISessionAutoNamingPort {
   on<E extends TInteractiveEventName>(event: E, handler: IInteractiveSessionEvents[E]): void;
@@ -41,7 +43,7 @@ export interface ISessionAutoNamingPort {
   getProvider(): TExecutionProvider | undefined;
   /** The explicit model-step provider for side requests under a managed provider, if configured. */
   getHelperProvider(): IAIProvider | undefined;
-  recordUsage(usage: IUsageSnapshot): void;
+  recordUsage(usage: TTitleUsage): void;
   /** Show the user one line about the session; the naming calls it at most once. */
   notify(message: string): void;
 }
@@ -49,7 +51,7 @@ export interface ISessionAutoNamingPort {
 export const UNNAMED_MANAGED_NOTICE =
   'This session stays unnamed: its provider is managed and no helperProvider is configured to generate a title.';
 
-function titleUsage(response: TUniversalMessage): IUsageSnapshot | undefined {
+function titleUsage(response: TUniversalMessage, providerId: string): TTitleUsage | undefined {
   const usage = verifiedProviderCallUsage(response);
   const { promptTokens, completionTokens, totalTokens } = usage;
   if (
@@ -62,10 +64,11 @@ function titleUsage(response: TUniversalMessage): IUsageSnapshot | undefined {
   }
 
   const model = response.metadata?.['model'];
+  const modelId = typeof model === 'string' && model.trim() ? model : undefined;
   const costUsd =
-    typeof model === 'string'
-      ? calculateModelCost(model, promptTokens, completionTokens, usage)
-      : undefined;
+    modelId === undefined
+      ? undefined
+      : calculateModelCost(modelId, promptTokens, completionTokens, usage);
   const priced = costUsd !== undefined && Number.isFinite(costUsd) && costUsd >= 0;
   return {
     kind: 'exact',
@@ -78,6 +81,8 @@ function titleUsage(response: TUniversalMessage): IUsageSnapshot | undefined {
     contextUsedPercentage: 0,
     ...(priced ? { costStatus: 'estimated', costUsd } : { costStatus: 'unknown' }),
     source: { scope: 'tool', id: 'session-title', label: 'Session title' },
+    providerId,
+    ...(modelId !== undefined && { modelId }),
   };
 }
 
@@ -133,6 +138,7 @@ export class SessionAutoNaming {
       }
       provider = helper;
     }
+    const providerId = provider.name;
     this.generating = true;
     void generateSessionNameResponse(provider, message)
       .then(({ name, response }) => {
@@ -144,7 +150,7 @@ export class SessionAutoNaming {
           this.port.setName(name);
           this.port.emitRenamed(name);
         } finally {
-          const usage = titleUsage(response);
+          const usage = titleUsage(response, providerId);
           if (usage) this.port.recordUsage(usage);
         }
       })
