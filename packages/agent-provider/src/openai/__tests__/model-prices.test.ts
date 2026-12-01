@@ -76,11 +76,28 @@ describe('OpenAI model prices', () => {
   });
 
   it.each([
-    ['gpt-4o', 'gpt-4o-mini'],
-    [undefined, 'gpt-4o'],
+    {
+      reported: 'gpt-4o-2024-08-06',
+      requested: 'gpt-4o-mini',
+      model: 'gpt-4o-2024-08-06',
+      cost: 0.00275,
+    },
+    {
+      reported: 'gpt-4o-mini-2024-07-18',
+      requested: 'gpt-4o',
+      model: 'gpt-4o-mini-2024-07-18',
+      cost: 0.000165,
+    },
+    { reported: undefined, requested: 'gpt-4o', model: 'gpt-4o', cost: 0.00275 },
+    {
+      reported: 'gpt-4o-2099-01-01',
+      requested: 'gpt-4o',
+      model: 'gpt-4o-2099-01-01',
+      cost: undefined,
+    },
   ])(
-    'prices a Chat Completions reply from model %s with request model %s',
-    async (reported, requested) => {
+    'uses model $model to price a Chat Completions reply',
+    async ({ reported, requested, model, cost }) => {
       vi.resetModules();
       const { default: OpenAI } = await import('openai');
       const { OpenAIProvider } = await import('../provider.js');
@@ -109,13 +126,13 @@ describe('OpenAI model prices', () => {
       });
       const response = await provider.chat([core.createUserMessage('Make a title')]);
       const usage = core.verifiedProviderCallUsage(response);
-      expect(response.metadata?.['model']).toBe('gpt-4o');
+      expect(response.metadata?.['model']).toBe(model);
       expect(usage).toMatchObject({
         provenance: 'complete',
         promptTokens: 1000,
         completionTokens: 100,
       });
-      expect(core.calculateModelCost('gpt-4o', 1000, 100, usage)).toBeCloseTo(0.00275, 10);
+      expect(core.calculateModelCost(model, 1000, 100, usage)).toBe(cost);
     },
   );
 

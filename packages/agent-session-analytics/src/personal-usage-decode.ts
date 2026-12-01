@@ -12,7 +12,7 @@ export interface INormalizedObservation {
   readonly id: string;
   readonly sessionId: string;
   readonly at: Date;
-  readonly legacy: boolean;
+  readonly origin: 'observation' | 'title-summary' | 'legacy-summary';
   readonly observation: IUsageObservation;
 }
 
@@ -240,7 +240,7 @@ export function normalizeRecord(record: IInteractiveSessionRecord): INormalizedO
         id: observation.usageObservationId,
         sessionId: record.id,
         at,
-        legacy: false,
+        origin: 'observation',
         observation,
       });
       continue;
@@ -252,15 +252,22 @@ export function normalizeRecord(record: IInteractiveSessionRecord): INormalizedO
     if (!usage) continue;
     const modelId = optionalString(data['modelId']);
     const providerId = optionalString(data['providerId']);
-    const id = `legacy:${record.id}:${entry.id}`;
+    const origin =
+      usage.source?.scope === 'tool' &&
+      usage.source.id === 'session-title' &&
+      providerId !== undefined
+        ? 'title-summary'
+        : 'legacy-summary';
+    const idPrefix = origin === 'title-summary' ? 'title-summary' : 'legacy';
+    const id = `${idPrefix}:${record.id}:${entry.id}`;
     observations.push({
       id,
       sessionId: record.id,
       at,
-      legacy: true,
+      origin,
       observation: {
         usageObservationId: id,
-        turnId: `legacy:${entry.id}`,
+        turnId: `${idPrefix}:${entry.id}`,
         outcome: 'success',
         usage,
         ...(modelId && { modelId }),

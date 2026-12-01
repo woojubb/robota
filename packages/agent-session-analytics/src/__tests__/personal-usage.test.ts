@@ -6,6 +6,7 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { createOtlpPromptRootTraces } from '../otlp-prompt-root-traces.js';
+import { createOtlpUsageSnapshot } from '../otlp-usage-snapshot.js';
 import { summarizePersonalUsage } from '../personal-usage.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
@@ -97,18 +98,32 @@ describe('summarizePersonalUsage', () => {
         modelId: 'test-model',
       },
     }];
+    const now = new Date('2026-09-06T12:00:00.000Z');
     const report = summarizePersonalUsage({
       request: { period: '7d', timezone: 'UTC' },
-      now: new Date('2026-09-06T12:00:00.000Z'),
+      now,
       records: [session],
     });
 
+    expect(report.coverage.legacyObservations).toBe(0);
     expect(report.totals).toMatchObject({ turns: 0, totalTokens: 16, costUsd: 0.00015 });
     expect(report.byProvider).toMatchObject([{ key: 'test-provider', turns: 0, totalTokens: 16 }]);
     expect(report.byModel).toMatchObject([{ key: 'test-model', turns: 0, totalTokens: 16 }]);
     expect(createOtlpPromptRootTraces([session], '1', 'fixture').coverage).toMatchObject({
       exported: 0,
       missing: 0,
+    });
+    expect(createOtlpUsageSnapshot([session], now, '1', 'fixture')).toMatchObject({
+      resourceMetrics: [{
+        scopeMetrics: [{
+          metrics: expect.arrayContaining([
+            expect.objectContaining({
+              name: 'agent.turn.count',
+              gauge: { dataPoints: [expect.objectContaining({ asDouble: 0 })] },
+            }),
+          ]),
+        }],
+      }],
     });
   });
 
