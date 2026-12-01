@@ -20,6 +20,8 @@
  * - `./package.json` is exported (a strict `exports` map otherwise hides it from
  *   `require('<package>/package.json')`), and the package's README.md (npm's package page) and
  *   CHANGELOG.md ship with it.
+ * - SDK publication keeps the named Node ESM and TypeScript exports of the previous compatible
+ *   npm release, which may still be installed beside published dependents.
  *
  * Usage: node scripts/publish/verify-tarballs.mjs <directory-with-tgz-files>
  */
@@ -30,6 +32,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { listWorkspacePackageDirs } from '../harness/workspace-packages.mjs';
+import { publishedCompatibilityProblems } from './public-api-compat.mjs';
 
 function declaredPaths(manifest) {
   const paths = [];
@@ -180,7 +183,7 @@ function runTool(name, tarball, extraArgs = []) {
   }
 }
 
-export function verifyTarball(tarball) {
+export function verifyTarball(tarball, { comparePublished = false } = {}) {
   const files = new Set(
     execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
       .split('\n')
@@ -206,6 +209,8 @@ export function verifyTarball(tarball) {
   if (!NODE_FLOOR || manifest.engines?.node !== NODE_FLOOR)
     problems.push(`declares engines.node ${manifest.engines?.node ?? '(none)'}, not ${NODE_FLOOR}`);
   problems.push(...requireProblems(tarball, manifest));
+  if (comparePublished && problems.length === 0)
+    problems.push(...publishedCompatibilityProblems(tarball, manifest));
   return { name: manifest.name, problems };
 }
 
@@ -218,7 +223,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   const tarballs = readdirSync(directory).filter((file) => file.endsWith('.tgz'));
   let failed = 0;
   for (const file of tarballs) {
-    const { name, problems } = verifyTarball(path.join(directory, file));
+    const { name, problems } = verifyTarball(path.join(directory, file), {
+      comparePublished: process.env.RELEASE_COMPONENT === 'sdk',
+    });
     for (const problem of problems) process.stderr.write(`❌ ${name}: ${problem}\n`);
     if (problems.length) failed += 1;
   }
