@@ -99,7 +99,6 @@ export abstract class InteractiveSessionBase {
   protected abstract readonly execCtrl: SessionExecutionController;
   protected abstract getSessionOrThrow(): Session;
   protected abstract ensureInitialized(): Promise<void>;
-  protected abstract invalidateManagedContinuationForWorkspaceChange(): void;
   protected abstract getCwd(): string;
   protected abstract getProjectAccess(): TWorkspaceProjectAccess;
   /** The host's reader for a session's project log; the subclass owns the host. */
@@ -238,27 +237,23 @@ export abstract class InteractiveSessionBase {
   inspectEditCheckpoint(checkpointId: string): IEditCheckpointInspection {
     return this.histTracker.inspectEditCheckpoint(checkpointId);
   }
-  /** Workspace changes retire the native position before the checkpoint operation changes files. */
-  private async rewinding<T>(rewind: () => Promise<T>): Promise<T> {
-    await this.ensureInitialized();
-    this.invalidateManagedContinuationForWorkspaceChange();
-    return rewind();
-  }
   async restoreEditCheckpoint(checkpointId: string): Promise<IEditCheckpointRestoreResult> {
-    return this.rewinding(() => this.histTracker.restoreEditCheckpoint(checkpointId));
+    await this.ensureInitialized();
+    return this.histTracker.restoreEditCheckpoint(checkpointId);
   }
   async rollbackEditCheckpoint(checkpointId: string): Promise<IEditCheckpointRestoreResult> {
-    return this.rewinding(() => this.histTracker.rollbackEditCheckpoint(checkpointId));
+    await this.ensureInitialized();
+    return this.histTracker.rollbackEditCheckpoint(checkpointId);
   }
   // Branching time-travel.
   listCheckpointBranches(): string[] {
     return this.histTracker.listCheckpointBranches();
   }
   async forkCheckpointBranch(checkpointId: string): Promise<IEditCheckpointRestoreResult> {
-    return this.rewinding(() => this.histTracker.forkCheckpointBranch(checkpointId));
+    await this.ensureInitialized();
+    return this.histTracker.forkCheckpointBranch(checkpointId);
   }
   switchCheckpointBranch(checkpointId: string): void {
-    this.invalidateManagedContinuationForWorkspaceChange();
     this.histTracker.switchCheckpointBranch(checkpointId);
   }
 

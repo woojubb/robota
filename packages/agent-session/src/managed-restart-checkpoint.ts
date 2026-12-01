@@ -14,23 +14,12 @@ import type {
 import type { ISessionConversationSnapshot } from '@robota-sdk/agent-interface/session';
 
 import { unresolvedExecutionMessage } from './execution-journal-store.js';
-import type { ISessionExecutionJournal } from './execution-journal-store.js';
+import type {
+  IManagedRestartCheckpoint,
+  ISessionExecutionJournal,
+} from './execution-journal-store.js';
 import { decodeMessage } from './session-record-codec/message-decoders.js';
 import type { TDecodeIssues } from './session-record-codec/decode-outcome.js';
-
-export interface IManagedRestartCheckpoint {
-  readonly version: 1 | 2;
-  readonly executionId: string;
-  readonly cwd: string;
-  readonly provider: string;
-  readonly providerVersion: string;
-  readonly model: string;
-  readonly binding: IManagedConnectionBinding;
-  readonly position: IManagedRestartPosition;
-  readonly conversationDigest: string;
-  readonly toolDigest: string;
-  readonly journalDigest: string;
-}
 
 function object(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

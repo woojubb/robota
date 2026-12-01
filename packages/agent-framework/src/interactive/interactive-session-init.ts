@@ -391,14 +391,16 @@ export async function initializeInteractiveSessionAsync(
   if (deps.pendingRestoreConversation) {
     created.session.restoreConversation(deps.pendingRestoreConversation);
   } else if (deps.pendingRestoreMessages) {
-    const provider = created.session.getExecutionProvider();
+    const managedOwner = deps.pendingManagedRestoreOwner;
+    const provider = managedOwner === undefined ? undefined : created.session.getExecutionProvider();
     if (
-      deps.pendingManagedRestoreOwner &&
+      managedOwner !== undefined &&
+      provider !== undefined &&
       isManagedRunProvider(provider) &&
       provider.restartFromCheckpoint === true
     ) {
       created.session.restoreConversation({
-        ...deps.pendingManagedRestoreOwner,
+        ...managedOwner,
         messages: deps.pendingRestoreMessages,
       });
     } else {

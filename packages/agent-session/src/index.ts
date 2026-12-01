@@ -15,11 +15,11 @@ export {
   revokeSessionManagedRestart,
   runJournaledTurn,
 } from './managed-turn-journal.js';
-export type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
 export type { IAbandonedExecutions, IJournaledSessionRunOptions } from './managed-turn-journal.js';
 export type {
   IExecutionJournalStore,
   IExecutionSeal,
+  IManagedRestartCheckpoint,
   ISessionExecutionJournal,
   TExecutionJournalStoreErrorCode,
   TExecutionSealReason,

@@ -496,6 +496,7 @@ export class InteractiveSession
       initCheckpointStore,
       (event) => this.emit('branch_event', event),
       options.host.supportsProjectMutation,
+      () => this.invalidateManagedContinuationForWorkspaceChange(),
     );
 
     const commandModules = [...('commandModules' in options ? (options.commandModules ?? []) : [])];
@@ -2281,10 +2282,9 @@ export class InteractiveSession
       );
   };
 
-  protected invalidateManagedContinuationForWorkspaceChange(): void {
+  private invalidateManagedContinuationForWorkspaceChange(): void {
     const session = this.getSessionOrThrow();
-    const provider = session.getExecutionProvider();
-    if (isManagedRunProvider(provider) && session.isRunning())
+    if (session.isRunning() && isManagedRunProvider(session.getExecutionProvider()))
       throw new SessionBusyError('Cannot rewind the workspace while a managed turn is running');
     revokeSessionManagedRestart(
       session,

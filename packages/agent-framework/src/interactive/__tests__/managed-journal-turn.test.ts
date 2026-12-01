@@ -24,6 +24,7 @@ import { NodeExecutionJournalStore, NodeSessionStore } from '@robota-sdk/agent-s
 
 import { InteractiveSession } from '../interactive-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import type { IEditCheckpointStore } from '../../checkpoints/edit-checkpoint-types.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -119,6 +120,46 @@ function interactive(
 
 function journals(): NodeExecutionJournalStore {
   return new NodeExecutionJournalStore(join(root, 'sessions'), { sealing: 'plain' });
+}
+
+function checkpointStore(overrides: Partial<IEditCheckpointStore>): IEditCheckpointStore {
+  const target = {
+    id: 'c',
+    sessionId: 'fixture',
+    sequence: 1,
+    prompt: 'Fixture',
+    createdAt: new Date(0).toISOString(),
+    fileCount: 0,
+  };
+  const unreadable = { damaged: 0, newer: 0 };
+  const restore = async () => ({
+    target,
+    restoredCheckpointCount: 0,
+    restoredFileCount: 0,
+    removedCheckpointCount: 0,
+  });
+  return {
+    beginTurn: async () => target,
+    captureFile: () => undefined,
+    finalizeTurn: async () => undefined,
+    list: () => [target],
+    countUnreadable: () => unreadable,
+    listing: () => ({ checkpoints: [target], unreadable }),
+    inspect: () => ({
+      target,
+      capturedFiles: [],
+      restoreToCheckpoint: { checkpointIds: [], fileCount: 0 },
+      rollbackThroughCheckpoint: { checkpointIds: [], fileCount: 0 },
+    }),
+    restoreToCheckpoint: restore,
+    rollbackThroughCheckpoint: restore,
+    listCheckpointBranches: () => [target.id],
+    checkpointAncestors: () => [],
+    switchToCheckpoint: () => undefined,
+    getActiveBranchPointer: () => undefined,
+    restoreActiveBranch: () => undefined,
+    ...overrides,
+  };
 }
 
 describe('InteractiveSession managed turns', () => {
@@ -422,12 +463,25 @@ describe('InteractiveSession managed restart', () => {
     const id = source.owner().getSessionId();
     const execution = finalExecutionId(source);
     const journal = journals().forSession(id);
-    const tracker = source.tracker() as unknown as Record<string, unknown>;
-    tracker['restoreEditCheckpoint'] = vi.fn(async () => {
-      expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
-      throw new Error('rewind interrupted');
+    await expect(source.restoreEditCheckpoint('c')).rejects.toMatchObject({
+      name: 'EditCheckpointsUnavailableError',
     });
+    expect(journal.managedRestart?.checkpointOf(execution)).toBeDefined();
+    source.tracker().restoreActiveBranch({ branchId: 'main', checkpointId: 'c' });
+    const restoreActiveBranch = vi.fn(() => {
+      expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+    });
+    source.tracker().setEditCheckpointStore(
+      checkpointStore({
+        restoreActiveBranch,
+        restoreToCheckpoint: async () => {
+          expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+          throw new Error('rewind interrupted');
+        },
+      }),
+    );
     await expect(source.restoreEditCheckpoint('c')).rejects.toThrow('rewind interrupted');
+    expect(restoreActiveBranch).toHaveBeenCalledOnce();
     await source.shutdown();
     const next = managedProvider({ restart: true });
     const restored = interactive(next.provider, {
@@ -444,34 +498,38 @@ describe('InteractiveSession managed restart', () => {
 
 describe('InteractiveSession code rewind and the managed continuation', () => {
   it.each([
-    ['restoreEditCheckpoint', (s: TestInteractive) => s.restoreEditCheckpoint('c')],
-    ['rollbackEditCheckpoint', (s: TestInteractive) => s.rollbackEditCheckpoint('c')],
-    ['forkCheckpointBranch', (s: TestInteractive) => s.forkCheckpointBranch('c')],
-  ] as const)('%s ends the continuation, whether or not the rewind finished', async (name, run) => {
-    for (const outcome of ['finishes', 'fails'] as const) {
-      const session = interactive(managedProvider().provider, { executionJournals: journals() });
-      await session.abandonUnresolvedExecutions();
-      const invalidate = vi.spyOn(session.owner(), 'invalidateManagedContinuation');
-      const tracker = session.tracker() as unknown as Record<string, unknown>;
-      tracker[name] =
-        outcome === 'finishes'
-          ? vi.fn(async () => ({}))
-          : vi.fn(async () => {
-              throw new Error('rewind failed');
-            });
-      if (outcome === 'fails') await expect(run(session)).rejects.toThrow('rewind failed');
-      else await run(session);
-      expect(invalidate).toHaveBeenCalledOnce();
-    }
-  });
+    ['restoreEditCheckpoint', 'restoreToCheckpoint'],
+    ['rollbackEditCheckpoint', 'rollbackThroughCheckpoint'],
+    ['forkCheckpointBranch', 'restoreToCheckpoint'],
+  ] as const)(
+    '%s ends the continuation before the store is allowed to mutate',
+    async (name, action) => {
+      for (const outcome of ['finishes', 'fails'] as const) {
+        const session = interactive(managedProvider().provider, { executionJournals: journals() });
+        await session.abandonUnresolvedExecutions();
+        const invalidate = vi.spyOn(session.owner(), 'invalidateManagedContinuation');
+        const fixture = checkpointStore({});
+        const mutate = vi.fn(async (...args: [string, string]) => {
+          expect(invalidate).toHaveBeenCalledOnce();
+          if (outcome === 'fails') throw new Error('rewind failed');
+          return fixture[action](...args);
+        });
+        session.tracker().setEditCheckpointStore({ ...fixture, [action]: mutate });
+        if (outcome === 'fails') await expect(session[name]('c')).rejects.toThrow('rewind failed');
+        else await session[name]('c');
+        expect(mutate).toHaveBeenCalledOnce();
+      }
+    },
+  );
 
-  it('switchCheckpointBranch ends the continuation', async () => {
+  it('switchCheckpointBranch ends the continuation before the store switches', async () => {
     const session = interactive(managedProvider().provider, { executionJournals: journals() });
     await session.abandonUnresolvedExecutions();
     const invalidate = vi.spyOn(session.owner(), 'invalidateManagedContinuation');
-    (session.tracker() as unknown as Record<string, unknown>)['switchCheckpointBranch'] = vi.fn();
+    const switchToCheckpoint = vi.fn(() => expect(invalidate).toHaveBeenCalledOnce());
+    session.tracker().setEditCheckpointStore(checkpointStore({ switchToCheckpoint }));
     session.switchCheckpointBranch('c');
-    expect(invalidate).toHaveBeenCalledOnce();
+    expect(switchToCheckpoint).toHaveBeenCalledOnce();
   });
 });
 

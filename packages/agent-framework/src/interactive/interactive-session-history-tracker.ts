@@ -71,6 +71,7 @@ export class SessionHistoryTracker {
     emitBranchEvent: (event: IBranchEvent) => void = () => undefined,
     /** The host's `supportsProjectMutation`; absent, the host cannot keep a checkpoint on disk. */
     private readonly supportsProjectMutation: boolean | undefined = undefined,
+    private readonly beforeCheckpointMutation?: () => void,
   ) {
     this.editCheckpointStore = editCheckpointStore;
     this.branchEvents = new SessionBranchEvents(
@@ -159,7 +160,7 @@ export class SessionHistoryTracker {
     if (this.getExecuting()) {
       throw new Error('Cannot restore edit checkpoint while a prompt is running.');
     }
-    const result = await this.getCheckpointStore().restoreToCheckpoint(
+    const result = await this.getCheckpointStore('mutate').restoreToCheckpoint(
       this.getSessionId(),
       checkpointId,
     );
@@ -175,7 +176,7 @@ export class SessionHistoryTracker {
     if (this.getExecuting()) {
       throw new Error('Cannot rollback edit checkpoint while a prompt is running.');
     }
-    const result = await this.getCheckpointStore().rollbackThroughCheckpoint(
+    const result = await this.getCheckpointStore('mutate').rollbackThroughCheckpoint(
       this.getSessionId(),
       checkpointId,
     );
@@ -198,7 +199,7 @@ export class SessionHistoryTracker {
     }
     // Fork = non-destructive restore: revert the working tree to the checkpoint while the abandoned
     // future stays on a sibling branch; the next turn diverges from here.
-    const result = await this.getCheckpointStore().restoreToCheckpoint(
+    const result = await this.getCheckpointStore('mutate').restoreToCheckpoint(
       this.getSessionId(),
       checkpointId,
     );
@@ -216,7 +217,7 @@ export class SessionHistoryTracker {
     if (this.getExecuting()) {
       throw new Error('Cannot switch edit checkpoint branch while a prompt is running.');
     }
-    this.getCheckpointStore().switchToCheckpoint(this.getSessionId(), checkpointId);
+    this.getCheckpointStore('mutate').switchToCheckpoint(this.getSessionId(), checkpointId);
     this.history.push(
       messageToHistoryEntry(createSystemMessage(`Switched to checkpoint branch: ${checkpointId}`)),
     );
@@ -363,8 +364,9 @@ export class SessionHistoryTracker {
     this.emitSkillActivation(event);
     this.persistSession();
   }
-  private getCheckpointStore(): IEditCheckpointStore {
+  private getCheckpointStore(use: 'read' | 'mutate' = 'read'): IEditCheckpointStore {
     if (!this.editCheckpointStore) throw new EditCheckpointsUnavailableError(this.noStoreReason());
+    if (use === 'mutate') this.beforeCheckpointMutation?.();
     this.applyPendingActiveBranch();
     return this.editCheckpointStore;
   }

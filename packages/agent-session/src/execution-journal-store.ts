@@ -1,5 +1,8 @@
-import type { IRecoverableExecutionJournal } from '@robota-sdk/agent-core';
-import type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
+import type {
+  IManagedConnectionBinding,
+  IManagedRestartPosition,
+  IRecoverableExecutionJournal,
+} from '@robota-sdk/agent-core';
 
 /**
  * How a journaled execution ended. A host seals an execution once nothing will append to it again:
@@ -7,6 +10,20 @@ import type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js'
  * when a person gave up an unfinished one.
  */
 export type TExecutionSealReason = 'completed' | 'failed' | 'abandoned';
+
+export interface IManagedRestartCheckpoint {
+  readonly version: 1 | 2;
+  readonly executionId: string;
+  readonly cwd: string;
+  readonly provider: string;
+  readonly providerVersion: string;
+  readonly model: string;
+  readonly binding: IManagedConnectionBinding;
+  readonly position: IManagedRestartPosition;
+  readonly conversationDigest: string;
+  readonly toolDigest: string;
+  readonly journalDigest: string;
+}
 
 export interface IExecutionSeal {
   readonly reason: TExecutionSealReason;
