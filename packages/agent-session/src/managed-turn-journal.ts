@@ -7,7 +7,10 @@ import { unresolvedExecutionMessage } from './execution-journal-store.js';
 import type { ISessionExecutionJournal } from './execution-journal-store.js';
 import type { Session } from './session.js';
 import type { ISessionRunOptions } from './session-types.js';
-import { revokeManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
+import {
+  managedRestartSealReason,
+  revokeManagedRestartCheckpoint,
+} from './managed-restart-checkpoint.js';
 
 export interface IJournaledSessionRunOptions extends ISessionRunOptions {
   /** Verify the live writer claim on the record named by this Session. */
@@ -59,7 +62,10 @@ export async function runJournaledTurn(
         ...(managedRestartHost === undefined ? {} : { managedRestartHost }),
         sealManagedCheckpoint: async (managedCheckpoint) => {
           const { executionId } = managedCheckpoint;
-          await journal.seal(executionId, { reason: 'completed', managedCheckpoint });
+          await journal.seal(executionId, {
+            reason: managedRestartSealReason(managedCheckpoint),
+            managedCheckpoint,
+          });
           executions.delete(executionId);
         },
       },

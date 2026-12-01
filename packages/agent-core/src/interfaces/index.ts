@@ -94,6 +94,7 @@ export type {
   TManagedTurnEvent,
   TManagedTurnResult,
   IManagedTurnHost,
+  IManagedTurnFailure,
   IManagedTurnAdmission,
   IManagedConnectionBinding,
   IManagedRestartPosition,

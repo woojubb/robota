@@ -49,7 +49,10 @@ import {
 } from '@robota-sdk/agent-core/node';
 
 import { ExecutionJournalStoreError } from './execution-journal-store.js';
-import { isManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
+import {
+  isManagedRestartCheckpoint,
+  managedRestartSealReason,
+} from './managed-restart-checkpoint.js';
 import { assertSafeSessionId } from './session-id.js';
 import { sessionSealingOf } from './stored-session-record.js';
 
@@ -356,8 +359,8 @@ class SessionJournal implements ISessionExecutionJournal {
       typeof parsed.sealedAt !== 'string' ||
       typeof parsed.records !== 'number' ||
       (parsed.managedCheckpoint !== undefined &&
-        (parsed.reason !== 'completed' ||
-          !isManagedRestartCheckpoint(parsed.managedCheckpoint, executionId, this.#sessionId)))
+        (!isManagedRestartCheckpoint(parsed.managedCheckpoint, executionId, this.#sessionId) ||
+          parsed.reason !== managedRestartSealReason(parsed.managedCheckpoint)))
     )
       throw new ExecutionJournalStoreError('corrupt-record', 'The execution seal is unreadable');
     return {
@@ -467,8 +470,8 @@ class SessionJournal implements ISessionExecutionJournal {
     const { managedCheckpoint } = outcome;
     if (
       managedCheckpoint !== undefined &&
-      (outcome.reason !== 'completed' ||
-        !isManagedRestartCheckpoint(managedCheckpoint, executionId, this.#sessionId))
+      (!isManagedRestartCheckpoint(managedCheckpoint, executionId, this.#sessionId) ||
+        outcome.reason !== managedRestartSealReason(managedCheckpoint))
     )
       throw new ExecutionJournalStoreError(
         'invalid-identity',
