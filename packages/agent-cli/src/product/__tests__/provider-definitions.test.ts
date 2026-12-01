@@ -197,6 +197,16 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       expect(native?.createProvider({ ...config, apiKeyEnv: 'NATIVE_TEST_TOKEN' })).toMatchObject({
         kind: 'managed-run',
       });
+      const versions = vi
+        .spyOn(process, 'versions', 'get')
+        .mockReturnValue({ ...process.versions, bun: 'fixture' });
+      try {
+        expect(() => native?.createProvider({ ...config, apiKeyEnv: 'NATIVE_TEST_TOKEN' })).toThrow(
+          'use the Node CLI from npm',
+        );
+      } finally {
+        versions.mockRestore();
+      }
     } finally {
       platform.mockRestore();
     }

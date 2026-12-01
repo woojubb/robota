@@ -18,7 +18,8 @@ before every turn. A host passes the same directory as `nativeRoot`.
 
 ## CLI entry
 
-The CLI enables this provider only when `NATIVE_RUNTIME_ROOT` names a user-installed runtime root.
+The Node CLI enables this provider only when `NATIVE_RUNTIME_ROOT` names a user-installed runtime
+root. The standalone binary directs you to the Node CLI when you select this provider.
 Select it with `"type": "native-runtime"` and reference your credential in the profile, for example
 `"apiKey": "$ENV:NATIVE_RUNTIME_TOKEN"`. This provider needs the macOS process sandbox and the
 CLI checks the installed runtime before running it. Install the runtime and configure the credential

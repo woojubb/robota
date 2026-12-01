@@ -34,6 +34,8 @@ export function createNativeRuntimeProviderDefinition(
     destinationEnvironment: [],
     createProvider: (config) => {
       assertSandboxAvailable(config.name);
+      if (process.versions.bun !== undefined)
+        throw refusal(config.name, 'use the Node CLI from npm to load the external native SDK');
       if (!config.apiKeyEnv && config.apiKeyRef === undefined)
         throw refusal(config.name, 'configure a credential reference using $ENV:VARIABLE_NAME');
       return new NativeRuntimeProvider({
