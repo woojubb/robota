@@ -71,9 +71,44 @@ describe('the private CLI entry composition', () => {
           baseURL: 'http://127.0.0.1:4100',
           apiKeyEnv: 'NATIVE_RUNTIME_LOOPBACK_TOKEN',
         }),
-      ).toThrow('loopback requires the exact host endpoint');
+      ).toThrow('reserved for the owner-local native fixture');
     } finally {
       platform.mockRestore();
     }
   });
+  it('uses the fixture credential only for the private entry and the exact referenced endpoint', () => {
+    const endpoint = 'http://127.0.0.1:4100/';
+    const { providerDefinitions } = composeNativeCli(
+      ['node', 'entry'],
+      { NATIVE_RUNTIME_ROOT: '/fixture/runtime' },
+      undefined,
+      { endpoint, credential: 'synthetic-fixture-credential' },
+    );
+    const fixture = providerDefinitions.at(-1);
+    const config = {
+      name: 'native-runtime',
+      model: 'fixture-model',
+      baseURL: endpoint,
+      apiKeyEnv: 'NATIVE_RUNTIME_LOOPBACK_TOKEN',
+    };
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    try {
+      expect(fixture?.requiresApiKey).toBeUndefined();
+      expect(fixture?.createProvider(config).validateConfig()).toBe(true);
+      for (const override of [
+        { baseURL: 'http://127.0.0.1:4100' },
+        { baseURL: 'http://127.0.0.1:4101/' },
+        { baseURL: 'https://api.anthropic.com/' },
+        { apiKeyEnv: 'OTHER_FIXTURE_TOKEN' },
+        { apiKey: 'a-generic-resolver-value' },
+        { apiKeyRef: { service: 'fixture-service', account: 'fixture-account' } },
+      ])
+        expect(() => fixture?.createProvider({ ...config, ...override })).toThrow(
+          'the native fixture requires its exact endpoint',
+        );
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
 });

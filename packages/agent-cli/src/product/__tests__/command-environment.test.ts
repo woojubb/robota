@@ -104,6 +104,19 @@ describe('provider credential variables', () => {
     expect(environment).toEqual({ PATH: '/bin' });
   });
 
+  it('keeps the private fixture inputs out of commands without any provider reference', () => {
+    const snapshot = {
+      NATIVE_RUNTIME_LOOPBACK_TOKEN: 'synthetic-private-value',
+      NATIVE_RUNTIME_LOOPBACK_ENDPOINT: 'http://127.0.0.1:4100/',
+      PATH: '/bin',
+    };
+    const live = { ...snapshot };
+    const sources = [userSource({ commandEnvAllow: ['NATIVE_RUNTIME_LOOPBACK_TOKEN'] })];
+    expect(commandEnvironment(snapshot)).toEqual({ PATH: '/bin' });
+    withholdProviderCredentials(sources, [], live);
+    expect(live).toEqual({ PATH: '/bin' });
+  });
+
   it('denies a command started from the startup snapshot what it withheld', () => {
     const sources = [
       userSource({ providers: { a: { type: 'openai', apiKey: '$ENV:SNAPSHOT_KEY' } } }),

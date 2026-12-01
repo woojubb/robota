@@ -36,10 +36,11 @@ pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <d
 `NATIVE_RUNTIME_ROOT` names the root when the flag is absent. A profile selects the provider with
 `"type": "native-runtime"` and a credential reference (`"apiKey": "$ENV:<NAME>"` or `apiKeyRef`); a
 model-service profile can omit `baseURL` or set it to `https://api.anthropic.com` with an optional
-trailing slash. For a local fixture in the product CLI, set `NATIVE_RUNTIME_LOOPBACK_ENDPOINT`
-to an HTTP root with the literal address `127.0.0.1` or `[::1]` and an explicit test port. Use that exact
-address string for the profile's `baseURL` and set its `apiKey` to
-`"$ENV:NATIVE_RUNTIME_LOOPBACK_TOKEN"`. The product confines the runtime to loopback for that profile.
+trailing slash. For a local fixture, run the owner-local source entry with
+`NATIVE_RUNTIME_LOOPBACK_ENDPOINT` set to an HTTP root at `127.0.0.1` or `[::1]` with an explicit test
+port, and put the synthetic credential in `NATIVE_RUNTIME_LOOPBACK_TOKEN`. Set the fixture
+profile's `baseURL` to the exact endpoint and its `apiKey` to `"$ENV:NATIVE_RUNTIME_LOOPBACK_TOKEN"`.
+The source entry hands the credential to the native fixture and confines its process to loopback.
 
 Managed turns run on every surface that keeps the durable journal (the terminal UI, print mode,
 `--serve`, `acp`, `mcp serve`; not with `--no-session-persistence`); a tool call that needs the

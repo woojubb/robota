@@ -4,6 +4,7 @@ import { ENV_REFERENCE_PREFIX } from '@robota-sdk/agent-core';
 import { productConfigEntries } from '@robota-sdk/product-config';
 
 import { childProductEnvironment } from '../product/child-environment.js';
+import { NATIVE_FIXTURE_ENVIRONMENT } from '../product/command-environment.js';
 import { productProviderDefinitions } from '../product/provider-definitions.js';
 import { createProductUserSettingsSources } from '../product/user-settings.js';
 import { productSecureMode } from '../product/session-sealing.js';
@@ -158,6 +159,7 @@ export async function validateForwardedEnvironment(runtime: ICliRuntimeContext, 
   const protectedNames = new Set([
     'PATH', 'HOME', 'USERPROFILE', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'SHELL', 'XDG_RUNTIME_DIR',
     'PRODUCT_CONFIG_FILE', 'PRODUCT_WS_TOKEN', `${runtime.config.identity.envPrefix}WS_TOKEN`.toUpperCase(),
+    ...NATIVE_FIXTURE_ENVIRONMENT,
     ...productConfigEntries().map(({ descriptor }) => descriptor.variable.toUpperCase()),
   ]);
   for (const [name, value] of Object.entries(forwarded)) {
