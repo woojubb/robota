@@ -13,7 +13,7 @@ import {
 } from './execution-model-route';
 import { isAbortFailure } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id.js';
-import { verifiedProviderCallUsage } from './provider-call-usage';
+import type { IProviderCallSettlement } from './provider-call-usage';
 import { collectCommittedUsageMetadata } from './execution-usage';
 import { presentMessageOrigins } from './message-origin';
 import {
@@ -165,6 +165,7 @@ export async function forceSummaryCall(
     const dispatch: { invoked: boolean; startedAtMs?: number } = { invoked: false };
     let providerOutcome: 'success' | 'failure' | 'interrupted' = 'failure';
     let forceResponse: TUniversalMessage | undefined;
+    let settlement: IProviderCallSettlement | undefined;
     let journalFailure: ExecutionJournalError | undefined;
     try {
       forceResponse = await callProviderWithIdleTimeout(
@@ -207,6 +208,7 @@ export async function forceSummaryCall(
                   }),
                 }
               : undefined,
+            (settled) => { settlement = settled; },
           ),
         messagesForProvider,
         chatOptions,
@@ -219,9 +221,7 @@ export async function forceSummaryCall(
       else if (isAbortFailure(error, fullContext.signal)) providerOutcome = 'interrupted';
       throw error;
     } finally {
-      const usage = dispatch.invoked
-        ? verifiedProviderCallUsage(forceResponse)
-        : { provenance: 'absent' as const };
+      const usage = settlement?.usage ?? { provenance: 'absent' as const };
       observeExecutionCleanup(() => {
         fullContext.onExecutionEvent?.(PROVIDER_CALL_EVENTS.COMPLETED, {
           executionId,
@@ -237,8 +237,8 @@ export async function forceSummaryCall(
           ...(dispatch.invoked && {
             providerId: routeProvider(route, resolved),
             modelId: routeModel(route, resolved.aiProviderInfo.model),
-            ...(typeof forceResponse?.metadata?.['providerRequestId'] === 'string' && {
-              providerRequestId: forceResponse.metadata['providerRequestId'],
+            ...(settlement?.providerRequestId !== undefined && {
+              providerRequestId: settlement.providerRequestId,
             }),
           }),
           usageProvenance: usage.provenance,

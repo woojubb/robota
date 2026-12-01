@@ -164,6 +164,8 @@ export interface IExecutionContext {
   turnSource?: string;
   conversationId?: string;
   sessionId?: string;
+  /** Original session identity for accounting across a continuation. */
+  budgetSessionId?: string;
   userId?: string;
   messages: TUniversalMessage[];
   config: IAgentConfig;

@@ -5,7 +5,7 @@ import { callProviderWithCache } from './execution-round-provider';
 import { resolveToolChoiceForRound } from './execution-service-helpers';
 import { isAbortFailure } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id';
-import { verifiedProviderCallUsage } from './provider-call-usage';
+import type { IProviderCallSettlement } from './provider-call-usage';
 import { resolveProviderCallTraceContext } from './execution-trace-context';
 import { PROVIDER_CALL_EVENTS, PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
 import { moveModelRoute, openModelRoute, routeModel, routeProvider } from './execution-model-route';
@@ -115,7 +115,7 @@ export async function callRoundProviderWithEvents(
   } = {
     disposition: 'preflight-refused',
   };
-  let providerResponse: TUniversalMessage | undefined;
+  let settlement: IProviderCallSettlement | undefined;
   let journalFailure: ExecutionJournalError | undefined;
   let outcome: 'success' | 'failure' | 'interrupted' = 'failure';
   let assembled: IAssembledProviderRequest | undefined;
@@ -236,8 +236,8 @@ export async function callRoundProviderWithEvents(
             }),
           }
         : undefined,
+      (settled) => { settlement = settled; },
     );
-    providerResponse = response;
     // A provider that returned assembled text without streaming any of it still owes the
     // caller its deltas — `IChatOptions.onTextDelta`'s contract is what such a provider is violating,
     // and `run(onTextDelta)` against one emitted nothing at all before this. Routing the assembled
@@ -342,10 +342,7 @@ export async function callRoundProviderWithEvents(
     });
     return null;
   } finally {
-    const usage =
-      dispatch.disposition === 'invoked'
-        ? verifiedProviderCallUsage(providerResponse)
-        : { provenance: 'absent' as const };
+    const usage = settlement?.usage ?? { provenance: 'absent' as const };
     // A single content-free lifecycle observation per attempted provider round. This is emitted
     // even when the provider fails or the turn is interrupted; it contains no request/response.
     observeExecutionCleanup(() => {
@@ -361,8 +358,8 @@ export async function callRoundProviderWithEvents(
         ...(dispatch.disposition === 'invoked' && {
           providerId: routeProvider(route, resolved),
           ...(dispatch.model !== undefined && { modelId: dispatch.model }),
-          ...(typeof providerResponse?.metadata?.['providerRequestId'] === 'string' && {
-            providerRequestId: providerResponse.metadata['providerRequestId'],
+          ...(settlement?.providerRequestId !== undefined && {
+            providerRequestId: settlement.providerRequestId,
           }),
         }),
         usageProvenance: usage.provenance,

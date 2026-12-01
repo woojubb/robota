@@ -12,6 +12,7 @@ import { recoverToolBatch, recoveryValueKey } from './execution-recovery-state';
 import { assertRawJournalPolicyRecords } from './execution-batch-policy';
 import { restoreJournaledRound } from './execution-resume';
 import { buildFullExecutionContext } from './execution-service-helpers';
+import { observePluginProviderCosts } from './plugin-provider-cost';
 import type { ICoreExecutionResult, IResolvedProviderInfo } from './execution-types';
 
 function invalid(message: string): never {
@@ -148,8 +149,14 @@ export async function continueJournaledExecution(
       onExecutionEvent: options.onExecutionEvent,
       traceContext: options.traceContext,
       sessionId: options.sessionId,
+      // Resume callers may supply a tool-context session without changing the original ledger key.
+      budgetSessionId:
+        typeof saved.options.sessionId === 'string' && saved.options.sessionId.length > 0
+          ? saved.options.sessionId
+          : conversationId,
     },
   );
+  const reportProviderCosts = observePluginProviderCosts(deps.plugins, context, deps.logger);
   deps.eventEmitter.prepareOwnerPathBases(conversationId);
   try {
     // Recovered provider/tool/lifecycle hooks are not replayed. Newly dispatched rounds use the normal pipeline.
@@ -181,5 +188,6 @@ export async function continueJournaledExecution(
   } finally {
     deps.eventEmitter.clearToolEventServices();
     deps.eventEmitter.resetOwnerPathBases();
+    if (reportProviderCosts) await reportProviderCosts();
   }
 }

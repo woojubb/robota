@@ -16,6 +16,10 @@ import { isUniversalValueEqual } from '../utils/universal-value-equal';
 import { assertRawJournalPolicyRecords } from './execution-batch-policy';
 import { recoverToolBatch } from './execution-recovery-state';
 import { assertManagedFrameHistory } from './execution-recovery-history';
+import {
+  captureProviderCallSettlement,
+  type IProviderCallSettlement,
+} from './provider-call-usage';
 
 export async function appendExecutionRecord(
   journal: IExecutionJournal,
@@ -234,8 +238,14 @@ export async function callJournaledProvider(
   messages: TUniversalMessage[],
   options: IChatOptions,
   context?: IModelJournalContext,
+  onSettled?: (settlement: IProviderCallSettlement) => void,
 ): Promise<TUniversalMessage> {
-  if (!context) return chat(messages, options);
+  const settle = (response: TUniversalMessage): TUniversalMessage => {
+    // The adapter settled before the journal and caller guards determine the turn's outcome.
+    onSettled?.(captureProviderCallSettlement(response));
+    return response;
+  };
+  if (!context) return chat(messages, options).then(settle);
   const { journal, executionId, callId } = context;
   await appendExecutionRecord(journal, {
     kind: 'model-request',
@@ -265,6 +275,7 @@ export async function callJournaledProvider(
     });
     throw error;
   }
+  settle(response);
   // This records a settled response even if cancellation arrived while the provider was running.
   await appendExecutionRecord(journal, {
     kind: 'model-response',

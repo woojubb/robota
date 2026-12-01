@@ -281,6 +281,7 @@ export function buildFullExecutionContext(
     executionId,
     conversationId,
     ...(context?.sessionId && { sessionId: context.sessionId }),
+    ...(context?.budgetSessionId && { budgetSessionId: context.budgetSessionId }),
     ...(context?.userId && { userId: context.userId }),
     ...(context?.metadata && { metadata: context.metadata }),
     ...(context?.signal && { signal: context.signal }),

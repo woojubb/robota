@@ -4,6 +4,7 @@ import { finalizeExecution } from './execution-pipeline';
 import { initializeConversationStore } from './execution-service-helpers';
 import { userMessageMetadata } from './execution-user-message';
 import { callPluginHook, type TPluginWithHooks } from './plugin-hook-dispatcher';
+import { pluginRunIdentity } from './plugin-provider-cost';
 import type { ToolExecutionService } from './tool-execution-service';
 import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
 import { ExecutionSuspendedError } from '../utils/execution-suspended-error';
@@ -354,6 +355,12 @@ export async function executeManagedRun(input: {
             !Number.isSafeInteger(usage.totalTokens)
           )
             throw unavailable('Managed provider usage exceeded the supported range');
+          // These native usage events do not attest the settled model or its billing terms.
+          if (plugins.some((plugin) => plugin.afterProviderCallCost))
+            await callPluginHook(plugins, 'afterProviderCallCost', {
+              executionContext: pluginRunIdentity(context),
+              providerCallCost: { status: 'unknown' },
+            }, logger);
         } else throw unavailable('Managed provider emitted an invalid frame event');
       } catch (error) {
         latch(error);
