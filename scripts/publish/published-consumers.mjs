@@ -173,6 +173,29 @@ async function batches(items, operation) {
   return results;
 }
 
+function parseNpmJson(output) {
+  try {
+    return JSON.parse(output);
+  } catch {
+    return undefined;
+  }
+}
+
+async function npmJson(args, { signal, failure, allowMissing = false }) {
+  let stdout;
+  try {
+    ({ stdout } = await run('npm', [...args, '--json'], { cwd: WORKSPACE, signal }));
+  } catch (error) {
+    if (signal.aborted) throw new Error('Timed out checking published SDK consumers.');
+    if (allowMissing && error.code === 1 && parseNpmJson(error.stdout)?.error?.code === 'E404')
+      return undefined;
+    throw new Error(failure);
+  }
+  const result = parseNpmJson(stdout);
+  if (result === undefined) throw new Error(failure);
+  return result;
+}
+
 export async function publishedConsumerProblems(candidate, donor) {
   const scope = process.env.PRODUCT_PACKAGE_SCOPE;
   const registry = process.env.PROJECT_NPM_REGISTRY_URL;
@@ -188,15 +211,30 @@ export async function publishedConsumerProblems(candidate, donor) {
     )
     .map(({ name }) => name)
     .sort();
-  const origin = new URL(`${registry.replace(/\/$/u, '')}/`);
   const signal = AbortSignal.timeout(60_000);
   const consumers = await batches(names, async (name) => {
-    const response = await fetch(new URL(`${encodeURIComponent(name)}/latest`, origin), { signal });
-    if (response.status === 404) return;
-    if (!response.ok)
-      throw new Error(`Cannot read the published manifest of ${name} (HTTP ${response.status}).`);
-    const manifest = await response.json();
-    if (manifest.name !== name || !semver.valid(manifest.version))
+    // Run inside the generated workspace so its npm scope and registry configuration applies.
+    const manifest = await npmJson(
+      [
+        'view',
+        `${name}@latest`,
+        'name',
+        'version',
+        'dependencies',
+        'optionalDependencies',
+        'peerDependencies',
+        '--registry',
+        registry,
+        '--prefer-online',
+      ],
+      {
+        signal,
+        allowMissing: true,
+        failure: `Could not read the published manifest for ${name}.`,
+      },
+    );
+    if (manifest === undefined) return;
+    if (manifest?.name !== name || !semver.valid(manifest.version))
       throw new Error(`The registry returned an invalid published manifest for ${name}.`);
     if (compatibleDonorAliases(manifest, donor).length > 0) return manifest;
   });
@@ -205,12 +243,11 @@ export async function publishedConsumerProblems(candidate, donor) {
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'sdk-published-consumers-'));
   try {
     const packed = await batches(consumers, async ({ name, version }) => {
-      const args = [...packArgs(name, version, registry, scratch), '--json'];
-      const { stdout } = await run('npm', args, { cwd: scratch, signal }).catch(() => {
-        if (signal.aborted) throw new Error('Timed out checking published SDK consumers.');
-        throw new Error(`Could not download published SDK consumer ${name}@${version}.`);
+      const result = await npmJson(packArgs(name, version, registry, scratch), {
+        signal,
+        failure: `Could not download published SDK consumer ${name}@${version}.`,
       });
-      return { name, tarball: packedArchive(JSON.parse(stdout), name, version, scratch) };
+      return { name, tarball: packedArchive(result, name, version, scratch) };
     });
     return compareArchives(candidate, donor, packed, scratch);
   } finally {

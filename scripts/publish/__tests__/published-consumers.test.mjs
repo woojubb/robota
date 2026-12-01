@@ -1,11 +1,23 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
-import { compareConsumerArchives, compatibleDonorAliases } from '../published-consumers.mjs';
+import {
+  compareConsumerArchives,
+  compatibleDonorAliases,
+  publishedConsumerProblems,
+} from '../published-consumers.mjs';
+
+const npmClient = vi.hoisted(() => vi.fn());
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal();
+  const { promisify } = await import('node:util');
+  const execFile = Object.assign(() => {}, { [promisify.custom]: npmClient });
+  return { ...actual, execFile };
+});
 
 const donor = { name: '@robota-sdk/fixture', version: '3.3.5' };
 const consumer = { name: '@robota-sdk/consumer', version: '1.0.0' };
@@ -13,6 +25,8 @@ const fixtures = [];
 
 afterEach(() => {
   for (const fixture of fixtures.splice(0)) rmSync(fixture, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+  npmClient.mockReset();
 });
 
 function tarball(manifest, files) {
@@ -99,4 +113,73 @@ it('checks the imports a compatible published dependent actually uses', () => {
     `${consumer.name}@${consumer.version} uses unavailable Node require entry '${donor.name}/runtime' in ${path.join('dist', 'index.cjs')}`,
     `${consumer.name}@${consumer.version} needs TypeScript require export 'Options' from '${donor.name}' in ${path.join('dist', 'index.d.cts')}`,
   ]);
+});
+
+const registry = 'https://registry.fixture.invalid/';
+const workspace = path.resolve(import.meta.dirname, '../../..');
+const recordedConsumer = { ...consumer, name: '@robota-sdk/agent-session-analytics' };
+
+function registryError(stdout) {
+  return Object.assign(new Error('npm included a synthetic credential in its output'), {
+    code: 1,
+    stdout,
+    stderr: 'synthetic registry credential',
+  });
+}
+
+function configureRegistry() {
+  vi.stubEnv('PROJECT_NPM_REGISTRY_URL', registry);
+  vi.stubEnv('PRODUCT_PACKAGE_SCOPE', '@robota-sdk');
+}
+
+it('uses the generated workspace npm configuration for lookup and tarball acquisition', async () => {
+  configureRegistry();
+  const published = { ...recordedConsumer, dependencies: { [donor.name]: '^3.3.1' } };
+  const upstream = tarball(published, { 'dist/index.js': `import "${donor.name}";` });
+  const candidate = tarball(
+    { ...donor, exports: { '.': { import: './dist/index.js' } } },
+    {
+      'dist/index.js': 'export {};',
+    },
+  );
+  npmClient.mockImplementation(async (_program, args) => {
+    if (args[0] === 'view' && args[1] === `${recordedConsumer.name}@latest`)
+      return { stdout: JSON.stringify(published) };
+    if (args[0] === 'view') throw registryError('{"error":{"code":"E404"}}');
+    const filename = 'consumer.tgz';
+    copyFileSync(upstream, path.join(args[args.indexOf('--pack-destination') + 1], filename));
+    return { stdout: JSON.stringify([{ ...recordedConsumer, filename }]) };
+  });
+
+  expect(await publishedConsumerProblems(candidate, donor)).toEqual([]);
+  const calls = npmClient.mock.calls;
+  const signal = calls[0][2].signal;
+  expect(signal).toBeInstanceOf(AbortSignal);
+  for (const [command, args, options] of calls) {
+    expect(command).toBe('npm');
+    expect(options).toMatchObject({ cwd: workspace, signal });
+    expect(args).toContain('--json');
+    expect(args[args.indexOf('--registry') + 1]).toBe(registry);
+  }
+  const pack = calls.filter(([, args]) => args[0] === 'pack');
+  expect(pack).toHaveLength(1);
+  expect(pack[0][1]).toEqual(
+    expect.arrayContaining([
+      `${recordedConsumer.name}@${recordedConsumer.version}`,
+      '--ignore-scripts',
+    ]),
+  );
+});
+
+it.each([
+  '{"error":{"code":"E401","summary":"synthetic registry credential"}}',
+  '{"error":{"code":"E407","summary":"synthetic registry credential"}}',
+  'Proxy response claiming E404 with a synthetic registry credential',
+])('fails closed on registry output other than a structured npm E404', async (stdout) => {
+  configureRegistry();
+  npmClient.mockRejectedValue(registryError(stdout));
+  await expect(publishedConsumerProblems('unused.tgz', donor)).rejects.toThrow(
+    /^Could not read the published manifest for @robota-sdk\/[a-z-]+\.$/u,
+  );
+  expect(npmClient.mock.calls.every(([, args]) => args[0] === 'view')).toBe(true);
 });
