@@ -119,6 +119,10 @@ A pull request that touches only tests, docs, internal tooling, or private packa
 it changes the desktop app and needs a new app version.
 Maintainers apply the version bumps and publish; do not bump versions in your pull request.
 
+After the SDK packages are available on npm, run
+`node scripts/product/adopt-sdk-pins.mjs <before-release> <release>` to preview the product pin
+updates. Add `--apply` to update the manifests and regenerate the lockfile together.
+
 ## Code standards
 
 - **Strict TypeScript.** `any` is a lint error in shipped source, and so are `@ts-ignore`-style
