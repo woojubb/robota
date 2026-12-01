@@ -52,6 +52,12 @@ tools must still match. A failed turn or a cancel the native runtime did not sto
 the previous restart position. In those cases, start a new conversation with `/clear` in the
 terminal UI.
 
+Native runtime transcripts and their execution journals have no sealed format. Secure activation
+reports the legacy journal location while the original files are still intact. Preserve any journal
+data you need in encrypted storage, then remove the legacy plaintext copies from the reported
+location before enabling secure conversations. Moving or removing those files also retires their
+native restart positions.
+
 ## Loopback qualification
 
 Local only, macOS only, never part of `test`. It runs the real executable against a simulated model

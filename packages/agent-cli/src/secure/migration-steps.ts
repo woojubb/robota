@@ -23,7 +23,7 @@ import { migrateNodeSessionStore } from '@robota-sdk/agent-session/node';
 
 import { adoptMigratedSessionRecords } from '../product/session-stores.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
-import { sweepMigrationLeftovers } from './migration-leftovers.js';
+import { inspectLegacyManagedJournals, sweepMigrationLeftovers } from './migration-leftovers.js';
 import { discoverProjectRoots } from './migration-roots.js';
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
@@ -572,12 +572,36 @@ function leftoversStep(options: IStoreMigrationStepOptions): IMigrationStep {
   };
 }
 
+/** A read-only refusal shared by secure activation and ordinary migration. */
+export function reportLegacyManagedJournals(runtime: ICliRuntimeContext): IMigrationStepOutcome {
+  const paths = inspectLegacyManagedJournals(runtime);
+  if (paths.length === 0) return { lines: [], complete: true };
+  return {
+    lines: [
+      ...named(
+        'Plain managed execution journals or unreadable paths',
+        paths.map((path) => JSON.stringify(path)),
+      ),
+      'Managed execution journals and native runtime transcripts have no sealed format. ' +
+        'Inspect the paths, preserve any data you need in encrypted storage, and remove the plaintext copies from the product state before retrying.',
+    ],
+    complete: false,
+  };
+}
+
+const managedJournalsStep: IMigrationStep = {
+  title: 'the managed execution journals',
+  plan: (context) => reportLegacyManagedJournals(context.productRuntime),
+  run: async (context) => reportLegacyManagedJournals(context.productRuntime),
+};
+
 /** The store steps of a migration, in the order they run. */
 export function createStoreMigrationSteps(
   options: IStoreMigrationStepOptions = {},
 ): readonly IMigrationStep[] {
   return [
     sessionRecordsStep(),
+    managedJournalsStep,
     subagentTranscriptsStep(),
     projectsStep(options),
     leftoversStep(options),

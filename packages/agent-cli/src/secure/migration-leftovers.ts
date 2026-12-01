@@ -24,6 +24,7 @@ import {
   sweepStaleProcessScopedDirectories,
 } from '@robota-sdk/agent-core/node';
 import { sweepStaleToolResultSpillDirectories } from '@robota-sdk/agent-framework/node';
+import { SESSION_JOURNALS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
 import { EPHEMERAL_CHECKPOINT_DIRECTORY_PREFIX } from '../startup/ephemeral-state.js';
 
@@ -93,6 +94,29 @@ function namesIn(directory: string, refused: string[]): string[] | undefined {
     refused.push(directory);
     return undefined;
   }
+}
+
+/**
+ * Inventory the legacy journal boundary without opening its files. Managed effects can still be
+ * needed for recovery, and both their journal and provider transcripts have no sealed format.
+ */
+export function inspectLegacyManagedJournals(runtime: ICliRuntimeContext): readonly string[] {
+  const root = runtime.layout.userRoot;
+  const sessions = join(root, 'sessions');
+  const journals = join(sessions, SESSION_JOURNALS_DIRECTORY);
+  for (const path of [root, sessions, journals]) {
+    const status = realDirectory(path);
+    if (status === undefined) return [];
+    if (status === false) return [path];
+  }
+  const kept: string[] = [];
+  for (const name of namesIn(journals, kept) ?? []) {
+    const directory = join(journals, name);
+    const status = realDirectory(directory);
+    if (status === false) kept.push(directory);
+    if (status === true && (namesIn(directory, kept)?.length ?? 0) > 0) kept.push(directory);
+  }
+  return kept;
 }
 
 /** Runs `remove` for the leftover at `path`; one that cannot be removed is listed as refused. */
