@@ -237,39 +237,24 @@ export abstract class InteractiveSessionBase {
   inspectEditCheckpoint(checkpointId: string): IEditCheckpointInspection {
     return this.histTracker.inspectEditCheckpoint(checkpointId);
   }
-  /**
-   * A code rewind restores files and never touches the session's history, so the session cannot see
-   * it. It is told here, whether or not the rewind finished: a native connection that has seen the
-   * files change under it must not continue. Nothing is done to the journal: an unfinished managed
-   * execution stays unfinished, and a sealed one is history.
-   */
-  private async rewinding<T>(rewind: () => Promise<T>): Promise<T> {
-    await this.ensureInitialized();
-    try {
-      return await rewind();
-    } finally {
-      this.getSessionOrThrow().invalidateManagedContinuation();
-    }
-  }
   async restoreEditCheckpoint(checkpointId: string): Promise<IEditCheckpointRestoreResult> {
-    return this.rewinding(() => this.histTracker.restoreEditCheckpoint(checkpointId));
+    await this.ensureInitialized();
+    return this.histTracker.restoreEditCheckpoint(checkpointId);
   }
   async rollbackEditCheckpoint(checkpointId: string): Promise<IEditCheckpointRestoreResult> {
-    return this.rewinding(() => this.histTracker.rollbackEditCheckpoint(checkpointId));
+    await this.ensureInitialized();
+    return this.histTracker.rollbackEditCheckpoint(checkpointId);
   }
   // Branching time-travel.
   listCheckpointBranches(): string[] {
     return this.histTracker.listCheckpointBranches();
   }
   async forkCheckpointBranch(checkpointId: string): Promise<IEditCheckpointRestoreResult> {
-    return this.rewinding(() => this.histTracker.forkCheckpointBranch(checkpointId));
+    await this.ensureInitialized();
+    return this.histTracker.forkCheckpointBranch(checkpointId);
   }
   switchCheckpointBranch(checkpointId: string): void {
-    try {
-      this.histTracker.switchCheckpointBranch(checkpointId);
-    } finally {
-      this.getSessionOrThrow().invalidateManagedContinuation();
-    }
+    this.histTracker.switchCheckpointBranch(checkpointId);
   }
 
   getUsedMemoryReferences(): IMemoryReference[] {

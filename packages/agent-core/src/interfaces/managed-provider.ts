@@ -22,6 +22,10 @@ export interface IManagedTurnInput {
   model: string;
   /** Host-owned live connection fence. A reconstructed Session cannot recreate it. */
   binding: IManagedConnectionBinding;
+  /** Verified native prefix to attach before sending this turn. Present only after reconstruction. */
+  restartPosition?: IManagedRestartPosition;
+  /** The current host owns a durable writer and can acknowledge a private restart position. */
+  checkpointNativeRestart?: true;
   options: Omit<
     IChatOptions,
     | 'tools'
@@ -34,6 +38,14 @@ export interface IManagedTurnInput {
     | 'onModelFallback'
     | 'outboundTraceContext'
   >;
+}
+
+/** Opaque transcript identity made of the native session and message identifiers. */
+export interface IManagedRestartPosition {
+  readonly nativeSessionId: string;
+  readonly nativeMessageId: string;
+  /** A runtime-proved fingerprint of the private prefix, when the adapter validates one. */
+  readonly nativeTranscriptDigest?: string;
 }
 
 /** The committed host prefix a live native process may continue from. */
@@ -73,6 +85,8 @@ export interface IManagedTurnHost {
 /** A Session-owned, turn-scoped admission that becomes invalid when its claim is released. */
 export interface IManagedTurnAdmission {
   readonly binding: IManagedConnectionBinding;
+  readonly restartPosition?: IManagedRestartPosition;
+  readonly checkpointNativeRestart?: true;
   assertActive(): void;
   /** Called once, immediately before native input is handed to the provider; refusals before it leave a connection intact. */
   beforeNativeInput(): void;
@@ -92,6 +106,16 @@ export interface IManagedRunProvider {
   readonly version: string;
   /** Opts in to continuing committed turns on one live process; without it only a fresh conversation runs. */
   readonly continuation?: 'live-process';
+  /**
+   * Accepts a verified restart position with the caller-held binding. The adapter must verify that
+   * its runtime and private transcript can attach at that position before sending new input.
+   */
+  readonly restartFromCheckpoint?: true;
+  /**
+   * Optionally identify the native prefix matching this newly committed host binding. Called only
+   * after the host's conversation save is acknowledged. Omit a position the adapter cannot prove.
+   */
+  captureRestartPosition?(committed: IManagedConnectionBinding): IManagedRestartPosition | undefined;
   /**
    * Declares that the native process never carries, observes or alters the host's separate
    * helper requests (permission classification, naming): they run on an explicit model-step

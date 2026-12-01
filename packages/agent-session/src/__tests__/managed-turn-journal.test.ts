@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -12,7 +12,8 @@ import type {
 } from '@robota-sdk/agent-core';
 
 import { abandonUnresolvedExecutions, runJournaledTurn } from '../managed-turn-journal.js';
-import { NodeExecutionJournalStore } from '../node.js';
+import { managedConversationDigest } from '../managed-restart-checkpoint.js';
+import { NodeExecutionJournalStore, NodeSessionStore } from '../node.js';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
 import type { ISessionOptions } from '../session-types.js';
@@ -59,7 +60,13 @@ function answer(content: string): TManagedTurnResult {
 /** A process: a fresh Session and a fresh store instance over the same directory. */
 function process_(
   run: IManagedRunProvider['run'],
-  options: Partial<Pick<ISessionOptions, 'permissions'>> = {},
+  options: Partial<
+    Pick<ISessionOptions, 'permissions' | 'checkpointHistory' | 'sessionStore'>
+  > = {},
+  managed: Pick<
+    IManagedRunProvider,
+    'continuation' | 'restartFromCheckpoint' | 'captureRestartPosition'
+  > = {},
 ) {
   const provider: IManagedRunProvider = {
     kind: 'managed-run',
@@ -67,6 +74,7 @@ function process_(
     version: 'fixture',
     validateConfig: () => true,
     run: vi.fn(run),
+    ...managed,
   };
   const effect = vi.fn(async (value: number) => `effect:${value}`);
   const session = new Session({
@@ -114,6 +122,95 @@ async function until(condition: () => Promise<boolean>): Promise<void> {
   throw new Error('condition was never met');
 }
 
+describe('Session.runRecoverable native checkpoint authorization', () => {
+  it.each(['restart fence', 'seal callback'] as const)(
+    'keeps a turn ephemeral without a %s',
+    async (missing) => {
+      const captureRestartPosition = vi.fn(() => ({
+        nativeSessionId: 'native-session',
+        nativeMessageId: 'native-boundary',
+      }));
+      const p = process_(
+        async () => answer('done'),
+        { checkpointHistory: () => undefined },
+        {
+          continuation: 'live-process',
+          restartFromCheckpoint: true,
+          captureRestartPosition,
+        },
+      );
+      const journalWithoutRestart = {
+        append: p.journal.append.bind(p.journal),
+        read: p.journal.read.bind(p.journal),
+        unresolved: p.journal.unresolved.bind(p.journal),
+        seal: p.journal.seal.bind(p.journal),
+        sealOf: p.journal.sealOf.bind(p.journal),
+      };
+      const seal = vi.fn(async () => undefined);
+      await expect(
+        p.session.runRecoverable('go', {
+          executionJournal: p.journal,
+          managedRestartHost: {
+            journal: missing === 'restart fence' ? journalWithoutRestart : p.journal,
+            assertWriter: () => undefined,
+          },
+          ...(missing === 'seal callback' ? {} : { sealManagedCheckpoint: seal }),
+        }),
+      ).resolves.toEqual({ status: 'completed', response: 'done' });
+      expect(p.provider.run).toHaveBeenCalledOnce();
+      expect(vi.mocked(p.provider.run).mock.calls[0]?.[0]).not.toHaveProperty(
+        'checkpointNativeRestart',
+      );
+      expect(captureRestartPosition).not.toHaveBeenCalled();
+      expect(seal).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      reason: 'the writer claim was lost',
+      assertWriter: () => {
+        throw new Error('Writer claim lost');
+      },
+      failure: /writer claim lost/iu,
+    },
+    {
+      reason: 'the writer assertion is asynchronous',
+      assertWriter: async () => undefined,
+      failure: /must acknowledge synchronously/u,
+    },
+  ])('does not call the provider when $reason', async ({ assertWriter, failure }) => {
+    const p = process_(
+      async () => answer('done'),
+      { checkpointHistory: () => undefined },
+      {
+        continuation: 'live-process',
+        restartFromCheckpoint: true,
+        captureRestartPosition: () => ({
+          nativeSessionId: 'native-session',
+          nativeMessageId: 'native-boundary',
+        }),
+      },
+    );
+    await expect(
+      p.session.runRecoverable('go', {
+        executionJournal: p.journal,
+        managedRestartHost: {
+          journal: p.journal,
+          assertWriter,
+        },
+        sealManagedCheckpoint: async (managedCheckpoint) => {
+          await p.journal.seal(managedCheckpoint.executionId, {
+            reason: 'completed',
+            managedCheckpoint,
+          });
+        },
+      }),
+    ).rejects.toThrow(failure);
+    expect(p.provider.run).not.toHaveBeenCalled();
+  });
+});
+
 describe('a managed turn through the durable journal', () => {
   it('seals a completed execution so nothing is left unresolved', async () => {
     const p = process_(async (_input, host) => {
@@ -129,6 +226,199 @@ describe('a managed turn through the durable journal', () => {
       SESSION_ID,
     );
     expect(await reopened.unresolved()).toEqual([]);
+  });
+
+  it('seals a native position only after the conversation and effects are saved', async () => {
+    const nativePosition = {
+      nativeSessionId: 'native-session',
+      nativeMessageId: 'native-boundary',
+    };
+    const sessionStore = new NodeSessionStore(baseDir, { sealing: 'plain' });
+    const captureRestartPosition = vi.fn(() => {
+      expect(p.session.isRunning()).toBe(true);
+      expect(sessionStore.load(SESSION_ID)).toMatchObject({
+        status: 'valid',
+        record: {
+          messages: expect.arrayContaining([
+            expect.objectContaining({ role: 'assistant', content: 'done' }),
+          ]),
+        },
+      });
+      return nativePosition;
+    });
+    const p = process_(
+      async (_input, host) => {
+        await host.execute(frame('frame-1', 'call-1', 1));
+        await host.execute(frame('frame-2', 'call-2', 2));
+        return answer('done');
+      },
+      { sessionStore },
+      { continuation: 'live-process', captureRestartPosition },
+    );
+
+    const seal = p.journal.seal.bind(p.journal);
+    vi.spyOn(p.journal, 'seal').mockImplementation(async (executionId, outcome) => {
+      expect(p.session.isRunning()).toBe(true);
+      return seal(executionId, outcome);
+    });
+    await expect(
+      runJournaledTurn(p.session, p.journal, 'private prompt', {
+        assertManagedRestartWriter: () => undefined,
+      }),
+    ).resolves.toBe('done');
+    const reopenedSession = new NodeSessionStore(baseDir, { sealing: 'plain' }).load(SESSION_ID);
+    if (reopenedSession.status !== 'valid') throw new Error('Expected saved conversation');
+    const { id, cwd, messages, pendingExecution } = reopenedSession.record;
+    const executionId = messages.at(-1)?.metadata?.executionId as string;
+    const conversationDigest = managedConversationDigest({ id, cwd, messages, pendingExecution });
+    expect(conversationDigest).toMatch(/^[0-9a-f]{64}$/u);
+    const reopened = new NodeExecutionJournalStore(baseDir, { sealing: 'plain' }).forSession(
+      SESSION_ID,
+    );
+    const saved = await reopened.sealOf(executionId);
+    const settledActions = (await reopened.read(executionId)).flatMap((record) =>
+      record.kind === 'tool-result' ? [record.actionId] : [],
+    );
+    expect(settledActions).toHaveLength(2);
+    expect(p.effect).toHaveBeenCalledTimes(2);
+    expect(captureRestartPosition).toHaveBeenCalledOnce();
+    expect(p.journal.seal).toHaveBeenCalledOnce();
+    expect(saved).toMatchObject({
+      reason: 'completed',
+      managedCheckpoint: {
+        executionId,
+        cwd: '/tmp',
+        provider: 'managed-fixture',
+        providerVersion: 'fixture',
+        model: 'fixture-model',
+        binding: {
+          sessionId: SESSION_ID,
+          revision: 1,
+          actionFrontier: settledActions,
+          frameIds: ['frame-1', 'frame-2'],
+        },
+        position: nativePosition,
+        conversationDigest,
+        toolDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
+        journalDigest: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      },
+    });
+    const sealPath = join(
+      baseDir,
+      'journals',
+      SESSION_ID,
+      `${Buffer.from(executionId).toString('hex')}.sealed`,
+    );
+    expect(readFileSync(sealPath, 'utf8')).not.toContain('private prompt');
+    expect(await reopened.seal(executionId, { reason: 'completed' })).toEqual(saved);
+    await expect(
+      reopened.seal(executionId, {
+        reason: 'completed',
+        managedCheckpoint: {
+          ...saved!.managedCheckpoint!,
+          position: { ...nativePosition, nativeMessageId: 'different-boundary' },
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'sealed' });
+  });
+
+  it('flushes an existing revocation after an interrupted directory sync', async () => {
+    const p = process_(
+      async () => answer('done'),
+      { checkpointHistory: () => undefined },
+      {
+        continuation: 'live-process',
+        captureRestartPosition: () => ({
+          nativeSessionId: 'native-session',
+          nativeMessageId: 'native-boundary',
+        }),
+      },
+    );
+    await runJournaledTurn(p.session, p.journal, 'go', {
+      assertManagedRestartWriter: () => undefined,
+    });
+    const executionId = p.session.getConversationSnapshot().messages.at(-1)?.metadata
+      ?.executionId as string;
+    const journalDirectory = join(baseDir, 'journals', SESSION_ID);
+    const syncDirectory = vi.fn((directory: string) => {
+      if (directory === journalDirectory) throw new Error('directory sync interrupted');
+    });
+    const restart = new NodeExecutionJournalStore(baseDir, {
+      sealing: 'plain',
+      io: { syncDirectory },
+    }).forSession(SESSION_ID).managedRestart!;
+    expect(() => restart.revoke(() => undefined, executionId)).toThrow(/new content is in place/u);
+    expect(restart.checkpointOf(executionId)).toBeUndefined();
+
+    syncDirectory.mockImplementation(() => undefined);
+    expect(restart.revoke(() => undefined)).toBe(false);
+    expect(syncDirectory.mock.calls.filter(([path]) => path === journalDirectory)).toHaveLength(2);
+  });
+
+  it('seals an acknowledged native turn without tool calls and skips a failed save', async () => {
+    let failSave = false;
+    const captureRestartPosition = vi.fn(() => ({
+      nativeSessionId: 'native-session',
+      nativeMessageId: 'native-boundary',
+    }));
+    const p = process_(
+      async () => answer('done'),
+      {
+        checkpointHistory: () => {
+          if (failSave) throw new Error('conversation write failed');
+        },
+      },
+      { continuation: 'live-process', captureRestartPosition },
+    );
+    await expect(
+      runJournaledTurn(p.session, p.journal, 'go', { assertManagedRestartWriter: () => undefined }),
+    ).resolves.toBe('done');
+    const executionId = p.session.getConversationSnapshot().messages.at(-1)?.metadata
+      ?.executionId as string;
+    expect(await p.journal.sealOf(executionId)).toMatchObject({
+      reason: 'completed',
+      records: 0,
+      managedCheckpoint: { executionId, binding: { actionFrontier: [], frameIds: [] } },
+    });
+    failSave = true;
+    await expect(
+      runJournaledTurn(p.session, p.journal, 'again', {
+        assertManagedRestartWriter: () => undefined,
+      }),
+    ).rejects.toThrow();
+    expect(captureRestartPosition).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the completed turn but omits restart evidence for an ambiguous journal', async () => {
+    let inspect = false;
+    const p = process_(
+      async (_input, host) => {
+        await host.execute(frame('frame-1', 'call-1', 1));
+        return answer('done');
+      },
+      { checkpointHistory: () => undefined },
+      {
+        continuation: 'live-process',
+        captureRestartPosition: () => {
+          inspect = true;
+          return { nativeSessionId: 'native-session', nativeMessageId: 'native-boundary' };
+        },
+      },
+    );
+    const read = p.journal.read.bind(p.journal);
+    vi.spyOn(p.journal, 'read').mockImplementation(async (executionId) => {
+      const records = await read(executionId);
+      return inspect ? records.filter((record) => record.kind !== 'tool-result') : records;
+    });
+    await expect(
+      runJournaledTurn(p.session, p.journal, 'go', { assertManagedRestartWriter: () => undefined }),
+    ).resolves.toBe('done');
+    const executionId = p.session.getConversationSnapshot().messages.at(-1)?.metadata
+      ?.executionId as string;
+    const saved = await p.journal.sealOf(executionId);
+    expect(saved?.reason).toBe('completed');
+    expect(saved?.managedCheckpoint).toBeUndefined();
+    expect(p.effect).toHaveBeenCalledOnce();
   });
 
   it('seals a failed execution that the conversation itself settled', async () => {

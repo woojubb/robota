@@ -1,4 +1,11 @@
-import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,15 +13,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FunctionTool } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import type {
+  IManagedConnectionBinding,
   IManagedRunProvider,
+  IManagedTurnInput,
   TExecutionJournalRecord,
   TManagedToolBatch,
 } from '@robota-sdk/agent-core';
 import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
-import { NodeExecutionJournalStore } from '@robota-sdk/agent-session/node';
+import { NodeExecutionJournalStore, NodeSessionStore } from '@robota-sdk/agent-session/node';
 
 import { InteractiveSession } from '../interactive-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import type { IEditCheckpointStore } from '../../checkpoints/edit-checkpoint-types.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -49,17 +59,34 @@ function frame(): TManagedToolBatch {
   } as TManagedToolBatch;
 }
 
-function managedProvider(options: { frames?: boolean } = {}) {
+function managedProvider(
+  options: {
+    frames?: boolean;
+    restart?: boolean;
+    beforeRun?: (input: IManagedTurnInput) => void;
+  } = {},
+) {
   const effect = vi.fn(async () => 'effect');
   const provider: IManagedRunProvider = {
     kind: 'managed-run',
     name: 'managed-fixture',
     version: 'fixture',
     validateConfig: () => true,
-    run: vi.fn(async (_input, host) => {
+    ...(options.restart
+      ? {
+          continuation: 'live-process' as const,
+          restartFromCheckpoint: true as const,
+          captureRestartPosition: (binding: IManagedConnectionBinding) => ({
+            nativeSessionId: 'native-conversation',
+            nativeMessageId: `native-frame-${binding.revision}`,
+          }),
+        }
+      : {}),
+    run: vi.fn(async (input, host) => {
+      options.beforeRun?.(input);
       if (options.frames) await host.execute(frame());
       return {
-        id: 'final',
+        id: `final-${input.options.executionId}`,
         role: 'assistant' as const,
         content: 'managed answer',
         timestamp: new Date(),
@@ -93,6 +120,46 @@ function interactive(
 
 function journals(): NodeExecutionJournalStore {
   return new NodeExecutionJournalStore(join(root, 'sessions'), { sealing: 'plain' });
+}
+
+function checkpointStore(overrides: Partial<IEditCheckpointStore>): IEditCheckpointStore {
+  const target = {
+    id: 'c',
+    sessionId: 'fixture',
+    sequence: 1,
+    prompt: 'Fixture',
+    createdAt: new Date(0).toISOString(),
+    fileCount: 0,
+  };
+  const unreadable = { damaged: 0, newer: 0 };
+  const restore = async () => ({
+    target,
+    restoredCheckpointCount: 0,
+    restoredFileCount: 0,
+    removedCheckpointCount: 0,
+  });
+  return {
+    beginTurn: async () => target,
+    captureFile: () => undefined,
+    finalizeTurn: async () => undefined,
+    list: () => [target],
+    countUnreadable: () => unreadable,
+    listing: () => ({ checkpoints: [target], unreadable }),
+    inspect: () => ({
+      target,
+      capturedFiles: [],
+      restoreToCheckpoint: { checkpointIds: [], fileCount: 0 },
+      rollbackThroughCheckpoint: { checkpointIds: [], fileCount: 0 },
+    }),
+    restoreToCheckpoint: restore,
+    rollbackThroughCheckpoint: restore,
+    listCheckpointBranches: () => [target.id],
+    checkpointAncestors: () => [],
+    switchToCheckpoint: () => undefined,
+    getActiveBranchPointer: () => undefined,
+    restoreActiveBranch: () => undefined,
+    ...overrides,
+  };
 }
 
 describe('InteractiveSession managed turns', () => {
@@ -202,36 +269,267 @@ describe('InteractiveSession managed turns', () => {
   });
 });
 
-describe('InteractiveSession code rewind and the managed continuation', () => {
-  it.each([
-    ['restoreEditCheckpoint', (s: TestInteractive) => s.restoreEditCheckpoint('c')],
-    ['rollbackEditCheckpoint', (s: TestInteractive) => s.rollbackEditCheckpoint('c')],
-    ['forkCheckpointBranch', (s: TestInteractive) => s.forkCheckpointBranch('c')],
-  ] as const)('%s ends the continuation, whether or not the rewind finished', async (name, run) => {
-    for (const outcome of ['finishes', 'fails'] as const) {
-      const session = interactive(managedProvider().provider, { executionJournals: journals() });
-      await session.abandonUnresolvedExecutions();
-      const invalidate = vi.spyOn(session.owner(), 'invalidateManagedContinuation');
-      const tracker = session.tracker() as unknown as Record<string, unknown>;
-      tracker[name] =
-        outcome === 'finishes'
-          ? vi.fn(async () => ({}))
-          : vi.fn(async () => {
-              throw new Error('rewind failed');
-            });
-      if (outcome === 'fails') await expect(run(session)).rejects.toThrow('rewind failed');
-      else await run(session);
-      expect(invalidate).toHaveBeenCalledOnce();
-    }
+describe('InteractiveSession managed restart', () => {
+  function sessionStore(): NodeSessionStore {
+    return new NodeSessionStore(join(root, 'sessions'), { sealing: 'plain' });
+  }
+
+  function savedRecord(id: string) {
+    const outcome = sessionStore().load(id);
+    if (outcome.status !== 'valid') throw new Error('Expected saved conversation');
+    return outcome.record;
+  }
+
+  function finalExecutionId(session: TestInteractive): string {
+    const id = session.owner().getConversationSnapshot().messages.at(-1)?.metadata?.executionId;
+    if (typeof id !== 'string') throw new Error('Expected final execution');
+    return id;
+  }
+
+  it('attaches once under the same writer claim and keeps the completed tool effects', async () => {
+    const first = managedProvider({ restart: true, frames: true });
+    const original = interactive(first.provider, {
+      sessionStore: sessionStore(),
+      executionJournals: journals(),
+      additionalTools: [first.tool],
+    });
+    await (
+      await original.submit('save this turn')
+    ).completed;
+    const id = original.owner().getSessionId();
+    const execution = finalExecutionId(original);
+    const journal = journals().forSession(id);
+    const position = journal.managedRestart?.checkpointOf(execution)?.managedCheckpoint;
+    expect(position?.version).toBe(2);
+    expect(first.effect).toHaveBeenCalledOnce();
+    await original.shutdown();
+
+    const next = managedProvider({
+      restart: true,
+      beforeRun: (input) => {
+        if (input.restartPosition) {
+          expect(sessionStore().hasWriter(id)).toBe(true);
+          expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+        }
+      },
+    });
+    const restored = interactive(next.provider, {
+      sessionStore: sessionStore(),
+      executionJournals: journals(),
+      resumeSessionId: id,
+      additionalTools: [next.tool],
+    });
+    await (
+      await restored.submit('continue this conversation')
+    ).completed;
+    expect(next.provider.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        binding: position!.binding,
+        restartPosition: position!.position,
+      }),
+      expect.anything(),
+    );
+    expect(next.effect).not.toHaveBeenCalled();
+    expect(first.effect).toHaveBeenCalledOnce();
+    expect(savedRecord(id).messages.map((message) => message.content)).toContain('save this turn');
+    const nextSeal = await journal.sealOf(finalExecutionId(restored));
+    expect(nextSeal?.managedCheckpoint?.binding.revision).toBe(2);
+    await (
+      await restored.submit('same process')
+    ).completed;
+    expect(vi.mocked(next.provider.run).mock.calls.at(-1)?.[0].restartPosition).toBeUndefined();
   });
 
-  it('switchCheckpointBranch ends the continuation', async () => {
+  it('refuses the older saved transcript when a newer durable seal survived', async () => {
+    const source = interactive(managedProvider({ restart: true }).provider, {
+      sessionStore: sessionStore(),
+      executionJournals: journals(),
+    });
+    await (
+      await source.submit('first saved conversation')
+    ).completed;
+    const id = source.owner().getSessionId();
+    const older = savedRecord(id);
+    const olderExecution = finalExecutionId(source);
+    await (
+      await source.submit('newer saved conversation')
+    ).completed;
+    const newerExecution = finalExecutionId(source);
+    await source.shutdown();
+
+    // Model a power loss that retained the durable journal and lost the newer conversation save.
+    sessionStore().save(older);
+    const journal = journals().forSession(id);
+    expect((await journal.sealOf(olderExecution))?.managedCheckpoint).toBeDefined();
+    expect((await journal.sealOf(newerExecution))?.managedCheckpoint).toBeDefined();
+    expect(journal.managedRestart?.checkpointOf(olderExecution)).toBeUndefined();
+    const next = managedProvider({ restart: true });
+    const restored = interactive(next.provider, {
+      sessionStore: sessionStore(),
+      executionJournals: journals(),
+      resumeSessionId: id,
+    });
+    await expect((await restored.submit('must not replay')).completed).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+    });
+    expect(next.provider.run).not.toHaveBeenCalled();
+  });
+
+  it.each(['provider version', 'tool projection', 'journal receipts'])(
+    'refuses a restart when the saved %s differs',
+    async (change) => {
+      const first = managedProvider({ restart: true, frames: true });
+      const source = interactive(first.provider, {
+        sessionStore: sessionStore(),
+        executionJournals: journals(),
+        additionalTools: [first.tool],
+      });
+      await (
+        await source.submit('saved tool turn')
+      ).completed;
+      const id = source.owner().getSessionId();
+      const execution = finalExecutionId(source);
+      await source.shutdown();
+
+      const next = managedProvider({ restart: true });
+      const provider =
+        change === 'provider version'
+          ? { ...next.provider, version: 'new-fixture' }
+          : next.provider;
+      if (change === 'journal receipts') {
+        const path = join(
+          root,
+          'sessions',
+          'journals',
+          id,
+          `${Buffer.from(execution).toString('hex')}.jsonl`,
+        );
+        const original = readFileSync(path, 'utf8');
+        const changed = original.replace('"effect"', '"edited"');
+        expect(changed).not.toBe(original);
+        writeFileSync(path, changed, 'utf8');
+      }
+      const restored = interactive(provider, {
+        sessionStore: sessionStore(),
+        executionJournals: journals(),
+        resumeSessionId: id,
+        additionalTools: change === 'tool projection' ? [] : [next.tool],
+      });
+      await expect((await restored.submit('must not attach')).completed).rejects.toMatchObject({
+        code: 'EXECUTION_RECOVERY_REQUIRED',
+      });
+      expect(next.provider.run).not.toHaveBeenCalled();
+      expect(journals().forSession(id).managedRestart?.checkpointOf(execution)).toBeDefined();
+    },
+  );
+
+  it('retires a native position when a model-step turn takes over its conversation', async () => {
+    const source = interactive(managedProvider({ restart: true }).provider, {
+      sessionStore: sessionStore(),
+      executionJournals: journals(),
+    });
+    await (
+      await source.submit('saved native turn')
+    ).completed;
+    const id = source.owner().getSessionId();
+    const execution = finalExecutionId(source);
+    await source.shutdown();
+
+    const scripted = createScriptedProvider([{ text: 'plain continuation' }]);
+    const switched = interactive(scripted.provider, {
+      sessionStore: sessionStore(),
+      executionJournals: journals(),
+      resumeSessionId: id,
+    });
+    await expect(
+      (await switched.submit('model-step continuation')).completed,
+    ).resolves.toMatchObject({
+      response: 'plain continuation',
+    });
+    expect(scripted.requests).toHaveLength(1);
+    const journal = journals().forSession(id);
+    expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+    expect((await journal.sealOf(execution))?.managedCheckpoint).toBeDefined();
+  });
+
+  it('retires the saved position before a code rewind even if the rewind is interrupted', async () => {
+    const source = interactive(managedProvider({ restart: true }).provider, {
+      sessionStore: sessionStore(),
+      executionJournals: journals(),
+    });
+    await (
+      await source.submit('saved turn')
+    ).completed;
+    const id = source.owner().getSessionId();
+    const execution = finalExecutionId(source);
+    const journal = journals().forSession(id);
+    await expect(source.restoreEditCheckpoint('c')).rejects.toMatchObject({
+      name: 'EditCheckpointsUnavailableError',
+    });
+    expect(journal.managedRestart?.checkpointOf(execution)).toBeDefined();
+    source.tracker().restoreActiveBranch({ branchId: 'main', checkpointId: 'c' });
+    const restoreActiveBranch = vi.fn(() => {
+      expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+    });
+    source.tracker().setEditCheckpointStore(
+      checkpointStore({
+        restoreActiveBranch,
+        restoreToCheckpoint: async () => {
+          expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+          throw new Error('rewind interrupted');
+        },
+      }),
+    );
+    await expect(source.restoreEditCheckpoint('c')).rejects.toThrow('rewind interrupted');
+    expect(restoreActiveBranch).toHaveBeenCalledOnce();
+    await source.shutdown();
+    const next = managedProvider({ restart: true });
+    const restored = interactive(next.provider, {
+      sessionStore: sessionStore(),
+      executionJournals: journals(),
+      resumeSessionId: id,
+    });
+    await expect((await restored.submit('must not attach')).completed).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+    });
+    expect(next.provider.run).not.toHaveBeenCalled();
+  });
+});
+
+describe('InteractiveSession code rewind and the managed continuation', () => {
+  it.each([
+    ['restoreEditCheckpoint', 'restoreToCheckpoint'],
+    ['rollbackEditCheckpoint', 'rollbackThroughCheckpoint'],
+    ['forkCheckpointBranch', 'restoreToCheckpoint'],
+  ] as const)(
+    '%s ends the continuation before the store is allowed to mutate',
+    async (name, action) => {
+      for (const outcome of ['finishes', 'fails'] as const) {
+        const session = interactive(managedProvider().provider, { executionJournals: journals() });
+        await session.abandonUnresolvedExecutions();
+        const invalidate = vi.spyOn(session.owner(), 'invalidateManagedContinuation');
+        const fixture = checkpointStore({});
+        const mutate = vi.fn(async (...args: [string, string]) => {
+          expect(invalidate).toHaveBeenCalledOnce();
+          if (outcome === 'fails') throw new Error('rewind failed');
+          return fixture[action](...args);
+        });
+        session.tracker().setEditCheckpointStore({ ...fixture, [action]: mutate });
+        if (outcome === 'fails') await expect(session[name]('c')).rejects.toThrow('rewind failed');
+        else await session[name]('c');
+        expect(mutate).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
+  it('switchCheckpointBranch ends the continuation before the store switches', async () => {
     const session = interactive(managedProvider().provider, { executionJournals: journals() });
     await session.abandonUnresolvedExecutions();
     const invalidate = vi.spyOn(session.owner(), 'invalidateManagedContinuation');
-    (session.tracker() as unknown as Record<string, unknown>)['switchCheckpointBranch'] = vi.fn();
+    const switchToCheckpoint = vi.fn(() => expect(invalidate).toHaveBeenCalledOnce());
+    session.tracker().setEditCheckpointStore(checkpointStore({ switchToCheckpoint }));
     session.switchCheckpointBranch('c');
-    expect(invalidate).toHaveBeenCalledOnce();
+    expect(switchToCheckpoint).toHaveBeenCalledOnce();
   });
 });
 

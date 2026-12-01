@@ -7,6 +7,12 @@ import { unresolvedExecutionMessage } from './execution-journal-store.js';
 import type { ISessionExecutionJournal } from './execution-journal-store.js';
 import type { Session } from './session.js';
 import type { ISessionRunOptions } from './session-types.js';
+import { revokeManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
+
+export interface IJournaledSessionRunOptions extends ISessionRunOptions {
+  /** Verify the live writer claim on the record named by this Session. */
+  assertManagedRestartWriter?: (sessionId: string) => void;
+}
 
 /**
  * One managed turn through the session's durable journal.
@@ -21,9 +27,14 @@ export async function runJournaledTurn(
   session: Session,
   journal: ISessionExecutionJournal,
   message: string,
-  options?: ISessionRunOptions,
+  options?: IJournaledSessionRunOptions,
   rawInput?: string,
 ): Promise<string> {
+  const { assertManagedRestartWriter, ...runOptions } = options ?? {};
+  const managedRestartHost =
+    assertManagedRestartWriter && journal.managedRestart
+      ? { assertWriter: assertManagedRestartWriter, journal }
+      : undefined;
   const unresolved = await journal.unresolved();
   if (unresolved.length > 0)
     throw new ExecutionRecoveryError(
@@ -42,7 +53,16 @@ export async function runJournaledTurn(
   try {
     result = await session.runRecoverable(
       message,
-      { ...options, executionJournal: tracked },
+      {
+        ...runOptions,
+        executionJournal: tracked,
+        ...(managedRestartHost === undefined ? {} : { managedRestartHost }),
+        sealManagedCheckpoint: async (managedCheckpoint) => {
+          const { executionId } = managedCheckpoint;
+          await journal.seal(executionId, { reason: 'completed', managedCheckpoint });
+          executions.delete(executionId);
+        },
+      },
       rawInput,
     );
   } catch (error) {
@@ -67,6 +87,26 @@ export async function runJournaledTurn(
   return result.response;
 }
 
+/** Retire a saved native position before a host prompt or workspace operation can change its prefix. */
+export function revokeSessionManagedRestart(
+  session: Session,
+  journal: ISessionExecutionJournal | undefined,
+  assertWriter: (sessionId: string) => void,
+): void {
+  if (!journal?.managedRestart) return;
+  revokeManagedRestartCheckpoint(
+    {
+      journal,
+      assertWriter: (sessionId) => {
+        if (session.isRunning())
+          throw new SessionBusyError('Cannot invalidate a managed restart position during a turn');
+        assertWriter(sessionId);
+      },
+    },
+    session.getSessionId(),
+  );
+}
+
 export interface IAbandonedExecutions {
   readonly executionIds: readonly string[];
   /** For the person: what was done, and what may already have happened outside the session. */
@@ -85,6 +125,7 @@ const ABANDON_NOTE =
 export async function abandonUnresolvedExecutions(
   session: Session,
   journal: ISessionExecutionJournal,
+  assertManagedRestartWriter?: (sessionId: string) => void,
 ): Promise<IAbandonedExecutions> {
   if (session.isRunning())
     throw new SessionBusyError('Cannot abandon an execution while a turn is running');
@@ -96,6 +137,8 @@ export async function abandonUnresolvedExecutions(
     session.releaseUnresolvedExecutions();
     return { executionIds: [], message: 'No managed execution is waiting to be abandoned.' };
   }
+  if (assertManagedRestartWriter)
+    revokeSessionManagedRestart(session, journal, assertManagedRestartWriter);
   for (const executionId of executionIds)
     await journal.seal(executionId, { reason: 'abandoned', note: ABANDON_NOTE });
   if (pending) session.abandonPendingExecution(pending.executionId);

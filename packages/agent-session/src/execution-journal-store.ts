@@ -1,4 +1,8 @@
-import type { IRecoverableExecutionJournal } from '@robota-sdk/agent-core';
+import type {
+  IManagedConnectionBinding,
+  IManagedRestartPosition,
+  IRecoverableExecutionJournal,
+} from '@robota-sdk/agent-core';
 
 /**
  * How a journaled execution ended. A host seals an execution once nothing will append to it again:
@@ -7,6 +11,20 @@ import type { IRecoverableExecutionJournal } from '@robota-sdk/agent-core';
  */
 export type TExecutionSealReason = 'completed' | 'failed' | 'abandoned';
 
+export interface IManagedRestartCheckpoint {
+  readonly version: 1 | 2;
+  readonly executionId: string;
+  readonly cwd: string;
+  readonly provider: string;
+  readonly providerVersion: string;
+  readonly model: string;
+  readonly binding: IManagedConnectionBinding;
+  readonly position: IManagedRestartPosition;
+  readonly conversationDigest: string;
+  readonly toolDigest: string;
+  readonly journalDigest: string;
+}
+
 export interface IExecutionSeal {
   readonly reason: TExecutionSealReason;
   readonly sealedAt: string;
@@ -14,6 +32,7 @@ export interface IExecutionSeal {
   readonly note?: string;
   /** How many complete records the journal held when it was sealed. */
   readonly records: number;
+  readonly managedCheckpoint?: IManagedRestartCheckpoint;
 }
 
 export type TExecutionJournalStoreErrorCode =
@@ -51,13 +70,24 @@ export interface ISessionExecutionJournal extends IRecoverableExecutionJournal {
   unresolved(): Promise<readonly string[]>;
   /**
    * Refuse every further append and record how the execution ended. Sealing again with the same
-   * reason is a no-op that returns the first seal; a different reason is refused.
+   * reason returns the first seal. A different reason or an attempt to change its committed
+   * managed checkpoint is refused.
    */
   seal(
     executionId: string,
-    outcome: { reason: TExecutionSealReason; note?: string },
+    outcome: {
+      reason: TExecutionSealReason;
+      note?: string;
+      managedCheckpoint?: IManagedRestartCheckpoint;
+    },
   ): Promise<IExecutionSeal>;
   sealOf(executionId: string): Promise<IExecutionSeal | undefined>;
+  /** The host's restart fence, used while it owns the conversation's writer claim. */
+  readonly managedRestart?: {
+    checkpointOf(executionId: string): IExecutionSeal | undefined;
+    /** Retire the current position, optionally requiring an exact execution identity. */
+    revoke(assertWriter: () => void, expectedExecutionId?: string): boolean;
+  };
 }
 
 /** Durable journals kept beside the session records, one per session. */

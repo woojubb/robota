@@ -4,7 +4,7 @@
  * Layout: `<baseDir>/journals/<sessionId>/<hex(executionId)>.jsonl`, one line per record, and
  * `<hex(executionId)>.sealed` once the execution is sealed. `baseDir` is the session store's own
  * directory, which has no use for the subdirectory (a listing reads `*.json` only), exactly as it has
- * none for `claims`.
+ * none for `claims`. One durable cursor selects the current native position from those seals.
  *
  * What an append promises when it returns: the whole line is on the device (file flush) and, when the
  * append created the file, so is the directory entry naming it. A managed run starts an effect only
@@ -49,6 +49,7 @@ import {
 } from '@robota-sdk/agent-core/node';
 
 import { ExecutionJournalStoreError } from './execution-journal-store.js';
+import { isManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
 import { assertSafeSessionId } from './session-id.js';
 import { sessionSealingOf } from './stored-session-record.js';
 
@@ -66,6 +67,7 @@ export const SESSION_JOURNALS_DIRECTORY = 'journals';
 const LINE_VERSION = 1;
 const JOURNAL_SUFFIX = '.jsonl';
 const SEAL_SUFFIX = '.sealed';
+const MANAGED_RESTART_FILE = 'managed-restart';
 /** An execution id is a path component after hex-encoding; this keeps the name under 255 bytes. */
 const MAX_EXECUTION_ID_BYTES = 96;
 const SEAL_REASONS: ReadonlySet<string> = new Set<TExecutionSealReason>([
@@ -160,11 +162,14 @@ export class NodeExecutionJournalStore implements IExecutionJournalStore {
     const directory = resolve(this.#root, sessionId);
     if (!directory.startsWith(this.#root + sep))
       throw new ExecutionJournalStoreError('invalid-identity', 'Invalid session id');
-    return new SessionJournal(directory, this.#ownedRoot, this.#io);
+    return new SessionJournal(sessionId, directory, this.#ownedRoot, this.#io);
   }
 }
 
+type TSealOutcome = Parameters<ISessionExecutionJournal['seal']>[1];
+
 class SessionJournal implements ISessionExecutionJournal {
+  readonly #sessionId: string;
   readonly #directory: string;
   readonly #ownedRoot: string | undefined;
   readonly #io: INodeExecutionJournalIo;
@@ -178,7 +183,13 @@ class SessionJournal implements ISessionExecutionJournal {
   /** Whether the directories above this session's have had their own entries flushed. */
   #rootSynced = false;
 
-  constructor(directory: string, ownedRoot: string | undefined, io: INodeExecutionJournalIo) {
+  constructor(
+    sessionId: string,
+    directory: string,
+    ownedRoot: string | undefined,
+    io: INodeExecutionJournalIo,
+  ) {
+    this.#sessionId = sessionId;
     this.#directory = directory;
     this.#ownedRoot = ownedRoot;
     this.#io = io;
@@ -190,6 +201,59 @@ class SessionJournal implements ISessionExecutionJournal {
 
   #sealPath(executionId: string): string {
     return join(this.#directory, `${hex(executionId)}${SEAL_SUFFIX}`);
+  }
+
+  readonly managedRestart = {
+    checkpointOf: (executionId: string): IExecutionSeal | undefined =>
+      this.#restartExecutionId() === executionId ? this.#seal(executionId) : undefined,
+
+    revoke: (assertWriter: () => void, expectedExecutionId?: string): boolean => {
+      const current = this.#restartExecutionId();
+      if (
+        current === undefined ||
+        (expectedExecutionId !== undefined && current !== expectedExecutionId)
+      )
+        return false;
+      assertWriter();
+      if (current === null) {
+        this.#flushEntries(MANAGED_RESTART_FILE, true);
+        return false;
+      }
+      this.#writeRestartCursor('');
+      return true;
+    },
+  };
+
+  #restartExecutionId(): string | null | undefined {
+    let cursor: string;
+    try {
+      cursor = readFileSync(join(this.#directory, MANAGED_RESTART_FILE), 'utf8');
+    } catch (error) {
+      if (isMissing(error)) return undefined;
+      throw error;
+    }
+    if (cursor === '') return null;
+    const executionId = unhex(cursor);
+    if (
+      executionId === undefined ||
+      cursor.length > MAX_EXECUTION_ID_BYTES * 2 ||
+      hex(executionId) !== cursor
+    )
+      throw new ExecutionJournalStoreError(
+        'corrupt-record',
+        'The managed restart cursor is unreadable',
+      );
+    return executionId;
+  }
+
+  #writeRestartCursor(cursor: string): void {
+    writeOwnerOnlyFile(join(this.#directory, MANAGED_RESTART_FILE), cursor, {
+      durable: true,
+      ...(this.#io.syncDirectory === undefined ? {} : { syncDirectory: this.#io.syncDirectory }),
+      ...(this.#io.fsyncSync === undefined ? {} : { syncFile: this.#io.fsyncSync }),
+    });
+    this.#entrySynced.add(MANAGED_RESTART_FILE);
+    this.#flushEntries(MANAGED_RESTART_FILE, false);
   }
 
   #ensureDirectory(): void {
@@ -285,11 +349,15 @@ class SessionJournal implements ISessionExecutionJournal {
       throw new ExecutionJournalStoreError('corrupt-record', 'The execution seal is unreadable');
     }
     if (
+      parsed === null ||
       parsed.v !== LINE_VERSION ||
       typeof parsed.reason !== 'string' ||
       !SEAL_REASONS.has(parsed.reason) ||
       typeof parsed.sealedAt !== 'string' ||
-      typeof parsed.records !== 'number'
+      typeof parsed.records !== 'number' ||
+      (parsed.managedCheckpoint !== undefined &&
+        (parsed.reason !== 'completed' ||
+          !isManagedRestartCheckpoint(parsed.managedCheckpoint, executionId, this.#sessionId)))
     )
       throw new ExecutionJournalStoreError('corrupt-record', 'The execution seal is unreadable');
     return {
@@ -297,6 +365,9 @@ class SessionJournal implements ISessionExecutionJournal {
       sealedAt: parsed.sealedAt,
       records: parsed.records,
       ...(typeof parsed.note === 'string' ? { note: parsed.note } : {}),
+      ...(parsed.managedCheckpoint === undefined
+        ? {}
+        : { managedCheckpoint: parsed.managedCheckpoint }),
     };
   }
 
@@ -390,20 +461,35 @@ class SessionJournal implements ISessionExecutionJournal {
     }
   }
 
-  async seal(
-    executionId: string,
-    outcome: { reason: TExecutionSealReason; note?: string },
-  ): Promise<IExecutionSeal> {
+  async seal(executionId: string, outcome: TSealOutcome): Promise<IExecutionSeal> {
     if (!SEAL_REASONS.has(outcome.reason))
       throw new ExecutionJournalStoreError('invalid-identity', 'Unknown seal reason');
+    const { managedCheckpoint } = outcome;
+    if (
+      managedCheckpoint !== undefined &&
+      (outcome.reason !== 'completed' ||
+        !isManagedRestartCheckpoint(managedCheckpoint, executionId, this.#sessionId))
+    )
+      throw new ExecutionJournalStoreError(
+        'invalid-identity',
+        'Invalid managed restart checkpoint',
+      );
     const first = this.#seal(executionId);
-    if (first !== undefined) return this.#sameSeal(first, outcome.reason, executionId);
+    if (first !== undefined) return this.#sameSeal(first, outcome, executionId);
+    if (managedCheckpoint?.version === 2 && typeof this.#restartExecutionId() === 'string')
+      throw new ExecutionJournalStoreError(
+        'conflict',
+        'The prior managed restart position is still current',
+      );
     this.#ensureDirectory();
     const seal: IExecutionSeal = {
       reason: outcome.reason,
       sealedAt: new Date().toISOString(),
       records: this.#countLines(executionId),
       ...(outcome.note === undefined ? {} : { note: outcome.note }),
+      ...(managedCheckpoint === undefined
+        ? {}
+        : { managedCheckpoint: structuredClone(managedCheckpoint) }),
     };
     try {
       writeOwnerOnlyFile(
@@ -421,13 +507,14 @@ class SessionJournal implements ISessionExecutionJournal {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       const raced = this.#seal(executionId);
-      if (raced !== undefined) return this.#sameSeal(raced, outcome.reason, executionId);
+      if (raced !== undefined) return this.#sameSeal(raced, outcome, executionId);
       throw error;
     }
     // The write above flushed the session directory itself; the levels above it are still owed.
     this.#entrySynced.add(`s:${executionId}`);
     this.#flushEntries(`s:${executionId}`, false);
     this.#loaded.delete(executionId);
+    if (managedCheckpoint?.version === 2) this.#writeRestartCursor(hex(executionId));
     return seal;
   }
 
@@ -451,13 +538,19 @@ class SessionJournal implements ISessionExecutionJournal {
     }
   }
 
-  #sameSeal(
-    existing: IExecutionSeal,
-    reason: TExecutionSealReason,
-    executionId: string,
-  ): IExecutionSeal {
+  #sameSeal(existing: IExecutionSeal, outcome: TSealOutcome, executionId: string): IExecutionSeal {
     this.#flushEntries(`s:${executionId}`, false);
-    if (existing.reason === reason) return existing;
+    if (existing.reason === outcome.reason) {
+      if (
+        outcome.managedCheckpoint === undefined ||
+        isUniversalValueEqual(existing.managedCheckpoint, outcome.managedCheckpoint)
+      )
+        return existing;
+      throw new ExecutionJournalStoreError(
+        'sealed',
+        'The managed restart checkpoint cannot change',
+      );
+    }
     throw new ExecutionJournalStoreError(
       'sealed',
       `The execution was already sealed as ${existing.reason}`,
