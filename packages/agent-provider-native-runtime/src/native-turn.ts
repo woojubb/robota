@@ -4,7 +4,6 @@ import type {
   IManagedToolReceipt,
   IManagedTurnHost,
   IToolCall,
-  ITokenUsage,
   TManagedToolBatch,
   TManagedTurnResult,
   TUniversalValue,
@@ -41,8 +40,14 @@ interface IAssembledBlock {
 interface IAssembledMessage {
   id: string;
   blocks: Map<number, IAssembledBlock>;
-  inputTokens: number;
-  outputTokens: number;
+  usage: INativeMessageUsage;
+}
+
+interface INativeMessageUsage {
+  inputTokens: number | undefined;
+  outputTokens: number | undefined;
+  cacheReadTokens: number | undefined;
+  cacheWriteTokens: number | undefined;
 }
 
 /** One native call the host admitted, and how far it got through the native protocol. */
@@ -132,8 +137,24 @@ const INTERRUPT_MARKER = '[Request interrupted by user';
 /** How the pinned executable ends a turn it stopped on request. */
 const STOPPED_REASONS = new Set(['aborted_streaming', 'aborted_tools']);
 
-function tokens(value: unknown): number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0;
+function reportedTokens(previous: number | undefined, value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? Math.max(previous ?? 0, value)
+    : previous;
+}
+
+/** Start and delta counts are cumulative snapshots of the same request. */
+function nativeUsage(value: unknown, previous?: INativeMessageUsage): INativeMessageUsage {
+  const usage = record(value);
+  return {
+    inputTokens: reportedTokens(previous?.inputTokens, usage?.['input_tokens']),
+    outputTokens: reportedTokens(previous?.outputTokens, usage?.['output_tokens']),
+    cacheReadTokens: reportedTokens(previous?.cacheReadTokens, usage?.['cache_read_input_tokens']),
+    cacheWriteTokens: reportedTokens(
+      previous?.cacheWriteTokens,
+      usage?.['cache_creation_input_tokens'],
+    ),
+  };
 }
 
 /**
@@ -537,15 +558,10 @@ export class NativeTurn {
         if (id === undefined || id.length === 0 || this.#connection.messageIds.has(id))
           return this.#refuse('a native model message has no unique identity');
         this.#connection.messageIds.add(id);
-        const usage = record(message?.['usage']);
         this.#current = {
           id,
           blocks: new Map(),
-          inputTokens:
-            tokens(usage?.['input_tokens']) +
-            tokens(usage?.['cache_creation_input_tokens']) +
-            tokens(usage?.['cache_read_input_tokens']),
-          outputTokens: tokens(usage?.['output_tokens']),
+          usage: nativeUsage(message?.['usage']),
         };
         return;
       }
@@ -616,9 +632,7 @@ export class NativeTurn {
       }
       case 'message_delta': {
         const current = this.#open();
-        const output = record(event['usage'])?.['output_tokens'];
-        if (current !== undefined && output !== undefined && output !== null)
-          current.outputTokens = tokens(output);
+        if (current !== undefined) current.usage = nativeUsage(event['usage'], current.usage);
         return;
       }
       case 'message_stop': {
@@ -677,10 +691,14 @@ export class NativeTurn {
       .filter((block) => block.kind === 'text')
       .map((block) => block.text)
       .join('');
-    const usage: ITokenUsage = {
-      promptTokens: message.inputTokens,
-      completionTokens: message.outputTokens,
-      totalTokens: message.inputTokens + message.outputTokens,
+    const { inputTokens = 0, outputTokens = 0, cacheReadTokens, cacheWriteTokens } = message.usage;
+    const promptTokens = inputTokens + (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0);
+    const usage = {
+      promptTokens,
+      completionTokens: outputTokens,
+      totalTokens: promptTokens + outputTokens,
+      ...(cacheReadTokens !== undefined && { cacheReadTokens }),
+      ...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
     };
     if (usage.totalTokens > 0)
       this.#track(this.#host.emit({ kind: 'usage', frameId: message.id, usage }));

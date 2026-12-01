@@ -76,6 +76,10 @@ export interface IFakeStop {
 export interface IFakeTurn {
   readonly frames: readonly (readonly IFakeCall[])[];
   readonly final: string;
+  readonly finalUsage?: {
+    readonly start: Record<string, number>;
+    readonly delta: Record<string, number>;
+  };
   /** Present: the turn is cancelled by the host and ends as the executable ends an interrupted turn. */
   readonly stop?: IFakeStop;
 }
@@ -352,7 +356,10 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
         const finalEvents = [
           {
             type: 'message_start',
-            message: { id: `msg_${messageNumber}`, usage: { input_tokens: 5, output_tokens: 1 } },
+            message: {
+              id: `msg_${messageNumber}`,
+              usage: turn.finalUsage?.start ?? { input_tokens: 5, output_tokens: 1 },
+            },
           },
           { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
           {
@@ -364,7 +371,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
           {
             type: 'message_delta',
             delta: { stop_reason: 'end_turn' },
-            usage: { output_tokens: 6 },
+            usage: turn.finalUsage?.delta ?? { output_tokens: 6 },
           },
           { type: 'message_stop' },
         ];

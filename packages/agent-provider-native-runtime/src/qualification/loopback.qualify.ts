@@ -341,6 +341,30 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(executable.sha256).toBe(PINNED_NATIVE_RUNTIME.checksums[executable.platform]);
   });
 
+  it('records cache reads and writes from an executable model request in Session history', async () => {
+    harness.api.setScenario(() => ({
+      blocks: [{ type: 'text', text: 'Usage recorded.' }],
+      cacheUsage: { readTokens: 14, writeTokens: 3 },
+    }));
+    const { session, journal } = createSession('qualification-cache-usage');
+    try {
+      await expect(
+        session.runRecoverable(`Reply with the usage fixture. ${PROMPT_MARKER}`, {
+          executionJournal: journal,
+        }),
+      ).resolves.toEqual({ status: 'completed', response: 'Usage recorded.' });
+      expect(session.getHistory().at(-1)?.metadata?.usage).toEqual({
+        promptTokens: 29,
+        completionTokens: 20,
+        totalTokens: 49,
+        cacheReadTokens: 14,
+        cacheWriteTokens: 3,
+      });
+    } finally {
+      await session.shutdown();
+    }
+  });
+
   it('confines a program to its scratch directory, itself, loopback and safe services', () => {
     const home = realpathSync(homedir());
     const temporary = realpathSync(tmpdir());

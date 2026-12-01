@@ -14,6 +14,7 @@ export type TSimulatedBlock =
 
 export interface ISimulatedReply {
   readonly blocks: readonly TSimulatedBlock[];
+  readonly cacheUsage?: { readonly readTokens: number; readonly writeTokens: number };
 }
 
 /** What the simulated service saw: enough to check routing, credentials and the offered tools. */
@@ -103,8 +104,8 @@ async function streamReply(
       usage: {
         input_tokens: 12,
         output_tokens: 1,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: reply.cacheUsage?.writeTokens ?? 0,
+        cache_read_input_tokens: reply.cacheUsage?.readTokens ?? 0,
       },
     },
   });
@@ -168,8 +169,8 @@ function replyMessage(id: string, model: string, reply: ISimulatedReply): unknow
     usage: {
       input_tokens: 12,
       output_tokens: 20,
-      cache_creation_input_tokens: 0,
-      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: reply.cacheUsage?.writeTokens ?? 0,
+      cache_read_input_tokens: reply.cacheUsage?.readTokens ?? 0,
     },
   };
 }

@@ -138,6 +138,37 @@ describe('NativeRuntimeProvider', () => {
     expect(readdirSync(scratchRoot)).toEqual([]);
   });
 
+  it('reports one usage event with both cache portions and the larger cumulative counts', async () => {
+    const { provider: native } = provider({
+      frames: [],
+      final: 'Done.',
+      finalUsage: {
+        start: { input_tokens: 3, output_tokens: 1, cache_read_input_tokens: 8 },
+        delta: {
+          input_tokens: 4,
+          output_tokens: 2,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 5,
+        },
+      },
+    });
+    const { host, events } = fakeHost();
+    await native.run(turnInput(), host);
+    expect(events).toEqual([
+      {
+        kind: 'usage',
+        frameId: 'msg_1',
+        usage: {
+          promptTokens: 17,
+          completionTokens: 2,
+          totalTokens: 19,
+          cacheReadTokens: 8,
+          cacheWriteTokens: 5,
+        },
+      },
+    ]);
+  });
+
   it('fails the turn when a host tool call arrives without its native call identity', async () => {
     const { provider: native, fake } = provider({
       frames: [[call('toolu_1', 1, { meta: 'absent' })]],
