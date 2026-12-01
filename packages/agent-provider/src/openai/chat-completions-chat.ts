@@ -70,8 +70,19 @@ export async function chatWithOpenAIChatCompletions(
       payloadKind: 'response',
       payload: response,
     });
+    const message = input.responseParser.parseResponse(response);
+    const reportedModel = response.model;
     return withProviderRequestId(
-      input.responseParser.parseResponse(response),
+      {
+        ...message,
+        metadata: {
+          ...message.metadata,
+          model:
+            typeof reportedModel === 'string' && reportedModel.trim()
+              ? reportedModel
+              : requestParams.model,
+        },
+      },
       readOpenAIRequestId(response),
     );
   } catch (error) {

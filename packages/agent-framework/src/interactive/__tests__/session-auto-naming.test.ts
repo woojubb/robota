@@ -3,20 +3,29 @@
  * then. A failed turn or a failed title generation leaves the next turn to try again.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import {
+  clearRegisteredModelPrices,
+  createAssistantMessage,
+  registerModelPrices,
+} from '@robota-sdk/agent-core';
+import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { InteractiveSession } from '../interactive-session.js';
 import { SessionAutoNaming, UNNAMED_MANAGED_NOTICE } from '../session-auto-naming.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
-import type { IAIProvider, TExecutionProvider } from '@robota-sdk/agent-core';
+import type { IAIProvider, TExecutionProvider, TUniversalMessage } from '@robota-sdk/agent-core';
 import type {
   IInteractiveSessionEvents,
+  IInteractiveSessionRecord,
   TInteractiveEventName,
+  TSessionLoadOutcome,
 } from '@robota-sdk/agent-interface/session';
 
 const testHost = createTestFrameworkHost();
+afterEach(() => clearRegisteredModelPrices());
 
 interface IFakeProvider extends IAIProvider {
   chat: Mock<IAIProvider['chat']>;
@@ -60,6 +69,7 @@ function runtimeSession(initial: IAIProvider): Record<string, unknown> {
     getProviderId: () => 'fake',
     getMessageCount: () => 0,
     getSystemMessage: vi.fn().mockReturnValue('system'),
+    getSystemPromptManifest: () => undefined,
     getToolSchemas: vi.fn().mockReturnValue([]),
     getEventService: () => ({ subscribe: () => {}, unsubscribe: () => {} }),
     injectMessage: vi.fn(),
@@ -92,6 +102,7 @@ describe('InteractiveSession auto-naming', () => {
     await vi.waitFor(() => expect(session.getName()).toBe('refactor-auth-middleware'));
     expect(renamed).toHaveBeenCalledWith({ name: 'refactor-auth-middleware' });
     expect(provider.chat).toHaveBeenCalledTimes(1);
+    expect(session.getSessionUsage()).toEqual([]);
     // Naming never enables hosted tools: the title call disables tool use.
     expect(provider.chat.mock.calls[0]?.[1]).toMatchObject({ toolChoice: 'none' });
 
@@ -152,6 +163,107 @@ describe('InteractiveSession auto-naming', () => {
 
     expect(session.getName()).toBe('chosen-by-user');
     expect(renamed).not.toHaveBeenCalled();
+  });
+
+  it('persists the separately priced title request after a concurrent manual rename', async () => {
+    registerModelPrices({
+      id: 'title-model',
+      inputPerMillion: 2,
+      outputPerMillion: 5,
+      cacheReadPerMillion: 0.25,
+      cacheWritePerMillion: 3,
+    });
+    const reply = deferred<TUniversalMessage>();
+    const provider = fakeProvider('unused');
+    provider.chat.mockReturnValueOnce(reply.promise);
+    let stored: IInteractiveSessionRecord | undefined;
+    const sessionStore = withHoldReadClaim({
+      load: (): TSessionLoadOutcome =>
+        stored === undefined ? { status: 'missing' } : { status: 'valid', record: stored },
+      save: (record: IInteractiveSessionRecord) => {
+        stored = structuredClone(record);
+      },
+      list: () => [],
+      delete: () => false,
+    });
+    const session = new InteractiveSession({
+      host: testHost,
+      session: runtimeSession(provider) as never,
+      sessionStore,
+      cwd: '/tmp',
+      autoName: true,
+    });
+
+    await runTurn(session, 'A private first prompt');
+    await vi.waitFor(() => expect(provider.chat).toHaveBeenCalledTimes(1));
+    session.setName('owner-title');
+    reply.resolve(
+      createAssistantMessage('private-title-response', {
+        metadata: {
+          model: 'title-model',
+          usageProvenance: 'complete',
+          promptTokens: 100,
+          completionTokens: 10,
+          totalTokens: 110,
+          cacheReadTokens: 60,
+          cacheWriteTokens: 10,
+        },
+      }),
+    );
+
+    const source = { scope: 'tool', id: 'session-title', label: 'Session title' };
+    const costUsd = (30 * 2 + 60 * 0.25 + 10 * 3 + 10 * 5) / 1_000_000;
+    await vi.waitFor(() =>
+      expect(stored?.history?.filter((entry) => entry.type === 'usage-summary')).toEqual([
+        expect.objectContaining({
+          data: expect.objectContaining({
+            costStatus: 'estimated',
+            costUsd,
+            source,
+            providerId: 'fake',
+            modelId: 'title-model',
+          }),
+        }),
+      ]),
+    );
+    expect(stored?.name).toBe('owner-title');
+    expect(session.getSessionUsage()).toEqual([
+      expect.objectContaining({ promptTokens: 100, completionTokens: 10, costUsd, source }),
+    ]);
+    expect(
+      JSON.stringify(stored?.history?.find((entry) => entry.type === 'usage-summary')),
+    ).not.toMatch(/private first prompt|private-title-response/);
+  });
+
+  it('records attested title tokens without guessing the cost of an unreported model', async () => {
+    const provider = fakeProvider('unused');
+    provider.chat.mockResolvedValueOnce(
+      createAssistantMessage('generated-title', {
+        metadata: {
+          usageProvenance: 'complete',
+          promptTokens: 2,
+          completionTokens: 3,
+          totalTokens: 5,
+        },
+      }),
+    );
+    const session = new InteractiveSession({
+      host: testHost,
+      session: runtimeSession(provider) as never,
+      cwd: '/tmp',
+      autoName: true,
+    });
+
+    await runTurn(session, 'Hello');
+    await vi.waitFor(() =>
+      expect(session.getFullHistory()).toContainEqual(
+        expect.objectContaining({
+          type: 'usage-summary',
+          data: expect.objectContaining({ costStatus: 'unknown', totalTokens: 5 }),
+        }),
+      ),
+    );
+    expect(session.getSessionUsage()[0]).not.toHaveProperty('costUsd');
   });
 
   it('uses the provider the session switched to before the turn ended', async () => {
@@ -235,6 +347,7 @@ describe('SessionAutoNaming', () => {
       emitRenamed: () => {},
       getProvider: () => provider,
       getHelperProvider: () => undefined,
+      recordUsage: () => {},
       notify: () => {},
     });
 
@@ -267,6 +380,7 @@ describe('SessionAutoNaming', () => {
       emitRenamed: renamed,
       getProvider: () => provider,
       getHelperProvider: () => undefined,
+      recordUsage: () => {},
       notify: () => {},
     });
     return { events, name: () => name, renamed };
@@ -363,6 +477,7 @@ describe('SessionAutoNaming', () => {
         emitRenamed: () => {},
         getProvider: () => managedProvider,
         getHelperProvider: () => helper,
+        recordUsage: () => {},
         notify,
       });
       return { events, notify, name: () => name };

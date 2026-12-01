@@ -11,7 +11,7 @@ import {
   ManagedRunUnavailableError,
 } from '@robota-sdk/agent-core';
 
-import type { TExecutionProvider } from '@robota-sdk/agent-core';
+import type { TExecutionProvider, TUniversalMessage } from '@robota-sdk/agent-core';
 
 const DEFAULT_NAMING_SYSTEM_PROMPT =
   'You generate short session titles. Respond with ONLY a 3-5 word hyphenated title in the language of the message (e.g. refactor-auth-middleware). No explanation, no punctuation, no quotes.';
@@ -53,6 +53,16 @@ export async function generateSessionName(
   firstMessage: string,
   options: IGenerateSessionNameOptions = {},
 ): Promise<string> {
+  const { name } = await generateSessionNameResponse(provider, firstMessage, options);
+  return name;
+}
+
+/** Keep the reply available to the session that owns the naming call's usage. */
+export async function generateSessionNameResponse(
+  provider: TExecutionProvider,
+  firstMessage: string,
+  options: IGenerateSessionNameOptions = {},
+): Promise<{ name: string; response: TUniversalMessage }> {
   if (isManagedRunProvider(provider)) throw new ManagedRunUnavailableError(provider.name);
   const sanitize = options.sanitize ?? sanitizeName;
   const truncated = firstMessage.slice(0, MAX_FIRST_MESSAGE_CHARS);
@@ -65,6 +75,5 @@ export async function generateSessionName(
   );
   const raw = typeof response.content === 'string' ? response.content : '';
   const name = sanitize(raw);
-  if (!name || name.length < MIN_NAME_CHARS) return sanitize(firstMessage);
-  return name;
+  return { name: !name || name.length < MIN_NAME_CHARS ? sanitize(firstMessage) : name, response };
 }

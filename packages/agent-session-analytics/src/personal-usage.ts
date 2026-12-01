@@ -105,7 +105,7 @@ function addObservation(target: IMutableTotals, item: INormalizedObservation): v
   target.observations += 1;
   // A consulted model's usage (the advisor, a tool source) belongs to the turn that consulted it;
   // it adds tokens and cost, not a turn.
-  const isTurn = !item.legacy && item.observation.source?.scope !== 'tool';
+  const isTurn = item.origin === 'observation' && item.observation.source?.scope !== 'tool';
   if (isTurn) target.turns += 1;
   target.promptTokens += usage?.promptTokens ?? 0;
   target.completionTokens += usage?.completionTokens ?? 0;
@@ -251,7 +251,7 @@ function selectUsage(input: IPersonalUsageSnapshot, dates: ReadonlySet<string>):
       }
       seenObservations.add(item.id);
       observations.push(item);
-      if (item.legacy) legacyObservations += 1;
+      if (item.origin === 'legacy-summary') legacyObservations += 1;
     }
     for (const activity of normalizeActivities(record)) {
       if (!isIncluded(activity.at, input, dates) || seenActivities.has(activity.id)) continue;

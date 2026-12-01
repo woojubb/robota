@@ -75,6 +75,67 @@ describe('OpenAI model prices', () => {
     );
   });
 
+  it.each([
+    {
+      reported: 'gpt-4o-2024-08-06',
+      requested: 'gpt-4o-mini',
+      model: 'gpt-4o-2024-08-06',
+      cost: 0.00275,
+    },
+    {
+      reported: 'gpt-4o-mini-2024-07-18',
+      requested: 'gpt-4o',
+      model: 'gpt-4o-mini-2024-07-18',
+      cost: 0.000165,
+    },
+    { reported: undefined, requested: 'gpt-4o', model: 'gpt-4o', cost: 0.00275 },
+    {
+      reported: 'gpt-4o-2099-01-01',
+      requested: 'gpt-4o',
+      model: 'gpt-4o-2099-01-01',
+      cost: undefined,
+    },
+  ])(
+    'uses model $model to price a Chat Completions reply',
+    async ({ reported, requested, model, cost }) => {
+      vi.resetModules();
+      const { default: OpenAI } = await import('openai');
+      const { OpenAIProvider } = await import('../provider.js');
+      const core = await import('@robota-sdk/agent-core');
+      const client = new OpenAI({
+        apiKey: 'test-key',
+        maxRetries: 0,
+        fetch: async () =>
+          Response.json({
+            model: reported,
+            choices: [
+              { message: { role: 'assistant', content: 'generated title' }, finish_reason: 'stop' },
+            ],
+            usage: {
+              prompt_tokens: 1000,
+              completion_tokens: 100,
+              total_tokens: 1100,
+              prompt_tokens_details: { cached_tokens: 600 },
+            },
+          }),
+      });
+      const provider = new OpenAIProvider({
+        client,
+        apiSurface: 'chat-completions',
+        defaultModel: requested,
+      });
+      const response = await provider.chat([core.createUserMessage('Make a title')]);
+      const usage = core.verifiedProviderCallUsage(response);
+      expect(response.metadata?.['model']).toBe(model);
+      expect(usage).toMatchObject({
+        provenance: 'complete',
+        promptTokens: 1000,
+        completionTokens: 100,
+      });
+      expect(core.calculateModelCost(model, 1000, 100, usage)).toBe(cost);
+    },
+  );
+
   it('does not borrow a family price for an unlisted model', async () => {
     vi.resetModules();
     const { registerOpenAIModelPrices } = await import('../model-prices.js');

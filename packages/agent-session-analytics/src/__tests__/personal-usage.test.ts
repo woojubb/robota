@@ -5,6 +5,8 @@ import {
   registerModelPrices,
 } from '@robota-sdk/agent-core';
 
+import { createOtlpPromptRootTraces } from '../otlp-prompt-root-traces.js';
+import { createOtlpUsageSnapshot } from '../otlp-usage-snapshot.js';
 import { summarizePersonalUsage } from '../personal-usage.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
@@ -71,6 +73,58 @@ describe('summarizePersonalUsage', () => {
     });
     expect(report.totals).toMatchObject({ turns: 1, totalTokens: 400 });
     expect(report.totals.costUsd).toBeCloseTo(0.06, 10);
+  });
+
+  it('attributes a title summary to its provider and model without a turn or prompt root', () => {
+    const session = record('s1', []);
+    session.history = [{
+      id: 'title-usage',
+      timestamp: new Date('2026-09-05T10:00:00.000Z'),
+      category: 'event',
+      type: 'usage-summary',
+      data: {
+        kind: 'exact',
+        scope: 'turn',
+        totalTokens: 16,
+        promptTokens: 12,
+        completionTokens: 4,
+        contextUsedTokens: 0,
+        contextMaxTokens: 0,
+        contextUsedPercentage: 0,
+        costStatus: 'estimated',
+        costUsd: 0.00015,
+        source: { scope: 'tool', id: 'session-title', label: 'Session title' },
+        providerId: 'test-provider',
+        modelId: 'test-model',
+      },
+    }];
+    const now = new Date('2026-09-06T12:00:00.000Z');
+    const report = summarizePersonalUsage({
+      request: { period: '7d', timezone: 'UTC' },
+      now,
+      records: [session],
+    });
+
+    expect(report.coverage.legacyObservations).toBe(0);
+    expect(report.totals).toMatchObject({ turns: 0, totalTokens: 16, costUsd: 0.00015 });
+    expect(report.byProvider).toMatchObject([{ key: 'test-provider', turns: 0, totalTokens: 16 }]);
+    expect(report.byModel).toMatchObject([{ key: 'test-model', turns: 0, totalTokens: 16 }]);
+    expect(createOtlpPromptRootTraces([session], '1', 'fixture').coverage).toMatchObject({
+      exported: 0,
+      missing: 0,
+    });
+    expect(createOtlpUsageSnapshot([session], now, '1', 'fixture')).toMatchObject({
+      resourceMetrics: [{
+        scopeMetrics: [{
+          metrics: expect.arrayContaining([
+            expect.objectContaining({
+              name: 'agent.turn.count',
+              gauge: { dataPoints: [expect.objectContaining({ asDouble: 0 })] },
+            }),
+          ]),
+        }],
+      }],
+    });
   });
 
   it('creates complete 7-day buckets and de-duplicates canonical observations', () => {
