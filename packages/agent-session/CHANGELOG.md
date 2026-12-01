@@ -1,5 +1,19 @@
 # @robota-sdk/agent-session
 
+## 3.3.2
+### Patch Changes
+
+- f7ba655: Allow an opted-in managed provider to attach to a verified saved position under the session's writer claim. Retire the position before later work or a workspace rewind.
+- 6e8159d: Allow opted-in managed providers to report a native restart position after the host saves the conversation and settles the tool journal.
+- 56e764d: Record charges from the official OpenRouter Chat Completions endpoint once per request, including streamed turns and non-streamed session titles. Provider-call traces and usage exports distinguish reported billing from list-price estimates, including verified zero charges.
+- b03404f: Authorize native transcript persistence only for managed turns with a durable writer claim, and carry the verified private transcript fingerprint in the completed checkpoint.
+- Updated dependencies [f7ba655]
+- Updated dependencies [6e8159d]
+- Updated dependencies [56e764d]
+- Updated dependencies [b03404f]
+  - @robota-sdk/agent-core@3.3.6
+  - @robota-sdk/agent-interface@3.3.5
+
 ## 3.3.1
 ### Patch Changes
 

@@ -1,5 +1,16 @@
 # @robota-sdk/agent-telemetry-otel
 
+## 3.2.6
+### Patch Changes
+
+- 56e764d: Record charges from the official OpenRouter Chat Completions endpoint once per request, including streamed turns and non-streamed session titles. Provider-call traces and usage exports distinguish reported billing from list-price estimates, including verified zero charges.
+- Updated dependencies [f7ba655]
+- Updated dependencies [6e8159d]
+- Updated dependencies [56e764d]
+- Updated dependencies [b03404f]
+  - @robota-sdk/agent-core@3.3.6
+  - @robota-sdk/agent-interface@3.3.5
+
 ## 3.2.5
 ### Patch Changes
 

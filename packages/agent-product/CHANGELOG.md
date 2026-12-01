@@ -1,5 +1,19 @@
 # @robota-sdk/agent-product
 
+## 3.9.2
+### Patch Changes
+
+- 741a200: The session cost command preserves an explicitly unknown turn cost. It no longer estimates that turn from aggregate input and output counts without a verified per-request split.
+- Updated dependencies [741a200]
+- Updated dependencies [f7ba655]
+- Updated dependencies [6e8159d]
+- Updated dependencies [56e764d]
+- Updated dependencies [b03404f]
+- Updated dependencies [797fa10]
+  - @robota-sdk/agent-framework@3.3.9
+  - @robota-sdk/agent-core@3.3.6
+  - @robota-sdk/agent-interface@3.3.5
+
 ## 3.9.1
 ### Patch Changes
 
