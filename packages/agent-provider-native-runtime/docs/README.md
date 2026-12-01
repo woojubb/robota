@@ -43,14 +43,17 @@ the native process waits, and is denied where no one can answer (print mode).
 ## Continuation
 
 A conversation keeps one native process across its committed turns, so a later turn sends only the
-new user message. Cancelling a turn (the person pressed Esc) stops only that turn: the process
-stays, what the turn already did remains in the conversation, and the next message continues it.
+new user message. When the native runtime confirms a clean stop after Esc, the process and the
+turn’s recorded work stay available for the next message.
+
 A changed tool set is refused and the original tools can still continue the conversation. A plain
 session can use `--resume <session-id>` after its process ends if the host sealed its latest native
 position. The credential reference, provider route, runtime installation, model, workspace and
-tools must still match. A failed turn or a cancel the native runtime did not stop cleanly consumes
-the previous restart position. In those cases, start a new conversation with `/clear` in the
-terminal UI.
+tools must still match. When the host verifies a terminal HTTP 400 rejection before any streamed
+output or tool activity, the CLI displays a fixed error and the next message can continue the
+conversation. Restart requires a new position sealed for that failure. After dispatch, other
+failures and cancellations without a confirmed clean stop retire the previous restart position.
+Start a new conversation with `/clear` in those cases.
 
 Native runtime transcripts and their execution journals have no sealed format. Secure activation
 reports the legacy journal location while the original files are still intact. Preserve any journal
