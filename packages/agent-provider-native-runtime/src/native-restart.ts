@@ -24,11 +24,20 @@ export interface INativeRestartStorage {
   readonly sessions: string;
 }
 
+export interface INativeInterruptionPosition {
+  readonly nativePromptId: string;
+  readonly nativeAssistantId: string;
+  readonly hostMessageId: string;
+  readonly promptDigest: string;
+  readonly replyDigest: string;
+}
+
 /** The private package can build against a host that still has the original managed-run types. */
 export interface INativeRestartPosition {
   readonly nativeSessionId: string;
   readonly nativeMessageId: string;
   readonly nativeTranscriptDigest?: string;
+  readonly interruption?: INativeInterruptionPosition;
 }
 
 export interface INativeRestartInput extends IManagedTurnInput {
@@ -46,11 +55,74 @@ export interface INativeTranscript {
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const SAFE_SESSION = /^[a-zA-Z0-9_-]{1,120}$/u;
 const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
+export const NATIVE_INTERRUPTION_MARKER = '[Request interrupted by user]';
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+export function nativeSingleText(content: unknown): string | undefined {
+  const block = Array.isArray(content) && content.length === 1 ? record(content[0]) : undefined;
+  return block?.['type'] === 'text' && typeof block['text'] === 'string'
+    ? block['text']
+    : undefined;
+}
+
+function matchesInterruptedRows(
+  proof: INativeInterruptionPosition,
+  prompt: Record<string, unknown> | undefined,
+  assistant: Record<string, unknown> | undefined,
+  marker: Record<string, unknown>,
+  assistantParent: string,
+): boolean {
+  const promptMessage = record(prompt?.['message']);
+  const assistantMessage = record(assistant?.['message']);
+  const markerMessage = record(marker['message']);
+  const promptText = promptMessage?.['content'];
+  const replyText = nativeSingleText(assistantMessage?.['content']);
+  return (
+    prompt?.['type'] === 'user' &&
+    prompt['isSidechain'] === false &&
+    prompt['uuid'] === proof.nativePromptId &&
+    promptMessage?.['role'] === 'user' &&
+    typeof promptText === 'string' &&
+    sha256Hex(promptText) === proof.promptDigest &&
+    assistant?.['type'] === 'assistant' &&
+    assistant['isSidechain'] === false &&
+    assistant['uuid'] === proof.nativeAssistantId &&
+    assistant['parentUuid'] === assistantParent &&
+    assistant['isApiErrorMessage'] !== true &&
+    assistantMessage?.['role'] === 'assistant' &&
+    assistantMessage['id'] === proof.hostMessageId &&
+    replyText !== undefined &&
+    replyText.trim().length > 0 &&
+    sha256Hex(replyText) === proof.replyDigest &&
+    marker['type'] === 'user' &&
+    marker['isSidechain'] === false &&
+    marker['parentUuid'] === proof.nativeAssistantId &&
+    markerMessage?.['role'] === 'user' &&
+    nativeSingleText(markerMessage['content']) === NATIVE_INTERRUPTION_MARKER
+  );
+}
+
+/** The pinned runtime may insert its token-count reminder between the prompt and the partial. */
+function tokenReminderId(row: Record<string, unknown>, promptId: string): string | undefined {
+  const attachment = record(row['attachment']);
+  const uuid = row['uuid'];
+  if (
+    row['isSidechain'] === false &&
+    row['parentUuid'] === promptId &&
+    row['message'] === undefined &&
+    attachment?.['type'] === 'total_tokens_reminder' &&
+    typeof attachment['text'] === 'string' &&
+    Object.keys(attachment).length === 2 &&
+    typeof uuid === 'string' &&
+    UUID.test(uuid)
+  )
+    return uuid;
+  return undefined;
 }
 
 /** Read only the verified binding's private transcript, with a single native session identity. */
@@ -88,23 +160,59 @@ function fingerprintTranscript(
   apiError?: true,
 ): string | undefined {
   if (!contents.endsWith('\n')) return undefined;
+  const proof = position.interruption;
+  const boundaryIds = proof
+    ? [proof.nativePromptId, proof.nativeAssistantId, position.nativeMessageId]
+    : [];
+  if (
+    proof !== undefined &&
+    (apiError === true ||
+      Object.keys(proof).length !== 5 ||
+      typeof proof.hostMessageId !== 'string' ||
+      proof.hostMessageId.length === 0 ||
+      new Set(boundaryIds).size !== boundaryIds.length ||
+      boundaryIds.some((uuid) => typeof uuid !== 'string' || !UUID.test(uuid)))
+  )
+    return undefined;
+  const seen = new Set<string>();
+  let prior: Record<string, unknown> | undefined;
+  let latest: Record<string, unknown> | undefined;
+  let reminder: string | undefined;
   const durable: string[] = [];
   let matched = false;
   for (const line of contents.split('\n').slice(0, -1)) {
     const row = record(JSON.parse(line));
     if (row === undefined || row['sessionId'] !== position.nativeSessionId) return undefined;
     const type = row['type'];
+    const uuid = row['uuid'];
+    const repeated = typeof uuid === 'string' && seen.has(uuid);
+    if (proof !== undefined && typeof uuid === 'string') {
+      if (repeated && (boundaryIds.includes(uuid) || uuid === reminder)) return undefined;
+      seen.add(uuid);
+    }
     // These summaries are independent of the continuation and may flush after its result.
     if (type === 'last-prompt' || type === 'cost-state') continue;
-    if ((type === 'assistant' || type === 'user') && matched) return undefined;
-    if (row['uuid'] === position.nativeMessageId) {
+    const conversationRow = type === 'assistant' || type === 'user';
+    if (matched && (proof !== undefined || conversationRow)) return undefined;
+    if (proof !== undefined && type === 'attachment' && latest?.['uuid'] === proof.nativePromptId) {
+      if (reminder !== undefined || repeated) return undefined;
+      reminder = tokenReminderId(row, proof.nativePromptId);
+      if (reminder === undefined || boundaryIds.includes(reminder)) return undefined;
+    }
+    if (uuid === position.nativeMessageId) {
       if (
-        type !== 'assistant' ||
-        row['isSidechain'] !== false ||
-        (apiError === true && row['isApiErrorMessage'] !== true)
+        proof === undefined
+          ? type !== 'assistant' ||
+            row['isSidechain'] !== false ||
+            (apiError === true && row['isApiErrorMessage'] !== true)
+          : !matchesInterruptedRows(proof, prior, latest, row, reminder ?? proof.nativePromptId)
       )
         return undefined;
       matched = true;
+    }
+    if (proof !== undefined && conversationRow) {
+      prior = latest;
+      latest = row;
     }
     durable.push(line);
   }

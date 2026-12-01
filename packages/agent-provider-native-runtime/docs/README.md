@@ -45,6 +45,8 @@ the native process waits, and is denied where no one can answer (print mode).
 A conversation keeps one native process across its committed turns, so a later turn sends only the
 new user message. When the native runtime confirms a clean stop after Esc, the process and the
 turn’s recorded work stay available for the next message.
+A confirmed interruption with a saved partial reply and no tool activity can also be resumed from a
+new CLI process. The CLI saves a fresh restart position once it verifies and records the interruption.
 
 A changed tool set is refused and the original tools can still continue the conversation. A plain
 session can use `--resume <session-id>` after its process ends if the host sealed its latest native

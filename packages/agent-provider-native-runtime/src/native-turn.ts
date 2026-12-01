@@ -1,4 +1,10 @@
-import { isUniversalValueEqual, ManagedTurnInterruptedError } from '@robota-sdk/agent-core';
+import { setTimeout as delay } from 'node:timers/promises';
+
+import {
+  isUniversalValueEqual,
+  ManagedTurnInterruptedError,
+  sha256Hex,
+} from '@robota-sdk/agent-core';
 
 import type {
   IManagedToolReceipt,
@@ -11,7 +17,11 @@ import type {
 
 import { toolResultText, type IHostToolCall } from './host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
-import type { INativeRestartPosition } from './native-restart.js';
+import {
+  NATIVE_INTERRUPTION_MARKER,
+  nativeSingleText,
+  type INativeRestartPosition,
+} from './native-restart.js';
 import { refusal } from './refusal.js';
 import {
   HOST_TOOL_SERVER_NAME,
@@ -190,6 +200,7 @@ const INTERRUPT_MARKER = '[Request interrupted by user';
 
 /** How the pinned executable ends a turn it stopped on request. */
 const STOPPED_REASONS = new Set(['aborted_streaming', 'aborted_tools']);
+const TERMINAL_ACKNOWLEDGEMENT_MS = 250;
 
 function reportedTokens(previous: number | undefined, value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -232,6 +243,7 @@ export class NativeTurn {
   readonly #onAbort: () => void;
   readonly #pending = new Set<Promise<unknown>>();
   readonly #latched = deferred();
+  readonly #terminalAcknowledged = deferred();
   /** Calls the native runtime reported as stopped by the cancel. */
   readonly #cut = new Set<string>();
   #interrupt: { readonly normalUntil: number; readonly stopBy: number; late: boolean } | undefined;
@@ -243,8 +255,13 @@ export class NativeTurn {
   #current: IAssembledMessage | undefined;
   #final: { id: string; text: string } | undefined;
   #reportedAssistant?: { id: string; uuid: string; nativeSessionId: string };
+  #interruptionAssistant: { id: string; uuid: string; content: string } | undefined;
+  #interruptionMarker: string | undefined;
+  #interruptionTail: 'block' | 'usage' | 'message' | 'closed' = 'closed';
   #apiErrorAssistant: { readonly uuid: string; readonly sessionId: string } | undefined;
   #assistantCount = 0;
+  #userCount = 0;
+  #streamMessageCount = 0;
   #streamed = false;
   #toolActivity = false;
   #bookkeepingSessionId: string | undefined;
@@ -260,6 +277,7 @@ export class NativeTurn {
         text: string | undefined;
         terminalReason: string | undefined;
         nativeSessionId: string | undefined;
+        uuid: string | undefined;
       }
     | undefined;
 
@@ -293,6 +311,23 @@ export class NativeTurn {
 
   get terminalCommand(): ITerminalNativeCommand | undefined {
     return this.#terminalCommand;
+  }
+
+  acknowledgeTerminalCommand(): void {
+    this.#terminalAcknowledged.resolve();
+  }
+
+  async waitForTerminalAcknowledgement(): Promise<boolean> {
+    const timeout = new AbortController();
+    try {
+      return await Promise.race([
+        this.#terminalAcknowledged.promise.then(() => true),
+        this.#latched.promise.then(() => false),
+        delay(TERMINAL_ACKNOWLEDGEMENT_MS, false, { signal: timeout.signal, ref: false }),
+      ]);
+    } finally {
+      timeout.abort();
+    }
   }
 
   /** The host signal no longer concerns the connection once the turn is over. */
@@ -618,6 +653,71 @@ export class NativeTurn {
     }
   }
 
+  #interruptionMessageId(message: TRecord): string | undefined {
+    const uuid = message['uuid'];
+    const sessionId = message['session_id'];
+    const promptId = message['user_message_uuid'];
+    if (
+      this.#interrupting &&
+      isUuid(uuid) &&
+      uuid !== this.#sent.uuid &&
+      isUuid(sessionId) &&
+      sessionId === this.#connection.verifiedNativeSessionId &&
+      (promptId === undefined || promptId === this.#sent.uuid)
+    )
+      return uuid;
+    return undefined;
+  }
+
+  #advanceInterruptionTail(message: TRecord): boolean {
+    const event = record(message['event']);
+    if (
+      message['type'] !== 'stream_event' ||
+      message['session_id'] !== this.#connection.verifiedNativeSessionId ||
+      !isUuid(message['uuid']) ||
+      this.#current === undefined ||
+      this.#current.id !== this.#interruptionAssistant?.id ||
+      event === undefined
+    )
+      return false;
+    switch (this.#interruptionTail) {
+      case 'block':
+        if (
+          event['type'] !== 'content_block_stop' ||
+          event['index'] !== 0 ||
+          !hasFields(event, ['type', 'index'])
+        )
+          return false;
+        this.#interruptionTail = 'usage';
+        return true;
+      case 'usage': {
+        const delta = record(event['delta']);
+        const usage = record(event['usage']);
+        const remoteTools = record(usage?.['server_tool_use']);
+        if (
+          event['type'] !== 'message_delta' ||
+          !hasFields(event, ['type', 'context_management', 'delta', 'usage']) ||
+          event['context_management'] !== null ||
+          delta === undefined ||
+          !hasFields(delta, ['container', 'stop_details', 'stop_reason', 'stop_sequence']) ||
+          Object.values(delta).some((value) => value !== null) ||
+          remoteTools === undefined ||
+          !hasFields(remoteTools, ['web_search_requests', 'web_fetch_requests']) ||
+          Object.values(remoteTools).some((value) => value !== 0)
+        )
+          return false;
+        this.#interruptionTail = 'message';
+        return true;
+      }
+      case 'message':
+        if (event['type'] !== 'message_stop' || !hasFields(event, ['type'])) return false;
+        this.#interruptionTail = 'closed';
+        return true;
+      case 'closed':
+        return false;
+    }
+  }
+
   /** Consume one native message. Returns true once the turn is decided: a result or a latched failure. */
   observe(value: unknown): boolean {
     this.#checkStopDeadline(performance.now());
@@ -637,6 +737,12 @@ export class NativeTurn {
       this.#refuse('the native runtime started nested agent activity');
       return true;
     }
+    if (
+      this.#interruptionMarker !== undefined &&
+      message['type'] !== 'result' &&
+      !this.#advanceInterruptionTail(message)
+    )
+      this.#unrecognizedActivity = true;
     switch (message['type']) {
       case 'system':
         if (message['subtype'] === 'init') this.#verifyInventory(message);
@@ -665,6 +771,10 @@ export class NativeTurn {
         this.#assistantCount += 1;
         const blocks: unknown = assistant?.['content'];
         const block = Array.isArray(blocks) && blocks.length === 1 ? record(blocks[0]) : undefined;
+        const interruptionId = this.#interruptionMessageId(message);
+        const partial = nativeSingleText(blocks);
+        if (interruptionId !== undefined && id !== undefined && partial !== undefined)
+          this.#interruptionAssistant = { id, uuid: interruptionId, content: partial };
         if (
           isUuid(uuid) &&
           uuid !== this.#sent.uuid &&
@@ -679,12 +789,28 @@ export class NativeTurn {
         this.#reportAssistant(assistant?.['content']);
         break;
       }
-      case 'user':
-        this.#unrecognizedActivity = true;
-        if (this.#interrupting)
-          this.#reportInterruptedUser(record(message['message'])?.['content']);
-        else this.#reportToolResults(record(message['message'])?.['content']);
+      case 'user': {
+        this.#userCount += 1;
+        const user = record(message['message']);
+        const content = user?.['content'];
+        if (this.#interrupting) {
+          const interruptionId = this.#interruptionMessageId(message);
+          if (
+            user?.['role'] === 'user' &&
+            interruptionId !== undefined &&
+            this.#interruptionAssistant !== undefined &&
+            nativeSingleText(content) === NATIVE_INTERRUPTION_MARKER
+          ) {
+            this.#interruptionMarker = interruptionId;
+            this.#interruptionTail = this.#current === undefined ? 'closed' : 'block';
+          } else this.#unrecognizedActivity = true;
+          this.#reportInterruptedUser(content);
+        } else {
+          this.#unrecognizedActivity = true;
+          this.#reportToolResults(content);
+        }
         break;
+      }
       case 'result': {
         const promptIds = message['user_message_uuids'];
         const matchesPrompt =
@@ -712,6 +838,7 @@ export class NativeTurn {
           text: text(message['result']),
           terminalReason: text(message['terminal_reason']),
           nativeSessionId: text(message['session_id']),
+          uuid: uniqueResult ? resultUuid : undefined,
         };
         const verifiedSession = this.#connection.verifiedNativeSessionId;
         const completed = this.#result.subtype === 'success' && message['is_error'] === false;
@@ -802,6 +929,7 @@ export class NativeTurn {
     const index = typeof event?.['index'] === 'number' ? event['index'] : -1;
     switch (event?.['type']) {
       case 'message_start': {
+        this.#streamMessageCount += 1;
         if (this.#current !== undefined)
           return this.#refuse('the native runtime interleaved two model messages');
         if (this.#final !== undefined)
@@ -1156,6 +1284,56 @@ export class NativeTurn {
     )
       return undefined;
     return { nativeSessionId: sessionId, nativeMessageId: reported.uuid };
+  }
+
+  interruptionRestartPosition(
+    prompt: string,
+    partial: { id: string; content: string } | undefined,
+  ): INativeRestartPosition | undefined {
+    const terminal = this.#terminalCommand;
+    const assistant = this.#interruptionAssistant;
+    const marker = this.#interruptionMarker;
+    const streamed = this.#current ?? this.#cutMessage;
+    if (
+      terminal?.state !== 'cancelled' ||
+      this.#result?.terminalReason !== 'aborted_streaming' ||
+      this.#failure !== undefined ||
+      this.#toolActivity ||
+      this.#reported.size !== 0 ||
+      this.#admissions.size !== 0 ||
+      this.#calls.size !== 0 ||
+      this.#pending.size !== 0 ||
+      this.#unrecognizedActivity ||
+      this.#interruptionTail !== 'closed' ||
+      this.#assistantCount !== 1 ||
+      this.#userCount !== 1 ||
+      this.#streamMessageCount !== 1 ||
+      this.#final !== undefined ||
+      assistant === undefined ||
+      marker === undefined ||
+      marker === assistant.uuid ||
+      this.#result.uuid === assistant.uuid ||
+      this.#result.uuid === marker ||
+      (this.#bookkeepingSessionId !== undefined &&
+        this.#bookkeepingSessionId !== terminal.sessionId) ||
+      streamed?.blocks.size !== 1 ||
+      streamed.blocks.get(0)?.kind !== 'text' ||
+      partial?.id !== streamed.id ||
+      partial.id !== assistant.id ||
+      partial.content !== assistant.content
+    )
+      return undefined;
+    return {
+      nativeSessionId: terminal.sessionId,
+      nativeMessageId: marker,
+      interruption: {
+        nativePromptId: terminal.promptId,
+        nativeAssistantId: assistant.uuid,
+        hostMessageId: assistant.id,
+        promptDigest: sha256Hex(prompt),
+        replyDigest: sha256Hex(partial.content),
+      },
+    };
   }
 
   #provedApiRejection(): INativeRestartPosition | undefined {

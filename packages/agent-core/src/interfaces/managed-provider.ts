@@ -46,6 +46,14 @@ export interface IManagedRestartPosition {
   readonly nativeMessageId: string;
   /** A runtime-proved fingerprint of the private prefix, when the adapter validates one. */
   readonly nativeTranscriptDigest?: string;
+  /** Binds the marker in nativeMessageId to SHA-256 digests of the exact saved prompt and reply. */
+  readonly interruption?: {
+    readonly nativePromptId: string;
+    readonly nativeAssistantId: string;
+    readonly hostMessageId: string;
+    readonly promptDigest: string;
+    readonly replyDigest: string;
+  };
 }
 
 /** The committed host prefix a live native process may continue from. */

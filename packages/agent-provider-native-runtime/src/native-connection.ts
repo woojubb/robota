@@ -260,7 +260,7 @@ export class NativeConnection implements INativeTurnConnection {
     const digest = nativeTranscriptDigest(this.#scratch, position, true, apiError);
     if (digest === undefined) return undefined;
     this.#keepTranscript = true;
-    return { ...position, nativeTranscriptDigest: digest };
+    return { ...structuredClone(position), nativeTranscriptDigest: digest };
   }
 
   get closed(): boolean {
@@ -407,8 +407,21 @@ export class NativeConnection implements INativeTurnConnection {
     } catch (error) {
       if (settledFailure !== undefined && error === settledFailure) throw error;
       if (error instanceof ManagedTurnInterruptedError) {
-        if (this.#closed)
-          throw refusal(this.#setup.provider, 'the native connection ended during cancellation');
+        const position =
+          this.#setup.transcript !== undefined && !this.#closed
+            ? turn.interruptionRestartPosition(prompt.content, error.partial)
+            : undefined;
+        const acknowledged =
+          position !== undefined && (await turn.waitForTerminalAcknowledgement());
+        if (this.#closed || turn.failed) {
+          const failure = refusal(
+            this.#setup.provider,
+            'the native connection ended while stopping the cancelled turn',
+          );
+          turn.latch(failure);
+          this.#shutdown();
+          throw failure;
+        }
         this.#revision = base.revision + 1;
         this.#promptIndex = prompt.index;
         this.#promptContent = prompt.content;
@@ -417,6 +430,11 @@ export class NativeConnection implements INativeTurnConnection {
           frameIds: [...base.frameIds, ...turn.frameIds],
           delivered: [...base.actionFrontier, ...turn.actionIds],
         };
+        if (acknowledged) {
+          // Permission and tool callbacks can arrive while the terminal acknowledgement is pending.
+          const boundary = turn.interruptionRestartPosition(prompt.content, error.partial);
+          if (boundary !== undefined) this.#restartBoundary = { position: boundary };
+        }
         throw error;
       }
       // A failure without a verified boundary ends the live session.
@@ -482,6 +500,7 @@ export class NativeConnection implements INativeTurnConnection {
         const turn = this.#turn;
         // The pinned runtime acknowledges a UUID-stamped command after its terminal result.
         if (this.#terminalCommand && matchesTerminalNativeCommand(message, this.#terminalCommand)) {
+          if (turn?.terminalCommand === this.#terminalCommand) turn.acknowledgeTerminalCommand();
           this.#terminalCommand = undefined;
           continue;
         }
