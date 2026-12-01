@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { AbstractPlugin } from '../../abstracts/abstract-plugin';
 import { DEFAULT_ABSTRACT_EVENT_SERVICE } from '../../event-service';
 import type { TAgentExecutionConfig } from '../../interfaces/agent';
 import type { TExecutionJournalRecord } from '../../interfaces/execution-journal';
@@ -17,10 +18,11 @@ import { ExecutionEventEmitter } from '../execution-event-emitter';
 import { executeManagedRun } from '../execution-managed-run';
 import { ToolExecutionService } from '../tool-execution-service';
 import type { IExecutionContext } from '../execution-types';
+import type { TPluginWithHooks } from '../plugin-hook-dispatcher';
 
 type TRun = (input: IManagedTurnInput, host: IManagedTurnHost) => Promise<TManagedTurnResult>;
 
-function setup(run: TRun) {
+function setup(run: TRun, plugins: TPluginWithHooks[] = []) {
   const records: TExecutionJournalRecord[] = [];
   const journal = {
     append: vi.fn(async (record: TExecutionJournalRecord) => {
@@ -82,7 +84,7 @@ function setup(run: TRun) {
       conversationHistory,
       tools,
       toolExecutionService: new ToolExecutionService(tools),
-      plugins: [],
+      plugins,
       logger: SilentLogger,
       eventEmitter: new ExecutionEventEmitter(DEFAULT_ABSTRACT_EVENT_SERVICE, SilentLogger),
     });
@@ -127,6 +129,28 @@ describe('managed frame usage', () => {
       cacheReadTokens: 8,
       cacheWriteTokens: 0,
     });
+  });
+
+  it('observes each unique managed frame as unpriced without assuming a selected model rate', async () => {
+    const observeCost = vi.fn();
+    class CostObserver extends AbstractPlugin {
+      name = 'cost-observer';
+      version = 'fixture';
+      override afterProviderCallCost = observeCost;
+    }
+    const f = setup(async (_input, host) => {
+      const event = { kind: 'usage', frameId: 'first', usage: { ...triple, cacheReadTokens: 3 } } as const;
+      await host.emit(event);
+      await host.emit(event);
+      await host.emit({ ...event, frameId: 'second' });
+      return finalReply();
+    }, [new CostObserver()]);
+
+    await expect(f.execute()).resolves.toMatchObject({ success: true });
+    expect(observeCost.mock.calls).toEqual([
+      [{ executionId: 'execution', sessionId: 'session' }, { status: 'unknown' }],
+      [{ executionId: 'execution', sessionId: 'session' }, { status: 'unknown' }],
+    ]);
   });
 
   it.each([

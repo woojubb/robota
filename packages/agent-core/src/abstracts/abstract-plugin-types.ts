@@ -67,6 +67,16 @@ export interface IPluginExecutionContext {
     | undefined;
 }
 
+/** An intentional refusal is distinct from a plugin hook fault. */
+export interface IPluginExecutionRefusal {
+  readonly error: Error;
+}
+
+/** One completed provider request's price, based on the usage the adapter could attest. */
+export type TPluginProviderCallCost =
+  | { readonly status: 'unknown' }
+  | { readonly status: 'billed' | 'estimated'; readonly costUsd: number };
+
 /** Plugin execution result for all plugins */
 export interface IPluginExecutionResult {
   response?: string;
@@ -108,6 +118,7 @@ export interface IPluginContext {
   metadata?: TMetadata;
   error?: Error;
   executionContext?: TContextData;
+  providerCallCost?: TPluginProviderCallCost;
   /** The run's result, for `afterExecution` / `afterConversation` / `afterToolExecution`. */
   executionResult?: IPluginExecutionResult;
   /**
@@ -209,6 +220,15 @@ export interface IPlugin extends IPluginContract<IPluginConfig, IPluginStats> {}
 export interface IPluginHooks {
   beforeRun?(input: string, options?: IRunOptions): Promise<void> | void;
   afterRun?(input: string, response: string, options?: IRunOptions): Promise<void> | void;
+  /** May explicitly refuse a new turn before history or provider input. Throwing is a hook fault. */
+  checkExecutionAdmission?(
+    context: IPluginExecutionContext,
+  ): Promise<IPluginExecutionRefusal | void> | IPluginExecutionRefusal | void;
+  /** Observes a newly settled provider request, including an explicitly unpriced request. */
+  afterProviderCallCost?(
+    context: IPluginExecutionContext,
+    cost: TPluginProviderCallCost,
+  ): Promise<void> | void;
   beforeExecution?(context: IPluginExecutionContext): Promise<void> | void;
   afterExecution?(
     context: IPluginExecutionContext,

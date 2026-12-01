@@ -1,0 +1,153 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  AbstractPlugin,
+  attestProviderBilledCost,
+  clearRegisteredModelPrices,
+  ConversationAgent,
+  FunctionTool,
+  PluginError,
+  registerModelPrices,
+} from '@robota-sdk/agent-core';
+import { createScriptedProvider, type TScriptedTurn } from '@robota-sdk/agent-core/testing';
+
+import { LimitsPlugin, type ILimitsPluginOptions } from '../limits-plugin';
+
+import type {
+  IPluginExecutionContext,
+  TPluginProviderCallCost,
+} from '@robota-sdk/agent-core';
+
+const model = 'observed-budget-model';
+const usage = { inputTokens: 2_000, outputTokens: 500, provenance: 'complete' as const };
+const turns = [
+  { toolCalls: [{ name: 'ping', args: {} }], usage },
+  { text: 'First answer', usage },
+  { text: 'Unpriced answer', usage },
+  { text: 'Free answer', usage },
+] as const;
+
+function setup(
+  script: readonly TScriptedTurn[] = turns,
+  limitsOptions: Partial<ILimitsPluginOptions> = {},
+) {
+  registerModelPrices({
+    id: model,
+    inputPerMillion: 2.5,
+    outputPerMillion: 10,
+    cacheReadPerMillion: 0.25,
+    cacheWritePerMillion: 3,
+  });
+  const fixture = createScriptedProvider(script);
+  const originalChat = fixture.provider.chat.bind(fixture.provider);
+  const charges: readonly (number | null | undefined)[] = [undefined, 0.0025, null, 0];
+  const chat = vi.fn<typeof originalChat>(async (messages, options) => {
+    const reply = await originalChat(messages, options);
+    const index = fixture.requests.length - 1;
+    if (index === 0) {
+      reply.metadata = { ...reply.metadata, cacheReadTokens: 1_000, cacheWriteTokens: 500 };
+    }
+    return attestProviderBilledCost(reply, charges[index]);
+  });
+  fixture.provider.chat = chat;
+  const observed = vi.fn();
+  class AdvisoryHooks extends AbstractPlugin {
+    name = 'advisory-fixture';
+    version = 'fixture';
+
+    override async checkExecutionAdmission(): Promise<void> {
+      throw new Error('Fixture admission hook fault');
+    }
+
+    override async beforeExecution(): Promise<void> {
+      throw new Error('Fixture lifecycle hook fault');
+    }
+
+    override async afterProviderCallCost(context: IPluginExecutionContext, cost: TPluginProviderCallCost) {
+      observed(context.sessionId, cost);
+    }
+  }
+  const limits = new LimitsPlugin({ strategy: 'none', maxRunCost: 0.01, ...limitsOptions });
+  const ping = new FunctionTool(
+    { name: 'ping', description: 'Return a fixture response.', parameters: { type: 'object', properties: {} } },
+    async () => 'pong',
+  );
+  const agent = new ConversationAgent({
+    name: 'budget-fixture',
+    conversationId: 'budget-conversation',
+    aiProviders: [fixture.provider],
+    defaultModel: { provider: fixture.provider.name, model },
+    tools: [ping],
+    plugins: [new AdvisoryHooks(), limits],
+    logging: { level: 'silent', enabled: false },
+  });
+  return { agent, limits, chat, observed };
+}
+
+afterEach(() => clearRegisteredModelPrices());
+
+describe('observed run budget through ConversationAgent', () => {
+  it('accrues tool and summary requests, then refuses the next turn before it reaches history or the provider', async () => {
+    const { agent, limits, chat, observed } = setup();
+    try {
+      await expect(agent.run('First turn', { maxExecutionRounds: 1 })).resolves.toBe('First answer');
+      const estimated = (500 * 2.5 + 1_000 * 0.25 + 500 * 3 + 500 * 10) / 1_000_000;
+      expect(observed.mock.calls).toEqual([
+        ['budget-conversation', { status: 'estimated', costUsd: estimated }],
+        ['budget-conversation', { status: 'billed', costUsd: 0.0025 }],
+      ]);
+      expect(limits.getRunCost('budget-conversation')).toBeCloseTo(estimated + 0.0025);
+
+      const history = agent.getHistory();
+      await expect(agent.run('Refused turn')).rejects.toBeInstanceOf(PluginError);
+      expect(agent.getHistory()).toEqual(history);
+      expect(chat).toHaveBeenCalledTimes(2);
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it('allows new turns while the budget plugin is disabled', async () => {
+    const { agent, limits, chat } = setup(turns, { enabled: false, maxRunCost: 0 });
+    try {
+      await expect(agent.run('Allowed while disabled', { maxExecutionRounds: 1 })).resolves.toBe('First answer');
+      expect(limits.getRunCost('budget-conversation')).toBe(0);
+      limits.enable();
+      await expect(agent.run('Refused when enabled')).rejects.toBeInstanceOf(PluginError);
+      expect(chat).toHaveBeenCalledTimes(2);
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it('retains priced calls when a later provider request fails', async () => {
+    const { agent, limits, observed } = setup([turns[0]]);
+    try {
+      await expect(agent.run('Fail on the summary', { maxExecutionRounds: 1 })).rejects.toThrow('script exhausted');
+      expect(limits.getRunCost('budget-conversation')).toBeCloseTo(0.008);
+      expect(observed.mock.calls).toEqual([
+        ['budget-conversation', { status: 'estimated', costUsd: 0.008 }],
+        ['budget-conversation', { status: 'unknown' }],
+      ]);
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it('keeps session identities separate and distinguishes zero from a reported unknown charge', async () => {
+    const { agent, limits, observed } = setup();
+    try {
+      await agent.run('First turn', { maxExecutionRounds: 1, sessionId: 'session-a', userId: 'user' });
+      expect(limits.getRunCost('session-a')).toBeGreaterThan(0.01);
+      await expect(agent.run('Second session', { sessionId: 'session-b', userId: 'user' })).resolves.toBe('Unpriced answer');
+      await expect(agent.run('Free turn', { sessionId: 'session-b', userId: 'user' })).resolves.toBe('Free answer');
+      expect(limits.getRunCost('session-b')).toBe(0);
+      expect(observed.mock.calls.slice(-2)).toEqual([
+        ['session-b', { status: 'unknown' }],
+        ['session-b', { status: 'billed', costUsd: 0 }],
+      ]);
+    } finally {
+      await agent.destroy();
+    }
+  });
+});

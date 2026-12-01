@@ -14,6 +14,8 @@ import type {
   IPluginData,
   IPluginContract,
   IPluginHooks,
+  IPluginExecutionRefusal,
+  TPluginProviderCallCost,
   IPluginExecutionContext,
   IPluginExecutionResult,
   IPluginErrorContext,
@@ -39,6 +41,8 @@ export type {
   IPluginData,
   IPluginContract,
   IPluginHooks,
+  IPluginExecutionRefusal,
+  TPluginProviderCallCost,
   IPluginExecutionContext,
   IPluginExecutionResult,
   IPluginErrorContext,
@@ -219,6 +223,13 @@ export abstract class AbstractPlugin<
   // Optional lifecycle hooks - plugins can override these
   async beforeRun?(input: string, options?: IRunOptions): Promise<void>;
   async afterRun?(input: string, response: string, options?: IRunOptions): Promise<void>;
+  checkExecutionAdmission?(
+    context: IPluginExecutionContext,
+  ): Promise<IPluginExecutionRefusal | void> | IPluginExecutionRefusal | void;
+  afterProviderCallCost?(
+    context: IPluginExecutionContext,
+    cost: TPluginProviderCallCost,
+  ): Promise<void> | void;
   async beforeExecution?(context: IPluginExecutionContext): Promise<void>;
   async afterExecution?(
     context: IPluginExecutionContext,

@@ -26,7 +26,12 @@ import {
   type IExecutionServicePluginStats,
 } from './execution-types';
 import { userMessageMetadata } from './execution-user-message';
-import { callPluginHook, type TPluginWithHooks } from './plugin-hook-dispatcher';
+import {
+  callPluginHook,
+  checkPluginExecutionAdmission,
+  type TPluginWithHooks,
+} from './plugin-hook-dispatcher';
+import { observePluginProviderCosts, pluginRunIdentity } from './plugin-provider-cost';
 import { ToolExecutionService, TOOL_EVENTS } from './tool-execution-service';
 import { toolExecutionLifecycle } from './tool-execution-lifecycle';
 import { isAbortFailure } from '../utils/abort-classification';
@@ -269,6 +274,23 @@ export class ExecutionService {
       context,
     );
 
+    if (this.plugins.some((plugin) => plugin.checkExecutionAdmission)) {
+      const refusal = await checkPluginExecutionAdmission(
+        this.plugins, pluginRunIdentity(fullContext), this.logger,
+      );
+      if (refusal) {
+        return {
+          response: '',
+          messages,
+          executionId,
+          duration: Date.now() - startTime.getTime(),
+          toolsExecuted: [],
+          success: false,
+          error: refusal.error,
+        };
+      }
+    }
+
     const selected = this.aiProviders.getCurrentProvider();
     const candidate = selected
       ? this.aiProviders.getExecutionProvider(selected.provider)
@@ -335,6 +357,7 @@ export class ExecutionService {
       sameToolInputCounts: new Map(),
     };
 
+    const reportProviderCosts = observePluginProviderCosts(this.plugins, fullContext, this.logger);
     try {
       const messageCountBeforeUser = conversationStore.getMessages().length;
       conversationStore.addUserMessage(
@@ -464,6 +487,7 @@ export class ExecutionService {
       };
     } finally {
       this.eventEmitter.resetOwnerPathBases();
+      if (reportProviderCosts) await reportProviderCosts();
     }
   }
 

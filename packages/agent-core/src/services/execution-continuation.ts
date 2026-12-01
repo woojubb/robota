@@ -12,6 +12,7 @@ import { recoverToolBatch, recoveryValueKey } from './execution-recovery-state';
 import { assertRawJournalPolicyRecords } from './execution-batch-policy';
 import { restoreJournaledRound } from './execution-resume';
 import { buildFullExecutionContext } from './execution-service-helpers';
+import { observePluginProviderCosts } from './plugin-provider-cost';
 import type { ICoreExecutionResult, IResolvedProviderInfo } from './execution-types';
 
 function invalid(message: string): never {
@@ -150,6 +151,7 @@ export async function continueJournaledExecution(
       sessionId: options.sessionId,
     },
   );
+  const reportProviderCosts = observePluginProviderCosts(deps.plugins, context, deps.logger);
   deps.eventEmitter.prepareOwnerPathBases(conversationId);
   try {
     // Recovered provider/tool/lifecycle hooks are not replayed. Newly dispatched rounds use the normal pipeline.
@@ -181,5 +183,6 @@ export async function continueJournaledExecution(
   } finally {
     deps.eventEmitter.clearToolEventServices();
     deps.eventEmitter.resetOwnerPathBases();
+    if (reportProviderCosts) await reportProviderCosts();
   }
 }
