@@ -1,5 +1,20 @@
 # @robota-sdk/agent-session
 
+## 3.3.1
+### Patch Changes
+
+- ecdf682: Refuse new tools before changing a live managed conversation, so it remains usable with its original tool set.
+- b1be823: Tool approvals during a managed turn are now asked in place and saved as the wait and its answer, instead of failing the turn.
+- b1be823: A managed turn the person cancels now keeps the conversation when its provider can stop the turn without ending its native process; the cut-off reply is kept as interrupted.
+- c9d727e: Costs now price prompt-cache reads and writes at the rates each provider registers, and a part of the prompt with no declared cache rate bills at the input rate. Usage carries the cache write count beside the read count through the provider call, the session observation and the persisted trace. Gemini usage now counts thinking tokens as output, so those calls are priced instead of rejected, and reports cached prompt tokens as cache reads. These packages ship together.
+- Updated dependencies [c9d727e]
+- Updated dependencies [b1be823]
+- Updated dependencies [b1be823]
+- Updated dependencies [daf9fbd]
+- Updated dependencies [c9d727e]
+  - @robota-sdk/agent-core@3.3.5
+  - @robota-sdk/agent-interface@3.3.4
+
 ## 3.3.0
 ### Minor Changes
 
