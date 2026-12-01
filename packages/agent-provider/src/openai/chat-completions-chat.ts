@@ -24,6 +24,7 @@ import {
 } from './request-id';
 import { openAIRequestOptions } from './request-options';
 import { assembleOpenAIStream } from './streaming/stream-assembler';
+import { vercelChatCharge } from './vercel-generation-charge';
 
 import type { IPayloadLogger } from './interfaces/payload-logger';
 import type { OpenAIResponseParser } from './parsers/response-parser';
@@ -70,14 +71,19 @@ export async function chatWithOpenAIChatCompletions(
       payload: requestParams,
     });
     const baseUrl = client.baseURL;
+    const requestedModel = requestParams.model;
     const groqListPriceApplies = isGroqListPriceRequest(baseUrl, requestParams);
     const requestOptions = openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders);
-    const { data: response, responseUrl, providerRequestId } = await awaitWithProviderRequestId(
+    const { data: response, responseUrl, responseRedirected, providerRequestId } = await awaitWithProviderRequestId(
       requestOptions
         ? client.chat.completions.create(requestParams, requestOptions)
         : client.chat.completions.create(requestParams),
     );
     const billedCostUsd = openRouterChargeReader(baseUrl, responseUrl)?.(response.usage);
+    const vercel = vercelChatCharge(
+      client, { baseUrl, responseUrl, responseRedirected, model: requestedModel }, input.chatOptions,
+    );
+    vercel?.observeCompletion(response);
     const groqUsage = groqListPriceApplies && isGroqCompletionsUrl(responseUrl)
       ? readGroqListPriceUsage(response)
       : undefined;
@@ -102,6 +108,7 @@ export async function chatWithOpenAIChatCompletions(
       },
       providerRequestId ?? readOpenAIRequestId(response),
     );
+    if (vercel) return await vercel.attest(reply);
     return billedCostUsd !== undefined
       ? attestProviderBilledCost(reply, billedCostUsd)
       : attestGroqListPrice(reply, requestParams.model, groqUsage);
@@ -129,25 +136,31 @@ export async function* chatStreamWithOpenAIChatCompletions(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const { stream, providerRequestId, charge, groq } = await startChatCompletionStream(
+    const { stream, providerRequestId, charge, groq, vercel } = await startChatCompletionStream(
       client,
       input,
       requestParams,
     );
 
     let yieldedCharge = false;
-    let groqSettlement: { reply: TUniversalMessage; chunk: OpenAI.Chat.ChatCompletionChunk } | undefined;
+    let settlement: { reply: TUniversalMessage; chunk: OpenAI.Chat.ChatCompletionChunk } | undefined;
     for await (const chunk of stream) {
       // A later frame can contradict the candidate. Only settle the final usage frame.
-      if (groqSettlement) {
-        yield groqSettlement.reply;
-        groqSettlement = undefined;
+      if (settlement && !vercel) {
+        yield settlement.reply;
+        settlement = undefined;
       }
       const message = input.responseParser.parseStreamingChunk(chunk);
       if (!message) continue;
+      if (settlement) {
+        yield attestProviderBilledCost(
+          withStreamUsageProvenance(settlement.reply, settlement.chunk, requestParams.model), null,
+        );
+        settlement = undefined;
+      }
       const reply = withProviderRequestId(message, providerRequestId);
-      if (groq && chunk.usage && isTerminalGroqChunk(chunk)) {
-        groqSettlement = { reply, chunk };
+      if ((groq && chunk.usage && isTerminalGroqChunk(chunk)) || vercel?.isUsageChunk(chunk)) {
+        settlement = { reply, chunk };
         continue;
       }
       // Only the first terminal usage chunk may carry the per-request charge.
@@ -161,11 +174,10 @@ export async function* chatStreamWithOpenAIChatCompletions(
         yield reply;
       }
     }
-    if (groqSettlement) {
-      yield attestGroqListPrice(
-        withStreamUsageProvenance(groqSettlement.reply, groqSettlement.chunk, requestParams.model),
-        requestParams.model,
-        input.chatOptions?.signal?.aborted ? undefined : groq?.usage,
+    if (settlement) {
+      const reply = withStreamUsageProvenance(settlement.reply, settlement.chunk, requestParams.model);
+      yield vercel ? await vercel.attest(reply) : attestGroqListPrice(
+        reply, requestParams.model, input.chatOptions?.signal?.aborted ? undefined : groq?.usage,
       );
     }
   } catch (error) {
@@ -200,8 +212,9 @@ async function startChatCompletionStream(
   requestParams: OpenAI.Chat.ChatCompletionCreateParamsStreaming,
 ) {
   const baseUrl = client.baseURL;
+  const requestedModel = requestParams.model;
   const groqListPriceApplies = isGroqListPriceRequest(baseUrl, requestParams);
-  const { data, providerRequestId, responseUrl } = await awaitWithProviderRequestId(
+  const { data, providerRequestId, responseUrl, responseRedirected } = await awaitWithProviderRequestId(
     client.chat.completions.create(
       requestParams,
       openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders),
@@ -209,6 +222,9 @@ async function startChatCompletionStream(
   );
 
   const readCharge = openRouterChargeReader(baseUrl, responseUrl);
+  const vercel = vercelChatCharge(
+    client, { baseUrl, responseUrl, responseRedirected, model: requestedModel }, input.chatOptions,
+  );
   const groq = groqListPriceApplies && isGroqCompletionsUrl(responseUrl)
     ? createGroqStreamUsage()
     : undefined;
@@ -223,12 +239,13 @@ async function startChatCompletionStream(
         charge.cost = readCharge(chunk.usage);
       }
       normalizedChunk = groq?.observe(chunk);
+      vercel?.observeChunk(chunk);
       yield chunk;
     }
   }
 
   const rawStream = observeProviderNativeRawPayloadStream(
-    readCharge || groq ? captureTerminalUsage() : data,
+    readCharge || groq || vercel ? captureTerminalUsage() : data,
     {
       provider: 'openai',
       apiSurface: 'chat-completions',
@@ -239,7 +256,7 @@ async function startChatCompletionStream(
     for await (const chunk of rawStream) yield normalizedChunk ?? chunk;
   }
 
-  return { stream: groq ? withNormalizedGroqUsage() : rawStream, providerRequestId, charge, groq };
+  return { stream: groq ? withNormalizedGroqUsage() : rawStream, providerRequestId, charge, groq, vercel };
 }
 
 /**
@@ -300,7 +317,7 @@ async function chatWithStreamingAssembly(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const { stream, providerRequestId, charge, groq } = await startChatCompletionStream(
+    const { stream, providerRequestId, charge, groq, vercel } = await startChatCompletionStream(
       client,
       input,
       requestParams,
@@ -311,6 +328,7 @@ async function chatWithStreamingAssembly(
       signal: input.chatOptions?.signal,
     });
     const reply = withProviderRequestId(assembled, providerRequestId);
+    if (vercel) return await vercel.attest(reply);
     return charge.cost !== undefined
       ? attestProviderBilledCost(reply, charge.cost)
       : attestGroqListPrice(reply, requestParams.model, groq?.usage);

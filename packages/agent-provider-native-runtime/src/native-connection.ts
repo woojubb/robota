@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +23,11 @@ import {
   type INativeRestartPosition,
   type INativeTranscript,
 } from './native-restart.js';
-import { NativeTurn, type INativeTurnConnection } from './native-turn.js';
+import {
+  matchesTerminalNativeCommand,
+  NativeTurn,
+  type INativeTurnConnection,
+} from './native-turn.js';
 import { refusal } from './refusal.js';
 import { HOST_TOOL_SERVER_NAME, type IToolNameMapping } from './tool-name-mapping.js';
 
@@ -112,6 +117,7 @@ export class NativeConnection implements INativeTurnConnection {
   readonly abortController = new AbortController();
   readonly messageIds = new Set<string>();
   inventoryVerified = false;
+  verifiedNativeSessionId?: string;
   readonly interruptGraceMs: number;
   readonly id: string;
   readonly sessionId: string;
@@ -133,7 +139,9 @@ export class NativeConnection implements INativeTurnConnection {
   #decided = false;
   #reading = false;
   #closed = false;
-  #restartPosition?: INativeRestartPosition;
+  #restartBoundary: { position: INativeRestartPosition; apiError?: true } | undefined;
+  #nextResultIndex: number | undefined = 0;
+  #terminalCommand: NativeTurn['terminalCommand'];
   #keepTranscript = false;
 
   private constructor(setup: INativeConnectionSetup, scratch: string) {
@@ -234,7 +242,7 @@ export class NativeConnection implements INativeTurnConnection {
   }
 
   captureRestartPosition(binding: IManagedConnectionBinding): INativeRestartPosition | undefined {
-    const position = this.#restartPosition;
+    const boundary = this.#restartBoundary;
     if (
       this.#closed ||
       this.active ||
@@ -243,10 +251,11 @@ export class NativeConnection implements INativeTurnConnection {
       binding.revision !== this.#revision ||
       !sameSet(binding.frameIds, this.#frameIds) ||
       !sameSet(binding.actionFrontier, this.#actionFrontier) ||
-      position === undefined
+      boundary === undefined
     )
       return undefined;
-    const digest = nativeTranscriptDigest(this.#scratch, position, true);
+    const { position, apiError } = boundary;
+    const digest = nativeTranscriptDigest(this.#scratch, position, true, apiError);
     if (digest === undefined) return undefined;
     this.#keepTranscript = true;
     return { ...position, nativeTranscriptDigest: digest };
@@ -328,9 +337,9 @@ export class NativeConnection implements INativeTurnConnection {
 
   /**
    * Run one turn on the process: send `prompt`, wait for the native result and verify it. On
-   * success the connection records the committed prefix it now holds; a turn the host cancelled
-   * and the native runtime stopped cleanly keeps the process and rethrows the interruption; on any
-   * other failure the process is killed and the connection closed.
+   * success the connection records the committed prefix. Confirmed interruptions and verified
+   * API rejections preserve the process and propagate the turn error. An unverified failure closes
+   * the connection and kills the process.
    */
   async runTurn(
     host: IManagedTurnHost,
@@ -344,8 +353,13 @@ export class NativeConnection implements INativeTurnConnection {
         this.#setup.provider,
         'the native connection for this conversation has ended; start a new conversation',
       );
-    this.#restartPosition = undefined;
-    const turn = new NativeTurn(this.#setup.provider, this.#setup.mapping, host, this);
+    this.#restartBoundary = undefined;
+    const uuid = randomUUID();
+    const turn = new NativeTurn(this.#setup.provider, this.#setup.mapping, host, this, {
+      uuid,
+      expectedResultIndex: this.#nextResultIndex,
+    });
+    let settledFailure: Error | undefined;
     this.#turn = turn;
     this.#decided = false;
     try {
@@ -353,6 +367,7 @@ export class NativeConnection implements INativeTurnConnection {
         type: 'user',
         message: { role: 'user', content: prompt.content },
         parent_tool_use_id: null,
+        uuid,
       });
       this.#wake?.();
       // The process may speak before the first input is read, so the turn is active first.
@@ -361,15 +376,34 @@ export class NativeConnection implements INativeTurnConnection {
         void this.#read();
       }
       await turn.ended;
-      const result = await turn.outcome();
+      const outcome = await turn.outcome();
+      if (outcome.kind === 'api-rejected') {
+        host.signal.throwIfAborted();
+        if (this.#closed || !('settleFailure' in host) || typeof host.settleFailure !== 'function')
+          throw refusal(this.#setup.provider, 'the native API rejected the request (HTTP 400)');
+        // This private adapter still builds against hosts predating the optional capability.
+        const error: unknown = host.settleFailure({
+          kind: 'api-rejected',
+          messageId: outcome.position.nativeMessageId,
+        });
+        if (!(error instanceof Error))
+          throw refusal(this.#setup.provider, 'the host did not accept the native API failure');
+        settledFailure = error;
+      }
       this.#revision = base.revision + 1;
       this.#frameIds = [...base.frameIds, ...turn.frameIds];
       this.#actionFrontier = [...base.actionFrontier, ...turn.actionIds];
       this.#promptIndex = prompt.index;
       this.#promptContent = prompt.content;
-      this.#restartPosition = turn.restartPosition;
-      return result;
+      if (outcome.kind === 'completed') {
+        const position = turn.restartPosition;
+        if (position !== undefined) this.#restartBoundary = { position };
+        return outcome.result;
+      }
+      this.#restartBoundary = { position: outcome.position, apiError: true };
+      throw settledFailure;
     } catch (error) {
+      if (settledFailure !== undefined && error === settledFailure) throw error;
       if (error instanceof ManagedTurnInterruptedError) {
         this.#revision = base.revision + 1;
         this.#promptIndex = prompt.index;
@@ -381,11 +415,15 @@ export class NativeConnection implements INativeTurnConnection {
         };
         throw error;
       }
-      // A failed turn kills the native process at once; the session cannot continue it anyway.
+      // A failure without a verified boundary ends the live session.
       turn.latch(error);
       this.#shutdown();
       throw error;
     } finally {
+      this.#nextResultIndex =
+        turn.resultIndexMatches && this.#nextResultIndex !== undefined
+          ? this.#nextResultIndex + 1
+          : undefined;
       turn.release();
       this.#turn = undefined;
     }
@@ -438,9 +476,18 @@ export class NativeConnection implements INativeTurnConnection {
     try {
       for await (const message of this.#native) {
         const turn = this.#turn;
-        if (turn === undefined || this.#decided)
+        // The pinned runtime acknowledges a UUID-stamped command after its terminal result.
+        if (this.#terminalCommand && matchesTerminalNativeCommand(message, this.#terminalCommand)) {
+          this.#terminalCommand = undefined;
+          continue;
+        }
+        if (turn === undefined || this.#decided) {
           return this.#violation('the native runtime sent a message outside a turn');
-        if (turn.observe(message) || turn.failed) this.#decided = true;
+        }
+        if (turn.observe(message) || turn.failed) {
+          this.#terminalCommand = turn.terminalCommand;
+          this.#decided = true;
+        }
       }
       this.#ended(refusal(this.#setup.provider, 'the native process ended'));
     } catch (error) {

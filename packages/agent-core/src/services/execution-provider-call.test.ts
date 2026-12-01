@@ -109,6 +109,28 @@ it('still times out a provider that goes silent after its last reasoning delta',
   }
 });
 
+it('keeps inference idle monitoring off after a provider completes its generation', async () => {
+  vi.useFakeTimers();
+  try {
+    const completed = vi.fn();
+    const reply: TUniversalMessage = {
+      id: 'r', role: 'assistant', content: 'done', state: 'complete', timestamp: new Date(),
+    };
+    const work = callProviderWithIdleTimeout(async (_messages, options) => {
+      options.onInferenceComplete?.();
+      options.onInferenceComplete?.();
+      options.onThinkingDelta?.('late event');
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return reply;
+    }, [], { onInferenceComplete: completed }, 100);
+    await vi.advanceTimersByTimeAsync(175);
+    await expect(work).resolves.toBe(reply);
+    expect(completed).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('counts reasoning as activity even when the caller does not listen to it', async () => {
   vi.useFakeTimers();
   try {

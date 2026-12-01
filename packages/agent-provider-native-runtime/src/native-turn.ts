@@ -71,11 +71,63 @@ export interface INativeTurnConnection {
   readonly messageIds: Set<string>;
   /** Whether a `system/init` of this connection already matched the host's tools. */
   inventoryVerified: boolean;
+  verifiedNativeSessionId?: string;
   readonly expectedNativeSessionId?: string;
   /** How long a cancelled turn may take to stop before the process is killed. */
   readonly interruptGraceMs: number;
   /** Ask the native runtime to stop only the running turn; the process stays alive. */
   interruptNative(): Promise<unknown>;
+}
+
+type TNativeTurnOutcome =
+  | { readonly kind: 'completed'; readonly result: TManagedTurnResult }
+  | { readonly kind: 'api-rejected'; readonly position: INativeRestartPosition };
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID.test(value);
+}
+
+interface INativeCommand {
+  readonly sessionId: string;
+  readonly promptId: string;
+}
+
+interface ITerminalNativeCommand extends INativeCommand {
+  readonly state: 'completed' | 'cancelled';
+}
+
+function hasFields(message: TRecord, fields: readonly string[]): boolean {
+  return (
+    Object.keys(message).length === fields.length &&
+    fields.every((key) => Object.hasOwn(message, key))
+  );
+}
+
+function matchesNativeCommand(
+  value: unknown,
+  expected: INativeCommand,
+  states: readonly string[],
+): boolean {
+  const message = record(value);
+  return (
+    message !== undefined &&
+    hasFields(message, ['type', 'state', 'session_id', 'command_uuid', 'uuid']) &&
+    message['type'] === 'command_lifecycle' &&
+    typeof message['state'] === 'string' &&
+    states.includes(message['state']) &&
+    message['session_id'] === expected.sessionId &&
+    message['command_uuid'] === expected.promptId &&
+    isUuid(message['uuid'])
+  );
+}
+
+export function matchesTerminalNativeCommand(
+  value: unknown,
+  expected: ITerminalNativeCommand,
+): boolean {
+  return matchesNativeCommand(value, expected, [expected.state]);
 }
 
 interface IDeferred {
@@ -174,6 +226,7 @@ export class NativeTurn {
   readonly #admissions = new Map<string, IDeferred>();
   readonly #reported = new Map<string, { name: string; input: unknown }>();
   readonly #connection: INativeTurnConnection;
+  readonly #sent: { uuid: string; expectedResultIndex: number | undefined };
   readonly #ended = deferred();
   readonly #frameIds: string[] = [];
   readonly #onAbort: () => void;
@@ -190,6 +243,15 @@ export class NativeTurn {
   #current: IAssembledMessage | undefined;
   #final: { id: string; text: string } | undefined;
   #reportedAssistant?: { id: string; uuid: string; nativeSessionId: string };
+  #apiErrorAssistant: { readonly uuid: string; readonly sessionId: string } | undefined;
+  #assistantCount = 0;
+  #streamed = false;
+  #toolActivity = false;
+  #bookkeepingSessionId: string | undefined;
+  #unrecognizedActivity = false;
+  #resultIndexMatches = false;
+  #apiErrorResult = false;
+  #terminalCommand: ITerminalNativeCommand | undefined;
   #result:
     | {
         subtype: string | undefined;
@@ -205,11 +267,13 @@ export class NativeTurn {
     mapping: IToolNameMapping,
     host: IManagedTurnHost,
     connection: INativeTurnConnection,
+    sent: { uuid: string; expectedResultIndex: number | undefined },
   ) {
     this.#provider = provider;
     this.#mapping = mapping;
     this.#host = host;
     this.#connection = connection;
+    this.#sent = sent;
     this.#onAbort = (): void =>
       this.#cancel(host.signal.reason ?? new Error('Managed turn aborted'));
     // A signal already aborted never reached the native runtime, so there is no turn to stop.
@@ -220,6 +284,14 @@ export class NativeTurn {
   /** Resolves once the turn is decided: a native result or a latched failure. */
   get ended(): Promise<void> {
     return this.#ended.promise;
+  }
+
+  get resultIndexMatches(): boolean {
+    return this.#resultIndexMatches;
+  }
+
+  get terminalCommand(): ITerminalNativeCommand | undefined {
+    return this.#terminalCommand;
   }
 
   /** The host signal no longer concerns the connection once the turn is over. */
@@ -296,7 +368,14 @@ export class NativeTurn {
     this.latch(refusal(this.#provider, reason));
   }
 
+  #sawToolActivity(): void {
+    this.#toolActivity = true;
+    if (this.#apiErrorResult)
+      this.#refuse('the native runtime attempted a tool after its API failure');
+  }
+
   readonly canUseTool: TNativeCanUseTool = async (toolName, input, options) => {
+    this.#sawToolActivity();
     const deny = (message: string): TNativePermissionResult => ({
       behavior: 'deny',
       message,
@@ -345,6 +424,7 @@ export class NativeTurn {
   };
 
   readonly preToolUse: TNativeHookCallback = async (input) => {
+    this.#sawToolActivity();
     if (this.#interrupting && this.#failure === undefined)
       return this.#denyHook('The turn was cancelled.');
     const hook = record(input);
@@ -373,6 +453,7 @@ export class NativeTurn {
 
   /** A host tool call from the native runtime, answered only with the host's settled receipt. */
   readonly handleToolCall = async (request: IHostToolCall): Promise<IToolServerResult> => {
+    this.#sawToolActivity();
     const refused = (reason: string): IToolServerResult => {
       this.#refuse(reason);
       return { isError: true, content: [{ type: 'text', text: 'The host refused this call.' }] };
@@ -453,6 +534,40 @@ export class NativeTurn {
     return waiter;
   }
 
+  #observeBookkeeping(message: TRecord): void {
+    const sessionId = message['session_id'];
+    if (
+      !isUuid(sessionId) ||
+      (this.#bookkeepingSessionId && this.#bookkeepingSessionId !== sessionId)
+    ) {
+      this.#unrecognizedActivity = true;
+      return;
+    }
+    const prompts = message['user_message_uuids'];
+    const requesting =
+      hasFields(message, [
+        'type',
+        'subtype',
+        'status',
+        'session_id',
+        'uuid',
+        'user_message_uuids',
+      ]) &&
+      message['type'] === 'system' &&
+      message['subtype'] === 'status' &&
+      message['status'] === 'requesting' &&
+      isUuid(message['uuid']) &&
+      Array.isArray(prompts) &&
+      prompts.length === 1 &&
+      prompts[0] === this.#sent.uuid;
+    if (
+      requesting ||
+      matchesNativeCommand(message, { sessionId, promptId: this.#sent.uuid }, ['queued', 'started'])
+    )
+      this.#bookkeepingSessionId = sessionId;
+    else this.#unrecognizedActivity = true;
+  }
+
   /** Consume one native message. Returns true once the turn is decided: a result or a latched failure. */
   observe(value: unknown): boolean {
     if (this.#failure !== undefined) return true;
@@ -462,6 +577,7 @@ export class NativeTurn {
       return true;
     }
     if (message['type'] === 'tool_progress') {
+      this.#sawToolActivity();
       this.#progress(message);
       return this.#failure !== undefined;
     }
@@ -477,8 +593,13 @@ export class NativeTurn {
           this.#refuse(
             'the native runtime compacted its context, which the host journal cannot follow',
           );
+        else this.#observeBookkeeping(message);
+        break;
+      case 'command_lifecycle':
+        this.#observeBookkeeping(message);
         break;
       case 'stream_event':
+        this.#streamed = true;
         if (!this.#connection.inventoryVerified)
           this.#refuse('the native runtime streamed before its tool inventory was verified');
         else this.#stream(record(message['event']));
@@ -490,15 +611,50 @@ export class NativeTurn {
         const nativeSessionId = text(message['session_id']);
         if (id !== undefined && uuid !== undefined && nativeSessionId !== undefined)
           this.#reportedAssistant = { id, uuid, nativeSessionId };
+        this.#assistantCount += 1;
+        const blocks: unknown = assistant?.['content'];
+        const block = Array.isArray(blocks) && blocks.length === 1 ? record(blocks[0]) : undefined;
+        if (
+          isUuid(uuid) &&
+          uuid !== this.#sent.uuid &&
+          isUuid(nativeSessionId) &&
+          message['user_message_uuid'] === this.#sent.uuid &&
+          message['error'] === 'unknown' &&
+          message['api_error_status'] === 400 &&
+          block?.['type'] === 'text' &&
+          typeof block['text'] === 'string'
+        )
+          this.#apiErrorAssistant = { uuid, sessionId: nativeSessionId };
         this.#reportAssistant(assistant?.['content']);
         break;
       }
       case 'user':
+        this.#unrecognizedActivity = true;
         if (this.#interrupting)
           this.#reportInterruptedUser(record(message['message'])?.['content']);
         else this.#reportToolResults(record(message['message'])?.['content']);
         break;
-      case 'result':
+      case 'result': {
+        const promptIds = message['user_message_uuids'];
+        const matchesPrompt =
+          message['user_message_uuid'] === this.#sent.uuid &&
+          (promptIds === undefined ||
+            (Array.isArray(promptIds) &&
+              promptIds.length === 1 &&
+              promptIds[0] === this.#sent.uuid));
+        const resultUuid = message['uuid'];
+        const uniqueResult = isUuid(resultUuid) && resultUuid !== this.#sent.uuid;
+        this.#resultIndexMatches =
+          this.#sent.expectedResultIndex !== undefined &&
+          message['result_index'] === this.#sent.expectedResultIndex;
+        this.#apiErrorResult =
+          message['subtype'] === 'success' &&
+          message['is_error'] === true &&
+          message['terminal_reason'] === 'api_error' &&
+          message['api_error_status'] === 400 &&
+          matchesPrompt &&
+          uniqueResult &&
+          resultUuid !== this.#apiErrorAssistant?.uuid;
         this.#result = {
           subtype: text(message['subtype']),
           isError: message['is_error'] === true,
@@ -506,6 +662,22 @@ export class NativeTurn {
           terminalReason: text(message['terminal_reason']),
           nativeSessionId: text(message['session_id']),
         };
+        const verifiedSession = this.#connection.verifiedNativeSessionId;
+        const completed = this.#result.subtype === 'success' && message['is_error'] === false;
+        const stopped =
+          this.#interrupting && matchesPrompt && uniqueResult && this.#stoppedByInterrupt();
+        if (
+          this.#resultIndexMatches &&
+          verifiedSession !== undefined &&
+          this.#result.nativeSessionId === verifiedSession &&
+          message['user_message_uuid'] === this.#sent.uuid &&
+          (completed || stopped || this.#provedApiRejection())
+        )
+          this.#terminalCommand = {
+            sessionId: verifiedSession,
+            promptId: this.#sent.uuid,
+            state: completed ? 'completed' : 'cancelled',
+          };
         // The native runtime confirmed the stop; what remains is the host settling its own calls.
         if (this.#interrupting) {
           clearTimeout(this.#graceTimer);
@@ -513,7 +685,9 @@ export class NativeTurn {
         }
         this.#ended.resolve();
         return true;
+      }
       default:
+        this.#unrecognizedActivity = true;
         break;
     }
     return this.#failure !== undefined;
@@ -538,10 +712,10 @@ export class NativeTurn {
     const version = text(init['claude_code_version']);
     if (version !== PINNED_NATIVE_RUNTIME.executableVersion)
       return this.#refuse(`the native runtime reports version ${version ?? 'none'}`);
-    if (
-      this.#connection.expectedNativeSessionId !== undefined &&
-      init['session_id'] !== this.#connection.expectedNativeSessionId
-    )
+    const sessionId = init['session_id'];
+    const earlierSession =
+      this.#connection.expectedNativeSessionId ?? this.#connection.verifiedNativeSessionId;
+    if (earlierSession !== undefined && sessionId !== earlierSession)
       return this.#refuse('the native runtime opened a different transcript');
     if (!sameTools)
       return this.#refuse(
@@ -559,6 +733,7 @@ export class NativeTurn {
       return this.#refuse(
         'the native runtime chose a credential other than the one this provider bound',
       );
+    if (isUuid(sessionId)) this.#connection.verifiedNativeSessionId = sessionId;
     this.#connection.inventoryVerified = true;
   }
 
@@ -859,6 +1034,16 @@ export class NativeTurn {
     return content.trim().length === 0 ? undefined : { id: message.id, content };
   }
 
+  #stoppedByInterrupt(): boolean {
+    const result = this.#result;
+    return (
+      result?.subtype === 'error_during_execution' &&
+      result.isError &&
+      result.terminalReason !== undefined &&
+      STOPPED_REASONS.has(result.terminalReason)
+    );
+  }
+
   /** The end of a cancelled turn: the executable stopped it, and the host has settled what it held. */
   async #interruptedOutcome(): Promise<never> {
     const receipts = [...this.#calls.values()].map((call) => call.receipt);
@@ -870,13 +1055,8 @@ export class NativeTurn {
     const result = this.#result;
     if (result === undefined)
       throw refusal(this.#provider, 'the native runtime ended without a result');
-    const stopped =
-      result.subtype === 'error_during_execution' &&
-      result.isError &&
-      result.terminalReason !== undefined &&
-      STOPPED_REASONS.has(result.terminalReason);
     const finished = result.subtype === 'success' && !result.isError;
-    if (!stopped && !finished)
+    if (!this.#stoppedByInterrupt() && !finished)
       throw refusal(
         this.#provider,
         `the native runtime ended the cancelled turn with ${String(result.subtype)} (${String(result.terminalReason)})`,
@@ -906,14 +1086,41 @@ export class NativeTurn {
     return { nativeSessionId: sessionId, nativeMessageId: reported.uuid };
   }
 
+  #provedApiRejection(): INativeRestartPosition | undefined {
+    const assistant = this.#apiErrorAssistant;
+    if (
+      this.#interrupting ||
+      !this.#apiErrorResult ||
+      !this.#resultIndexMatches ||
+      !this.#connection.inventoryVerified ||
+      assistant === undefined ||
+      assistant.sessionId !== this.#connection.verifiedNativeSessionId ||
+      assistant.sessionId !== this.#result?.nativeSessionId ||
+      (this.#bookkeepingSessionId !== undefined &&
+        this.#bookkeepingSessionId !== assistant.sessionId) ||
+      this.#assistantCount !== 1 ||
+      this.#streamed ||
+      this.#toolActivity ||
+      this.#unrecognizedActivity ||
+      this.#reported.size !== 0 ||
+      this.#admissions.size !== 0 ||
+      this.#calls.size !== 0 ||
+      this.#pending.length !== 0
+    )
+      return undefined;
+    return { nativeSessionId: assistant.sessionId, nativeMessageId: assistant.uuid };
+  }
+
   /** The turn's outcome once the native result arrived or the stream ended. */
-  async outcome(): Promise<TManagedTurnResult> {
+  async outcome(): Promise<TNativeTurnOutcome> {
     if (this.#interrupting && this.#failure === undefined) return this.#interruptedOutcome();
     await Promise.allSettled(this.#pending);
     if (this.#failure !== undefined) throw this.#failure.error;
     const result = this.#result;
     if (result === undefined)
       throw refusal(this.#provider, 'the native runtime ended without a result');
+    const errorPosition = this.#provedApiRejection();
+    if (errorPosition !== undefined) return { kind: 'api-rejected', position: errorPosition };
     if (result.subtype !== 'success' || result.isError)
       throw refusal(
         this.#provider,
@@ -931,11 +1138,14 @@ export class NativeTurn {
     if (result.text === undefined || result.text.trim() !== final.text.trim())
       throw refusal(this.#provider, 'the native result differs from its streamed final answer');
     return {
-      id: final.id,
-      role: 'assistant',
-      content: final.text,
-      timestamp: new Date(),
-      state: 'complete',
+      kind: 'completed',
+      result: {
+        id: final.id,
+        role: 'assistant',
+        content: final.text,
+        timestamp: new Date(),
+        state: 'complete',
+      },
     };
   }
 }

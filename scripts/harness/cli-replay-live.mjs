@@ -1,59 +1,94 @@
-import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { parseArgs } from 'node:util';
+import { setTimeout as wait } from 'node:timers/promises';
 
 import { z } from 'zod';
 
 import { createCliReplaySpendGuard } from './cli-replay-spend.mjs';
-import { isEntryPoint } from './entrypoint.mjs';
 
-const path = '/v1/messages';
-const maxWireBytes = 2 * 1024 * 1024;
-const positive = z.number().int().positive();
+const relayPath = '/v1/chat/completions';
+const upstreamPath = '/api' + relayPath;
+const endpoint = 'https://openrouter.ai' + upstreamPath;
+export const model = 'meta-llama/llama-3.3-70b-instruct';
+const upstreamProvider = 'deepinfra/turbo';
+const providerName = 'DeepInfra';
+const bounds = {
+  model,
+  maxPromptTokens: 131_072,
+  maxOutputTokens: 16_384,
+  maxPromptNanoUsdPerToken: 100,
+  maxOutputNanoUsdPerToken: 320,
+};
+const ceilingNanoUsd =
+  bounds.maxPromptTokens * bounds.maxPromptNanoUsdPerToken +
+  bounds.maxOutputTokens * bounds.maxOutputNanoUsdPerToken;
+const evidence = z.url({ protocol: /^https$/u });
 const contractSchema = z.strictObject({
-  surface: z.literal('messages-sse-text-and-client-tools'),
-  endpoint: z.url({ protocol: /^https$/u }),
-  model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/u),
-  apiVersion: z.iso.date(),
+  endpoint: z.literal(endpoint),
+  provider: z.literal(upstreamProvider),
+  model: z.literal(model),
+  sharedCapacityOnly: z.literal(true),
   validUntil: z.iso.datetime(),
-  evidence: z.strictObject({
-    limits: z.url({ protocol: /^https$/u }),
-    pricing: z.url({ protocol: /^https$/u }),
-    routing: z.url({ protocol: /^https$/u }),
-  }),
-  maxPromptTokens: positive,
-  maxOutputTokens: positive,
-  maxPromptNanoUsdPerToken: positive,
-  maxOutputNanoUsdPerToken: positive,
+  evidence: z.strictObject({ limits: evidence, pricing: evidence, routing: evidence }),
 });
-const text = z.strictObject({
-  type: z.literal('text'),
-  text: z.string(),
-  cache_control: z
-    .strictObject({
-      type: z.literal('ephemeral'),
-      ttl: z.literal('5m').optional(),
-    })
-    .optional(),
-});
-const plainContent = z.union([z.string(), z.array(text)]);
-const clientTool = z.strictObject({
-  name: z.string().min(1),
-  description: z.string().optional(),
-  input_schema: z.looseObject({ type: z.literal('object') }),
-});
-const messageSchema = z.strictObject({
-  model: contractSchema.shape.model,
-  max_tokens: positive,
-  stream: z.literal(true),
+const count = z.number().int().nonnegative();
+const requestSchema = z.strictObject({
+  model: z.literal(model),
   messages: z
-    .array(z.strictObject({ role: z.enum(['user', 'assistant']), content: plainContent }))
+    .array(z.strictObject({ role: z.enum(['system', 'user']), content: z.string() }))
     .min(1),
-  system: plainContent.optional(),
-  temperature: z.number().min(0).max(1).optional(),
-  tools: z.array(clientTool).optional(),
-  tool_choice: z.strictObject({ type: z.enum(['auto', 'none']) }).optional(),
+  stream: z.literal(true),
+  stream_options: z.strictObject({ include_usage: z.literal(true) }).optional(),
+  max_tokens: count.positive().optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  tools: z
+    .array(
+      z.strictObject({ type: z.literal('function'), function: z.object({ name: z.string() }) }),
+    )
+    .optional(),
+  tool_choice: z.enum(['auto', 'none']).optional(),
+});
+const generationId = z.string().regex(/^gen-[A-Za-z0-9_-]{1,123}$/u);
+const usageSchema = z.object({
+  prompt_tokens: count,
+  completion_tokens: count,
+  total_tokens: count,
+  cost: z.number().nonnegative(),
+});
+const frameSchema = z.object({
+  id: generationId,
+  model: z.literal(model),
+  provider: z.literal(providerName).optional(),
+  choices: z
+    .array(
+      z.object({
+        index: z.literal(0),
+        delta: z.object({
+          role: z.literal('assistant').optional(),
+          content: z.string().nullish(),
+          tool_calls: z.tuple([]).nullish(),
+          function_call: z.null().optional(),
+          audio: z.null().optional(),
+        }),
+        finish_reason: z.literal('stop').nullable(),
+      }),
+    )
+    .max(1),
+  error: z.never().optional(),
+  usage: usageSchema.nullish(),
+});
+const receiptSchema = z.object({
+  data: z.object({
+    id: generationId,
+    model: z.literal(model),
+    provider_name: z.literal(providerName),
+    is_byok: z.literal(false),
+    cancelled: z.literal(false),
+    streamed: z.literal(true),
+    native_tokens_prompt: count,
+    native_tokens_completion: count,
+    total_cost: z.number().nonnegative(),
+  }),
 });
 
 async function readWire(stream) {
@@ -61,19 +96,88 @@ async function readWire(stream) {
   let size = 0;
   for await (const chunk of stream) {
     size += chunk.length;
-    if (size > maxWireBytes) throw new Error('Replay wire limit exceeded.');
+    if (size > 2 * 1024 * 1024) throw new Error('Replay wire limit exceeded.');
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks);
+  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
 }
 
-function requestOnce(endpoint, headers, body, signal) {
+function containsCredential(value, keys) {
+  const pending = [value];
+  while (pending.length) {
+    const item = pending.pop();
+    if (typeof item === 'string' && keys.some((key) => item.includes(key))) return true;
+    if (typeof item === 'object' && item !== null)
+      pending.push(...Object.keys(item), ...Object.values(item));
+  }
+  return false;
+}
+
+function decode(body, keys) {
+  const data = JSON.parse(body);
+  if (containsCredential(data, keys)) throw new Error('Credential in replay wire.');
+  return data;
+}
+
+function nanoUsd(amount) {
+  const rounded = Math.round(amount * 1e9);
+  if (Number.isSafeInteger(rounded) && rounded / 1e9 === amount) return rounded;
+}
+
+function readCompletion(body, keys) {
+  let id;
+  let finished = false;
+  let usage;
+  let ended = false;
+  const content = [];
+  for (const block of body.split(/\r?\n\r?\n/u)) {
+    const data = block.split(/\r?\n/u).filter((line) => line.startsWith('data:'));
+    if (data.length === 0) continue;
+    if (ended) throw new Error('Unexpected replay frame.');
+    const payload = data.map((line) => line.slice(5).trimStart()).join('\n');
+    if (payload === '[DONE]') {
+      ended = true;
+      continue;
+    }
+    const frame = frameSchema.parse(decode(payload, keys));
+    id ??= frame.id;
+    if (id !== frame.id || usage || (finished && frame.choices.length))
+      throw new Error('Inconsistent replay stream.');
+    const choice = frame.choices[0];
+    if (choice?.delta.content) content.push(choice.delta.content);
+    finished ||= choice?.finish_reason === 'stop';
+    if (frame.usage) {
+      if (!finished) throw new Error('Replay usage precedes completion.');
+      usage = frame.usage;
+    }
+  }
+  const billedNanoUsd = nanoUsd(usage?.cost);
+  if (
+    !ended ||
+    !id ||
+    !usage ||
+    usage.total_tokens !== usage.prompt_tokens + usage.completion_tokens ||
+    billedNanoUsd === undefined
+  )
+    throw new Error('Replay settlement missing.');
+  const reply = content.join('');
+  if (containsCredential(reply, keys)) throw new Error('Credential in replay reply.');
+  return { id, reply, usage, billedNanoUsd };
+}
+
+function requestWire(url, { key, ca, body, signal }) {
   return new Promise((resolve, reject) => {
+    const headers = { authorization: 'Bearer ' + key };
+    if (body !== undefined) {
+      headers['content-type'] = 'application/json';
+      headers['content-length'] = Buffer.byteLength(body);
+    }
     const request = httpsRequest(
-      endpoint,
+      url,
       {
-        method: 'POST',
+        method: body === undefined ? 'GET' : 'POST',
         agent: false,
+        ca,
         rejectUnauthorized: true,
         headers,
         signal,
@@ -85,257 +189,153 @@ function requestOnce(endpoint, headers, body, signal) {
   });
 }
 
-const observedFields = [
-  'input_tokens',
-  'output_tokens',
-  'cache_read_input_tokens',
-  'cache_creation_input_tokens',
-];
-
-function containsCredential(value, key) {
-  const pending = [value];
-  while (pending.length > 0) {
-    const item = pending.pop();
-    if (typeof item === 'string' && item.includes(key)) return true;
-    if (typeof item === 'object' && item !== null) {
-      for (const [name, child] of Object.entries(item)) {
-        if (name.includes(key)) return true;
-        pending.push(child);
-      }
-    }
-  }
-  return false;
-}
-
-function readObservation(bytes, model, key) {
-  try {
-    const frames = new TextDecoder('utf-8', { fatal: true }).decode(bytes).split(/\r?\n\r?\n/u);
-    const counts = {};
-    let started = false;
-    let stopped = false;
-    let terminalOutputTokens;
-    for (const frame of frames) {
-      const lines = frame.split(/\r?\n/u);
-      const data = lines.filter((line) => line.startsWith('data:'));
-      if (data.length === 0) continue;
-      const event = JSON.parse(data.map((line) => line.slice(5)).join('\n'));
-      if (containsCredential(event, key)) return null;
-      if (
-        lines
-          .find((line) => line.startsWith('event:'))
-          ?.slice(6)
-          .trim() !== event.type
-      )
-        return null;
-      if (event.type === 'ping') continue;
-      if (
-        stopped ||
-        event.type === 'error' ||
-        event.content_block?.type === 'fallback' ||
-        (event.model !== undefined && event.model !== model) ||
-        (event.delta?.model !== undefined && event.delta.model !== model)
-      )
-        return null;
-      let usage;
-      switch (event.type) {
-        case 'message_start':
-          if (started || event.message?.model !== model) return null;
-          started = true;
-          usage = event.message.usage;
-          break;
-        case 'message_delta':
-          if (!started) return null;
-          usage = event.usage;
-          terminalOutputTokens = usage?.output_tokens;
-          break;
-        case 'message_stop':
-          stopped = true;
-          break;
-      }
-      if (!usage) continue;
-      for (const field of observedFields) {
-        if (usage[field] === undefined) continue;
-        if (!Number.isSafeInteger(usage[field]) || usage[field] < 0) return null;
-        counts[field] = Math.max(counts[field] ?? 0, usage[field]);
-      }
-    }
-    if (
-      !started ||
-      !stopped ||
-      counts.input_tokens === undefined ||
-      terminalOutputTokens === undefined ||
-      terminalOutputTokens !== counts.output_tokens
-    )
-      return null;
-    const read = counts.cache_read_input_tokens;
-    const write = counts.cache_creation_input_tokens;
-    return {
-      promptTokens: counts.input_tokens + (read ?? 0) + (write ?? 0),
-      outputTokens: terminalOutputTokens,
-      ...(read === undefined ? {} : { cacheReadTokens: read }),
-      ...(write === undefined ? {} : { cacheWriteTokens: write }),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function refuse(response) {
-  if (!response.destroyed) {
-    response.writeHead(400, { 'content-type': 'application/json' }).end(
-      JSON.stringify({
-        type: 'error',
-        error: {
-          type: 'invalid_request_error',
-          message: 'Capped message transport refused the request.',
-        },
-      }),
-    );
-  }
-}
-
-/**
- * A valid file records an operator-reviewed provider guarantee; the file is not independent proof
- * of it. The configured surface must enforce the prompt and output maxima, route only to the
- * named model (including no fallback), and charge only the covered token rates.
- */
-function createLiveServer({ endpoint, model, contract, ceilingNanoUsd }) {
-  const checked = contractSchema.safeParse(contract);
-  if (!checked.success || checked.data.endpoint !== endpoint || checked.data.model !== model) {
-    throw new Error('Invalid live contract.');
-  }
-  const route = new URL(endpoint);
-  const expires = Date.parse(checked.data.validUntil);
+async function expectWire(response, contentType) {
   if (
-    route.href !== endpoint ||
-    route.pathname !== path ||
-    route.username ||
-    route.password ||
-    route.search ||
-    route.hash ||
-    !Number.isFinite(expires) ||
-    expires <= Date.now()
-  ) {
-    throw new Error('Invalid live route.');
+    response.statusCode === 200 &&
+    response.headers['content-encoding'] === undefined &&
+    response.headers['content-type']?.split(';', 1)[0] === contentType
+  )
+    return readWire(response);
+  response.destroy();
+  throw new Error('Unexpected replay route response.');
+}
+
+async function getReceipt(route, id, options, keys) {
+  const url = new URL('/api/v1/generation', route);
+  url.searchParams.set('id', id);
+  const signal = AbortSignal.any([options.signal, AbortSignal.timeout(5_000)]);
+  for (const backoff of [0, 250, 750]) {
+    if (backoff > 0) await wait(backoff, undefined, { signal });
+    const response = await requestWire(url, { ...options, signal });
+    if (response.statusCode !== 404)
+      return receiptSchema.parse(decode(await expectWire(response, 'application/json'), keys)).data;
+    response.destroy();
   }
-  const guard = createCliReplaySpendGuard({ ...checked.data, ceilingNanoUsd });
-  return createServer(async (incoming, response) => {
+  throw new Error('Replay receipt unavailable.');
+}
+
+function writeCompletion(response, { id, reply, usage }) {
+  const frame = (choices, tokens) =>
+    'data: ' +
+    JSON.stringify({
+      id,
+      model,
+      object: 'chat.completion.chunk',
+      created: 0,
+      choices,
+      usage: tokens,
+    }) +
+    '\n\n';
+  const tokens = {
+    prompt_tokens: usage.prompt_tokens,
+    completion_tokens: usage.completion_tokens,
+    total_tokens: usage.total_tokens,
+  };
+  response
+    .writeHead(200, { 'content-type': 'text/event-stream' })
+    .end(
+      frame([{ index: 0, delta: { role: 'assistant', content: reply }, finish_reason: null }]) +
+        frame([{ index: 0, delta: {}, finish_reason: 'stop' }]) +
+        frame([], tokens) +
+        'data: [DONE]\n\n',
+    );
+}
+
+export function createCappedChatRelay({ contract, credential, relayCredential, fixture }) {
+  const checked = contractSchema.parse(contract);
+  const expires = Date.parse(checked.validUntil);
+  const isKey = (value) => typeof value === 'string' && /^[A-Za-z0-9_-]+$/u.test(value);
+  if (
+    expires <= Date.now() ||
+    !isKey(credential) ||
+    !isKey(relayCredential) ||
+    credential === relayCredential
+  )
+    throw new Error('A current reviewed contract and dedicated credential are required.');
+  const route = new URL(fixture?.endpoint ?? endpoint);
+  if (
+    fixture &&
+    (!fixture.ca ||
+      route.protocol !== 'https:' ||
+      route.hostname !== '127.0.0.1' ||
+      route.pathname !== upstreamPath ||
+      route.search ||
+      route.hash ||
+      route.username ||
+      route.password)
+  )
+    throw new Error('Test transport requires a TLS loopback route and certificate.');
+
+  const guard = createCliReplaySpendGuard({ ...bounds, ceilingNanoUsd });
+  const keys = [credential, relayCredential];
+  const server = createServer(async (incoming, response) => {
     const disconnected = new AbortController();
     response.once('close', () => disconnected.abort());
     try {
-      const keys = incoming.headersDistinct['x-api-key'];
-      const key = keys?.length === 1 ? keys[0] : undefined;
       const retry = incoming.headers['x-stainless-retry-count'];
       if (
         incoming.method !== 'POST' ||
-        incoming.url !== path ||
-        !key ||
-        (retry !== undefined && retry !== '0') ||
-        incoming.headers['content-encoding'] !== undefined
-      ) {
-        refuse(response);
-        return;
-      }
-      const raw = await readWire(incoming);
-      if (raw.includes(key)) {
-        refuse(response);
-        return;
-      }
-      const body = messageSchema.safeParse(
-        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)),
-      );
-      if (!body.success || expires <= Date.now() || disconnected.signal.aborted) {
-        refuse(response);
-        return;
-      }
-      const encoded = JSON.stringify(body.data);
-      if (encoded.includes(key) || containsCredential(body.data, key)) {
-        refuse(response);
-        return;
-      }
-      let reply;
-      const result = await guard.attempt(
-        { model: body.data.model, maxOutputTokens: body.data.max_tokens },
-        async () => {
-          const upstream = await requestOnce(
-            route,
-            {
-              'content-type': 'application/json',
-              'content-length': Buffer.byteLength(encoded),
-              'anthropic-version': checked.data.apiVersion,
-              'x-api-key': key,
-            },
-            encoded,
-            AbortSignal.any([disconnected.signal, AbortSignal.timeout(90_000)]),
-          );
-          if (
-            upstream.statusCode !== 200 ||
-            upstream.headers['content-encoding'] !== undefined ||
-            upstream.headers['content-type']?.split(';', 1)[0] !== 'text/event-stream'
-          ) {
-            upstream.destroy();
-            // An unexpected response cannot establish usage on this route.
-            return null;
-          }
-          reply = await readWire(upstream);
-          return reply.includes(key) ? null : readObservation(reply, model, key);
+        incoming.url !== relayPath ||
+        incoming.headersDistinct.authorization?.length !== 1 ||
+        incoming.headers.authorization !== 'Bearer ' + relayCredential ||
+        incoming.headers['content-encoding'] !== undefined ||
+        (retry !== undefined && retry !== '0')
+      )
+        throw new Error('Unbounded replay request.');
+
+      const input = requestSchema.parse(decode(await readWire(incoming), keys));
+      if (expires <= Date.now() || disconnected.signal.aborted)
+        throw new Error('Expired replay request.');
+      const maxOutputTokens = Math.min(input.max_tokens ?? 64, 64);
+      const body = JSON.stringify({
+        model,
+        max_tokens: maxOutputTokens,
+        messages: input.messages,
+        stream: true,
+        stream_options: { include_usage: true },
+        provider: {
+          only: [upstreamProvider],
+          allow_fallbacks: false,
+          require_parameters: true,
+          max_price: { prompt: 0.1, completion: 0.32, request: 0 },
         },
-      );
-      process.stdout.write(JSON.stringify(result) + '\n');
-      if (result.status === 'reported' && !response.destroyed) {
-        response.writeHead(200, { 'content-type': 'text/event-stream' }).end(reply);
-      } else {
-        refuse(response);
+        ...(input.temperature === undefined ? {} : { temperature: input.temperature }),
+      });
+      let completion;
+      const settlement = await guard.attempt({ model, maxOutputTokens }, async () => {
+        const signal = AbortSignal.any([disconnected.signal, AbortSignal.timeout(90_000)]);
+        const options = { key: credential, ca: fixture?.ca, signal };
+        const upstream = await requestWire(route, { ...options, body });
+        completion = readCompletion(await expectWire(upstream, 'text/event-stream'), keys);
+        const { id, usage, billedNanoUsd } = completion;
+        const receipt = await getReceipt(route, id, options, keys);
+        if (
+          receipt.id !== id ||
+          receipt.native_tokens_prompt !== usage.prompt_tokens ||
+          receipt.native_tokens_completion !== usage.completion_tokens ||
+          nanoUsd(receipt.total_cost) !== billedNanoUsd ||
+          billedNanoUsd >
+            usage.prompt_tokens * bounds.maxPromptNanoUsdPerToken +
+              usage.completion_tokens * bounds.maxOutputNanoUsdPerToken
+        )
+          return null;
+        return {
+          promptTokens: usage.prompt_tokens,
+          outputTokens: usage.completion_tokens,
+          billedNanoUsd,
+        };
+      });
+      if (settlement.status === 'reported' && !response.destroyed) {
+        writeCompletion(response, completion);
+        return;
       }
     } catch {
-      refuse(response);
+      // Fail closed without forwarding the upstream body, diagnostic, or credentials.
     }
+    if (!response.destroyed)
+      response
+        .writeHead(400, { 'content-type': 'application/json' })
+        .end('{"error":{"message":"Capped chat transport refused the request."}}');
   });
-}
-
-function main() {
-  const { values } = parseArgs({
-    options: {
-      live: { type: 'boolean' },
-      endpoint: { type: 'string' },
-      model: { type: 'string' },
-      contract: { type: 'string' },
-      'ceiling-nano-usd': { type: 'string' },
-    },
-  });
-  if (
-    !values.live ||
-    !values.endpoint ||
-    !values.model ||
-    !values.contract ||
-    !/^[1-9]\d*$/u.test(values['ceiling-nano-usd'] ?? '')
-  ) {
-    throw new Error('Explicit live configuration is required.');
-  }
-  const server = createLiveServer({
-    endpoint: values.endpoint,
-    model: values.model,
-    contract: JSON.parse(readFileSync(values.contract, 'utf8')),
-    ceilingNanoUsd: Number(values['ceiling-nano-usd']),
-  });
-  server.on('error', () => {
-    process.stderr.write('Unable to bind the capped message transport.\n');
-    process.exitCode = 1;
-  });
-  server.listen(0, '127.0.0.1', () => {
-    process.stdout.write(
-      JSON.stringify({ baseUrl: 'http://127.0.0.1:' + server.address().port }) + '\n',
-    );
-  });
-}
-
-if (isEntryPoint(import.meta)) {
-  try {
-    main();
-  } catch {
-    process.stderr.write(
-      'Capped message transport requires --live --endpoint <https URL> --model <id> --contract <reviewed JSON> --ceiling-nano-usd <integer>.\n',
-    );
-    process.exitCode = 1;
-  }
+  return { server, snapshot: guard.snapshot };
 }

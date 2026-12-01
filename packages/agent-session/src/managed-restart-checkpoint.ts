@@ -10,6 +10,7 @@ import type {
   IManagedRunProvider,
   IRecoverableExecutionJournal,
   IToolSchema,
+  TExecutionJournalRecord,
 } from '@robota-sdk/agent-core';
 import type { ISessionConversationSnapshot } from '@robota-sdk/agent-interface/session';
 
@@ -58,7 +59,11 @@ export function isManagedRestartCheckpoint(
   if (!object(value) || !object(value.binding)) return false;
   const binding = value.binding;
   return (
-    Object.keys(value).length === 11 &&
+    (value.outcome === undefined
+      ? Object.keys(value).length === 11 && !Object.hasOwn(value, 'outcome')
+      : value.outcome === 'settled-failure' &&
+        value.version === 2 &&
+        Object.keys(value).length === 12) &&
     (value.version === 1 || value.version === 2) &&
     value.executionId === executionId &&
     typeof value.cwd === 'string' &&
@@ -75,7 +80,9 @@ export function isManagedRestartCheckpoint(
     idList(binding.frameIds) &&
     idList(binding.actionFrontier) &&
     position(value.position) &&
-    Object.keys(value.position).length === (value.position.nativeTranscriptDigest === undefined ? 2 : 3) &&
+    Object.keys(value.position).length ===
+      (value.position.nativeTranscriptDigest === undefined ? 2 : 3) &&
+    (value.outcome === undefined || digest(value.position.nativeTranscriptDigest)) &&
     digest(value.conversationDigest) &&
     digest(value.toolDigest) &&
     digest(value.journalDigest)
@@ -103,7 +110,13 @@ export interface IManagedRestartHost {
   readonly assertWriter: (sessionId: string) => void;
 }
 
-function completedExecutionId(snapshot: ISessionConversationSnapshot): string | undefined {
+export function managedRestartSealReason(
+  checkpoint: IManagedRestartCheckpoint,
+): 'completed' | 'failed' {
+  return checkpoint.outcome === 'settled-failure' ? 'failed' : 'completed';
+}
+
+function finalManagedExecution(snapshot: ISessionConversationSnapshot) {
   const final = snapshot.messages.at(-1);
   const user = snapshot.messages.findLast((message) => message.role === 'user');
   const executionId = final?.metadata?.executionId;
@@ -111,8 +124,36 @@ function completedExecutionId(snapshot: ISessionConversationSnapshot): string | 
     final.state === 'complete' &&
     typeof executionId === 'string' &&
     user?.metadata?.executionId === executionId
-    ? executionId
+    ? {
+        executionId,
+        message: final,
+        ...(final.metadata?.managedTurnOutcome === 'settled-failure' && {
+          outcome: 'settled-failure' as const,
+        }),
+      }
     : undefined;
+}
+
+function failureIsJournaled(
+  records: readonly TExecutionJournalRecord[],
+  executionId: string,
+  messageId: string,
+  provider: string,
+  model: string,
+): boolean {
+  const [record] = records;
+  const recordId = `${executionId}:managed-failure`;
+  return (
+    records.length === 1 &&
+    record?.kind === 'managed-failure' &&
+    Object.keys(record).length === 7 &&
+    record.executionId === executionId &&
+    record.recordId === recordId &&
+    record.callId === recordId &&
+    record.messageId === messageId &&
+    record.providerId === provider &&
+    record.modelId === model
+  );
 }
 
 /** Select the checkpoint of the restored final assistant, verified against its sealed journal. */
@@ -124,9 +165,10 @@ export async function loadManagedRestartCheckpoint(input: {
   readonly tools: readonly IToolSchema[];
 }): Promise<IManagedRestartCheckpoint | undefined> {
   const { host, snapshot, provider, model, tools } = input;
-  const executionId = completedExecutionId(snapshot);
-  if (!host.journal.managedRestart || executionId === undefined || snapshot.pendingExecution)
+  const settled = finalManagedExecution(snapshot);
+  if (!host.journal.managedRestart || settled === undefined || snapshot.pendingExecution)
     return undefined;
+  const { executionId, message, outcome } = settled;
   host.assertWriter(snapshot.id);
   const unresolved = await host.journal.unresolved();
   if (unresolved.length > 0)
@@ -137,22 +179,30 @@ export async function loadManagedRestartCheckpoint(input: {
   const seal = host.journal.managedRestart.checkpointOf(executionId);
   const checkpoint = seal?.managedCheckpoint;
   if (
-    seal?.reason !== 'completed' ||
+    !seal ||
     !isManagedRestartCheckpoint(checkpoint, executionId, snapshot.id) ||
+    seal.reason !== managedRestartSealReason(checkpoint) ||
+    checkpoint.outcome !== outcome ||
     checkpoint.version !== 2 ||
     checkpoint.cwd !== snapshot.cwd ||
     checkpoint.provider !== provider.name ||
     checkpoint.providerVersion !== provider.version ||
     checkpoint.model !== model ||
-    snapshot.messages.at(-1)?.metadata?.providerId !== provider.name ||
-    snapshot.messages.at(-1)?.metadata?.modelId !== model ||
+    message.metadata?.providerId !== provider.name ||
+    message.metadata?.modelId !== model ||
     checkpoint.conversationDigest !== managedConversationDigest(snapshot) ||
     checkpoint.toolDigest !== fingerprint(tools)
   )
     return undefined;
   const records = await host.journal.read(executionId);
   host.assertWriter(snapshot.id);
-  if (seal.records !== records.length || checkpoint.journalDigest !== fingerprint(records))
+  if (
+    seal.records !== records.length ||
+    checkpoint.journalDigest !== fingerprint(records) ||
+    (outcome === 'settled-failure' &&
+      (checkpoint.position.nativeMessageId !== message.id ||
+        !failureIsJournaled(records, executionId, message.id, provider.name, model)))
+  )
     return undefined;
   return structuredClone(checkpoint);
 }
@@ -187,34 +237,49 @@ export async function createManagedRestartCheckpoint(input: {
 }): Promise<IManagedRestartCheckpoint | undefined> {
   const { snapshot, provider, model, binding, tools, readJournal, settledActions, frameIds } =
     input;
-  const final = snapshot.messages.at(-1);
-  const executionId = completedExecutionId(snapshot);
+  const settled = finalManagedExecution(snapshot);
   if (
     binding.sessionId !== snapshot.id ||
     snapshot.pendingExecution !== undefined ||
-    executionId === undefined ||
-    final?.metadata?.providerId !== provider.name ||
-    final.metadata.modelId !== model
+    settled === undefined ||
+    settled.message.metadata?.providerId !== provider.name ||
+    settled.message.metadata.modelId !== model
   )
     return undefined;
+  const { executionId, message, outcome } = settled;
   const captured = provider.captureRestartPosition?.(structuredClone(binding));
-  if (!position(captured)) return undefined;
+  if (
+    !position(captured) ||
+    (outcome === 'settled-failure' &&
+      (captured.nativeMessageId !== message.id || !digest(captured.nativeTranscriptDigest)))
+  )
+    return undefined;
   const records = await readJournal(executionId);
-  assertSettledManagedExecution(records, {
-    executionId,
-    sessionId: snapshot.id,
-    cwd: snapshot.cwd,
-    provider: provider.name,
-    model,
-    history: snapshot.messages,
-    tools,
-    settledActions,
-    frameIds,
-  });
+  if (outcome === 'settled-failure') {
+    if (
+      settledActions.length !== 0 ||
+      frameIds.length !== 0 ||
+      !failureIsJournaled(records, executionId, message.id, provider.name, model)
+    )
+      return undefined;
+  } else {
+    assertSettledManagedExecution(records, {
+      executionId,
+      sessionId: snapshot.id,
+      cwd: snapshot.cwd,
+      provider: provider.name,
+      model,
+      history: snapshot.messages,
+      tools,
+      settledActions,
+      frameIds,
+    });
+  }
   const conversationDigest = managedConversationDigest(snapshot);
   if (conversationDigest === undefined) return undefined;
   return {
     version: 2,
+    ...(outcome === undefined ? {} : { outcome }),
     executionId,
     cwd: snapshot.cwd,
     provider: provider.name,
