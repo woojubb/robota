@@ -55,3 +55,19 @@ The ceiling applies to one transport process. Stop it when the CLI run ends.
 
 No production contract is bundled. Run the synthetic proof with
 `pnpm exec vitest run scripts/__tests__/cli-replay-live.test.mjs scripts/__tests__/cli-replay-spend.test.mjs`.
+
+## Optional recurring CLI smoke
+
+The workflow runs weekly and after an eligible `v`-prefixed native release tag build. The job stays
+off until the owner sets `ROBOTA_LIVE_MESSAGES_ENABLED` to `true`. Use
+`ROBOTA_LIVE_MESSAGES_CONTRACT` for the reviewed contract JSON and `ROBOTA_LIVE_MESSAGES_API_KEY`
+for a dedicated Messages credential. Keep its contract current before enabling the workflow.
+
+The scheduled driver accepts only `https://api.anthropic.com/v1/messages` and the dated model
+`claude-haiku-4-5-20251001`. The input bound is 200,000 tokens, the output limit is at most
+64,000 tokens, and the reviewed maximum input and output rates must be at least 1,250 and
+5,000 nano-USD per token respectively. The driver enforces a 580,000,000 nano-USD run ceiling.
+
+In a private disposable workspace it runs a single source CLI prompt, then `/cost` locally. The
+result reports its source commit, token counts observed by the transport, worst-case reservation,
+and the CLI's displayed list-price estimate. A per-request provider invoice is separate evidence.
