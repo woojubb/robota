@@ -37,8 +37,9 @@ the native process waits, and is denied where no one can answer (print mode).
 A conversation keeps one native process across its committed turns, so a later turn sends only the
 new user message. Cancelling a turn (the person pressed Esc) stops only that turn: the process
 stays, what the turn already did remains in the conversation, and the next message continues it.
-A failed turn, a cancel the native runtime did not stop cleanly or in time, a restart, the cap of
-four live processes or a change to the tools ends the process; that conversation cannot be
+A changed tool set is refused and the original tools can still continue the conversation. A failed
+turn, a cancel the native runtime did not stop cleanly or in time, a restart or the cap of four live
+processes ends the process; that conversation cannot be
 continued from history and must start anew (in the terminal UI, `/clear` starts a new one).
 
 ## Loopback qualification

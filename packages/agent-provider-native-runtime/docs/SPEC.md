@@ -18,7 +18,8 @@ offered to other users.
   process stays, what the turn did remains in the conversation, and the next message continues it.
   A later turn is accepted only when the host's binding, the model, the offered tools, the
   system text and the history since the previous prompt all match what the connection recorded;
-  anything else is refused before the process receives any input and ends the connection.
+  anything else is refused before the process receives any input. A different tool set leaves the
+  original conversation usable with its unchanged tools, while other mismatches end it.
 - The native runtime's only tools are the host's offered tools, reached through an in-process tool
   server. Its built-in tools, settings sources, plugins, skills, subagents, tool search and session
   storage are off, and its effective tool inventory must equal the host's mapped tools before the

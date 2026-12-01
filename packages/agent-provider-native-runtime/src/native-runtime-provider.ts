@@ -148,7 +148,7 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     // The running turn owns the connection; a second caller is turned away without touching it.
     if (connection.active)
       throw refusal(this.name, 'a turn is already running on this native connection');
-    let prompt: { index: number; content: string };
+    let prompt: ReturnType<NativeConnection['continuationPrompt']>;
     try {
       prompt = connection.continuationPrompt(input);
       host.signal.throwIfAborted();
@@ -157,6 +157,11 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
       connection.close('the continuation was refused');
       throw error;
     }
+    if (prompt.kind === 'tools-changed')
+      throw refusal(
+        this.name,
+        'the offered tools differ from the ones the native connection started with; restore the original tools to continue',
+      );
     connection.lastUsed = ++this.#clock;
     return connection.runTurn(host, prompt, binding);
   }

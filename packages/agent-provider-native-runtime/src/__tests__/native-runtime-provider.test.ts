@@ -462,11 +462,6 @@ describe('NativeRuntimeProvider', () => {
         ],
         ['a different model', 'different model', () => ({ model: 'other-model' })],
         [
-          'different tools',
-          'offered tools differ',
-          () => ({ tools: [{ ...ACT_TOOL, description: 'Changed' }] }),
-        ],
-        [
           'different system text',
           'system text differs',
           (input) => ({
@@ -531,6 +526,22 @@ describe('NativeRuntimeProvider', () => {
         );
       },
     );
+
+    it('refuses a changed tool set and can continue with the original tools on the same process', async () => {
+      const { provider: native, fake } = provider(script());
+      await native.run(first, fakeHost().host);
+      const valid = continuing(first, { ...afterFirst, content: 'Next' });
+      await expect(
+        native.run({ ...valid, tools: [{ ...ACT_TOOL, description: 'Changed' }] }, fakeHost().host),
+      ).rejects.toThrow('restore the original tools to continue');
+      expect(fake.userMessages).toEqual(['Do it']);
+      await expect(native.run(valid, fakeHost().host)).resolves.toMatchObject({
+        content: 'Second.',
+      });
+      expect(fake.userMessages).toEqual(['Do it', 'Next']);
+      expect(fake.launches).toHaveLength(1);
+      expect(fake.launches[0]?.terminate.aborted).toBe(false);
+    });
 
     it('refuses a continuation of a connection the provider does not hold', async () => {
       const { provider: native, fake } = provider(script());

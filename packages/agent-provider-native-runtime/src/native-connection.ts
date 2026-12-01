@@ -59,6 +59,9 @@ export interface INativeConnectionSetup {
 /** The host prefix a turn continues from; the fresh one is empty. */
 type TBase = Pick<IManagedConnectionBinding, 'revision' | 'frameIds' | 'actionFrontier'>;
 
+type TContinuationPrompt =
+  { kind: 'accepted'; index: number; content: string } | { kind: 'tools-changed' };
+
 const sameSet = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && new Set([...left, ...right]).size === left.length;
 
@@ -216,9 +219,9 @@ export class NativeConnection implements INativeTurnConnection {
 
   /**
    * Decide whether `input` continues this connection and return the one user message to send.
-   * Every check is made before any native input; a refusal leaves the caller to close it.
+   * A changed tool set can be refused while leaving the original conversation usable.
    */
-  continuationPrompt(input: IManagedTurnInput): { index: number; content: string } {
+  continuationPrompt(input: IManagedTurnInput): TContinuationPrompt {
     const provider = this.#setup.provider;
     const { binding, messages } = input;
     const refuse = (reason: string): never => {
@@ -240,9 +243,6 @@ export class NativeConnection implements INativeTurnConnection {
         !interrupted.delivered.every((action) => binding.actionFrontier.includes(action))
       )
         refuse('the host record of the cancelled turn differs from what the native connection saw');
-      this.#frameIds = [...frames];
-      this.#actionFrontier = [...binding.actionFrontier];
-      this.#interrupted = undefined;
     } else if (
       !isUniversalValueEqual([...binding.frameIds], [...this.#frameIds]) ||
       !sameSet(binding.actionFrontier, this.#actionFrontier)
@@ -250,8 +250,6 @@ export class NativeConnection implements INativeTurnConnection {
       refuse('the committed frames or actions differ from what the native connection recorded');
     if (input.model !== this.#setup.model)
       refuse('the native connection was started with a different model');
-    if (!isUniversalValueEqual([...input.tools], [...this.#setup.tools]))
-      refuse('the offered tools differ from the ones the native connection started with');
     if (messages.some((message) => (message.parts?.length ?? 0) > 0))
       refuse('the native runtime receives text messages only');
     const last = messages.at(-1);
@@ -274,7 +272,14 @@ export class NativeConnection implements INativeTurnConnection {
         .some((message) => message.role !== 'assistant' && message.role !== 'tool')
     )
       refuse('the history after the previous prompt holds more than assistant and tool messages');
-    return { index, content: last.content };
+    if (!isUniversalValueEqual([...input.tools], [...this.#setup.tools]))
+      return { kind: 'tools-changed' };
+    if (interrupted !== undefined) {
+      this.#frameIds = [...binding.frameIds];
+      this.#actionFrontier = [...binding.actionFrontier];
+      this.#interrupted = undefined;
+    }
+    return { kind: 'accepted', index, content: last.content };
   }
 
   /**
