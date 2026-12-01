@@ -55,6 +55,7 @@ describe('InteractiveSession OpenRouter charges', () => {
       defaultModel: model,
       apiSurface: 'chat-completions',
     });
+    const enqueue = vi.fn();
     const session = new InteractiveSession({
       host: createTestFrameworkHost(),
       cwd,
@@ -63,6 +64,7 @@ describe('InteractiveSession OpenRouter charges', () => {
       bare: true,
       defaultTools: [],
       autoName: true,
+      livePromptTrace: { enqueue },
     });
 
     try {
@@ -93,6 +95,14 @@ describe('InteractiveSession OpenRouter charges', () => {
         }),
       ]);
       expect(JSON.stringify(calls)).not.toMatch(/A private first prompt|Hello|fixture-session/);
+      expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          children: [expect.objectContaining({
+            kind: 'provider',
+            trace: expect.objectContaining({ billedCostUsd: 0.125 }),
+          })],
+        }),
+      );
     } finally {
       await session.shutdown();
       rmSync(cwd, { recursive: true, force: true });

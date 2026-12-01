@@ -16,7 +16,9 @@ describe('OTLP usage snapshot projection', () => {
     expect(await Promise.all(['cedar-service', 'birch-service'].map(async (name) => project(name)))).toEqual([cedar, birch]);
   });
 
-  it('exports separate accepted-call gauges without adding call tokens to turn totals', () => {
+  it.each([undefined, 0, 0.125])(
+    'keeps accepted-call costs (%s billed) separate from turn cost',
+    (billedCostUsd) => {
     const record: IInteractiveSessionRecord = {
       id: 'private-session', cwd: '/private/path', createdAt: '2026-09-24T00:00:00.000Z', updatedAt: '2026-09-24T00:01:00.000Z', messages: [],
       history: [
@@ -30,6 +32,7 @@ describe('OTLP usage snapshot projection', () => {
           traceId: '1234567890abcdef1234567890abcdef', parentSpanId: '1234567890abcdef', spanId: 'abcdef1234567890',
           startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z', outcome: 'success', round: 1,
           disposition: 'invoked', usageProvenance: 'complete', modelId: 'gpt-4o', promptTokens: 100, completionTokens: 50, totalTokens: 150,
+          billedCostUsd,
         } },
       ],
     };
@@ -39,10 +42,14 @@ describe('OTLP usage snapshot projection', () => {
     expect(value('agent.token.total')).toBe(150);
     expect(value('agent.provider_call.count')).toBe(1);
     expect(value('agent.provider_call.token.input.known')).toBe(100);
-    expect(value('agent.provider_call.cost.usd.estimated')).toBeCloseTo(0.00075);
+    expect(value('agent.cost.usd.known')).toBe(0.00075);
+    expect(value('agent.provider_call.cost.usd.estimated')).toBeCloseTo(billedCostUsd === undefined ? 0.00075 : 0);
+    expect(value('agent.provider_call.cost.usd.billed')).toBe(billedCostUsd ?? 0);
+    expect(value('agent.provider_call.cost.billed_count')).toBe(billedCostUsd === undefined ? 0 : 1);
     record.history!.push({ ...record.history![1]!, id: 'duplicate' });
     const duplicateMetrics = (createOtlpUsageSnapshot([record], at, 'test', 'agent').resourceMetrics[0] as { scopeMetrics: [{ metrics: Array<{ name: string; gauge: { dataPoints: [{ asDouble: number }] } }> }] }).scopeMetrics[0].metrics;
     expect(duplicateMetrics.find((metric) => metric.name === 'agent.provider_call.count')?.gauge.dataPoints[0].asDouble).toBe(0);
+    expect(duplicateMetrics.find((metric) => metric.name === 'agent.provider_call.cost.billed_count')?.gauge.dataPoints[0].asDouble).toBe(0);
   });
   it('keeps missing cost and token split visibly unknown', () => {
     const record: IInteractiveSessionRecord = {

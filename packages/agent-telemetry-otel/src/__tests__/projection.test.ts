@@ -122,6 +122,25 @@ describe('projectLivePromptTrace', () => {
     });
   });
 
+  it.each([
+    ['invoked', 0, 150, true],
+    ['invoked', 0.125, 150, true],
+    ['invoked', -1, 150, false],
+    ['invoked', Number.NaN, 150, false],
+    ['invoked', 0.125, 149, false],
+    ['cache-hit', 0.125, 150, false],
+  ] as const)('projects valid billed amounts (%s, %s, %s)', (disposition, billedCostUsd, totalTokens, valid) => {
+    const base = batch();
+    const child = base.children.find((event) => event.kind === 'provider');
+    if (!child) throw new Error('Missing provider fixture');
+    const fixture = batch({
+      children: [{ ...child, trace: { ...child.trace, disposition, billedCostUsd, totalTokens } }],
+    });
+    const attributes = projectLivePromptTrace(fixture, { mode: 'gen_ai' }).children[0]?.attributes;
+    expect(attributes?.['agent.provider.cost.usd.billed']).toBe(valid ? billedCostUsd : undefined);
+    expect(attributes?.['agent.cost.provenance']).toBe(valid ? 'provider-reported' : undefined);
+  });
+
   it('keeps the CLI attribute order and no error.type in agent mode', () => {
     const projection = projectLivePromptTrace(batch(), { mode: 'agent' });
     expect(Object.keys(projection.children[0]?.attributes ?? {})).toEqual([

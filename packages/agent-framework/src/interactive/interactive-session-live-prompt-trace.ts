@@ -98,8 +98,10 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
     !SPAN_ID.test(trace.spanId) || !validInterval(trace.startedAt, trace.endedAt) ||
     !Number.isSafeInteger(trace.round) || trace.round < 1 ||
     (trace.outcome !== 'success' && trace.outcome !== 'failure' && trace.outcome !== 'interrupted')) return undefined;
+  const { promptTokens, completionTokens, totalTokens, billedCostUsd } = trace;
   const complete = trace.usageProvenance === 'complete' &&
-    safeTokens(trace.promptTokens) && safeTokens(trace.completionTokens) && safeTokens(trace.totalTokens);
+    safeTokens(promptTokens) && safeTokens(completionTokens) &&
+    safeTokens(totalTokens) && promptTokens + completionTokens === totalTokens;
   // Cache reads and writes are subsets of the prompt: each a safe count, together within it.
   const cacheFits = complete &&
     (trace.cacheReadTokens === undefined || safeTokens(trace.cacheReadTokens)) &&
@@ -133,9 +135,12 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
     ...(usageProvenance === 'complete' || usageProvenance === 'partial' || usageProvenance === 'absent'
       ? { usageProvenance } : {}),
     ...(complete ? {
-      promptTokens: trace.promptTokens,
-      completionTokens: trace.completionTokens,
-      totalTokens: trace.totalTokens,
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      ...(trace.disposition === 'invoked' &&
+        typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0 &&
+        { billedCostUsd }),
     } : {}),
     ...(cacheFits && trace.cacheReadTokens !== undefined ? { cacheReadTokens: trace.cacheReadTokens } : {}),
     ...(cacheFits && trace.cacheWriteTokens !== undefined ? { cacheWriteTokens: trace.cacheWriteTokens } : {}),

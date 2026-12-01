@@ -92,6 +92,8 @@ export function createOtlpUsageSnapshot(
               gauge('agent.provider_call.token.input.known', '{token}', calls.inputTokens),
               gauge('agent.provider_call.token.output.known', '{token}', calls.outputTokens),
               gauge('agent.provider_call.cost.usd.estimated', 'USD', calls.estimatedCostUsd),
+              gauge('agent.provider_call.cost.usd.billed', 'USD', calls.billedCostUsd),
+              gauge('agent.provider_call.cost.billed_count', '{call}', calls.billedCalls),
               gauge('agent.provider_call.cost.unknown_count', '{call}', calls.unknownCost),
               gauge('agent.provider_call.usage.partial_count', '{call}', acceptedCalls.coverage.providerUsage.partial),
               gauge('agent.provider_call.usage.invalid_count', '{call}', acceptedCalls.coverage.providerUsage.invalid),

@@ -82,6 +82,8 @@ export interface IAcceptedProviderCallMetrics {
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly estimatedCostUsd: number;
+  readonly billedCostUsd: number;
+  readonly billedCalls: number;
   readonly unknownCost: number;
   readonly exactPriceMatches: number;
   /** @deprecated Family guesses have been removed. This field is always zero. */
@@ -242,6 +244,20 @@ function enrichProviderSpan(
     { key: 'agent.provider.usage.input_tokens', value: { intValue: String(input) } },
     { key: 'agent.provider.usage.output_tokens', value: { intValue: String(output) } },
   ];
+  const billed = data['billedCostUsd'];
+  if (billed !== undefined) {
+    if (typeof billed === 'number' && Number.isFinite(billed) && billed >= 0) {
+      metrics.billedCostUsd += billed;
+      metrics.billedCalls += 1;
+      attrs.push(
+        { key: 'agent.provider.cost.usd.billed', value: { doubleValue: billed } },
+        { key: 'agent.cost.provenance', value: { stringValue: 'provider-reported' } },
+      );
+    } else {
+      metrics.unknownCost += 1;
+    }
+    return { ...span, attributes: attrs };
+  }
   const model = data['modelId'];
   const recorded = data['estimatedCostUsd'];
   const estimated = recorded === undefined && typeof model === 'string' && model.length > 0 &&
@@ -348,7 +364,8 @@ export function createOtlpPromptRootTraces(
   const providerUsage = { legacy: 0, invalid: 0, partial: 0, absent: 0, nonInvoked: 0 };
   const callMetrics = {
     invoked: 0, completeUsage: 0, inputTokens: 0, outputTokens: 0,
-    estimatedCostUsd: 0, unknownCost: 0, exactPriceMatches: 0, familyPriceMatches: 0,
+    estimatedCostUsd: 0, billedCostUsd: 0, billedCalls: 0, unknownCost: 0,
+    exactPriceMatches: 0, familyPriceMatches: 0,
   };
   for (const child of children) {
     const { span } = child;
@@ -377,7 +394,8 @@ export function createOtlpPromptRootTraces(
       (child.data['disposition'] === 'cache-hit' || child.data['disposition'] === 'preflight-refused')) {
       providerUsage.nonInvoked += 1;
       if (child.data['promptTokens'] !== undefined || child.data['completionTokens'] !== undefined ||
-        child.data['totalTokens'] !== undefined || child.data['usageProvenance'] === 'complete') {
+        child.data['totalTokens'] !== undefined || child.data['usageProvenance'] === 'complete' ||
+        child.data['billedCostUsd'] !== undefined) {
         providerUsage.invalid += 1;
       }
       continue;

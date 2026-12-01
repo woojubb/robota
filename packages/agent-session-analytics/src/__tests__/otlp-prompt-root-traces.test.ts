@@ -251,6 +251,36 @@ describe('content-free OTLP prompt root trace projection', () => {
     expect(spans(invalid)[1]?.attributes).toEqual([{ key: 'agent.provider.outcome', value: { stringValue: 'success' } }]);
   });
 
+  it.each([0, 0.125, -1, '2'])('projects billed amount %s without list-price fallback', (billedCostUsd) => {
+    const session = record('session', [root()]);
+    session.history!.push({
+      id: 'provider', timestamp: new Date('2026-09-24T00:01:00.000Z'), category: 'event',
+      type: 'provider-call-trace', data: {
+        traceId: TRACE_ID, parentSpanId: SPAN_ID, spanId: 'abcdef1234567890',
+        startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
+        outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
+        modelId: 'gpt-4o', promptTokens: 100, completionTokens: 50, totalTokens: 150,
+        estimatedCostUsd: 0.00075, billedCostUsd,
+      },
+    });
+
+    const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');
+    const valid = billedCostUsd === 0 || billedCostUsd === 0.125;
+    expect(result.callMetrics).toMatchObject({
+      billedCostUsd: valid ? billedCostUsd : 0,
+      billedCalls: valid ? 1 : 0,
+      unknownCost: valid ? 0 : 1,
+      exactPriceMatches: 0,
+      estimatedCostUsd: 0,
+    });
+    const attributes = spans(result)[1]?.attributes ?? [];
+    expect(attributes.find(({ key }) => key === 'agent.provider.cost.usd.estimated')).toBeUndefined();
+    expect(attributes.find(({ key }) => key === 'agent.provider.cost.usd.billed')?.value)
+      .toEqual(valid ? { doubleValue: billedCostUsd } : undefined);
+    expect(attributes.find(({ key }) => key === 'agent.cost.provenance')?.value)
+      .toEqual(valid ? { stringValue: 'provider-reported' } : undefined);
+  });
+
   it('exports the recorded cache-adjusted estimate and ignores an invalid amount', () => {
     const expected = (100 * 2.5 + 800 * 0.25 + 100 * 3 + 100 * 10) / 1_000_000;
     const session = record('session', [root()]);
