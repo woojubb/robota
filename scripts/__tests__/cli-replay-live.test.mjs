@@ -12,6 +12,7 @@ import { expect, it, vi } from 'vitest';
 const entry = fileURLToPath(new URL('../harness/cli-replay-live.mjs', import.meta.url));
 const model = 'synthetic-model-v1';
 const canary = 'synthetic-request-auth-canary';
+const escapedCanary = '\\u0073' + canary.slice(1);
 const requestBody = {
   model,
   max_tokens: 10,
@@ -47,7 +48,7 @@ it('binds only after explicit opt-in and exact, current HTTPS contract validatio
   expect(noOptions.stdout).toBe('');
 });
 
-it('uses one pinned HTTPS attempt per admission and never follows an upstream redirect', async () => {
+async function verifyPinnedTransport(status, headers, rejectedReply) {
   const scratch = mkdtempSync(join(tmpdir(), 'capped-wire-proof-'));
   const certificate = join(scratch, 'server.pem');
   const tlsKey = join(scratch, 'server-key.pem');
@@ -98,7 +99,7 @@ it('uses one pinned HTTPS attempt per admission and never follows an upstream re
         for await (const chunk of req) body += String(chunk);
         received.push({ url: req.url, body: JSON.parse(body), headers: req.headers });
         if (received.length === 2) {
-          res.writeHead(307, { location: '/unbounded' }).end();
+          res.writeHead(status, headers).end(rejectedReply);
           return;
         }
         res.writeHead(200, { 'content-type': 'text/event-stream' }).end(frames);
@@ -169,7 +170,7 @@ it('uses one pinned HTTPS attempt per admission and never follows an upstream re
       fetch(address + route, {
         method: 'POST',
         headers: { 'x-api-key': canary, ...headers },
-        body: JSON.stringify(body),
+        body: typeof body === 'string' ? body : JSON.stringify(body),
         signal: AbortSignal.timeout(5_000),
       });
     const unsupported = [
@@ -179,6 +180,7 @@ it('uses one pinned HTTPS attempt per admission and never follows an upstream re
       [requestBody, { 'x-stainless-retry-count': '1' }],
       [requestBody, {}, '/v1/messages/count_tokens'],
       [{ ...requestBody, system: canary }],
+      [JSON.stringify({ ...requestBody, system: canary }).replace(canary, escapedCanary)],
     ];
     for (const rejection of unsupported) {
       const response = await send(...rejection);
@@ -201,7 +203,11 @@ it('uses one pinned HTTPS attempt per admission and never follows an upstream re
     });
     expect(received[0].headers).not.toHaveProperty('anthropic-beta');
     expect(received[0].headers).not.toHaveProperty('authorization');
-    expect((await send(requestBody)).status).toBe(400);
+    const refused = await send(requestBody);
+    expect(refused.status).toBe(400);
+    const refusal = await refused.text();
+    expect(refusal).not.toContain(canary);
+    expect(refusal).not.toContain(escapedCanary);
     expect((await send(requestBody)).status).toBe(400);
     expect(received.map(({ url }) => url)).toEqual(['/v1/messages', '/v1/messages']);
     await vi.waitFor(() => expect(facts.length).toBeGreaterThanOrEqual(4));
@@ -242,4 +248,24 @@ it('uses one pinned HTTPS attempt per admission and never follows an upstream re
     }
     rmSync(scratch, { recursive: true, force: true });
   }
-}, 15_000);
+}
+
+it.each([
+  ['redirect', 307, { location: '/unbounded' }, ''],
+  [
+    'JSON-escaped response credential',
+    200,
+    { 'content-type': 'text/event-stream' },
+    frames.replace('synthetic private reply', escapedCanary),
+  ],
+  [
+    'missing terminal output usage',
+    200,
+    { 'content-type': 'text/event-stream' },
+    frames.replace('"output_tokens":5,', ''),
+  ],
+])(
+  'retains the reservation and rejects %s at the pinned HTTPS route',
+  (_scenario, status, headers, reply) => verifyPinnedTransport(status, headers, reply),
+  15_000,
+);

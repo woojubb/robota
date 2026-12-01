@@ -92,17 +92,34 @@ const observedFields = [
   'cache_creation_input_tokens',
 ];
 
-function readObservation(bytes, model) {
+function containsCredential(value, key) {
+  const pending = [value];
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (typeof item === 'string' && item.includes(key)) return true;
+    if (typeof item === 'object' && item !== null) {
+      for (const [name, child] of Object.entries(item)) {
+        if (name.includes(key)) return true;
+        pending.push(child);
+      }
+    }
+  }
+  return false;
+}
+
+function readObservation(bytes, model, key) {
   try {
     const frames = new TextDecoder('utf-8', { fatal: true }).decode(bytes).split(/\r?\n\r?\n/u);
     const counts = {};
     let started = false;
     let stopped = false;
+    let terminalOutputTokens;
     for (const frame of frames) {
       const lines = frame.split(/\r?\n/u);
       const data = lines.filter((line) => line.startsWith('data:'));
       if (data.length === 0) continue;
       const event = JSON.parse(data.map((line) => line.slice(5)).join('\n'));
+      if (containsCredential(event, key)) return null;
       if (
         lines
           .find((line) => line.startsWith('event:'))
@@ -129,6 +146,7 @@ function readObservation(bytes, model) {
         case 'message_delta':
           if (!started) return null;
           usage = event.usage;
+          terminalOutputTokens = usage?.output_tokens;
           break;
         case 'message_stop':
           stopped = true;
@@ -145,14 +163,15 @@ function readObservation(bytes, model) {
       !started ||
       !stopped ||
       counts.input_tokens === undefined ||
-      counts.output_tokens === undefined
+      terminalOutputTokens === undefined ||
+      terminalOutputTokens !== counts.output_tokens
     )
       return null;
     const read = counts.cache_read_input_tokens;
     const write = counts.cache_creation_input_tokens;
     return {
       promptTokens: counts.input_tokens + (read ?? 0) + (write ?? 0),
-      outputTokens: counts.output_tokens,
+      outputTokens: terminalOutputTokens,
       ...(read === undefined ? {} : { cacheReadTokens: read }),
       ...(write === undefined ? {} : { cacheWriteTokens: write }),
     };
@@ -229,11 +248,15 @@ function createLiveServer({ endpoint, model, contract, ceilingNanoUsd }) {
         refuse(response);
         return;
       }
+      const encoded = JSON.stringify(body.data);
+      if (encoded.includes(key) || containsCredential(body.data, key)) {
+        refuse(response);
+        return;
+      }
       let reply;
       const result = await guard.attempt(
         { model: body.data.model, maxOutputTokens: body.data.max_tokens },
         async () => {
-          const encoded = JSON.stringify(body.data);
           const upstream = await requestOnce(
             route,
             {
@@ -255,7 +278,7 @@ function createLiveServer({ endpoint, model, contract, ceilingNanoUsd }) {
             return null;
           }
           reply = await readWire(upstream);
-          return reply.includes(key) ? null : readObservation(reply, model);
+          return reply.includes(key) ? null : readObservation(reply, model, key);
         },
       );
       process.stdout.write(JSON.stringify(result) + '\n');
