@@ -3,16 +3,16 @@
  *
  * The real executable runs inside the provider's sandbox with loopback-only networking against a
  * simulated model API on 127.0.0.1, a disposable home and configuration, and a synthetic
- * credential. Each scenario drives one managed Session turn through the durable host journal and
- * checks what the host recorded, what the simulated service received and what the native process
- * could see. No real credential and no outbound connection are involved.
+ * credential. Managed-turn scenarios check the durable journal, model requests and process
+ * confinement. The transcript scenario verifies the native restart mechanism in isolation.
+ * No real credential and no outbound connection are involved.
  *
  * Local only, never part of `test`; it needs an install root (see docs/README.md):
  *   pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root <dir>
  *   NATIVE_RUNTIME_ROOT=<dir> pnpm --filter @robota-sdk/agent-provider-native-runtime qualify
  */
 import { execFileSync, spawnSync, type SpawnSyncOptions } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   mkdtempSync,
   readdirSync,
@@ -39,9 +39,11 @@ import {
 } from '../index.js';
 import {
   createNativeLauncher,
+  nativeEnvironment,
   NATIVE_CREDENTIAL_VARIABLE,
   sandboxProfile,
 } from '../native-process.js';
+import type { INativeUserMessage, TNativeTranscriptOptions } from '../native-sdk.js';
 import {
   startSimulatedModelApi,
   toolResultsOf,
@@ -339,6 +341,126 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(executable.path.startsWith(`${root}/node_modules/`)).toBe(true);
     expect(executable.version).toBe(PINNED_NATIVE_RUNTIME.executableVersion);
     expect(executable.sha256).toBe(PINNED_NATIVE_RUNTIME.checksums[executable.platform]);
+  });
+
+  it('can start a fresh process with only an explicitly retained private transcript prefix', async () => {
+    const runtime = await loadNativeRuntime('native-runtime', NATIVE_ROOT);
+    const scratch = mkdtempSync(join(harness.root, 'resume-'));
+    for (const directory of ['home', 'config', 'tmp'])
+      execFileSync('/bin/mkdir', ['-m', '700', join(scratch, directory)]);
+    const sessionId = randomUUID();
+    const committed = 'Remember that the retained fruit is an apple.';
+    const unacknowledged = 'The discarded fruit is a banana.';
+    const next = 'Which earlier fruit did I ask you to remember?';
+    const discardedPromptId = randomUUID();
+
+    async function runPrompt(
+      transcript: TNativeTranscriptOptions,
+      content: string,
+      uuid = randomUUID(),
+    ): Promise<string> {
+      const abort = new AbortController();
+      const endInput = Promise.withResolvers<void>();
+      const exited = Promise.withResolvers<void>();
+      const destination = new URL(harness.api.baseURL);
+      const launch = createNativeLauncher({
+        provider: 'native-runtime',
+        scratch,
+        executable: runtime.executable,
+        network: 'loopback',
+        credential: SYNTHETIC_CREDENTIAL,
+        terminate: abort.signal,
+      });
+      async function* input(): AsyncGenerator<INativeUserMessage> {
+        yield { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, uuid };
+        await endInput.promise;
+      }
+      let launched = false;
+      const query = runtime.query({
+        prompt: input(),
+        options: {
+          ...transcript,
+          cwd: scratch,
+          abortController: abort,
+          model: 'simulated-model',
+          systemPrompt: 'You are the qualification host.',
+          tools: [],
+          agents: {},
+          skills: [],
+          plugins: [],
+          settingSources: [],
+          settings: { enabledPlugins: {} },
+          strictMcpConfig: true,
+          mcpServers: {},
+          mcpServersDelivery: 'initialize',
+          permissionMode: 'default',
+          canUseTool: async () => ({
+            behavior: 'deny',
+            message: 'No tools are available.',
+            interrupt: true,
+          }),
+          hooks: { PreToolUse: [] },
+          enableFileCheckpointing: false,
+          includePartialMessages: true,
+          pathToClaudeCodeExecutable: runtime.executable.path,
+          spawnClaudeCodeProcess: (options) => {
+            const process = launch(options);
+            process.once('exit', () => exited.resolve());
+            launched = true;
+            return process;
+          },
+          env: nativeEnvironment({ scratch, destination }),
+        },
+      });
+      let assistantId: string | undefined;
+      try {
+        for await (const item of query) {
+          if (item === null || typeof item !== 'object' || !('type' in item)) continue;
+          if (item.type === 'assistant' && 'uuid' in item && typeof item.uuid === 'string')
+            assistantId = item.uuid;
+          if (item.type !== 'result') continue;
+          expect(item).toMatchObject({ subtype: 'success' });
+          if (assistantId === undefined)
+            throw new Error('The native transcript has no assistant head');
+          return assistantId;
+        }
+        throw new Error('The native process ended without a result');
+      } finally {
+        endInput.resolve();
+        query.close();
+        if (launched) await exited.promise;
+      }
+    }
+
+    try {
+      const committedHead = await runPrompt({ persistSession: true, sessionId }, committed);
+      await runPrompt(
+        { persistSession: true, resume: sessionId },
+        unacknowledged,
+        discardedPromptId,
+      );
+      await runPrompt(
+        {
+          persistSession: true,
+          resume: sessionId,
+          forkSession: true,
+          resumeSessionAt: committedHead,
+          resumeDropsTurn: discardedPromptId,
+        },
+        next,
+      );
+      const request = harness.api.requests.findLast(({ body }) =>
+        JSON.stringify(body.messages)?.includes(next),
+      );
+      const history = JSON.stringify(request?.body.messages);
+      expect(history).toContain(committed);
+      expect(history).not.toContain(unacknowledged);
+      expect(
+        filesUnder(scratch).some((file) => readFileSync(file).includes(SYNTHETIC_CREDENTIAL)),
+      ).toBe(false);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 
   it('records cache reads and writes from an executable model request in Session history', async () => {
