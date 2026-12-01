@@ -89,7 +89,7 @@ export interface INativeTurnConnection {
   interruptNative(): Promise<unknown>;
 }
 
-type TNativeApiRejectionStatus = 400 | 403;
+type TNativeApiRejectionStatus = 400 | 403 | 422;
 
 interface INativeApiRejection {
   readonly kind: 'api-rejected';
@@ -795,7 +795,7 @@ export class NativeTurn {
           uuid !== this.#sent.uuid &&
           isUuid(nativeSessionId) &&
           message['user_message_uuid'] === this.#sent.uuid &&
-          ((status === 400 && error === 'unknown') ||
+          (((status === 400 || status === 422) && error === 'unknown') ||
             (status === 403 && error === 'authentication_failed')) &&
           block?.['type'] === 'text' &&
           typeof block['text'] === 'string'

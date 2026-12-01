@@ -117,7 +117,7 @@ function captureFinal(value: TManagedTurnResult): { id: string; content: string;
 /** Read only the provider's own data fields, without invoking accessors or echoing its output. */
 function captureTerminalFailure(
   failure: unknown,
-): { messageId: string; status: 400 | 403 } | undefined {
+): { messageId: string; status: NonNullable<IManagedTurnFailure['status']> } | undefined {
   try {
     if (
       typeof failure !== 'object' ||
@@ -137,7 +137,7 @@ function captureTerminalFailure(
       typeof messageId !== 'string' ||
       !/^[a-zA-Z0-9_-]{1,96}$/u.test(messageId) ||
       (reportedStatus !== undefined && !reportedStatus.enumerable) ||
-      (status !== 400 && status !== 403)
+      (status !== 400 && status !== 403 && status !== 422)
     )
       return undefined;
     return { messageId, status };

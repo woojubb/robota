@@ -94,7 +94,7 @@ describe('a positively identified native API rejection', () => {
   const failureId = '00000000-0000-4000-8000-000000000002';
   const failedTurn = (
     options: {
-      status?: 400 | 403;
+      status?: 400 | 403 | 422;
       assistant?: Record<string, unknown>;
       result?: Record<string, unknown>;
       frames?: IFakeScript['frames'];
@@ -148,7 +148,7 @@ describe('a positively identified native API rejection', () => {
     ],
   });
 
-  it.each([400, 403] as const)(
+  it.each([400, 403, 422] as const)(
     'accepts only the host error for %i and continues on the same native query',
     async (status) => {
       const acknowledged = vi.fn();
@@ -176,7 +176,7 @@ describe('a positively identified native API rejection', () => {
       expect(settleFailure).toHaveBeenCalledExactlyOnceWith({
         kind: 'api-rejected',
         messageId: failureId,
-        ...(status === 403 ? { status } : {}),
+        ...(status === 400 ? {} : { status }),
       });
       await vi.waitFor(() => expect(acknowledged).toHaveBeenCalledOnce());
       await expect(
@@ -211,9 +211,19 @@ describe('a positively identified native API rejection', () => {
       result: { api_error_status: 401 },
     },
     {
-      name: 'an unprocessable request',
-      assistant: { api_error_status: 422 },
-      result: { api_error_status: 422 },
+      name: 'an unprocessable request with a mismatched terminal status',
+      status: 422,
+      result: { api_error_status: 400 },
+    },
+    {
+      name: 'an unprocessable request with the wrong assistant error',
+      status: 422,
+      assistant: { error: 'authentication_failed' },
+    },
+    {
+      name: 'a retry notification before an otherwise matching rejection',
+      status: 422,
+      beforeFailure: { subtype: 'api_retry' },
     },
     { name: 'unrecognized frame', beforeFailure: { type: 'unknown' } },
     { name: 'unrecognized status', beforeFailure: { status: 'unknown' } },
@@ -276,7 +286,7 @@ describe('a positively identified native API rejection', () => {
     },
   );
 
-  it.each([400, 403] as const)(
+  it.each([400, 403, 422] as const)(
     'keeps older hosts fail closed on %i without the settlement capability',
     async (status) => {
       const { provider: native, fake } = provider(failedTurn({ status }));

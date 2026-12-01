@@ -84,7 +84,7 @@ export interface IManagedTurnFailure {
   readonly kind: 'api-rejected';
   readonly messageId: string;
   /** The verified terminal HTTP status. Omit it for the legacy HTTP 400 report. */
-  readonly status?: 400 | 403;
+  readonly status?: 400 | 403 | 422;
 }
 
 /** Host-owned operations available only while the session turn is active. */
