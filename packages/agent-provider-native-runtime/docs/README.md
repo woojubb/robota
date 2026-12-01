@@ -35,10 +35,16 @@ pnpm --filter @robota-sdk/agent-provider-native-runtime run cli --native-root <d
 
 `NATIVE_RUNTIME_ROOT` names the root when the flag is absent. A profile selects the provider with
 `"type": "native-runtime"` and a credential reference (`"apiKey": "$ENV:<NAME>"` or `apiKeyRef`); a
-base URL on this machine confines the native process to loopback. Managed turns run on every surface
-that keeps the durable journal (the terminal UI, print mode, `--serve`, `acp`, `mcp serve`; not with
-`--no-session-persistence`); a tool call that needs the person's approval is asked mid-turn while
-the native process waits, and is denied where no one can answer (print mode).
+model-service profile can omit `baseURL` or set it to `https://api.anthropic.com` with an optional
+trailing slash. For a local fixture in the product CLI, set `NATIVE_RUNTIME_LOOPBACK_ENDPOINT`
+to an HTTP root with the literal address `127.0.0.1` or `[::1]` and an explicit test port. Use that exact
+address string for the profile's `baseURL` and set its `apiKey` to
+`"$ENV:NATIVE_RUNTIME_LOOPBACK_TOKEN"`. The product confines the runtime to loopback for that profile.
+
+Managed turns run on every surface that keeps the durable journal (the terminal UI, print mode,
+`--serve`, `acp`, `mcp serve`; not with `--no-session-persistence`); a tool call that needs the
+person's approval is asked mid-turn while the native process waits, and is denied where no one can
+answer (print mode).
 
 ## Continuation
 

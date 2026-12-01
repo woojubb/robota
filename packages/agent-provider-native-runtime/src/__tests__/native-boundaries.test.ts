@@ -158,15 +158,53 @@ describe('native process boundary', () => {
     }
   });
 
-  it('sends the credential only over HTTPS or to this machine', () => {
+  it('binds the model service credential to the official HTTPS root', () => {
     expect(checkedDestination('p', undefined)).toBeUndefined();
-    expect(checkedDestination('p', 'https://models.example')?.host).toBe('models.example');
-    expect(checkedDestination('p', 'http://127.0.0.1:8080')?.port).toBe('8080');
-    expect(() => checkedDestination('p', 'http://models.example')).toThrow(
-      'only over HTTPS or to this machine',
+    for (const endpoint of ['https://api.anthropic.com', 'https://api.anthropic.com/'])
+      expect(checkedDestination('p', endpoint)?.href).toBe('https://api.anthropic.com/');
+  });
+
+  it.each([
+    'https://models.example/',
+    'https://api.anthropic.com:443/',
+    'https://API.anthropic.com/',
+    'https://api.anthropic.com./',
+    'https://api.anthropic.com/v1',
+    'https://api.anthropic.com/?region=other',
+    'https://api.anthropic.com/#',
+    'https://user:fixture@api.anthropic.com/',
+    'https://api.anthropic.com@models.example/',
+    'http://api.anthropic.com/',
+    'http://127.0.0.1:8080',
+  ])('refuses the model service destination %s', (endpoint) => {
+    expect(() => checkedDestination('p', endpoint)).toThrow(
+      'the native model service requires https://api.anthropic.com/ or no base URL',
     );
-    expect(() => checkedDestination('p', 'https://user:secret@models.example')).toThrow(
-      'must not carry credentials',
+  });
+
+  it('binds the trusted constructor loopback mode to an explicit local HTTP root', () => {
+    expect(checkedDestination('p', 'http://127.0.0.1:8080', 'loopback')?.port).toBe('8080');
+    expect(checkedDestination('p', 'http://[::1]:8080/', 'loopback')?.hostname).toBe('[::1]');
+  });
+
+  it.each([
+    undefined,
+    'http://localhost:8080/',
+    'http://127.1:8080/',
+    'http://2130706433:8080/',
+    'http://127.0.0.1/',
+    'http://127.0.0.1:80/',
+    'http://127.0.0.1:0/',
+    'http://127.0.0.1:8080/v1',
+    'http://127.0.0.1:8080/?',
+    'http://127.0.0.1:8080/#',
+    'http://user:fixture@127.0.0.1:8080/',
+    ' http://127.0.0.1:8080/',
+    'https://127.0.0.1:8080/',
+    'https://api.anthropic.com/',
+  ])('refuses the loopback destination %s', (endpoint) => {
+    expect(() => checkedDestination('p', endpoint, 'loopback')).toThrow(
+      'use an HTTP loopback IP root with an explicit test port',
     );
   });
 

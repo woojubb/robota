@@ -2,7 +2,6 @@ import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/bui
 import { describe, expect, it, vi } from 'vitest';
 
 import { composeNativeCli } from '../cli-composition.js';
-import { isLoopbackDestination } from '../native-process.js';
 import { NATIVE_RUNTIME_PROVIDER_TYPE } from '../provider-definition.js';
 
 const PROFILE = {
@@ -59,11 +58,22 @@ describe('the private CLI entry composition', () => {
     },
   );
 
-  it('recognizes a base URL on this machine, which needs no other network', () => {
-    expect(isLoopbackDestination('http://127.0.0.1:4100')).toBe(true);
-    expect(isLoopbackDestination('http://localhost:4100/v1')).toBe(true);
-    expect(isLoopbackDestination('https://api.example.com')).toBe(false);
-    expect(isLoopbackDestination(undefined)).toBe(false);
-    expect(isLoopbackDestination('not a url')).toBe(false);
+  it('refuses a loopback profile without a host grant', () => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    try {
+      const { providerDefinitions } = composeNativeCli(
+        ['node', 'entry', '--native-root', '/owner/root'],
+        {},
+      );
+      expect(() =>
+        providerDefinitions.at(-1)?.createProvider({
+          ...PROFILE,
+          baseURL: 'http://127.0.0.1:4100',
+          apiKeyEnv: 'NATIVE_RUNTIME_LOOPBACK_TOKEN',
+        }),
+      ).toThrow('loopback requires the exact host endpoint');
+    } finally {
+      platform.mockRestore();
+    }
   });
 });

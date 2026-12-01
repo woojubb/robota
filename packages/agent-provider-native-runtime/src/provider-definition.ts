@@ -10,6 +10,7 @@ import {
 
 /** The provider profile `type` that selects the native runtime. */
 export const NATIVE_RUNTIME_PROVIDER_TYPE = 'native-runtime';
+const LOOPBACK_TOKEN_ENV = 'NATIVE_RUNTIME_LOOPBACK_TOKEN';
 
 interface INativeRuntimeProviderDefinition extends IProviderDefinition<IManagedRunProvider> {
   assertInstalled(profile: string): void;
@@ -19,14 +20,16 @@ interface INativeRuntimeProviderDefinition extends IProviderDefinition<IManagedR
  * The definition a local host adds to its own provider registry. The profile holds a credential
  * reference (`apiKey: "$ENV:NAME"` or `apiKeyRef`), which the host resolves for this provider only;
  * the provider reads no environment of its own, so nothing else decides where the credential goes.
- * The install root is the host's explicit choice, never discovered. A profile whose base URL is on
- * this machine confines the native process to loopback unless the host chose a network itself.
+ * The install root and an optional loopback test endpoint are explicit host choices. A profile
+ * can use that endpoint only with the dedicated loopback credential reference.
  */
 export function createNativeRuntimeProviderDefinition(
   options: Pick<
     INativeRuntimeProviderOptions,
     'nativeRoot' | 'network' | 'scratchRoot' | 'onStderr' | 'restartStorage'
-  >,
+  > & {
+    readonly loopbackEndpoint?: string;
+  },
 ): INativeRuntimeProviderDefinition {
   const assertSupportedRoot = (profile: string): string => {
     assertSandboxAvailable(profile);
@@ -53,10 +56,27 @@ export function createNativeRuntimeProviderDefinition(
       assertSupportedRoot(config.name);
       if (!config.apiKeyEnv && config.apiKeyRef === undefined)
         throw refusal(config.name, 'configure a credential reference using $ENV:VARIABLE_NAME');
+      const loopback = isLoopbackDestination(config.baseURL);
+      const dedicatedToken = config.apiKeyEnv === LOOPBACK_TOKEN_ENV;
+      if (loopback) {
+        if (
+          config.baseURL !== options.loopbackEndpoint ||
+          !dedicatedToken ||
+          config.apiKeyRef !== undefined
+        )
+          throw refusal(
+            config.name,
+            'loopback requires the exact host endpoint and the $ENV:NATIVE_RUNTIME_LOOPBACK_TOKEN credential reference',
+          );
+      } else if (dedicatedToken) {
+        throw refusal(
+          config.name,
+          'the loopback credential requires the host-approved loopback endpoint',
+        );
+      }
       return new NativeRuntimeProvider({
         ...options,
-        network:
-          options.network ?? (isLoopbackDestination(config.baseURL) ? 'loopback' : 'model-service'),
+        network: loopback ? 'loopback' : (options.network ?? 'model-service'),
         name: config.name,
         credential: config.apiKey,
         credentialReference: config.apiKeyRef

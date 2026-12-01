@@ -37,6 +37,7 @@ export function conversationProviderDefinitions(
 ): readonly TProviderDefinition[] {
   const definitions = productProviderDefinitions();
   const nativeRoot = environment['NATIVE_RUNTIME_ROOT'];
+  const loopbackEndpoint = environment['NATIVE_RUNTIME_LOOPBACK_ENDPOINT'];
   if (!nativeRoot?.trim()) {
     const settings = readMergedProviderSettings(settingsSources);
     if (
@@ -51,6 +52,7 @@ export function conversationProviderDefinitions(
     ...definitions,
     createNativeRuntimeProviderDefinition({
       nativeRoot,
+      ...(loopbackEndpoint === undefined ? {} : { loopbackEndpoint }),
       ...(restartStorage === undefined ? {} : { restartStorage }),
     }),
   ];

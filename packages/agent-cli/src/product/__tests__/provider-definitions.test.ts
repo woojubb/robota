@@ -223,6 +223,65 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     }
   });
 
+  it('binds a native loopback profile to the host-approved endpoint and credential reference', () => {
+    const endpoint = 'http://127.0.0.1:4100/';
+    const native = (loopbackEndpoint?: string) => {
+      const definitions = conversationProviderDefinitions(
+        {
+          NATIVE_RUNTIME_ROOT: '/owner/runtime',
+          NATIVE_RUNTIME_LOOPBACK_ENDPOINT: loopbackEndpoint,
+        },
+        [],
+      );
+      const definition = definitions.find(({ type }) => type === 'native-runtime');
+      if (definition === undefined) throw new Error('no native runtime definition');
+      return definition;
+    };
+    const profile = {
+      name: 'native-runtime',
+      model: 'fixture-model',
+      apiKey: 'synthetic-key',
+      baseURL: endpoint,
+      apiKeyEnv: 'NATIVE_RUNTIME_LOOPBACK_TOKEN',
+    };
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    try {
+      expect(native(endpoint).createProvider(profile).validateConfig()).toBe(true);
+      for (const grant of [undefined, 'http://127.0.0.1:4100', 'http://127.0.0.1:4101/']) {
+        expect(() => native(grant).createProvider(profile)).toThrow(
+          'loopback requires the exact host endpoint',
+        );
+      }
+      expect(() =>
+        native(endpoint).createProvider({ ...profile, apiKeyEnv: 'NATIVE_TEST_TOKEN' }),
+      ).toThrow('loopback requires the exact host endpoint');
+      expect(() =>
+        native(endpoint).createProvider({
+          ...profile,
+          apiKeyRef: { service: 'fixture-service', account: 'fixture-account' },
+        }),
+      ).toThrow('loopback requires the exact host endpoint');
+      expect(() =>
+        native(endpoint).createProvider({ ...profile, baseURL: 'https://api.anthropic.com/' }),
+      ).toThrow('the loopback credential requires the host-approved loopback endpoint');
+      expect(() =>
+        native('http://localhost:4100/').createProvider({
+          ...profile,
+          baseURL: 'http://localhost:4100/',
+        }),
+      ).toThrow('the loopback credential requires the host-approved loopback endpoint');
+      expect(() =>
+        native('https://gateway.example/').createProvider({
+          ...profile,
+          apiKeyEnv: 'NATIVE_TEST_TOKEN',
+          baseURL: 'https://gateway.example/',
+        }),
+      ).toThrow('the native model service requires https://api.anthropic.com/ or no base URL');
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
   it('opts in to native restart only for persisted plain conversations', () => {
     const workspace = join(cwd, 'native-restart');
     mkdirSync(workspace);
