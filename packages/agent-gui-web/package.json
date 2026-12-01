@@ -29,8 +29,8 @@
     "react-dom": "19.2.8"
   },
   "devDependencies": {
-    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.3.5",
-    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.3.8",
+    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.3.6",
+    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.3.9",
     "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.1.0",
     "@robota-sdk/product-config": "npm:@robota-sdk/product-config@3.2.2",
     "@tailwindcss/vite": "^4.3.3",
