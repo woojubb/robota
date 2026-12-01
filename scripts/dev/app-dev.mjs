@@ -11,7 +11,6 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +29,6 @@ function pnpm(args) {
   if (build.status !== 0) process.exit(build.status ?? 1);
 }
 
-pnpm(['--filter', '@robota-sdk/agent-app...', 'build']);
 if (useWorkspaceSdk) {
   const development = join(appRoot, 'node_modules', '.cache', 'workspace-sdk');
   // Keep source-mode artifacts outside the packaged app's dist directory.
@@ -45,7 +43,20 @@ if (useWorkspaceSdk) {
     '--outDir',
     join(development, 'renderer'),
   ]);
-  cpSync(join(output, 'electron'), join(development, 'electron'), { recursive: true });
+  pnpm([
+    '--filter',
+    '@robota-sdk/agent-app',
+    'exec',
+    'node',
+    '--import',
+    join(repoRoot, 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs'),
+    '--import',
+    join(repoRoot, 'scripts', 'dev', 'workspace-sdk.mjs'),
+    'scripts/build-electron.mjs',
+    '--workspace-sdk',
+  ]);
+} else {
+  pnpm(['--filter', '@robota-sdk/agent-app...', 'build']);
 }
 
 /** The `electron` package's main export is the path of its binary. */
