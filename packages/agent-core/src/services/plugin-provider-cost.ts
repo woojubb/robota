@@ -22,11 +22,16 @@ function isUsd(value: unknown): value is number {
 
 function priceCall(observation: TExecutionEventData): TPluginProviderCallCost {
   const { usageProvenance, promptTokens, completionTokens, cacheReadTokens, cacheWriteTokens,
-    billedCostUsd, modelId } = observation;
+    billedCostUsd, estimatedCostUsd, modelId } = observation;
   if (usageProvenance !== 'complete') return { status: 'unknown' };
   if (billedCostUsd !== undefined) {
     return isUsd(billedCostUsd)
       ? { status: 'billed', costUsd: billedCostUsd }
+      : { status: 'unknown' };
+  }
+  if (estimatedCostUsd !== undefined) {
+    return isUsd(estimatedCostUsd)
+      ? { status: 'estimated', costUsd: estimatedCostUsd }
       : { status: 'unknown' };
   }
   if (typeof modelId !== 'string' ||

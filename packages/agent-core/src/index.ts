@@ -265,6 +265,7 @@ export {
 } from './services/execution-usage';
 export {
   attestProviderBilledCost,
+  attestProviderEstimatedCost,
   verifiedProviderCallUsage,
   type IVerifiedProviderCallUsage,
   type TProviderUsageProvenance,

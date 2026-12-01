@@ -9,6 +9,8 @@ export interface IVerifiedProviderCallUsage {
   readonly totalTokens?: number;
   /** Provider-reported charge for this response. Null marks a missing or invalid charge. */
   readonly billedCostUsd?: number | null;
+  /** Estimate for the verified request route. Null means its price could not be established. */
+  readonly estimatedCostUsd?: number | null;
   /** The part of `promptTokens` served from the provider's prompt cache, when it was reported. */
   readonly cacheReadTokens?: number;
   /** The part of `promptTokens` the provider wrote into its prompt cache, when it was reported. */
@@ -17,6 +19,7 @@ export interface IVerifiedProviderCallUsage {
 
 // Keep the attestation on the live response, outside serialized messages and arbitrary metadata.
 const billedCosts = new WeakMap<TUniversalMessage, number | null>();
+const estimatedCosts = new WeakMap<TUniversalMessage, number | null>();
 
 /** Attest a charge from an adapter that verified the billing response's origin. */
 export function attestProviderBilledCost<T extends TUniversalMessage>(
@@ -25,6 +28,20 @@ export function attestProviderBilledCost<T extends TUniversalMessage>(
 ): T {
   if (cost === null || (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0)) {
     billedCosts.set(message, cost);
+  }
+  return message;
+}
+
+/** Attach a request-local list-price estimate, with null reserving an explicit unknown price. */
+export function attestProviderEstimatedCost<T extends TUniversalMessage>(
+  message: T,
+  cost: number | null | undefined,
+): T {
+  if (cost !== undefined) {
+    estimatedCosts.set(
+      message,
+      typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null,
+    );
   }
   return message;
 }
@@ -75,12 +92,14 @@ export function verifiedProviderCallUsage(message: TUniversalMessage | undefined
   ) return { provenance: 'absent' };
 
   const billedCostUsd = billedCosts.get(message);
+  const estimatedCostUsd = estimatedCosts.get(message);
   return {
     provenance: 'complete',
     promptTokens,
     completionTokens,
     totalTokens: promptTokens + completionTokens,
     ...(billedCostUsd !== undefined && { billedCostUsd }),
+    ...(estimatedCostUsd !== undefined && { estimatedCostUsd }),
     ...attestedCacheCounts(promptTokens, cacheReadTokens, cacheWriteTokens),
   };
 }
