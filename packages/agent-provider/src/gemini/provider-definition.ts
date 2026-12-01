@@ -3,6 +3,7 @@ import { readNativeWebSearchOption } from '@robota-sdk/agent-core';
 import {
   GEMINI_MODEL_LAST_VERIFIED_AT,
   GEMINI_MODEL_SOURCE_URL,
+  GEMINI_PRO_PREVIEW_MODEL,
 } from './model-catalog-metadata.js';
 import { registerGeminiModelPrices } from './model-prices.js';
 import { GeminiProvider } from './provider';
@@ -56,6 +57,14 @@ export function createGeminiProviderDefinition(): IProviderDefinition {
         {
           id: DEFAULT_GEMINI_PROVIDER_MODEL,
           displayName: 'Gemini 3 Flash Preview',
+          capabilities: ['tools', 'vision', 'json_schema', 'reasoning', 'streaming'],
+          lifecycle: 'preview',
+          sourceUrl: GEMINI_MODEL_SOURCE_URL,
+          lastVerifiedAt: GEMINI_MODEL_LAST_VERIFIED_AT,
+        },
+        {
+          id: GEMINI_PRO_PREVIEW_MODEL,
+          displayName: 'Gemini 3.1 Pro Preview',
           capabilities: ['tools', 'vision', 'json_schema', 'reasoning', 'streaming'],
           lifecycle: 'preview',
           sourceUrl: GEMINI_MODEL_SOURCE_URL,

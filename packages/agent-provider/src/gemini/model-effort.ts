@@ -7,27 +7,29 @@ import {
   type TTextDeltaCallback,
 } from '@robota-sdk/agent-core';
 
+import { GEMINI_PRO_PREVIEW_MODEL } from './model-catalog-metadata.js';
+
 import type { IGeminiThinkingConfig } from './types';
 
 /**
  * Generate Content effort capabilities verified against
- * https://ai.google.dev/gemini-api/docs/generate-content/thinking on 2026-09-11.
+ * https://ai.google.dev/gemini-api/docs/thinking on 2026-12-02.
  *
  * Gemini 2.5 exposes a numeric `thinkingBudget`; this adapter deliberately does
  * not invent an ordinal-to-budget conversion, so only verified `thinkingLevel`
  * models appear here.
  */
 export const GEMINI_MODEL_EFFORT_TABLE: IProviderModelEffortTable = {
-  verifiedAt: '2026-09-11',
-  sourceUrl: 'https://ai.google.dev/gemini-api/docs/generate-content/thinking',
+  verifiedAt: '2026-12-02',
+  sourceUrl: 'https://ai.google.dev/gemini-api/docs/thinking',
   models: {
     'gemini-3-flash-preview': {
       supportedEfforts: ['minimal', 'low', 'medium', 'high'],
       defaultEffort: 'high',
       nativeControlId: 'thinkingConfig.thinkingLevel',
     },
-    'gemini-3-pro-preview': {
-      supportedEfforts: ['low', 'high'],
+    [GEMINI_PRO_PREVIEW_MODEL]: {
+      supportedEfforts: ['low', 'medium', 'high'],
       defaultEffort: 'high',
       nativeControlId: 'thinkingConfig.thinkingLevel',
     },
