@@ -2,7 +2,7 @@ import {
   createTestProductEnvironment,
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { rmSync, readFileSync, mkdirSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -19,7 +19,8 @@ import { createWorkspaceProjectSettingsWriter } from '@robota-sdk/agent-framewor
 import { createTrustedWorkspaceProjectAccess } from '../../__tests__/helpers/trusted-workspace-project-access.js';
 import { createCliWorkspaceComposition } from '../workspace-project-composition.js';
 import { resolveCliRuntimeContext } from '../product-bootstrap.js';
-import { runProjectSetupWithoutStores } from '../project-setup-routing.js';
+import { routeProjectSetup, runProjectSetupWithoutStores } from '../project-setup-routing.js';
+import { createProviderSetupHost } from '../command-setup.js';
 import { conversationProviderDefinitions } from '../../product/provider-definitions.js';
 import { parseCliArgs } from '../../utils/cli-args.js';
 
@@ -301,13 +302,27 @@ describe('provider startup', () => {
       workspace.settingsSources,
     );
     const previous = readFileSync(settingsPath, 'utf8');
+    const connect = vi.fn();
+    const { providerConnectionHost } = createProviderSetupHost(
+      {
+        productRuntime,
+        providerConnectionHost: {
+          connect,
+          resolveCredential: async (config) => config,
+          getResolvedSecrets: () => [],
+          shutdown: () => {},
+        },
+      },
+      productRuntime,
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const setup = (credential: string) => {
-      const answers = ['1', 'native-runtime', 'fixture-model', credential, ''];
+      const answers = ['1', 'native-runtime', '1', credential, 'fixture-model', ''];
       return runInteractiveProviderSetup(
         home,
         parseCliArgs(['--configure']),
         async (label, masked) => {
-          if (label.includes('Credential reference')) expect(masked).toBe(true);
+          if (label.includes('API key or $ENV:VARIABLE_NAME')) expect(masked).toBe(true);
           return answers.shift() ?? '';
         },
         NOOP_TERMINAL,
@@ -317,16 +332,61 @@ describe('provider startup', () => {
           env: productRuntime.environment,
           settingsSources: workspace.settingsSources,
           settingsStores: workspace.settingsStores,
+          connectionHost: providerConnectionHost,
         },
       );
     };
 
-    await expect(setup('synthetic-native-token')).rejects.toThrow('require a reference');
-    expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
-    await setup('$ENV:FIXTURE_NATIVE_TOKEN');
-    expect(readUserSettings(home)).toMatchObject({
-      providers: { 'native-runtime': { apiKey: '$ENV:FIXTURE_NATIVE_TOKEN' } },
+    try {
+      await expect(setup('synthetic-native-token')).rejects.toThrow('Connection failed');
+      expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
+      await setup('$ENV:FIXTURE_NATIVE_TOKEN');
+      expect(readUserSettings(home)).toMatchObject({
+        providers: { 'native-runtime': { apiKey: '$ENV:FIXTURE_NATIVE_TOKEN' } },
+      });
+      expect(connect).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('reports the missing native installation before checking the saved profile credential', async () => {
+    const home = join(TMP_BASE, 'native-no-install');
+    const productRuntime = createTestProductRuntime('test-product', { HOME: home });
+    writeJson(productRuntime.layout.userPaths.settings, {
+      providers: {
+        native: { type: 'native-runtime', model: 'fixture-model', apiKey: '$ENV:UNSET' },
+      },
     });
+    const workspace = createCliWorkspaceComposition({ cwd: home, productRuntime });
+    const providerDefinitions = conversationProviderDefinitions(
+      productRuntime.environment,
+      workspace.settingsSources,
+    );
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const exit = vi.spyOn(process, 'exit').mockImplementation(() => {
+      throw new Error('fixture intercepted process exit');
+    });
+    try {
+      await expect(
+        routeProjectSetup({
+          cwd: home,
+          args: parseCliArgs(['--provider', 'native', '-p', 'fixture prompt']),
+          startOptions: { productRuntime },
+          terminal: NOOP_TERMINAL,
+          providerDefinitions,
+          workspace,
+        }),
+      ).rejects.toThrow('fixture intercepted process exit');
+      expect(exit).toHaveBeenCalledWith(1);
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('set NATIVE_RUNTIME_ROOT'));
+    } finally {
+      exit.mockRestore();
+      stderr.mockRestore();
+      platform.mockRestore();
+    }
   });
 
   it('writes OpenAI settings during interactive setup', async () => {

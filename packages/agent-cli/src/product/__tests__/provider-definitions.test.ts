@@ -183,7 +183,8 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     expect(setup.callerSuppliedProviderDefinitions).toBe(false);
     const native = setup.providerDefinitions.find(({ type }) => type === 'native-runtime');
     expect(native).toMatchObject({
-      setupSteps: [{ key: 'model' }, { key: 'apiKey', masked: true }],
+      connectionMethods: ['api-key'],
+      setupSteps: [{ key: 'model' }],
     });
     expect(
       createProductSubagentComposition(productRuntime).providerDefinitions.some(

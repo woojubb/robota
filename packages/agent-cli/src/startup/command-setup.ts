@@ -2,6 +2,7 @@ import { resolveCliRuntimeContext } from './product-bootstrap.js';
 import { resolve } from 'node:path';
 
 import type { TProviderDefinition } from '@robota-sdk/agent-core';
+import { NATIVE_RUNTIME_PROVIDER_TYPE } from '@robota-sdk/agent-provider-native-runtime';
 import {
   createSettingsPermissionRulesAdapter,
   OrgPolicyParseError,
@@ -234,7 +235,22 @@ export function createProviderSetupHost(
   const orgPolicy = loadOrgPolicy(userPaths(productRuntime).orgPolicy);
   const providerConnectionHost =
     options.providerConnectionHost ?? createCliOpenRouterConnectionHost(productRuntime, orgPolicy);
-  return { orgPolicy, providerConnectionHost };
+  return {
+    orgPolicy,
+    providerConnectionHost: {
+      async connect(request, persist) {
+        // The shared setup already persists an environment reference without invoking this port.
+        if (request.type === NATIVE_RUNTIME_PROVIDER_TYPE)
+          throw new Error(
+            'Native runtime setup requires a $ENV:VARIABLE_NAME credential reference.',
+          );
+        return providerConnectionHost.connect(request, persist);
+      },
+      resolveCredential: (config) => providerConnectionHost.resolveCredential(config),
+      getResolvedSecrets: () => providerConnectionHost.getResolvedSecrets(),
+      shutdown: () => providerConnectionHost.shutdown(),
+    },
+  };
 }
 
 export function buildCommandSetup(

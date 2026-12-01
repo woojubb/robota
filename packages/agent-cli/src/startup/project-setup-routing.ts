@@ -4,7 +4,10 @@ import { createWorkspaceProjectMutation, ProviderConfigError } from '@robota-sdk
 import { supportsWorkspaceProjectMutation } from '@robota-sdk/agent-framework/node';
 
 import { runInitCommand, type IInitCommandOptions } from '../init/init-command.js';
-import { conversationProviderDefinitions } from '../product/provider-definitions.js';
+import {
+  assertSelectedNativeRuntimeInstalled,
+  conversationProviderDefinitions,
+} from '../product/provider-definitions.js';
 import {
   ensureConfig,
   handleProviderConfigurationArgs,
@@ -108,6 +111,12 @@ export async function routeProjectSetup(
   const { cwd, args, terminal, providerDefinitions } = options;
   if (await routeProjectSetupCommand(options)) return { handled: true };
   try {
+    const settingsAccess = providerSettingsAccess(options);
+    assertSelectedNativeRuntimeInstalled(
+      args.provider,
+      providerDefinitions,
+      settingsAccess.settingsSources,
+    );
     await ensureConfig(
       cwd,
       args,
@@ -118,7 +127,7 @@ export async function routeProjectSetup(
         subcommandWord(args) === 'acp'
         ? false
         : undefined,
-      providerSettingsAccess(options),
+      settingsAccess,
     );
   } catch (error) {
     // A served runtime (including a daemon's child, which is also `--serve`) starts in

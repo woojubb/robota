@@ -48,6 +48,26 @@ export function conversationProviderDefinitions(
   return [...definitions, createNativeRuntimeProviderDefinition({ nativeRoot })];
 }
 
+/** Check the selected native install before generic startup checks whether its credential is usable. */
+export function assertSelectedNativeRuntimeInstalled(
+  profileOverride: string | undefined,
+  definitions: readonly TProviderDefinition[],
+  settingsSources: readonly TSettingsSource[],
+): void {
+  const native = definitions.find(({ type }) => type === NATIVE_RUNTIME_PROVIDER_TYPE);
+  if (
+    native === undefined ||
+    !('assertInstalled' in native) ||
+    typeof native.assertInstalled !== 'function'
+  )
+    return;
+  const settings = readMergedProviderSettings(settingsSources);
+  const profile = profileOverride ?? settings.currentProvider;
+  const type =
+    profile === undefined ? settings.provider?.name : settings.providers?.[profile]?.type;
+  if (type === NATIVE_RUNTIME_PROVIDER_TYPE) native.assertInstalled(profile ?? type);
+}
+
 /** `definition` with `nativeWebTools: { webSearch: true }` filled into profiles that omit the key. */
 function withNativeWebSearchDefault(definition: IProviderDefinition): IProviderDefinition {
   return {
