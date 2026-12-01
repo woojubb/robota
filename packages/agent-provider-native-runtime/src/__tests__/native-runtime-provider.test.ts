@@ -2,7 +2,10 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { ManagedTurnInterruptedError } from '@robota-sdk/agent-core';
+import type { IManagedTurnInput, TUniversalMessage } from '@robota-sdk/agent-core';
 
 import { NativeRuntimeProvider } from '../native-runtime-provider.js';
 import {
@@ -15,30 +18,68 @@ import {
 } from './fake-native-runtime.js';
 
 let scratchRoot: string;
+let created: NativeRuntimeProvider[] = [];
 
 beforeEach(() => {
   scratchRoot = mkdtempSync(join(tmpdir(), 'native-provider-test-'));
 });
 
-afterEach(() => {
+afterEach(async () => {
+  for (const native of created) await native.close();
+  created = [];
   rmSync(scratchRoot, { recursive: true, force: true });
 });
 
-function provider(script: IFakeScript) {
+function provider(script: IFakeScript, interruptGraceMs?: number) {
   const fake = fakeNativeRuntime(script);
+  const native = new NativeRuntimeProvider(
+    {
+      name: 'native-runtime',
+      credential: 'synthetic-credential',
+      nativeRoot: '/fake/root',
+      scratchRoot,
+    },
+    interruptGraceMs === undefined ? fake.dependencies : { ...fake.dependencies, interruptGraceMs },
+  );
+  created.push(native);
+  return { fake, provider: native };
+}
+
+const text = (role: 'user' | 'assistant', content: string, id: string): TUniversalMessage => ({
+  id,
+  role,
+  content,
+  timestamp: new Date(),
+  state: 'complete',
+});
+
+/** The input of the turn after `previous`: its history plus an answer and a new user message. */
+function continuing(
+  previous: IManagedTurnInput,
+  turn: { frameIds: string[]; actionFrontier: string[]; content: string },
+  overrides: Partial<IManagedTurnInput> = {},
+): IManagedTurnInput {
+  const revision = previous.binding.revision + 1;
   return {
-    fake,
-    provider: new NativeRuntimeProvider(
-      {
-        name: 'native-runtime',
-        credential: 'synthetic-credential',
-        nativeRoot: '/fake/root',
-        scratchRoot,
-      },
-      fake.dependencies,
-    ),
+    ...previous,
+    messages: [
+      ...previous.messages,
+      text('assistant', `answer ${revision}`, `a${revision}`),
+      text('user', turn.content, `u${revision}`),
+    ],
+    binding: {
+      ...previous.binding,
+      revision,
+      frameIds: turn.frameIds,
+      actionFrontier: turn.actionFrontier,
+    },
+    ...overrides,
   };
 }
+
+/** Wait until the native process of the n-th launch was told to terminate. */
+const terminated = (fake: { launches: { terminate: AbortSignal }[] }, index = 0) =>
+  vi.waitFor(() => expect(fake.launches[index]!.terminate.aborted).toBe(true));
 
 const call = (id: string, value: number, extra: object = {}) => ({
   id,
@@ -89,9 +130,12 @@ describe('NativeRuntimeProvider', () => {
     });
     expect(fake.queries[0]!.env).not.toHaveProperty('CLAUDE_CODE_OAUTH_TOKEN');
     expect(JSON.stringify(fake.queries[0]!.env)).not.toContain('synthetic-credential');
-    expect(readdirSync(scratchRoot)).toEqual([]);
-    // A completed turn leaves the native process to the SDK's clean shutdown.
+    // The conversation keeps its process and scratch directory until it closes.
     expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    expect(readdirSync(scratchRoot)).toHaveLength(1);
+    await native.close();
+    expect(fake.launches[0]!.terminate.aborted).toBe(true);
+    expect(readdirSync(scratchRoot)).toEqual([]);
   });
 
   it('fails the turn when a host tool call arrives without its native call identity', async () => {
@@ -108,6 +152,59 @@ describe('NativeRuntimeProvider', () => {
     expect(fake.toolResults).toEqual([
       { id: 'toolu_1', isError: true, text: 'The host refused this call.' },
     ]);
+  });
+
+  describe('messages while a host call is held', () => {
+    // The shape the pinned executable sends while a host call is held (seen in the qualification).
+    const heartbeat = (id: string, extra: object = {}, n = 0) => ({
+      type: 'tool_progress',
+      tool_use_id: `${id}-heartbeat-${n}`,
+      tool_name: 'mcp__host__act',
+      parent_tool_use_id: id,
+      elapsed_time_seconds: 30 * (n + 1),
+      heartbeat: true,
+      ...extra,
+    });
+
+    it('keeps the turn through liveness reports for the held call', async () => {
+      const { provider: native, fake } = provider({
+        frames: [
+          [call('toolu_1', 1, { whileHeld: [heartbeat('toolu_1'), heartbeat('toolu_1', {}, 1)] })],
+        ],
+        final: 'Done.',
+      });
+      await expect(native.run(turnInput(), fakeHost().host)).resolves.toMatchObject({
+        content: 'Done.',
+      });
+      expect(fake.toolResults).toEqual([
+        { id: 'toolu_1', isError: false, text: 'done:{"value":1}' },
+      ]);
+    });
+
+    it.each([
+      ['a call the host never admitted', heartbeat('toolu_9')],
+      ['a nested agent', heartbeat('toolu_1', { subagent_type: 'general' })],
+      ['a background task', heartbeat('toolu_1', { task_id: 'task_1' })],
+      ['another parent', heartbeat('toolu_1', { parent_tool_use_id: 'toolu_agent' })],
+      ['an identity not derived from the call', heartbeat('toolu_1', { tool_use_id: 'toolu_x' })],
+      ['a report that is not a liveness report', heartbeat('toolu_1', { heartbeat: false })],
+      [
+        'a nested model message',
+        {
+          type: 'assistant',
+          parent_tool_use_id: 'toolu_1',
+          message: { id: 'msg_nested', content: [] },
+        },
+      ],
+    ])('refuses progress from %s as nested agent activity', async (_label, held) => {
+      const { provider: native } = provider({
+        frames: [[call('toolu_1', 1, { whileHeld: [held] })]],
+        final: 'Done.',
+      });
+      await expect(native.run(turnInput(), fakeHost().host)).rejects.toThrow(
+        'the native runtime started nested agent activity',
+      );
+    });
   });
 
   it('fails the turn when a host tool call bypassed the permission gate', async () => {
@@ -198,10 +295,12 @@ describe('NativeRuntimeProvider', () => {
       native.run(turnInput(), fakeHost({ omitReceiptFor: 'toolu_2' }).host),
     ).rejects.toThrow('the host returned no receipt for toolu_2');
     // The latched turn answers nothing further, though the native runtime reports success.
-    expect(fake.toolResults).toEqual([
-      { id: 'toolu_1', isError: true, text: 'The turn has ended.' },
-      { id: 'toolu_2', isError: true, text: 'The turn has ended.' },
-    ]);
+    await vi.waitFor(() =>
+      expect(fake.toolResults).toEqual([
+        { id: 'toolu_1', isError: true, text: 'The turn has ended.' },
+        { id: 'toolu_2', isError: true, text: 'The turn has ended.' },
+      ]),
+    );
   });
 
   it('fails when the native runtime ends without receiving every host result', async () => {
@@ -214,24 +313,9 @@ describe('NativeRuntimeProvider', () => {
     );
   });
 
-  it('refuses continuation, earlier conversation and a missing credential before starting a process', async () => {
+  it('refuses earlier conversation in a first turn and a missing credential before starting a process', async () => {
     const { provider: native, fake } = provider({ frames: [], final: 'Done.' });
     const host = fakeHost().host;
-    await expect(
-      native.run(
-        turnInput({
-          binding: {
-            version: 1,
-            sessionId: 's',
-            connectionId: 'c',
-            revision: 1,
-            actionFrontier: ['a'],
-            frameIds: [],
-          },
-        }),
-        host,
-      ),
-    ).rejects.toThrow('continuing a native connection is not qualified');
     const earlier = turnInput();
     await expect(
       native.run(
@@ -239,20 +323,29 @@ describe('NativeRuntimeProvider', () => {
           ...earlier,
           messages: [
             earlier.messages[0]!,
-            { id: 'u0', role: 'user', content: 'Before', timestamp: new Date(), state: 'complete' },
-            {
-              id: 'a0',
-              role: 'assistant',
-              content: 'Answer',
-              timestamp: new Date(),
-              state: 'complete',
-            },
+            text('user', 'Before', 'u0'),
+            text('assistant', 'Answer', 'a0'),
             earlier.messages[1]!,
           ],
         },
         host,
       ),
-    ).rejects.toThrow('continuing an earlier conversation is not qualified');
+    ).rejects.toThrow('earlier conversation cannot be rebuilt');
+    await expect(
+      native.run(
+        turnInput({
+          binding: {
+            version: 1,
+            sessionId: 's',
+            connectionId: 'c',
+            revision: 0,
+            actionFrontier: ['a'],
+            frameIds: [],
+          },
+        }),
+        host,
+      ),
+    ).rejects.toThrow('a first turn cannot carry committed frames or actions');
     const unconfigured = new NativeRuntimeProvider(
       { name: 'native-runtime', credential: undefined, nativeRoot: '/fake/root', scratchRoot },
       fake.dependencies,
@@ -264,28 +357,333 @@ describe('NativeRuntimeProvider', () => {
     expect(fake.queries).toEqual([]);
   });
 
+  describe('continuing a conversation on its live process', () => {
+    const later = [{ frames: [[call('toolu_2', 2)]], final: 'Second.' }];
+    const script = (extra: Partial<IFakeScript> = {}): IFakeScript => ({
+      frames: [[call('toolu_1', 1)]],
+      final: 'First.',
+      later,
+      ...extra,
+    });
+    const first = turnInput();
+    const afterFirst = { frameIds: ['msg_1'], actionFrontier: ['action_toolu_1'] };
+
+    it('serves committed turns on one process and feeds only the new user message', async () => {
+      const { provider: native, fake } = provider({
+        ...script(),
+        later: [...later, { frames: [[call('toolu_3', 3)]], final: 'Third.' }],
+      });
+      expect(native.continuation).toBe('live-process');
+      const one = await native.run(first, fakeHost().host);
+      expect(one.content).toBe('First.');
+      const second = continuing(first, { ...afterFirst, content: 'Next' });
+      const two = await native.run(second, fakeHost().host);
+      expect(two).toMatchObject({ content: 'Second.', id: 'msg_4' });
+      const third = continuing(second, {
+        frameIds: ['msg_1', 'msg_3'],
+        actionFrontier: ['action_toolu_1', 'action_toolu_2'],
+        content: 'Last',
+      });
+      expect((await native.run(third, fakeHost().host)).content).toBe('Third.');
+      expect(fake.queries).toHaveLength(1);
+      expect(fake.launches).toHaveLength(1);
+      expect(fake.userMessages).toEqual(['Do it', 'Next', 'Last']);
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    });
+
+    it('verifies the tool inventory again when the process reports it again', async () => {
+      const { provider: native } = provider(script({ initEachTurn: true }));
+      await native.run(first, fakeHost().host);
+      const second = continuing(first, { ...afterFirst, content: 'Next' });
+      expect((await native.run(second, fakeHost().host)).content).toBe('Second.');
+    });
+
+    it('refuses a second turn while one is running without touching it', async () => {
+      const { provider: native } = provider(script());
+      await native.run(first, fakeHost().host);
+      const second = continuing(first, { ...afterFirst, content: 'Next' });
+      const running = native.run(second, fakeHost().host);
+      await expect(native.run(second, fakeHost().host)).rejects.toThrow('already running');
+      expect((await running).content).toBe('Second.');
+    });
+
+    const mutations: [string, string, (input: IManagedTurnInput) => Partial<IManagedTurnInput>][] =
+      [
+        [
+          'a different session',
+          'different session',
+          (input) => ({ binding: { ...input.binding, sessionId: 'other' } }),
+        ],
+        [
+          'a different revision',
+          'committed revision',
+          (input) => ({ binding: { ...input.binding, revision: 2 } }),
+        ],
+        [
+          'different frames',
+          'differ from what the native connection recorded',
+          (input) => ({ binding: { ...input.binding, frameIds: ['msg_9'] } }),
+        ],
+        [
+          'different actions',
+          'differ from what the native connection recorded',
+          (input) => ({ binding: { ...input.binding, actionFrontier: [] } }),
+        ],
+        ['a different model', 'different model', () => ({ model: 'other-model' })],
+        [
+          'different tools',
+          'offered tools differ',
+          () => ({ tools: [{ ...ACT_TOOL, description: 'Changed' }] }),
+        ],
+        [
+          'different system text',
+          'system text differs',
+          (input) => ({
+            messages: [
+              { ...input.messages[0]!, content: 'Another prompt' },
+              ...input.messages.slice(1),
+            ],
+          }),
+        ],
+        [
+          'a changed previous prompt',
+          'does not continue the previous prompt',
+          (input) => ({
+            messages: [input.messages[0]!, text('user', 'Edited', 'u'), ...input.messages.slice(2)],
+          }),
+        ],
+        [
+          'a user message between the prompts',
+          'more than assistant and tool messages',
+          (input) => ({
+            messages: [
+              ...input.messages.slice(0, -1),
+              text('user', 'Extra', 'ux'),
+              input.messages.at(-1)!,
+            ],
+          }),
+        ],
+        [
+          'a history that ends with the assistant',
+          'must end with the user message',
+          (input) => ({ messages: input.messages.slice(0, -1) }),
+        ],
+        [
+          'message parts',
+          'text messages only',
+          (input) => ({
+            messages: [
+              ...input.messages.slice(0, -1),
+              {
+                ...input.messages.at(-1)!,
+                parts: [{ type: 'text', text: 'x' }],
+              } as unknown as TUniversalMessage,
+            ],
+          }),
+        ],
+      ];
+
+    it.each(mutations)(
+      'refuses %s before any native input and closes the connection',
+      async (_label, reason, mutate) => {
+        const { provider: native, fake } = provider(script());
+        await native.run(first, fakeHost().host);
+        const valid = continuing(first, { ...afterFirst, content: 'Next' });
+        await expect(native.run({ ...valid, ...mutate(valid) }, fakeHost().host)).rejects.toThrow(
+          reason,
+        );
+        expect(fake.userMessages).toEqual(['Do it']);
+        await terminated(fake);
+        expect(readdirSync(scratchRoot)).toEqual([]);
+        await expect(native.run(valid, fakeHost().host)).rejects.toThrow(
+          'the native connection for this conversation has ended; start a new conversation',
+        );
+      },
+    );
+
+    it('refuses a continuation of a connection the provider does not hold', async () => {
+      const { provider: native, fake } = provider(script());
+      const valid = continuing(first, { ...afterFirst, content: 'Next' });
+      await expect(native.run(valid, fakeHost().host)).rejects.toThrow('has ended');
+      expect(fake.queries).toEqual([]);
+    });
+
+    it('kills the process of a failed turn and refuses to continue it', async () => {
+      const { provider: native, fake } = provider(script());
+      await native.run(first, fakeHost().host);
+      const second = continuing(first, { ...afterFirst, content: 'Next' });
+      const failure = new Error('host journal refused the frame');
+      await expect(native.run(second, fakeHost({ fail: failure }).host)).rejects.toBe(failure);
+      expect(fake.launches[0]!.terminate.aborted).toBe(true);
+      expect(readdirSync(scratchRoot)).toEqual([]);
+      const third = continuing(second, {
+        frameIds: ['msg_1', 'msg_3'],
+        actionFrontier: ['action_toolu_1', 'action_toolu_2'],
+        content: 'Again',
+      });
+      await expect(native.run(third, fakeHost().host)).rejects.toThrow('has ended');
+    });
+
+    it('does not leave a host abort after a finished turn to kill the process', async () => {
+      const { provider: native, fake } = provider(script());
+      const { host, abort } = fakeHost();
+      await native.run(first, host);
+      abort();
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+      const second = continuing(first, { ...afterFirst, content: 'Next' });
+      expect((await native.run(second, fakeHost().host)).content).toBe('Second.');
+    });
+
+    it('closes the connection when the host aborted before a continuation reached it', async () => {
+      const { provider: native, fake } = provider(script());
+      await native.run(first, fakeHost().host);
+      const aborted = fakeHost();
+      aborted.abort();
+      const second = continuing(first, { ...afterFirst, content: 'Next' });
+      await expect(native.run(second, aborted.host)).rejects.toThrow('the host aborted the turn');
+      expect(fake.launches[0]!.terminate.aborted).toBe(true);
+      expect(fake.userMessages).toEqual(['Do it']);
+    });
+
+    it('kills live processes when the host process exits, and stops listening once none is left', async () => {
+      const baseline = process.listenerCount('exit');
+      const { provider: native, fake } = provider(script());
+      await native.run(first, fakeHost().host);
+      expect(process.listenerCount('exit')).toBe(baseline + 1);
+      const onExit = process.listeners('exit').at(-1) as () => void;
+      onExit();
+      expect(fake.launches[0]!.terminate.aborted).toBe(true);
+      expect(readdirSync(scratchRoot)).toEqual([]);
+      expect(process.listenerCount('exit')).toBe(baseline);
+    });
+
+    it('closes the connection when the process sends a message between turns', async () => {
+      const { provider: native, fake } = provider(
+        script({ betweenTurns: () => ({ type: 'system', subtype: 'status' }) }),
+      );
+      await native.run(first, fakeHost().host);
+      await terminated(fake);
+      const second = continuing(first, { ...afterFirst, content: 'Next' });
+      await expect(native.run(second, fakeHost().host)).rejects.toThrow('has ended');
+      expect(fake.userMessages).toEqual(['Do it']);
+    });
+
+    it('closes the connection when the process asks for a tool between turns', async () => {
+      let decision: Promise<unknown> | undefined;
+      const { provider: native, fake } = provider(
+        script({
+          betweenTurns: (_turn, options) => {
+            decision = options.canUseTool(
+              'mcp__host__act',
+              { value: 1 },
+              {
+                signal: new AbortController().signal,
+                toolUseID: 'toolu_stray',
+                mcpServer: { name: 'host', source: 'sdk' },
+              },
+            );
+            return undefined;
+          },
+        }),
+      );
+      await native.run(first, fakeHost().host);
+      await terminated(fake);
+      expect(await decision).toMatchObject({ behavior: 'deny', interrupt: true });
+    });
+
+    it('ends a connection whose process ends between turns', async () => {
+      const { provider: native, fake } = provider({
+        frames: [[call('toolu_1', 1)]],
+        final: 'First.',
+        later: [],
+      });
+      await native.run(first, fakeHost().host);
+      // The stand-in ends its stream when asked for a turn it has no script for.
+      const second = continuing(first, { ...afterFirst, content: 'Next' });
+      await expect(native.run(second, fakeHost().host)).rejects.toThrow('the native process ended');
+      expect(fake.launches[0]!.terminate.aborted).toBe(true);
+    });
+
+    it('closes the previous connection of a session when it starts a new conversation', async () => {
+      const { provider: native, fake } = provider(script());
+      await native.run(first, fakeHost().host);
+      const fresh = turnInput({ binding: { ...first.binding, connectionId: 'connection-2' } });
+      await native.run(fresh, fakeHost().host);
+      expect(fake.launches).toHaveLength(2);
+      expect(fake.launches[0]!.terminate.aborted).toBe(true);
+      expect(fake.launches[1]!.terminate.aborted).toBe(false);
+      await expect(
+        native.run(continuing(first, { ...afterFirst, content: 'Next' }), fakeHost().host),
+      ).rejects.toThrow('has ended');
+    });
+
+    it('keeps at most four live processes and closes the least recently used idle one', async () => {
+      const { provider: native, fake } = provider(script());
+      const inputs = ['a', 'b', 'c', 'd', 'e'].map((name) =>
+        turnInput({
+          binding: { ...first.binding, sessionId: `session-${name}`, connectionId: `conn-${name}` },
+        }),
+      );
+      for (const input of inputs.slice(0, 4)) await native.run(input, fakeHost().host);
+      // Using the first again makes the second the least recently used.
+      await native.run(continuing(inputs[0]!, { ...afterFirst, content: 'Next' }), fakeHost().host);
+      await native.run(inputs[4]!, fakeHost().host);
+      expect(fake.launches.map((launch) => launch.terminate.aborted)).toEqual([
+        false,
+        true,
+        false,
+        false,
+        false,
+      ]);
+    });
+
+    it('kills every process when the provider closes', async () => {
+      const { provider: native, fake } = provider(script());
+      for (const name of ['a', 'b'])
+        await native.run(
+          turnInput({
+            binding: { ...first.binding, sessionId: `s-${name}`, connectionId: `c-${name}` },
+          }),
+          fakeHost().host,
+        );
+      await native.close();
+      expect(fake.launches.map((launch) => launch.terminate.aborted)).toEqual([true, true]);
+      expect(readdirSync(scratchRoot)).toEqual([]);
+    });
+  });
+
   describe.skipIf(process.platform !== 'darwin')('the native process of a failed turn', () => {
     // A stand-in that runs until signalled: the SDK's close grace would stop it only after 2 s.
     // Built per test: a skipped block's body still runs where the stand-in does not exist.
     const launch = () => ({ executable: standInExecutable('/bin/sleep'), args: ['30'] });
     const AT_ONCE_MS = 1000;
 
-    it('is killed at once when the host aborts the turn', async () => {
+    it('is killed at once when a cancelled turn is not stopped in time', async () => {
       const { host, abort } = fakeHost();
+      const GRACE_MS = 50;
       let abortedAt = 0;
-      const { provider: native, fake } = provider({
-        frames: [[call('toolu_1', 1)]],
-        final: 'Done.',
-        launch: launch(),
-        beforeMessageStop: () => {
-          abortedAt = Date.now();
-          abort();
+      const { provider: native, fake } = provider(
+        {
+          frames: [],
+          final: '',
+          launch: launch(),
+          stop: {
+            stall: [],
+            onInterrupt: [],
+            reached: () => {
+              abortedAt = Date.now();
+              abort();
+            },
+          },
         },
-      });
-      await expect(native.run(turnInput(), host)).rejects.toThrow('the host aborted the turn');
+        GRACE_MS,
+      );
+      await expect(native.run(turnInput(), host)).rejects.toThrow(
+        'did not stop the cancelled turn in time',
+      );
       const exit = await fake.processes[0]!.exited;
       expect(exit.signal).toBe('SIGKILL');
-      expect(exit.at - abortedAt).toBeLessThan(AT_ONCE_MS);
+      expect(exit.at - abortedAt).toBeLessThan(GRACE_MS + AT_ONCE_MS);
     });
 
     it('is killed at once when the provider latches a refusal', async () => {
@@ -299,6 +697,402 @@ describe('NativeRuntimeProvider', () => {
       const exit = await fake.processes[0]!.exited;
       expect(exit.signal).toBe('SIGKILL');
       expect(exit.at - refusedAt).toBeLessThan(AT_ONCE_MS);
+    });
+  });
+
+  describe('a cancelled turn', () => {
+    const stream = (event: object) => ({ type: 'stream_event', parent_tool_use_id: null, event });
+    const begin = (id: string) =>
+      stream({
+        type: 'message_start',
+        message: { id, usage: { input_tokens: 1, output_tokens: 1 } },
+      });
+    const textStream = (id: string, partial: string) => [
+      begin(id),
+      stream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
+      stream({
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'text_delta', text: partial },
+      }),
+    ];
+    const toolStream = (id: string, callId: string, json: string, lead?: string) => [
+      begin(id),
+      ...(lead === undefined
+        ? []
+        : [
+            stream({
+              type: 'content_block_start',
+              index: 0,
+              content_block: { type: 'text', text: lead },
+            }),
+            stream({ type: 'content_block_stop', index: 0 }),
+          ]),
+      stream({
+        type: 'content_block_start',
+        index: lead === undefined ? 0 : 1,
+        content_block: { type: 'tool_use', id: callId, name: 'mcp__host__act', input: {} },
+      }),
+      stream({
+        type: 'content_block_delta',
+        index: lead === undefined ? 0 : 1,
+        delta: { type: 'input_json_delta', partial_json: json },
+      }),
+    ];
+    const messageStop = stream({ type: 'message_stop' });
+    const abortedText = (id: string, partial: string) => ({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      aborted: true,
+      message: { id, content: [{ type: 'text', text: partial }] },
+    });
+    const marker = (suffix = '') => ({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [{ type: 'text', text: `[Request interrupted by user${suffix}]` }],
+      },
+    });
+    const toolResult = (id: string, isError: boolean) => ({
+      type: 'user',
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: 'stopped' }],
+      },
+    });
+    const stopped = (reason = 'aborted_streaming') => ({
+      type: 'result',
+      subtype: 'error_during_execution',
+      is_error: true,
+      terminal_reason: reason,
+    });
+    const later = [{ frames: [[call('toolu_2', 2)]], final: 'Second.' }];
+    const first = turnInput();
+    const cancelled = async (promise: Promise<unknown>): Promise<ManagedTurnInterruptedError> => {
+      const error = await promise.then(
+        () => undefined,
+        (failure: unknown) => failure,
+      );
+      expect(error).toBeInstanceOf(ManagedTurnInterruptedError);
+      return error as ManagedTurnInterruptedError;
+    };
+
+    it('stops the turn mid-text, keeps the process and the cut-off text, and continues', async () => {
+      const { host, abort, batches } = fakeHost();
+      const { provider: native, fake } = provider({
+        frames: [],
+        final: '',
+        stop: {
+          stall: textStream('msg_cut', 'Partial te'),
+          reached: abort,
+          onInterrupt: [abortedText('msg_cut', 'Partial te'), messageStop, marker(), stopped()],
+        },
+        later,
+      });
+      const error = await cancelled(native.run(first, host));
+      expect(error.partial).toEqual({ id: 'msg_cut', content: 'Partial te' });
+      expect(batches).toEqual([]);
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+      expect(readdirSync(scratchRoot)).toHaveLength(1);
+      const second = continuing(first, { frameIds: [], actionFrontier: [], content: 'Next' });
+      await expect(native.run(second, fakeHost().host)).resolves.toMatchObject({
+        content: 'Second.',
+      });
+      expect(fake.queries).toHaveLength(1);
+      expect(fake.userMessages).toEqual(['Do it', 'Next']);
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    });
+
+    it('drops reasoning streamed after the cancel instead of failing the stop', async () => {
+      const thinking = (text: string) =>
+        stream({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'thinking_delta', thinking: text },
+        });
+      const { host, abort, events } = fakeHost();
+      const { provider: native, fake } = provider({
+        frames: [],
+        final: '',
+        stop: {
+          stall: [
+            begin('msg_think'),
+            stream({ type: 'content_block_start', index: 0, content_block: { type: 'thinking' } }),
+            thinking('Weighing '),
+          ],
+          reached: abort,
+          onInterrupt: [thinking('the options'), messageStop, marker(), stopped()],
+        },
+        later,
+      });
+      const error = await cancelled(native.run(first, host));
+      expect(error.partial).toBeUndefined();
+      expect(events).toEqual([{ kind: 'thinking-delta', frameId: 'msg_think', text: 'Weighing ' }]);
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    });
+
+    it('lets the host settle a held call after the stop, past the grace for the stop itself', async () => {
+      const { host, abort, settled } = fakeHost({
+        holdUntilAbort: { settle: 'reject', settleAfterMs: 200 },
+      });
+      const { provider: native, fake } = provider(
+        {
+          frames: [[call('toolu_1', 1, { holdForInterrupt: true })]],
+          final: '',
+          stop: {
+            reached: abort,
+            onInterrupt: [
+              toolResult('toolu_1', true),
+              marker(' for tool use'),
+              stopped('aborted_tools'),
+            ],
+          },
+          later,
+        },
+        50,
+      );
+      await cancelled(native.run(first, host));
+      expect(settled).toEqual(['msg_1']);
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    });
+
+    it.each([
+      ['completes', 'resolve', ['msg_1'], ['action_toolu_1']],
+      ['fails', 'reject', ['msg_1'], []],
+    ] as const)(
+      'waits for a held host call that %s, then continues on a binding that includes what the host settled',
+      async (_label, settle, frameIds, actionFrontier) => {
+        const { host, abort, settled } = fakeHost({
+          holdUntilAbort: { settle, settleAfterMs: 30 },
+        });
+        const { provider: native, fake } = provider({
+          frames: [[call('toolu_1', 1, { holdForInterrupt: true })]],
+          final: '',
+          stop: {
+            reached: abort,
+            onInterrupt: [
+              toolResult('toolu_1', true),
+              marker(' for tool use'),
+              stopped('aborted_tools'),
+            ],
+          },
+          later,
+        });
+        const error = await cancelled(native.run(first, host));
+        // The error came only after the host settled the held call.
+        expect(settled).toEqual(['msg_1']);
+        expect(error.partial).toBeUndefined();
+        expect(fake.launches[0]!.terminate.aborted).toBe(false);
+        // The executable was told the call was stopped; the host's own record is what continues.
+        expect(fake.toolResults).toEqual([]);
+        const second = continuing(first, {
+          frameIds: [...frameIds],
+          actionFrontier: [...actionFrontier],
+          content: 'Next',
+        });
+        await expect(native.run(second, fakeHost().host)).resolves.toMatchObject({
+          content: 'Second.',
+        });
+        expect(fake.queries).toHaveLength(1);
+      },
+    );
+
+    it('has no cut-off text when the cancel lands before the model produced output', async () => {
+      const { host, abort } = fakeHost();
+      const { provider: native, fake } = provider({
+        frames: [],
+        final: '',
+        stop: { stall: [], reached: abort, onInterrupt: [marker(), stopped()] },
+        later,
+      });
+      const error = await cancelled(native.run(first, host));
+      expect(error.partial).toBeUndefined();
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    });
+
+    it('submits nothing to the host when the cancel lands while a frame input streams', async () => {
+      const { host, abort, batches } = fakeHost();
+      const { provider: native, fake } = provider({
+        frames: [],
+        final: '',
+        stop: {
+          stall: toolStream('msg_cut', 'toolu_9', '{"val', 'Let me'),
+          reached: abort,
+          onInterrupt: [marker(' for tool use'), stopped()],
+        },
+        later,
+      });
+      const error = await cancelled(native.run(first, host));
+      expect(batches).toEqual([]);
+      expect(error.partial).toEqual({ id: 'msg_cut', content: 'Let me' });
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    });
+
+    it('never admits a frame that completes after the cancel and accepts its stopped result', async () => {
+      const { host, abort, batches } = fakeHost();
+      const { provider: native, fake } = provider({
+        frames: [],
+        final: '',
+        stop: {
+          stall: toolStream('msg_cut', 'toolu_9', '{"value":9}'),
+          reached: abort,
+          onInterrupt: [
+            stream({ type: 'content_block_stop', index: 0 }),
+            messageStop,
+            toolResult('toolu_9', true),
+            marker(' for tool use'),
+            stopped('aborted_tools'),
+          ],
+        },
+        later,
+      });
+      await cancelled(native.run(first, host));
+      expect(batches).toEqual([]);
+      expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    });
+
+    describe('refuses what the executable did not do as observed', () => {
+      const frame = toolStream('msg_cut', 'toolu_9', '{"value":9}');
+      const closeFrame = [stream({ type: 'content_block_stop', index: 0 }), messageStop];
+      const cases: [string, object, readonly unknown[], string][] = [
+        [
+          'a non-error result for a call the host did not deliver',
+          { stall: frame },
+          [...closeFrame, toolResult('toolu_9', false), marker(), stopped()],
+          'answered call toolu_9 without the host',
+        ],
+        [
+          'a result for an unknown call',
+          { stall: frame },
+          [...closeFrame, toolResult('toolu_x', true), marker(), stopped()],
+          'answered call toolu_x without the host',
+        ],
+        [
+          'an unexpected user text',
+          { stall: textStream('msg_cut', 'Hi') },
+          [{ ...marker(), message: { role: 'user', content: [{ type: 'text', text: 'hello' }] } }],
+          'unexpected message while stopping the turn',
+        ],
+        [
+          'a result with another subtype',
+          { stall: [] },
+          [marker(), { type: 'result', subtype: 'error_max_turns', is_error: true }],
+          'ended the cancelled turn with error_max_turns',
+        ],
+        [
+          'a result with another terminal reason',
+          { stall: [] },
+          [marker(), { ...stopped(), terminal_reason: 'tool_error' }],
+          'ended the cancelled turn with error_during_execution (tool_error)',
+        ],
+      ];
+      it.each(cases)('%s', async (_label, stop, onInterrupt, message) => {
+        const { host, abort } = fakeHost();
+        const { provider: native, fake } = provider({
+          frames: [],
+          final: '',
+          stop: { ...stop, reached: abort, onInterrupt },
+          later,
+        });
+        await expect(native.run(first, host)).rejects.toThrow(message);
+        await terminated(fake);
+        expect(readdirSync(scratchRoot)).toEqual([]);
+      });
+
+      it('an interrupt() that rejects', async () => {
+        const { host, abort } = fakeHost();
+        const { provider: native, fake } = provider({
+          frames: [],
+          final: '',
+          stop: { stall: [], reached: abort, onInterrupt: [], interruptRejects: true },
+        });
+        await expect(native.run(first, host)).rejects.toThrow('could not interrupt');
+        await terminated(fake);
+      });
+
+      it('no result within the grace period', async () => {
+        const { host, abort } = fakeHost();
+        const { provider: native, fake } = provider(
+          { frames: [], final: '', stop: { stall: [], reached: abort, onInterrupt: [] } },
+          50,
+        );
+        await expect(native.run(first, host)).rejects.toThrow(
+          'did not stop the cancelled turn in time',
+        );
+        await terminated(fake);
+      });
+    });
+
+    describe('the binding of the turn after a cancel', () => {
+      /** Turn one completes, turn two delivers a call and is cancelled mid-text. */
+      const cancelledSecond = async () => {
+        const { host, abort } = fakeHost();
+        const made = provider({
+          frames: [[call('toolu_1', 1)]],
+          final: 'First.',
+          later: [
+            {
+              frames: [[call('toolu_2', 2)]],
+              final: '',
+              stop: {
+                stall: textStream('msg_cut', 'Partial'),
+                reached: abort,
+                onInterrupt: [abortedText('msg_cut', 'Partial'), marker(), stopped()],
+              },
+            },
+            { frames: [], final: 'Third.' },
+          ],
+        });
+        await made.provider.run(first, fakeHost().host);
+        const second = continuing(first, {
+          frameIds: ['msg_1'],
+          actionFrontier: ['action_toolu_1'],
+          content: 'Next',
+        });
+        const error = await cancelled(made.provider.run(second, host));
+        expect(error.partial).toEqual({ id: 'msg_cut', content: 'Partial' });
+        return { ...made, second };
+      };
+      const third = (
+        second: IManagedTurnInput,
+        frameIds: string[],
+        actionFrontier: string[],
+      ): IManagedTurnInput => continuing(second, { frameIds, actionFrontier, content: 'Last' });
+
+      it('accepts the host record, which may hold more actions than were delivered', async () => {
+        const { provider: native, second } = await cancelledSecond();
+        const input = third(
+          second,
+          ['msg_1', 'msg_3'],
+          ['action_toolu_1', 'action_toolu_2', 'action_stopped'],
+        );
+        await expect(native.run(input, fakeHost().host)).resolves.toMatchObject({
+          content: 'Third.',
+        });
+      });
+
+      it('accepts a shorter prefix when the last frame was not journaled', async () => {
+        const { provider: native, second, fake } = await cancelledSecond();
+        const input = third(second, ['msg_1'], ['action_toolu_1', 'action_toolu_2']);
+        await expect(native.run(input, fakeHost().host)).resolves.toMatchObject({
+          content: 'Third.',
+        });
+        expect(fake.launches[0]!.terminate.aborted).toBe(false);
+      });
+
+      it.each([
+        ['frames that are not a prefix', ['msg_1', 'msg_x'], ['action_toolu_1', 'action_toolu_2']],
+        ['fewer frames than were committed before', [], ['action_toolu_1', 'action_toolu_2']],
+        ['a delivered action missing', ['msg_1', 'msg_3'], ['action_toolu_1']],
+      ])('refuses %s and closes the connection', async (_label, frameIds, actions) => {
+        const { provider: native, second, fake } = await cancelledSecond();
+        await expect(native.run(third(second, frameIds, actions), fakeHost().host)).rejects.toThrow(
+          'differs from what the native connection saw',
+        );
+        await terminated(fake);
+      });
     });
   });
 

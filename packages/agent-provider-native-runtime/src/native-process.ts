@@ -137,7 +137,7 @@ export interface INativeLaunch {
   readonly network: TNativeNetwork;
   /** Held only here and handed only to the child's environment. */
   readonly credential: string;
-  /** Aborted when the turn fails or is aborted: the native process tree is killed at once. */
+  /** Aborted when the turn fails or its cancel is not stopped cleanly: the native process tree is killed at once. */
   readonly terminate: AbortSignal;
   readonly onStderr?: (text: string) => void;
 }
@@ -205,7 +205,7 @@ export function assertSandboxAvailable(provider: string): void {
  * The SDK stops its process only after a close grace: it ends the process input and signals the
  * process seconds later. Meanwhile the native runtime keeps running its own loop: every call it can
  * no longer get answered counts as refused, and it asks the model again. So the process is also
- * bound to `launch.terminate`: a failed or aborted turn kills the process tree at once, and only a
+ * bound to `launch.terminate`: a failed turn kills the process tree at once, and only a
  * completed turn is left to the SDK's clean shutdown.
  */
 export function createNativeLauncher(
