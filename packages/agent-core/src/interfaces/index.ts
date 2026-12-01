@@ -104,6 +104,7 @@ export {
   isManagedRunProvider,
   ManagedHelperProviderError,
   ManagedRunUnavailableError,
+  ManagedTurnInterruptedError,
 } from './managed-provider';
 export { isModelEffort, MODEL_EFFORT_VALUES } from './provider';
 export type {

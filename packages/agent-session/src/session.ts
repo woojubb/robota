@@ -304,16 +304,18 @@ export class Session extends SessionBase {
     const controller = this.turnClaim.claim(); // Synchronously, before any await.
     const unlink = linkCancellation(controller, options?.signal);
     const { signal } = controller;
+    // What a managed turn settled, kept outside the try so a clean cancel can still record it.
+    let fence: IManagedTurnFence | undefined;
+    const settledActions = new Set<string>();
+    const settledFrames = new Set<string>();
+    let interruptedCleanly = false;
     // Whether the reply to a peer exists is decided per turn.
-    this.permissionEnforcer.beginTurn(options?.peerTurn === true, checkpointedApprovals);
+    this.permissionEnforcer.beginTurn(options?.peerTurn === true, checkpointedApprovals, managed);
     try {
       signal.throwIfAborted();
       // Tools added while the last turn ran join at this boundary, before any request of this turn;
       // a change already in flight finishes first, so the turn never sees a list mid-update.
       await this.serializeToolChange(() => this.applyPendingTools());
-      let fence: IManagedTurnFence | undefined;
-      const settledActions = new Set<string>();
-      const settledFrames = new Set<string>();
       if (managedProvider)
         fence = this.managedContinuation.admit({
           sessionId: this.sessionId,
@@ -356,6 +358,9 @@ export class Session extends SessionBase {
           ? {
               binding: fence!.binding,
               beforeNativeInput: () => this.managedContinuation.begin(managedProvider!),
+              onInterrupted: () => {
+                interruptedCleanly = true;
+              },
               assertActive: () => {
                 if (!this.turnClaim.holds(controller) || signal.aborted)
                   throw new ExecutionRecoveryError(
@@ -401,7 +406,24 @@ export class Session extends SessionBase {
       } else if (options?.executionJournal) {
         this.setPending(unfinishedExecution(this.agent.getHistory(), undefined, new Set()));
       }
-      this.saveAfterFailure(error);
+      const saved = this.saveAfterFailure(error);
+      // The provider stopped the cancelled turn and kept its process, and the turn's records are
+      // saved: the conversation continues from them.
+      if (
+        interruptedCleanly &&
+        managedProvider?.continuation === 'live-process' &&
+        signal.aborted &&
+        this.pendingExecution === undefined &&
+        saved
+      )
+        this.managedContinuation.commit(fence!, {
+          provider: this.aiProvider,
+          model: this.model,
+          history: this.agent.getHistory(),
+          tools: this.agent.getOfferedToolSchemas(),
+          settledActions: [...settledActions],
+          frameIds: [...settledFrames],
+        });
       throw error;
     } finally {
       this.permissionEnforcer.endTurn();
@@ -636,10 +658,12 @@ export class Session extends SessionBase {
       this.checkpointing = false;
     }
   }
-  private saveAfterFailure(error: unknown): void {
-    if (this.recoveryState.kind === 'save-required') return;
+  /** Whether the conversation was saved; a failure to save never replaces the original error. */
+  private saveAfterFailure(error: unknown): boolean {
+    if (this.recoveryState.kind === 'save-required') return false;
     try {
       this.commitConversation();
+      return true;
     } catch (saveError) {
       if (error instanceof ExecutionSuspendedError) throw saveError;
       try {
@@ -651,6 +675,7 @@ export class Session extends SessionBase {
       } catch {
         // allow-fallback: a secondary diagnostic must never replace the original execution failure.
       }
+      return false;
     }
   }
 

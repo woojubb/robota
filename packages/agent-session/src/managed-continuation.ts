@@ -24,6 +24,21 @@ export interface IManagedTurnFence {
   epoch: number;
 }
 
+// Each refusal ends a conversation for good, so it says what the person can do next.
+const POISONED =
+  'This conversation cannot continue: its last turn did not end in a state this session could ' +
+  'record on its native process (for example, the turn failed, or a cancel could not stop it ' +
+  'cleanly). Start a new conversation to keep working.';
+const ENDED =
+  'This conversation cannot continue: its native process is no longer running, and a new process ' +
+  'cannot rebuild it from the saved history. Start a new conversation to keep working.';
+const HISTORY_CHANGED =
+  'This conversation cannot continue: its history changed outside a turn, so it no longer matches ' +
+  'what its native process holds. Start a new conversation to keep working.';
+const TOOLS_CHANGED =
+  'This conversation cannot continue: its tools changed since its native process started (for ' +
+  'example, a tool server was added). Start a new conversation to keep working.';
+
 function refuse(message: string): ExecutionRecoveryError {
   return new ExecutionRecoveryError('EXECUTION_RECOVERY_REQUIRED', message);
 }
@@ -77,18 +92,14 @@ export class ManagedContinuation {
       return fence(fresh);
     }
     if (!liveProvider) throw refuse('Managed provider cannot continue an existing conversation');
-    if (this.poisoned)
-      throw refuse('A previous managed native connection ended without a committed continuation');
+    if (this.poisoned) throw refuse(POISONED);
     const prior = this.live;
-    if (!prior)
-      throw refuse('Managed live continuation has ended and cannot be rebuilt from history');
+    if (!prior) throw refuse(ENDED);
     if (prior.provider !== provider)
       throw refuse('Managed continuation belongs to a different provider');
     if (prior.model !== model) throw refuse('Managed continuation belongs to a different model');
-    if (!isUniversalValueEqual(prior.history, history))
-      throw refuse('Managed continuation history differs from the committed host prefix');
-    if (!isUniversalValueEqual(prior.tools, tools))
-      throw refuse('Managed continuation tool projection changed');
+    if (!isUniversalValueEqual(prior.history, history)) throw refuse(HISTORY_CHANGED);
+    if (!isUniversalValueEqual(prior.tools, tools)) throw refuse(TOOLS_CHANGED);
     return fence(prior.binding);
   }
 

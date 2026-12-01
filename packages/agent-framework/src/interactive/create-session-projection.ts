@@ -89,6 +89,9 @@ export function buildCreateSessionOptions(
     ...(options.askHandler ? { ask: options.askHandler } : {}),
     provider: options.provider,
     ...(options.helperProvider !== undefined ? { helperProvider: options.helperProvider } : {}),
+    ...(options.providerOwnership !== undefined
+      ? { providerOwnership: options.providerOwnership }
+      : {}),
     onTextDelta: options.onTextDelta,
     ...(options.onThinkingDelta !== undefined ? { onThinkingDelta: options.onThinkingDelta } : {}),
     onContextUpdate: options.onContextUpdate,

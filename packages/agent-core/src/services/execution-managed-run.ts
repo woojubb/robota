@@ -8,6 +8,8 @@ import type { ToolExecutionService } from './tool-execution-service';
 import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
 import { ExecutionSuspendedError } from '../utils/execution-suspended-error';
 import { isExecutionControlError } from '../utils/execution-control-error';
+import { createAbortError, isAbortFailure } from '../utils/abort-classification';
+import { ManagedTurnInterruptedError } from '../interfaces/managed-provider';
 import type { TAgentExecutionConfig } from '../interfaces/agent';
 import type { IRecoverableExecutionJournal } from '../interfaces/execution-journal';
 import type {
@@ -372,6 +374,51 @@ export async function executeManagedRun(input: {
         closeFailure = error;
         closeFailed = true;
       }
+    }
+    // A cancel the provider stopped without ending its process keeps what the turn did. Anything
+    // else that went wrong during the turn is a plain failure and is handled below.
+    const interrupted =
+      runFailed &&
+      runFailure instanceof ManagedTurnInterruptedError &&
+      context.signal!.aborted &&
+      (!hostFailed || isAbortFailure(hostFailure)) &&
+      (!closeFailed || isAbortFailure(closeFailure));
+    if (interrupted) {
+      const partial = (runFailure as ManagedTurnInterruptedError).partial;
+      if (partial !== undefined && partial.content.trim().length > 0) {
+        const committed = await journal.read(executionId);
+        if (
+          store.getMessages().some((message) => message.id === partial.id) ||
+          committed.some(
+            (record) => record.kind === 'managed-frame' && record.response.id === partial.id,
+          )
+        )
+          throw new ExecutionRecoveryError(
+            'EXECUTION_RECOVERY_CONFLICT',
+            'Managed interrupted reply reused a committed message identity',
+          );
+        const indexBeforePartial = store.getMessages().length;
+        store.addMessage({
+          id: partial.id,
+          role: 'assistant',
+          content: partial.content,
+          timestamp: new Date(),
+          state: 'interrupted',
+          metadata: { executionId, providerId: provider.name, modelId: selected.model },
+        });
+        const savedPartial = store.getMessages().at(-1)!;
+        context.onExecutionEvent?.('history_mutation', {
+          executionId,
+          conversationId,
+          mutation: 'append_message',
+          index: indexBeforePartial,
+          message: savedPartial,
+        });
+        await callPluginHook(plugins, 'onMessageAdded', { message: savedPartial }, logger);
+      }
+      context.managedTurn!.onInterrupted?.();
+      // The turn ends as the person's cancel, whatever the provider called the stop.
+      throw createAbortError('Managed turn cancelled', runFailure);
     }
     if (closeFailed) {
       const closeWasAbort =

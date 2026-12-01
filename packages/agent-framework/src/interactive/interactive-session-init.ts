@@ -270,6 +270,9 @@ export async function initializeInteractiveSessionAsync(
     cwd: options.cwd,
     provider: options.provider,
     ...(options.helperProvider !== undefined ? { helperProvider: options.helperProvider } : {}),
+    ...(options.providerOwnership !== undefined
+      ? { providerOwnership: options.providerOwnership }
+      : {}),
     ...(options.resumeAdmissionSignal !== undefined
       ? { resumeAdmissionSignal: options.resumeAdmissionSignal }
       : {}),

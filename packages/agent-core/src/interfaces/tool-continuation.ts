@@ -33,6 +33,13 @@ export interface IToolWaitState {
 export interface IToolContinuation {
   readonly action: IToolActionIdentity;
   readonly waits: readonly IToolWaitState[];
-  /** Return a saved response or persist a request and suspend this execution. */
-  request(prompt: IToolContinuationPrompt): Promise<TToolParameters>;
+  /**
+   * Return a saved response. Otherwise persist the request; then, when `answer` is given and yields
+   * a response, persist that response before returning it, and when it yields nothing suspend this
+   * execution.
+   */
+  request(
+    prompt: IToolContinuationPrompt,
+    answer?: () => Promise<TToolParameters | undefined>,
+  ): Promise<TToolParameters>;
 }

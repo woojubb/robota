@@ -117,6 +117,8 @@ export class PermissionEnforcer {
   /** A turn a peer's message started is in progress: the one place the reply to that peer exists. */
   private peerTurn = false;
   private checkpointedApprovals = false;
+  /** A managed turn cannot resume after parking, so its approvals are asked now and saved. */
+  private answerInPlace = false;
   private readonly autoMode?: AutoModeGate;
 
   constructor(options: IPermissionEnforcerOptions) {
@@ -161,15 +163,17 @@ export class PermissionEnforcer {
    * Start a turn, which a peer's message started when `peerTurn` is true. That decides only whether
    * the reply to the peer exists; every other call is decided exactly as in any turn.
    */
-  beginTurn(peerTurn: boolean, checkpointedApprovals = false): void {
+  beginTurn(peerTurn: boolean, checkpointedApprovals = false, answerInPlace = false): void {
     this.peerTurn = peerTurn;
     this.checkpointedApprovals = checkpointedApprovals;
+    this.answerInPlace = answerInPlace;
   }
 
   /** End the turn; the reply to a peer is gone until the next peer turn begins. */
   endTurn(): void {
     this.peerTurn = false;
     this.checkpointedApprovals = false;
+    this.answerInPlace = false;
   }
 
   /** Whether `auto` mode can run here: it needs a classifier to decide for it. */
@@ -571,6 +575,8 @@ export class PermissionEnforcer {
       !fresh && matchesAnyPattern(toolName, toolArgs, [...this.sessionAllowedTools]);
     if ((this.checkpointedApprovals && !alreadyAllowed) || hasCheckpointedApproval(continuation)) {
       if (signal?.aborted || interaction !== 'interactive') return false;
+      // An answer given in place is recorded where it is asked; only a saved answer is recorded here.
+      let askedInPlace = false;
       const allowed = await checkpointedApproval(
         {
           sessionId: this.sessionId,
@@ -581,10 +587,52 @@ export class PermissionEnforcer {
         },
         continuation,
         true,
+        this.answerInPlace
+          ? async () => {
+              askedInPlace = true;
+              const decided = await this.askPerson(
+                toolName,
+                toolArgs,
+                signal,
+                interaction,
+                fresh,
+                alreadyAllowed,
+                executionId,
+              );
+              // A cancelled turn saves no answer, so a cancel can never become an approval.
+              signal?.throwIfAborted();
+              return decided;
+            }
+          : undefined,
       );
-      if (allowed !== true) this.denials.record(toolName, toolArgs, 'user');
+      if (allowed !== true && !askedInPlace) this.denials.record(toolName, toolArgs, 'user');
       return allowed === true;
     }
+    return this.askPerson(
+      toolName,
+      toolArgs,
+      signal,
+      interaction,
+      fresh,
+      alreadyAllowed,
+      executionId,
+    );
+  }
+
+  /**
+   * Ask the person through the handler or the injected prompt (fail-closed deny without either),
+   * record a refusal, and apply what the answer remembers. One path for every approval, whether the
+   * answer is returned at once or saved as a continuation response.
+   */
+  private async askPerson(
+    toolName: string,
+    toolArgs: TToolArgs,
+    signal: AbortSignal | undefined,
+    interaction: IToolExecutionContext['permissionInteraction'],
+    fresh: boolean,
+    alreadyAllowed: boolean,
+    executionId: string | undefined,
+  ): Promise<boolean> {
     const scope = consentScopeFor(toolName, toolArgs);
     const cancelledBeforeAsking = signal?.aborted === true;
     const hasApprover =
