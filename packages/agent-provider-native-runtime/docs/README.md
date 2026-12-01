@@ -18,6 +18,12 @@ before every turn. A host passes the same directory as `nativeRoot`.
 
 ## CLI entry
 
+The CLI enables this provider only when `NATIVE_RUNTIME_ROOT` names a user-installed runtime root.
+Select it with `"type": "native-runtime"` and reference your credential in the profile, for example
+`"apiKey": "$ENV:NATIVE_RUNTIME_TOKEN"`. This provider needs the macOS process sandbox and the
+CLI checks the installed runtime before running it. Install the runtime and configure the credential
+reference before selecting this profile.
+
 The workspace launcher starts the CLI from source with the built-in provider definitions and the
 native-runtime definition bound to the install root. A scoped install needs both the CLI and the
 native provider:

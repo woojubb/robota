@@ -48,7 +48,7 @@ import type {
 import { createOutputStyleRegistry, loadOutputStylesFromSources } from '@robota-sdk/agent-product/preset';
 import {
   modelStepProviderDefinitions,
-  productProviderDefinitions,
+  conversationProviderDefinitions,
 } from '../product/provider-definitions.js';
 import {
   createWorkspaceWorkflowProject,
@@ -141,7 +141,7 @@ export interface ICliSetup {
   providerDefinitions: readonly TProviderDefinition[];
   /**
    * Whether `providerDefinitions` above came from the caller rather than from
-   * `productProviderDefinitions()`.
+   * the product's conversation registry.
    *
    * Reported rather than re-derived, because it cannot be re-derived. The definitions carry
    * `createProvider` and `probeProfile` — functions — so a downstream reader can compare them with
@@ -305,7 +305,8 @@ export function buildCommandSetup(
       : { skillCommands: options.mcpActivationAdapter.skills.commandSource }),
     outputStyleRegistry,
   };
-  const providerDefinitions = options.providerDefinitions ?? productProviderDefinitions();
+  const providerDefinitions =
+    options.providerDefinitions ?? conversationProviderDefinitions(productRuntime.environment);
   const providerSettingsSources = workspaceComposition.settingsSources;
   const providerSettingsStore = resolveProviderSettingsWriteTarget(
     workspaceComposition.settingsStores,

@@ -1,10 +1,12 @@
 import { isManagedRunProvider, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
+import { createNativeRuntimeProviderDefinition } from '@robota-sdk/agent-provider-native-runtime';
 
 import type { IProviderDefinition, TProviderDefinition } from '@robota-sdk/agent-core';
+import type { TConfigEnvironment } from '@robota-sdk/product-config';
 
 /**
- * The product's provider registry, in one place for the parent session, the commands that read
+ * The product's built-in provider registry, in one place for the parent session, the commands that read
  * provider metadata, and the child-process subagent worker, so all of them build the same providers.
  *
  * It is the built-in set plus one product choice: model-native web search is on for a profile that
@@ -20,6 +22,16 @@ export function productProviderDefinitions(): readonly IProviderDefinition[] {
   return createDefaultProviderDefinitions().map((definition) =>
     definition.nativeWebTools === undefined ? definition : withNativeWebSearchDefault(definition),
   );
+}
+
+/** Only a conversation host can opt in to the managed adapter, using a user-supplied install root. */
+export function conversationProviderDefinitions(
+  environment: TConfigEnvironment,
+): readonly TProviderDefinition[] {
+  const definitions = productProviderDefinitions();
+  const nativeRoot = environment['NATIVE_RUNTIME_ROOT'];
+  if (nativeRoot === undefined || nativeRoot.trim() === '') return definitions;
+  return [...definitions, createNativeRuntimeProviderDefinition({ nativeRoot })];
 }
 
 /** `definition` with `nativeWebTools: { webSearch: true }` filled into profiles that omit the key. */

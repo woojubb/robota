@@ -1,6 +1,7 @@
 import type { IManagedRunProvider, IProviderDefinition } from '@robota-sdk/agent-core';
 
 import { assertSandboxAvailable, isLoopbackDestination } from './native-process.js';
+import { refusal } from './refusal.js';
 import {
   NativeRuntimeProvider,
   type INativeRuntimeProviderOptions,
@@ -24,14 +25,17 @@ export function createNativeRuntimeProviderDefinition(
 ): IProviderDefinition<IManagedRunProvider> {
   return {
     type: NATIVE_RUNTIME_PROVIDER_TYPE,
-    displayName: 'Native runtime (private)',
+    displayName: 'Native runtime',
     description:
       'Runs the pinned local native agent runtime as a managed run under the host journal.',
     category: 'cloud-paid',
     requiresApiKey: true,
+    setupSteps: [],
     destinationEnvironment: [],
     createProvider: (config) => {
       assertSandboxAvailable(config.name);
+      if (!config.apiKeyEnv && config.apiKeyRef === undefined)
+        throw refusal(config.name, 'configure a credential reference using $ENV:VARIABLE_NAME');
       return new NativeRuntimeProvider({
         ...options,
         network:

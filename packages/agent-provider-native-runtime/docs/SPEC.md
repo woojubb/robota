@@ -2,10 +2,9 @@
 
 ## Purpose
 
-A private managed-run provider that drives one pinned, unmodified local native agent runtime under
-the host's durable execution journal. The motivating use runs the owner's own subscription on the
-owner's machine. The package is never published, never bundled into a published artifact and never
-offered to other users.
+A managed-run adapter that drives one pinned, unmodified local native agent runtime under the
+host's durable execution journal. The adapter is a private workspace package that the CLI can
+bundle, and the user supplies the separately installed runtime and their own subscription.
 
 ## Contract
 
@@ -75,10 +74,9 @@ offered to other users.
 
 ## Design decisions
 
-- **Private package, composed by a local host.** The integration is approved for private, local use
-  of the owner's own subscription only, so it lives in a private workspace package that no published
-  package depends on. A source-only workspace launcher supplies its provider definition to the CLI
-  so the adapter can evolve independently of the product entry point.
+- **Opt-in adapter, composed by the host.** A local conversation host may offer the adapter when
+  the user supplies an install root. The provider profile must reference the user's credential and
+  the host selects the adapter without discovering or installing a runtime on the user's behalf.
 - **The runtime is installed outside the workspace.** An owner-local integration must not add its
   cost to every pull request and release: the SDK's per-platform executable is several hundred
   megabytes, and anything in the workspace graph is downloaded by every full install in CI and in

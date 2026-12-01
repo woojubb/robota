@@ -5,7 +5,12 @@ import { composeNativeCli } from '../cli-composition.js';
 import { isLoopbackDestination } from '../native-process.js';
 import { NATIVE_RUNTIME_PROVIDER_TYPE } from '../provider-definition.js';
 
-const PROFILE = { name: 'native-runtime', model: 'model', apiKey: 'token' };
+const PROFILE = {
+  name: 'native-runtime',
+  model: 'model',
+  apiKey: 'token',
+  apiKeyEnv: 'NATIVE_TEST_TOKEN',
+};
 
 describe('the private CLI entry composition', () => {
   it('takes the install root flag out of the arguments the CLI parses', () => {

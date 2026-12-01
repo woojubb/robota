@@ -162,9 +162,44 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     );
 
     expect(setup.callerSuppliedProviderDefinitions).toBe(false);
+    expect(setup.providerDefinitions.some(({ type }) => type === 'native-runtime')).toBe(false);
     expect(
       webSearchEnabled(modelStepProviderDefinitions(setup.providerDefinitions), ANTHROPIC),
     ).toBe(true);
+  });
+
+  it('exposes the native provider only to a conversation configured with a local install root', () => {
+    const productRuntime = createTestProductRuntime('test-product', {
+      HOME: cwd,
+      NATIVE_RUNTIME_ROOT: '/owner/runtime',
+    });
+    const setup = buildCommandSetup(
+      cwd,
+      { noUpdateCheck: true } as unknown as IParsedCliArgs,
+      { productRuntime },
+      '0.0.0-test',
+    );
+    expect(setup.callerSuppliedProviderDefinitions).toBe(false);
+    const native = setup.providerDefinitions.find(({ type }) => type === 'native-runtime');
+    expect(native).toMatchObject({ setupSteps: [] });
+    expect(
+      createProductSubagentComposition(productRuntime).providerDefinitions.some(
+        ({ type }) => type === 'native-runtime',
+      ),
+    ).toBe(false);
+
+    const config = { name: 'native-runtime', model: 'fixture-model', apiKey: 'synthetic-key' };
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    try {
+      expect(() => native?.createProvider(config)).toThrow('no supported process sandbox exists');
+      platform.mockReturnValue('darwin');
+      expect(() => native?.createProvider(config)).toThrow('configure a credential reference');
+      expect(native?.createProvider({ ...config, apiKeyEnv: 'NATIVE_TEST_TOKEN' })).toMatchObject({
+        kind: 'managed-run',
+      });
+    } finally {
+      platform.mockRestore();
+    }
   });
 
   it('applies to the child-process subagent composition the same way', () => {

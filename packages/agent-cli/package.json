@@ -161,6 +161,7 @@
     "@robota-sdk/agent-os": "npm:@robota-sdk/agent-os@3.3.3",
     "@robota-sdk/agent-product": "npm:@robota-sdk/agent-product@3.9.1",
     "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.3.6",
+    "@robota-sdk/agent-provider-native-runtime": "workspace:^",
     "@robota-sdk/agent-provider-replay": "workspace:^",
     "@robota-sdk/agent-remote-pairing": "npm:@robota-sdk/agent-remote-pairing@3.3.0",
     "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.3.1",
