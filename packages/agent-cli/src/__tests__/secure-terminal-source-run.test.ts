@@ -26,9 +26,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { stripVTControlCharacters } from 'node:util';
 
-import { spawn } from '@homebridge/node-pty-prebuilt-multiarch';
 import { FIXTURE_PASSPHRASE } from '@robota-sdk/agent-local-host/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -37,6 +35,7 @@ import {
   createBuiltInBinaryRuntime,
 } from './helpers/product-runtime.js';
 import { enableSecureConversations } from './helpers/secure-product-state.js';
+import { TestTerminal } from './helpers/terminal.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
@@ -84,63 +83,6 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-/** One process on a pseudo-terminal, read as the text a person would see. */
-class Terminal {
-  readonly pty: ReturnType<typeof spawn>;
-  private output = '';
-  private mark = 0;
-  exited: { exitCode: number; signal?: number } | undefined;
-
-  constructor(command: string, args: readonly string[], env: Record<string, string>) {
-    this.pty = spawn(command, [...args], { cwd: repo, env, cols: 120, rows: 40 });
-    this.pty.onData((chunk) => {
-      this.output += chunk;
-    });
-    this.pty.onExit((event) => {
-      this.exited = event;
-    });
-  }
-
-  get pid(): number {
-    return this.pty.pid;
-  }
-
-  /** Everything shown since the last wait matched, as text. */
-  fresh(): string {
-    return stripVTControlCharacters(this.output.slice(this.mark)).replace(/\r/gu, '');
-  }
-
-  all(): string {
-    return stripVTControlCharacters(this.output).replace(/\r/gu, '');
-  }
-
-  async waitFor(pattern: RegExp, timeoutMs = 60_000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (!pattern.test(this.fresh())) {
-      if (Date.now() > deadline) {
-        throw new Error(`no ${String(pattern)} in time; shown:\n${this.fresh().slice(-1500)}`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    this.mark = this.output.length;
-  }
-
-  /** Types `text` and presses Enter a moment later, so the composer reads typing and a submit. */
-  async type(text: string): Promise<void> {
-    this.pty.write(text);
-    await new Promise((resolve) => setTimeout(resolve, 400));
-    this.pty.write('\r');
-  }
-
-  async exit(): Promise<void> {
-    const deadline = Date.now() + 30_000;
-    while (this.exited === undefined && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    if (this.exited === undefined) this.pty.kill();
-  }
-}
-
 /** Every session record sealed in the user's store, with its bytes. */
 function records(): Buffer[] {
   if (!existsSync(sessions)) return [];
@@ -168,12 +110,12 @@ const BARE_READY = /BARE-READY/u;
 describe.skipIf(process.platform === 'win32')('the terminal in secure conversations, from source', () => {
   it('starts without a passphrase, answers, unlocks on /unlock, keeps its inspector closed and locks on /lock', async () => {
     rmSync(path.join(state, 'secure-v1'), { recursive: true, force: true });
-    const terminal = new Terminal(launcher, LAUNCH_ARGUMENTS, {
+    const terminal = new TestTerminal(launcher, LAUNCH_ARGUMENTS, {
       ...createBuiltInBinaryEnvironment(home),
       NODE_OPTIONS: INSPECTOR_PORT_OPTION,
       TERM: 'xterm-256color',
       NO_COLOR: '1',
-    });
+    }, repo);
     try {
       await terminal.waitFor(/Type a message or \/help/u, 120_000);
       expect(terminal.all()).not.toMatch(/passphrase/iu);
@@ -216,12 +158,12 @@ describe.skipIf(process.platform === 'win32')('the terminal in secure conversati
 
   it('asks for no passphrase when a same-user signal landed before the entry held it', async () => {
     rmSync(releaseEntry, { force: true });
-    const terminal = new Terminal(launcher, LAUNCH_ARGUMENTS, {
+    const terminal = new TestTerminal(launcher, LAUNCH_ARGUMENTS, {
       ...createBuiltInBinaryEnvironment(home),
       NODE_OPTIONS: `${INSPECTOR_PORT_OPTION} --import=${pathToFileURL(parkBeforeEntry).href}`,
       TERM: 'xterm-256color',
       NO_COLOR: '1',
-    });
+    }, repo);
     try {
       // The entry has not run, so nothing holds the signal: the inspector it opens survives the
       // entry's own hardening, which comes after, and stays open for the life of the process.
@@ -236,12 +178,12 @@ describe.skipIf(process.platform === 'win32')('the terminal in secure conversati
   }, 300_000);
 
   it('asks for no passphrase when the launch itself opened the inspector', async () => {
-    const terminal = new Terminal(launcher, LAUNCH_ARGUMENTS, {
+    const terminal = new TestTerminal(launcher, LAUNCH_ARGUMENTS, {
       ...createBuiltInBinaryEnvironment(home),
       NODE_OPTIONS: INSPECTOR_AT_LAUNCH_OPTION,
       TERM: 'xterm-256color',
       NO_COLOR: '1',
-    });
+    }, repo);
     try {
       await terminal.waitFor(BANNER, 30_000);
       await expectNoPassphraseAskedThenExit(terminal);
@@ -251,10 +193,11 @@ describe.skipIf(process.platform === 'win32')('the terminal in secure conversati
   }, 300_000);
 
   it('is the control that can fail: a bare Node process with the same options opens its inspector on that signal', async () => {
-    const bare = new Terminal(
+    const bare = new TestTerminal(
       process.execPath,
       ['-e', "process.stdout.write('BARE-READY\\n'); setInterval(() => {}, 1000)"],
       { ...createBuiltInBinaryEnvironment(home), NODE_OPTIONS: INSPECTOR_PORT_OPTION },
+      repo,
     );
     try {
       await bare.waitFor(BARE_READY, 30_000);
@@ -267,7 +210,7 @@ describe.skipIf(process.platform === 'win32')('the terminal in secure conversati
 });
 
 /** Asks for the unlock in a process with an inspector open, and finds the refusal and no prompt. */
-async function expectNoPassphraseAskedThenExit(terminal: Terminal): Promise<void> {
+async function expectNoPassphraseAskedThenExit(terminal: TestTerminal): Promise<void> {
   await terminal.waitFor(/Type a message or \/help/u, 120_000);
   await terminal.type('/unlock');
   await terminal.waitFor(/debugger inspector open/u, 30_000);
