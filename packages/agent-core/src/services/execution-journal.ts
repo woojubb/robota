@@ -145,6 +145,76 @@ export async function commitManagedToolFrame(
   return structuredClone(record.response);
 }
 
+/** Verify a managed turn's acknowledged actions against the saved final conversation. */
+export function assertSettledManagedExecution(
+  records: readonly TExecutionJournalRecord[],
+  input: {
+    executionId: string;
+    sessionId: string;
+    cwd: string;
+    provider: string;
+    model: string;
+    history: readonly TUniversalMessage[];
+    tools: readonly IToolSchema[];
+    settledActions: readonly string[];
+    frameIds: readonly string[];
+  },
+): void {
+  assertRawJournalPolicyRecords(records);
+  let segment: TExecutionJournalRecord[] = [];
+  const actions: string[] = [];
+  const frames: string[] = [];
+  const conflict = () =>
+    new ExecutionRecoveryError(
+      'EXECUTION_RECOVERY_CONFLICT',
+      'Managed restart checkpoint does not match the settled execution',
+    );
+  const checkSettlement = (history: readonly TUniversalMessage[]): void => {
+    const first = segment[0];
+    if (first?.kind !== 'managed-frame') return;
+    const batch = recoverToolBatch(segment, input.executionId, first.callId);
+    if (first.response.toolCalls.some((call) => !batch.actions.get(call.id)?.result))
+      throw conflict();
+    assertManagedFrameHistory(batch, history);
+  };
+  for (const record of records) {
+    if (record.executionId !== input.executionId) throw conflict();
+    if (record.kind === 'managed-frame') {
+      checkSettlement(record.checkpoint.messages);
+      const owner = record.checkpoint.owner;
+      if (
+        owner?.kind !== 'agent-session' ||
+        owner.version !== 1 ||
+        owner.state.sessionId !== input.sessionId ||
+        owner.state.cwd !== input.cwd ||
+        owner.state.executionId !== input.executionId ||
+        record.providerId !== input.provider ||
+        record.modelId !== input.model ||
+        !isUniversalValueEqual(record.tools, input.tools)
+      )
+        throw conflict();
+      frames.push(record.response.id);
+      segment = [record];
+    } else {
+      const first = segment[0];
+      if (
+        first?.kind !== 'managed-frame' ||
+        !('parentCallId' in record) ||
+        record.parentCallId !== first.callId
+      )
+        throw conflict();
+      if (record.kind === 'tool-result') actions.push(record.actionId);
+      segment.push(record);
+    }
+  }
+  checkSettlement(input.history.slice(0, -1));
+  if (
+    !isUniversalValueEqual(actions, input.settledActions) ||
+    !isUniversalValueEqual(frames, input.frameIds)
+  )
+    throw conflict();
+}
+
 /** Deliberately projects data fields so local callbacks and transport secrets cannot enter the journal. */
 function modelOptions(options: IChatOptions): TJournalModelOptions {
   return {

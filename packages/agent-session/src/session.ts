@@ -14,6 +14,7 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { SessionBase } from './session-base.js';
+import { createManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
 import { assertModelStepHelper } from './managed-helper.js';
 import type { IManagedTurnFence } from './managed-continuation.js';
 import {
@@ -290,7 +291,9 @@ export class Session extends SessionBase {
   private async runTurn(
     message: string,
     rawInput: string | undefined,
-    value: ISessionRunOptions | undefined,
+    value:
+      | (ISessionRunOptions & Pick<ISessionRecoverableRunOptions, 'sealManagedCheckpoint'>)
+      | undefined,
     checkpointedApprovals: boolean,
   ): Promise<string> {
     const options = value ? { ...value } : undefined;
@@ -394,16 +397,35 @@ export class Session extends SessionBase {
       this.setPending(undefined);
       this.commitConversation();
       this.messageCount += 1;
-      // The turn is committed; recording its continuation does no I/O and cannot fail the turn.
-      if (managedProvider?.continuation === 'live-process')
-        this.managedContinuation.commit(fence!, {
+      if (managedProvider?.continuation === 'live-process') {
+        const history = this.agent.getHistory();
+        const tools = this.agent.getOfferedToolSchemas();
+        const settled = { settledActions: [...settledActions], frameIds: [...settledFrames] };
+        const binding = this.managedContinuation.commit(fence!, {
           provider: this.aiProvider,
           model: this.model,
-          history: this.agent.getHistory(),
-          tools: this.agent.getOfferedToolSchemas(),
-          settledActions: [...settledActions],
-          frameIds: [...settledFrames],
+          history,
+          tools,
+          ...settled,
         });
+        const seal = options?.sealManagedCheckpoint;
+        if (binding && managedProvider.captureRestartPosition && seal && hostJournal?.read) {
+          try {
+            const checkpoint = await createManagedRestartCheckpoint({
+              snapshot: this.getConversationSnapshot(),
+              provider: managedProvider,
+              model: this.model,
+              binding,
+              tools,
+              readJournal: hostJournal.read.bind(hostJournal),
+              ...settled,
+            });
+            if (checkpoint && this.managedContinuation.isCurrent(binding)) await seal(checkpoint);
+          } catch {
+            // The turn is already saved. If restart cannot be attested, keep only live continuation.
+          }
+        }
+      }
       return response;
     } catch (error) {
       if (error instanceof ExecutionSuspendedError) {

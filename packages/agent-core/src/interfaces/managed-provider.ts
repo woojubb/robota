@@ -36,6 +36,12 @@ export interface IManagedTurnInput {
   >;
 }
 
+/** Opaque transcript identity made of the native session and message identifiers. */
+export interface IManagedRestartPosition {
+  readonly nativeSessionId: string;
+  readonly nativeMessageId: string;
+}
+
 /** The committed host prefix a live native process may continue from. */
 export interface IManagedConnectionBinding {
   version: 1;
@@ -92,6 +98,11 @@ export interface IManagedRunProvider {
   readonly version: string;
   /** Opts in to continuing committed turns on one live process; without it only a fresh conversation runs. */
   readonly continuation?: 'live-process';
+  /**
+   * Optionally identify the native prefix matching this newly committed host binding. Called only
+   * after the host's conversation save is acknowledged. Omit a position the adapter cannot prove.
+   */
+  captureRestartPosition?(committed: IManagedConnectionBinding): IManagedRestartPosition | undefined;
   /**
    * Declares that the native process never carries, observes or alters the host's separate
    * helper requests (permission classification, naming): they run on an explicit model-step

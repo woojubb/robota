@@ -96,6 +96,7 @@ export type {
   IManagedTurnHost,
   IManagedTurnAdmission,
   IManagedConnectionBinding,
+  IManagedRestartPosition,
   IManagedRunProvider,
   IModelStepProvider,
   TDiscriminatedExecutionProvider,

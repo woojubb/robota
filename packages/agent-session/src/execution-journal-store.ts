@@ -1,4 +1,5 @@
 import type { IRecoverableExecutionJournal } from '@robota-sdk/agent-core';
+import type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
 
 /**
  * How a journaled execution ended. A host seals an execution once nothing will append to it again:
@@ -14,6 +15,7 @@ export interface IExecutionSeal {
   readonly note?: string;
   /** How many complete records the journal held when it was sealed. */
   readonly records: number;
+  readonly managedCheckpoint?: IManagedRestartCheckpoint;
 }
 
 export type TExecutionJournalStoreErrorCode =
@@ -51,11 +53,16 @@ export interface ISessionExecutionJournal extends IRecoverableExecutionJournal {
   unresolved(): Promise<readonly string[]>;
   /**
    * Refuse every further append and record how the execution ended. Sealing again with the same
-   * reason is a no-op that returns the first seal; a different reason is refused.
+   * reason returns the first seal. A different reason or an attempt to change its committed
+   * managed checkpoint is refused.
    */
   seal(
     executionId: string,
-    outcome: { reason: TExecutionSealReason; note?: string },
+    outcome: {
+      reason: TExecutionSealReason;
+      note?: string;
+      managedCheckpoint?: IManagedRestartCheckpoint;
+    },
   ): Promise<IExecutionSeal>;
   sealOf(executionId: string): Promise<IExecutionSeal | undefined>;
 }

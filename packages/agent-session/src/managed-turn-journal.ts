@@ -42,7 +42,15 @@ export async function runJournaledTurn(
   try {
     result = await session.runRecoverable(
       message,
-      { ...options, executionJournal: tracked },
+      {
+        ...options,
+        executionJournal: tracked,
+        sealManagedCheckpoint: async (managedCheckpoint) => {
+          const { executionId } = managedCheckpoint;
+          await journal.seal(executionId, { reason: 'completed', managedCheckpoint });
+          executions.delete(executionId);
+        },
+      },
       rawInput,
     );
   } catch (error) {

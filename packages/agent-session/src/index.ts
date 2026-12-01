@@ -11,6 +11,7 @@ export type {
 export { Session } from './session.js';
 export { ExecutionJournalStoreError } from './execution-journal-store.js';
 export { abandonUnresolvedExecutions, runJournaledTurn } from './managed-turn-journal.js';
+export type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
 export type { IAbandonedExecutions } from './managed-turn-journal.js';
 export type {
   IExecutionJournalStore,

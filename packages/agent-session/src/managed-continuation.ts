@@ -118,6 +118,10 @@ export class ManagedContinuation {
     return fence(prior.binding);
   }
 
+  isCurrent(binding: IManagedConnectionBinding): boolean {
+    return isUniversalValueEqual(this.live?.binding, binding);
+  }
+
   /** A live connection stays unusable until its turn commits; a failed turn leaves it so. */
   begin(provider: IManagedRunProvider): void {
     if (provider.continuation !== 'live-process') return;
@@ -136,7 +140,7 @@ export class ManagedContinuation {
       settledActions: readonly string[];
       frameIds: readonly string[];
     },
-  ): void {
+  ): IManagedConnectionBinding | undefined {
     if (fence.epoch !== this.epoch) return;
     const actionFrontier = [...fence.binding.actionFrontier, ...committed.settledActions];
     const frameIds = [...fence.binding.frameIds, ...committed.frameIds];
@@ -158,5 +162,6 @@ export class ManagedContinuation {
       },
     };
     this.poisoned = false;
+    return structuredClone(this.live.binding);
   }
 }

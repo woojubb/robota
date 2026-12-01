@@ -212,10 +212,11 @@ A session runs one turn at a time:
   effect never started, and abandonment must acknowledge its configured checkpoint before returning.
 - The durable journal is append-only and acknowledges an append only after the line is on the
   device, so an effect that starts after its admitting record was acknowledged is never absent
-  from it. An execution ends by being sealed, which refuses every later append; an execution that
-  holds records and was never sealed is one a crash interrupted, and its effects are unproven. A
-  journal that cannot be read in full is refused, not repaired: nothing truncates history that may hold the only
-  proof of a dispatched effect. Abandoning such an execution seals it without opening it, so the
+  from it. An execution ends by being sealed, which refuses every later append. Evidence of a managed
+  restart position is sealed only for a saved conversation with accounted-for tool effects. An
+  execution that holds records and was never sealed is one a crash interrupted, and its effects are
+  unproven. A journal that cannot be read in full is refused, not repaired: nothing truncates history
+  that may hold the only proof of a dispatched effect. Abandoning such an execution seals it without opening it, so the
   bytes stay for inspection and it can never be resumed. A host that seals its stored artifacts
   has no sealed journal, and the store refuses to be built for it rather than write a sealed
   session's conversation in plain text.

@@ -8,7 +8,7 @@ export * from './interfaces';
 export { snapshotToolProvenance, withToolProvenance } from './utils/tool-provenance';
 export * from './abstracts';
 export * from './utils';
-export { callJournaledProvider } from './services/execution-journal';
+export { assertSettledManagedExecution, callJournaledProvider } from './services/execution-journal';
 export { assertRawJournalPolicyRecords } from './services/execution-batch-policy';
 
 // Schema utilities: Zod→JSON-schema conversion (SSOT), structured output, closure
