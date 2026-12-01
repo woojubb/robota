@@ -44,11 +44,11 @@ export function respond(
   if (provider === 'openai') {
     const toolCalls = hasTools
       ? steps.map((entry, index) => ({
-            index,
-            id: entry.id,
-            type: 'function',
-            function: { name: entry.name, arguments: JSON.stringify(entry.args) },
-          }))
+          index,
+          id: entry.id,
+          type: 'function',
+          function: { name: entry.name, arguments: JSON.stringify(entry.args) },
+        }))
       : undefined;
     const message = {
       role: 'assistant',
@@ -76,6 +76,36 @@ export function respond(
     response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
     return;
   }
+  respondAnthropic(response, { round, steps, finalContent });
+}
+
+type AnthropicUsage = {
+  input_tokens?: number;
+  output_tokens: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cost?: number;
+};
+
+export function respondAnthropic(
+  response: ServerResponse,
+  {
+    round,
+    model = 'fixture-model',
+    steps = [],
+    finalContent = 'Done',
+    startUsage = { input_tokens: 1, output_tokens: 0 },
+    finalUsage = { output_tokens: 1 },
+  }: {
+    round: number;
+    model?: string;
+    steps?: Step[];
+    finalContent?: string;
+    startUsage?: AnthropicUsage;
+    finalUsage?: AnthropicUsage;
+  },
+): void {
+  const hasTools = steps.length > 0;
   const events = [
     {
       type: 'message_start',
@@ -83,34 +113,34 @@ export function respond(
         id: `reply-${round}`,
         type: 'message',
         role: 'assistant',
-        model: 'fixture-model',
+        model,
         content: [],
         stop_reason: null,
         stop_sequence: null,
-        usage: { input_tokens: 1, output_tokens: 0 },
+        usage: startUsage,
       },
     },
     ...(hasTools ? steps : [undefined]).flatMap((entry, index) => [
-    {
-      type: 'content_block_start',
-      index,
-      content_block: entry
-        ? { type: 'tool_use', id: entry.id, name: entry.name, input: {} }
-        : { type: 'text', text: '' },
-    },
-    {
-      type: 'content_block_delta',
-      index,
-      delta: entry
-        ? { type: 'input_json_delta', partial_json: JSON.stringify(entry.args) }
-        : { type: 'text_delta', text: finalContent },
-    },
-    { type: 'content_block_stop', index },
+      {
+        type: 'content_block_start',
+        index,
+        content_block: entry
+          ? { type: 'tool_use', id: entry.id, name: entry.name, input: {} }
+          : { type: 'text', text: '' },
+      },
+      {
+        type: 'content_block_delta',
+        index,
+        delta: entry
+          ? { type: 'input_json_delta', partial_json: JSON.stringify(entry.args) }
+          : { type: 'text_delta', text: finalContent },
+      },
+      { type: 'content_block_stop', index },
     ]),
     {
       type: 'message_delta',
       delta: { stop_reason: hasTools ? 'tool_use' : 'end_turn', stop_sequence: null },
-      usage: { output_tokens: 1 },
+      usage: finalUsage,
     },
     { type: 'message_stop' },
   ];
