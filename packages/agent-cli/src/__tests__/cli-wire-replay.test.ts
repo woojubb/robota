@@ -317,7 +317,7 @@ it.skipIf(process.platform === 'win32')(
         await tui.waitFor(/CANCELLABLE_REPLY/u);
         tui.pty.write('\x1b');
         await vi.waitFor(() => expect(disconnected).toBe(true), { timeout: 5_000 });
-        await tui.waitFor(READY, 10_000);
+        await tui.waitFor(/^ *Idle +\|/mu, 10_000);
         await tui.type(prompts.followup);
         await tui.waitFor(/FOLLOWUP_TERMINAL_OK[\s\S]*Type a message or \/help/u);
         tui.pty.kill('SIGTERM');
