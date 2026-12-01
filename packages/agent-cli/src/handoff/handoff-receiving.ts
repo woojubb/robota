@@ -63,7 +63,7 @@ export interface IHandoffArrival {
   /** Names the sender's directory for what is kept aside. */
   readonly senderDirectory: string;
   /** The connection's authority; it asks the operator here about every hand-off. */
-  readonly authority: ConnectionAuthority;
+  readonly authority: Pick<ConnectionAuthority, 'authorize'>;
 }
 
 /**

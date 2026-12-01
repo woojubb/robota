@@ -31,7 +31,7 @@ function summary(manifest: IHandoffManifest, deviceLabel: string): string {
  * never asked before the proof.
  */
 export function createHandoffConsent(options: {
-  readonly authority: ConnectionAuthority;
+  readonly authority: Pick<ConnectionAuthority, 'authorize'>;
   /** This machine's name, so the question says where the session would land. */
   readonly deviceLabel: string;
   /** Aborted when the connection goes away: the question is withdrawn and the answer is no. */
