@@ -187,6 +187,9 @@ export interface IChatOptions extends IProviderSpecificOptions {
    *  sends no reasoning text never calls it. Where the model reasons in separate pieces, each later
    *  piece starts on a new paragraph (`\n\n`), so the deltas read as paragraphs when concatenated. */
   onThinkingDelta?: TThinkingDeltaCallback;
+  /** Signal a complete generation before independently bounded provider bookkeeping.
+   *  Ends the inference idle guard while retaining caller cancellation. */
+  onInferenceComplete?: () => void;
   /** Callback for provider-owned native SDK request/response/stream payload capture. */
   onProviderNativeRawPayload?: TProviderNativeRawPayloadCallback;
   /** AbortSignal for cancelling the provider call */
