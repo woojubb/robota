@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import {
+  calculateModelCost,
+  clearRegisteredModelPrices,
+  registerModelPrices,
+} from '@robota-sdk/agent-core';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   buildResult,
@@ -6,6 +11,7 @@ import {
   createSourceUsageSummaryEntry,
   createUsageObservationEntry,
 } from '../interactive-session-execution.js';
+import { attributeTurnModels } from '../interactive-session-usage-observation.js';
 
 import type { IContextWindowState, TUniversalMessage } from '@robota-sdk/agent-core';
 
@@ -15,6 +21,28 @@ const CONTEXT_STATE: IContextWindowState = {
   usedPercentage: 15,
   remainingPercentage: 85,
 };
+
+beforeEach(() => {
+  registerModelPrices(
+    { id: 'main-model', inputPerMillion: 2.5, outputPerMillion: 10 },
+    { id: 'small-model', inputPerMillion: 0.15, outputPerMillion: 0.6 },
+    { id: 'plain-model', inputPerMillion: 2, outputPerMillion: 10 },
+    {
+      id: 'cached-model',
+      inputPerMillion: 2,
+      outputPerMillion: 10,
+      cacheReadPerMillion: 0.2,
+      cacheWritePerMillion: 2.5,
+    },
+    {
+      id: 'tiered-model',
+      inputPerMillion: 0.1,
+      outputPerMillion: 0.5,
+      longPrompt: { aboveInputTokens: 100_000, inputPerMillion: 0.5, outputPerMillion: 2.5 },
+    },
+  );
+});
+afterEach(() => clearRegisteredModelPrices());
 
 describe('interactive session usage summaries', () => {
   it('extracts exact provider usage from completed assistant messages', () => {
@@ -64,15 +92,15 @@ describe('interactive session usage summaries', () => {
       },
     ];
 
-    // gpt-4o = $2.5/M input, $10/M output → (100/1e6)*2.5 + (50/1e6)*10 = 0.00075.
-    const result = buildResult('done', sessionHistory, [], 0, CONTEXT_STATE, undefined, 'gpt-4o', [{
+    // main-model = $2.5/M input, $10/M output → (100/1e6)*2.5 + (50/1e6)*10 = 0.00075.
+    const result = buildResult('done', sessionHistory, [], 0, CONTEXT_STATE, undefined, 'main-model', [{
       callId: '123e4567-e89b-42d3-a456-426614174000',
       round: 1,
       startedAt: new Date().toISOString(),
       endedAt: new Date().toISOString(),
       outcome: 'success',
       disposition: 'invoked',
-      modelId: 'gpt-4o',
+      modelId: 'main-model',
       usageProvenance: 'complete',
       promptTokens: 100,
       completionTokens: 50,
@@ -90,13 +118,34 @@ describe('interactive session usage summaries', () => {
       { id: 'a2', role: 'assistant', content: 'second', state: 'complete', timestamp: new Date(), metadata: { usageObservationId: 'turn-1', round: 2, inputTokens: 200, outputTokens: 100 } },
     ];
     const calls = [
-      { callId: '123e4567-e89b-42d3-a456-426614174000', round: 1, startedAt: stamp, endedAt: stamp, outcome: 'success' as const, disposition: 'invoked' as const, modelId: 'gpt-4o', usageProvenance: 'complete' as const, promptTokens: 100, completionTokens: 50, totalTokens: 150 },
-      { callId: '223e4567-e89b-42d3-a456-426614174000', round: 2, startedAt: stamp, endedAt: stamp, outcome: 'success' as const, disposition: 'invoked' as const, modelId: 'gpt-4o-mini', usageProvenance: 'complete' as const, promptTokens: 200, completionTokens: 100, totalTokens: 300 },
+      { callId: '123e4567-e89b-42d3-a456-426614174000', round: 1, startedAt: stamp, endedAt: stamp, outcome: 'success' as const, disposition: 'invoked' as const, modelId: 'main-model', usageProvenance: 'complete' as const, promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+      { callId: '223e4567-e89b-42d3-a456-426614174000', round: 2, startedAt: stamp, endedAt: stamp, outcome: 'success' as const, disposition: 'invoked' as const, modelId: 'small-model', usageProvenance: 'complete' as const, promptTokens: 200, completionTokens: 100, totalTokens: 300 },
     ];
-    const result = buildResult('done', sessionHistory, [], 0, CONTEXT_STATE, undefined, 'gpt-4o', calls);
+    const result = buildResult('done', sessionHistory, [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
     expect(result.usage).toMatchObject({ promptTokens: 300, completionTokens: 150, totalTokens: 450, costStatus: 'estimated' });
     expect(result.usage?.costUsd).toBeCloseTo(0.00084, 8);
-    expect(buildResult('done', sessionHistory, [], 0, CONTEXT_STATE, undefined, 'gpt-4o', [calls[0]!]).usage?.costStatus).toBe('unknown');
+    expect(buildResult('done', sessionHistory, [], 0, CONTEXT_STATE, undefined, 'main-model', [calls[0]!]).usage?.costStatus).toBe('unknown');
+  });
+
+  it('prices a cached call at the cache rates and leaves an inconsistent one unpriced', () => {
+    const stamp = new Date().toISOString();
+    const history: TUniversalMessage[] = [
+      { id: 'a1', role: 'assistant', content: 'x', state: 'complete', timestamp: new Date(), metadata: { usageObservationId: 'turn-1', round: 1, inputTokens: 1_000, outputTokens: 100 } },
+    ];
+    const call = (cache: { cacheReadTokens?: number; cacheWriteTokens?: number }) => ({
+      callId: '123e4567-e89b-42d3-a456-426614174000', round: 1, startedAt: stamp, endedAt: stamp,
+      outcome: 'success' as const, disposition: 'invoked' as const, modelId: 'cached-model',
+      usageProvenance: 'complete' as const, promptTokens: 1_000, completionTokens: 100, totalTokens: 1_100,
+      ...cache,
+    });
+    const cached = buildResult('done', history, [], 0, CONTEXT_STATE, undefined, 'cached-model', [
+      call({ cacheReadTokens: 800, cacheWriteTokens: 100 }),
+    ]);
+    expect(cached.usage?.costUsd).toBeCloseTo((100 * 2 + 800 * 0.2 + 100 * 2.5 + 100 * 10) / 1_000_000, 10);
+    const inconsistent = buildResult('done', history, [], 0, CONTEXT_STATE, undefined, 'cached-model', [
+      call({ cacheReadTokens: 800, cacheWriteTokens: 300 }),
+    ]);
+    expect(inconsistent.usage?.costStatus).toBe('unknown');
   });
 
   it('does not persist a non-finite estimate from an unrecognized model key', () => {
@@ -253,5 +302,47 @@ describe('interactive session usage summaries', () => {
       completionTokens: 5,
       totalTokens: 15,
     });
+  });
+});
+
+describe('attributeTurnModels pricing', () => {
+  it('prices each call of a multi-model turn at its cache rates', () => {
+    const call = (modelId: string, cacheReadTokens?: number) => ({
+      outcome: 'success',
+      disposition: 'invoked',
+      providerId: 'vendor',
+      modelId,
+      usageProvenance: 'complete',
+      promptTokens: 1_000,
+      completionTokens: 100,
+      ...(cacheReadTokens !== undefined && { cacheReadTokens }),
+    });
+    const { modelShares } = attributeTurnModels([call('cached-model', 900), call('plain-model')]);
+    const cached = modelShares?.find((share) => share.modelId === 'cached-model');
+    expect(cached?.costUsd).toBeCloseTo((100 * 2 + 900 * 0.2 + 100 * 10) / 1_000_000, 10);
+  });
+
+  it('prices each call on its own so a tiered model is not charged the long-prompt rate for a summed total', () => {
+    const call = (modelId: string) => ({
+      outcome: 'success',
+      disposition: 'invoked',
+      providerId: 'anthropic',
+      modelId,
+      usageProvenance: 'complete',
+      promptTokens: 60_000,
+      completionTokens: 1_000,
+    });
+
+    const { modelShares } = attributeTurnModels([
+      call('tiered-model'),
+      call('tiered-model'),
+      call('plain-model'),
+    ]);
+
+    const haiku = modelShares?.find((share) => share.modelId === 'tiered-model');
+    const perCall = calculateModelCost('tiered-model', 60_000, 1_000) as number;
+    expect(haiku?.promptTokens).toBe(120_000);
+    expect(haiku?.costUsd).toBeCloseTo(perCall * 2, 10);
+    expect(haiku?.costUsd).toBeLessThan(calculateModelCost('tiered-model', 120_000, 2_000)!);
   });
 });

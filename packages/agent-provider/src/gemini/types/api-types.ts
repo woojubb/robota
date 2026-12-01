@@ -158,6 +158,12 @@ export interface IGoogleUsageMetadata {
   promptTokenCount: number;
   candidatesTokenCount: number;
   totalTokenCount: number;
+  /** The part of the prompt served from cached content. */
+  cachedContentTokenCount?: number;
+  /** Thought tokens of a thinking model: billed as output and included in `totalTokenCount`. */
+  thoughtsTokenCount?: number;
+  /** Prompt tokens added by tool results. */
+  toolUsePromptTokenCount?: number;
 }
 
 // Streaming Types

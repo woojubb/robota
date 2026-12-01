@@ -15,7 +15,13 @@ describe('forced-summary provider lifecycle', () => {
             role: 'assistant',
             content: 'private summary',
             metadata: { usageProvenance: 'complete' },
-            usage: { promptTokens: 20, completionTokens: 5, totalTokens: 25 },
+            usage: {
+              promptTokens: 20,
+              completionTokens: 5,
+              totalTokens: 25,
+              cacheReadTokens: 10,
+              cacheWriteTokens: 4,
+            },
           }),
         },
         currentInfo: { provider: 'anthropic' },
@@ -38,6 +44,8 @@ describe('forced-summary provider lifecycle', () => {
       promptTokens: 20,
       completionTokens: 5,
       totalTokens: 25,
+      cacheReadTokens: 10,
+      cacheWriteTokens: 4,
     });
     expect(addAssistantMessage).toHaveBeenCalledWith(
       'private summary',

@@ -145,6 +145,61 @@ describe('executeRun real-time context updates', () => {
     });
   });
 
+  it('forwards cache read and write counts that fit in the prompt, and neither when they do not', async () => {
+    const { agent, run } = createFakeConversationAgent(0);
+    const completion = {
+      round: 1,
+      startedAt: '2026-09-24T00:00:59.100Z',
+      endedAt: '2026-09-24T00:00:59.900Z',
+      outcome: 'success',
+      usageProvenance: 'complete',
+      promptTokens: 100,
+      completionTokens: 50,
+      totalTokens: 150,
+    };
+    const variants: Array<Record<string, unknown>> = [
+      { cacheReadTokens: 60, cacheWriteTokens: 40 },
+      { cacheReadTokens: 60, cacheWriteTokens: 41 },
+      { cacheReadTokens: -1 },
+      { cacheWriteTokens: 1.5 },
+      { cacheReadTokens: 30 },
+    ];
+    run.mockImplementation(
+      async (
+        _message: string,
+        options?: { onExecutionEvent?: (event: string, data: Record<string, unknown>) => void },
+      ) => {
+        for (const variant of variants) {
+          options?.onExecutionEvent?.('provider_call_completed', { ...completion, ...variant });
+        }
+        options?.onExecutionEvent?.('provider_call_completed', {
+          ...completion,
+          usageProvenance: 'partial',
+          cacheReadTokens: 10,
+        });
+        return 'done';
+      },
+    );
+    const ctx = createContext(agent, () => {});
+    const emit = vi.fn();
+    ctx.emitProviderCallCompleted = emit;
+
+    await executeRun('hello', undefined, ctx, new AbortController().signal);
+
+    const forwarded = emit.mock.calls.map(([observation]) => ({
+      read: observation.cacheReadTokens,
+      write: observation.cacheWriteTokens,
+    }));
+    expect(forwarded).toEqual([
+      { read: 60, write: 40 },
+      { read: undefined, write: undefined },
+      { read: undefined, write: undefined },
+      { read: undefined, write: undefined },
+      { read: 30, write: undefined },
+      { read: undefined, write: undefined },
+    ]);
+  });
+
   it('forwards providerRequestId only for an invoked call, never a non-string value', async () => {
     const { agent, run } = createFakeConversationAgent(0);
     run.mockImplementation(

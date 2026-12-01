@@ -1,15 +1,17 @@
-import { calculateModelCost } from '@robota-sdk/agent-core';
+import { calculateModelCost, lookupModelPrice } from '@robota-sdk/agent-core';
 
 /**
- * Returns USD cost, or undefined if the model is not in the pricing table.
- * Delegates to the agent-core pricing SSOT (`calculateModelCost`); this package owns only the
- * command-facing display helpers below.
+ * Returns the USD cost of a usage record's token totals, or undefined if the model is not in the
+ * price registry. Delegates to agent-core (`calculateModelCost`); this package owns
+ * only the command-facing display helpers below. A model priced by one request's prompt length has
+ * no cost from a total that may span several requests, so it stays unpriced rather than overstated.
  */
 export function calculateCost(
   modelId: string,
   inputTokens: number,
   outputTokens: number,
 ): number | undefined {
+  if (lookupModelPrice(modelId)?.longPrompt !== undefined) return undefined;
   return calculateModelCost(modelId, inputTokens, outputTokens);
 }
 

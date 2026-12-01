@@ -7,14 +7,16 @@ export interface IAnthropicUsageCounts {
   outputTokens: number;
   /** The part of `inputTokens` served from the prompt cache; present only when the API reported it. */
   cacheReadTokens?: number;
+  /** The part of `inputTokens` written into the prompt cache; present only when the API reported it. */
+  cacheWriteTokens?: number;
 }
 
 /**
  * Count one call's usage the way agent-core records it.
  *
  * The API reports `input_tokens` as the uncached remainder of the prompt and the cache read and
- * cache write beside it, while the recorded input is the whole prompt with the cache read a subset
- * of it. Adding the parts back keeps the recorded prompt size and the cache read consistent, so a
+ * cache write beside it, while the recorded input is the whole prompt with the cache read and write
+ * subsets of it. Adding the parts back keeps the recorded prompt size and the cache read consistent, so a
  * prompt that starts hitting the cache does not look as small as its uncached tail.
  */
 export function countAnthropicUsage(usage: IAnthropicUsage): IAnthropicUsageCounts {
@@ -24,6 +26,7 @@ export function countAnthropicUsage(usage: IAnthropicUsage): IAnthropicUsageCoun
     inputTokens: usage.input_tokens + (cacheRead ?? 0) + (cacheWrite ?? 0),
     outputTokens: usage.output_tokens,
     ...(cacheRead !== undefined && { cacheReadTokens: cacheRead }),
+    ...(cacheWrite !== undefined && { cacheWriteTokens: cacheWrite }),
   };
 }
 

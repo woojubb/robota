@@ -1,5 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
-import { ArtifactLockedError, calculateModelCost } from '@robota-sdk/agent-core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ArtifactLockedError,
+  calculateModelCost,
+  clearRegisteredModelPrices,
+  registerModelPrices,
+} from '@robota-sdk/agent-core';
 import type {
   ICommandCostBudget,
   ICommandCostBudgetAdapter,
@@ -65,6 +70,11 @@ function createCommandContext() {
 }
 
 describe('createSessionCommandModule', () => {
+  beforeEach(() => {
+    registerModelPrices({ id: 'main-model', inputPerMillion: 3, outputPerMillion: 15 });
+  });
+  afterEach(() => clearRegisteredModelPrices());
+
   it('provides clear metadata and user-only executable command from one module owner', () => {
     const module = createSessionCommandModule();
     const command = module.systemCommands?.find((item) => item.name === 'clear');
@@ -439,7 +449,7 @@ describe('createSessionCommandModule', () => {
     expect(result?.message).toContain('not yet available');
   });
 
-  function costContext(records: readonly ISessionUsageRecord[], modelId = 'claude-sonnet-4-5') {
+  function costContext(records: readonly ISessionUsageRecord[], modelId = 'main-model') {
     const runtime = { ...createRuntime(), getModelId: () => modelId };
     return { ...createCommandContext(), getSession: () => runtime, getSessionUsage: () => records };
   }
@@ -471,14 +481,14 @@ describe('createSessionCommandModule', () => {
   });
 
   it('totals main and advisor usage, pricing the advisor on its own model', async () => {
-    const own = calculateModelCost('claude-sonnet-4-5', 40_000, 10_000)!;
+    const own = calculateModelCost('main-model', 40_000, 10_000)!;
     const result = await cost([{ promptTokens: 40_000, completionTokens: 10_000 }, advisorRecord]);
     const data = result?.data as Record<string, unknown>;
 
     expect(data.inputTokens).toBe(45_000);
     expect(data.outputTokens).toBe(12_000);
     expect(data.estimatedCostUsd).toBeCloseTo(own + 1.5, 10);
-    expect(result?.message).toContain('mixed: claude-sonnet-4-5, Advisor (big-model)');
+    expect(result?.message).toContain('mixed: main-model, Advisor (big-model)');
   });
 
   it('keeps the advisor price when the main model has none, and says the total is partial', async () => {
@@ -493,7 +503,7 @@ describe('createSessionCommandModule', () => {
   });
 
   it('does not price an unpriced advisor model at the main model rate', async () => {
-    const own = calculateModelCost('claude-sonnet-4-5', 40_000, 10_000)!;
+    const own = calculateModelCost('main-model', 40_000, 10_000)!;
     const { costUsd: _price, ...unpricedAdvisor } = advisorRecord;
     const result = await cost([
       { promptTokens: 40_000, completionTokens: 10_000 },

@@ -473,7 +473,7 @@ export class AdvisorController {
     const usage = readTokenUsageFromMessage(response);
     if (record === undefined || usage === undefined) return;
     const model = target.model;
-    const costUsd = calculateModelCost(model, usage.inputTokens, usage.outputTokens);
+    const costUsd = calculateModelCost(model, usage.inputTokens, usage.outputTokens, usage);
     const snapshot: IUsageSnapshot = {
       kind: 'exact',
       scope: 'turn',

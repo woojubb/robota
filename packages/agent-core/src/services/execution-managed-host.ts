@@ -163,6 +163,7 @@ export function createManagedToolExecutor(input: {
           'completionTokens',
           'totalTokens',
           'cacheReadTokens',
+          'cacheWriteTokens',
           'usageProvenance',
         ].some((key) => Object.hasOwn(snapshot.metadata ?? {}, key)))
     )

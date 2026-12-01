@@ -472,6 +472,42 @@ describe('AnthropicProvider', () => {
       ]);
     });
 
+    it('sends a verified effort control for a Claude 5 model and reports it', async () => {
+      mockClient.messages.create.mockResolvedValue(makeStreamEvents(makeTextResponse('ok')));
+      const outcomes: unknown[] = [];
+
+      await provider.chat(
+        [
+          {
+            id: 'msg-effort-5',
+            state: 'complete' as const,
+            role: 'user',
+            content: 'Think hard',
+            timestamp: new Date(),
+          },
+        ],
+        {
+          model: 'claude-haiku-5-5',
+          effort: 'xhigh',
+          onModelEffortOutcome: (outcome) => outcomes.push(outcome),
+        },
+      );
+
+      expect(mockClient.messages.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          output_config: expect.objectContaining({ effort: 'xhigh' }),
+        }),
+        undefined,
+      );
+      expect(outcomes).toEqual([
+        expect.objectContaining({
+          resolution: expect.objectContaining({ selection: 'xhigh', effective: 'xhigh' }),
+          nativeControl: { state: 'sent', id: 'output_config.effort' },
+          providerDispatch: { state: 'sent' },
+        }),
+      ]);
+    });
+
     it('custom endpoints omit unverified effort and expose not-applied', async () => {
       const gatewayProvider = new AnthropicProvider({
         client: mockClient as unknown as Anthropic,
@@ -716,11 +752,11 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      // claude-sonnet-4-6 has maxOutput: 64000 in CLAUDE_MODELS
+      // claude-sonnet-4-6 has maxOutput: 128000 in CLAUDE_MODELS
       await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       expect(mockClient.messages.create).toHaveBeenCalledWith(
-        expect.objectContaining({ max_tokens: 64000 }),
+        expect.objectContaining({ max_tokens: 128000 }),
         undefined,
       );
     });

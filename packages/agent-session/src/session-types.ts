@@ -309,6 +309,10 @@ export interface IProviderCallTraceObservation {
   readonly promptTokens?: number;
   readonly completionTokens?: number;
   readonly totalTokens?: number;
+  /** The part of `promptTokens` served from the provider's prompt cache; present only when the adapter reported it. */
+  readonly cacheReadTokens?: number;
+  /** The part of `promptTokens` written into the provider's prompt cache; present only when the adapter reported it. */
+  readonly cacheWriteTokens?: number;
   /** Present only for an invoked call whose adapter attested one; never fabricated. */
   readonly providerRequestId?: string;
 }

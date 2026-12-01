@@ -183,6 +183,7 @@ const USAGE_METADATA_KEYS = new Set([
   'completionTokens',
   'totalTokens',
   'cacheReadTokens',
+  'cacheWriteTokens',
   'usageProvenance',
   'usage',
 ]);

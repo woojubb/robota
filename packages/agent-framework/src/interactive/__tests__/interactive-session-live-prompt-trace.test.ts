@@ -87,6 +87,23 @@ describe('live prompt trace boundary', () => {
     expect(JSON.stringify(batch)).not.toMatch(/private|secret|req_should_drop|x{129}/);
   });
 
+  it('keeps cache counts that fit in the prompt of a complete call, and drops ones that do not', () => {
+    const accumulator = makeAccumulator();
+    const base = {
+      traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID, startedAt: AT, endedAt: AT,
+      outcome: 'success' as const, round: 1, disposition: 'invoked' as const,
+      usageProvenance: 'complete' as const, promptTokens: 100, completionTokens: 50, totalTokens: 150,
+    };
+    accumulator.addProvider({ ...base, spanId: 'aaaaaaaaaaaaaaaa', cacheReadTokens: 60, cacheWriteTokens: 40 });
+    accumulator.addProvider({ ...base, spanId: 'bbbbbbbbbbbbbbbb', cacheReadTokens: 60, cacheWriteTokens: 41 });
+    const batch = finish(accumulator);
+    expect(batch.children[0]).toMatchObject({
+      kind: 'provider', trace: { cacheReadTokens: 60, cacheWriteTokens: 40 },
+    });
+    expect(batch.children[1]).not.toHaveProperty('trace.cacheReadTokens');
+    expect(batch.children[1]).not.toHaveProperty('trace.cacheWriteTokens');
+  });
+
   it('carries a safe permission decision with its call ID and omits unsafe ones under the shared cap', () => {
     const accumulator = makeAccumulator();
     const base = { traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID, decidedAt: AT, decision: 'allowed' as const };

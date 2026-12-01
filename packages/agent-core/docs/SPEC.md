@@ -24,7 +24,7 @@ All managers, services, and tools accept dependencies through constructor inject
 
 This package is the SSOT for the core message, provider, permission, hook, context, and interaction contract types that provider and higher-level packages build against; those packages must not re-declare them.
 
-`context/models.ts` is the registry through which provider packages contribute model context-window and output metadata, and `context/model-pricing.ts` is the SSOT for per-model token pricing (USD per 1,000,000 tokens) so cost-estimating consumers read one table rather than embedding their own.
+`context/models.ts` and `context/model-pricing.ts` are registries that provider packages contribute to (model metadata and per-request token prices, including the rates for prompt-cache reads and writes), and core carries no vendor's numbers: a model nobody registered has no price rather than a borrowed one, and a part of the prompt with no declared cache rate bills at the input rate. A model priced by a request's prompt length is priced per request, so consumers price each call and sum rather than pricing a total.
 
 The context-window and output metadata of every vendor's models is intentionally not owned here — see "Model Metadata Registry" below.
 
@@ -221,7 +221,7 @@ A model-step provider exposes a normalized request/response surface for generic 
 
 ## Usage-Triple SSOT
 
-The prompt/completion/total token-usage shape is owned once in this package; no package may re-declare that shape — every occurrence elsewhere in the monorepo is either a direct reference, a named alias or an extension of it, never an independently declared lookalike. The prompt-cache read a provider reports is a part of the prompt count, not an addition to it, and it extends the triple rather than joining it, because the triple is also the persisted and wired usage shape whose readers declare exactly its three counts.
+The prompt/completion/total token-usage shape is owned once in this package; no package may re-declare that shape — every occurrence elsewhere in the monorepo is either a direct reference, a named alias or an extension of it, never an independently declared lookalike. The prompt-cache read and write a provider reports are parts of the prompt count, not additions to it, and they extend the triple rather than joining it, because the triple is also the persisted and wired usage shape whose readers declare exactly its three counts.
 
 ## Provider Capabilities
 
@@ -231,7 +231,7 @@ For model-level (rather than provider-level) capabilities, a model's capability 
 
 ## Context Window Tracking
 
-Effective context-token usage trusts the latest provider report at a completed response; subsequent unreported messages add their estimated size to that report, bounded below by the serialized-history estimate. An optional caller-supplied floor remains a lower bound, never an additional charge. Historical full-request usage is never summed across turns: this preserves request overhead the provider counted without allowing that old report to hide new input or charging the same conversation repeatedly. Provider-reported usage — including the prompt-cache read, when the provider reports one — is normalized into one canonical metadata shape by one rule for every path that commits an assistant message, the forced summary included, so no path drops counts another keeps; counts the adapter could not attest as a consistent total are recorded and marked partial rather than dropped. Each provider round is tagged with a fresh observation identity so streamed fragments of the same round can be deduplicated by identity rather than by comparing token counts.
+Effective context-token usage trusts the latest provider report at a completed response; subsequent unreported messages add their estimated size to that report, bounded below by the serialized-history estimate. An optional caller-supplied floor remains a lower bound, never an additional charge. Historical full-request usage is never summed across turns: this preserves request overhead the provider counted without allowing that old report to hide new input or charging the same conversation repeatedly. Provider-reported usage — including the prompt-cache read and write, when the provider reports them — is normalized into one canonical metadata shape by one rule for every path that commits an assistant message, the forced summary included, so no path drops counts another keeps; counts the adapter could not attest as a consistent total are recorded and marked partial rather than dropped. Each provider round is tagged with a fresh observation identity so streamed fragments of the same round can be deduplicated by identity rather than by comparing token counts.
 
 ## Class Registry and Cross-Layer Ports
 
