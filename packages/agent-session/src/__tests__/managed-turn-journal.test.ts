@@ -63,7 +63,10 @@ function process_(
   options: Partial<
     Pick<ISessionOptions, 'permissions' | 'checkpointHistory' | 'sessionStore'>
   > = {},
-  managed: Pick<IManagedRunProvider, 'continuation' | 'captureRestartPosition'> = {},
+  managed: Pick<
+    IManagedRunProvider,
+    'continuation' | 'restartFromCheckpoint' | 'captureRestartPosition'
+  > = {},
 ) {
   const provider: IManagedRunProvider = {
     kind: 'managed-run',
@@ -118,6 +121,95 @@ async function until(condition: () => Promise<boolean>): Promise<void> {
   }
   throw new Error('condition was never met');
 }
+
+describe('Session.runRecoverable native checkpoint authorization', () => {
+  it.each(['restart fence', 'seal callback'] as const)(
+    'keeps a turn ephemeral without a %s',
+    async (missing) => {
+      const captureRestartPosition = vi.fn(() => ({
+        nativeSessionId: 'native-session',
+        nativeMessageId: 'native-boundary',
+      }));
+      const p = process_(
+        async () => answer('done'),
+        { checkpointHistory: () => undefined },
+        {
+          continuation: 'live-process',
+          restartFromCheckpoint: true,
+          captureRestartPosition,
+        },
+      );
+      const journalWithoutRestart = {
+        append: p.journal.append.bind(p.journal),
+        read: p.journal.read.bind(p.journal),
+        unresolved: p.journal.unresolved.bind(p.journal),
+        seal: p.journal.seal.bind(p.journal),
+        sealOf: p.journal.sealOf.bind(p.journal),
+      };
+      const seal = vi.fn(async () => undefined);
+      await expect(
+        p.session.runRecoverable('go', {
+          executionJournal: p.journal,
+          managedRestartHost: {
+            journal: missing === 'restart fence' ? journalWithoutRestart : p.journal,
+            assertWriter: () => undefined,
+          },
+          ...(missing === 'seal callback' ? {} : { sealManagedCheckpoint: seal }),
+        }),
+      ).resolves.toEqual({ status: 'completed', response: 'done' });
+      expect(p.provider.run).toHaveBeenCalledOnce();
+      expect(vi.mocked(p.provider.run).mock.calls[0]?.[0]).not.toHaveProperty(
+        'checkpointNativeRestart',
+      );
+      expect(captureRestartPosition).not.toHaveBeenCalled();
+      expect(seal).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      reason: 'the writer claim was lost',
+      assertWriter: () => {
+        throw new Error('Writer claim lost');
+      },
+      failure: /writer claim lost/iu,
+    },
+    {
+      reason: 'the writer assertion is asynchronous',
+      assertWriter: async () => undefined,
+      failure: /must acknowledge synchronously/u,
+    },
+  ])('does not call the provider when $reason', async ({ assertWriter, failure }) => {
+    const p = process_(
+      async () => answer('done'),
+      { checkpointHistory: () => undefined },
+      {
+        continuation: 'live-process',
+        restartFromCheckpoint: true,
+        captureRestartPosition: () => ({
+          nativeSessionId: 'native-session',
+          nativeMessageId: 'native-boundary',
+        }),
+      },
+    );
+    await expect(
+      p.session.runRecoverable('go', {
+        executionJournal: p.journal,
+        managedRestartHost: {
+          journal: p.journal,
+          assertWriter,
+        },
+        sealManagedCheckpoint: async (managedCheckpoint) => {
+          await p.journal.seal(managedCheckpoint.executionId, {
+            reason: 'completed',
+            managedCheckpoint,
+          });
+        },
+      }),
+    ).rejects.toThrow(failure);
+    expect(p.provider.run).not.toHaveBeenCalled();
+  });
+});
 
 describe('a managed turn through the durable journal', () => {
   it('seals a completed execution so nothing is left unresolved', async () => {
@@ -255,9 +347,7 @@ describe('a managed turn through the durable journal', () => {
       sealing: 'plain',
       io: { syncDirectory },
     }).forSession(SESSION_ID).managedRestart!;
-    expect(() => restart.revoke(() => undefined, executionId)).toThrow(
-      /new content is in place/u,
-    );
+    expect(() => restart.revoke(() => undefined, executionId)).toThrow(/new content is in place/u);
     expect(restart.checkpointOf(executionId)).toBeUndefined();
 
     syncDirectory.mockImplementation(() => undefined);

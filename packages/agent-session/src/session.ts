@@ -322,30 +322,38 @@ export class Session extends SessionBase {
     this.permissionEnforcer.beginTurn(options?.peerTurn === true, checkpointedApprovals, managed);
     try {
       signal.throwIfAborted();
+      const requestedRestartHost = options?.managedRestartHost;
+      const restartJournal = requestedRestartHost?.journal?.managedRestart;
+      const restartHost =
+        typeof requestedRestartHost?.assertWriter === 'function' &&
+        typeof restartJournal?.checkpointOf === 'function' &&
+        typeof restartJournal?.revoke === 'function'
+          ? {
+              journal: requestedRestartHost.journal,
+              assertWriter: (sessionId: string) =>
+                assertSynchronousCheckpoint(requestedRestartHost.assertWriter(sessionId)),
+            }
+          : undefined;
+      const seal = options?.sealManagedCheckpoint;
+      const checkpointNativeRestart =
+        restartHost !== undefined &&
+        typeof seal === 'function' &&
+        managedProvider?.continuation === 'live-process' &&
+        managedProvider.restartFromCheckpoint === true &&
+        typeof managedProvider.captureRestartPosition === 'function';
       // Tools added while the last turn ran join at this boundary, before any request of this turn;
       // a change already in flight finishes first, so the turn never sees a list mid-update.
       await this.serializeToolChange(async () => {
-        if (
-          managedProvider?.restartFromCheckpoint === true &&
-          options?.managedRestartHost &&
-          this.managedContinuation.hasRestoredPrefix()
-        )
+        if (checkpointNativeRestart && this.managedContinuation.hasRestoredPrefix())
           await this.agent.ensureReady();
         await this.applyPendingTools();
         if (managedProvider?.continuation === 'live-process')
           releaseToolProjection = this.managedContinuation.claimToolProjection();
       });
-      const restartHost = options?.managedRestartHost;
-      const checkpointNativeRestart =
-        managedProvider?.restartFromCheckpoint === true && restartHost !== undefined;
       let restartCheckpoint: Awaited<ReturnType<typeof loadManagedRestartCheckpoint>>;
       if (managedProvider) {
         const tools = this.agent.getOfferedToolSchemas();
-        if (
-          managedProvider.restartFromCheckpoint === true &&
-          this.managedContinuation.hasRestoredPrefix() &&
-          restartHost
-        )
+        if (checkpointNativeRestart && this.managedContinuation.hasRestoredPrefix())
           restartCheckpoint = await loadManagedRestartCheckpoint({
             host: restartHost,
             snapshot: this.getConversationSnapshot(),
@@ -431,7 +439,10 @@ export class Session extends SessionBase {
             }
           : undefined,
         restartHost
-          ? () => revokeManagedRestartCheckpoint(restartHost, this.sessionId, restartCheckpoint?.executionId)
+          ? () => {
+              if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
+              revokeManagedRestartCheckpoint(restartHost, this.sessionId, restartCheckpoint?.executionId);
+            }
           : undefined,
       );
       this.setPending(undefined);
@@ -448,12 +459,11 @@ export class Session extends SessionBase {
           tools,
           ...settled,
         });
-        const seal = options?.sealManagedCheckpoint;
         if (
           binding &&
-          managedProvider.captureRestartPosition &&
-          seal &&
-          restartHost?.journal.managedRestart &&
+          typeof managedProvider.captureRestartPosition === 'function' &&
+          typeof seal === 'function' &&
+          restartHost &&
           hostJournal?.read
         ) {
           try {
