@@ -14,6 +14,7 @@
 import { execFileSync, spawnSync, type SpawnSyncOptions } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -27,8 +28,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { FunctionTool } from '@robota-sdk/agent-core';
-import { Session } from '@robota-sdk/agent-session';
-import { NodeExecutionJournalStore } from '@robota-sdk/agent-session/node';
+import { runJournaledTurn, Session } from '@robota-sdk/agent-session';
+import { NodeExecutionJournalStore, NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -129,7 +130,12 @@ function createSession(
   sessionId: string,
   deny: readonly string[] = [],
   onAct: (value: number) => void = () => undefined,
+  persistence?: { store: NodeSessionStore; fresh: boolean; ignoreNativeInterrupt?: true },
 ) {
+  const claim = persistence?.store.claim(
+    sessionId,
+    persistence.fresh ? { fresh: true } : undefined,
+  );
   const hostEffects: { tool: string; value: number }[] = [];
   const observations: IObservation[] = [];
   // What the real executable did, as seen from the provider's side of the SDK.
@@ -150,9 +156,16 @@ function createSession(
       baseURL: harness.api.baseURL,
       network: 'loopback',
       scratchRoot: harness.scratchRoot,
+      ...(persistence === undefined
+        ? {}
+        : {
+            restartStorage: { userRoot: harness.root, sessions: harness.sessions },
+            credentialReference: ['qualification'],
+          }),
       onStderr: (text) => harness.stderr.push(text),
     },
     {
+      ...(persistence?.ignoreNativeInterrupt === true ? { interruptGraceMs: 40 } : {}),
       createLauncher: (launch) => {
         const launcher = createNativeLauncher(launch);
         return (options) => {
@@ -168,7 +181,10 @@ function createSession(
           query: (params) => {
             const query = runtime.query(params);
             return {
-              interrupt: () => query.interrupt(),
+              interrupt: () =>
+                persistence?.ignoreNativeInterrupt === true
+                  ? new Promise<never>(() => undefined)
+                  : query.interrupt(),
               close: () => query.close(),
               [Symbol.asyncIterator]: async function* () {
                 for await (const message of query) {
@@ -290,7 +306,14 @@ function createSession(
     },
     // The second call of a frame waits for the first; the rest of the frame runs in parallel.
     // A conversation that continues on its live process needs a committed store behind it.
-    checkpointHistory: () => undefined,
+    checkpointHistory: () => {
+      if (persistence === undefined || claim === undefined) return;
+      const now = new Date().toISOString();
+      persistence.store.save(
+        { ...session.getConversationSnapshot(), createdAt: now, updatedAt: now },
+        { claim },
+      );
+    },
     toolExecutionPolicy: (calls) => ({
       mode: 'parallel',
       maxConcurrency: 2,
@@ -305,7 +328,12 @@ function createSession(
   const journal = new NodeExecutionJournalStore(harness.sessions, { sealing: 'plain' }).forSession(
     sessionId,
   );
+  if (claim?.outcome.status === 'valid') {
+    const { id, cwd, messages, pendingExecution } = claim.outcome.record;
+    session.restoreConversation({ id, cwd, messages, pendingExecution });
+  }
   return {
+    claim,
     session,
     journal,
     hostEffects,
@@ -460,6 +488,135 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       ).toBe(false);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('restores an acknowledged host tool result on a new native process without performing it again', async () => {
+    const first = harness.api.modelLoop.length;
+    harness.api.setScenario((request, index) => {
+      if (index === first)
+        return {
+          blocks: [
+            {
+              type: 'tool_use',
+              id: 'toolu_durable_effect',
+              name: 'mcp__host__act',
+              input: { value: 7 },
+            },
+          ],
+        };
+      const observed = toolResultsOf(request).get('toolu_durable_effect')?.text;
+      return {
+        blocks: [
+          {
+            type: 'text',
+            text: observed === 'effect:7' ? 'Receipt preserved.' : 'Receipt missing.',
+          },
+        ],
+      };
+    });
+    const sessionId = 'qualification-managed-restart';
+    const store = new NodeSessionStore(harness.sessions, { sealing: 'plain' });
+    const original = createSession(sessionId, [], undefined, { store, fresh: true });
+    const assertWriter = (process: typeof original) => (id: string) => {
+      expect(id).toBe(sessionId);
+      expect(process.claim?.holdsWriter?.()).toBe(true);
+    };
+    try {
+      await expect(
+        runJournaledTurn(original.session, original.journal, 'Record the value once.', {
+          assertManagedRestartWriter: assertWriter(original),
+        }),
+      ).resolves.toBe('Receipt preserved.');
+      const execution = original.session.getConversationSnapshot().messages.at(-1)
+        ?.metadata?.executionId;
+      expect(typeof execution).toBe('string');
+      const seal = await original.journal.sealOf(execution as string);
+      expect(seal?.managedCheckpoint?.position.nativeTranscriptDigest).toMatch(/^[a-f0-9]{64}$/u);
+      expect(original.hostEffects).toEqual([{ tool: 'act', value: 7 }]);
+    } finally {
+      await original.session.shutdown();
+      original.claim?.release();
+    }
+
+    const restored = createSession(sessionId, [], undefined, { store, fresh: false });
+    try {
+      await expect(
+        runJournaledTurn(restored.session, restored.journal, 'Recall the result only.', {
+          assertManagedRestartWriter: assertWriter(restored),
+        }),
+      ).resolves.toBe('Receipt preserved.');
+      expect(restored.hostEffects).toEqual([]);
+      expect(original.spawnedPids).toHaveLength(1);
+      expect(restored.spawnedPids).toHaveLength(1);
+      expect(harness.api.modelLoop.slice(first)).toHaveLength(3);
+      expect(
+        (await journalRecords(sessionId)).filter((record) => record.kind === 'tool-effect-start'),
+      ).toHaveLength(1);
+      expect(
+        filesUnder(join(harness.sessions, 'journals', sessionId)).some((file) =>
+          readFileSync(file).includes(SYNTHETIC_CREDENTIAL),
+        ),
+      ).toBe(false);
+    } finally {
+      await restored.session.shutdown();
+      restored.claim?.release();
+    }
+    store.delete(sessionId);
+    expect(existsSync(join(harness.sessions, 'journals', sessionId))).toBe(false);
+  });
+
+  it('keeps a timed-out cancellation from reusing the previously advertised native position', async () => {
+    const first = harness.api.modelLoop.length;
+    const slowReply = Array.from({ length: 30 }, () => 'waiting').join(' ');
+    harness.api.setScenario((_request, index) =>
+      index === first
+        ? { blocks: [{ type: 'text', text: 'Saved before cancellation.' }] }
+        : { blocks: [{ type: 'text', text: slowReply, wordDelayMs: 200 }] },
+    );
+    const sessionId = 'qualification-restart-cancel';
+    const store = new NodeSessionStore(harness.sessions, { sealing: 'plain' });
+    const original = createSession(sessionId, [], undefined, {
+      store,
+      fresh: true,
+      ignoreNativeInterrupt: true,
+    });
+    const assertManagedRestartWriter = () => expect(original.claim?.holdsWriter?.()).toBe(true);
+    try {
+      await runJournaledTurn(original.session, original.journal, 'Save one turn.', {
+        assertManagedRestartWriter,
+      });
+      const executionId = original.session.getConversationSnapshot().messages.at(-1)?.metadata
+        ?.executionId as string;
+      expect(original.journal.managedRestart?.checkpointOf(executionId)).toBeDefined();
+
+      const cancelled = runJournaledTurn(original.session, original.journal, 'Write slowly.', {
+        assertManagedRestartWriter,
+      }).then(
+        () => 'completed',
+        (error: unknown) => String(error),
+      );
+      await expect.poll(() => harness.api.modelLoop.length).toBe(first + 2);
+      original.session.abort();
+      expect(await cancelled).toMatch(/cancel|abort/u);
+      expect(original.journal.managedRestart?.checkpointOf(executionId)).toBeUndefined();
+    } finally {
+      await original.session.shutdown();
+      original.claim?.release();
+    }
+
+    const restored = createSession(sessionId, [], undefined, { store, fresh: false });
+    try {
+      await expect(
+        runJournaledTurn(restored.session, restored.journal, 'Do not replay.', {
+          assertManagedRestartWriter: () => expect(restored.claim?.holdsWriter?.()).toBe(true),
+        }),
+      ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+      expect(restored.spawnedPids).toHaveLength(0);
+      expect(harness.api.modelLoop.slice(first)).toHaveLength(2);
+    } finally {
+      await restored.session.shutdown();
+      restored.claim?.release();
     }
   });
 

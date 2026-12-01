@@ -24,6 +24,7 @@ import {
   sweepStaleProcessScopedDirectories,
 } from '@robota-sdk/agent-core/node';
 import { sweepStaleToolResultSpillDirectories } from '@robota-sdk/agent-framework/node';
+import { SESSION_JOURNALS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
 import { EPHEMERAL_CHECKPOINT_DIRECTORY_PREFIX } from '../startup/ephemeral-state.js';
 
@@ -33,6 +34,8 @@ const HANDOFF_DIRECTORY = 'handoff';
 const HANDOFF_PAYLOAD_EXTENSION = '.json';
 const PARTIAL_PREFIX = '.partial-';
 const SDK_SPILL_PREFIX = 'agent-tool-results-';
+// The native route, config and project folders all fit under this depth from the session directory.
+const MAX_LEGACY_JOURNAL_DEPTH = 8;
 /** `mkdtemp` appends exactly six characters from this alphabet. */
 const MKDTEMP_SUFFIX = '[A-Za-z0-9]{6}';
 const EDITOR_IDLE_MS = 24 * 60 * 60 * 1000;
@@ -72,13 +75,17 @@ function ownedByThisAccount(uid: number): boolean {
 
 /**
  * A real directory of this account at `path`, or `undefined` (missing), or `false` (a link, another's,
- * or one whose metadata cannot be read).
+ * or one whose metadata cannot be read). A journal tree must also be free of shared writes.
  */
-function realDirectory(path: string): true | false | undefined {
+function realDirectory(path: string, ownerWritesOnly = false): true | false | undefined {
   try {
     const metadata = lstatSync(path, { throwIfNoEntry: false });
     if (metadata === undefined) return undefined;
-    return metadata.isDirectory() && ownedByThisAccount(metadata.uid);
+    return (
+      metadata.isDirectory() &&
+      ownedByThisAccount(metadata.uid) &&
+      (!ownerWritesOnly || (metadata.mode & 0o022) === 0)
+    );
   } catch {
     return false; // allow-fallback: what cannot be looked at is listed as refused, never followed.
   }
@@ -93,6 +100,43 @@ function namesIn(directory: string, refused: string[]): string[] | undefined {
     refused.push(directory);
     return undefined;
   }
+}
+
+/** A file or a directory whose subtree cannot be proved empty keeps the journal in place. */
+function hasLegacyJournalArtifacts(directory: string, remainingDepth: number): boolean {
+  if (realDirectory(directory, true) !== true) return true;
+  try {
+    const entries = readdirSync(directory);
+    return entries.some(
+      (name) =>
+        remainingDepth === 0 ||
+        hasLegacyJournalArtifacts(join(directory, name), remainingDepth - 1),
+    );
+  } catch {
+    // allow-fallback: a journal subtree that cannot be listed must keep migration incomplete.
+    return true;
+  }
+}
+
+/**
+ * Inventory the legacy journal boundary without opening its files. Managed effects can still be
+ * needed for recovery, and both their journal and provider transcripts have no sealed format.
+ */
+export function inspectLegacyManagedJournals(runtime: ICliRuntimeContext): readonly string[] {
+  const root = runtime.layout.userRoot;
+  const sessions = join(root, 'sessions');
+  const journals = join(sessions, SESSION_JOURNALS_DIRECTORY);
+  for (const path of [root, sessions, journals]) {
+    const status = realDirectory(path, true);
+    if (status === undefined) return [];
+    if (status === false) return [path];
+  }
+  const kept: string[] = [];
+  for (const name of namesIn(journals, kept) ?? []) {
+    const directory = join(journals, name);
+    if (hasLegacyJournalArtifacts(directory, MAX_LEGACY_JOURNAL_DEPTH)) kept.push(directory);
+  }
+  return kept;
 }
 
 /** Runs `remove` for the leftover at `path`; one that cannot be removed is listed as refused. */

@@ -51,7 +51,11 @@ import { compactProductPromptHistory } from '../../product/session-stores.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
-import { createKeyringFileStore, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import {
+  createKeyringFileStore,
+  workspaceRootBrokerEndpoint,
+  writeProductConversationMode,
+} from '@robota-sdk/agent-local-host';
 import {
   SECURE_MODE_OFF,
   SECURE_USAGE,
@@ -386,6 +390,96 @@ describe('secure migrate and secure compact while secure mode is off', () => {
 });
 
 describe.skipIf(posixOnly)('secure migrate', () => {
+  it('refuses activation before leaving plain mode when managed journals remain', async () => {
+    await installFixtureKeyring();
+    const journals = join(runtime.layout.userPaths.sessions, 'journals');
+    const managed = join(journals, 'managed-session', '657865637574696f6e.jsonl');
+    const native = join(
+      journals, 'native-session', 'native', 'connection', 'route', 'config', 'projects', 'workspace',
+      'native.jsonl',
+    );
+    for (const artifact of [managed, native]) {
+      mkdirSync(dirname(artifact), { recursive: true });
+      writeFileSync(artifact, CANARY);
+    }
+    const scaffold = join(
+      journals,
+      'empty-session',
+      'native',
+      '4459df06-a299-4877-954a-fd09aeb36a31',
+    );
+    mkdirSync(scaffold, { mode: 0o700, recursive: true });
+    const current = () => resolveCliRuntimeContext({
+      productConfig: runtime.config,
+      environment: runtime.environment,
+    });
+
+    const { code, questions } = await secure(['enable'], undefined, undefined, {
+      productRuntime: current(),
+    });
+
+    expect(code).toBe(EXIT_INCOMPLETE);
+    expect(questions).toHaveLength(0);
+    expect(current().conversationMode).toBe('plain');
+    expect(err()).toContain(join(journals, 'managed-session'));
+    expect(err()).toContain(join(journals, 'native-session'));
+    expect(err()).not.toContain('empty-session');
+    expect(err()).not.toContain(CANARY);
+    expect(readFileSync(managed, 'utf8')).toBe(CANARY);
+    expect(readFileSync(native, 'utf8')).toBe(CANARY);
+
+    // The owner removed the data they reviewed. A failed native launch's empty scaffold can stay.
+    rmSync(join(journals, 'managed-session'), { recursive: true });
+    rmSync(join(journals, 'native-session'), { recursive: true });
+    expect((await secure(['enable'], 'y', undefined, {
+      productRuntime: current(),
+      interactive: false,
+    })).code).toBe(0);
+    expect(current().conversationMode).toBe('secure');
+    expect(readdirSync(scaffold)).toEqual([]);
+  });
+
+  it.each([true, false])('preserves legacy managed data during secure migrate, dry run %s', async (dryRun) => {
+    await installFixtureKeyring();
+    const legacy = join(runtime.layout.userPaths.sessions, 'journals', 'legacy-session', 'native');
+    mkdirSync(legacy, { recursive: true });
+    const transcript = join(legacy, 'transcript');
+    writeFileSync(transcript, CANARY);
+    writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
+    const sealed = resolveCliRuntimeContext({
+      productConfig: runtime.config,
+      environment: runtime.environment,
+    });
+
+    const { code } = await secure(dryRun ? ['migrate', '--dry-run'] : ['migrate'], 'y', undefined, {
+      productRuntime: sealed,
+    });
+
+    expect(code).toBe(EXIT_INCOMPLETE);
+    expect(out()).toContain(dirname(legacy));
+    expect(out()).not.toContain(CANARY);
+    expect(readFileSync(transcript, 'utf8')).toBe(CANARY);
+  });
+
+  it('refuses a linked legacy journal boundary and preserves its target', async () => {
+    await installFixtureKeyring();
+    const sessions = runtime.layout.userPaths.sessions;
+    const external = join(home, 'other-state');
+    mkdirSync(sessions, { recursive: true });
+    mkdirSync(external);
+    writeFileSync(join(external, 'external-marker'), CANARY);
+    const journals = join(sessions, 'journals');
+    symlinkSync(external, journals, 'dir');
+
+    const { code } = await secure(['enable']);
+
+    expect(code).toBe(EXIT_INCOMPLETE);
+    expect(err()).toContain(journals);
+    expect(err()).not.toContain('external-marker');
+    expect(readFileSync(join(external, 'external-marker'), 'utf8')).toBe(CANARY);
+    expect(lstatSync(journals).isSymbolicLink()).toBe(true);
+  });
+
   it('keeps activation incomplete while an unattributed SDK spill can contain plaintext', async () => {
     await installFixtureKeyring();
     const spill = join(home, 'shared-tmp', 'agent-tool-results-XyZ987');

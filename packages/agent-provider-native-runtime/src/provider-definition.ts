@@ -25,7 +25,7 @@ interface INativeRuntimeProviderDefinition extends IProviderDefinition<IManagedR
 export function createNativeRuntimeProviderDefinition(
   options: Pick<
     INativeRuntimeProviderOptions,
-    'nativeRoot' | 'network' | 'scratchRoot' | 'onStderr'
+    'nativeRoot' | 'network' | 'scratchRoot' | 'onStderr' | 'restartStorage'
   >,
 ): INativeRuntimeProviderDefinition {
   const assertSupportedRoot = (profile: string): string => {
@@ -59,6 +59,9 @@ export function createNativeRuntimeProviderDefinition(
           options.network ?? (isLoopbackDestination(config.baseURL) ? 'loopback' : 'model-service'),
         name: config.name,
         credential: config.apiKey,
+        credentialReference: config.apiKeyRef
+          ? ['key-reference', config.apiKeyRef.service, config.apiKeyRef.account]
+          : ['environment-reference', config.apiKeyEnv!],
         ...(config.baseURL !== undefined ? { baseURL: config.baseURL } : {}),
       });
     },

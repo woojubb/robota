@@ -18,11 +18,12 @@ bundle, and the user supplies the separately installed runtime and their own sub
   A later turn is accepted only when the host's binding, the model, the offered tools, the
   system text and the history since the previous prompt all match what the connection recorded;
   anything else is refused before the process receives any input. A different tool set leaves the
-  original conversation usable with its unchanged tools, while other mismatches end it.
+  original conversation usable with its unchanged tools, while other mismatches end it. After
+  reconstruction, the provider accepts only the host's verified position and the exact private
+  native transcript for that binding and provider route.
 - The native runtime's only tools are the host's offered tools, reached through an in-process tool
-  server. Its built-in tools, settings sources, plugins, skills, subagents, tool search and session
-  storage are off, and its effective tool inventory must equal the host's mapped tools before the
-  turn may continue.
+  server. Its built-in tools, settings sources, plugins, skills, subagents and tool search are off,
+  and its effective tool inventory must equal the host's mapped tools before the turn may continue.
 - Each native call is bound by its native call identity: the permission request, the tool-server
   call and the admitted frame must carry the same identity and arguments, each call is answered
   exactly once, and only after the host settled it.
@@ -37,8 +38,8 @@ bundle, and the user supplies the separately installed runtime and their own sub
   executable must match the checksum kept in this package. A missing or unverified root is refused
   with the command that installs one.
 - The executable is launched inside a process sandbox: it reads nothing under the user's home or
-  temporary directory (where other turns keep their scratch directories) but itself and its own
-  scratch directory, writes only that directory, starts no other program, cannot reach the system
+  temporary directory or private product state outside its pinned executable and its own scratch
+  directory, writes only that directory, starts no other program, cannot reach the system
   services that hold keychain items, start or script other programs, or hold what the user copied,
   and connects only to the configured network.
 
@@ -58,16 +59,15 @@ bundle, and the user supplies the separately installed runtime and their own sub
   closes and nothing continues on it.
 - A frame naming a tool the host did not offer is refused before any host effect; at most a native
   model request may already have been made.
-- Nothing this provider writes outlives its connection, and no native process outlives the host
-  process: each process gets a private scratch directory that is removed when the connection
-  closes, and a bounded number of connections stay alive, the least recently used idle one making
-  room for a newer conversation.
+- The host owns the lifetime of every native process and limits how many stay alive. The adapter
+  retains an acknowledged transcript only for a host that authorizes plain restart storage. That
+  transcript stays in the owning session's private journal directory so deletion removes it with
+  the session. The host seal carries its fingerprint and no credential.
 
 ## Non-goals
 
-- Rebuilding a conversation from the host's history, resuming a native session after its process
-  ended, or recovering a native process. A conversation whose process ended (a failure, an unclean
-  cancel, a restart) starts anew.
+- Reconstructing native context from host messages, automatically replaying a failed native attempt,
+  or persisting native transcripts in sealed mode.
 - Provider-hosted capabilities, native compaction, nested native agents, streaming text into host
   history, or any mode the host cannot journal.
 - Running where no supported process sandbox exists.

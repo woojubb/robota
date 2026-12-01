@@ -1,4 +1,5 @@
 import type {
+  IManagedConnectionBinding,
   IManagedRunProvider,
   IManagedTurnHost,
   IManagedTurnInput,
@@ -15,6 +16,12 @@ import {
   type TNativeNetwork,
 } from './native-process.js';
 import { loadNativeRuntime, type INativeRuntime } from './native-root.js';
+import {
+  prepareNativeTranscript,
+  type INativeRestartInput,
+  type INativeRestartPosition,
+  type INativeRestartStorage,
+} from './native-restart.js';
 import { refusal } from './refusal.js';
 import { createToolNameMapping } from './tool-name-mapping.js';
 
@@ -42,6 +49,9 @@ export interface INativeRuntimeProviderOptions {
   readonly network?: TNativeNetwork;
   /** The directory each native process gets its own scratch directory under. */
   readonly scratchRoot?: string;
+  readonly restartStorage?: INativeRestartStorage;
+  /** The stable host reference, as distinct from the resolved credential. */
+  readonly credentialReference?: readonly string[];
   /** Native diagnostics; never forwarded anywhere by this provider. */
   readonly onStderr?: (text: string) => void;
 }
@@ -84,13 +94,32 @@ function freshTurn(
   };
 }
 
+function resumedTurn(
+  provider: string,
+  messages: readonly TUniversalMessage[],
+): ReturnType<typeof freshTurn> {
+  const last = messages.at(-1);
+  const prior = messages.at(-2);
+  if (last?.role !== 'user' || prior?.role !== 'assistant' || prior.state !== 'complete')
+    throw refusal(
+      provider,
+      'the native restart needs the acknowledged final assistant and a new prompt',
+    );
+  if (messages.some((message) => (message.parts?.length ?? 0) > 0))
+    throw refusal(provider, 'the native runtime receives text messages only');
+  return {
+    system: leadingSystem(messages).system,
+    prompt: last.content,
+    index: messages.length - 1,
+  };
+}
+
 /**
  * The managed-run provider for the pinned native agent runtime. A conversation owns one sandboxed
- * native process with its built-in tools, settings, plugins, skills, subagents and session storage
- * off; the host's tools are its only tools, reached through an in-process server, and every call
+ * native process with its built-in tools, settings, plugins, skills and subagents off; the host's tools are its only tools, reached through an in-process server, and every call
  * goes through the host journal before any effect. Committed turns continue on the same live
  * process, and so does a turn the host cancelled once the native runtime stopped it cleanly; a
- * conversation whose process ended (a failure, an unclean cancel) starts anew.
+ * durable host may resume an exact, acknowledged private transcript after restart.
  */
 export class NativeRuntimeProvider implements IManagedRunProvider {
   readonly kind = 'managed-run' as const;
@@ -129,8 +158,27 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     );
   }
 
-  async run(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
-    const { binding } = input;
+  get restartFromCheckpoint(): true | undefined {
+    if (this.#options.restartStorage && this.#options.credentialReference) return true;
+    return undefined;
+  }
+
+  captureRestartPosition(binding: IManagedConnectionBinding): INativeRestartPosition | undefined {
+    return this.#connections.get(binding.connectionId)?.captureRestartPosition(binding);
+  }
+
+  async run(input: INativeRestartInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
+    const { binding, restartPosition } = input;
+    if (restartPosition !== undefined) {
+      if (
+        this.restartFromCheckpoint !== true ||
+        input.checkpointNativeRestart !== true ||
+        binding.revision === 0 ||
+        this.#connections.has(binding.connectionId)
+      )
+        throw refusal(this.name, 'the host cannot attach this native restart position');
+      return this.#begin(input, host);
+    }
     if (binding.revision > 0) return this.#continue(input, host);
     if (binding.actionFrontier.length > 0 || binding.frameIds.length > 0)
       throw refusal(this.name, 'a first turn cannot carry committed frames or actions');
@@ -166,14 +214,17 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     return connection.runTurn(host, prompt, binding);
   }
 
-  async #begin(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
+  async #begin(input: INativeRestartInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
     const provider = this.name;
     const { binding } = input;
     // A fresh turn means the host holds no earlier conversation: whatever this session had is over.
     for (const connection of [...this.#connections.values()])
       if (connection.sessionId === binding.sessionId && !connection.active)
         connection.close('the session started a new conversation');
-    const turnInput = freshTurn(provider, input.messages);
+    const turnInput =
+      input.restartPosition === undefined
+        ? freshTurn(provider, input.messages)
+        : resumedTurn(provider, input.messages);
     const credential = this.#options.credential;
     if (credential === undefined || credential.length === 0)
       throw refusal(provider, 'no credential is configured');
@@ -183,6 +234,26 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     const runtime = await this.#dependencies.loadRuntime(provider, this.#options.nativeRoot);
     host.signal.throwIfAborted();
     this.#makeRoom();
+    const storage = this.#options.restartStorage;
+    const transcript =
+      input.checkpointNativeRestart === true &&
+      storage !== undefined &&
+      this.restartFromCheckpoint === true
+        ? prepareNativeTranscript({
+            provider,
+            storage,
+            binding,
+            route: [
+              provider,
+              this.version,
+              runtime.root,
+              input.model,
+              destination?.href ?? null,
+              this.#options.credentialReference,
+            ],
+            position: input.restartPosition,
+          })
+        : undefined;
 
     const connection = NativeConnection.start({
       provider,
@@ -199,6 +270,7 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
       network: this.#options.network ?? 'model-service',
       destination,
       scratchRoot: this.#options.scratchRoot,
+      ...(transcript === undefined ? {} : { transcript }),
       interruptGraceMs: this.#dependencies.interruptGraceMs ?? DEFAULT_INTERRUPT_GRACE_MS,
       onStderr: this.#options.onStderr,
       onClose: () => {

@@ -69,6 +69,7 @@ import {
 } from './loop-options.js';
 import { createDefaultPluginCommandAdapter } from '../plugins/default-plugin-command-adapter.js';
 import { productUserSettingsPath } from '../product/user-settings.js';
+import { resolveProductSessionSealing } from '../product/session-sealing.js';
 import { userLocalStorageRoot, userPaths } from '../product/user-paths.js';
 import { buildOutputStyleSources } from './output-style-sources.js';
 import type { IOutputStyleRegistry } from '@robota-sdk/agent-product/preset';
@@ -336,7 +337,17 @@ export function buildCommandSetup(
   const providerSettingsSources = workspaceComposition.settingsSources;
   const providerDefinitions =
     options.providerDefinitions ??
-    conversationProviderDefinitions(productRuntime.environment, providerSettingsSources);
+    conversationProviderDefinitions(
+      productRuntime.environment,
+      providerSettingsSources,
+      // The durable journal uses this same plain user store, even for project sessions.
+      !args.noSessionPersistence && resolveProductSessionSealing(productRuntime) === 'plain'
+        ? {
+            userRoot: productRuntime.layout.userRoot,
+            sessions: productRuntime.layout.userPaths.sessions,
+          }
+        : undefined,
+    );
   const providerSettingsStore = resolveProviderSettingsWriteTarget(
     workspaceComposition.settingsStores,
   );
