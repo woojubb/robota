@@ -14,7 +14,6 @@ import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 
 import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -27,7 +26,6 @@ const launcher = fileURLToPath(new URL('../../../../scripts/dev/agent', import.m
 const launchArgs = ['--workspace-sdk', '--restricted-workspace', '--disable-update-check'];
 const MODEL = 'claude-sonnet-4-6';
 const READY = /Type a message or \/help/u;
-const runFile = promisify(execFile);
 const promptRequest = z.object({
   stream: z.boolean().optional(),
   model: z.literal(MODEL),
@@ -53,19 +51,26 @@ async function withReplay(
   const state = join(scratch, 'state');
   const workspace = join(scratch, 'workspace');
   const credential = randomUUID();
+  const redact = (text: string): string => text.replaceAll(credential, '[redacted]');
+  const cleanFailure = (error: unknown): Error =>
+    new Error(redact(error instanceof Error ? error.message : String(error)));
   const terminals: TestTerminal[] = [];
   let printed = '';
   let round = 0;
-  let fixtureFailure: unknown;
+  let fixtureFailure: Error | undefined;
+  let failure: Error | undefined;
+  let cleanupFailure: Error | undefined;
   const server = createServer(async (request, response) => {
     try {
       expect([request.method, request.url]).toEqual(['POST', '/v1/messages']);
       expect(request.headers['x-api-key'] === credential).toBe(true);
       let body = '';
       for await (const chunk of request) body += String(chunk);
+      if (body.includes(credential))
+        throw new Error('Replay credential appeared in the request body.');
       respond(promptRequest.parse(JSON.parse(body)), response, ++round, body);
     } catch (error) {
-      fixtureFailure = error;
+      fixtureFailure = cleanFailure(error);
       response.writeHead(400).end();
     }
   });
@@ -103,19 +108,24 @@ async function withReplay(
           [...launchArgs, '--name', 'Wire replay'],
           env,
           workspace,
+          redact,
         );
         terminals.push(terminal);
         return terminal;
       },
-      print: async (prompt) => {
-        const { stdout, stderr } = await runFile(
-          launcher,
-          [...launchArgs, '--continue', '-p', prompt, '--output-format', 'json'],
-          { cwd: workspace, env, timeout: 30_000 },
-        );
-        printed += stdout + stderr;
-        return stdout;
-      },
+      print: (prompt) =>
+        new Promise<string>((resolve, reject) => {
+          execFile(
+            launcher,
+            [...launchArgs, '--continue', '-p', prompt, '--output-format', 'json'],
+            { cwd: workspace, env, timeout: 30_000 },
+            (error, stdout, stderr) => {
+              printed += stdout + stderr;
+              if (error) reject(cleanFailure(error));
+              else resolve(redact(stdout));
+            },
+          );
+        }),
       history: () => {
         const sessions = join(state, 'sessions');
         const records = readdirSync(sessions).filter((name) => name.endsWith('.json'));
@@ -126,25 +136,42 @@ async function withReplay(
           .history;
       },
     });
-    expect(fixtureFailure).toBeUndefined();
-    expect(
-      (terminals.map((terminal) => terminal.all()).join('') + printed).includes(credential),
-    ).toBe(false);
-    for (const entry of readdirSync(scratch, { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      expect(
-        readFileSync(join(entry.parentPath, entry.name)).includes(credential),
-        entry.name,
-      ).toBe(false);
-    }
+    if (fixtureFailure !== undefined) throw fixtureFailure;
   } catch (error) {
-    throw fixtureFailure ?? error;
+    failure = fixtureFailure ?? cleanFailure(error);
   } finally {
-    for (const terminal of terminals) if (terminal.exited === undefined) terminal.pty.kill();
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    rmSync(scratch, { recursive: true, force: true });
+    try {
+      for (const terminal of terminals) if (terminal.exited === undefined) terminal.pty.kill();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await Promise.all(terminals.map((terminal) => terminal.exit()));
+      const leaked = new Set<string>();
+      if (terminals.some((terminal) => terminal.captured(credential)))
+        leaked.add('terminal output');
+      if (printed.includes(credential)) leaked.add('print output');
+      for (const entry of readdirSync(scratch, { recursive: true, withFileTypes: true })) {
+        if (entry.name.includes(credential)) leaked.add('disposable output paths');
+        if (
+          entry.isFile() &&
+          readFileSync(join(entry.parentPath, entry.name)).includes(credential)
+        ) {
+          leaked.add('disposable output files');
+        }
+      }
+      if (leaked.size)
+        cleanupFailure = new Error('Replay credential appeared in ' + [...leaked].join(', ') + '.');
+    } catch (error) {
+      cleanupFailure = cleanFailure(error);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   }
+  if (cleanupFailure) {
+    throw failure
+      ? new Error([failure.message, cleanupFailure.message].join('\n'))
+      : cleanupFailure;
+  }
+  if (failure) throw failure;
 }
 
 async function exit(terminal: TestTerminal): Promise<void> {
@@ -152,7 +179,7 @@ async function exit(terminal: TestTerminal): Promise<void> {
   await terminal.waitFor(/Exit the session\?/u);
   terminal.pty.write('\r');
   await terminal.exit();
-  expect(terminal.exited?.exitCode, terminal.fresh().slice(-800)).toBe(0);
+  expect(terminal.exited?.exitCode, terminal.diagnosticTail(800)).toBe(0);
 }
 
 it.skipIf(process.platform === 'win32')(
