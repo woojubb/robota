@@ -51,8 +51,9 @@ bundle, and the user supplies the separately installed runtime and their own sub
   runtime later reports success, and the native process is killed at once, so no native model
   request starts after the latch. The host's abort of a healthy turn is not a violation, but it
   loosens nothing: from then on no frame reaches the host, no call is approved or delivered, and
-  only the messages of a stopped turn are accepted; a cancel the native runtime does not confirm
-  as a clean stop, in time, is a violation like any other.
+  only messages consistent with stopping the turn are accepted. A turn with no tool activity or
+  outstanding host work can wait longer for an exact stop result. A cancellation without verified
+  settlement within its deadline remains a violation.
 - A refusal that can be decided before a process starts or receives input is decided there: earlier
   conversation in a first turn, a continuation the connection cannot fence, missing credentials, an
   unmappable tool set or an unverified executable. Selecting the provider reports a platform without
