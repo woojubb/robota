@@ -1,7 +1,7 @@
 import { ok as assert } from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
@@ -424,11 +424,22 @@ it('recovers the pending operation after the installing process exits during dis
     await exited;
   }
 
+  const tokenDirectory = join(w.stateDir, 'connector-tokens');
+  const credential = `${pendingId}.json`;
+  writeFileSync(
+    join(tokenDirectory, `${credential}.00000000-0000-4000-8000-000000000001.tmp`),
+    JSON.stringify({ token: OTHER_TOKEN }),
+    { mode: 0o600, flag: 'wx' },
+  );
+
   await w.close();
   const { agent } = await w.start();
   const recovered = await call(agent, 'PUT', ROUTE, payload);
   const id = connectorId(recovered, 'operation');
   expect(id).toBe(pendingId);
+  expect(readdirSync(tokenDirectory)).toEqual([credential]);
+  expect(filesContaining(w.stateDir, TOKEN)).toEqual([join('connector-tokens', credential)]);
+  expect(filesContaining(w.stateDir, OTHER_TOKEN)).toEqual([]);
   expect(await call(agent, 'GET', ROUTE)).toEqual(recovered);
   expect(await call(agent, 'PUT', ROUTE, SETTINGS)).toEqual(recovered);
   expect(w.discoveries()).toBe(1);

@@ -170,10 +170,19 @@ export function createConnectorProvisioning({
     const input = parse(request.body, id);
     const prior = await caseActions.exclusive(async () => {
       const record = store.read(id);
-      if (record !== undefined) return record;
-      if ((await store.connectors.get(id)) !== undefined) return undefined;
+      if (record === undefined && (await store.connectors.get(id)) !== undefined) return undefined;
+      if (
+        record !== undefined &&
+        (record.state !== 'pending' || record.fingerprint !== input.fingerprint)
+      ) {
+        return record;
+      }
       if (input.connector.auth === 'token' && input.token === undefined) {
         throw new ConnectorRefusedError('A token is required before the connector is installed');
+      }
+      if (record !== undefined) {
+        if (input.connector.auth === 'token') mcp.dropProvisionedToken(id);
+        return record;
       }
       const pending = { fingerprint: input.fingerprint, state: 'pending' } as const;
       store.write(id, pending);
@@ -183,9 +192,6 @@ export function createConnectorProvisioning({
     if (prior.state !== 'pending') return view(id, prior);
     const existing = inProgress.get(id);
     if (existing !== undefined) return existing;
-    if (input.connector.auth === 'token' && input.token === undefined) {
-      throw new ConnectorRefusedError('A token is required before the connector is installed');
-    }
     const work = finish(id, input);
     inProgress.set(id, work);
     try {

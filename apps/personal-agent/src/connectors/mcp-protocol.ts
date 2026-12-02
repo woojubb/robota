@@ -446,6 +446,11 @@ export function createMcpConnectorProtocol(
   const protocol: IMcpConnectorProtocol = {
     id: 'mcp',
     admitsToolDispatch: true,
+    credentialVersion(connector) {
+      const mode = authOf(connector);
+      if (mode === 'none') return 'no-credential';
+      return mode === 'token' ? tokens.version(connector.id) : undefined;
+    },
     probe: probeConnection,
     keepProvisionedToken: (id, token) => tokens.set(id, token),
     dropProvisionedToken: (id) => {

@@ -309,7 +309,19 @@ export function createPersonalCapabilities(
       lookup: options.connectorNetwork.lookup,
     }),
   });
-  const connectors = new ConnectorRegistry({ book: connectorBook, protocols: [mcp] });
+  const connectors = new ConnectorRegistry({
+    book: connectorBook,
+    protocols: [mcp],
+    admitProvisionedRead: ({ connectorId, validatePolicy, dispatch }) =>
+      caseActions.exclusive(async () => {
+        await validatePolicy();
+        return caseActions.withDispatch(connectorId, () => {
+          if (caseActions.transitioning(connectorId))
+            throw new ConnectorRefusedError('The connector connection is changing');
+          return { response: dispatch() };
+        });
+      }),
+  });
   const provision = createConnectorProvisioning({ store: provisioned, caseActions, mcp });
   const browserAvailable =
     options.browserAvailable ?? (() => findChromiumExecutable(options.environment) !== undefined);

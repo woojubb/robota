@@ -184,6 +184,12 @@ export interface IConnectorProtocol {
   readonly id: string;
   /** Guarded calls can be admitted at the final external handoff. */
   readonly admitsToolDispatch?: true;
+  /**
+   * Opaque, nonsecret generation of the credential used for a provisioned read.
+   * Replacing a credential must change its generation, even when its value is unchanged.
+   * An unauthenticated connector has a stable generation, and a missing credential has none.
+   */
+  credentialVersion?(connector: IConnector): string | undefined;
   status(connector: IConnector): Promise<IConnectorStatus>;
   /**
    * Start the person's sign-in. Returns at once with where their browser goes; the sign-in finishes
