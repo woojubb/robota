@@ -56,12 +56,21 @@ function isDecision(value: unknown): value is TToolDecision {
  * What a tool is treated as: the person's decision first, else the service's read-only claim, else a
  * write. A decision that is present but not one of the three words (a hand-edited or damaged file)
  * is something the person said that cannot be read, so the tool is blocked rather than guessed at.
+ * A provisioned connector has a read-only ceiling that neither a service hint nor a decision can widen.
  */
 export function classifyTool(connector: IConnector, tool: IConnectorToolInfo): TToolAccess {
-  if (Object.hasOwn(connector.decisions, tool.name)) {
-    const decision: unknown = connector.decisions[tool.name];
-    return isDecision(decision) ? decision : 'blocked';
+  const hasDecision = Object.hasOwn(connector.decisions, tool.name);
+  const decision = hasDecision ? connector.decisions[tool.name] : undefined;
+  if (connector.readOnlyTools !== undefined) {
+    const permitted =
+      Array.isArray(connector.readOnlyTools) &&
+      connector.readOnlyTools.includes(tool.name) &&
+      tool.hints?.readOnly === true &&
+      tool.hints.destructive !== true &&
+      (!hasDecision || decision === 'read');
+    return permitted ? 'read' : 'blocked';
   }
+  if (hasDecision) return isDecision(decision) ? decision : 'blocked';
   return tool.hints?.readOnly === true ? 'read' : 'write';
 }
 
@@ -234,13 +243,19 @@ export class ConnectorRegistry {
     const status = await protocol.status(connector);
     if (status.state !== 'connected')
       throw new ConnectorRefusedError(this.notReady(connector, status));
-    let info = (await this.toolsOf(connector)).find((candidate) => candidate.name === tool);
-    // A tool the cached list lacks may be new: look once more before refusing.
-    info ??= (await this.toolsOf(connector, true)).find((candidate) => candidate.name === tool);
+    const provisioned = connector.readOnlyTools !== undefined;
+    // Cached annotations cannot authorize a provisioned call after the service changes its tools.
+    let info = (await this.toolsOf(connector, provisioned)).find(
+      (candidate) => candidate.name === tool,
+    );
+    if (info === undefined && !provisioned) {
+      info = (await this.toolsOf(connector, true)).find((candidate) => candidate.name === tool);
+    }
     if (info === undefined) {
       throw new ConnectorRefusedError(`${connector.title} has no tool named ${tool}`);
     }
-    return { connector, protocol, access: classifyTool(connector, info) };
+    const current = provisioned ? await this.book.existing(id) : connector;
+    return { connector: current, protocol, access: classifyTool(current, info) };
   }
 
   /**

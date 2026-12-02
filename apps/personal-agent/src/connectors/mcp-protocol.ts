@@ -163,9 +163,22 @@ const REVOCATION: Readonly<Record<string, TRevocation>> = {
   'not-attempted': 'not-attempted',
 };
 
+type TConnectorProbe =
+  | { readonly ok: true; readonly tools: readonly IConnectorToolInfo[] }
+  | { readonly ok: false; readonly reason: 'rejected' | 'unreachable' };
+
+export interface IMcpConnectorProtocol extends IConnectorProtocol {
+  /** Discover tools with a temporary credential and leave the live connection untouched. */
+  probe(connector: IConnector, token: string | undefined): Promise<TConnectorProbe>;
+  /** Called inside the shared settings lock before publishing a new, verified connector. */
+  keepProvisionedToken(id: string, token: string): void;
+  /** Clear a credential left by an interrupted publication of a still-invisible connector. */
+  dropProvisionedToken(id: string): void;
+}
+
 export function createMcpConnectorProtocol(
   options: IMcpConnectorProtocolOptions,
-): IConnectorProtocol {
+): IMcpConnectorProtocol {
   const directory = join(options.stateDir, DIRECTORY);
   const store = createFileOAuthCredentialStore(directory);
   const tokens: ITokenStore = createFileTokenStore(join(options.stateDir, TOKEN_DIRECTORY));
@@ -367,6 +380,34 @@ export function createMcpConnectorProtocol(
       }
     });
 
+  const probeConnection = async (
+    connector: IConnector,
+    token: string | undefined,
+  ): Promise<TConnectorProbe> => {
+    let probe: MCPConnectionSupervisor | undefined;
+    try {
+      probe = await openSupervisor(
+        connector,
+        token === undefined
+          ? undefined
+          : {
+              serverId: connector.id,
+              securityIdentity: identity(connector),
+              authenticator: {
+                authorize: async () => tokenHeaders(connector, token),
+                onRejected: async () => 'fail',
+              },
+            },
+      );
+      const discovery = await probe.discover();
+      return { ok: true, tools: discovery.tools.items.map(mapTool) };
+    } catch (error) {
+      return { ok: false, reason: failureOf(error) };
+    } finally {
+      await probe?.shutdown().catch(() => undefined);
+    }
+  };
+
   /**
    * Try a typed token apart from the one in use, and put it in its place only when the service
    * accepts it. The candidate is held by a temporary connection of its own, which a refusal never
@@ -385,25 +426,13 @@ export function createMcpConnectorProtocol(
       }
       if (!tokens.has(connector.id)) throw new ConnectorRefusedError('Connect this service first');
       const runtime = runtimeOf(connector);
-      let probe: MCPConnectionSupervisor | undefined;
-      let failure: 'rejected' | 'unreachable' | undefined;
-      try {
-        probe = await openSupervisor(connector, {
-          serverId: connector.id,
-          securityIdentity: identity(connector),
-          authenticator: {
-            authorize: async () => tokenHeaders(connector, token),
-            onRejected: async () => 'fail',
-          },
-        });
-        await probe.discover();
-      } catch (error) {
-        failure = failureOf(error);
-      } finally {
-        await probe?.shutdown().catch(() => undefined);
-      }
-      if (failure !== undefined) {
-        return { replaced: false, reason: failure, status: await protocol.status(connector) };
+      const checked = await probeConnection(connector, token);
+      if (!checked.ok) {
+        return {
+          replaced: false,
+          reason: checked.reason,
+          status: await protocol.status(connector),
+        };
       }
       // The caller closes what a swap changes first; if it cannot, nothing is swapped.
       hooks.beforeSwap();
@@ -414,10 +443,14 @@ export function createMcpConnectorProtocol(
       return { replaced: true, status: { state: 'connected' } };
     });
 
-  const protocol: IConnectorProtocol = {
+  const protocol: IMcpConnectorProtocol = {
     id: 'mcp',
     admitsToolDispatch: true,
-
+    probe: probeConnection,
+    keepProvisionedToken: (id, token) => tokens.set(id, token),
+    dropProvisionedToken: (id) => {
+      tokens.delete(id);
+    },
     replaceToken,
 
     async status(connector): Promise<IConnectorStatus> {

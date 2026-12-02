@@ -62,6 +62,8 @@ export interface IConnector {
   };
   /** The person's decisions, by tool name. A tool without one is sorted by what the service claims. */
   readonly decisions: Readonly<Record<string, TToolDecision>>;
+  /** The tools a provisioned connector may read when its service still marks them read-only. */
+  readonly readOnlyTools?: readonly string[];
   /**
    * What deserves a question, in the person's own words: one short paragraph a sync run reads before
    * it looks at the service. Absent means the default for the connector's kind. Only the person sets

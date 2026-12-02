@@ -313,6 +313,16 @@ export class ConnectorBook {
     if (tool === '' || tool.length > MAX_TOOL_NAME) {
       throw new ConnectorRefusedError(`A tool name has 1 to ${MAX_TOOL_NAME} characters`);
     }
+    const readOnlyTools = connector.readOnlyTools;
+    if (
+      readOnlyTools !== undefined &&
+      (decision === 'write' ||
+        (decision === 'read' && (!Array.isArray(readOnlyTools) || !readOnlyTools.includes(tool))))
+    ) {
+      throw new ConnectorRefusedError(
+        'This decision would exceed the connector’s read-only access',
+      );
+    }
     const { [tool]: _previous, ...rest } = connector.decisions;
     if (decision !== undefined && Object.keys(rest).length >= MAX_DECISIONS) {
       throw new ConnectorRefusedError(`At most ${MAX_DECISIONS} tool decisions are kept`);

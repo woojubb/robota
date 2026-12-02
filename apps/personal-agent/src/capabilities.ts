@@ -67,6 +67,8 @@ import { CONSENT_CALLBACK_PATH, createConsentBroker } from './connectors/consent
 import { createConnectorCatalog } from './connectors/catalog.js';
 import { createConnectorsApi } from './connectors/connectors-api.js';
 import { createMcpConnectorProtocol } from './connectors/mcp-protocol.js';
+import { createProvisionedConnectorStore } from './connectors/provisioned-store.js';
+import { createConnectorProvisioning } from './connectors/provisioning.js';
 import { createFileSyncProgress } from './connectors/sync-progress.js';
 import { createSyncRuns } from './connectors/sync-runs.js';
 import { createCaseConnectorBindings } from './case-connector-binding.js';
@@ -273,7 +275,11 @@ export function createPersonalCapabilities(
   const layout = createLayoutBook(join(options.stateDir, 'layout'));
   const caseActions = createCaseActionScope(join(options.stateDir, 'case-action-scope'));
   let caseBindings: ICaseConnectorBindings | undefined;
-  const connectorStore = createFileConnectorStore(join(options.stateDir, 'connectors'));
+  const provisioned = createProvisionedConnectorStore(
+    join(options.stateDir, 'connector-provisioning'),
+    createFileConnectorStore(join(options.stateDir, 'connectors')),
+  );
+  const connectorStore = provisioned.connectors;
   const connectorBook = new ConnectorBook({
     store: {
       ...connectorStore,
@@ -287,27 +293,24 @@ export function createPersonalCapabilities(
     },
   });
   const consent = createConsentBroker();
-  const connectors = new ConnectorRegistry({
-    book: connectorBook,
-    protocols: [
-      createMcpConnectorProtocol({
-        stateDir: options.stateDir,
-        broker: consent,
-        ...(options.connectorAllowedHosts !== undefined && {
-          allowedHosts: options.connectorAllowedHosts,
-        }),
-        ...(options.connectorClientMetadataUrl !== undefined && {
-          clientMetadataUrl: options.connectorClientMetadataUrl,
-        }),
-        ...(options.connectorNetwork?.fetch !== undefined && {
-          fetch: options.connectorNetwork.fetch,
-        }),
-        ...(options.connectorNetwork?.lookup !== undefined && {
-          lookup: options.connectorNetwork.lookup,
-        }),
-      }),
-    ],
+  const mcp = createMcpConnectorProtocol({
+    stateDir: options.stateDir,
+    broker: consent,
+    ...(options.connectorAllowedHosts !== undefined && {
+      allowedHosts: options.connectorAllowedHosts,
+    }),
+    ...(options.connectorClientMetadataUrl !== undefined && {
+      clientMetadataUrl: options.connectorClientMetadataUrl,
+    }),
+    ...(options.connectorNetwork?.fetch !== undefined && {
+      fetch: options.connectorNetwork.fetch,
+    }),
+    ...(options.connectorNetwork?.lookup !== undefined && {
+      lookup: options.connectorNetwork.lookup,
+    }),
   });
+  const connectors = new ConnectorRegistry({ book: connectorBook, protocols: [mcp] });
+  const provision = createConnectorProvisioning({ store: provisioned, caseActions, mcp });
   const browserAvailable =
     options.browserAvailable ?? (() => findChromiumExecutable(options.environment) !== undefined);
   // What each task can run on is worked out again whenever the list is shown, from the agent's browser
@@ -807,6 +810,7 @@ export function createPersonalCapabilities(
           registry: connectors,
           book: connectorBook,
           caseActions,
+          provision,
           sync: connectorSync,
           wiki,
           origins: () => guiOrigins,

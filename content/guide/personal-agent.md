@@ -192,6 +192,47 @@ exact host names in `PERSONAL_AGENT_CONNECTOR_HOSTS` (comma-separated, for examp
 the agent. Only the hosts you list are exempted from that refusal, and the service must still use `https`.
 The same list decides whether the notification address you set in Settings, and the push service of a browser you subscribed, may be at such a host.
 
+## Provision a read-only MCP connector through the API
+
+An integration can give a space a search or other read-only connector with a stable provisioning
+key. Use the account's authenticated Personal Agent session. The path is
+`<session-path>/api/connectors/provision/<key>`. Use `PUT` with the session cookie,
+`Content-Type: application/json`, and `X-Robota-API: 1`. Use `GET` on the same path to
+read the recorded outcome without contacting the MCP server.
+
+```json
+{
+  "title": "Search",
+  "endpoint": "https://search.example.com/mcp",
+  "auth": "none",
+  "readTools": ["search"]
+}
+```
+
+Store the key before the first request and reuse it when the outcome is unknown. A key
+has 1 to 96 letters, digits, dots, hyphens, or underscores and starts with a letter or digit.
+For `auth: "token"`, provide the read-only service token in `token` until the request settles.
+An optional `tokenHeader` selects a service-specific header. Otherwise the agent uses bearer
+authentication. Use a trusted HTTPS endpoint and a credential whose server-side permissions
+limit it to the intended reads.
+
+The response contains `operation.connectorId` and `operation.state`. A terminal installation
+is a historical receipt. Use the connector's normal GET route to check its current connection.
+
+| Result | Handling |
+| --- | --- |
+| HTTP 404 on GET | No provisioning request was recorded for this key. |
+| `pending` | The intent was recorded. Repeat the same PUT after an interruption. Discovery may run again. |
+| `installed` | Discovery passed and the connector was published. Matching retries keep its current token and owner settings. |
+| `failed` | The receipt carries `rejected`, `unreachable`, or `missing-read-tool`. Resolve the failure and use a new key to start another attempt. |
+| `removed` | The owner removed the connector. Replaying the key keeps it removed. |
+| HTTP 409 on PUT | This key belongs to different connector settings. |
+
+The API accepts explicit tool names that advertise a read-only effect. Only those tools can run
+through the provisioned connector. The owner can block reads, disconnect, or remove the connector.
+Manual connectors are separate, even when they use the same address. Keep the same state volume
+when upgrading so the installed records and their receipts survive replacement.
+
 ## Recover case-request settings
 
 Before upgrading, stop **every** older agent that uses the same state folder, including agents on

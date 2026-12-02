@@ -198,6 +198,7 @@ export type { ISpace, ISpacePage, ISpaceStore } from './spaces/spaces.js';
 export {
   ConnectorBook,
   ConnectorRefusedError,
+  checkConnectorInput,
   createFileConnectorStore,
   createMemoryConnectorStore,
 } from './connectors/book.js';

@@ -3,16 +3,10 @@
  * owner-only directory, written atomically and deleted when the connector is disconnected or removed.
  * It is the only place a token lives; a connector record, an API answer and a log never hold one.
  */
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import { syncDirectory, writeDurableJson } from './durable-json.js';
 
 const CONNECTOR_ID = /^connector-[a-z0-9-]{1,60}$/;
 
@@ -25,7 +19,8 @@ export interface ITokenStore {
 }
 
 export function createFileTokenStore(directory: string): ITokenStore {
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const created = mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (created !== undefined) syncDirectory(dirname(directory));
   // A directory that already existed keeps no looser mode than the one asked for.
   chmodSync(directory, 0o700);
   const pathOf = (id: string): string => {
@@ -40,10 +35,7 @@ export function createFileTokenStore(directory: string): ITokenStore {
       return typeof parsed.token === 'string' && parsed.token !== '' ? parsed.token : undefined;
     },
     set(id, token) {
-      const path = pathOf(id);
-      const temporary = `${path}.${process.pid}.tmp`;
-      writeFileSync(temporary, `${JSON.stringify({ token })}\n`, { mode: 0o600 });
-      renameSync(temporary, path);
+      writeDurableJson(pathOf(id), { token });
     },
     has(id) {
       return existsSync(pathOf(id));
