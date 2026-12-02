@@ -89,9 +89,16 @@ export interface INativeTurnConnection {
   interruptNative(): Promise<unknown>;
 }
 
+type TNativeApiRejectionStatus = 400 | 403 | 422;
+
+interface INativeApiRejection {
+  readonly kind: 'api-rejected';
+  readonly position: INativeRestartPosition;
+  readonly status: TNativeApiRejectionStatus;
+}
+
 type TNativeTurnOutcome =
-  | { readonly kind: 'completed'; readonly result: TManagedTurnResult }
-  | { readonly kind: 'api-rejected'; readonly position: INativeRestartPosition };
+  { readonly kind: 'completed'; readonly result: TManagedTurnResult } | INativeApiRejection;
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
@@ -258,7 +265,13 @@ export class NativeTurn {
   #interruptionAssistant: { id: string; uuid: string; content: string } | undefined;
   #interruptionMarker: string | undefined;
   #interruptionTail: 'block' | 'usage' | 'message' | 'closed' = 'closed';
-  #apiErrorAssistant: { readonly uuid: string; readonly sessionId: string } | undefined;
+  #apiErrorAssistant:
+    | {
+        readonly uuid: string;
+        readonly sessionId: string;
+        readonly status: TNativeApiRejectionStatus;
+      }
+    | undefined;
   #assistantCount = 0;
   #userCount = 0;
   #streamMessageCount = 0;
@@ -775,17 +788,19 @@ export class NativeTurn {
         const partial = nativeSingleText(blocks);
         if (interruptionId !== undefined && id !== undefined && partial !== undefined)
           this.#interruptionAssistant = { id, uuid: interruptionId, content: partial };
+        const status = message['api_error_status'];
+        const error = message['error'];
         if (
           isUuid(uuid) &&
           uuid !== this.#sent.uuid &&
           isUuid(nativeSessionId) &&
           message['user_message_uuid'] === this.#sent.uuid &&
-          message['error'] === 'unknown' &&
-          message['api_error_status'] === 400 &&
+          (((status === 400 || status === 422) && error === 'unknown') ||
+            (status === 403 && error === 'authentication_failed')) &&
           block?.['type'] === 'text' &&
           typeof block['text'] === 'string'
         )
-          this.#apiErrorAssistant = { uuid, sessionId: nativeSessionId };
+          this.#apiErrorAssistant = { uuid, sessionId: nativeSessionId, status };
         this.#reportAssistant(assistant?.['content']);
         break;
       }
@@ -824,14 +839,16 @@ export class NativeTurn {
         this.#resultIndexMatches =
           this.#sent.expectedResultIndex !== undefined &&
           message['result_index'] === this.#sent.expectedResultIndex;
+        const rejected = this.#apiErrorAssistant;
         this.#apiErrorResult =
+          rejected !== undefined &&
           message['subtype'] === 'success' &&
           message['is_error'] === true &&
           message['terminal_reason'] === 'api_error' &&
-          message['api_error_status'] === 400 &&
+          message['api_error_status'] === rejected.status &&
           matchesPrompt &&
           uniqueResult &&
-          resultUuid !== this.#apiErrorAssistant?.uuid;
+          resultUuid !== rejected.uuid;
         this.#result = {
           subtype: text(message['subtype']),
           isError: message['is_error'] === true,
@@ -1336,7 +1353,7 @@ export class NativeTurn {
     };
   }
 
-  #provedApiRejection(): INativeRestartPosition | undefined {
+  #provedApiRejection(): INativeApiRejection | undefined {
     const assistant = this.#apiErrorAssistant;
     if (
       this.#interrupting ||
@@ -1358,7 +1375,11 @@ export class NativeTurn {
       this.#pending.size !== 0
     )
       return undefined;
-    return { nativeSessionId: assistant.sessionId, nativeMessageId: assistant.uuid };
+    return {
+      kind: 'api-rejected',
+      position: { nativeSessionId: assistant.sessionId, nativeMessageId: assistant.uuid },
+      status: assistant.status,
+    };
   }
 
   /** The turn's outcome once the native result arrived or the stream ended. */
@@ -1369,8 +1390,8 @@ export class NativeTurn {
     const result = this.#result;
     if (result === undefined)
       throw refusal(this.#provider, 'the native runtime ended without a result');
-    const errorPosition = this.#provedApiRejection();
-    if (errorPosition !== undefined) return { kind: 'api-rejected', position: errorPosition };
+    const rejection = this.#provedApiRejection();
+    if (rejection !== undefined) return rejection;
     if (result.subtype !== 'success' || result.isError)
       throw refusal(
         this.#provider,
