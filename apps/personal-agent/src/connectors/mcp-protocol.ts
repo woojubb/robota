@@ -454,7 +454,7 @@ export function createMcpConnectorProtocol(
     probe: probeConnection,
     keepProvisionedToken: (id, token) => tokens.set(id, token),
     dropProvisionedToken: (id) => {
-      tokens.delete(id);
+      tokens.delete(id, { recoverPendingInstall: true });
     },
     replaceToken,
 

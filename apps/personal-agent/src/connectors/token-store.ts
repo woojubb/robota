@@ -18,7 +18,8 @@ export interface ITokenStore {
   set(connectorId: string, token: string): void;
   /** Whether a token is held, without reading it. */
   has(connectorId: string): boolean;
-  delete(connectorId: string): boolean;
+  /** Only an unpublished provision attempt can have its staging files reaped. Its caller holds the settings lock. */
+  delete(connectorId: string, options?: { recoverPendingInstall: true }): boolean;
 }
 
 export function createFileTokenStore(directory: string): ITokenStore {
@@ -42,13 +43,12 @@ export function createFileTokenStore(directory: string): ITokenStore {
     if (typeof token !== 'string' || token === '') return undefined;
     return { token, ...(typeof revision === 'string' && { revision }) };
   };
-  const removeTemporaries = (id: string): boolean => {
+  const removeTemporaries = (id: string): void => {
     const prefix = `${id}.json.`;
     const files = readdirSync(directory).filter(
       (name) => name.startsWith(prefix) && name.endsWith('.tmp'),
     );
     for (const name of files) rmSync(join(directory, name), { force: true });
-    return files.length > 0;
   };
   return {
     get: (id) => read(id)?.token,
@@ -58,18 +58,16 @@ export function createFileTokenStore(directory: string): ITokenStore {
       return credential.revision ?? createHash('sha256').update(credential.token).digest('hex');
     },
     set(id, token) {
-      const path = pathOf(id);
-      if (removeTemporaries(id)) syncDirectory(directory);
-      writeDurableJson(path, { token, revision: randomUUID() });
+      writeDurableJson(pathOf(id), { token, revision: randomUUID() });
     },
     has(id) {
       return existsSync(pathOf(id));
     },
-    delete(id) {
+    delete(id, options) {
       const path = pathOf(id);
       const held = existsSync(path);
       rmSync(path, { force: true });
-      removeTemporaries(id);
+      if (options?.recoverPendingInstall === true) removeTemporaries(id);
       syncDirectory(directory);
       return held;
     },
