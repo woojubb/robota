@@ -32,6 +32,7 @@ function setup(run: TRun, plugins: TPluginWithHooks[] = []) {
   };
   const abort = new AbortController();
   const onInterrupted = vi.fn();
+  const onSettledFailure = vi.fn();
   const managedTurn: IManagedTurnAdmission = {
     binding: {
       version: 1,
@@ -45,6 +46,7 @@ function setup(run: TRun, plugins: TPluginWithHooks[] = []) {
     beforeNativeInput: () => {},
     assertHistory: () => {},
     onInterrupted,
+    onSettledFailure,
   };
   const config: TAgentExecutionConfig = {
     name: 'managed-interrupted',
@@ -68,6 +70,7 @@ function setup(run: TRun, plugins: TPluginWithHooks[] = []) {
     kind: 'managed-run',
     name: 'managed-provider',
     version: 'fixture',
+    continuation: 'live-process',
     validateConfig: () => true,
     run,
   };
@@ -91,7 +94,9 @@ function setup(run: TRun, plugins: TPluginWithHooks[] = []) {
   return {
     abort,
     onInterrupted,
+    onSettledFailure,
     events,
+    records,
     execute,
     history: () => conversationHistory.getConversationStore('conversation').getMessages(),
   };
@@ -103,6 +108,80 @@ const finalReply = (): TManagedTurnResult => ({
   content: 'done',
   timestamp: new Date(),
   state: 'complete',
+});
+
+describe('settled managed API rejections', () => {
+  const rejection = { kind: 'api-rejected', messageId: 'native-rejection' } as const;
+
+  it.each([
+    { name: 'legacy HTTP 400', failure: rejection, status: 400 },
+    { name: 'explicit HTTP 400', failure: { ...rejection, status: 400 as const }, status: 400 },
+    { name: 'HTTP 403', failure: { ...rejection, status: 403 as const }, status: 403 },
+    { name: 'HTTP 422', failure: { ...rejection, status: 422 as const }, status: 422 },
+  ])('records $name with the fixed host message', async ({ failure, status }) => {
+    const f = setup(async (_input, host) => {
+      if (!host.settleFailure) throw new Error('Expected a terminal failure host');
+      throw host.settleFailure(failure);
+    });
+    const result = await f.execute();
+    const message = `The native API rejected the request (HTTP ${status}).`;
+    expect(result).toMatchObject({ success: false, error: { message } });
+    expect(f.onSettledFailure).toHaveBeenCalledWith(result.error);
+    expect(f.history().at(-1)).toMatchObject({
+      role: 'assistant',
+      id: rejection.messageId,
+      content: message,
+      metadata: { managedTurnOutcome: 'settled-failure' },
+    });
+    expect(f.records).toEqual([
+      {
+        kind: 'managed-failure',
+        recordId: 'execution:managed-failure',
+        callId: 'execution:managed-failure',
+        executionId: 'execution',
+        providerId: 'managed-provider',
+        modelId: 'managed-model',
+        messageId: rejection.messageId,
+      },
+    ]);
+  });
+
+  it.each([
+    { status: 401 },
+    { status: 429 },
+    { status: '403' },
+    { status: undefined },
+    { status: 403, output: 'upstream detail' },
+    { status: 403, [Symbol('output')]: 'upstream detail' },
+  ])('refuses unsupported or unexpected evidence (%j)', async (reported) => {
+    const f = setup(async (_input, host) => {
+      if (!host.settleFailure) throw new Error('Expected a terminal failure host');
+      throw host.settleFailure({ ...rejection, ...reported } as never);
+    });
+    await expect(f.execute()).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+      message: 'Managed provider reported an invalid terminal failure',
+    });
+    expect(f.onSettledFailure).not.toHaveBeenCalled();
+    expect(f.records).toEqual([]);
+  });
+
+  it('rejects an accessor without evaluating its upstream error', async () => {
+    const getter = vi.fn(() => {
+      throw new Error('upstream detail');
+    });
+    const reported = Object.defineProperty({ ...rejection }, 'status', {
+      enumerable: true,
+      get: getter,
+    });
+    const f = setup(async (_input, host) => {
+      if (!host.settleFailure) throw new Error('Expected a terminal failure host');
+      throw host.settleFailure(reported);
+    });
+    await expect(f.execute()).rejects.toThrow('Managed provider reported an invalid terminal failure');
+    expect(getter).not.toHaveBeenCalled();
+    expect(f.records).toEqual([]);
+  });
 });
 
 describe('managed frame usage', () => {
