@@ -7,6 +7,11 @@ import {
   isTerminalProviderOperationStatus,
   type TProviderOperationReason,
 } from './accounts/provider-operation.js';
+import {
+  type IMaintenanceBinding,
+  type IMaintenanceOperation,
+  parseMaintenanceOperation,
+} from './accounts/maintenance-operation.js';
 import type { SecretStore } from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
 import { type IAccountRecord, type KeySource, PROVIDER_REVISION } from './accounts/types.js';
@@ -311,6 +316,7 @@ export class ControlPlane {
   }
 
   private requireNoProviderOperation(id: string): void {
+    this.requireNoMaintenanceOperation(id);
     const busy = this.deps.store
       .listProviderOperations()
       .some(
@@ -318,6 +324,29 @@ export class ControlPlane {
           operation.accountId === id && !isTerminalProviderOperationStatus(operation.status),
       );
     if (busy) throw new HostError('busy', `Account ${id} has a pending provider operation`);
+  }
+
+  private requireNoMaintenanceOperation(id: string): void {
+    if (
+      this.deps.store
+        .listMaintenanceOperations()
+        .some((item) => item.accountId === id && item.status === 'prepared')
+    ) {
+      throw new HostError('busy', `Account ${id} has a pending maintenance operation`);
+    }
+  }
+
+  private requireVerifiedMaintenanceForProvider(record: IAccountRecord): void {
+    if (
+      this.deps.store
+        .listMaintenanceOperations()
+        .some((item) => item.accountId === record.id && item.accountCreatedAt === record.createdAt)
+    ) {
+      throw new HostError(
+        'refused',
+        'This account requires verified maintenance integration for provider changes',
+      );
+    }
   }
 
   private findProviderOperation(id: string, operationId: string): IProviderOperation | undefined {
@@ -686,6 +715,7 @@ export class ControlPlane {
       this.track(input.probeApiKey);
       const record = this.require(id);
       this.requireNoProviderOperation(id);
+      this.requireVerifiedMaintenanceForProvider(record);
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
@@ -785,6 +815,154 @@ export class ControlPlane {
     });
   }
 
+  private findMaintenanceOperation(
+    id: string,
+    operationId: string,
+  ): IMaintenanceOperation | undefined {
+    if (typeof operationId !== 'string' || !PROVIDER_REVISION.test(operationId)) {
+      throw new HostError('invalid-input', 'Invalid maintenance operation ID');
+    }
+    const accountId = validateAccountId(id);
+    const operation = this.deps.store.getMaintenanceOperation(accountId, operationId);
+    if (operation === undefined) return undefined;
+    const account = this.deps.store.get(accountId);
+    if (
+      account === undefined
+        ? operation.status !== 'cancelled'
+        : account.createdAt !== operation.accountCreatedAt
+    ) {
+      throw new HostError('not-found', 'No maintenance operation with that ID');
+    }
+    return operation;
+  }
+
+  private maintenanceOperation(
+    id: string,
+    operationId: string,
+    binding: IMaintenanceBinding,
+    status: IMaintenanceOperation['status'],
+  ): IMaintenanceOperation {
+    const account = this.require(id);
+    const now = this.timestamp(Date.parse(account.createdAt));
+    let operation: IMaintenanceOperation;
+    try {
+      operation = parseMaintenanceOperation(
+        {
+          accountId: account.id,
+          operationId,
+          accountCreatedAt: binding.accountCreatedAt,
+          expectedRevision: binding.expectedRevision,
+          containerId: binding.containerId,
+          processGeneration: binding.processGeneration,
+          status,
+          createdAt: now,
+          updatedAt: now,
+        },
+        'Maintenance operation',
+      );
+    } catch {
+      throw new HostError('invalid-input', 'Invalid maintenance operation binding');
+    }
+    if (
+      account.createdAt !== operation.accountCreatedAt ||
+      (account.providerRevision ?? null) !== operation.expectedRevision
+    ) {
+      throw new HostError('conflict', 'The account no longer matches the maintenance operation');
+    }
+    return operation;
+  }
+
+  private assertMaintenanceBinding(
+    operation: IMaintenanceOperation,
+    binding: IMaintenanceBinding,
+  ): void {
+    if (
+      operation.accountCreatedAt !== binding.accountCreatedAt ||
+      operation.expectedRevision !== binding.expectedRevision ||
+      operation.containerId !== binding.containerId ||
+      operation.processGeneration !== binding.processGeneration
+    ) {
+      throw new HostError('conflict', 'This maintenance operation ID already has different inputs');
+    }
+  }
+
+  async prepareMaintenanceOperation(
+    id: string,
+    operationId: string,
+    binding: IMaintenanceBinding,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IMaintenanceOperation> {
+    return this.command('prepare-maintenance-operation', id, actor, async () => {
+      const existing = this.findMaintenanceOperation(id, operationId);
+      if (existing !== undefined) {
+        this.assertMaintenanceBinding(existing, binding);
+        return existing;
+      }
+      const prepared = this.maintenanceOperation(id, operationId, binding, 'prepared');
+      const account = this.require(id);
+      if (account.state !== 'active') throw new HostError('busy', 'The account is not active');
+      const provider = this.requireProviderOperation(id, operationId);
+      if (
+        provider.status !== 'prepared' ||
+        provider.accountCreatedAt !== prepared.accountCreatedAt ||
+        provider.expectedRevision !== prepared.expectedRevision
+      ) {
+        throw new HostError('conflict', 'A matching prepared provider operation is required');
+      }
+      const unit = await this.deps.runtime.inspect(id);
+      if (unit.state !== 'running' || unit.containerId !== prepared.containerId) {
+        throw new HostError('conflict', 'The account container no longer matches');
+      }
+      await this.deps.store.putMaintenanceOperation(prepared);
+      return prepared;
+    });
+  }
+
+  async getMaintenanceOperation(
+    id: string,
+    operationId: string,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IMaintenanceOperation> {
+    const operation = this.findMaintenanceOperation(id, operationId);
+    await this.deps.audit
+      .append({
+        actor,
+        command: 'get-maintenance-operation',
+        account: operation?.accountId ?? null,
+        result: operation === undefined ? 'refused' : 'ok',
+        reason: operation === undefined ? 'Maintenance operation lookup refused' : null,
+      })
+      .catch(() => undefined);
+    if (operation === undefined)
+      throw new HostError('not-found', 'No maintenance operation with that ID');
+    return operation;
+  }
+
+  async cancelMaintenanceOperation(
+    id: string,
+    operationId: string,
+    binding: IMaintenanceBinding,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IMaintenanceOperation> {
+    return this.command('cancel-maintenance-operation', id, actor, async () => {
+      const previous = this.findMaintenanceOperation(id, operationId);
+      if (previous !== undefined) {
+        this.assertMaintenanceBinding(previous, binding);
+        if (previous.status === 'cancelled') return previous;
+        const cancelled: IMaintenanceOperation = {
+          ...previous,
+          status: 'cancelled',
+          updatedAt: this.timestamp(Date.parse(previous.updatedAt)),
+        };
+        await this.deps.store.putMaintenanceOperation(cancelled);
+        return cancelled;
+      }
+      const cancelled = this.maintenanceOperation(id, operationId, binding, 'cancelled');
+      await this.deps.store.putMaintenanceOperation(cancelled);
+      return cancelled;
+    });
+  }
+
   async prepareProviderOperation(
     id: string,
     operationId: string,
@@ -876,6 +1054,8 @@ export class ControlPlane {
       const operation = this.requireProviderOperation(id, operationId);
       if (operation.status !== 'prepared') return operation;
       const record = this.providerOperationAccount(operation);
+      this.requireNoMaintenanceOperation(id);
+      this.requireVerifiedMaintenanceForProvider(record);
       if (operation.provider.model === record.provider.model) {
         const unchanged: IProviderOperation = {
           ...operation,
@@ -957,6 +1137,11 @@ export class ControlPlane {
   ): Promise<IProviderOperation> {
     return this.command('cancel-provider-operation', id, actor, async () => {
       const operation = this.findProviderOperation(id, operationId);
+      if (operation !== undefined && isTerminalProviderOperationStatus(operation.status)) {
+        if (input !== undefined) this.assertProviderOperationIntent(operation, input);
+        return operation;
+      }
+      this.requireNoMaintenanceOperation(id);
       if (operation === undefined) {
         if (input === undefined)
           throw new HostError('not-found', 'No provider operation with that ID');

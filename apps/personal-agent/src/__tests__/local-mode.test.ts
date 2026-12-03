@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
 import { getToolPermissionProfile } from '@robota-sdk/agent-core';
+import { createFixtureChannel } from '@robota-sdk/agent-product/personal';
 
 import { offeredTools } from './scripted-model.js';
 import { createFixtureWebRoot, startHarness } from './harness.js';
+import { createUnitActivity } from '../unit-activity.js';
 
 import type { IHarness } from './harness.js';
 
@@ -15,6 +17,57 @@ afterEach(async () => {
 });
 
 describe('local mode', () => {
+  it('refuses maintenance with a live channel and leaves its message delivery intact', async () => {
+    const activity = createUnitActivity();
+    harness = await startHarness({ activity });
+    const channel = createFixtureChannel();
+    await harness.capabilities.channels.connect({ adapter: channel, ownerSenderIds: ['owner'] });
+    expect(() => activity.freezeIfIdle('channel-op', () => {
+      harness!.capabilities.assertReadyForHostMaintenance();
+      harness!.local.checkpointSessionsForHostMaintenance();
+      return undefined;
+    })).toThrow(/disconnect active channels/i);
+    harness.model.script({ text: 'Message received' });
+    await channel.deliver('chat', 'owner', 'Hello');
+    expect(channel.sent.at(-1)?.text).toContain('Message received');
+    await harness.capabilities.channels.disconnect(channel.id);
+  });
+
+  it('checkpoints real live sessions only after admitted work settles and resumes after release', async () => {
+    const activity = createUnitActivity();
+    harness = await startHarness({ activity });
+    harness.model.script({ text: 'Before maintenance' });
+    expect((await harness.submit('Save this conversation')).text).toContain('Before maintenance');
+
+    let frozen = activity.freezeIfIdle('test-operation', () => {
+      harness!.capabilities.assertReadyForHostMaintenance();
+      harness!.local.checkpointSessionsForHostMaintenance();
+      return undefined;
+    });
+    for (let retry = 0; frozen.status === 'busy' && retry < 50; retry += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      frozen = activity.freezeIfIdle('test-operation', () => {
+        harness!.capabilities.assertReadyForHostMaintenance();
+        harness!.local.checkpointSessionsForHostMaintenance();
+        return undefined;
+      });
+    }
+    expect(frozen.status).toBe('frozen');
+    if (frozen.status !== 'frozen') throw new Error('expected a frozen unit');
+    await expect(harness.local.primary.submit('Cannot start while sealed')).rejects.toThrow();
+    await expect(
+      harness.capabilities.channels.connect({
+        adapter: createFixtureChannel(),
+        ownerSenderIds: ['owner'],
+      }),
+    ).rejects.toThrow(/temporarily unavailable/i);
+    expect(activity.release('test-operation', frozen.token).status).toBe('released');
+    harness.model.script({ text: 'After maintenance' });
+    expect((await harness.submit('Continue conversation')).text).toContain('After maintenance');
+    const messages = await harness.get('/messages');
+    expect(JSON.stringify(messages.body)).toContain('Before maintenance');
+  });
+
   it('answers a prompt over the HTTP API with the model reply', async () => {
     harness = await startHarness();
     harness.model.script({ text: 'Hello from the personal agent' });

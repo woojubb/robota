@@ -29,6 +29,7 @@ import {
 
 import { createCaseActionScope } from '../connectors/case-action-scope.js';
 import { createConnectorsApi } from '../connectors/connectors-api.js';
+import { createUnitActivity } from '../unit-activity.js';
 import { createFixtureWebRoot, startHarness } from './harness.js';
 import { offeredTools, toolResults } from './scripted-model.js';
 import {
@@ -112,6 +113,7 @@ async function world(
     readonly clientMetadataUrl?: string;
     readonly registryUrl?: string | null;
     readonly notesTools?: readonly IStandInTool[];
+    readonly activity?: ReturnType<typeof createUnitActivity>;
   } = {},
 ): Promise<IWorld> {
   const auth = withTokenCheck(
@@ -138,6 +140,7 @@ async function world(
     gui: true,
     webRoot: createFixtureWebRoot(),
     connectorNetwork: { fetch: fetchVirtual, lookup: async () => ['203.0.113.10'] },
+    ...(app.activity !== undefined && { activity: app.activity }),
     ...(app.clientMetadataUrl !== undefined && {
       connectorClientMetadataUrl: app.clientMetadataUrl,
     }),
@@ -215,6 +218,69 @@ function filesUnder(directory: string): { path: string; text: string }[] {
 }
 
 describe('connecting', () => {
+  it('keeps maintenance busy through a real OAuth callback and its case-scope completion', async () => {
+    const activity = createUnitActivity();
+    const w = await world({}, {}, { activity });
+    const id = await w.add('Notes', 'notes', NOTES_HOST);
+    const started = await w.connect(id);
+    expect(activity.freezeIfIdle('switch', () => undefined)).toEqual({ status: 'busy' });
+    const landed = await w.consent(started.authorizationUrl);
+    expect(landed.status).toBe(200);
+    await w.waitForState(id, 'connected');
+    let frozen = activity.freezeIfIdle('switch', () => undefined);
+    for (let attempt = 0; frozen.status === 'busy' && attempt < 100; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      frozen = activity.freezeIfIdle('switch', () => undefined);
+    }
+    expect(frozen.status).toBe('frozen');
+    if (frozen.status !== 'frozen') throw new Error('expected frozen');
+    expect(activity.release('switch', frozen.token)).toEqual({ status: 'released' });
+  });
+
+  it('keeps maintenance closed when post-login case-scope persistence fails', async () => {
+    const activity = createUnitActivity();
+    const w = await world({}, {}, { activity });
+    const id = await w.add('Notes', 'notes', NOTES_HOST);
+    const scope = createCaseActionScope(join(w.harness.stateDir, 'case-action-scope'));
+    const reset = scope.reset.bind(scope);
+    let calls = 0;
+    const spy = vi.spyOn(scope, 'reset').mockImplementation(async (connectorId) => {
+      calls += 1;
+      if (calls === 2) throw new Error('simulated storage failure');
+      return reset(connectorId);
+    });
+    const api = createConnectorsApi({
+      registry: w.harness.capabilities.connectors,
+      book: new ConnectorBook({
+        store: createFileConnectorStore(join(w.harness.stateDir, 'connectors')),
+      }),
+      sync: new ConnectorSync(w.harness.capabilities.goals),
+      wiki: w.harness.capabilities.wiki,
+      caseActions: scope,
+      origins: () => [w.origin],
+      catalog: {} as IConnectorCatalog,
+      activity,
+    });
+    try {
+      const response = await api({
+        method: 'POST',
+        path: `/connectors/${id}/connect`,
+        segments: ['connectors', id, 'connect'],
+        query: new URLSearchParams(),
+        body: { origin: w.origin },
+      });
+      expect(response?.status).toBe(200);
+      const body = response?.body as { status: { authorizationUrl: string } };
+      expect((await w.consent(body.status.authorizationUrl)).status).toBe(200);
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+      // Let the failed completion settle; busy must persist, not merely cover the in-flight call.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(activity.freezeIfIdle('switch', () => undefined)).toEqual({ status: 'busy' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('signs in once in the person’s browser, through the page’s own origin', async () => {
     const w = await world();
     const id = await w.add('Notes', 'notes', NOTES_HOST);

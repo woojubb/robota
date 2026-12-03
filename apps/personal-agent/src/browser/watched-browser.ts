@@ -32,6 +32,8 @@ export interface IWatchedBrowser {
   snapshot(): Promise<IBrowserSnapshot | undefined>;
   /** Close the agent's pages; its next browser tool starts afresh. */
   stop(): Promise<void>;
+  /** A browser may have started without a verified process-isolation/termination receipt. */
+  hasUnverifiedProcess(): boolean;
 }
 
 const MAX_ACTIVITY = 30;
@@ -42,7 +44,9 @@ const firstLine = (error: unknown): string =>
 export function watchBrowser(
   inner: IBrowserPort,
   now: () => Date = () => new Date(),
+  gate?: { enter(): (() => void) | undefined },
 ): IWatchedBrowser {
+  let unverifiedProcess = false;
   let activity: IBrowserActivity[] = [];
   let held: readonly IHeldSubmission[] = [];
   let page: { url: string; title: string } | undefined;
@@ -125,12 +129,33 @@ export function watchBrowser(
       held = [];
     },
   };
+  const admitted = async <T>(work: () => Promise<T>, mayStart: boolean): Promise<T> => {
+    const release = gate?.enter();
+    if (gate !== undefined && release === undefined) {
+      throw new Error('The agent is temporarily unavailable');
+    }
+    if (mayStart) unverifiedProcess = true;
+    try {
+      return await work();
+    } finally {
+      release?.();
+    }
+  };
+  const guardedPort: IBrowserPort = gate === undefined ? port : {
+    open: (url) => admitted(() => port.open(url), true),
+    view: () => admitted(() => port.view(), true),
+    click: (mark) => admitted(() => port.click(mark), true),
+    type: (mark, text, pressEnter) => admitted(() => port.type(mark, text, pressEnter), true),
+    submitHeld: (id, expected) => admitted(() => port.submitHeld(id, expected), true),
+    close: () => admitted(() => port.close(), false),
+  };
   return {
-    port,
+    port: guardedPort,
+    hasUnverifiedProcess: () => unverifiedProcess,
     watch: () => ({ ...(page !== undefined && { page }), activity, held }),
     snapshot: async () => (inner.snapshot === undefined ? undefined : inner.snapshot()),
     stop: async () => {
-      await port.close();
+      await guardedPort.close();
       record({ action: 'stop', summary: 'Stopped by you: the pages were closed' });
     },
   };

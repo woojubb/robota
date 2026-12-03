@@ -26,6 +26,7 @@ import type {
   ISessionLoopState,
   TSessionBindingRole,
 } from '@robota-sdk/agent-interface/session';
+import type { ISessionActivity } from '../interactive/interactive-session-options.js';
 
 /** The primary included. */
 export const SESSION_POOL_MAX_LIVE = 4;
@@ -76,7 +77,9 @@ export interface ISessionPoolOptions<TSession> {
   idleGraceMs?: number;
   /** Whether closing `session` now would lose work; defaults to {@link isSessionBusy}. */
   isBusy?(session: TSession): boolean;
-  /** Shut `session` down, bounded; defaults to {@link shutdownSessionBounded}. */
+  /** The same gate used by the sessions. Also enables checked maintenance enumeration. */
+  activity?: ISessionActivity;
+  /** Shut `session` down. With an activity gate, completion must mean shutdown has finished. */
   shutdown?(session: TSession, message: string): Promise<void>;
 }
 
@@ -143,6 +146,7 @@ interface IBuild<TSession> extends IBuildState<TSession> {
 
 interface ILeaseState<TSession> {
   readonly entry: IEntry<TSession>;
+  readonly leaveActivity: (() => void) | undefined;
   state: 'held' | 'moved' | 'cancelled';
 }
 
@@ -153,6 +157,7 @@ interface IAcceptedAdmissionSession {
 }
 
 const STOPPING_MESSAGE = 'This runtime is stopping.';
+const MAINTENANCE_MESSAGE = 'This runtime is paused for maintenance.';
 
 export class SessionPool<TSession extends IInteractiveSession> {
   private readonly entries = new Set<IEntry<TSession>>();
@@ -168,6 +173,8 @@ export class SessionPool<TSession extends IInteractiveSession> {
   private readonly shutdownSession: (session: TSession, message: string) => Promise<void>;
   private clock = 0;
   private freshBuilds = 0;
+  private closingFailed = false;
+  private stopping = false;
   private drained: Promise<void> | undefined;
 
   constructor(private readonly options: ISessionPoolOptions<TSession>) {
@@ -181,6 +188,8 @@ export class SessionPool<TSession extends IInteractiveSession> {
 
   /** A binding for one client, on the primary session. */
   bind(role: TSessionPoolRole): ISessionPoolBinding<TSession> {
+    if (this.options.activity !== undefined) this.assertOpen();
+    this.enterActivity()?.();
     let entry = this.primaryEntry;
     let released = false;
     const slot = new SessionSlot<TSession>(entry.session);
@@ -197,50 +206,53 @@ export class SessionPool<TSession extends IInteractiveSession> {
           lease.cancel();
           throw new Error('SessionPool: the binding was released.');
         }
-        if (this.drained !== undefined) {
+        if (this.stopping) {
           lease.cancel();
           throw new SessionChangeRefusal('stopping', STOPPING_MESSAGE);
         }
-        held.state = 'moved';
-        held.entry.holds -= 1;
-        if (held.entry === entry) {
-          this.touch(entry);
-          return;
-        }
-        const previous = entry;
-        entry = held.entry;
-        this.join(entry, role);
-        this.leave(previous, role);
-        let finalized = !entry.exclusive;
         try {
-          const onNotifyError = entry.exclusive ? (error: unknown): void => {
-            try {
-              (entry.session as IAcceptedAdmissionSession).reportBackgroundError?.(
-                error instanceof Error ? error : new Error(String(error)), 'session-admission',
-              );
-            } catch {
-              // allow-fallback: a failed observer cannot undo a binding already committed.
-            }
-          } : undefined;
-          slot.moveTo(entry.session, () => {
-            if (entry.exclusive) {
-              const active = (entry.session as IAcceptedAdmissionSession).commitAcceptedAdmission?.();
-              finalized = true;
-              entry.exclusive = active === false;
-            }
-          }, onNotifyError);
-        } catch (error) {
-          if (!finalized) {
-            const rejected = entry;
-            this.leave(rejected, role);
-            entry = previous;
-            this.join(previous, role);
-            if (this.entries.has(rejected)) {
-              (rejected.session as IAcceptedAdmissionSession).discardAcceptedAdmission?.();
-              this.close(rejected, 'owner acceptance could not move');
-            }
+          held.state = 'moved';
+          held.entry.holds -= 1;
+          if (held.entry === entry) {
+            this.touch(entry);
+            return;
           }
-          throw error;
+          const previous = entry;
+          entry = held.entry;
+          this.join(entry, role);
+          this.leave(previous, role);
+          let finalized = !entry.exclusive;
+          try {
+            const onNotifyError = entry.exclusive ? (error: unknown): void => {
+              try {
+                (entry.session as IAcceptedAdmissionSession).reportBackgroundError?.(
+                  error instanceof Error ? error : new Error(String(error)), 'session-admission',
+                );
+              } catch {
+                // allow-fallback: a failed observer cannot undo a binding already committed.
+              }
+            } : undefined;
+            slot.moveTo(entry.session, () => {
+              if (entry.exclusive) {
+                const active = (entry.session as IAcceptedAdmissionSession).commitAcceptedAdmission?.();
+                finalized = true;
+                entry.exclusive = active === false;
+              }
+            }, onNotifyError);
+          } catch (error) {
+            if (!finalized) {
+              const rejected = entry;
+              this.leave(rejected, role);
+              entry = previous;
+              this.join(previous, role);
+              if (this.entries.has(rejected)) {
+                this.close(rejected, 'owner acceptance could not move', true);
+              }
+            }
+            throw error;
+          }
+        } finally {
+          held.leaveActivity?.();
         }
       },
       isLastDriver: () => !released && role === 'drive' && entry.drivers === 1,
@@ -260,6 +272,13 @@ export class SessionPool<TSession extends IInteractiveSession> {
    */
   async acquire(sessionId?: string): Promise<ISessionLease<TSession>> {
     this.assertOpen();
+    return this.withLeaseActivity((leave) => this.acquireOrdinary(sessionId, leave));
+  }
+
+  private async acquireOrdinary(
+    sessionId: string | undefined,
+    leaveActivity: (() => void) | undefined,
+  ): Promise<ISessionLease<TSession>> {
     if (sessionId !== undefined) {
       await this.namePrimary();
       for (let closing = this.closing.get(sessionId); closing !== undefined;) {
@@ -272,17 +291,17 @@ export class SessionPool<TSession extends IInteractiveSession> {
         if (live.exclusive) throw acceptedBuildInProgress();
         live.holds += 1;
         this.touch(live);
-        return this.lease(live);
+        return this.lease(live, leaveActivity);
       }
       const building = this.building.get(sessionId);
       if (building !== undefined) {
         if (building.exclusive) throw acceptedBuildInProgress();
         building.waiters += 1;
-        return this.lease(await building.ready);
+        return this.lease(await building.ready, leaveActivity);
       }
     }
     this.makeRoom();
-    return this.lease(await this.startBuild(sessionId).ready);
+    return this.lease(await this.startBuild(sessionId).ready, leaveActivity);
   }
 
   /** An acceptance never joins or lends its build to another request. */
@@ -292,6 +311,17 @@ export class SessionPool<TSession extends IInteractiveSession> {
     signal: AbortSignal,
   ): Promise<ISessionLease<TSession>> {
     this.assertOpen();
+    return this.withLeaseActivity((leave) =>
+      this.acquireOwnerAccepted(sessionId, digest, signal, leave),
+    );
+  }
+
+  private async acquireOwnerAccepted(
+    sessionId: string,
+    digest: string,
+    signal: AbortSignal,
+    leaveActivity: (() => void) | undefined,
+  ): Promise<ISessionLease<TSession>> {
     if (signal.aborted) throw acceptedBuildCancelled();
     await this.namePrimaryForAdmission(signal);
     this.assertOpen();
@@ -313,8 +343,12 @@ export class SessionPool<TSession extends IInteractiveSession> {
         this.clearGrace(entry);
         this.entries.delete(entry);
       }
-      (build.session as IAcceptedAdmissionSession).discardAcceptedAdmission?.();
-      this.trackClosing(sessionId, this.shutdownQuietly(build.session, 'owner acceptance cancelled'));
+      void this.startClosing({
+        sessionId,
+        session: build.session,
+        message: 'owner acceptance cancelled',
+        discardAdmission: true,
+      });
       rejectCancelled(acceptedBuildCancelled());
     };
     signal.addEventListener('abort', abort, { once: true });
@@ -322,10 +356,39 @@ export class SessionPool<TSession extends IInteractiveSession> {
     try {
       const entry = await Promise.race([build.ready, cancelled]);
       if (signal.aborted) throw acceptedBuildCancelled();
-      return this.lease(entry, true);
+      return this.lease(entry, leaveActivity, true);
     } finally {
       signal.removeEventListener('abort', abort);
     }
+  }
+
+  private async withLeaseActivity(
+    acquire: (leave: (() => void) | undefined) => Promise<ISessionLease<TSession>>,
+  ): Promise<ISessionLease<TSession>> {
+    const leave = this.enterActivity();
+    try {
+      return await acquire(leave);
+    } catch (error) {
+      leave?.();
+      throw error;
+    }
+  }
+
+  /** Every stable session during the gate's synchronous checkpoint, including private entries. */
+  sessionsForHostMaintenance(): readonly TSession[] {
+    if (this.options.activity?.isCheckpointing?.() !== true) {
+      throw new Error('A session pool checkpoint requires a sealed maintenance gate.');
+    }
+    if (this.closingFailed) throw new Error('A session pool shutdown could not be confirmed.');
+    if (
+      this.stopping ||
+      this.building.size > 0 ||
+      this.closing.size > 0 ||
+      [...this.entries].some((entry) => entry.holds > 0 || this.entryId(entry) === undefined)
+    ) {
+      throw new Error('The session pool is changing and cannot be checkpointed.');
+    }
+    return [...this.entries].map((entry) => entry.session);
   }
 
   /** The live sessions that have named themselves, and who is on each. */
@@ -352,19 +415,37 @@ export class SessionPool<TSession extends IInteractiveSession> {
    * progress) or is the primary, which this pool never closes.
    */
   async retire(sessionId: string): Promise<boolean> {
-    const entry = this.findLive(sessionId);
-    if (entry !== undefined) {
-      if (entry.primary || entry.clients > 0 || entry.holds > 0 || this.busy(entry)) return false;
-      this.close(entry, 'session deleted');
+    const leave = this.enterActivity();
+    try {
+      const entry = this.findLive(sessionId);
+      if (entry !== undefined) {
+        if (entry.primary || entry.clients > 0 || entry.holds > 0 || this.busy(entry)) return false;
+        this.close(entry, 'session deleted');
+      }
+      await this.closing.get(sessionId);
+      return true;
+    } finally {
+      leave?.();
     }
-    await this.closing.get(sessionId);
-    return true;
   }
 
   /** Shut every session down in parallel, each bounded, the primary included. Idempotent. */
   shutdownAll(message = 'runtime host stopped'): Promise<void> {
     if (this.drained !== undefined) return this.drained;
-    const shutdowns: Promise<void>[] = [...this.closing.values()];
+    const leave = this.options.activity?.enter();
+    if (this.options.activity !== undefined && leave === undefined) {
+      return Promise.reject(new SessionChangeRefusal('stopping', MAINTENANCE_MESSAGE));
+    }
+    this.stopping = true;
+    const pendingCloses = [...this.closing.values()];
+    const shutdowns =
+      this.options.activity !== undefined && pendingCloses.length > 0
+        ? [shutdownSessionBounded({
+            shutdown: async () => {
+              await Promise.all(pendingCloses);
+            },
+          }, message)]
+        : pendingCloses;
     for (const entry of this.entries) {
       this.clearGrace(entry);
       shutdowns.push(this.shutdownQuietly(entry.session, message));
@@ -376,11 +457,20 @@ export class SessionPool<TSession extends IInteractiveSession> {
     }
     this.building.clear();
     this.drained = Promise.all(shutdowns).then(() => undefined);
+    if (leave !== undefined) void this.drained.then(leave);
     return this.drained;
   }
 
   private assertOpen(): void {
-    if (this.drained !== undefined) throw new SessionChangeRefusal('stopping', STOPPING_MESSAGE);
+    if (this.stopping) throw new SessionChangeRefusal('stopping', STOPPING_MESSAGE);
+  }
+
+  private enterActivity(): (() => void) | undefined {
+    const leave = this.options.activity?.enter();
+    if (this.options.activity !== undefined && leave === undefined) {
+      throw new SessionChangeRefusal('stopping', MAINTENANCE_MESSAGE);
+    }
+    return leave;
   }
 
   private register(
@@ -444,21 +534,28 @@ export class SessionPool<TSession extends IInteractiveSession> {
     return undefined;
   }
 
-  private lease(entry: IEntry<TSession>, closeOnCancel = false): ISessionLease<TSession> {
-    const held: ILeaseState<TSession> = { entry, state: 'held' };
+  private lease(
+    entry: IEntry<TSession>,
+    leaveActivity: (() => void) | undefined,
+    closeOnCancel = false,
+  ): ISessionLease<TSession> {
+    const held: ILeaseState<TSession> = { entry, leaveActivity, state: 'held' };
     const lease: ISessionLease<TSession> = {
       session: entry.session,
       cancel: () => {
         if (held.state !== 'held') return;
         held.state = 'cancelled';
         entry.holds -= 1;
-        this.touch(entry);
-        if (closeOnCancel && entry.clients === 0 && entry.holds === 0 && this.entries.has(entry)) {
-          (entry.session as IAcceptedAdmissionSession).discardAcceptedAdmission?.();
-          this.close(entry, 'owner acceptance cancelled');
-          return;
+        try {
+          this.touch(entry);
+          if (closeOnCancel && entry.clients === 0 && entry.holds === 0 && this.entries.has(entry)) {
+            this.close(entry, 'owner acceptance cancelled', true);
+            return;
+          }
+          this.settle(entry);
+        } finally {
+          held.leaveActivity?.();
         }
-        this.settle(entry);
       },
     };
     this.leases.set(lease, held);
@@ -486,21 +583,19 @@ export class SessionPool<TSession extends IInteractiveSession> {
   /** Start the idle grace of a session nobody is on or about to be on. */
   private settle(entry: IEntry<TSession>): void {
     if (entry.primary || entry.clients > 0 || entry.holds > 0) return;
-    if (this.drained !== undefined || !this.entries.has(entry)) return;
-    if (entry.exclusive) {
-      (entry.session as IAcceptedAdmissionSession).discardAcceptedAdmission?.();
-      this.close(entry, 'owner acceptance did not complete');
+    if (this.stopping || !this.entries.has(entry)) return;
+    if (entry.exclusive && this.close(entry, 'owner acceptance did not complete', true)) {
       return;
     }
     this.clearGrace(entry);
     const grace = setTimeout(() => {
       entry.grace = undefined;
       if (!this.entries.has(entry) || entry.clients > 0 || entry.holds > 0) return;
-      if (this.busy(entry)) {
+      if (entry.exclusive) {
         this.settle(entry);
-        return;
+      } else if (this.busy(entry) || !this.close(entry, 'session idle with no client')) {
+        this.settle(entry);
       }
-      this.close(entry, 'session idle with no client');
     }, this.idleGraceMs);
     // The grace is housekeeping: it must never be what keeps the process alive.
     grace.unref?.();
@@ -540,10 +635,69 @@ export class SessionPool<TSession extends IInteractiveSession> {
     this.close(oldest, 'session closed to make room for another');
   }
 
-  private close(entry: IEntry<TSession>, message: string): void {
+  private close(entry: IEntry<TSession>, message: string, discardAdmission = false): boolean {
+    const leave = this.options.activity?.enter();
+    if (this.options.activity !== undefined && leave === undefined) return false;
+    if (leave === undefined && discardAdmission) {
+      (entry.session as IAcceptedAdmissionSession).discardAcceptedAdmission?.();
+    }
     this.clearGrace(entry);
     this.entries.delete(entry);
-    this.trackClosing(this.entryId(entry), this.shutdownQuietly(entry.session, message));
+    void this.startClosing({
+      sessionId: this.entryId(entry),
+      session: entry.session,
+      message,
+      discardAdmission: leave !== undefined && discardAdmission,
+      leaveActivity: leave,
+    });
+    return true;
+  }
+
+  private startClosing({
+    sessionId,
+    session,
+    message,
+    discardAdmission = false,
+    leaveActivity,
+  }: {
+    sessionId: string | undefined;
+    session: TSession;
+    message: string;
+    discardAdmission?: boolean;
+    leaveActivity?: (() => void) | undefined;
+  }): Promise<void> {
+    const leave = leaveActivity ?? this.enterActivity();
+    let done: Promise<void>;
+    if (this.options.activity === undefined) {
+      if (discardAdmission) (session as IAcceptedAdmissionSession).discardAcceptedAdmission?.();
+      done = this.shutdownQuietly(session, message);
+    } else {
+      done = this.closeForMaintenance(session, message, discardAdmission);
+    }
+    this.trackClosing(sessionId, done);
+    if (leave !== undefined) void done.then(leave);
+    return done;
+  }
+
+  private async closeForMaintenance(
+    session: TSession,
+    message: string,
+    discardAdmission: boolean,
+  ): Promise<void> {
+    if (discardAdmission) {
+      try {
+        (session as IAcceptedAdmissionSession).discardAcceptedAdmission?.();
+      } catch {
+        this.closingFailed = true;
+      }
+    }
+    try {
+      if (this.options.shutdown === undefined) await session.shutdown({ reason: 'other', message });
+      else await this.options.shutdown(session, message);
+    } catch {
+      // A failed shutdown may still own side effects. Refuse maintenance for this pool's lifetime.
+      this.closingFailed = true;
+    }
   }
 
   private trackClosing(sessionId: string | undefined, done: Promise<void>): void {
@@ -592,9 +746,7 @@ export class SessionPool<TSession extends IInteractiveSession> {
     } catch (error) {
       if (this.building.get(build.key) === build) this.building.delete(build.key);
       if (build.abandoned) throw new SessionChangeRefusal('stopping', STOPPING_MESSAGE);
-      const done = this.shutdownQuietly(build.session, 'session failed to start');
-      this.trackClosing(sessionId, done);
-      await done;
+      await this.startClosing({ sessionId, session: build.session, message: 'session failed to start' });
       throw startFailed(error);
     }
     if (this.building.get(build.key) === build) this.building.delete(build.key);

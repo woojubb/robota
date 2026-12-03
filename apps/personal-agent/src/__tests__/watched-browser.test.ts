@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { watchBrowser } from '../browser/watched-browser.js';
+import { createUnitActivity } from '../unit-activity.js';
 
 import type { IBrowserPort, IBrowserView } from '@robota-sdk/agent-product/personal';
 
@@ -45,6 +46,19 @@ async function typeThroughWatch(inner: IBrowserPort): Promise<void> {
 }
 
 describe('the watched browser', () => {
+  it('blocks starts during a seal and retains uncertainty after a browser was opened', async () => {
+    const activity = createUnitActivity();
+    const watched = watchBrowser(fakePort(), undefined, activity);
+    const frozen = activity.freezeIfIdle('before', () => undefined);
+    if (frozen.status !== 'frozen') throw new Error('expected frozen');
+    await expect(watched.port.open('https://shop.test/')).rejects.toThrow(/temporarily unavailable/i);
+    expect(watched.hasUnverifiedProcess()).toBe(false);
+    activity.release('before', frozen.token);
+    await watched.port.open('https://shop.test/');
+    await watched.port.close();
+    expect(watched.hasUnverifiedProcess()).toBe(true);
+  });
+
   it('records what the agent did, never what it typed, and what waits for approval', async () => {
     const inner = fakePort();
     let clock = 0;

@@ -5,11 +5,16 @@
  * in goal/__tests__/goal-controller.test.ts.
  */
 
-import { describe, expect, it } from 'vitest';
+import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
+import { describe, expect, it, vi } from 'vitest';
 
 import { InteractiveSession } from '../interactive-session.js';
 
-import type { IGoalEvent } from '@robota-sdk/agent-interface/session';
+import type {
+  IGoalEvent,
+  IInteractiveSessionRecord,
+  IInteractiveSessionStore,
+} from '@robota-sdk/agent-interface/session';
 import type { ICommandResult } from '../../commands/index.js';
 import { createSessionStub as createSharedSessionStub } from './helpers/session-stub.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
@@ -30,6 +35,129 @@ function holdExecution(execCtrl: SessionExecutionController): void {
     () => Promise.resolve(),
   );
 }
+
+function maintenanceActivity(initiallyFrozen = false) {
+  let frozen = initiallyFrozen;
+  let count = 0;
+  return {
+    active: () => count,
+    enter: () => {
+      if (frozen) return undefined;
+      count += 1;
+      return () => {
+        count -= 1;
+      };
+    },
+    release: () => {
+      frozen = false;
+    },
+    isCheckpointing: () => frozen,
+  };
+}
+
+function goalSession(run: ReturnType<typeof vi.fn>) {
+  return createSharedSessionStub({
+    getSessionId: () => 'session_goal',
+    getModelId: () => 'test-model',
+    isRunning: () => false,
+    getPendingExecution: () => undefined,
+    getEventService: () => ({ subscribe: vi.fn(), unsubscribe: vi.fn() }),
+    run,
+  } as never);
+}
+
+describe('InteractiveSession goal continuation during maintenance', () => {
+  it('holds admission before each goal timer runs and releases it after execution or cancellation', async () => {
+    vi.useFakeTimers();
+    const activity = maintenanceActivity();
+    const run = vi.fn().mockResolvedValue('done');
+    const session = new InteractiveSession({
+      host: testHost,
+      cwd: process.cwd(),
+      session: goalSession(run),
+      sessionActivity: activity,
+    });
+    const countsAtContinuation: number[] = [];
+    session.on('complete', () => countsAtContinuation.push(activity.active()));
+    try {
+      await session.setGoal('write the file', { maxIterations: 2 });
+      expect(activity.active()).toBe(1);
+      expect(run).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(countsAtContinuation[0]).toBe(2);
+      expect(activity.active()).toBe(0);
+      expect(session.getGoalState()).toMatchObject({ status: 'stopped', iterations: 2 });
+
+      await session.setGoal('cancel before waking');
+      expect(activity.active()).toBe(1);
+      expect(session.cancelGoal()?.status).toBe('stopped');
+      expect(activity.active()).toBe(0);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(run).toHaveBeenCalledTimes(2);
+    } finally {
+      await session.shutdown();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a restored goal dormant during the seal and pursues the same goal once after release', async () => {
+    vi.useFakeTimers();
+    let saved: IInteractiveSessionRecord | undefined;
+    const store = withHoldReadClaim<
+      Pick<IInteractiveSessionStore, 'load' | 'save' | 'saveDurable' | 'list' | 'delete'>
+    >({
+      load: () =>
+        saved === undefined ? { status: 'missing' } : { status: 'valid', record: saved },
+      save(record) {
+        saved = structuredClone(record);
+      },
+      saveDurable(record: IInteractiveSessionRecord) {
+        saved = structuredClone(record);
+      },
+      list: () => [],
+      delete: () => {
+        saved = undefined;
+      },
+    });
+    const previousRun = vi.fn().mockResolvedValue('done');
+    const previous = new InteractiveSession({
+      host: testHost,
+      cwd: process.cwd(),
+      session: goalSession(previousRun),
+      sessionStore: store,
+    });
+    let resumed: InteractiveSession | undefined;
+    try {
+      const goal = await previous.setGoal('resume this goal', { maxIterations: 1 });
+      await previous.shutdown();
+      expect(previousRun).not.toHaveBeenCalled();
+
+      const run = vi.fn().mockResolvedValue('done');
+      const activity = maintenanceActivity(true);
+      resumed = new InteractiveSession({
+        host: testHost,
+        cwd: process.cwd(),
+        session: goalSession(run),
+        sessionStore: store,
+        resumeSessionId: 'session_goal',
+        sessionActivity: activity,
+      });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(run).not.toHaveBeenCalled();
+      expect(saved?.goal).toMatchObject({ id: goal.id, status: 'active', iterations: 0 });
+      expect(() => resumed?.checkpointForHostMaintenance()).toThrow(/busy/i);
+      activity.release();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(run).toHaveBeenCalledOnce();
+      expect(activity.active()).toBe(0);
+      expect(saved?.goal).toMatchObject({ id: goal.id, status: 'stopped', iterations: 1 });
+    } finally {
+      await Promise.all([previous.shutdown(), resumed?.shutdown()]);
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('InteractiveSession goal wiring', () => {
   it('setGoal seeds an active goal, emits goal_started, and schedules the first agent-wakeup turn', async () => {

@@ -13,7 +13,7 @@ export async function ensurePrivateDir(dir: string): Promise<void> {
   await chmod(dir, PRIVATE_DIR_MODE);
 }
 
-async function syncDirectory(dir: string): Promise<void> {
+async function syncDirectory(dir: string, strict: boolean): Promise<void> {
   try {
     const handle = await open(dir, 'r');
     try {
@@ -21,9 +21,21 @@ async function syncDirectory(dir: string): Promise<void> {
     } finally {
       await handle.close();
     }
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     // Some filesystems cannot sync a directory; the rename itself is already atomic.
   }
+}
+
+/** Confirm a previously visible file and its directory reached durable storage before trusting it. */
+export async function confirmFileDurable(path: string): Promise<void> {
+  const handle = await open(path, 'r');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await syncDirectory(dirname(path), true);
 }
 
 /** Writes a file so a reader sees the old content or the new, never a partial file. */
@@ -31,6 +43,7 @@ export async function writeFileAtomic(
   path: string,
   data: string,
   mode: number = PRIVATE_FILE_MODE,
+  options: { strictDirectorySync?: boolean } = {},
 ): Promise<void> {
   const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   const handle = await open(temp, 'wx', mode);
@@ -50,7 +63,7 @@ export async function writeFileAtomic(
     await unlink(temp).catch(() => undefined);
     throw error;
   }
-  await syncDirectory(dirname(path));
+  await syncDirectory(dirname(path), options.strictDirectorySync === true);
 }
 
 /** Refuses a file that group or others can touch. Skipped where the platform has no such modes. */

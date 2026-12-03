@@ -33,6 +33,7 @@ import {
   claimDeleteRefusal,
 } from './session-change-refusal.js';
 import { isSessionBusy } from './session-pool.js';
+import type { ISessionActivity } from '../interactive/interactive-session-options.js';
 
 import type {
   IInteractiveSession,
@@ -83,7 +84,11 @@ export interface IServeSessionPoolBinding<TSession, TSlot extends { readonly cur
 export interface IServeSessionPool<TSession, TSlot extends { readonly current: TSession }> {
   bind(role: TSessionBindingRole): IServeSessionPoolBinding<TSession, TSlot>;
   acquire(sessionId?: string): Promise<IServeSessionLease<TSession>>;
-  acquireAccepted(sessionId: string, digest: string, signal: AbortSignal): Promise<IServeSessionLease<TSession>>;
+  acquireAccepted(
+    sessionId: string,
+    digest: string,
+    signal: AbortSignal,
+  ): Promise<IServeSessionLease<TSession>>;
   /** `session` is the live instance itself — the directory reads it to tell "busy" from "idle". */
   listLive(): readonly {
     readonly sessionId: string;
@@ -115,6 +120,8 @@ export interface IServeSessionDirectoryHost<
   readonly primary: TSession;
   readonly store: IInteractiveSessionStore;
   readonly cwd: string;
+  /** Optional unit-wide admission for changes that can mutate session records. */
+  readonly sessionActivity?: Pick<ISessionActivity, 'enter'>;
   /** The runtime is shutting down, so no client changes its session any more. */
   isStopping?(): boolean;
   /** The host has sandbox setup that cannot be stopped if an owner decision is withdrawn. */
@@ -137,7 +144,12 @@ export interface IServeSessionDirectory<
 /** Internal privileged side of a binding. It is never sent to the ordinary session handler. */
 export interface IServeOwnerDirectory {
   question(sessionId: string): TOwnerSessionQuestion;
-  openAccepted(sessionId: string, digest: string, questionId: string, signal: AbortSignal): Promise<void>;
+  openAccepted(
+    sessionId: string,
+    digest: string,
+    questionId: string,
+    signal: AbortSignal,
+  ): Promise<void>;
   invalidate(): void;
 }
 
@@ -249,7 +261,9 @@ export function createServeSessionDirectory<
     const binding = target.pool.bind(role);
     let changing = false;
     let released = false;
-    let pending: { readonly sessionId: string; readonly digest: string; readonly questionId: string } | undefined;
+    let pending:
+      | { readonly sessionId: string; readonly digest: string; readonly questionId: string }
+      | undefined;
     let accepting: AbortController | undefined;
     const invalidate = (): void => {
       pending = undefined;
@@ -296,17 +310,22 @@ export function createServeSessionDirectory<
       changing = true;
       try {
         // Initialized means saved: a new session is listed from here on.
-        const lease = accepted === undefined
-          ? await target.pool.acquire(resumeSessionId)
-          : await target.pool.acquireAccepted(resumeSessionId!, accepted.digest, accepted.signal);
-        // Starting the next session takes time, and this client still reaches its session meanwhile:
-        // a prompt that opened since the first check is one only it may be left to answer.
-        const lateRefusal = refusalToLeave();
-        if (lateRefusal !== undefined || interrupted()) {
+        const lease =
+          accepted === undefined
+            ? await target.pool.acquire(resumeSessionId)
+            : await target.pool.acquireAccepted(resumeSessionId!, accepted.digest, accepted.signal);
+        try {
+          // Starting the next session takes time, and this client still reaches its session meanwhile:
+          // a prompt that opened since the first check is one only it may be left to answer.
+          const lateRefusal = refusalToLeave();
+          if (lateRefusal !== undefined || interrupted()) {
+            throw lateRefusal ?? new Error('This session decision is no longer active.');
+          }
+          binding.moveTo(lease);
+        } finally {
+          // No-op after a successful move; otherwise releases the hold even if a late check throws.
           lease.cancel();
-          throw lateRefusal ?? new Error('This session decision is no longer active.');
         }
-        binding.moveTo(lease);
       } finally {
         changing = false;
       }
@@ -481,28 +500,48 @@ export function createServeSessionDirectory<
         if (released || role !== 'drive' || target.isStopping?.() === true) {
           return { kind: 'refused', message: 'This session decision is no longer active.' };
         }
-        if (target.pool.listLive().some((row) => row.sessionId === sessionId)) return { kind: 'open' };
-        const summary = listResumableSessionSummaries(target.store, target.cwd)
-          .find((candidate) => candidate.id === sessionId);
-        if (summary === undefined) return { kind: 'refused', message: `No session ${sessionId} in this workspace.` };
+        if (target.pool.listLive().some((row) => row.sessionId === sessionId))
+          return { kind: 'open' };
+        const summary = listResumableSessionSummaries(target.store, target.cwd).find(
+          (candidate) => candidate.id === sessionId,
+        );
+        if (summary === undefined)
+          return { kind: 'refused', message: `No session ${sessionId} in this workspace.` };
         const outcome = target.store.load(sessionId);
         const refusal = resumeRefusal(sessionId, outcome, false);
         if (refusal !== undefined) return { kind: 'refused', message: refusal.message };
         if (outcome.status === 'valid' && outcome.record.cwd !== target.cwd) {
           return { kind: 'refused', message: `No session ${sessionId} in this workspace.` };
         }
-        if (outcome.status !== 'valid' || outcome.authorship !== 'unverified') return { kind: 'open' };
-        if (target.ownerReviewHasUncancellableSandbox === true || outcome.record.sandboxSnapshotId) {
+        if (outcome.status !== 'valid' || outcome.authorship !== 'unverified')
+          return { kind: 'open' };
+        if (
+          target.ownerReviewHasUncancellableSandbox === true ||
+          outcome.record.sandboxSnapshotId
+        ) {
           return { kind: 'refused', message: OWNER_SANDBOX_REVIEW_UNAVAILABLE };
         }
         if (outcome.digest === undefined || !/^[a-f0-9]{64}$/.test(outcome.digest)) {
           return { kind: 'refused', message: unacceptableSessionMessage(sessionId) };
         }
         pending = { sessionId, digest: outcome.digest, questionId: globalThis.crypto.randomUUID() };
-        return { kind: 'accept', digest: outcome.digest, questionId: pending.questionId, notice: unverifiedSessionNotice(sessionId), question: UNVERIFIED_SESSION_QUESTION };
+        return {
+          kind: 'accept',
+          digest: outcome.digest,
+          questionId: pending.questionId,
+          notice: unverifiedSessionNotice(sessionId),
+          question: UNVERIFIED_SESSION_QUESTION,
+        };
       },
       async openAccepted(sessionId, digest, questionId, signal) {
-        if (released || role !== 'drive' || signal.aborted || pending?.sessionId !== sessionId || pending.digest !== digest || pending.questionId !== questionId) {
+        if (
+          released ||
+          role !== 'drive' ||
+          signal.aborted ||
+          pending?.sessionId !== sessionId ||
+          pending.digest !== digest ||
+          pending.questionId !== questionId
+        ) {
           throw new Error('This session decision is no longer active.');
         }
         pending = undefined;
@@ -520,11 +559,43 @@ export function createServeSessionDirectory<
       },
       invalidate,
     };
+    const guarded = async <T>(work: () => Promise<T>, refusal: () => Error): Promise<T> => {
+      if (target.sessionActivity === undefined) return work();
+      const release = target.sessionActivity.enter();
+      if (release === undefined) throw refusal();
+      try {
+        return await work();
+      } finally {
+        release();
+      }
+    };
+    const changeRefusal = (): Error =>
+      new SessionChangeRefusal('stopping', 'This agent is temporarily unavailable.');
+    const guardedDirectory: ISessionDirectory = {
+      ...directory,
+      switchSession: (id) => guarded(() => directory.switchSession(id), changeRefusal),
+      newSession: () => guarded(() => directory.newSession(), changeRefusal),
+      renameSession: (id, name) => guarded(() => directory.renameSession(id, name), changeRefusal),
+      deleteSession: (id) =>
+        guarded(
+          () => directory.deleteSession(id),
+          () => new SessionDeleteRefusal('stopping', 'This agent is temporarily unavailable.'),
+        ),
+    };
+    const guardedOwnerDirectory: IServeOwnerDirectory = {
+      ...ownerDirectory,
+      openAccepted: (id, digest, questionId, signal) =>
+        guarded(() => ownerDirectory.openAccepted(id, digest, questionId, signal), changeRefusal),
+    };
     return {
       session: binding.slot,
-      directory,
-      ownerDirectory,
-      release: () => { released = true; invalidate(); binding.release(); },
+      directory: guardedDirectory,
+      ownerDirectory: guardedOwnerDirectory,
+      release: () => {
+        released = true;
+        invalidate();
+        binding.release();
+      },
     };
   };
 

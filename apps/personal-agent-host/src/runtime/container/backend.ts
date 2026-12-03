@@ -16,7 +16,7 @@ import {
 } from '../port.js';
 import { createArchiveHelper, fromEngineArchive, toEngineArchive } from './archive.js';
 import { networkBody, unitContainerBody, volumeBody, type IVmUnit } from './bodies.js';
-import { type EngineClient, isNotFound } from './engine-client.js';
+import { type EngineClient, EngineError, isNotFound } from './engine-client.js';
 import { NetworkGuard, type IGuardResult } from './guard.js';
 import { validResolver } from './guard-rules.js';
 import { runHelper } from './helper.js';
@@ -50,6 +50,7 @@ const VERIFY_PROVIDER_MS = 25_000;
 const STOP_GRACE_SECONDS = '10';
 const READ_MOUNT = '/state';
 const ACCESS_CODE = /^[A-Za-z0-9_-]{32,}$/u;
+const CONTAINER_ID = /^[a-f0-9]{64}$/u;
 
 const RESOLVER_MOUNT = '/r';
 /** Fixed script: the resolvers arrive as positional arguments and are never part of the script text. */
@@ -239,6 +240,15 @@ export class ContainerRuntime implements IRuntimePort {
         entry.startsWith(`${API_KEY_VARIABLE}=`) && entry.length > API_KEY_VARIABLE.length + 1,
     );
     const providerRevision = container?.Config.Labels?.[LABEL_PROVIDER_REVISION] || undefined;
+    const labels = container?.Config.Labels;
+    const containerId =
+      container !== undefined &&
+      CONTAINER_ID.test(container.Id) &&
+      labels?.[LABEL_INSTALL] === this.options.installId &&
+      labels[LABEL_ACCOUNT] === account &&
+      labels[LABEL_KIND] === 'unit'
+        ? container.Id
+        : undefined;
     return {
       account,
       state: container ? runState(container.State.Status) : 'stopped',
@@ -252,6 +262,7 @@ export class ContainerRuntime implements IRuntimePort {
         ? { host: addresses.unit, guiPort: GUI_PORT, wsPort: WS_PORT }
         : { host: '', guiPort: 0, wsPort: 0 },
       ...(container?.Image !== undefined ? { imageId: container.Image } : {}),
+      ...(containerId !== undefined && { containerId }),
       ...(providerRevision !== undefined && { providerRevision }),
       keyConfigured: container?.State.Running === true ? keyConfigured : false,
     };
@@ -640,6 +651,44 @@ export class ContainerRuntime implements IRuntimePort {
       }
       await this.removeProviderCheck(providerProbeName(this.options.installId, account));
       await this.removeContainer(objectName(this.options.installId, account));
+    });
+  }
+
+  async stopGeneration(account: string, containerId: string): Promise<'removed' | 'absent'> {
+    if (typeof containerId !== 'string' || !CONTAINER_ID.test(containerId)) {
+      throw new RuntimePortError('invalid-spec', 'The container ID must be a full engine ID');
+    }
+    return this.attempt(async () => {
+      const container = await optional(
+        this.engine.json<IEngineContainer>('GET', `/containers/${containerId}/json`),
+      );
+      if (container === undefined) return 'absent';
+      const labels = container.Config.Labels;
+      if (
+        container.Id !== containerId ||
+        labels?.[LABEL_INSTALL] !== this.options.installId ||
+        labels[LABEL_ACCOUNT] !== account ||
+        labels[LABEL_KIND] !== 'unit'
+      ) {
+        throw new RuntimePortError('invalid-spec', 'The container does not belong to this unit');
+      }
+      try {
+        await this.engine.text('POST', `/containers/${containerId}/stop`, {
+          query: { t: STOP_GRACE_SECONDS },
+        });
+      } catch (error) {
+        if (isNotFound(error)) return 'absent';
+        // Docker reports 304 when it is already stopped, including after a lost stop response.
+        if (!(error instanceof EngineError && error.status === 304)) throw error;
+      }
+      try {
+        // Never force-delete if another actor restarted the container after the stop.
+        await this.engine.text('DELETE', `/containers/${containerId}`);
+      } catch (error) {
+        if (isNotFound(error)) return 'absent';
+        throw error;
+      }
+      return 'removed';
     });
   }
 

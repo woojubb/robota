@@ -76,12 +76,188 @@ function createPool(overrides: Partial<ISessionPoolOptions<IPoolTestSession>> = 
   return { pool, primary, built, build };
 }
 
+function maintenanceGate() {
+  let active = 0;
+  let phase: 'open' | 'checkpointing' | 'sealed' = 'open';
+  return {
+    enter() {
+      if (phase !== 'open') return undefined;
+      active += 1;
+      return () => { active -= 1; };
+    },
+    isCheckpointing: () => phase === 'checkpointing',
+    freeze(checkpoint: () => void): boolean {
+      if (active > 0 || phase !== 'open') return false;
+      phase = 'checkpointing';
+      try {
+        checkpoint();
+        phase = 'sealed';
+        return true;
+      } catch (error) {
+        phase = 'open';
+        throw error;
+      }
+    },
+    release(): void { phase = 'open'; },
+  };
+}
+
 describe('SessionPool', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('keeps maintenance busy throughout a build and lease, then enumerates every stable session', async () => {
+    const activity = maintenanceGate();
+    const ready = deferred();
+    const secondary = poolSession('secondary', ready.promise);
+    const privateSession = Object.assign(poolSession('private'), {
+      commitAcceptedAdmission: () => false,
+    });
+    const { pool, primary } = createPool({
+      activity,
+      build: () => secondary,
+      buildAccepted: () => privateSession,
+    });
+    const primaryBinding = pool.bind('drive');
+    const secondaryBinding = pool.bind('drive');
+    const checkpoint = vi.fn(() => pool.sessionsForHostMaintenance());
+    expect(checkpoint).toThrow('requires a sealed maintenance gate');
+    checkpoint.mockClear();
+
+    const building = pool.acquire();
+    expect(activity.freeze(checkpoint)).toBe(false);
+    ready.resolve();
+    const lease = await building;
+    expect(activity.freeze(checkpoint)).toBe(false);
+    secondaryBinding.slot.on('session_switched', () => {
+      expect(activity.freeze(checkpoint)).toBe(false);
+    });
+    secondaryBinding.moveTo(lease);
+
+    const privateLease = await pool.acquireAccepted('private', 'digest', new AbortController().signal);
+    expect(activity.freeze(checkpoint)).toBe(false);
+    primaryBinding.moveTo(privateLease);
+    expect(pool.listLive().map(({ session }) => session.id)).toEqual(['primary', 'secondary']);
+    expect(activity.freeze(checkpoint)).toBe(true);
+    expect(checkpoint).toHaveReturnedWith([primary, secondary, privateSession]);
+  });
+
+  it('refuses all new lifecycle work while sealed and retries idle shutdown after release', async () => {
+    const activity = maintenanceGate();
+    const stopped = deferred();
+    const secondary = Object.assign(poolSession('secondary'), { shutdown: vi.fn(() => stopped.promise) });
+    const { pool, primary } = createPool({ activity, build: () => secondary });
+    const checkpoint = vi.fn(() => pool.sessionsForHostMaintenance());
+    const binding = pool.bind('drive');
+    binding.moveTo(await pool.acquire('secondary'));
+    expect(activity.freeze(checkpoint)).toBe(true);
+
+    expect(() => pool.bind('observe')).toThrow('paused for maintenance');
+    await expect(pool.acquire()).rejects.toMatchObject({ code: 'stopping' });
+    await expect(pool.acquireAccepted('private', 'digest', new AbortController().signal))
+      .rejects.toMatchObject({ code: 'stopping' });
+    await expect(pool.retire('secondary')).rejects.toMatchObject({ code: 'stopping' });
+    await expect(pool.shutdownAll()).rejects.toMatchObject({ code: 'stopping' });
+    expect(primary.shutdown).not.toHaveBeenCalled();
+
+    binding.release();
+    vi.advanceTimersByTime(GRACE_MS * 2);
+    expect(secondary.shutdown).not.toHaveBeenCalled();
+    expect(pool.listLive().map(({ session }) => session.id)).toEqual(['primary', 'secondary']);
+
+    activity.release();
+    vi.advanceTimersByTime(GRACE_MS);
+    expect(secondary.shutdown).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(GRACE_MS * 6);
+    await flush();
+    expect(activity.freeze(checkpoint)).toBe(false);
+    stopped.resolve();
+    await flush();
+    expect(activity.freeze(checkpoint)).toBe(true);
+    expect(checkpoint).toHaveLastReturnedWith([primary]);
+  });
+
+  it('keeps an aborted accepted build admitted until its real shutdown settles', async () => {
+    const activity = maintenanceGate();
+    const ready = deferred();
+    const stopped = deferred();
+    const privateSession = Object.assign(poolSession('private', ready.promise), {
+      shutdown: vi.fn(() => stopped.promise),
+    });
+    const { pool, primary } = createPool({ activity, buildAccepted: () => privateSession });
+    const controller = new AbortController();
+    const opening = pool.acquireAccepted('private', 'digest', controller.signal);
+    const refusal = expect(opening).rejects.toMatchObject({ code: 'in_progress' });
+    await flush();
+
+    controller.abort();
+    await refusal;
+    expect(privateSession.shutdown).toHaveBeenCalledOnce();
+    expect(activity.freeze(() => pool.sessionsForHostMaintenance())).toBe(false);
+    ready.resolve();
+    stopped.resolve();
+    await flush();
+    expect(activity.freeze(() => {
+      expect(pool.sessionsForHostMaintenance()).toEqual([primary]);
+    })).toBe(true);
+  });
+
+  it('keeps a failed acceptance move and its shutdown admitted while restoring the prior binding', async () => {
+    const activity = maintenanceGate();
+    const stopped = deferred();
+    const checkpoint = vi.fn(() => pool.sessionsForHostMaintenance());
+    const privateSession = Object.assign(poolSession('private'), {
+      commitAcceptedAdmission() { throw new Error('decision expired'); },
+      discardAcceptedAdmission: vi.fn(() => {
+        expect(activity.freeze(checkpoint)).toBe(false);
+      }),
+      shutdown: vi.fn(() => stopped.promise),
+    });
+    const { pool, primary } = createPool({ activity, buildAccepted: () => privateSession });
+    const binding = pool.bind('drive');
+    const lease = await pool.acquireAccepted('private', 'digest', new AbortController().signal);
+
+    expect(() => binding.moveTo(lease)).toThrow('decision expired');
+    expect(binding.slot.current).toBe(primary);
+    expect(privateSession.discardAcceptedAdmission).toHaveBeenCalledOnce();
+    expect(privateSession.shutdown).toHaveBeenCalledOnce();
+    expect(activity.freeze(checkpoint)).toBe(false);
+    stopped.resolve();
+    await flush();
+    expect(activity.freeze(checkpoint)).toBe(true);
+    expect(checkpoint).toHaveReturnedWith([primary]);
+  });
+
+  it('refuses enumeration while the primary cannot establish its session identity', () => {
+    const activity = maintenanceGate();
+    const primary = poolSession('primary');
+    const getSession = primary.getSession;
+    primary.getSession = () => { throw new Error('not initialized'); };
+    const { pool } = createPool({ activity, primary });
+    const checkpoint = vi.fn(() => pool.sessionsForHostMaintenance());
+
+    expect(() => activity.freeze(checkpoint)).toThrow('pool is changing');
+    primary.getSession = getSession;
+    expect(activity.freeze(checkpoint)).toBe(true);
+    expect(checkpoint).toHaveLastReturnedWith([primary]);
+  });
+
+  it('refuses a stable-looking checkpoint after an unconfirmed shutdown', async () => {
+    const activity = maintenanceGate();
+    const broken = Object.assign(poolSession('broken'), {
+      shutdown: vi.fn(() => Promise.reject(new Error('final save failed'))),
+    });
+    const { pool } = createPool({ activity, build: () => broken });
+    (await pool.acquire('broken')).cancel();
+    vi.advanceTimersByTime(GRACE_MS);
+    await flush();
+
+    expect(() => activity.freeze(() => pool.sessionsForHostMaintenance()))
+      .toThrow('shutdown could not be confirmed');
   });
 
   it('does not share an accepted build with an ordinary acquire', async () => {

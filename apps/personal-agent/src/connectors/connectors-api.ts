@@ -15,6 +15,7 @@ import { CONSENT_CALLBACK_PATH } from './consent.js';
 
 import type { IConnectorCatalog } from './catalog.js';
 import type { ICaseActionScope } from './case-action-scope.js';
+import type { createUnitActivity } from '../unit-activity.js';
 
 import type { ILoopbackGuiApiRequest, ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
 import type {
@@ -43,6 +44,8 @@ export interface IConnectorsApiOptions {
   readonly catalog: IConnectorCatalog;
   readonly caseActions: ICaseActionScope;
   readonly provision?: TConnectorsApi;
+  /** Hold sign-in completion after the API has returned an authorization URL. */
+  readonly activity?: Pick<ReturnType<typeof createUnitActivity>, 'enter'>;
 }
 
 export type TConnectorsApi = (
@@ -568,36 +571,54 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
         throw new ConnectorRefusedError('A sign-in needs the address of this page');
       if (clientSecret !== undefined && current.oauth?.clientId === undefined)
         throw new ConnectorRefusedError('A client secret goes with the client id you registered');
+      const leave = options.activity?.enter();
+      if (options.activity !== undefined && leave === undefined) {
+        return { status: 503, body: { error: 'The agent is temporarily unavailable' } };
+      }
       // A reconnect can represent a different account. Keep case authority closed until the
       // credential has settled, and require the owner to choose case tools again afterward.
-      const transition = caseActions.beginDisconnect(id);
-      // Once this sign-in stops without settling, its open transition reads as interrupted.
-      const settled = holdSignIn(id);
       let continuing = false;
+      let completed = false;
       try {
-        // On failure, leave the transition in place: sign-in may still be completing.
-        await change(() => caseActions.reset(id));
-        const status = await registry.signIn(id, {
-          ...(normalized !== undefined && { origin: normalized }),
-          ...(clientSecret !== undefined && { clientSecret }),
-          ...(token !== undefined && { token }),
-        });
-        if (status.state === 'connecting') {
-          const tasks = connecting.get(id) ?? new Set<Promise<void>>();
-          connecting.set(id, tasks);
-          const task = finishConnection(id, transition, status)
-            .catch(() => undefined)
-            .finally(() => {
-              settled();
-              tasks.delete(task);
-              if (tasks.size === 0) connecting.delete(id);
-            });
-          tasks.add(task);
-          continuing = true;
-        } else await finishConnection(id, transition, status);
-        return ok({ status });
+        const transition = caseActions.beginDisconnect(id);
+        // Once this sign-in stops without settling, its open transition reads as interrupted.
+        const settled = holdSignIn(id);
+        try {
+          // On failure, leave the transition in place: sign-in may still be completing.
+          await change(() => caseActions.reset(id));
+          const status = await registry.signIn(id, {
+            ...(normalized !== undefined && { origin: normalized }),
+            ...(clientSecret !== undefined && { clientSecret }),
+            ...(token !== undefined && { token }),
+          });
+          if (status.state === 'connecting') {
+            const tasks = connecting.get(id) ?? new Set<Promise<void>>();
+            connecting.set(id, tasks);
+            const task = finishConnection(id, transition, status)
+              .then(() => {
+                completed = true;
+              })
+              .catch(() => undefined)
+              .finally(() => {
+                settled();
+                tasks.delete(task);
+                if (tasks.size === 0) connecting.delete(id);
+                // A timeout or failed transition cannot prove that the underlying sign-in stopped.
+                // Retain the permit in that case so maintenance fails closed until process restart.
+                if (completed) leave?.();
+              });
+            tasks.add(task);
+            continuing = true;
+          } else {
+            await finishConnection(id, transition, status);
+            completed = true;
+          }
+          return ok({ status });
+        } finally {
+          if (!continuing) settled();
+        }
       } finally {
-        if (!continuing) settled();
+        if (!continuing && completed) leave?.();
       }
     }
     if (action === 'token') {

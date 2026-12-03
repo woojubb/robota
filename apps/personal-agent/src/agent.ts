@@ -89,6 +89,8 @@ export interface IPersonalAgent {
   openSession(extra: IExtraSessionOptions): TPersonalSession;
   /** The sessions opened that way and not yet collected: goal runs and messenger conversations. */
   liveSessions(): readonly TPersonalSession[];
+  /** Sessions whose initialization and durable close are tracked by a managed host's gate. */
+  sessionsForMaintenanceCheckpoint(): readonly TPersonalSession[];
 }
 
 export interface IExtraSessionOptions {
@@ -162,6 +164,22 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
   const goalSessionStore = createPersonalGoalSessionStore(options.stateDir, options.owedRedactions);
   /** Sessions `openSession` made that may still be running; weak, so a finished one is simply gone. */
   const opened = new Set<WeakRef<TPersonalSession>>();
+  // Unlike the weak list used by forgetting, maintenance must keep each session until its final
+  // durable close was acknowledged. A lost initialization or close remains unsafe for this process.
+  const maintenanceSessions = new Map<TPersonalSession, 'initializing' | 'ready' | 'closing'>();
+  let maintenanceUncertain = false;
+  const sessionsForMaintenanceCheckpoint = (): readonly TPersonalSession[] => {
+    if (options.activity?.isCheckpointing() !== true) {
+      throw new Error('Session enumeration requires a sealed maintenance gate.');
+    }
+    if (
+      maintenanceUncertain ||
+      [...maintenanceSessions.values()].some((state) => state !== 'ready')
+    ) {
+      throw new Error('A personal session has an unconfirmed initialization or close.');
+    }
+    return [...maintenanceSessions.keys()];
+  };
   const liveSessions = (): readonly TPersonalSession[] => {
     const live: TPersonalSession[] = [];
     for (const ref of opened) {
@@ -231,25 +249,94 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
         ...extra.scopedTools,
       ];
     }
-    const session = runtime.createSession({
-      ...base,
-      ...(additionalTools !== undefined && { additionalTools: [...additionalTools] }),
-      sessionStore: extra.keepWith === 'chats' ? runtime.sessionStore : goalSessionStore,
-      sessionName: extra.sessionName,
-      permissionMode: extra.permissionMode,
-      deniedTools: [
-        ...PERSONAL_WITHHELD_TOOLS,
-        ...(extra.deniedTools ?? []),
-        ...(extra.onlyTools === undefined
-          ? PERSONAL_RUN_ONLY_TOOLS
-          : toolNames.filter((name) => !extra.onlyTools!.includes(name))),
-      ],
-      appendSystemPrompt: [options.instructions, extra.instructions]
-        .filter((text) => text !== undefined)
-        .join('\n\n'),
-    });
+    const activity = options.activity;
+    const finishOpening = activity?.enter();
+    if (activity !== undefined && finishOpening === undefined) {
+      throw new Error('This agent is temporarily unavailable.');
+    }
+    let session: TPersonalSession;
+    try {
+      session = runtime.createSession({
+        ...base,
+        ...(additionalTools !== undefined && { additionalTools: [...additionalTools] }),
+        sessionStore: extra.keepWith === 'chats' ? runtime.sessionStore : goalSessionStore,
+        sessionName: extra.sessionName,
+        permissionMode: extra.permissionMode,
+        deniedTools: [
+          ...PERSONAL_WITHHELD_TOOLS,
+          ...(extra.deniedTools ?? []),
+          ...(extra.onlyTools === undefined
+            ? PERSONAL_RUN_ONLY_TOOLS
+            : toolNames.filter((name) => !extra.onlyTools!.includes(name))),
+        ],
+        appendSystemPrompt: [options.instructions, extra.instructions]
+          .filter((text) => text !== undefined)
+          .join('\n\n'),
+      });
+    } catch (error) {
+      if (activity !== undefined) maintenanceUncertain = true;
+      finishOpening?.();
+      throw error;
+    }
+    if (activity !== undefined) {
+      maintenanceSessions.set(session, 'initializing');
+      const originalShutdown = session.shutdown.bind(session);
+      let shutdown: Promise<void> | undefined;
+      session.shutdown = (...args) => {
+        if (shutdown !== undefined) return shutdown;
+        const finishClosing = activity.enter();
+        if (finishClosing === undefined) {
+          return Promise.reject(new Error('This agent is temporarily unavailable.'));
+        }
+        maintenanceSessions.set(session, 'closing');
+        let resolveClose!: () => void;
+        let rejectClose!: (error: unknown) => void;
+        const completion = new Promise<void>((resolve, reject) => {
+          resolveClose = resolve;
+          rejectClose = reject;
+        });
+        // Install the result before entering shutdown, whose synchronous listeners may reenter it.
+        shutdown = completion
+          .then(
+            () => {
+              maintenanceSessions.delete(session);
+            },
+            (error: unknown) => {
+              maintenanceUncertain = true;
+              throw error;
+            },
+          )
+          .finally(finishClosing);
+        try {
+          void originalShutdown(...args).then(resolveClose, rejectClose);
+        } catch (error) {
+          rejectClose(error);
+        }
+        return shutdown;
+      };
+      void session
+        .whenInitialized()
+        .then(
+          () => {
+            if (maintenanceSessions.get(session) === 'initializing') {
+              maintenanceSessions.set(session, 'ready');
+            }
+          },
+          () => {
+            maintenanceUncertain = true;
+          },
+        )
+        .finally(finishOpening);
+    }
     opened.add(new WeakRef(session));
     return session;
   };
-  return { runtime, chatRecipe, workspace, openSession, liveSessions };
+  return {
+    runtime,
+    chatRecipe,
+    workspace,
+    openSession,
+    liveSessions,
+    sessionsForMaintenanceCheckpoint,
+  };
 }

@@ -8,6 +8,7 @@ import { InteractiveSession } from '../interactive-session.js';
 
 import type { IAgentToolDeps } from '../../tools/agent-tool.js';
 import type { SessionExecutionController } from '../interactive-session-execution-controller.js';
+import type { ISessionActivity } from '../interactive-session-options.js';
 import { createSessionStub } from './helpers/session-stub.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
@@ -43,6 +44,7 @@ function setup(
   maxConcurrent?: number,
   disableSessionLoops = false,
   run?: ReturnType<typeof vi.fn>,
+  sessionActivity?: ISessionActivity,
 ) {
   const manager = new BackgroundTaskManager({
     runners: [createScheduledTaskRunner()],
@@ -75,8 +77,53 @@ function setup(
     sessionStore: store as never,
     cwd: '/workspace',
     disableSessionLoops,
+    ...(sessionActivity === undefined ? {} : { sessionActivity }),
   });
   return { interactive, manager, store, cancel, records };
+}
+
+function maintenanceGate() {
+  let frozen = false;
+  let active = false;
+  return {
+    enter: vi.fn(() => {
+      if (frozen || active) return undefined;
+      active = true;
+      return () => {
+        active = false;
+      };
+    }),
+    freeze: () => {
+      frozen = true;
+    },
+    release: () => {
+      frozen = false;
+    },
+  };
+}
+
+async function freezeAtScheduledWake(
+  interactive: InteractiveSession,
+  manager: BackgroundTaskManager,
+  gate: ReturnType<typeof maintenanceGate>,
+) {
+  const timer = () =>
+    manager.list().find((task) => task.metadata?.['sessionLoopSelfPaced'] === true);
+  await interactive.createSelfPacedLoop('check while the owner is away');
+  await vi.waitFor(() => expect(timer()?.status).toBe('sleeping'));
+  const waiting = interactive.listSelfPacedLoops()[0];
+  const scheduled = timer();
+  if (waiting?.nextAllowedAt === undefined || scheduled === undefined) {
+    throw new Error('Expected a scheduled wake');
+  }
+  gate.freeze();
+  gate.enter.mockClear();
+  vi.setSystemTime(Date.parse(waiting.nextAllowedAt) + 1);
+  expect(interactive.requestWakeup(waiting.instruction, scheduled.id)).toBe(true);
+  await vi.advanceTimersByTimeAsync(1_100);
+  expect(gate.enter.mock.calls.length).toBeGreaterThan(0);
+  expect(interactive.listSelfPacedLoops()[0]).toEqual(waiting);
+  return { ...waiting, nextAllowedAt: waiting.nextAllowedAt };
 }
 
 const loop = {
@@ -88,6 +135,106 @@ const loop = {
 };
 
 describe('session-loop creation durability', () => {
+  it('retains the exact waiting wake while frozen and executes it once after release', async () => {
+    vi.useFakeTimers();
+    const gate = maintenanceGate();
+    const run = vi.fn().mockResolvedValue('done');
+    const { interactive, manager, records } = setup(() => undefined, undefined, false, run, gate);
+    try {
+      const waiting = await freezeAtScheduledWake(interactive, manager, gate);
+      expect(records.get('loop_durable')?.sessionLoops?.[0]).toEqual(waiting);
+      expect(run).toHaveBeenCalledOnce();
+      vi.setSystemTime(Date.parse(waiting.nextAllowedAt) - 5_000);
+      gate.release();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(run).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(interactive.listSelfPacedLoops()[0]?.phase).toBe('stopped');
+    } finally {
+      await interactive.shutdown();
+      vi.useRealTimers();
+    }
+  });
+
+  it('restores one overdue waiting wake from the saved generation after replacement', async () => {
+    vi.useFakeTimers();
+    const gate = maintenanceGate();
+    const run = vi.fn().mockResolvedValue('done');
+    const { interactive, manager, records, store } = setup(
+      () => undefined,
+      undefined,
+      false,
+      run,
+      gate,
+    );
+    let resumed: InteractiveSession | undefined;
+    try {
+      const waiting = await freezeAtScheduledWake(interactive, manager, gate);
+      await interactive.shutdown();
+      gate.enter.mockClear();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(gate.enter).not.toHaveBeenCalled();
+      expect(records.get('loop_durable')?.sessionLoops?.[0]).toEqual(waiting);
+
+      const replacementGate = maintenanceGate();
+      replacementGate.freeze();
+      const restoredRun = vi.fn().mockResolvedValue('done');
+      const session = createSessionStub({
+        getSessionId: () => 'loop_durable',
+        getEventService: () => ({ subscribe: vi.fn(), unsubscribe: vi.fn() }),
+        getModelId: () => 'test-model',
+        run: restoredRun,
+      } as never);
+      storeAgentToolDeps(session, {
+        backgroundTaskManager: new BackgroundTaskManager({
+          runners: [createScheduledTaskRunner()],
+        }),
+      } as unknown as IAgentToolDeps);
+      resumed = new InteractiveSession({
+        host: testHost,
+        session,
+        sessionStore: store as never,
+        resumeSessionId: 'loop_durable',
+        cwd: '/workspace',
+        sessionActivity: replacementGate,
+      });
+      expect(resumed.listSelfPacedLoops()[0]).toEqual(waiting);
+      expect(restoredRun).not.toHaveBeenCalled();
+      replacementGate.release();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(run).toHaveBeenCalledOnce();
+      expect(restoredRun).toHaveBeenCalledOnce();
+      expect(resumed.listSelfPacedLoops()[0]?.phase).toBe('stopped');
+    } finally {
+      await Promise.all([interactive.shutdown(), resumed?.shutdown()]);
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['cancelled', 'expired'])('does not run a deferred %s iteration', async (outcome) => {
+    vi.useFakeTimers();
+    const gate = maintenanceGate();
+    const run = vi.fn().mockResolvedValue('done');
+    const { interactive, manager, records } = setup(() => undefined, undefined, false, run, gate);
+    try {
+      const waiting = await freezeAtScheduledWake(interactive, manager, gate);
+      if (outcome === 'cancelled') await interactive.stopSelfPacedLoop(waiting.loopId);
+      else vi.setSystemTime(Date.parse(waiting.expiresAt));
+      gate.enter.mockClear();
+      gate.release();
+      await vi.advanceTimersByTimeAsync(3_000);
+      if (outcome === 'cancelled') expect(gate.enter).not.toHaveBeenCalled();
+      expect(run).toHaveBeenCalledOnce();
+      const finalPhase = outcome === 'expired' ? 'expired' : 'stopped';
+      expect(interactive.listSelfPacedLoops()[0]?.phase).toBe(finalPhase);
+      expect(records.get('loop_durable')?.sessionLoops?.[0]?.phase).toBe(finalPhase);
+    } finally {
+      await interactive.shutdown();
+      vi.useRealTimers();
+    }
+  });
+
   it('commits running before the model call and waiting before arming the next timer', async () => {
     let records!: Map<string, ITestRecord>;
     const run = vi.fn().mockImplementation(async () => {

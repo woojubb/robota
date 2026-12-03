@@ -35,6 +35,7 @@ import type {
 } from '@robota-sdk/agent-product/personal';
 import type { IOwedRedactions } from './owed-redactions.js';
 import type { ISideChatBook } from './side-chats.js';
+import type { createUnitActivity } from './unit-activity.js';
 
 /** The part of a running session a forget needs. */
 export interface ILiveConversation {
@@ -68,6 +69,7 @@ export interface IConversationForgetting {
 export interface IConversationForgettingOptions {
   readonly stateDir: string;
   readonly sideChats: ISideChatBook;
+  readonly activity?: Pick<ReturnType<typeof createUnitActivity>, 'enter'>;
 }
 
 /** How often a busy session is tried again, besides each time one of its turns ends. */
@@ -83,7 +85,7 @@ export const FORGET_STAYS: readonly string[] = [
   'Places named in a conversation (file paths, addresses, folders), message names, and a conversation’s goal, plan, background tasks and loops are not searched.',
   'What a service or another person sent you, and what the agent read from it, stays.',
   'A short statement is searched only in the conversation it was learned in, and not at all when that conversation is not known; a short page title is not searched.',
-  'A conversation that is running when you forget is cleaned when its turn ends; if the agent stops first, it keeps the words.',
+  'A conversation that is running when you forget is cleaned when its turn ends. If the agent exits before saving, its last saved copy can still contain the words.',
   'The feed, its run history and the cases are not changed.',
   'A conversation another running agent holds is not changed until that agent stops.',
   'Anything already sent to the model provider or to a messaging channel stays with them.',
@@ -120,6 +122,7 @@ export function createConversationForgetting(
   );
   let held: IHeldConversations = { live: () => [], owed: createOwedRedactions() };
   const busy = new Map<string, IBusySession>();
+  let disposed = false;
 
   const settle = (id: string): void => {
     const entry = busy.get(id);
@@ -130,23 +133,37 @@ export function createConversationForgetting(
     held.owed.settle(id);
   };
 
+  const savedRecordIsClean = (id: string, redact: TTextRedactor): boolean =>
+    [chats, goals].every((store) => {
+      const outcome = store.load(id);
+      return (
+        outcome.status === 'missing' ||
+        (outcome.status === 'valid' && redactSessionRecord(outcome.record, redact) === undefined)
+      );
+    });
+
   const attempt = (id: string): void => {
     const entry = busy.get(id);
-    if (entry === undefined) return;
+    if (entry === undefined || disposed) return;
+    const release = options.activity?.enter();
+    if (options.activity !== undefined && release === undefined) return;
     try {
-      if (
-        entry.session.redactConversation(createForgottenTextRedactor([...entry.texts])) !== 'busy'
-      )
+      const redact = createForgottenTextRedactor([...entry.texts]);
+      const result = entry.session.redactConversation(redact);
+      if (result === 'redacted' || (result === 'unchanged' && savedRecordIsClean(id, redact))) {
         settle(id);
+      }
     } catch {
-      // allow-fallback: a session that has ended cannot be cleaned in memory; its last saves were
-      // cleaned on the way to disk, and the debt is dropped with it.
-      settle(id);
+      // allow-fallback: a failed write may have cleaned only memory. Keep the debt for future saves.
+    } finally {
+      release?.();
     }
   };
 
   const owe = (session: ILiveConversation, texts: readonly string[]): void => {
     const id = session.sessionId;
+    held.owed.owe(id, texts);
+    if (disposed) return;
     let entry = busy.get(id);
     if (entry === undefined) {
       const created: IBusySession = {
@@ -165,7 +182,6 @@ export function createConversationForgetting(
       entry = created;
     }
     for (const text of texts) entry.texts.add(text);
-    held.owed.owe(id, texts);
   };
 
   async function reachNow(forgotten: readonly IForgottenText[]): Promise<IConversationReachReport> {
@@ -284,12 +300,24 @@ export function createConversationForgetting(
 
   return {
     reach: {
-      reach: (forgotten) => exclusive(() => acrossAgents(() => reachNow(forgotten))),
+      async reach(forgotten) {
+        if (disposed) throw new Error('Conversation forgetting is stopping.');
+        const release = options.activity?.enter();
+        if (options.activity !== undefined && release === undefined) {
+          throw new Error('Conversation forgetting is temporarily unavailable.');
+        }
+        try {
+          return await exclusive(() => acrossAgents(() => reachNow(forgotten)));
+        } finally {
+          release?.();
+        }
+      },
     },
     bind(next) {
       held = next;
     },
     dispose() {
+      disposed = true;
       for (const id of [...busy.keys()]) {
         const entry = busy.get(id);
         if (entry === undefined) continue;

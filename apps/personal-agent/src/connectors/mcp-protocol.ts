@@ -60,6 +60,7 @@ import type {
 import type { IConsentBroker } from './consent.js';
 import type { ITokenStore } from './token-store.js';
 import { createFileTokenStore } from './token-store.js';
+import type { createUnitActivity } from '../unit-activity.js';
 
 export interface IMcpConnectorProtocolOptions {
   readonly stateDir: string;
@@ -72,6 +73,8 @@ export interface IMcpConnectorProtocolOptions {
   readonly fetch?: typeof globalThis.fetch;
   readonly lookup?: TEgressLookup;
   readonly timeouts?: Partial<IMCPTimeouts>;
+  /** A host gate covers the whole OAuth login, including credential persistence and cleanup. */
+  readonly activity?: Pick<ReturnType<typeof createUnitActivity>, 'enter'>;
 }
 
 const DIRECTORY = 'connector-credentials';
@@ -496,6 +499,10 @@ export function createMcpConnectorProtocol(
       if (context.origin === undefined) return { state: 'failed', reason: 'no-origin' };
       const runtime = runtimeOf(connector);
       if (runtime.signIn !== undefined) return runtime.signIn.announced;
+      const leave = options.activity?.enter();
+      if (options.activity !== undefined && leave === undefined) {
+        throw new ConnectorRefusedError('The agent is temporarily unavailable');
+      }
       runtime.failure = undefined;
       const abort = new AbortController();
       let announce!: (status: IConnectorStatus) => void;
@@ -504,31 +511,39 @@ export function createMcpConnectorProtocol(
       });
       const attempt = { abort, announced, status: { state: 'connecting' } as IConnectorStatus };
       runtime.signIn = attempt;
-      runMCPOAuthLogin({
-        clientName: CLIENT_NAME,
-        securityIdentity: identity(connector),
-        serverUrl: connector.endpoint,
-        config: oauthConfig(connector),
-        store,
-        lock,
-        network,
-        callbackListener: options.broker.listenerFor(context.origin),
-        // Held for this sign-in only; the login keeps it with the owner-only credential.
-        ...(context.clientSecret !== undefined && { clientSecret: context.clientSecret }),
-        ...(options.clientMetadataUrl !== undefined && {
-          clientMetadataUrl: options.clientMetadataUrl,
-        }),
-        signal: abort.signal,
-        // The person's own browser opens this address; nothing on this machine does.
-        openBrowser: async (url, redirectUri) => {
-          attempt.status = {
-            state: 'connecting',
-            authorizationUrl: url.href,
-            redirectUri,
-          };
-          announce(attempt.status);
-        },
-      }).then(
+      let login: ReturnType<typeof runMCPOAuthLogin>;
+      try {
+        login = runMCPOAuthLogin({
+          clientName: CLIENT_NAME,
+          securityIdentity: identity(connector),
+          serverUrl: connector.endpoint,
+          config: oauthConfig(connector),
+          store,
+          lock,
+          network,
+          callbackListener: options.broker.listenerFor(context.origin),
+          // Held for this sign-in only; the login keeps it with the owner-only credential.
+          ...(context.clientSecret !== undefined && { clientSecret: context.clientSecret }),
+          ...(options.clientMetadataUrl !== undefined && {
+            clientMetadataUrl: options.clientMetadataUrl,
+          }),
+          signal: abort.signal,
+          // The person's own browser opens this address; nothing on this machine does.
+          openBrowser: async (url, redirectUri) => {
+            attempt.status = {
+              state: 'connecting',
+              authorizationUrl: url.href,
+              redirectUri,
+            };
+            announce(attempt.status);
+          },
+        });
+      } catch (error) {
+        runtime.signIn = undefined;
+        leave?.();
+        throw error;
+      }
+      const finishing = login.then(
         async () => {
           runtime.signIn = undefined;
           runtime.needsSignIn = false;
@@ -546,6 +561,14 @@ export function createMcpConnectorProtocol(
           runtime.failure = error instanceof MCPOAuthError ? error.reason : 'sign-in-failed';
           announce({ state: 'failed', reason: runtime.failure });
         },
+      );
+      // The browser callback is only an intermediate step. Credentials and connection cleanup can
+      // still change state after the API has returned its authorization URL.
+      void finishing.then(
+        () => leave?.(),
+        // Failed cleanup does not prove the old connection is quiescent. Keep the permit until
+        // this process is replaced, rather than claiming a safe maintenance checkpoint.
+        () => undefined,
       );
       return announced;
     },

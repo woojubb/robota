@@ -231,6 +231,52 @@ function providerOperationRoute(
   throw new RequestError(`${method} is not allowed here`, 405);
 }
 
+function maintenanceOperationRoute(
+  plane: ControlPlane,
+  method: string,
+  accountId: string,
+  path: readonly string[],
+): IRoute {
+  const [operationId, action] = path;
+  if (
+    operationId === undefined ||
+    path.length > 2 ||
+    (action !== undefined && action !== 'cancel')
+  ) {
+    throw new RequestError('No such route', 404);
+  }
+  if (!PROVIDER_REVISION.test(operationId))
+    throw new RequestError('The operation id must be a lowercase UUID v4');
+  if (action === undefined && method === 'GET') {
+    return { body: false, run: () => plane.getMaintenanceOperation(accountId, operationId, ACTOR) };
+  }
+  if ((action === undefined && method === 'PUT') || (action === 'cancel' && method === 'POST')) {
+    return {
+      body: true,
+      run: (body) => {
+        if (body === undefined) throw new RequestError('A maintenance binding is required');
+        exact(
+          body,
+          'The maintenance binding',
+          ['accountCreatedAt', 'expectedRevision', 'containerId', 'processGeneration'],
+          [],
+        );
+        const binding = {
+          accountCreatedAt: text(body, 'accountCreatedAt'),
+          expectedRevision:
+            body['expectedRevision'] === null ? null : text(body, 'expectedRevision'),
+          containerId: text(body, 'containerId'),
+          processGeneration: text(body, 'processGeneration'),
+        };
+        return action === 'cancel'
+          ? plane.cancelMaintenanceOperation(accountId, operationId, binding, ACTOR)
+          : plane.prepareMaintenanceOperation(accountId, operationId, binding, ACTOR);
+      },
+    };
+  }
+  throw new RequestError(`${method} is not allowed here`, 405);
+}
+
 /** Reads the one flag restore takes: `from-other-account=true`, nothing else. */
 function restoreFlags(search: URLSearchParams): { fromOtherAccount: boolean } {
   let fromOtherAccount = false;
@@ -256,6 +302,10 @@ function route(
   if (collection === 'accounts' && action === 'provider-operations' && id !== undefined) {
     if (!ROUTE_ID.test(id)) throw new RequestError('The account id in the path is malformed');
     return providerOperationRoute(plane, method, id, rest);
+  }
+  if (collection === 'accounts' && action === 'maintenance-operations' && id !== undefined) {
+    if (!ROUTE_ID.test(id)) throw new RequestError('The account id in the path is malformed');
+    return maintenanceOperationRoute(plane, method, id, rest);
   }
   if (rest.length > 0) throw new RequestError('No such route', 404);
   const wrongMethod = (): never => {

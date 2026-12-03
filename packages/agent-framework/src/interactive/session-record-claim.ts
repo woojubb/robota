@@ -113,7 +113,7 @@ export class SessionRecordClaim {
               const claimed = this.#saveOptionsFor(record.id);
               if (claimed?.claim === undefined)
                 throw new TypeError('A live session claim is required for durable save.');
-              saveDurable(record, { ...options, ...claimed });
+              return saveDurable(record, { ...options, ...claimed });
             },
           }
         : {}),

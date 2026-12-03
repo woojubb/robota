@@ -104,6 +104,8 @@ export interface ILocalMode {
   readonly gui?: ILoopbackGuiServer;
   /** The sessions this process runs and what their saves owe a forget: what the library's forget reaches. */
   readonly conversations: IHeldConversations;
+  /** Checkpoint every stable session while the shared maintenance seal is held. */
+  checkpointSessionsForHostMaintenance(): void;
   stop(): Promise<void>;
 }
 
@@ -220,6 +222,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
               ...(resumeSessionId !== undefined && { resumeSessionId }),
             }),
           maxLive: SESSION_POOL_MAX_LIVE,
+          ...(options.activity !== undefined && { activity: options.activity }),
         });
         pool = live;
         // Registered as soon as there is something to release, so a start that fails after this
@@ -235,6 +238,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
           store,
           cwd: agent.workspace,
           isStopping: () => stopping,
+          ...(options.activity !== undefined && { sessionActivity: options.activity }),
         });
         registry.register(bindTransportAdapter(ws, slot));
       },
@@ -298,6 +302,16 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
         for (const entry of pool?.listLive() ?? []) sessions.add(entry.session);
         return [...sessions];
       },
+    },
+    checkpointSessionsForHostMaintenance() {
+      if (options.activity?.isCheckpointing() !== true || pool === undefined) {
+        throw new Error('Session checkpoint requires a running, sealed host.');
+      }
+      const sessions = new Set([
+        ...pool.sessionsForHostMaintenance(),
+        ...agent.sessionsForMaintenanceCheckpoint(),
+      ]);
+      for (const session of sessions) session.checkpointForHostMaintenance();
     },
     async stop() {
       if (stopped) return;

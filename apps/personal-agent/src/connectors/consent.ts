@@ -17,6 +17,7 @@ import type {
   IMCPOAuthCallbackServer,
   IMCPOAuthPastedRedirect,
 } from '@robota-sdk/agent-mcp';
+import type { createUnitActivity } from '../unit-activity.js';
 
 /** The path, on the page's own origin, a sign-in returns to. */
 export const CONSENT_CALLBACK_PATH = '/connector-callback';
@@ -66,8 +67,17 @@ const NOT_WAITING = page(
   'Nothing is waiting for this',
   'This sign-in is not waiting, or it already finished. Start it again from your personal agent.',
 );
+const TEMPORARILY_UNAVAILABLE = page(
+  503,
+  'Temporarily unavailable',
+  'Please try this sign-in again shortly.',
+);
 
-export function createConsentBroker(): IConsentBroker {
+export function createConsentBroker(
+  options: {
+    readonly activity?: Pick<ReturnType<typeof createUnitActivity>, 'enter'>;
+  } = {},
+): IConsentBroker {
   const pending = new Set<IPending>();
   return {
     listenerFor(origin) {
@@ -121,21 +131,27 @@ export function createConsentBroker(): IConsentBroker {
       };
     },
     async land(query) {
-      const state = query.get('state') ?? '';
-      const entry = [...pending].find((candidate) => constantTimeEqual(candidate.state, state));
-      if (entry === undefined) return NOT_WAITING;
-      // Taken out first: a second request with the same `state` finds nothing waiting.
-      pending.delete(entry);
+      const leave = options.activity?.enter();
+      if (options.activity !== undefined && leave === undefined) return TEMPORARILY_UNAVAILABLE;
       try {
-        const url = new URL(entry.redirectUri);
-        url.search = query.toString();
-        entry.settle(entry.acceptor.accept(url.href));
-        return CONNECTED;
-      } catch (error) {
-        entry.settle(
-          error instanceof MCPOAuthError ? error : new MCPOAuthError('callback-invalid'),
-        );
-        return NOT_GRANTED;
+        const state = query.get('state') ?? '';
+        const entry = [...pending].find((candidate) => constantTimeEqual(candidate.state, state));
+        if (entry === undefined) return NOT_WAITING;
+        // Taken out first: a second request with the same `state` finds nothing waiting.
+        pending.delete(entry);
+        try {
+          const url = new URL(entry.redirectUri);
+          url.search = query.toString();
+          entry.settle(entry.acceptor.accept(url.href));
+          return CONNECTED;
+        } catch (error) {
+          entry.settle(
+            error instanceof MCPOAuthError ? error : new MCPOAuthError('callback-invalid'),
+          );
+          return NOT_GRANTED;
+        }
+      } finally {
+        leave?.();
       }
     },
   };

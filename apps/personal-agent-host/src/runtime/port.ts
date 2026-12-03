@@ -53,6 +53,8 @@ export interface IUnitStatus {
   endpoints: IUnitEndpoints;
   /** The image id the unit's container was created from; absent while no container exists. */
   imageId?: string;
+  /** The engine's immutable container ID, distinct from a process start or an image ID. */
+  containerId?: string;
   providerRevision?: string;
   /** Whether the unit was started with a model key; never the key. */
   keyConfigured: boolean;
@@ -112,6 +114,11 @@ export interface IRuntimePort {
   verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void>;
   /** Stops a unit and keeps its state. */
   stop(account: string): Promise<void>;
+  /**
+   * Stop only this verified container ID. `absent` reports current absence, not a durable receipt
+   * proving that an earlier request was authorized or completed. Unsupported backends omit it.
+   */
+  stopGeneration?(account: string, containerId: string): Promise<'removed' | 'absent'>;
   /** Removes everything of the unit and verifies nothing remains. An absent unit is fine. */
   destroy(account: string): Promise<void>;
   inspect(account: string): Promise<IUnitStatus>;

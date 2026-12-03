@@ -108,7 +108,16 @@ export function persistSession(
   sessionLoops?: readonly ISessionLoopState[],
   refusals?: ISaveRefusalReporter,
   restoreTransaction = false,
+  durable = false,
 ): void {
+  if (durable && (!strict || restoreTransaction)) {
+    throw new Error('A durable checkpoint requires a strict session save.');
+  }
+  const saveDurable = durable ? sessionStore.saveDurable?.bind(sessionStore) : undefined;
+  if (durable && saveDurable === undefined) {
+    throw new Error('This session store does not support durable checkpoints.');
+  }
+
   try {
     const sessionId = session.getSessionId();
     // This reads the stored record to preserve members it does not own, so a load that
@@ -145,9 +154,11 @@ export function persistSession(
     if (restoreTransaction && !sessionStore.saveRestoreTransaction) {
       throw new Error('Restoring schedules requires an atomic session store.');
     }
-    const acknowledgment: unknown = restoreTransaction
-      ? sessionStore.saveRestoreTransaction?.(record)
-      : sessionStore.save(record);
+    const acknowledgment: unknown = saveDurable
+      ? saveDurable(record)
+      : restoreTransaction
+        ? sessionStore.saveRestoreTransaction?.(record)
+        : sessionStore.save(record);
     if (
       acknowledgment !== null &&
       (typeof acknowledgment === 'object' || typeof acknowledgment === 'function') &&
@@ -156,6 +167,9 @@ export function persistSession(
     ) {
       void Promise.resolve(acknowledgment).catch(() => undefined);
       throw new Error('Session store must acknowledge synchronously');
+    }
+    if (durable && acknowledgment !== undefined) {
+      throw new Error('Session store did not confirm the durable checkpoint.');
     }
     if (restoreTransaction) {
       if (

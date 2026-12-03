@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseSubnetPool } from '../config.js';
 import { ContainerRuntime } from '../runtime/container/backend.js';
@@ -105,6 +105,163 @@ async function started(
 }
 
 const NAME = `pah-${INSTALL}-alpha`;
+
+describe('stopping a specific container generation', () => {
+  it('validates the full ID and labels, then stops only that container', async () => {
+    const { fake, runtime } = await started();
+    const id = (await runtime.inspect('alpha')).containerId;
+    if (id === undefined) throw new Error('expected container ID');
+    expect(id).toMatch(/^[a-f0-9]{64}$/u);
+    await expect(runtime.stopGeneration('alpha', id.slice(0, 12))).rejects.toMatchObject({
+      code: 'invalid-spec',
+    });
+    await expect(runtime.stopGeneration('beta', id)).rejects.toMatchObject({
+      code: 'invalid-spec',
+    });
+    const otherInstall = runtimeOn(fake, { installId: '12345678' });
+    await expect(otherInstall.stopGeneration('alpha', id)).rejects.toMatchObject({
+      code: 'invalid-spec',
+    });
+    expect((await runtime.inspect('alpha')).state).toBe('running');
+
+    expect(await runtime.stopGeneration('alpha', id)).toBe('removed');
+    expect(await runtime.stopGeneration('alpha', id)).toBe('absent');
+    expect(fake.container(NAME)).toBeUndefined();
+    expect(fake.volumeNames()).toContain(`${NAME}-state`);
+    expect(fake.networkNames()).toContain(NAME);
+    expect(fake.requests.some((r) => r.path === `/containers/${NAME}/stop`)).toBe(false);
+  });
+
+  it('refuses a provider probe or another object masquerading as a unit', async () => {
+    const { fake, runtime } = await started();
+    const id = (await runtime.inspect('alpha')).containerId;
+    if (id === undefined) throw new Error('expected container ID');
+    const container = fake.container(NAME);
+    if (container?.Labels === undefined) throw new Error('expected labels');
+    container.Labels['robota.personal-agent-host.kind'] = 'provider-probe';
+    await expect(runtime.stopGeneration('alpha', id)).rejects.toMatchObject({
+      code: 'invalid-spec',
+    });
+    expect(fake.container(NAME)).toBeDefined();
+    expect((await runtime.inspect('alpha')).containerId).toBeUndefined();
+  });
+
+  it('does not remove a replacement when a delayed stop reaches the engine', async () => {
+    const fake = await newEngine();
+    const engine = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+    const runtime = runtimeOn(fake, { engine });
+    await runtime.provision(spec('alpha'));
+    await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    const old = (await runtime.inspect('alpha')).containerId;
+    if (old === undefined) throw new Error('expected container ID');
+    const reached = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const send = engine.text.bind(engine);
+    vi.spyOn(engine, 'text').mockImplementation(async (method, path, options) => {
+      if (method === 'POST' && path === `/containers/${old}/stop`) {
+        reached.resolve();
+        await release.promise;
+      }
+      return send(method, path, options);
+    });
+    const stopping = runtime.stopGeneration('alpha', old);
+    try {
+      await reached.promise;
+      const external = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+      await external.text('DELETE', `/containers/${old}`, { query: { force: '1' } });
+      const replacement = await runtime.start(spec('alpha'), { modelApiKey: KEY });
+      expect(replacement.containerId).toBeDefined();
+      expect(replacement.containerId).not.toBe(old);
+      release.resolve();
+      expect(await stopping).toBe('absent');
+      expect((await runtime.inspect('alpha')).containerId).toBe(replacement.containerId);
+      expect((await runtime.inspect('alpha')).state).toBe('running');
+    } finally {
+      release.resolve();
+      await Promise.allSettled([stopping]);
+    }
+  });
+
+  it('retries safely after the delete succeeds but its response is lost', async () => {
+    const fake = await newEngine();
+    const engine = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+    const runtime = runtimeOn(fake, { engine });
+    await runtime.provision(spec('alpha'));
+    await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    const old = (await runtime.inspect('alpha')).containerId;
+    if (old === undefined) throw new Error('expected container ID');
+    const send = engine.text.bind(engine);
+    let lost = false;
+    vi.spyOn(engine, 'text').mockImplementation(async (method, path, options) => {
+      const result = await send(method, path, options);
+      if (!lost && method === 'DELETE' && path === `/containers/${old}`) {
+        lost = true;
+        throw new Error('response lost');
+      }
+      return result;
+    });
+    await expect(runtime.stopGeneration('alpha', old)).rejects.toMatchObject({ code: 'failed' });
+    const replacement = await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    expect(replacement.containerId).not.toBe(old);
+    expect(await runtime.stopGeneration('alpha', old)).toBe('absent');
+    expect((await runtime.inspect('alpha')).containerId).toBe(replacement.containerId);
+    expect((await runtime.inspect('alpha')).state).toBe('running');
+  });
+
+  it('does not force-remove a container if stop fails', async () => {
+    const { fake, runtime } = await started();
+    const id = (await runtime.inspect('alpha')).containerId;
+    if (id === undefined) throw new Error('expected container ID');
+    fake.failNext(new RegExp(`POST /containers/${NAME}/stop`));
+    await expect(runtime.stopGeneration('alpha', id)).rejects.toMatchObject({ code: 'failed' });
+    expect((await runtime.inspect('alpha')).state).toBe('running');
+    expect(fake.requests.some((r) => r.method === 'DELETE' && r.path === `/containers/${id}`)).toBe(
+      false,
+    );
+  });
+
+  it('finishes an already stopped ID after a lost stop response', async () => {
+    const fake = await newEngine();
+    const engine = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+    const runtime = runtimeOn(fake, { engine });
+    await runtime.provision(spec('alpha'));
+    await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    const id = (await runtime.inspect('alpha')).containerId;
+    if (id === undefined) throw new Error('expected container ID');
+    const send = engine.text.bind(engine);
+    let lost = false;
+    vi.spyOn(engine, 'text').mockImplementation(async (method, path, options) => {
+      const result = await send(method, path, options);
+      if (!lost && method === 'POST' && path === `/containers/${id}/stop`) {
+        lost = true;
+        throw new Error('response lost');
+      }
+      return result;
+    });
+    await expect(runtime.stopGeneration('alpha', id)).rejects.toMatchObject({ code: 'failed' });
+    expect(await runtime.stopGeneration('alpha', id)).toBe('removed');
+    expect(fake.container(NAME)).toBeUndefined();
+  });
+
+  it('refuses to force-delete a generation restarted before its delete', async () => {
+    const fake = await newEngine();
+    const engine = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+    const runtime = runtimeOn(fake, { engine });
+    await runtime.provision(spec('alpha'));
+    await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    const id = (await runtime.inspect('alpha')).containerId;
+    if (id === undefined) throw new Error('expected container ID');
+    const send = engine.text.bind(engine);
+    vi.spyOn(engine, 'text').mockImplementation(async (method, path, options) => {
+      if (method === 'DELETE' && path === `/containers/${id}`) {
+        await send('POST', `/containers/${id}/start`);
+      }
+      return send(method, path, options);
+    });
+    await expect(runtime.stopGeneration('alpha', id)).rejects.toMatchObject({ code: 'failed' });
+    expect((await runtime.inspect('alpha')).state).toBe('running');
+  });
+});
 
 describe('the unit as the engine is asked to build it', () => {
   it('hardens and limits the container in every field', async () => {
@@ -225,6 +382,7 @@ describe('the unit as the engine is asked to build it', () => {
       healthy: true,
       endpoints: { host: '10.200.0.2', guiPort: 7360, wsPort: 7361 },
       imageId: TEST_IMAGE_ID,
+      containerId: expect.stringMatching(/^[a-f0-9]{64}$/u),
       keyConfigured: true,
     });
   });

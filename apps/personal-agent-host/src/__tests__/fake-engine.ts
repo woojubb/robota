@@ -465,6 +465,9 @@ export class FakeEngine {
     }
     if ((match = is('DELETE', /^\/containers\/([^/]+)$/u))) {
       const container = this.need(match[1]);
+      if (container.running && url.searchParams.get('force') !== '1') {
+        throw new Refusal(409, 'Cannot remove a running container');
+      }
       this.containers.delete(container.Id);
       return send(204);
     }

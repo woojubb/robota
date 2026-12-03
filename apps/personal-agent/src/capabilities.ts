@@ -102,10 +102,12 @@ import { createFileOfferPreferences } from './task-catalog/offers/preferences.js
 import { createOfferService } from './task-catalog/offers/service.js';
 import { createReadinessContextSource } from './task-catalog/readiness-context.js';
 import { createPersonalApi } from './personal-api.js';
+import { withActivityAdmission } from './activity-api.js';
+import { createCaseAnnouncements } from './case-announcements.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
-import type { IBrowserPort, IChannelHub, IDeliverySink } from '@robota-sdk/agent-product/personal';
+import type { IBrowserPort, ICaseAskedEvent, IChannelHub, IDeliverySink } from '@robota-sdk/agent-product/personal';
 import type { ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
 import type { IChannelTurns } from './channel-turns.js';
 import type { IHeldConversations } from './conversation-forgetting.js';
@@ -116,6 +118,7 @@ import type { IVerifiedConnectorBindingSpec } from './task-catalog/binding-provi
 import type { ITaskCatalog } from './task-catalog/catalog.js';
 import type { ILaunchCoordinator } from './task-catalog/launch/coordinator.js';
 import type { IOfferService } from './task-catalog/offers/service.js';
+import type { createUnitActivity } from './unit-activity.js';
 
 export interface IPersonalCapabilities {
   readonly tools: readonly IToolWithEventService[];
@@ -158,6 +161,10 @@ export interface IPersonalCapabilities {
   readonly channels: IChannelHub;
   /** Present once attached to a running agent. */
   readonly runner: () => IGoalRunner | undefined;
+  /** Refuse a checkpoint while case notification writes are pending or deferred. */
+  assertNoPendingCaseDeliveries(): void;
+  /** Check capability-owned work only inside the host's sealed checkpoint callback. */
+  assertReadyForHostMaintenance(): void;
   /** The API the web UI calls for the library, search and settings. */
   readonly api: TPersonalApi;
   /**
@@ -179,6 +186,7 @@ export interface IPersonalCapabilities {
 export interface IPersonalCapabilityOptions {
   readonly stateDir: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly activity?: Pick<ReturnType<typeof createUnitActivity>, 'enter' | 'isCheckpointing'>;
   readonly providerAuthority?: IProviderAuthority;
   /** Exact `host:port` origins the browser may reach despite being loopback or private. */
   readonly browserAllowedHosts?: readonly string[];
@@ -233,7 +241,11 @@ export function createPersonalCapabilities(
 ): IPersonalCapabilities {
   const sideChats = createSideChatBook(join(options.stateDir, 'side-chats'));
   // What the library forgets is also removed from the saved conversations that copied it.
-  const forgetting = createConversationForgetting({ stateDir: options.stateDir, sideChats });
+  const forgetting = createConversationForgetting({
+    stateDir: options.stateDir,
+    sideChats,
+    ...(options.activity !== undefined && { activity: options.activity }),
+  });
   const wiki = new KnowledgeWiki({
     store: createFileKnowledgeStore(join(options.stateDir, 'wiki')),
     reach: forgetting.reach,
@@ -293,10 +305,13 @@ export function createPersonalCapabilities(
         }),
     },
   });
-  const consent = createConsentBroker();
+  const consent = createConsentBroker({
+    ...(options.activity !== undefined && { activity: options.activity }),
+  });
   const mcp = createMcpConnectorProtocol({
     stateDir: options.stateDir,
     broker: consent,
+    ...(options.activity !== undefined && { activity: options.activity }),
     ...(options.connectorAllowedHosts !== undefined && {
       allowedHosts: options.connectorAllowedHosts,
     }),
@@ -348,6 +363,8 @@ export function createPersonalCapabilities(
         allowedHosts: options.browserAllowedHosts,
       }),
     }),
+    undefined,
+    options.activity,
   );
   const browser = watchedBrowser.port;
   let runner: IGoalRunner | undefined;
@@ -386,7 +403,7 @@ export function createPersonalCapabilities(
     },
     cancellations,
   );
-  const channels = createChannelHub({
+  const channelHub = createChannelHub({
     runTurn: async (key, text) => {
       if (channelTurns === undefined) throw new Error('The agent is not running yet');
       return channelTurns.runTurn(key, text);
@@ -395,6 +412,27 @@ export function createPersonalCapabilities(
       await approvals.answer(approvalId, approve);
     },
   });
+  const channels: IChannelHub = options.activity === undefined ? channelHub : {
+    ...channelHub,
+    connect: async (binding) => {
+      const release = options.activity?.enter();
+      if (release === undefined) throw new Error('The agent is temporarily unavailable');
+      try {
+        await channelHub.connect(binding);
+      } finally {
+        release();
+      }
+    },
+    disconnect: async (id) => {
+      const release = options.activity?.enter();
+      if (release === undefined) throw new Error('The agent is temporarily unavailable');
+      try {
+        await channelHub.disconnect(id);
+      } finally {
+        release();
+      }
+    },
+  };
   // Every approval, whatever raised it, is announced on the person's channels as well as the feed.
   approvals.onRegistered((item) => {
     if (item.approval === undefined) return;
@@ -476,6 +514,11 @@ export function createPersonalCapabilities(
     card: (feedItemId) => goals.feedItem(feedItemId),
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
   });
+  const caseAnnouncements = createCaseAnnouncements({
+    ...(options.activity !== undefined && { activity: options.activity }),
+    react: (event: ICaseAskedEvent) => reactions.asked(event),
+    deliver: (event: ICaseAskedEvent) => delivery.onAsked(event),
+  });
   const caseStore = createFileCaseStore(join(options.stateDir, 'cases'));
   // Case writes must not resurrect a closed case even when connector settings are unavailable.
   const caseWrites = createCaseActionScope(join(options.stateDir, 'cases'));
@@ -492,6 +535,7 @@ export function createPersonalCapabilities(
   });
   const cases = new CaseBook({
     withWriteLock: (work) => caseWrites.exclusive(work),
+    ...(options.activity !== undefined && { admitMutation: () => options.activity?.enter() }),
     store: {
       ...caseStore,
       put: async (item) => {
@@ -538,10 +582,7 @@ export function createPersonalCapabilities(
       },
     }),
     // Not waited for, and it cannot fail the ask: the question is in the feed already.
-    onAsked: (event) => {
-      void reactions.asked(event).catch(() => undefined);
-      return delivery.onAsked(event);
-    },
+    onAsked: (event) => caseAnnouncements.announce(event),
   });
   if (
     cases.supportsSharedWriteLock !== true ||
@@ -680,9 +721,16 @@ export function createPersonalCapabilities(
     );
     return task;
   };
-  const trackApi =
-    (api: TPersonalApi): TPersonalApi =>
-    (request) => {
+  const trackAdmitted = (work: () => Promise<unknown>): void => {
+    const release = options.activity?.enter();
+    if (options.activity !== undefined && release === undefined) {
+      throw new Error('The agent is temporarily unavailable');
+    }
+    const task = Promise.resolve().then(work).finally(() => release?.());
+    void track(task).catch(() => undefined);
+  };
+  const trackApi = (api: TPersonalApi): TPersonalApi => {
+    const tracked: TPersonalApi = (request) => {
       if (shuttingDown)
         return Promise.resolve({ status: 503, body: { error: 'The agent is stopping' } });
       const isCaseAnswer =
@@ -702,8 +750,12 @@ export function createPersonalCapabilities(
       if ((isCaseAnswer || isStart || isForget) && !attached)
         return Promise.resolve({ status: 503, body: { error: 'The agent is still starting' } });
       const task = api(request);
-      return isCaseAnswer || isStart ? track(task) : task;
+      return isCaseAnswer || isStart || isForget ? track(task) : task;
     };
+    return options.activity === undefined
+      ? tracked
+      : withActivityAdmission(tracked, options.activity);
+  };
   const cleanStoppedOwners = async (): Promise<void> => {
     await caseWrites.exclusive(async () => {
       const owners = presence.stoppedOwners();
@@ -769,6 +821,24 @@ export function createPersonalCapabilities(
     landing: { path: CONSENT_CALLBACK_PATH, handle: (query) => consent.land(query) },
     channels,
     runner: () => runner,
+    assertNoPendingCaseDeliveries: () => caseAnnouncements.assertIdle(),
+    assertReadyForHostMaintenance: () => {
+      if (options.activity?.isCheckpointing() !== true) {
+        throw new Error('Capability checkpoint requires the host maintenance seal.');
+      }
+      if (!attached || shuttingDown || runner === undefined || pendingWork.size > 0) {
+        throw new Error('Personal capabilities are not ready for maintenance.');
+      }
+      if (watchedBrowser.hasUnverifiedProcess()) {
+        throw new Error('Browser process termination has not been verified.');
+      }
+      // Channel adapters currently acknowledge inbound messages without a durable retry contract.
+      if (channels.channels().length > 0) {
+        throw new Error('Disconnect active channels before maintenance.');
+      }
+      caseAnnouncements.assertIdle();
+      runner.assertReadyForMaintenance();
+    },
     api: trackApi(
       createPersonalApi({
         wiki,
@@ -826,6 +896,7 @@ export function createPersonalCapabilities(
           registry: connectors,
           book: connectorBook,
           caseActions,
+          ...(options.activity !== undefined && { activity: options.activity }),
           provision,
           sync: connectorSync,
           wiki,
@@ -859,6 +930,7 @@ export function createPersonalCapabilities(
       runner = createGoalRunner({
         book: goals,
         approvals,
+        ...(options.activity !== undefined && { activity: options.activity }),
         ownerId: presence.id,
         mayStart: (goal) => {
           if (goal.launch !== undefined) return launches.mayStart(goal);
@@ -874,24 +946,23 @@ export function createPersonalCapabilities(
         },
         onReport: (goal, report, { quiet }) => {
           // A started task's outcome is decided from what was recorded, now that its run is over.
-          if (goal.launch !== undefined) void track(launches.settle(goal).catch(() => undefined));
+          if (goal.launch !== undefined) trackAdmitted(() => launches.settle(goal));
           // A quiet run is kept in the goal's history only, so it is not pushed either: pushing it would
           // let the runs the agent starts on its own reach the person outside their limits. A run that is
           // not quiet is the person's own goal output, not a question the agent chose to raise, so it
           // does not count toward the day's limit.
-          if (!quiet) void channels.notify(`${goal.title}: ${report}`).catch(() => undefined);
+          if (!quiet) trackAdmitted(() => channels.notify(`${goal.title}: ${report}`));
           if (goal.caseId === undefined) return;
           // An answer that came while a case turn ran started nothing: give it its turn. The goal still
           // counts as running until its run is over, so what is due runs once it has ended.
-          void track(
+          trackAdmitted(() =>
             caseTurns
               .ended(goal)
               .then(async (again) => {
                 if (!again) return;
                 await runner?.settled(goal.id);
                 await runner?.runDue();
-              })
-              .catch(() => undefined),
+              }),
           );
         },
         openSession: (extra) => agent.openSession(extra),
@@ -966,8 +1037,18 @@ export function createPersonalCapabilities(
       const deliveryTickMs = options.deliveryTickMs ?? DEFAULT_DELIVERY_TICK_MS;
       if (deliveryTickMs > 0) {
         const tick = (): void => {
-          void delivery.tick().catch(() => undefined);
-          void reactions.reconcile().catch(() => undefined);
+          if (options.activity === undefined) {
+            void delivery.tick().catch(() => undefined);
+            void reactions.reconcile().catch(() => undefined);
+            return;
+          }
+          const release = options.activity.enter();
+          if (release === undefined) return;
+          const pending = Promise.allSettled([
+            Promise.resolve().then(() => delivery.tick()),
+            Promise.resolve().then(() => reactions.reconcile()),
+          ]);
+          void track(pending).finally(release);
         };
         tick();
         deliveryTimer = setInterval(tick, deliveryTickMs);

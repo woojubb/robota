@@ -107,6 +107,8 @@ export interface IGoalRunner {
   answer(feedId: string, approve: boolean): Promise<IFeedItem>;
   /** Resolves when every run started so far has ended, or when the given goal's run has. */
   settled(goalId?: string): Promise<void>;
+  /** Fail closed when a run is unsettled or a maintained session could not be closed. */
+  assertReadyForMaintenance(): void;
   /** End the turns of the runs in progress (of one goal when given), as a person's Stop does; later runs still start. */
   interrupt(goalId?: string): void;
   stop(): Promise<void>;
@@ -182,6 +184,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
   const owns = (goalId: string): boolean => running.has(goalId) || claiming.has(goalId);
   /** The runs' sessions, with the goal each belongs to. */
   const sessions = new Map<TRunSession, string>();
+  let maintenanceCloseFailed = false;
   const { approvals } = options;
   let stopped = false;
   const finishInterrupted = (run: IGoalRun): Promise<IGoalRun> =>
@@ -195,6 +198,20 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
   /** A goal waits while any of its approvals does, and works again once none is left. */
   const settleWaiting = async (goalId: string): Promise<void> => {
     await book.setWaiting(goalId, approvals.waitingFor(goalId));
+  };
+
+  const closeSession = async (session: TRunSession): Promise<void> => {
+    try {
+      await session.shutdown();
+    } catch (error) {
+      if (options.activity !== undefined) {
+        maintenanceCloseFailed = true;
+        throw error;
+      }
+      // allow-fallback: standalone sessions have always used best-effort shutdown.
+    } finally {
+      sessions.delete(session);
+    }
   };
 
   const runGoal = async (
@@ -247,201 +264,202 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       ...(shape?.scopedTools !== undefined && { scopedTools: shape.scopedTools }),
     });
     sessions.set(session, goal.id);
-    if (stopped || control.cancelled) {
-      session.abort();
-      try {
+    try {
+      if (stopped || control.cancelled) {
+        session.abort();
         await finishInterrupted(run);
-      } finally {
-        sessions.delete(session);
-        await session.shutdown().catch(() => undefined);
+        return;
       }
-      return;
-    }
-    /** Prompt id to the feed item that shows it. */
-    const ownPrompts = new Map<string, string>();
-    const settledEarly = new Set<string>();
-    let approvalFailed = false;
-    const onToolEnd = (state: { toolName: string; firstArg: string; result?: string }): void => {
-      const outcome =
-        state.result === 'success' ? 'done' : state.result === 'denied' ? 'denied' : 'error';
-      void record({ tool: state.toolName, detail: state.firstArg.slice(0, DETAIL_LIMIT), outcome });
-    };
-    const onPermission = (event: {
-      id: string;
-      toolName: string;
-      toolArgs: Record<string, unknown>;
-      executionId?: string;
-    }): void => {
-      const detail = describeCall(event.toolName, event.toolArgs);
-      const executionId = event.executionId;
-      const caseCall =
-        shape?.caseAction !== undefined && event.toolName === CONNECTOR_TOOL_NAMES.act
-          ? approvedConnectorCall(event.toolArgs)
-          : undefined;
-      if (
-        detail === undefined ||
-        (shape?.caseAction !== undefined &&
-          event.toolName === CONNECTOR_TOOL_NAMES.act &&
-          (caseCall === undefined || executionId === undefined))
-      ) {
-        session.resolvePermission(event.id, false);
-        settledEarly.delete(event.id);
+      /** Prompt id to the feed item that shows it. */
+      const ownPrompts = new Map<string, string>();
+      const settledEarly = new Set<string>();
+      let approvalFailed = false;
+      const onToolEnd = (state: { toolName: string; firstArg: string; result?: string }): void => {
+        const outcome =
+          state.result === 'success' ? 'done' : state.result === 'denied' ? 'denied' : 'error';
         void record({
-          tool: event.toolName,
-          detail: 'Action details cannot be shown safely',
-          outcome: 'denied',
+          tool: state.toolName,
+          detail: state.firstArg.slice(0, DETAIL_LIMIT),
+          outcome,
         });
-        void enqueue(async () => {
-          await book.post({
-            kind: 'notice',
-            title: goal.title,
-            body: 'The connector action was refused because its complete details are too long or cannot be shown safely.',
-            goalId: goal.id,
-            runId: run.id,
-          });
-        });
-        return;
-      }
-      const donePreparing = approvals.preparing();
-      void enqueue(async () => {
-        let item: IFeedItem | undefined;
-        let registered = false;
-        try {
-          run = await book.recordAction(run, {
+      };
+      const onPermission = (event: {
+        id: string;
+        toolName: string;
+        toolArgs: Record<string, unknown>;
+        executionId?: string;
+      }): void => {
+        const detail = describeCall(event.toolName, event.toolArgs);
+        const executionId = event.executionId;
+        const caseCall =
+          shape?.caseAction !== undefined && event.toolName === CONNECTOR_TOOL_NAMES.act
+            ? approvedConnectorCall(event.toolArgs)
+            : undefined;
+        if (
+          detail === undefined ||
+          (shape?.caseAction !== undefined &&
+            event.toolName === CONNECTOR_TOOL_NAMES.act &&
+            (caseCall === undefined || executionId === undefined))
+        ) {
+          session.resolvePermission(event.id, false);
+          settledEarly.delete(event.id);
+          void record({
             tool: event.toolName,
-            detail,
-            outcome: 'waiting-approval',
+            detail: 'Action details cannot be shown safely',
+            outcome: 'denied',
           });
-          item = await book.post({
-            kind: 'approval',
-            title: goal.title,
-            body: `Your agent wants to use ${event.toolName} while working on this goal.`,
-            goalId: goal.id,
-            runId: run.id,
-            approval: { tool: event.toolName, detail, state: 'pending' },
+          void enqueue(async () => {
+            await book.post({
+              kind: 'notice',
+              title: goal.title,
+              body: 'The connector action was refused because its complete details are too long or cannot be shown safely.',
+              goalId: goal.id,
+              runId: run.id,
+            });
           });
-          const posted = item;
-          ownPrompts.set(event.id, posted.id);
-          if (settledEarly.delete(event.id)) {
-            await book.setApproval(posted.id, 'expired');
-            return;
-          }
-          approvals.register(item, {
-            session,
-            promptId: event.id,
-            goalId: goal.id,
-            recordAnswer: (approve) => {
-              let answered: IFeedItem | undefined;
-              const done = enqueue(async () => {
-                answered = await book.setApproval(posted.id, approve ? 'approved' : 'denied');
-                run = await book.recordAction(run, {
-                  tool: event.toolName,
-                  detail,
-                  outcome: approve ? 'approved' : 'denied',
-                });
-                await settleWaiting(goal.id);
-              });
-              const recorded = done.then(() => {
-                if (answered === undefined) throw new Error('The answer could not be recorded');
-                return answered;
-              });
-              if (approve && caseCall !== undefined && executionId !== undefined)
-                shape?.caseAction?.approved(executionId, caseCall, recorded, {
-                  id: posted.id,
-                  goalId: goal.id,
-                  runId: run.id,
-                  detail,
-                });
-              return recorded;
-            },
-          });
-          registered = true;
-          await book.setWaiting(goal.id, true);
-        } catch {
-          if (item === undefined || !registered || approvals.release(item.id) || stopped) {
-            approvalFailed = true;
-            session.resolvePermission(event.id, false);
-            settledEarly.delete(event.id);
-            if (item !== undefined)
-              await book.setApproval(item.id, 'expired').catch(() => undefined);
-          }
-        } finally {
-          donePreparing();
+          return;
         }
-      });
-    };
-    // A prompt settled by anything but the person's answer (the session's backstop, a shutdown) was
-    // refused: its approval can no longer be given, so it is expired, never approved.
-    const onResolved = (event: { id: string }): void => {
-      const feedId = ownPrompts.get(event.id);
-      if (feedId === undefined) {
-        settledEarly.add(event.id);
-        return;
-      }
-      if (!approvals.release(feedId)) return;
-      void enqueue(async () => {
-        await book.setApproval(feedId, 'expired');
-        const item = await book.feedItem(feedId);
-        run = await book.recordAction(run, {
-          tool: item?.approval?.tool ?? 'unknown',
-          detail: item?.approval?.detail ?? '',
-          outcome: 'denied',
+        const donePreparing = approvals.preparing();
+        void enqueue(async () => {
+          let item: IFeedItem | undefined;
+          let registered = false;
+          try {
+            run = await book.recordAction(run, {
+              tool: event.toolName,
+              detail,
+              outcome: 'waiting-approval',
+            });
+            item = await book.post({
+              kind: 'approval',
+              title: goal.title,
+              body: `Your agent wants to use ${event.toolName} while working on this goal.`,
+              goalId: goal.id,
+              runId: run.id,
+              approval: { tool: event.toolName, detail, state: 'pending' },
+            });
+            const posted = item;
+            ownPrompts.set(event.id, posted.id);
+            if (settledEarly.delete(event.id)) {
+              await book.setApproval(posted.id, 'expired');
+              return;
+            }
+            approvals.register(item, {
+              session,
+              promptId: event.id,
+              goalId: goal.id,
+              recordAnswer: (approve) => {
+                let answered: IFeedItem | undefined;
+                const done = enqueue(async () => {
+                  answered = await book.setApproval(posted.id, approve ? 'approved' : 'denied');
+                  run = await book.recordAction(run, {
+                    tool: event.toolName,
+                    detail,
+                    outcome: approve ? 'approved' : 'denied',
+                  });
+                  await settleWaiting(goal.id);
+                });
+                const recorded = done.then(() => {
+                  if (answered === undefined) throw new Error('The answer could not be recorded');
+                  return answered;
+                });
+                if (approve && caseCall !== undefined && executionId !== undefined)
+                  shape?.caseAction?.approved(executionId, caseCall, recorded, {
+                    id: posted.id,
+                    goalId: goal.id,
+                    runId: run.id,
+                    detail,
+                  });
+                return recorded;
+              },
+            });
+            registered = true;
+            await book.setWaiting(goal.id, true);
+          } catch {
+            if (item === undefined || !registered || approvals.release(item.id) || stopped) {
+              approvalFailed = true;
+              session.resolvePermission(event.id, false);
+              settledEarly.delete(event.id);
+              if (item !== undefined)
+                await book.setApproval(item.id, 'expired').catch(() => undefined);
+            }
+          } finally {
+            donePreparing();
+          }
         });
-        await settleWaiting(goal.id);
+      };
+      // A prompt settled by anything but the person's answer (the session's backstop, a shutdown) was
+      // refused: its approval can no longer be given, so it is expired, never approved.
+      const onResolved = (event: { id: string }): void => {
+        const feedId = ownPrompts.get(event.id);
+        if (feedId === undefined) {
+          settledEarly.add(event.id);
+          return;
+        }
+        if (!approvals.release(feedId)) return;
+        void enqueue(async () => {
+          await book.setApproval(feedId, 'expired');
+          const item = await book.feedItem(feedId);
+          run = await book.recordAction(run, {
+            tool: item?.approval?.tool ?? 'unknown',
+            detail: item?.approval?.detail ?? '',
+            outcome: 'denied',
+          });
+          await settleWaiting(goal.id);
+        });
+      };
+      session.on('tool_end', onToolEnd as never);
+      session.on('permission_request', onPermission as never);
+      session.on('prompt_resolved', onResolved as never);
+      let outcome: 'done' | 'failed' | 'interrupted' = 'done';
+      let report: string;
+      let settledBeforeShutdown = false;
+      try {
+        // A run that was starting while the runner stopped ends here instead of working unwatched.
+        if (stopped) throw new Error('the agent was stopping');
+        const handle = await session.submit(goal.instructions);
+        const result = await handle.completed;
+        settledBeforeShutdown = !stopped;
+        report = result.response.trim() === '' ? EMPTY_REPORT : result.response.trim();
+      } catch (error) {
+        settledBeforeShutdown = !stopped;
+        outcome = 'failed';
+        report = `The run failed: ${error instanceof Error ? error.message : String(error)}`;
+      } finally {
+        session.off('tool_end', onToolEnd as never);
+        session.off('permission_request', onPermission as never);
+        session.off('prompt_resolved', onResolved as never);
+      }
+      await chain;
+      if (
+        stopped &&
+        !settledBeforeShutdown &&
+        goal.caseId !== undefined &&
+        run.caseAnswerId !== undefined
+      ) {
+        outcome = 'interrupted';
+        report = 'The run was stopped.';
+      } else if (approvalFailed) {
+        outcome = 'failed';
+        report = 'The action was refused because its approval could not be shown or recorded.';
+      }
+      // An approval the turn stopped waiting for can no longer be answered.
+      for (const feedId of ownPrompts.values()) {
+        if (approvals.release(feedId)) await book.setApproval(feedId, 'expired');
+      }
+      // Judged once, before the report is announced: a host's bookkeeping about the run may depend on it.
+      const quiet = outcome === 'done' && (await options.quiet?.(goal)) === true;
+      await book.finishRun(run, outcome, report, {
+        quiet,
+        ...(outcome === 'interrupted' ? { resumeCaseOwner: options.ownerId ?? 'local' } : {}),
       });
-    };
-    session.on('tool_end', onToolEnd as never);
-    session.on('permission_request', onPermission as never);
-    session.on('prompt_resolved', onResolved as never);
-    let outcome: 'done' | 'failed' | 'interrupted' = 'done';
-    let report: string;
-    let settledBeforeShutdown = false;
-    try {
-      // A run that was starting while the runner stopped ends here instead of working unwatched.
-      if (stopped) throw new Error('the agent was stopping');
-      const handle = await session.submit(goal.instructions);
-      const result = await handle.completed;
-      settledBeforeShutdown = !stopped;
-      report = result.response.trim() === '' ? EMPTY_REPORT : result.response.trim();
-    } catch (error) {
-      settledBeforeShutdown = !stopped;
-      outcome = 'failed';
-      report = `The run failed: ${error instanceof Error ? error.message : String(error)}`;
+      try {
+        options.onReport?.(goal, report, { quiet });
+      } catch {
+        // allow-fallback: telling the person elsewhere must never undo a finished run.
+      }
     } finally {
-      session.off('tool_end', onToolEnd as never);
-      session.off('permission_request', onPermission as never);
-      session.off('prompt_resolved', onResolved as never);
+      await closeSession(session);
     }
-    await chain;
-    if (
-      stopped &&
-      !settledBeforeShutdown &&
-      goal.caseId !== undefined &&
-      run.caseAnswerId !== undefined
-    ) {
-      outcome = 'interrupted';
-      report = 'The run was stopped.';
-    } else if (approvalFailed) {
-      outcome = 'failed';
-      report = 'The action was refused because its approval could not be shown or recorded.';
-    }
-    // An approval the turn stopped waiting for can no longer be answered.
-    for (const feedId of ownPrompts.values()) {
-      if (approvals.release(feedId)) await book.setApproval(feedId, 'expired');
-    }
-    // Judged once, before the report is announced: a host's bookkeeping about the run may depend on it.
-    const quiet = outcome === 'done' && (await options.quiet?.(goal)) === true;
-    await book.finishRun(run, outcome, report, {
-      quiet,
-      ...(outcome === 'interrupted' ? { resumeCaseOwner: options.ownerId ?? 'local' } : {}),
-    });
-    try {
-      options.onReport?.(goal, report, { quiet });
-    } catch {
-      // allow-fallback: telling the person elsewhere must never undo a finished run.
-    }
-    sessions.delete(session);
-    await session.shutdown().catch(() => undefined);
   };
 
   const runDueWork = async (
@@ -568,6 +586,20 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
   return {
     runDue,
     isRunning: owns,
+    assertReadyForMaintenance() {
+      if (maintenanceCloseFailed) {
+        throw new Error('A goal session could not be safely closed.');
+      }
+      if (
+        sessions.size > 0 ||
+        running.size > 0 ||
+        claiming.size > 0 ||
+        scheduling.size > 0 ||
+        recovering.size > 0
+      ) {
+        throw new Error('Goal work is still in progress.');
+      }
+    },
     answer: (feedId, approve) => approvals.answer(feedId, approve),
     async settled(goalId) {
       if (goalId !== undefined) {

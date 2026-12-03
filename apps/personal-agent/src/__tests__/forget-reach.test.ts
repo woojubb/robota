@@ -10,12 +10,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createFileKnowledgeStore, KnowledgeWiki } from '@robota-sdk/agent-product/personal';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createConversationForgetting } from '../conversation-forgetting.js';
 import { createOwedRedactions } from '../owed-redactions.js';
 import { createSideChatBook } from '../side-chats.js';
 import { createPersonalGoalSessionStore, createPersonalSessionStore } from '../session-stores.js';
+import { createUnitActivity } from '../unit-activity.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-framework';
 import type { ILiveConversation } from '../conversation-forgetting.js';
@@ -148,9 +149,13 @@ function holders(dir: string, needle: string): string[] {
   });
 }
 
-async function world(dir: string) {
+async function world(dir: string, activity?: ReturnType<typeof createUnitActivity>) {
   const sideChats = createSideChatBook(join(dir, 'side-chats'));
-  const forgetting = createConversationForgetting({ stateDir: dir, sideChats });
+  const forgetting = createConversationForgetting({
+    stateDir: dir,
+    sideChats,
+    ...(activity !== undefined && { activity }),
+  });
   const wiki = new KnowledgeWiki({
     store: createFileKnowledgeStore(join(dir, 'wiki')),
     reach: forgetting.reach,
@@ -396,6 +401,137 @@ describe('forgetting reaches the saved conversations', () => {
     expect(handlers.size).toBe(0);
     forgetting.dispose();
   });
+
+  it('defers the owed retry while sealed and preserves it after a failed admitted write', async () => {
+    const dir = stateDir();
+    const activity = createUnitActivity();
+    const { forgetting, chats } = await world(dir, activity);
+    const owed = createOwedRedactions();
+    const handlers = new Set<() => void>();
+    const snapshot = record('chat-live', FACT);
+    chats.save(snapshot);
+    let turnRunning = true;
+    let memoryClean = false;
+    const redactConversation = vi.fn<ILiveConversation['redactConversation']>((redact) => {
+      if (turnRunning) return 'busy';
+      expect(activity.freezeIfIdle('during-retry', () => undefined)).toEqual({ status: 'busy' });
+      if (memoryClean) return 'unchanged';
+      memoryClean = redact(FACT) === GONE;
+      throw new Error('Record save failed');
+    });
+    const session: ILiveConversation = {
+      sessionId: snapshot.id,
+      getName: () => 'Live chat',
+      redactConversation,
+      on: (_event, handler) => void handlers.add(handler),
+      off: (_event, handler) => void handlers.delete(handler),
+    };
+    forgetting.bind({ live: () => [session], owed });
+    vi.useFakeTimers();
+    try {
+      const reach = forgetting.reach.reach([{ kind: 'claim', text: FACT }]);
+      expect(activity.freezeIfIdle('switch', () => undefined)).toEqual({ status: 'busy' });
+      expect(await reach).toMatchObject({ pending: 1 });
+      const frozen = activity.freezeIfIdle('switch', () => undefined);
+      if (frozen.status !== 'frozen') throw new Error('Expected the unit to seal');
+      turnRunning = false;
+      for (const handler of handlers) handler();
+      await vi.advanceTimersByTimeAsync(600);
+      expect(redactConversation).toHaveBeenCalledTimes(1);
+      expect(owed.redactorFor(snapshot.id)?.(FACT)).toBe(GONE);
+      expect(holders(dir, FACT)).toHaveLength(1);
+
+      expect(activity.release('switch', frozen.token)).toEqual({ status: 'released' });
+      await vi.advanceTimersByTimeAsync(400);
+      expect(redactConversation).toHaveBeenCalledTimes(3);
+      expect(memoryClean).toBe(true);
+      expect(owed.redactorFor(snapshot.id)?.(FACT)).toBe(GONE);
+      expect(holders(dir, FACT)).toHaveLength(1);
+
+      createPersonalSessionStore(dir, owed).save(snapshot);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(holders(dir, FACT)).toHaveLength(0);
+      expect(owed.redactorFor(snapshot.id)).toBeUndefined();
+      expect(handlers.size).toBe(0);
+    } finally {
+      forgetting.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the debt when an admitted reach finishes after retry disposal', async () => {
+    const activity = createUnitActivity();
+    const { forgetting } = await world(stateDir(), activity);
+    const owed = createOwedRedactions();
+    const on = vi.fn();
+    const session: ILiveConversation = {
+      sessionId: 'chat-live',
+      getName: () => 'Live chat',
+      redactConversation: () => 'busy',
+      on,
+      off: () => undefined,
+    };
+    forgetting.bind({ live: () => [session], owed });
+
+    const admitted = forgetting.reach.reach([{ kind: 'claim', text: FACT }]);
+    forgetting.dispose();
+    expect(activity.freezeIfIdle('shutdown', () => undefined)).toEqual({ status: 'busy' });
+    expect(await admitted).toMatchObject({ pending: 1 });
+    expect(owed.redactorFor(session.sessionId)?.(FACT)).toBe(GONE);
+    expect(on).not.toHaveBeenCalled();
+    expect(activity.freezeIfIdle('shutdown', () => undefined).status).toBe('frozen');
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'keeps an owed forget across a sealed checkpoint and a reopen without retry writes',
+    async () => {
+      const dir = stateDir();
+      const activity = createUnitActivity();
+      const { forgetting, chats } = await world(dir, activity);
+      const owed = createOwedRedactions();
+      const sessions = createPersonalSessionStore(dir, owed);
+      const snapshot = record('chat-live', FACT);
+      const redactConversation = vi.fn<ILiveConversation['redactConversation']>(() => 'busy');
+      const session: ILiveConversation = {
+        sessionId: snapshot.id,
+        getName: () => 'Live chat',
+        redactConversation,
+        on: () => undefined,
+        off: () => undefined,
+      };
+      chats.save(snapshot);
+      forgetting.bind({ live: () => [session], owed });
+      vi.useFakeTimers();
+      try {
+        expect(await forgetting.reach.reach([{ kind: 'claim', text: FACT }])).toMatchObject({
+          pending: 1,
+        });
+        expect(activity.freezeIfIdle('restart', () => {
+          if (sessions.saveDurable === undefined) throw new Error('Expected a durable store');
+          sessions.saveDurable(snapshot);
+        }).status).toBe('frozen');
+
+        await vi.advanceTimersByTimeAsync(400);
+        expect(redactConversation).toHaveBeenCalledTimes(1);
+        forgetting.dispose();
+        await vi.advanceTimersByTimeAsync(400);
+        expect(redactConversation).toHaveBeenCalledTimes(1);
+        const reopened = createPersonalSessionStore(dir).load(snapshot.id);
+        expect(reopened).toMatchObject({
+          status: 'valid',
+          record: {
+            messages: expect.arrayContaining([
+              expect.objectContaining({ content: `Remember: ${GONE}.` }),
+            ]),
+          },
+        });
+        expect(holders(dir, FACT)).toHaveLength(0);
+      } finally {
+        forgetting.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('cleans what a session saves while its forget is owed, and stops once it is paid', () => {
     const dir = stateDir();

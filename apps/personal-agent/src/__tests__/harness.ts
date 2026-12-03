@@ -17,6 +17,7 @@ import { startScriptedModel } from './scripted-model.js';
 import type { ILocalMode } from '../local-mode.js';
 import type { IPersonalCapabilities } from '../capabilities.js';
 import type { IScriptedModel } from './scripted-model.js';
+import type { createUnitActivity } from '../unit-activity.js';
 
 export interface IHarness {
   readonly stateDir: string;
@@ -90,6 +91,7 @@ export async function startHarness(
     server?: import('../local-mode.js').IServerExposure;
     guiPort?: number;
     providerManaged?: boolean;
+    activity?: ReturnType<typeof createUnitActivity>;
     /** The clock delivery reads the local day and time from. */
     deliveryClock?: () => Date;
     /** Whether the agent's own browser can run, instead of looking for a Chromium on this machine. */
@@ -121,6 +123,7 @@ export async function startHarness(
   const capabilities = createPersonalCapabilities({
     stateDir,
     environment,
+    ...(options.activity !== undefined && { activity: options.activity }),
     providerAuthority: { managed: options.providerManaged ?? false, active: profile },
     // Goals run when a test asks, never on a timer.
     goalTickMs: 0,
@@ -148,6 +151,7 @@ export async function startHarness(
   });
   const local = await startLocalMode({
     stateDir,
+    ...(options.activity !== undefined && { activity: options.activity }),
     provider: createProviderFromProfile(profile, environment),
     model: profile.model,
     tools: capabilities.tools,

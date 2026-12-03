@@ -126,6 +126,7 @@ function served(
   options: {
     maxLive?: number;
     stopping?: () => boolean;
+    activity?: { enter(): (() => void) | undefined };
     buildAccepted?: (id: string, digest: string, signal: AbortSignal) => TFakeSession;
   } = {},
 ) {
@@ -143,6 +144,7 @@ function served(
     store,
     cwd: CWD,
     ...(options.stopping !== undefined ? { isStopping: options.stopping } : {}),
+    ...(options.activity !== undefined ? { sessionActivity: options.activity } : {}),
   });
   return { pool, directory, buildSession };
 }
@@ -234,25 +236,40 @@ function realStoresHarness() {
 describe('serve session directory', () => {
   it('offers a safe local terminal remedy before asking about a sandbox snapshot', async () => {
     const digest = 'a'.repeat(64);
-    const store = storeOf([{
-      id: 'planted',
-      outcome: { status: 'valid', record: { ...record('planted', '2026-09-02T00:00:00Z'), sandboxSnapshotId: 'snapshot' }, authorship: 'unverified', digest },
-    }]);
+    const store = storeOf([
+      {
+        id: 'planted',
+        outcome: {
+          status: 'valid',
+          record: { ...record('planted', '2026-09-02T00:00:00Z'), sandboxSnapshotId: 'snapshot' },
+          authorship: 'unverified',
+          digest,
+        },
+      },
+    ]);
     const { directory } = served(fakeSession('primary'), store);
     const binding = directory.bindOwner('drive');
     expect(await binding.ownerDirectory.question('planted')).toEqual({
       kind: 'refused',
-      message: 'This session requires sandbox setup that cannot be cancelled while attached. Review it in a local interactive terminal with --resume and its session ID.',
+      message:
+        'This session requires sandbox setup that cannot be cancelled while attached. Review it in a local interactive terminal with --resume and its session ID.',
     });
     binding.release();
   });
 
   it('cannot use a cancelled answer for a later question about the same bytes', async () => {
     const digest = 'a'.repeat(64);
-    const store = storeOf([{
-      id: 'planted',
-      outcome: { status: 'valid', record: record('planted', '2026-09-02T00:00:00Z'), authorship: 'unverified', digest },
-    }]);
+    const store = storeOf([
+      {
+        id: 'planted',
+        outcome: {
+          status: 'valid',
+          record: record('planted', '2026-09-02T00:00:00Z'),
+          authorship: 'unverified',
+          digest,
+        },
+      },
+    ]);
     const buildAccepted = vi.fn((id: string) => fakeSession(id));
     const { directory } = served(fakeSession('primary'), store, undefined, { buildAccepted });
     const binding = directory.bindOwner('drive');
@@ -261,18 +278,37 @@ describe('serve session directory', () => {
     const second = await binding.ownerDirectory.question('planted');
     if (first.kind !== 'accept' || second.kind !== 'accept') throw new Error('Expected questions');
     expect(first.questionId).not.toBe(second.questionId);
-    await expect(binding.ownerDirectory.openAccepted('planted', digest, first.questionId, new AbortController().signal)).rejects.toThrow();
+    await expect(
+      binding.ownerDirectory.openAccepted(
+        'planted',
+        digest,
+        first.questionId,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow();
     expect(buildAccepted).not.toHaveBeenCalled();
-    await binding.ownerDirectory.openAccepted('planted', digest, second.questionId, new AbortController().signal);
+    await binding.ownerDirectory.openAccepted(
+      'planted',
+      digest,
+      second.questionId,
+      new AbortController().signal,
+    );
     expect(binding.session.current.getSession().getSessionId()).toBe('planted');
     binding.release();
   });
   it('accepts only the exact question for this owner binding, once', async () => {
     const digest = 'a'.repeat(64);
-    const store = storeOf([{
-      id: 'planted',
-      outcome: { status: 'valid', record: record('planted', '2026-09-02T00:00:00Z'), authorship: 'unverified', digest },
-    }]);
+    const store = storeOf([
+      {
+        id: 'planted',
+        outcome: {
+          status: 'valid',
+          record: record('planted', '2026-09-02T00:00:00Z'),
+          authorship: 'unverified',
+          digest,
+        },
+      },
+    ]);
     const buildAccepted = vi.fn((id: string) => fakeSession(id));
     const { directory } = served(fakeSession('primary'), store, undefined, { buildAccepted });
     const binding = directory.bindOwner('drive');
@@ -283,22 +319,35 @@ describe('serve session directory', () => {
     if (question.kind !== 'accept') throw new Error('Expected owner question');
     expect(JSON.stringify(question)).not.toContain('reply in planted');
     const other = directory.bindOwner('drive');
-    await expect(other.ownerDirectory.openAccepted('planted', digest, question.questionId, signal)).rejects.toThrow();
+    await expect(
+      other.ownerDirectory.openAccepted('planted', digest, question.questionId, signal),
+    ).rejects.toThrow();
     other.release();
-    await expect(binding.ownerDirectory.openAccepted('planted', 'b'.repeat(64), question.questionId, signal)).rejects.toThrow();
+    await expect(
+      binding.ownerDirectory.openAccepted('planted', 'b'.repeat(64), question.questionId, signal),
+    ).rejects.toThrow();
     expect(buildAccepted).not.toHaveBeenCalled();
     await binding.ownerDirectory.openAccepted('planted', digest, question.questionId, signal);
     expect(binding.session.current.getSession().getSessionId()).toBe('planted');
-    await expect(binding.ownerDirectory.openAccepted('planted', digest, question.questionId, signal)).rejects.toThrow();
+    await expect(
+      binding.ownerDirectory.openAccepted('planted', digest, question.questionId, signal),
+    ).rejects.toThrow();
     binding.release();
   });
 
   it('invalidates a question when the owner binding ends', async () => {
     const digest = 'a'.repeat(64);
-    const store = storeOf([{
-      id: 'planted',
-      outcome: { status: 'valid', record: record('planted', '2026-09-02T00:00:00Z'), authorship: 'unverified', digest },
-    }]);
+    const store = storeOf([
+      {
+        id: 'planted',
+        outcome: {
+          status: 'valid',
+          record: record('planted', '2026-09-02T00:00:00Z'),
+          authorship: 'unverified',
+          digest,
+        },
+      },
+    ]);
     const buildAccepted = vi.fn((id: string) => fakeSession(id));
     const { directory } = served(fakeSession('primary'), store, undefined, { buildAccepted });
     const binding = directory.bindOwner('drive');
@@ -306,7 +355,14 @@ describe('serve session directory', () => {
     if (question.kind !== 'accept') throw new Error('Expected owner question');
     binding.release();
 
-    await expect(binding.ownerDirectory.openAccepted('planted', digest, question.questionId, new AbortController().signal)).rejects.toThrow();
+    await expect(
+      binding.ownerDirectory.openAccepted(
+        'planted',
+        digest,
+        question.questionId,
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow();
     expect(buildAccepted).not.toHaveBeenCalled();
   });
   it("lists this workspace's sessions newest first, which are live, and the unreadable ids", () => {
@@ -926,6 +982,53 @@ describe('serve session directory', () => {
   });
 
   describe('renaming a session from the list', () => {
+    it('holds admission until a new session has finished initializing', async () => {
+      let active = 0;
+      let finish!: () => void;
+      const ready = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const { directory } = served(
+        fakeSession('a'),
+        STORED(),
+        (id) => fakeSession(id ?? 'fresh', () => ready),
+        {
+          activity: {
+            enter: () => {
+              active += 1;
+              return () => {
+                active -= 1;
+              };
+            },
+          },
+        },
+      );
+      const binding = directory.bind('drive');
+      const creating = binding.directory.newSession();
+      expect(active).toBe(1);
+      finish();
+      await creating;
+      expect(active).toBe(0);
+    });
+
+    it('refuses record mutations while maintenance admission is sealed', async () => {
+      const store = STORED();
+      const { directory, buildSession } = served(fakeSession('a'), store, undefined, {
+        activity: { enter: () => undefined },
+      });
+      const binding = directory.bind('drive');
+      await expect(binding.directory.newSession()).rejects.toThrow('temporarily unavailable');
+      await expect(binding.directory.switchSession('b')).rejects.toThrow('temporarily unavailable');
+      await expect(binding.directory.renameSession('b', 'Renamed')).rejects.toThrow(
+        'temporarily unavailable',
+      );
+      await expect(binding.directory.deleteSession('b')).rejects.toThrow('temporarily unavailable');
+      expect(buildSession).not.toHaveBeenCalled();
+      const saved = store.load('b');
+      if (saved.status !== 'valid') throw new Error('expected b to remain');
+      expect(saved.record.name).not.toBe('Renamed');
+    });
+
     it('persists the new name onto a stored session that is not current', async () => {
       const store = STORED();
       const { directory } = served(fakeSession('a'), store);

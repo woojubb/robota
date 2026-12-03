@@ -71,6 +71,8 @@ export interface ISessionActivity {
    * The release is synchronous and never throws.
    */
   enter(): (() => void) | undefined;
+  /** True only during the host's synchronous checkpoint while admissions are closed. */
+  isCheckpointing?(): boolean;
 }
 
 /** Standard construction: cwd + provider. Config/context loaded internally. */

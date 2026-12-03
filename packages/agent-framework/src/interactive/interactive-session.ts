@@ -10,6 +10,7 @@ import {
   randomId,
   utf8ByteLength,
 } from '@robota-sdk/agent-core';
+import { isTerminalBackgroundTaskStatus } from '@robota-sdk/agent-executor';
 import { isTurnNotRunError, OWNER_DRIVER_ID } from '@robota-sdk/agent-interface/session';
 import {
   SessionBusyError,
@@ -203,6 +204,7 @@ export interface IInteractiveSessionShutdownOptions {
 
 /** Fail-closed last resort for a parked prompt whose subscribed surface disappeared. */
 const PROMPT_BACKSTOP_MS = 30 * 60 * 1000;
+const MAINTENANCE_WAKE_RETRY_MS = 1_000;
 
 export class InteractiveSession
   extends InteractiveSessionBase
@@ -230,6 +232,7 @@ export class InteractiveSession
   private readonly selfPacedLoops: DurableSessionLoopStore;
   private readonly selfPacedTimerIds = new Map<string, string>();
   private readonly selfPacedWakeClaims = new Set<string>();
+  private readonly deferredSelfPacedWakes = new Map<string, ReturnType<typeof setTimeout>>();
   /** Do not let best-effort event snapshots publish a loop before its strict creation write. */
   private readonly pendingLoopCreations = new Set<string>();
   /** Persist a loop stop before cancelling its timer so resume cannot re-arm a stale snapshot. */
@@ -310,6 +313,7 @@ export class InteractiveSession
   private readonly sessionLoopExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Autonomous objective-pursuit controller (inert until a goal is set). */
   private readonly goalController = new GoalController();
+  private scheduledGoalTurn: { readonly wakeId: string; cancel(): void } | undefined;
   /** Plan-mode phase controller (inert until a plan is started). */
   private readonly planController = new PlanController();
   /** Origin of the most recently started turn — gates goal-loop advancement. */
@@ -729,7 +733,7 @@ export class InteractiveSession
       if (admission === undefined) this.recordClaim?.end();
       else this.recordClaim?.discard();
       this.bgTracker.releaseTaskIdReservation();
-      this.clearSessionLoopExpiryTimers();
+      this.clearSessionLoopTimers();
       throw error;
     }
   }
@@ -995,7 +999,7 @@ export class InteractiveSession
         this.initialized = false;
         this.session = null;
         this.bgTracker.releaseTaskIdReservation();
-        this.clearSessionLoopExpiryTimers();
+        this.clearSessionLoopTimers();
         await result.session.shutdown({ reason: 'other' }).catch(() => undefined);
         throw error;
       }
@@ -1330,11 +1334,13 @@ export class InteractiveSession
     rawInput?: string,
     options: ITurnOptions = {},
     onAccepted?: (handle: ITurnHandle) => void,
+    admittedActivity?: () => void,
   ): Promise<ITurnHandle> {
     return submitNewTurn(input, displayInput, rawInput, options, {
       onAccepted,
       execCtrl: this.execCtrl,
-      sessionActivity: this.sessionActivity,
+      sessionActivity:
+        admittedActivity === undefined ? this.sessionActivity : { enter: () => admittedActivity },
       ensureInitialized: () => this.ensureInitialized(),
       assertInputAllowed: () => this.admitInput(),
       executeAcceptedTurn: (entry) => this.executeAcceptedTurn(entry),
@@ -1488,6 +1494,15 @@ export class InteractiveSession
    * how a consumer tells it apart from a typed prompt; it does not change what the turn may do.
    */
   requestWakeup(instruction: string, sourceTaskId: string, displayInput?: string): boolean {
+    return this.admitWakeup(instruction, sourceTaskId, displayInput);
+  }
+
+  private admitWakeup(
+    instruction: string,
+    sourceTaskId: string,
+    displayInput?: string,
+    admittedActivity?: () => void,
+  ): boolean {
     // Every turn a goal, a loop or a schedule starts on its own comes through here.
     if (this.execCtrl.shuttingDown || this.recordClaim?.canStartAutonomousWork() === false) {
       return false;
@@ -1503,7 +1518,14 @@ export class InteractiveSession
     }
     const task = this.getBackgroundTaskManager()?.get(sourceTaskId);
     if (task?.metadata?.['sessionLoopSelfPaced'] === true) {
-      return this.admitSelfPacedWake(sourceTaskId, task.metadata);
+      const loopId = task.metadata['sessionLoopId'];
+      const generation = task.metadata['sessionLoopGeneration'];
+      return (
+        typeof loopId === 'string' &&
+        typeof generation === 'number' &&
+        Number.isSafeInteger(generation) &&
+        this.admitSelfPacedWake(loopId, generation)
+      );
     }
     const blocked = sessionLoopBlockReason(task, Date.now(), this.sessionLoopsDisabled);
     if (blocked) {
@@ -1536,10 +1558,14 @@ export class InteractiveSession
     this.execCtrl.wakeTaskIds.add(sourceTaskId);
     // The wake turn runs detached — route its rejection to reportBackgroundError instead of
     // letting it vanish (e.g. a turn error, or the "shutting down" throw when a wake races teardown).
-    void this.submitNewTurn(instruction, displayInput, undefined, {
-      turnSource: 'agent-wakeup',
-      wakeTaskId: sourceTaskId,
-    }).catch((error) => {
+    void this.submitNewTurn(
+      instruction,
+      displayInput,
+      undefined,
+      { turnSource: 'agent-wakeup', wakeTaskId: sourceTaskId },
+      undefined,
+      admittedActivity,
+    ).catch((error) => {
       this.execCtrl.wakeTaskIds.delete(sourceTaskId);
       if (error instanceof StoppedWakeSubmissionError) return;
       this.reportBackgroundError(
@@ -1550,9 +1576,11 @@ export class InteractiveSession
     return true;
   }
 
-  private clearSessionLoopExpiryTimers(): void {
+  private clearSessionLoopTimers(): void {
     for (const timer of this.sessionLoopExpiryTimers.values()) clearTimeout(timer);
     this.sessionLoopExpiryTimers.clear();
+    for (const timer of this.deferredSelfPacedWakes.values()) clearTimeout(timer);
+    this.deferredSelfPacedWakes.clear();
   }
 
   private armSessionLoopExpiry(task: IBackgroundTaskState, retryDelayMs?: number): void {
@@ -1682,6 +1710,7 @@ export class InteractiveSession
     const stopped = stopSelfPacedLoopState(live, reason);
     if (!stopped) return;
     this.selfPacedLoops.commit(stopped);
+    this.clearDeferredSelfPacedWake(loopId);
     const wakeId = this.selfPacedWakeId(live);
     this.stoppedWakeTaskIds.add(wakeId);
     this.execCtrl.removePendingWake(wakeId);
@@ -1773,25 +1802,50 @@ export class InteractiveSession
     this.selfPacedTimerIds.set(state.loopId, task.id);
   }
 
-  private admitSelfPacedWake(taskId: string, metadata: Record<string, unknown>): boolean {
-    const loopId = metadata['sessionLoopId'];
-    const generation = metadata['sessionLoopGeneration'];
+  private admitSelfPacedWake(loopId: string, generation: number, deferred = false): boolean {
+    const current = this.selfPacedLoops.get(loopId);
     if (
-      typeof loopId !== 'string' ||
-      !Number.isSafeInteger(generation) ||
-      this.selfPacedWakeClaims.has(taskId)
+      !current ||
+      current.phase !== 'waiting' ||
+      current.generation !== generation ||
+      this.execCtrl.shuttingDown ||
+      this.sessionLoopsDisabled ||
+      this.selfPacedLoops.isSuspended() ||
+      this.recordClaim?.canStartAutonomousWork() === false ||
+      (this.sessionActivity !== undefined && this.recordClaim?.holdsWriter(this.sessionId) !== true)
     ) {
       return false;
     }
-    this.selfPacedWakeClaims.add(taskId);
+    const wakeId = this.selfPacedWakeId(current);
+    if (this.selfPacedWakeClaims.has(wakeId)) return false;
+    this.selfPacedWakeClaims.add(wakeId);
+    let leave: (() => void) | undefined;
     try {
-      const current = this.selfPacedLoops.get(loopId);
-      if (!current || this.sessionLoopsDisabled || this.selfPacedLoops.isSuspended()) return false;
-      const claimed = claimSelfPacedLoopWake(current, generation as number, Date.now());
-      if (!claimed) return false;
-      this.selfPacedLoops.commit(claimed);
+      const now = Date.now();
+      const next =
+        this.sessionActivity !== undefined && now >= Date.parse(current.expiresAt)
+          ? recoverSelfPacedLoopState(current, now)
+          : claimSelfPacedLoopWake(current, generation, now);
+      if (!next) {
+        const untilDue = Date.parse(current.nextAllowedAt ?? '') - now;
+        if (deferred && untilDue > 0) {
+          // A clock correction can put a previously delivered wake before its due time again.
+          this.deferSelfPacedWake(loopId, generation, Math.min(untilDue, 60_000));
+        }
+        return false;
+      }
+      leave = this.sessionActivity?.enter();
+      if (this.sessionActivity !== undefined && leave === undefined) {
+        this.deferSelfPacedWake(loopId, generation);
+        return true;
+      }
+      if (this.sessionActivity !== undefined) this.getSessionOrThrow().assertInputAllowed();
+      this.selfPacedLoops.commit(next);
+      this.clearDeferredSelfPacedWake(loopId);
       this.selfPacedTimerIds.delete(loopId);
-      this.submitSelfPacedIteration(claimed);
+      if (next.phase !== 'pending') return false;
+      this.submitSelfPacedIteration(next, leave);
+      leave = undefined;
       return true;
     } catch (error) {
       this.reportBackgroundError(
@@ -1800,8 +1854,31 @@ export class InteractiveSession
       );
       return false;
     } finally {
-      this.selfPacedWakeClaims.delete(taskId);
+      leave?.();
+      this.selfPacedWakeClaims.delete(wakeId);
     }
+  }
+
+  private deferSelfPacedWake(
+    loopId: string,
+    generation: number,
+    delay = MAINTENANCE_WAKE_RETRY_MS,
+  ): void {
+    if (this.deferredSelfPacedWakes.has(loopId)) return;
+    // The one-shot may already have ended. Retry the same waiting generation without saving a new due time.
+    const timer = setTimeout(() => {
+      this.deferredSelfPacedWakes.delete(loopId);
+      this.admitSelfPacedWake(loopId, generation, true);
+    }, delay);
+    if (typeof timer === 'object' && 'unref' in timer) timer.unref();
+    this.deferredSelfPacedWakes.set(loopId, timer);
+  }
+
+  private clearDeferredSelfPacedWake(loopId: string): void {
+    const timer = this.deferredSelfPacedWakes.get(loopId);
+    if (timer === undefined) return;
+    clearTimeout(timer);
+    this.deferredSelfPacedWakes.delete(loopId);
   }
 
   private resumeSelfPacedLoops(): void {
@@ -1816,8 +1893,20 @@ export class InteractiveSession
     }
     for (const state of this.selfPacedLoops.list()) {
       // A host kill switch pauses restoration; it must not erase an unexpired persisted loop.
-      if (this.sessionLoopsDisabled && Date.now() < Date.parse(state.expiresAt)) continue;
-      const next = recoverSelfPacedLoopState(state, Date.now());
+      const now = Date.now();
+      if (this.sessionLoopsDisabled && now < Date.parse(state.expiresAt)) continue;
+      if (
+        this.sessionActivity !== undefined &&
+        !this.sessionLoopsDisabled &&
+        state.phase === 'waiting' &&
+        state.nextAllowedAt !== undefined &&
+        now >= Date.parse(state.nextAllowedAt)
+      ) {
+        // A held wake remains durably waiting, so its model iteration never acquired a claim.
+        this.admitSelfPacedWake(state.loopId, state.generation);
+        continue;
+      }
+      const next = recoverSelfPacedLoopState(state, now);
       try {
         if (next && next.revision !== state.revision) this.selfPacedLoops.commit(next);
         const current = next ?? state;
@@ -1846,18 +1935,30 @@ export class InteractiveSession
     }
   }
 
-  private submitSelfPacedIteration(state: ISessionLoopState): void {
-    if (this.recordClaim?.canStartAutonomousWork() === false) return;
+  private submitSelfPacedIteration(state: ISessionLoopState, admittedActivity?: () => void): void {
     const wakeId = this.selfPacedWakeId(state);
-    if (this.execCtrl.wakeTaskIds.has(wakeId)) return;
+    if (
+      this.recordClaim?.canStartAutonomousWork() === false ||
+      this.execCtrl.wakeTaskIds.has(wakeId)
+    ) {
+      admittedActivity?.();
+      return;
+    }
     this.execCtrl.wakeTaskIds.add(wakeId);
     const input =
       `${state.instruction}\n\nAt the end of this self-paced loop iteration, call ` +
       '`report_loop_decision` exactly once: choose stop, or continue with a 60–3600 second delay and reason.';
-    void this.submitNewTurn(input, state.instruction, undefined, {
-      turnSource: 'agent-wakeup',
-      wakeTaskId: wakeId,
-    })
+    void this.submitNewTurn(
+      input,
+      state.instruction,
+      undefined,
+      {
+        turnSource: 'agent-wakeup',
+        wakeTaskId: wakeId,
+      },
+      undefined,
+      admittedActivity,
+    )
       .then((handle) => {
         void handle.completed.catch((error: unknown) =>
           this.handleSelfPacedSubmissionFailure(state, error),
@@ -2014,7 +2115,8 @@ export class InteractiveSession
     this.discardAcceptedAdmission();
     this.execCtrl.shuttingDown = true;
     this.externalEventIngress?.closeAll();
-    this.clearSessionLoopExpiryTimers();
+    this.clearScheduledGoalTurn();
+    this.clearSessionLoopTimers();
     this.shutdownPromise = (async () => {
       try {
         await this.ensureInitialized();
@@ -2027,11 +2129,23 @@ export class InteractiveSession
           this.sessionStore !== undefined && this.bgTracker.preserveSchedulesForShutdown();
         await this.getBackgroundTaskManager()?.shutdown(options.message ?? 'Session shutdown');
         this.bgTracker.dispose();
+        const durableClose =
+          this.sessionActivity?.isCheckpointing !== undefined && this.sessionStore !== undefined;
         if (!this.discardedAcceptedAdmission) {
           await this.captureSandboxSnapshot();
-          this.persistCurrentSession(preservedSchedules);
+          if (!durableClose) this.persistCurrentSession(preservedSchedules);
         }
         await session?.shutdown({ reason: options.reason ?? 'other' });
+        let failedSnapshot: { error: unknown } | undefined;
+        if (durableClose && !this.discardedAcceptedAdmission) {
+          // The underlying shutdown can replace the conversation record. Confirm the final write
+          // once it has finished and while this session can still save under its writer claim.
+          try {
+            this.persistCurrentSession(true, undefined, undefined, false, true);
+          } catch (error) {
+            failedSnapshot = { error };
+          }
+        }
         // Shutdown can still write the session log, so keep the record claimed until it finishes.
         // A refusal still standing is saved as a copy and said while listeners still hear it.
         this.recordClaim?.end();
@@ -2040,6 +2154,7 @@ export class InteractiveSession
         this.promptRegistry.drain();
         this.execCtrl.appViews.clear();
         this.listeners.clear();
+        if (failedSnapshot !== undefined) throw failedSnapshot.error;
         if (moduleShutdownErrors.length > 0) {
           throw new AggregateError(moduleShutdownErrors, 'Command module shutdown failed');
         }
@@ -2077,7 +2192,8 @@ export class InteractiveSession
       this.promptRegistry.drain();
       this.session?.abort();
     }
-    this.clearSessionLoopExpiryTimers();
+    this.clearScheduledGoalTurn();
+    this.clearSessionLoopTimers();
     if (this.recordClaim)
       this.reportBackgroundError(new Error('Session writer claim was lost.'), 'session-claim');
   }
@@ -2542,14 +2658,47 @@ export class InteractiveSession
     }
   }
 
+  /**
+   * Durably checkpoint this session while its host holds the admission seal. The caller still
+   * owns the responsibility for finding every session and other source of work in the unit.
+   */
+  checkpointForHostMaintenance(): void {
+    if (this.sessionActivity?.isCheckpointing?.() !== true) {
+      throw new Error('Session checkpoint requires the host maintenance seal.');
+    }
+    const session = this.session;
+    if (
+      session === null ||
+      this.getLocalActivityStatus() !== 'idle' ||
+      this.pendingAcceptedAdmission !== undefined ||
+      session.isRunning() ||
+      session.getPendingExecution() !== undefined ||
+      this.execCtrl.pendingCount() > 0 ||
+      this.execCtrl.wakeTaskIds.size > 0 ||
+      this.goalController.isActive() ||
+      this.listSelfPacedLoops().some((loop) => loop.phase !== 'stopped' && loop.phase !== 'expired') ||
+      this.listBackgroundTasks().some((task) => !isTerminalBackgroundTaskStatus(task.status))
+    ) {
+      throw new Error('Session is busy and cannot be checkpointed for maintenance.');
+    }
+    this.persistCurrentSession(true, undefined, undefined, false, true);
+  }
+
   private persistCurrentSession(
     strict = false,
     acceptedLoopId?: string,
     loopStateOverride?: readonly ISessionLoopState[],
     restoreTransaction = false,
+    durable = false,
   ): void {
     if (!this.sessionStore || !this.session) {
-      if (strict) throw new Error('A session store is required for a resumable loop.');
+      if (strict) {
+        throw new Error(
+          durable
+            ? 'A session store is required for a durable checkpoint.'
+            : 'A session store is required for a resumable loop.',
+        );
+      }
       return;
     }
     // A session that gave up its claim, or stopped saving its id, writes nothing more under it.
@@ -2577,6 +2726,7 @@ export class InteractiveSession
       state.sessionLoops,
       this.reportRefusedSave,
       restoreTransaction,
+      durable,
     );
   }
 
@@ -2656,13 +2806,18 @@ export class InteractiveSession
    * or {@link cancelGoal}). Returns the seeded goal state. Throws on an empty objective.
    */
   async setGoal(objective: string, options: IGoalStartOptions = {}): Promise<IGoalState> {
-    await this.ensureInitialized();
-    this.assertAutonomyAllowed();
-    const { goal, prompt } = this.goalController.start(objective, options);
-    this.emit('goal_event', { type: 'goal_started', goal });
-    this.persistCurrentSession();
-    this.scheduleGoalTurn(prompt, goal);
-    return goal;
+    const leave = this.enterSessionActivity();
+    try {
+      await this.ensureInitialized();
+      this.assertAutonomyAllowed();
+      const { goal, prompt } = this.goalController.start(objective, options);
+      this.emit('goal_event', { type: 'goal_started', goal });
+      this.persistCurrentSession();
+      this.scheduleGoalTurn(prompt, goal);
+      return goal;
+    } finally {
+      leave?.();
+    }
   }
 
   /** The current goal state, or `null` when no goal has been set. */
@@ -2674,6 +2829,7 @@ export class InteractiveSession
   cancelGoal(): IGoalState | null {
     const stopped = this.goalController.cancel();
     if (stopped) {
+      this.clearScheduledGoalTurn();
       this.emit('goal_event', { type: 'goal_stopped', goal: stopped });
       this.persistCurrentSession();
     }
@@ -2730,14 +2886,69 @@ export class InteractiveSession
 
   /** Schedule the next goal-driven turn via the wakeup primitive. */
   private scheduleGoalTurn(prompt: string, goal: IGoalState): void {
-    if (this.execCtrl.shuttingDown) return;
+    const isCurrent = (): boolean => {
+      const current = this.goalController.getState();
+      return (
+        !this.execCtrl.shuttingDown &&
+        this.recordClaim?.canStartAutonomousWork() !== false &&
+        current?.status === 'active' &&
+        current.id === goal.id &&
+        current.iterations === goal.iterations
+      );
+    };
+    if (!isCurrent()) return;
     const wakeId = `goal:${goal.id}:${goal.iterations}`;
+    if (this.scheduledGoalTurn?.wakeId === wakeId) return;
+    this.clearScheduledGoalTurn();
     // The model gets the full instruction; every surface shows one line naming the goal —
     // the same split a self-paced `/loop` iteration makes between its prompt and its display.
     const display = `Goal: ${goal.objective} (iteration ${goal.iterations + 1} of ${goal.maxIterations})`;
+    let leave = this.sessionActivity?.enter();
+    const dispatch = (): void => {
+      if (this.scheduledGoalTurn?.wakeId !== wakeId) return;
+      if (!isCurrent()) {
+        this.clearScheduledGoalTurn();
+        return;
+      }
+      if (this.sessionActivity !== undefined && leave === undefined) {
+        leave = this.sessionActivity.enter();
+        if (leave === undefined) {
+          timer = setTimeout(dispatch, MAINTENANCE_WAKE_RETRY_MS);
+          if (typeof timer === 'object' && 'unref' in timer) timer.unref();
+          return;
+        }
+      }
+      this.scheduledGoalTurn = undefined;
+      let submitted = false;
+      try {
+        submitted = this.admitWakeup(prompt, wakeId, display, leave);
+      } catch (error) {
+        this.reportBackgroundError(
+          error instanceof Error ? error : new Error(String(error)),
+          'goal-resume',
+        );
+      } finally {
+        if (!submitted) leave?.();
+      }
+    };
     // Defer past the current turn's finalization so the wakeup is not coalesced away and the
-    // just-completed turn's bookkeeping (executing flag, wake ids) has settled.
-    setTimeout(() => this.requestWakeup(prompt, wakeId, display), 0);
+    // previous wake's bookkeeping has settled. Keep admission reserved across that timer.
+    let timer = setTimeout(dispatch, 0);
+    this.scheduledGoalTurn = {
+      wakeId,
+      cancel: () => {
+        clearTimeout(timer);
+        const release = leave;
+        leave = undefined;
+        release?.();
+      },
+    };
+  }
+
+  private clearScheduledGoalTurn(): void {
+    const pending = this.scheduledGoalTurn;
+    this.scheduledGoalTurn = undefined;
+    pending?.cancel();
   }
 
   /** Advance the goal loop after an agent-driven turn completes. */

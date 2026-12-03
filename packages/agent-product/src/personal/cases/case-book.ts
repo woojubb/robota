@@ -59,6 +59,8 @@ export interface ICaseAnswerEvent {
 
 export interface ICaseBookOptions {
   readonly store: ICaseStore;
+  /** Optional host admission held until a complete case mutation has settled. */
+  readonly admitMutation?: () => (() => void) | undefined;
   /** Serialize complete case mutations across hosts that share the store and feed. */
   readonly withWriteLock?: <T>(work: () => Promise<T>) => Promise<T>;
   /** Where a question is shown to the person, and where their answer is recorded. */
@@ -135,6 +137,7 @@ export class CaseBook {
   private readonly answerHooks: ICaseBookOptions['answerHooks'];
   private readonly now: () => Date;
   private readonly withWriteLock: ICaseBookOptions['withWriteLock'];
+  private readonly admitMutation: ICaseBookOptions['admitMutation'];
   private tail: Promise<unknown> = Promise.resolve();
 
   constructor(options: ICaseBookOptions) {
@@ -145,6 +148,7 @@ export class CaseBook {
     this.answerHooks = options.answerHooks;
     this.now = options.now ?? (() => new Date());
     this.withWriteLock = options.withWriteLock;
+    this.admitMutation = options.admitMutation;
   }
 
   /** Tell the host a question was asked, without waiting for it and without letting it fail the ask. */
@@ -163,11 +167,15 @@ export class CaseBook {
 
   /** One write at a time, so two calls in one turn cannot both pass a check the other changes. */
   private exclusive<T>(work: () => Promise<T>): Promise<T> {
+    const release = this.admitMutation?.();
+    if (this.admitMutation !== undefined && release === undefined) {
+      return Promise.reject(new CaseRefusedError('The agent is temporarily unavailable'));
+    }
     const run = this.tail.then(() =>
       this.withWriteLock === undefined ? work() : this.withWriteLock(work),
     );
     this.tail = run.catch(() => undefined);
-    return run;
+    return run.finally(() => release?.());
   }
 
   private async require(id: string): Promise<ICase> {
@@ -385,6 +393,10 @@ export class CaseBook {
    * withdrawn when the person next answers it.
    */
   close(id: string, resolution: string, options?: { readonly answerId: string }): Promise<ICase> {
+    const release = this.admitMutation?.();
+    if (this.admitMutation !== undefined && release === undefined) {
+      return Promise.reject(new CaseRefusedError('The agent is temporarily unavailable'));
+    }
     let written: ICase | undefined;
     return this.exclusive(async () => {
       const found = await this.requireOpen(id);
@@ -404,14 +416,16 @@ export class CaseBook {
       else if (found.lastAnsweredFeedItemId !== undefined)
         await this.showResolution(found.lastAnsweredFeedItemId, text);
       return next;
-    }).finally(async () => {
-      if (written === undefined) return;
-      try {
-        await this.onClosed?.(written);
-      } catch {
-        // Cleanup cannot undo a case that is already closed.
-      }
-    });
+    })
+      .finally(async () => {
+        if (written === undefined) return;
+        try {
+          await this.onClosed?.(written);
+        } catch {
+          // Cleanup cannot undo a case that is already closed.
+        }
+      })
+      .finally(() => release?.());
   }
 
   /**
