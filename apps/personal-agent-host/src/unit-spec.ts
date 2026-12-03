@@ -17,5 +17,6 @@ export function unitSpecOf(
     hostname: record.hostname,
     publicOrigin: publicOrigin(config, record.hostname),
     provider: record.provider,
+    ...(record.providerRevision !== undefined && { providerRevision: record.providerRevision }),
   };
 }

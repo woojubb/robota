@@ -52,6 +52,12 @@ interface IFakeContainer {
   output: string;
 }
 
+interface IFakeExec {
+  container: IFakeContainer;
+  started: boolean;
+  polls: number;
+}
+
 export interface IRecordedRequest {
   method: string;
   path: string;
@@ -78,6 +84,7 @@ export class FakeEngine {
   private readonly volumes = new Map<string, IFakeVolume>();
   private readonly networks = new Map<string, IFakeNetwork>();
   private readonly containers = new Map<string, IFakeContainer>();
+  private readonly execs = new Map<string, IFakeExec>();
   private readonly failures: Array<{ match: RegExp; status: number; message: string }> = [];
   private server!: Server;
   socketPath!: string;
@@ -113,6 +120,9 @@ export class FakeEngine {
   healthyAfterPolls = 1;
   /** Starting a unit leaves it exited with this code when set. */
   startExit: number | undefined;
+  /** Exit code and running polls of a detached command after starting it. */
+  execExit = 0;
+  execRunningPolls = 0;
   /** Images the engine knows by name; empty accepts any. */
   images = new Set<string>();
   /** Retaining references the control plane has put on images, as `repo:tag`. */
@@ -460,9 +470,38 @@ export class FakeEngine {
     if ((match = is('GET', /^\/containers\/([^/]+)\/json$/u))) {
       return send(200, this.containerView(this.need(match[1])));
     }
+    if ((match = is('POST', /^\/containers\/([^/]+)\/exec$/u))) {
+      const container = this.need(match[1]);
+      if (!container.running) throw new Refusal(409, 'container is not running');
+      if (!Array.isArray(body?.Cmd) || body.Cmd.length === 0) throw new Refusal(400, 'no command');
+      const id = randomBytes(32).toString('hex');
+      this.execs.set(id, { container, started: false, polls: 0 });
+      return send(201, { Id: id });
+    }
+    if ((match = is('POST', /^\/exec\/([^/]+)\/start$/u))) {
+      const exec = this.execs.get(match[1]);
+      if (!exec) throw new Refusal(404, 'no such exec');
+      if (exec.started || !exec.container.running) throw new Refusal(409, 'exec cannot start');
+      if (body?.Detach !== true) throw new Refusal(501, 'fake exec only supports detached mode');
+      exec.started = true;
+      return send(200);
+    }
+    if ((match = is('GET', /^\/exec\/([^/]+)\/json$/u))) {
+      const exec = this.execs.get(match[1]);
+      if (!exec) throw new Refusal(404, 'no such exec');
+      if (!exec.started) return send(200, { Running: false, ExitCode: null });
+      if (!exec.container.running) return send(200, { Running: false, ExitCode: 137 });
+      if (exec.polls++ < this.execRunningPolls) {
+        return send(200, { Running: true, ExitCode: null });
+      }
+      return send(200, { Running: false, ExitCode: this.execExit });
+    }
     if ((match = is('DELETE', /^\/containers\/([^/]+)$/u))) {
       const container = this.need(match[1]);
       this.containers.delete(container.Id);
+      for (const [id, exec] of this.execs) {
+        if (exec.container === container) this.execs.delete(id);
+      }
       return send(204);
     }
     if ((match = is('GET', /^\/containers\/([^/]+)\/archive$/u))) {

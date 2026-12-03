@@ -3,7 +3,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
 import type { AuditLog } from '../audit.js';
-import type { ControlPlane } from '../control-plane.js';
+import type { ControlPlane, IChangeProviderInput } from '../control-plane.js';
 import { errorMessage, HostError } from '../errors.js';
 import { HTTP_STATUS, type IAdminErrorBody, MAX_BODY_BYTES, TAR_TYPE } from './protocol.js';
 
@@ -113,6 +113,21 @@ function addInput(body: Json, pathId?: string) {
   };
 }
 
+function providerInput(body: Json): IChangeProviderInput {
+  exact(body, 'The provider change', ['provider', 'expectedRevision'], ['apiKey']);
+  const provider = object(body['provider'], 'The provider');
+  exact(provider, 'The provider', ['type', 'model'], ['baseUrl']);
+  return {
+    provider: {
+      type: text(provider, 'type'),
+      model: text(provider, 'model'),
+      ...(provider['baseUrl'] !== undefined && { baseUrl: text(provider, 'baseUrl') }),
+    },
+    expectedRevision: body['expectedRevision'] === null ? null : text(body, 'expectedRevision'),
+    ...(body['apiKey'] !== undefined && { apiKey: text(body, 'apiKey') }),
+  };
+}
+
 interface IRoute {
   /** Whether the route reads a JSON body. */
   body: boolean;
@@ -195,6 +210,16 @@ function route(
       };
     }
     return wrongMethod();
+  }
+  if (action === 'provider') {
+    if (method !== 'PUT') return wrongMethod();
+    return {
+      body: true,
+      run: (body) => {
+        if (body === undefined) throw new RequestError('Changing the provider needs a JSON body');
+        return plane.changeProvider(id, providerInput(body), ACTOR);
+      },
+    };
   }
   if (!ACTIONS.includes(action as Action)) throw new RequestError('No such route', 404);
   if (method !== 'POST') wrongMethod();

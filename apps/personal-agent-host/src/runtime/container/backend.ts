@@ -30,6 +30,7 @@ import {
   LABEL_ACCOUNT,
   LABEL_INSTALL,
   LABEL_KIND,
+  LABEL_PROVIDER_REVISION,
   LABEL_SLOT,
   objectName,
   RESOLVER_FILE,
@@ -44,6 +45,8 @@ import {
 const DEFAULT_READY_MS = 90_000;
 const DEFAULT_HELPER_MS = 60_000;
 const DEFAULT_POLL_MS = 500;
+const VERIFY_PROVIDER_MS = 25_000;
+const VERIFY_REQUEST_MS = 5_000;
 const STOP_GRACE_SECONDS = '10';
 const READ_MOUNT = '/state';
 const ACCESS_CODE = /^[A-Za-z0-9_-]{32,}$/u;
@@ -235,6 +238,7 @@ export class ContainerRuntime implements IRuntimePort {
       (entry) =>
         entry.startsWith(`${API_KEY_VARIABLE}=`) && entry.length > API_KEY_VARIABLE.length + 1,
     );
+    const providerRevision = container?.Config.Labels?.[LABEL_PROVIDER_REVISION] || undefined;
     return {
       account,
       state: container ? runState(container.State.Status) : 'stopped',
@@ -248,6 +252,7 @@ export class ContainerRuntime implements IRuntimePort {
         ? { host: addresses.unit, guiPort: GUI_PORT, wsPort: WS_PORT }
         : { host: '', guiPort: 0, wsPort: 0 },
       ...(container?.Image !== undefined ? { imageId: container.Image } : {}),
+      ...(providerRevision !== undefined && { providerRevision }),
       keyConfigured: container?.State.Running === true ? keyConfigured : false,
     };
   }
@@ -504,7 +509,7 @@ export class ContainerRuntime implements IRuntimePort {
     return this.attempt(async () => {
       const address = accountNetwork(this.options.subnetPool, spec.subnetSlot);
       if (!address) throw new RuntimePortError('invalid-spec', 'Subnet slot is outside the pool');
-      const { found } = await this.existing(spec.account);
+      const { found, status } = await this.existing(spec.account);
       if (!found.volume || !found.network) {
         throw new RuntimePortError('unknown-account', `Unit ${spec.account} is not provisioned`);
       }
@@ -519,8 +524,11 @@ export class ContainerRuntime implements IRuntimePort {
         );
       }
       const name = objectName(this.options.installId, spec.account);
-      // A running unit made from another image is replaced, never kept as if it were this one.
-      if (found.container?.State.Running && found.container.Image === spec.image) {
+      if (
+        found.container?.State.Running &&
+        found.container.Image === spec.image &&
+        status.providerRevision === spec.providerRevision
+      ) {
         return this.statusOf(spec.account, found);
       }
       await this.retainImage(spec.image);
@@ -540,6 +548,55 @@ export class ContainerRuntime implements IRuntimePort {
       }
       return this.statusOf(spec.account, await this.resources(spec.account));
     }, known);
+  }
+
+  async verifyProvider(spec: IUnitSpec): Promise<void> {
+    this.checkSpec(spec);
+    try {
+      const { found, status } = await this.existing(spec.account);
+      if (
+        found.container === undefined ||
+        !status.healthy ||
+        status.imageId !== spec.image ||
+        status.providerRevision !== spec.providerRevision
+      ) {
+        throw new Error('Provider candidate changed before validation');
+      }
+      const deadline = Date.now() + VERIFY_PROVIDER_MS;
+      const { Id } = await this.engine.json<{ Id: string }>(
+        'POST',
+        `/containers/${encodeURIComponent(found.container.Id)}/exec`,
+        {
+          timeoutMs: VERIFY_REQUEST_MS,
+          body: {
+            Cmd: ['personal-agent', 'check-provider'],
+            AttachStdin: false,
+            AttachStdout: false,
+            AttachStderr: false,
+            Tty: false,
+          },
+        },
+      );
+      if (typeof Id !== 'string' || !/^[a-f0-9]+$/u.test(Id)) throw new Error('Invalid probe ID');
+      const path = `/exec/${Id}`;
+      await this.engine.text('POST', `${path}/start`, {
+        timeoutMs: VERIFY_REQUEST_MS,
+        body: { Detach: true, Tty: false },
+      });
+      while (Date.now() < deadline) {
+        const result = await this.engine.json<{ Running: boolean; ExitCode: number | null }>(
+          'GET',
+          `${path}/json`,
+          { timeoutMs: Math.max(1, Math.min(VERIFY_REQUEST_MS, deadline - Date.now())) },
+        );
+        if (result.Running === false && result.ExitCode === 0) return;
+        if (result.Running === false && result.ExitCode !== null) break;
+        await sleep(this.options.pollMs ?? DEFAULT_POLL_MS);
+      }
+    } catch {
+      // Engine and provider output stay private. The control plane rolls back the candidate.
+    }
+    throw new RuntimePortError('failed', 'The unit could not complete a provider check');
   }
 
   private async waitUntilHealthy(name: string): Promise<void> {

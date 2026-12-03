@@ -9,6 +9,7 @@
  * Every command takes `--state-dir <dir>`; without it the state directory comes from
  * `PERSONAL_AGENT_STATE_DIR` or defaults to `~/.robota/personal`.
  */
+import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -16,7 +17,7 @@ import { createConnectedWebSearchTool } from '@robota-sdk/agent-product/personal
 
 import { ensureStateDir, loadConfig, resolveStateDir, saveConfig } from './config.js';
 import { startLocalMode } from './local-mode.js';
-import { createProviderFromProfile } from './provider.js';
+import { createProviderFromProfile, providerFromLaunchEnvironment } from './provider.js';
 import { createPersonalCapabilities } from './capabilities.js';
 import { registryUrlFrom } from './connectors/catalog.js';
 import { clientMetadataUrlFrom } from './connectors/client-metadata-url.js';
@@ -69,7 +70,8 @@ export async function main(
     command !== 'configure' &&
     command !== 'start' &&
     command !== 'env' &&
-    command !== 'access-code'
+    command !== 'access-code' &&
+    command !== 'check-provider'
   ) {
     process.stderr.write(`Unknown command "${command}"\n${USAGE}\n`);
     return 2;
@@ -88,10 +90,51 @@ export async function main(
     if (status !== 0) process.stderr.write(`Could not open an editor; edit ${path} yourself.\n`);
     return 0;
   }
-  // A key pasted into the state directory's .env counts as set; the process environment wins.
+  if (command === 'check-provider') {
+    try {
+      const profile = providerFromLaunchEnvironment(environment);
+      if (profile === undefined) throw new Error('No managed provider');
+      const provider = createProviderFromProfile(profile, environment);
+      const answer = await provider.chat(
+        [
+          {
+            id: randomUUID(),
+            role: 'user',
+            state: 'complete',
+            timestamp: new Date(),
+            content: 'Reply OK.',
+          },
+        ],
+        {
+          model: profile.model,
+          maxTokens: 256,
+          onTextDelta: () => undefined,
+          signal: AbortSignal.timeout(18_000),
+        },
+      );
+      if (
+        answer.role === 'assistant' &&
+        answer.state === 'complete' &&
+        answer.content?.trim() &&
+        !answer.toolCalls?.length
+      ) {
+        return 0;
+      }
+    } catch {
+      // A provider error can carry headers or response text. Report only the probe outcome.
+    }
+    process.stderr.write('The managed provider check failed.\n');
+    return 1;
+  }
+  const managedProvider = providerFromLaunchEnvironment(environment);
+  // A standalone key can be set in the state directory's .env; the process environment wins.
   const merged = withEnvFile(stateDir, environment);
 
   if (command === 'configure') {
+    if (managedProvider !== undefined) {
+      process.stderr.write('The host operator manages the provider for this space.\n');
+      return 2;
+    }
     if (values.type === undefined || values.model === undefined) {
       process.stderr.write(`configure needs --type and --model\n${USAGE}\n`);
       return 2;
@@ -109,8 +152,8 @@ export async function main(
     return 0;
   }
 
-  const config = loadConfig(stateDir);
-  if (config.provider === undefined) {
+  const profile = managedProvider ?? loadConfig(stateDir).provider;
+  if (profile === undefined) {
     process.stderr.write('No provider is configured. Run `personal-agent configure` first.\n');
     return 2;
   }
@@ -142,14 +185,18 @@ export async function main(
   const capabilities = createPersonalCapabilities({
     stateDir,
     environment: merged,
+    providerAuthority: { managed: managedProvider !== undefined, active: profile },
     ...(connectorHosts.length > 0 && { connectorAllowedHosts: connectorHosts }),
     ...(clientMetadataUrl !== undefined && { connectorClientMetadataUrl: clientMetadataUrl }),
     ...(registryUrl !== undefined && { connectorRegistryUrl: registryUrl }),
   });
   const local = await startLocalMode({
     stateDir,
-    provider: createProviderFromProfile(config.provider, merged),
-    model: config.provider.model,
+    provider: createProviderFromProfile(
+      profile,
+      managedProvider === undefined ? merged : environment,
+    ),
+    model: profile.model,
     tools: capabilities.tools,
     chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
     instructions: capabilities.instructions,

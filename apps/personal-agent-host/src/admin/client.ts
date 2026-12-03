@@ -45,7 +45,7 @@ function parseFailure(text: string, status: number): HostError {
 /** One JSON request over the admin socket. A refusal comes back as the `HostError` it was. */
 export function adminRequest<T>(
   socket: string,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'PUT',
   path: string,
   body?: unknown,
 ): Promise<T> {

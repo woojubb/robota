@@ -8,6 +8,7 @@ import {
   LABEL_ACCOUNT,
   LABEL_INSTALL,
   LABEL_KIND,
+  LABEL_PROVIDER_REVISION,
   LABEL_SLOT,
   objectName,
   STATE_PATH,
@@ -73,7 +74,7 @@ const HEALTH_SCRIPT =
 
 /**
  * The environment of a unit. The key is the only secret in it, passed under a variable whose name
- * the agent is told, so only that name is ever saved in the unit's volume.
+ * the agent is told. The launcher provider and its key stay in the process environment.
  */
 export function unitEnvironment(spec: IUnitSpec, secrets: IUnitSecrets, address: string): string[] {
   const env = [
@@ -116,7 +117,11 @@ export function unitContainerBody(
     Image: spec.image,
     Hostname: spec.account,
     Env: unitEnvironment(spec, secrets, network.unit),
-    Labels: { ...unitLabels(spec), ...DETACH_FROM_COMPOSE },
+    Labels: {
+      ...unitLabels(spec),
+      ...DETACH_FROM_COMPOSE,
+      [LABEL_PROVIDER_REVISION]: spec.providerRevision ?? '',
+    },
     Healthcheck: {
       Test: ['CMD', 'node', '-e', HEALTH_SCRIPT],
       Interval: HEALTH_INTERVAL_S * NANO,

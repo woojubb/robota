@@ -286,7 +286,12 @@ function Shell({
         </button>
         <div className={view === 'chat' ? 'relative flex h-full min-h-0' : 'hidden'}>
           <div className="relative min-w-0 flex-1">
-            <SessionSurface state={chat} surface="web" draftMode="persistent" />
+            <SessionSurface
+              state={chat}
+              surface="web"
+              draftMode="persistent"
+              onOpenModelSettings={() => show('settings')}
+            />
             {side === undefined && !browserOpen && (
               <button
                 type="button"
@@ -319,6 +324,7 @@ function Shell({
               onStarted={sideStarted}
               onBringBack={bringBack}
               onClose={() => setSide(undefined)}
+              onOpenModelSettings={() => show('settings')}
             />
           )}
           {browserOpen && side === undefined && (

@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 
 import type { SecretStore } from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
-import type { IAccountRecord, KeySource } from './accounts/types.js';
+import { type IAccountRecord, type KeySource, PROVIDER_REVISION } from './accounts/types.js';
 import {
   backendRefusal,
   hostnameFor,
@@ -35,6 +36,7 @@ import type {
   IRuntimeDescription,
   IRuntimePort,
   IUnitLimits,
+  IUnitSecrets,
   IUnitStatus,
   RuntimeBackend,
 } from './runtime/port.js';
@@ -64,6 +66,12 @@ export interface IAddAccountInput {
   limits?: Partial<IUnitLimits>;
 }
 
+export interface IChangeProviderInput {
+  provider: IProviderInfo;
+  apiKey?: string;
+  expectedRevision: string | null;
+}
+
 export interface IAccountView {
   id: string;
   hostname: string;
@@ -71,6 +79,7 @@ export interface IAccountView {
   backend: RuntimeBackend;
   state: IAccountRecord['state'];
   provider: IProviderInfo;
+  providerRevision: string | null;
   keySource: KeySource;
   /** Whether a key is stored for this account; the key itself is never shown. */
   key: 'set' | 'unset';
@@ -109,7 +118,7 @@ export interface IRestoreResult {
 }
 
 export type HealthProblemKind =
-  'guard' | 'routes' | 'runtime' | 'unit-down' | 'unit-unhealthy' | 'unit-image';
+  'guard' | 'routes' | 'runtime' | 'unit-down' | 'unit-unhealthy' | 'unit-image' | 'unit-provider';
 
 export interface IHealthProblem {
   kind: HealthProblemKind;
@@ -286,7 +295,11 @@ export class ControlPlane {
       }
       const unit = units.get(record.id);
       // A unit without a reported address (its slot is outside the pool) cannot be proxied to.
-      if (unit?.state === 'running' && unit.endpoints.host !== '') {
+      if (
+        unit?.state === 'running' &&
+        unit.endpoints.host !== '' &&
+        unit.providerRevision === record.providerRevision
+      ) {
         const { host, guiPort, wsPort } = unit.endpoints;
         sites.push({
           kind: 'active',
@@ -321,7 +334,7 @@ export class ControlPlane {
 
   private async removeEverything(record: IAccountRecord): Promise<void> {
     await this.deps.runtime.destroy(record.id);
-    await this.deps.secrets.removeAccountKey(record.id);
+    await this.deps.secrets.removeAccountKeys(record.id);
     await this.deps.store.remove(record.id);
     this.reconciler.forget(record.id);
     await this.releaseIfUnused(record.imageId);
@@ -331,6 +344,22 @@ export class ControlPlane {
   private async releaseIfUnused(imageId: string): Promise<void> {
     if (this.deps.store.list().some((r) => r.imageId === imageId)) return;
     await this.deps.runtime.releaseImage(imageId).catch(() => undefined);
+  }
+
+  private async pruneProviderKeys(actor: string): Promise<void> {
+    try {
+      await this.deps.secrets.pruneUnusedAccountKeys(this.deps.store.list());
+    } catch (error) {
+      await this.deps.audit
+        .append({
+          actor,
+          command: 'prune-provider-keys',
+          account: null,
+          result: 'failed',
+          reason: scrub(errorMessage(error), this.known),
+        })
+        .catch(() => undefined);
+    }
   }
 
   // ---- commands ----------------------------------------------------------------------------
@@ -361,6 +390,7 @@ export class ControlPlane {
           });
         }
       }
+      await this.pruneProviderKeys(actor);
       if (recovered.length > 0) await this.applyRoutes().catch(() => undefined);
       return recovered;
     });
@@ -534,6 +564,136 @@ export class ControlPlane {
       await this.applyRoutes();
       return this.view(active);
     });
+  }
+
+  async changeProvider(
+    id: string,
+    input: IChangeProviderInput,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IAccountView> {
+    return this.command('change-provider', id, actor, async () => {
+      this.track(input.apiKey);
+      const record = this.require(id);
+      if (record.state === 'provisioning' || record.state === 'deleting') {
+        throw new HostError('busy', `Account ${id} is ${record.state}`);
+      }
+      if (input.expectedRevision !== null && !PROVIDER_REVISION.test(input.expectedRevision)) {
+        throw new HostError('invalid-input', 'Invalid expected provider revision');
+      }
+      const provider = validateProvider(input.provider);
+      if (provider.model === undefined) {
+        throw new HostError('invalid-input', 'A provider change requires a model');
+      }
+      const nextKey = input.apiKey === undefined ? undefined : validateApiKey(input.apiKey);
+      const sameProvider =
+        provider.type === record.provider.type && provider.baseUrl === record.provider.baseUrl;
+      if (
+        sameProvider &&
+        provider.model === record.provider.model &&
+        (nextKey === undefined ||
+          (record.keySource === 'account' &&
+            nextKey === (await this.deps.secrets.readAccountKey(id, record.providerRevision))))
+      ) {
+        return this.view(record);
+      }
+      if (input.expectedRevision !== (record.providerRevision ?? null)) {
+        throw new HostError('conflict', 'The account provider changed; read its current revision');
+      }
+      if (provider.baseUrl !== undefined) {
+        const { search, hash } = new URL(provider.baseUrl);
+        if (search !== '' || hash !== '') {
+          throw new HostError(
+            'invalid-input',
+            'A provider URL must not contain a query or fragment',
+          );
+        }
+      }
+      if (!sameProvider && record.keySource !== 'none' && nextKey === undefined) {
+        throw new HostError(
+          'invalid-input',
+          'Changing the provider or endpoint requires a new account key',
+        );
+      }
+      const previousSecrets = await this.deps.secrets.resolve(record);
+      this.track(previousSecrets.modelApiKey);
+      if (!sameProvider && nextKey !== undefined && nextKey === previousSecrets.modelApiKey) {
+        throw new HostError(
+          'invalid-input',
+          'The current key cannot be reused with a different provider or endpoint',
+        );
+      }
+      await this.requireGuard(record);
+
+      const revision = randomUUID();
+      const candidate: IAccountRecord = {
+        ...record,
+        provider,
+        providerRevision: revision,
+        keySource: nextKey === undefined ? record.keySource : 'account',
+      };
+      const candidateSecrets = nextKey === undefined ? previousSecrets : { modelApiKey: nextKey };
+      try {
+        if (candidate.keySource === 'account' && candidateSecrets.modelApiKey !== undefined) {
+          await this.deps.secrets.writeAccountKey(id, candidateSecrets.modelApiKey, revision);
+        }
+        await this.deps.store.enableProviderRevisions();
+        const verified = await this.verifyProviderChange(
+          record,
+          candidate,
+          previousSecrets,
+          candidateSecrets,
+        );
+        return this.view(verified);
+      } finally {
+        await this.pruneProviderKeys(actor);
+      }
+    });
+  }
+
+  private async verifyProviderChange(
+    previous: IAccountRecord,
+    candidate: IAccountRecord,
+    previousSecrets: IUnitSecrets,
+    candidateSecrets: IUnitSecrets,
+  ): Promise<IAccountRecord> {
+    const { id, state } = previous;
+    const { runtime, config, store } = this.deps;
+    let committed: IAccountRecord;
+    try {
+      await this.stopUnit(id);
+      await this.applyRoutes();
+      const spec = unitSpecOf(candidate, config, store.installId);
+      await runtime.provision(spec);
+      await runtime.start(spec, candidateSecrets);
+      await runtime.verifyProvider(spec);
+      if (state === 'suspended') await this.stopUnit(id);
+      committed = { ...candidate, updatedAt: this.timestamp() };
+      await store.put(committed);
+    } catch (error) {
+      const reason = errorMessage(error);
+      try {
+        await this.stopUnit(id);
+        if (state === 'active') {
+          const old = unitSpecOf(previous, config, store.installId);
+          await runtime.provision(old);
+          await runtime.start(old, previousSecrets);
+        }
+      } catch (rollback) {
+        throw new HostError(
+          'runtime-failed',
+          `Changing the provider failed (${reason}) and the previous unit could not be restored (${errorMessage(rollback)}). Reconcile will restore the recorded configuration.`,
+        );
+      } finally {
+        await this.applyRoutes().catch(() => undefined);
+      }
+      const outcome =
+        state === 'active'
+          ? 'the previous provider is running again'
+          : 'the account remains suspended';
+      throw new HostError('runtime-failed', `Changing the provider failed (${reason}); ${outcome}`);
+    }
+    await this.applyRoutes().catch(() => undefined);
+    return committed;
   }
 
   /**
@@ -943,7 +1103,7 @@ export class ControlPlane {
             id: r.id,
             desired: r.state,
             actual: unit ? unit.state : 'absent',
-            healthy: unit?.healthy ?? false,
+            healthy: unit?.healthy === true && unit.providerRevision === r.providerRevision,
             imageId: r.imageId,
             lastRestartAt: loop.lastRestartAt === null ? null : isoOf(loop.lastRestartAt),
             backoff:
@@ -1022,6 +1182,12 @@ export class ControlPlane {
             account: record.id,
             message: `the unit runs image ${shortId(unit.imageId)}, not the recorded ${shortId(record.imageId)}`,
           });
+        } else if (unit.providerRevision !== record.providerRevision) {
+          problems.push({
+            kind: 'unit-provider',
+            account: record.id,
+            message: 'the unit provider revision does not match the recorded revision',
+          });
         }
       }
       return { healthy: problems.length === 0, checked: active.length, problems };
@@ -1044,7 +1210,7 @@ export class ControlPlane {
     }
     const hasKey =
       record.keySource === 'account'
-        ? await this.deps.secrets.hasAccountKey(record.id)
+        ? await this.deps.secrets.hasAccountKey(record.id, record.providerRevision)
         : record.keySource === 'operator' && (await this.deps.secrets.hasOperatorKey());
     return {
       id: record.id,
@@ -1053,6 +1219,7 @@ export class ControlPlane {
       backend: record.backend,
       state: record.state,
       provider: record.provider,
+      providerRevision: record.providerRevision ?? null,
       keySource: record.keySource,
       key: hasKey ? 'set' : 'unset',
       limits: record.limits,

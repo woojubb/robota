@@ -147,6 +147,7 @@ active account, use its `runtime` to check availability before handing off the U
 | Request | Service use |
 | --- | --- |
 | `GET /v1/accounts/<id>` | Read the current state and URL. A missing account returns `404`. |
+| `PUT /v1/accounts/<id>/provider` | Change the existing space's provider or model. See [Changing a provider or model](#changing-a-provider-or-model). |
 | `POST /v1/accounts/<id>/access-code` | Get `result.code` for the authenticated owner. Keep the code out of URLs and logs. |
 | `POST /v1/accounts/<id>/suspend` or `/resume` | Stop a unit while retaining its volume, or bring it back. |
 | `POST /v1/accounts/<id>/delete` | Permanently remove the account and its data with `{"confirmation":"<id>"}`. |
@@ -257,6 +258,56 @@ State, key and access code are untouched; each upgrade is a short restart of tha
 The control plane keeps each recorded image alive with an engine reference named `pah-<install id>-images:<id>`
 and removes it once no account is recorded on that image, so moving the `personal-agent:local` tag or pruning
 dangling images does not take an account's image away.
+
+### Changing a provider or model
+
+Install the current host and upgrade the target account's unit image first. The new unit provides the
+inference check the host uses before committing a change. For a suspended account already on the new
+unit image, the host tests the candidate privately and leaves the account suspended. To upgrade a
+suspended account's older image, resume it during a maintenance window, upgrade it, then suspend it.
+
+```sh
+sudo personal-agent-host set-provider alice --model <model>
+sudo personal-agent-host set-provider alice --provider openai --model <model> \
+  --base-url https://model.example.com/v1 --replace-key
+```
+
+Changing just the model keeps the saved provider, endpoint and key. Use `--default-base-url` to clear
+a custom endpoint. When changing the provider type or endpoint of a keyed account, supply a new
+account key on stdin or at the hidden prompt. The host keeps the old key bound to the old endpoint.
+Use HTTPS when carrying credentials to a remote endpoint.
+
+Automation first reads `GET /v1/accounts/<id>`, then sends a JSON `PUT` to
+`/v1/accounts/<id>/provider` on the same operator socket. Send the returned `providerRevision` as
+`expectedRevision` (`null` for an account with no provider change yet). Supply the full provider
+profile and optionally `apiKey` for a replacement key. For example, a model-only change with the
+default endpoint can use the following body on its first change:
+
+```json
+{
+  "expectedRevision": null,
+  "provider": { "type": "openai", "model": "your-model" }
+}
+```
+
+The API returns `200` with the recorded account when the streaming inference check and commit finish.
+An exact retry that already matches the stored configuration returns the current revision. A different
+request with a stale revision returns `409`; reread the account before deciding what to do. Any route
+reload failure after commit is repaired by reconciliation. Use `GET` and host `health` to confirm
+readiness before announcing the change. If inference fails, the previous provider is restored. A
+running account has a short interruption. The account ID, hostname, state volume, conversations,
+access code and connector settings stay in place. The account UI shows its running host-managed model.
+
+Use the same intended provider settings in the service that creates new accounts. Its existing-account
+provisioning replay must use that account's recorded profile and key source after a change. The
+`/v1/accounts/<id>` creation endpoint does not modify an existing configuration.
+
+Before the first provider change on an upgraded host, take a stopped-host backup of the host state
+directory and protect it as credential material. The first attempted change enables a new account-store
+format. Older control planes refuse that format. To restore older host software, stop the control plane
+and restore a matching pre-change host-state backup without editing the store version by hand. A
+provider-only rollback on a current host uses `set-provider` with the intended old profile and any key
+that profile now requires. The unit state volumes are separate from the host-state backup.
 
 ### Upgrading the host
 

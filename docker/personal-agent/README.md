@@ -11,7 +11,8 @@ OPENAI_API_KEY=... docker compose -f docker/personal-agent/compose.yaml up
 
 - **Configuration** comes from the environment at each start: `PERSONAL_AGENT_PROVIDER`,
   `PERSONAL_AGENT_MODEL`, optional `PERSONAL_AGENT_BASE_URL`, and `PERSONAL_AGENT_API_KEY_ENV`, the name of
-  the variable holding the key. Only that name is saved; the key stays in the environment.
+  the variable holding the key. The launcher settings take effect at every start and stay in the
+  environment. The Personal Agent settings show the active model when the launcher manages it.
 - **Hosted units:** a host that runs the image on a network of its own (`apps/personal-agent-host`) sets
   `PERSONAL_AGENT_INGRESS_ADDR` to the unit's address; the entrypoint then also runs a small forwarder that
   relays the agent's two ports from that address to its loopback ones. Unset, nothing changes.

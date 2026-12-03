@@ -194,6 +194,7 @@ describe('the unit as the engine is asked to build it', () => {
     expect(fake.volumeNames()).toEqual([`${NAME}-state`]);
     expect(fake.container(NAME)?.Labels).toEqual({
       ...labels,
+      'robota.personal-agent-host.provider-revision': '',
       'com.docker.compose.project': '',
       'com.docker.compose.service': '',
       'com.docker.compose.version': '',
@@ -875,6 +876,84 @@ describe('image identity', () => {
     ).rejects.toMatchObject({
       code: 'invalid-spec',
     });
+  });
+});
+
+describe('provider checks', () => {
+  const candidate = spec('alpha', { providerRevision: 'ea6b8ca2-6ae3-4a38-a29e-fddd172989bf' });
+
+  it('replaces the same-image unit for a new revision and checks the candidate in a detached exec', async () => {
+    const { fake, runtime } = await started();
+    const engine = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+    const containerPath = `/containers/${NAME}/json`;
+    const original = await engine.json<{ Id: string }>('GET', containerPath);
+    await runtime.start(candidate, { modelApiKey: KEY });
+    const replacement = await engine.json<{ Id: string }>('GET', containerPath);
+    expect(replacement.Id).not.toBe(original.Id);
+    expect(await runtime.inspect('alpha')).toMatchObject({
+      imageId: candidate.image,
+      providerRevision: candidate.providerRevision,
+      healthy: true,
+    });
+    fake.execRunningPolls = 2;
+    const from = fake.requests.length;
+    await expect(runtime.verifyProvider(candidate)).resolves.toBeUndefined();
+
+    const calls = fake.requests.slice(from).filter((r) => /\/exec(?:\/|$)/u.test(r.path));
+    const startPath = calls[1]?.path;
+    expect(startPath).toMatch(/^\/exec\/[a-f0-9]{64}\/start$/u);
+    const inspectPath = startPath?.replace(/\/start$/u, '/json');
+    expect(calls).toEqual([
+      {
+        method: 'POST',
+        path: `/containers/${replacement.Id}/exec`,
+        body: {
+          Cmd: ['personal-agent', 'check-provider'],
+          AttachStdin: false,
+          AttachStdout: false,
+          AttachStderr: false,
+          Tty: false,
+        },
+      },
+      { method: 'POST', path: startPath, body: { Detach: true, Tty: false } },
+      { method: 'GET', path: inspectPath, body: undefined },
+      { method: 'GET', path: inspectPath, body: undefined },
+      { method: 'GET', path: inspectPath, body: undefined },
+    ]);
+    expect(fake.containerNames()).toEqual([NAME]);
+    expect(fake.volumeNames()).toEqual([`${NAME}-state`]);
+  });
+
+  it('rejects a running unit with the wrong revision before creating an exec', async () => {
+    const { fake, runtime } = await started();
+    await expect(runtime.verifyProvider(candidate)).rejects.toMatchObject({ code: 'failed' });
+    expect(fake.requests.some((r) => r.path.endsWith('/exec'))).toBe(false);
+  });
+
+  it('rejects an exited unit with the correct revision before creating an exec', async () => {
+    const { fake, runtime } = await started();
+    await runtime.start(candidate, { modelApiKey: KEY });
+    fake.crash(NAME);
+    await expect(runtime.verifyProvider(candidate)).rejects.toMatchObject({ code: 'failed' });
+    expect(fake.requests.some((r) => r.path.endsWith('/exec'))).toBe(false);
+  });
+
+  it('reports a nonzero exit or private engine error as a fixed provider failure', async () => {
+    const { fake, runtime } = await started();
+    await runtime.start(candidate, { modelApiKey: KEY });
+    const result = { code: 'failed', message: 'The unit could not complete a provider check' };
+    fake.execExit = 17;
+    await expect(runtime.verifyProvider(candidate)).rejects.toMatchObject(result);
+    fake.failNext(/^POST \/exec\/[^/]+\/start$/u, 500, KEY);
+    await expect(runtime.verifyProvider(candidate)).rejects.toMatchObject(result);
+  });
+
+  it('can restore a revisionless unit from the same image', async () => {
+    const { fake, runtime } = await started();
+    await runtime.start(candidate, { modelApiKey: KEY });
+    await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    expect((await runtime.inspect('alpha')).providerRevision).toBeUndefined();
+    expect(fake.container(NAME)?.Labels?.['robota.personal-agent-host.provider-revision']).toBe('');
   });
 });
 

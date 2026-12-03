@@ -160,20 +160,25 @@ export class Reconciler {
       }
       if (account.state !== 'active') continue;
       let current = unit;
+      const otherImage = unit?.imageId !== undefined && unit.imageId !== account.imageId;
       if (
         unit?.state === 'running' &&
-        unit.imageId !== undefined &&
-        unit.imageId !== account.imageId
+        (otherImage || unit.providerRevision !== account.providerRevision)
       ) {
-        // A control plane that restarted mid-upgrade leaves a unit on an image nobody recorded.
         try {
           await runtime.stop(account.id);
           report.stopped.push(account.id);
           changed = true;
           current = undefined;
-          await this.record('reconcile-stop', account.id, 'ok', 'unit runs an unrecorded image');
-          // Its retention tag was put on when it started and no account is recorded on it.
-          await this.releaseIfUnused(unit.imageId);
+          await this.record(
+            'reconcile-stop',
+            account.id,
+            'ok',
+            otherImage
+              ? 'unit runs an unrecorded image'
+              : 'unit runs an unrecorded provider revision',
+          );
+          if (otherImage && unit.imageId !== undefined) await this.releaseIfUnused(unit.imageId);
         } catch (error) {
           const reason = errorMessage(error);
           report.failed.push({ account: account.id, reason });

@@ -7,7 +7,7 @@
  */
 
 import { render } from '../../testing/product-provider.js';
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { SessionSurface } from '../SessionSurface.js';
@@ -144,6 +144,46 @@ const CONTROLS = [
   'Send to fork',
   'Continue as session',
 ];
+
+describe('SessionSurface model settings', () => {
+  it('routes the active model menu to the host settings without listing unrelated models', () => {
+    const onOpenModelSettings = vi.fn();
+    const requestModelList = vi.fn();
+    const openSettings = vi.fn();
+    const value = state({
+      sessionStatus: status({ model: 'active-model' }),
+      requestModelList,
+      openSettings,
+      modelList: {
+        currentModel: 'external-model',
+        currentProfile: 'generic',
+        groups: [
+          {
+            profileName: 'generic',
+            providerLabel: 'Generic',
+            models: [{ id: 'external-model', label: 'Unrelated model' }],
+          },
+        ],
+      },
+    });
+    const wrapper = render(
+      <SessionSurface state={value} onOpenModelSettings={onOpenModelSettings} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'model: active-model' }));
+    expect(screen.queryByRole('menuitemradio', { name: 'Unrelated model' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Manage providers…' }));
+    expect(onOpenModelSettings).toHaveBeenCalledOnce();
+    expect(requestModelList).not.toHaveBeenCalled();
+    expect(openSettings).not.toHaveBeenCalled();
+
+    wrapper.rerender(<SessionSurface state={value} />);
+    fireEvent.click(screen.getByRole('button', { name: 'model: active-model' }));
+    expect(requestModelList).toHaveBeenCalledOnce();
+    expect(screen.getByRole('menuitemradio', { name: 'Unrelated model' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Manage providers…' }));
+    expect(openSettings).toHaveBeenCalledWith('providers');
+  });
+});
 
 function presentControls(): string[] {
   return CONTROLS.filter(
