@@ -90,9 +90,44 @@ describe('the compose file', () => {
     expect(sources).toContain('/var/lib/personal-agent-host/proxy');
   });
 
-  it('restarts the proxy from the configuration the control plane last loaded', () => {
-    expect(proxy.command).toContain('--resume');
-    expect(proxy.command?.[0]).toBe('caddy');
+  it('passes the same listener policy to the proxy and control plane', () => {
+    expect(controlPlane.environment?.PERSONAL_AGENT_HOST_PROXY_BIND).toBe(
+      '${PERSONAL_AGENT_HOST_PROXY_BIND:-}',
+    );
+    expect(proxy.environment?.PERSONAL_AGENT_HOST_PROXY_BIND).toBe(
+      controlPlane.environment?.PERSONAL_AGENT_HOST_PROXY_BIND,
+    );
+    expect(proxy.command).toEqual(['/bin/sh', '/etc/caddy/proxy-start.sh']);
+    expect(proxy.volumes).toContain('./proxy-start.sh:/etc/caddy/proxy-start.sh:ro');
+  });
+
+  it('resumes only the selected listener policy and refuses an invalid mode', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pah-proxy-start-'));
+    try {
+      writeFileSync(join(dir, 'caddy'), '#!/bin/sh\nprintf "%s\\n" "$XDG_CONFIG_HOME" "$*"\n', {
+        mode: 0o755,
+      });
+      const launch = (bind: string) =>
+        spawnSync('sh', [`${BUNDLE}proxy-start.sh`], {
+          env: {
+            PATH: `${dir}:${process.env.PATH ?? ''}`,
+            XDG_CONFIG_HOME: '/config',
+            PERSONAL_AGENT_HOST_PROXY_BIND: bind,
+          },
+          encoding: 'utf8',
+        });
+      const publicMode = launch('');
+      const localMode = launch('127.0.0.1');
+      expect(publicMode.status).toBe(0);
+      expect(localMode.status).toBe(0);
+      expect(publicMode.stdout).toMatch(/^\/config\n.* --resume\n$/u);
+      expect(localMode.stdout).toBe(publicMode.stdout.replace('/config\n', '/config/loopback\n'));
+      const invalid = launch('0.0.0.0');
+      expect(invalid.status).toBe(1);
+      expect(invalid.stdout).toBe('');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('shares the proxy admin socket as a file in a directory, never as a TCP port', () => {

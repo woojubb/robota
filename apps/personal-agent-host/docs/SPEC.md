@@ -40,7 +40,7 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
   address, because the provider's own filtering does not see forwarded traffic.
 - **Only known hostnames are served, and only they get a certificate.** An account is served only while its
   record says so; a suspended account answers 503 and is never proxied, and a deleted or half-made one is
-  unknown. The proxy configuration has no catch-all site, no on-demand issuance and no default certificate, so
+  unknown. The proxy configuration has no catch-all account route, no on-demand issuance and no default certificate, so
   an unknown name fails the TLS handshake.
 - **Nothing unvalidated reaches the proxy configuration.** Every hostname, address, port, email and path is
   checked first and a bad value is refused, never escaped, so no input can add a directive to it. A
@@ -132,7 +132,8 @@ Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created
   port is reachable by every local process and every container, and whoever reaches it can reroute any account
   or obtain certificates; an owner-only socket limits that to the control plane. The proxy loads a
   configuration first and the file is written only once it was accepted, so the file is always one the proxy has
-  proven; the generator is the only author of the file.
+  proven and the generator is its only author. Opt-in loopback binds both HTTPS and redirects to IPv4 loopback
+  and keeps accepted and resumable configurations apart from the default listener policy.
 - **Units stay out of the compose project that installs the host.** An image built by compose carries the
   project's labels and a container inherits them, so units and helpers blank those labels; otherwise stopping
   the bundle would treat them as its own services. The proxy mounts only its own subdirectory of the state, so

@@ -94,8 +94,14 @@ export class CaddyProxy implements IProxyPort {
   private async applyNow(sites: readonly ProxySite[]): Promise<IProxyApplied> {
     // Generating first means a value that fails validation touches neither the file nor the proxy.
     const next = generateCaddyfile(sites, this.options.settings);
-    const { configPath } = this.options;
-    const previous = this.lastGood ?? (await readIfPresent(configPath));
+    const { settings } = this.options;
+    const loopback = settings.bind !== undefined;
+    const configPath = loopback ? `${this.options.configPath}.loopback` : this.options.configPath;
+    // Keep rollback inside the selected listener policy, including a first failed private load.
+    const previous =
+      this.lastGood ??
+      (await readIfPresent(configPath)) ??
+      (loopback ? generateCaddyfile([], settings) : undefined);
     // The proxy loads it first and the file is written only once it has been accepted, so the file
     // on disk is always a configuration the proxy has proven, and a crash between the two steps
     // leaves the last proven one in place.

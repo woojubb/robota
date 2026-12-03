@@ -65,6 +65,17 @@ describe('golden configurations', () => {
     const text = generateCaddyfile([alice, bob], { ...ACME, httpPort: 8080, httpsPort: 8443 });
     await expect(text).toMatchFileSnapshot(golden('acme-ports'));
   });
+
+  it('binds both servers to loopback and omits the redirect server with no accounts', () => {
+    const loopback = { ...INTERNAL, bind: '127.0.0.1', httpPort: 8080, httpsPort: 8443 } as const;
+    const text = generateCaddyfile([alice], loopback);
+    expect(text).toContain('\tdefault_bind 127.0.0.1\n\thttp_port 8080\n\thttps_port 8443');
+    expect(text).toContain('\nhttp:// {\n}');
+    expect(generateCaddyfile([], loopback)).not.toContain('\nhttp://');
+    expect(() => generateCaddyfile([alice], { ...ACME, bind: '127.0.0.1' })).toThrow(
+      /internal TLS/u,
+    );
+  });
 });
 
 /** A small seeded generator, so a failing case can be replayed. */

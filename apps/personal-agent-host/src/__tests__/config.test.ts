@@ -166,6 +166,28 @@ describe('configuration from the environment', () => {
     ).toContain('PERSONAL_AGENT_HOST_PROXY_CONFIG');
   });
 
+  it('accepts explicit IPv4 loopback only with an internal TLS proxy', () => {
+    const loopback = {
+      ...VALID,
+      PERSONAL_AGENT_HOST_TLS: 'internal',
+      PERSONAL_AGENT_HOST_PROXY_CONFIG: '/etc/caddy/Caddyfile',
+      PERSONAL_AGENT_HOST_PROXY_ADMIN_SOCKET: '/run/caddy/admin.sock',
+      PERSONAL_AGENT_HOST_PROXY_BIND: '127.0.0.1',
+    };
+    expect(loadConfig(loopback).proxy?.bind).toBe('127.0.0.1');
+    expect(refusal({ ...loopback, PERSONAL_AGENT_HOST_TLS: 'ops@example.test' })).toContain(
+      'PROXY_BIND',
+    );
+    expect(refusal({ ...loopback, PERSONAL_AGENT_HOST_PROXY_ADMIN_SOCKET: '' })).toContain(
+      'PROXY_ADMIN_SOCKET',
+    );
+    for (const bind of ['localhost', '::1', '0.0.0.0', '127.0.0.1 0.0.0.0', ' ']) {
+      expect(refusal({ ...loopback, PERSONAL_AGENT_HOST_PROXY_BIND: bind })).toContain(
+        'PROXY_BIND',
+      );
+    }
+  });
+
   it('refuses equal HTTP and HTTPS ports', () => {
     const message = refusal({
       ...VALID,
