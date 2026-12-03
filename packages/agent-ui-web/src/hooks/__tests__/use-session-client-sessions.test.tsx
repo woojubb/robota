@@ -79,11 +79,12 @@ const listing = (currentSessionId: string) => ({
   unreadableSessionIds: ['broken'],
 });
 
-function sessionStatus(sessionId: string): TServerMessage {
+function sessionStatus(sessionId: string, sessionName?: string): TServerMessage {
   return {
     type: 'session_status',
     status: {
       sessionId,
+      ...(sessionName !== undefined && { sessionName }),
       model: 'fixture',
       permissionMode: 'acceptEdits',
       effort: 'auto',
@@ -99,6 +100,118 @@ function liveListing(currentSessionId: string) {
 }
 
 describe('hosted chat confirmation', () => {
+  it('keeps only authenticated welcome driver metadata before chat confirmation', () => {
+    const { result, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({
+      type: 'messages',
+      driverId: 'owner',
+      messages: [{ id: 'old', role: 'user', content: 'Primary chat', timestamp: new Date(), state: 'complete' }],
+    });
+    expect(result.current.ownDriverId).toBe('owner');
+    expect(result.current.sessionReady).toBe(false);
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it('keeps sends gated through stale status on a sidebar switch and clears the old title', () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a', 'Renamed chat A'));
+    expect(result.current.sessionName).toBe('Renamed chat A');
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionName).toBe('Renamed chat A');
+
+    act(() => result.current.switchSession('b'));
+    deliver(sessionStatus('a', 'Renamed chat A'));
+    expect(result.current.sessionReady).toBe(false);
+    act(() => result.current.send({ type: 'submit', sessionId: 'a', prompt: 'Do not send' }));
+    expect(wire.some((frame) => frame.type === 'submit')).toBe(false);
+
+    deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    deliver(sessionStatus('a', 'Renamed chat A'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.sessionName).toBeNull();
+    expect(result.current.sessionStatus?.sessionId).toBe('b');
+  });
+
+  it('requires a matching refusal and a fresh listing/status after a hosted new-chat request fails', () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    act(() => result.current.newSession());
+    deliver({ type: 'session_change_failed', code: 'prompt_pending', message: 'Busy', requestId: 'other-request' });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+
+    deliver({ type: 'session_change_failed', code: 'prompt_pending', message: 'Busy', requestId: changeRequestId(wire, 0) });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(true);
+  });
+
+  it('restores Stop and replaces an interrupted transcript after newer live work settles', () => {
+    const { result, wire, connect, drop, deliver } = setup({ hosted: true });
+    const bind = () => {
+      connect();
+      deliver({ type: 'surface_role', role: 'drive' });
+      deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+      deliver(sessionStatus('a'));
+    };
+    const snapshot = (...lines: ReadonlyArray<readonly ['user' | 'assistant', string]>): void => {
+      deliver({
+        type: 'messages',
+        messages: lines.map(([role, content], index) => ({
+          id: `message-${index}`, role, content, timestamp: new Date(), state: 'complete',
+        })),
+      });
+    };
+    const done: TServerMessage = {
+      type: 'complete',
+      result: {
+        response: 'OK',
+        toolSummaries: [],
+        contextState: { usedPercentage: 0, usedTokens: 0, maxTokens: 100, remainingPercentage: 100 },
+      },
+    };
+    const content = () => result.current.messages.flatMap((entry) => 'content' in entry ? [entry.content] : []);
+    const reads = () => wire.filter((frame) => frame.type === 'get-messages').length;
+    const executionReads = () => wire.filter((frame) => frame.type === 'get-executing').length;
+    bind();
+    deliver({ type: 'executing', executing: false });
+    snapshot();
+    deliver({ type: 'user_message', content: 'Original question' });
+    deliver({ type: 'text_delta', delta: 'Full prefix ' });
+    drop();
+    const beforeReconnect = executionReads();
+    bind();
+    expect(executionReads()).toBe(beforeReconnect + 1);
+    deliver({ type: 'executing', executing: true });
+    expect(result.current.isThinking).toBe(true);
+    snapshot(['user', 'Original question']);
+    deliver({ type: 'text_delta', delta: 'and suffix' });
+    const before = reads();
+    deliver(done);
+    expect(reads()).toBe(before + 1);
+
+    deliver({ type: 'user_message', content: 'New question' });
+    deliver({ type: 'text_delta', delta: 'New reply' });
+    snapshot(['user', 'Original question'], ['assistant', 'Full prefix and suffix']);
+    expect(content()).toContain('New question');
+    expect(result.current.streamingText).toBe('New reply');
+    deliver(done);
+    expect(reads()).toBe(before + 2);
+    snapshot(['user', 'Original question'], ['assistant', 'Full prefix and suffix'], ['user', 'New question'], ['assistant', 'New reply']);
+    expect(content()).toEqual(['Original question', 'Full prefix and suffix', 'New question', 'New reply']);
+  });
+
   it('replaces a refused socket on manual retry and uses the original authenticated URL', () => {
     const sockets: FakeSocket[] = [];
     class FakeSocket {
@@ -198,7 +311,9 @@ describe('hosted chat confirmation', () => {
       deliver({ type: 'surface_role', role: 'drive' });
       deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
       deliver(sessionStatus('a'));
-      act(() => vi.advanceTimersByTime(15_000));
+      act(() => {
+        vi.advanceTimersByTime(15_000);
+      });
       expect(result.current.connectionLost).toBe(true);
       expect(result.current.sessionReady).toBe(false);
     } finally {

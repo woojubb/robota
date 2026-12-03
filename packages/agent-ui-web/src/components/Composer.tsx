@@ -161,6 +161,7 @@ const ComposerInstance = forwardRef<
      * The status chips and the `/` command menu are disabled the same way.
      */
     connected?: boolean;
+    connectionEpoch?: number;
     /** A turn (or a blocking command) is running — Send becomes Stop and Esc stops it too. */
     running: boolean;
     onStop: () => void;
@@ -201,6 +202,7 @@ const ComposerInstance = forwardRef<
     catalog,
     status,
     connected = true,
+    connectionEpoch,
     running,
     onStop,
     queued,
@@ -222,7 +224,12 @@ const ComposerInstance = forwardRef<
   useImperativeHandle(ref, () => ({ focus: () => textareaRef.current?.focus() }), []);
   const sessionId = status?.sessionId;
   const workspacePath = status?.workspace?.path;
-  const browserFiles = useBrowserAttachments(sessionId, browserTextAttachments && connected);
+  const browserFiles = useBrowserAttachments(
+    sessionId,
+    browserTextAttachments,
+    connected,
+    connectionEpoch,
+  );
   const pickerGeneration = useRef(0);
   const [fileInputEpoch, setFileInputEpoch] = useState(0);
   const browserPickerOpen = useRef(false);

@@ -36,7 +36,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function beginOpening() {
+async function beginOpening(start = true) {
   let acknowledge!: (sessionId: string) => void;
   let reject!: (error: Error) => void;
   const selection = new Promise<string>((resolve, fail) => {
@@ -69,12 +69,17 @@ async function beginOpening() {
   const show = () => <App wsUrl="wss://service.example.test/chat" hosted api={api} />;
   const { rerender } = render(show());
   fireEvent.click(await screen.findByRole('button', { name: /Travel plans/iu }));
-  fireEvent.click(await screen.findByRole('button', { name: 'New chat in this space' }));
-  expect(chat.selectSession).toHaveBeenCalledOnce();
+  const startButton = await screen.findByRole('button', { name: 'New chat in this space' });
+  if (start) {
+    fireEvent.click(startButton);
+    expect(chat.selectSession).toHaveBeenCalledOnce();
+  }
   return {
     send: chat.send,
     acknowledge,
     reject,
+    startButton,
+    selectSession: chat.selectSession,
     update(change: Partial<typeof chat>) {
       Object.assign(chat, change);
       rerender(show());
@@ -83,6 +88,16 @@ async function beginOpening() {
 }
 
 describe('hosted Space chat openings', () => {
+  it('keeps the Space open and disables new chat during a hosted outage', async () => {
+    const app = await beginOpening(false);
+    app.update({ status: 'disconnected', sessionReady: false });
+    expect(app.startButton.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(app.startButton);
+    expect(screen.getByRole('button', { name: 'New chat in this space' })).toBe(app.startButton);
+    expect(app.selectSession).not.toHaveBeenCalled();
+    expect(app.send).not.toHaveBeenCalled();
+  });
+
   it('sends only after the selected destination is bound and ready', async () => {
     const app = await beginOpening();
     app.update({ sessionReady: false, boundSessionId: 'new-chat', messages: [] });

@@ -14,12 +14,14 @@ export function SpaceView({
   api,
   spaceId,
   onStartChat,
+  canStartChat = true,
   onChanged,
   onRemoved,
 }: {
   readonly api: IPersonalApi;
   readonly spaceId: string;
   readonly onStartChat: (opening: string) => void;
+  readonly canStartChat?: boolean;
   /** The space was renamed or edited: the menu shows its new name. */
   readonly onChanged: () => void;
   readonly onRemoved: () => void;
@@ -64,7 +66,7 @@ export function SpaceView({
       title={space.name}
       actions={
         <>
-          <Button tone="primary" onClick={() => onStartChat(space.opening)}>
+          <Button tone="primary" disabled={!canStartChat} onClick={() => onStartChat(space.opening)}>
             New chat in this space
           </Button>
           <Button onClick={() => setEditing(true)}>Edit</Button>

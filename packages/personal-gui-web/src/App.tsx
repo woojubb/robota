@@ -236,7 +236,6 @@ function Shell({
     }
   }, [boundSessionId, chatIsEmpty, chat, chatReady, mainSessionId, opening]);
   const startChat = (text: string): void => {
-    show('chat');
     if (hosted) {
       if (
         !chatReady ||
@@ -246,6 +245,7 @@ function Shell({
       ) {
         return;
       }
+      show('chat');
       if (chatIsEmpty) {
         chat.send({ type: 'submit', prompt: text, sessionId: mainSessionId });
         return;
@@ -259,6 +259,7 @@ function Shell({
       );
       return;
     }
+    show('chat');
     if (chatIsEmpty) {
       chat.send({ type: 'submit', prompt: text });
       return;
@@ -451,6 +452,7 @@ function Shell({
             api={api}
             spaceId={openSpace}
             onStartChat={startChat}
+            canStartChat={!hosted || chatReady}
             onChanged={() => void reloadTabs()}
             onRemoved={() => {
               void reloadTabs();

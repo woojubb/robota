@@ -276,6 +276,17 @@ interface ISessionClientOptions {
 
 const HOSTED_SESSION_TIMEOUT_MS = 15_000;
 
+interface IHostedTranscriptRead {
+  turnRevision: number;
+  requestedRevision: number | undefined;
+  awaitingExecution: boolean;
+  refreshAfterTurn: boolean;
+}
+
+function initialHostedTranscriptRead(): IHostedTranscriptRead {
+  return { turnRevision: 0, requestedRevision: undefined, awaitingExecution: false, refreshAfterTurn: false };
+}
+
 export function useSessionClient<TStatus extends string = TConnectionStatus>(
   makeClient: TMakeSessionClient<TStatus>,
   { restoreSession = true, hosted = false }: ISessionClientOptions = {},
@@ -335,6 +346,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   // True from the first frame of a turn until it ends. A transcript snapshot taken mid-turn can
   // already hold the turn's own rows, which the turn then appends again when it finishes.
   const turnOpenRef = useRef(false);
+  const hostedTranscriptRef = useRef(initialHostedTranscriptRead());
   // A rewritten history arrived mid-turn: the transcript is re-read once the turn has ended.
   const rewrittenReadPendingRef = useRef(false);
   // A screen this surface's command asked for: it answers the command in place of the command's own
@@ -402,6 +414,12 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   // Their request ids, for this connection: a refusal names the request it answers. A switch
   // answers with no id, so an id that succeeded stays here until the connection is replaced.
   const sessionChangeRequestIdsRef = useRef(new Set<string>());
+  const hostedSelectionRef = useRef<{
+    readonly requestId?: string;
+    readonly previousId?: string;
+    readonly expectedId?: string;
+  } | null>(null);
+  const refusedHostedSessionRef = useRef<string | undefined>(undefined);
   const [executionDetailInput, setExecutionDetailInput] = useState<{
     taskId: string;
     status: 'pending' | 'sent' | 'failed';
@@ -446,7 +464,16 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       }
       if (refused) return;
       if (msg.type === 'switch-session' || msg.type === 'new-session') {
-        if (hosted) noteSessionReady(false);
+        if (hosted) {
+          if (hostedSelectionRef.current !== null) return;
+          const previousId = sessionReadyRef.current ? sessionStatusRef.current?.sessionId : undefined;
+          hostedSelectionRef.current = {
+            ...(msg.requestId !== undefined && { requestId: msg.requestId }),
+            ...(previousId !== undefined && { previousId }),
+            ...(msg.type === 'switch-session' && { expectedId: msg.sessionId }),
+          };
+          noteSessionReady(false);
+        }
         sessionChangesInFlightRef.current += 1;
         if (msg.requestId !== undefined) sessionChangeRequestIdsRef.current.add(msg.requestId);
       }
@@ -539,16 +566,35 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     );
   }, []);
 
+  const requestTranscript = useCallback((): void => {
+    if (hosted) {
+      const read = hostedTranscriptRef.current;
+      if (read.requestedRevision !== undefined) return;
+      read.requestedRevision = read.turnRevision;
+    }
+    send({ type: 'get-messages' });
+  }, [hosted, send]);
+
   // The transcript a rewritten history owes this surface, once no turn is running.
   const readRewrittenTranscript = useCallback((): void => {
     if (!rewrittenReadPendingRef.current) return;
     rewrittenReadPendingRef.current = false;
-    send({ type: 'get-messages' });
-  }, [send]);
+    requestTranscript();
+  }, [requestTranscript]);
+
+  const finishHostedTranscript = useCallback((): void => {
+    if (!hosted) return;
+    const read = hostedTranscriptRef.current;
+    read.turnRevision += 1;
+    if (!read.awaitingExecution && !read.refreshAfterTurn) return;
+    read.refreshAfterTurn = false;
+    requestTranscript();
+  }, [hosted, requestTranscript]);
 
   const clearSessionActivity = useCallback((): void => {
     turnOpenRef.current = false;
     rewrittenReadPendingRef.current = false;
+    hostedTranscriptRef.current = initialHostedTranscriptRead();
     streamingTextRef.current = '';
     turnSegmentsRef.current = [];
     setStreamingText('');
@@ -566,6 +612,15 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       // Touching the exhaustive registry here keeps every decoded variant tied to an
       // explicit GUI ownership decision, including variants intentionally handled by focused views.
       void SERVER_MESSAGE_HANDLING[msg.type];
+      if (
+        hosted &&
+        msg.type === 'messages' &&
+        msg.driverId !== undefined &&
+        statusRef.current === 'connected'
+      ) {
+        // The authenticated socket identifies its driver before the chat transcript is accepted.
+        setOwnDriverId(msg.driverId);
+      }
       if (
         hosted &&
         !sessionReadyRef.current &&
@@ -598,6 +653,20 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           break;
         }
         case 'messages': {
+          if (hosted) {
+            const read = hostedTranscriptRef.current;
+            const revision = read.requestedRevision;
+            if (revision === undefined) break;
+            read.requestedRevision = undefined;
+            if (turnOpenRef.current) {
+              read.refreshAfterTurn = true;
+              break;
+            }
+            if (revision !== read.turnRevision) {
+              requestTranscript();
+              break;
+            }
+          }
           // `display` is the server's projection of this same history into tool rows,
           // diffs and "Changed files" — a reload/reconnect/resume replay renders THAT. `display` is
           // absent only for a host that predates it; that host still gets a working (text-only)
@@ -614,6 +683,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           break;
         }
         case 'user_message': {
+          if (hosted) hostedTranscriptRef.current.turnRevision += 1;
           turnOpenRef.current = true;
           setMessages((prev) => [
             ...prev,
@@ -629,6 +699,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         case 'text_delta': {
           // The ref is the reply's source of truth, updated as each piece arrives: a `complete` in
           // the same batch reads it before React has run a state updater, and would lose the reply.
+          if (hosted && !turnOpenRef.current) hostedTranscriptRef.current.turnRevision += 1;
           turnOpenRef.current = true;
           const next = streamingTextRef.current + msg.delta;
           streamingTextRef.current = next;
@@ -642,8 +713,19 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           setIsThinking(msg.isThinking);
           break;
         }
+        case 'executing': {
+          const read = hostedTranscriptRef.current;
+          if (!hosted || !read.awaitingExecution) break;
+          read.awaitingExecution = false;
+          if (msg.executing) {
+            read.refreshAfterTurn = true;
+            setIsThinking(true);
+          }
+          break;
+        }
         case 'tool_start': {
           const { state } = msg;
+          if (hosted && !turnOpenRef.current) hostedTranscriptRef.current.turnRevision += 1;
           turnOpenRef.current = true;
           const tool: IActiveTool = { ...baseActiveToolFrom(state), status: 'running' };
           updateActiveTools((prev) => [...prev, tool]);
@@ -793,13 +875,20 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         // The host made another session current — drop what this one showed, re-read it all.
         case 'session_switched': {
           rejectPendingAppRequests('The active session changed.');
-          settleSessionChange();
           if (hosted) {
+            const pending = hostedSelectionRef.current;
+            if (pending?.expectedId !== undefined && pending.expectedId !== msg.event.sessionId) break;
+            if (pending?.expectedId === undefined && pending?.previousId === msg.event.sessionId) break;
+            if (refusedHostedSessionRef.current !== undefined && refusedHostedSessionRef.current !== msg.event.sessionId) break;
+            hostedSelectionRef.current = null;
+            refusedHostedSessionRef.current = undefined;
+            settleSessionChange(pending?.requestId);
             noteSessionReady(false);
             markCurrent(msg.event.sessionId);
             sendSelection({ type: 'get-status' });
             break;
           }
+          settleSessionChange();
           // Nothing of the old session stays on screen until the new one's answers arrive.
           sessionStatusRef.current = null;
           setSessionStatus(null);
@@ -820,6 +909,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           clearCompactionNotices();
           rejectPendingAppRequests('The session history was cleared.');
           rewrittenReadPendingRef.current = false;
+          if (hosted) hostedTranscriptRef.current.turnRevision += 1;
           streamingTextRef.current = '';
           turnSegmentsRef.current = [];
           setStreamingText('');
@@ -833,6 +923,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           const model = msg.model ?? sessionStatusRef.current?.model;
           send({ type: 'get-status' });
           finishTurn((tool) => (tool.status === 'running' ? 'error' : tool.status));
+          finishHostedTranscript();
           readRewrittenTranscript();
           setSessionNotices((previous) => [
             ...previous,
@@ -853,6 +944,8 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         // A new or switch this surface asked for was refused; the reason is the toast, and
         // commands in flight are untouched. Only the client that asked is told.
         case 'session_change_failed': {
+          const pending = hostedSelectionRef.current;
+          if (hosted && (pending === null || pending.requestId !== msg.requestId)) break;
           if (
             msg.requestId !== undefined &&
             !sessionChangeRequestIdsRef.current.has(msg.requestId)
@@ -861,7 +954,14 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           }
           settleSessionChange(msg.requestId);
           refuseSelection(msg.message, msg.requestId);
-          if (hosted) sendSelection({ type: 'get-status' });
+          if (hosted) {
+            hostedSelectionRef.current = null;
+            if (pending?.previousId !== undefined) {
+              refusedHostedSessionRef.current = pending.previousId;
+              clearBinding();
+              requestSessions();
+            }
+          }
           setSessionNotices((previous) => [
             ...previous,
             { id: nextId(), kind: 'session-change-refused', message: msg.message },
@@ -956,6 +1056,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
             send({ type: 'get-status' });
             requestSessions();
             rewrittenReadPendingRef.current = true;
+            if (hosted) hostedTranscriptRef.current.turnRevision += 1;
             if (!turnOpenRef.current) readRewrittenTranscript();
           }
           const compact = msg.compact;
@@ -972,15 +1073,25 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           break;
         }
         case 'session_status': {
+          const changedSession = sessionStatusRef.current?.sessionId !== msg.status.sessionId;
           if (hosted) {
-            if (roleRef.current === null || !confirmHostedSession(msg.status.sessionId)) break;
+            const refusedSession = refusedHostedSessionRef.current;
+            if (
+              roleRef.current === null ||
+              hostedSelectionRef.current !== null ||
+              (refusedSession !== undefined && refusedSession !== msg.status.sessionId) ||
+              !confirmHostedSession(msg.status.sessionId)
+            ) break;
+            refusedHostedSessionRef.current = undefined;
             if (!sessionReadyRef.current) {
-              if (sessionStatusRef.current?.sessionId !== msg.status.sessionId) setMessages([]);
+              if (changedSession) setMessages([]);
               clearSessionActivity();
               setBindingTimedOut(false);
               noteSessionReady(true);
               clientRef.current?.confirmConnection?.();
-              send({ type: 'get-messages' });
+              hostedTranscriptRef.current.awaitingExecution = true;
+              send({ type: 'get-executing' });
+              requestTranscript();
               send({ type: 'get-commands' });
               send({ type: 'get-execution-workspace' });
               send({ type: 'get-pending' });
@@ -991,7 +1102,9 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           sessionStatusRef.current = msg.status;
           setSessionStatus(msg.status);
           // A rewritten history can change the name; it arrives here, not as a rename event.
-          if (msg.status.sessionName !== undefined) setSessionName(msg.status.sessionName);
+          if (msg.status.sessionName !== undefined || (hosted && changedSession)) {
+            setSessionName(msg.status.sessionName ?? null);
+          }
           break;
         }
         case 'command_result': {
@@ -1065,6 +1178,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           // The turn changed this session's preview, message count and time in the list.
           requestSessions();
           finishTurn((tool) => (tool.status === 'running' ? 'done' : tool.status));
+          finishHostedTranscript();
           readRewrittenTranscript();
           break;
         }
@@ -1073,10 +1187,12 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     [
       appendEntry,
       canListSessions,
+      clearBinding,
       clearSessionActivity,
       closeExecutionDetail,
       clearCompactionNotices,
       finishTurn,
+      finishHostedTranscript,
       confirmHostedSession,
       hosted,
       handleAgentDefinitionsMessage,
@@ -1097,6 +1213,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       refreshSettings,
       requestSchedules,
       requestSessions,
+      requestTranscript,
       resolveSwitchResult,
       refuseSelection,
       rejectPendingAppRequests,
@@ -1134,6 +1251,9 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         if (hosted) {
           noteSessionReady(false);
           setBindingTimedOut(false);
+          hostedSelectionRef.current = null;
+          refusedHostedSessionRef.current = undefined;
+          setOwnDriverId(null);
           clearSessionActivity();
         }
         clearBinding();

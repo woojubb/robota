@@ -119,7 +119,7 @@ export function SessionSurface({
   onOpenModelSettings,
   appViewSandboxUrl,
 }: {
-  state: IWsSessionState;
+  state: IWsSessionState & { connectionEpoch?: number };
   surface?: string;
   /** Desktop shells opt in; embedded/session-only surfaces keep their existing chat-only contract. */
   personalUsageEnabled?: boolean;
@@ -418,6 +418,9 @@ export function SessionSurface({
                     draftMode={draftMode}
                     catalog={state.commandCatalog ?? null}
                     status={state.sessionStatus ?? null}
+                    {...(state.connectionEpoch !== undefined && {
+                      connectionEpoch: state.connectionEpoch,
+                    })}
                     connected={
                       connected &&
                       (!sessionBoundComposer || composerSessionId !== undefined)
