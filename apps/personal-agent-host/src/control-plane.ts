@@ -82,6 +82,11 @@ export interface IChangeProviderInput {
 export interface IPrepareProviderOperationInput {
   model: string;
   expectedRevision: string | null;
+  accountCreatedAt?: string;
+}
+
+export interface ICancelProviderOperationInput extends IPrepareProviderOperationInput {
+  accountCreatedAt: string;
 }
 
 export interface IExecuteProviderOperationInput {
@@ -290,7 +295,7 @@ export class ControlPlane {
   }
 
   private accountCreationTime(id: string): string {
-    let minimum = Number.NEGATIVE_INFINITY;
+    let minimum = this.deps.store.minimumAccountCreationTime;
     for (const operation of this.deps.store.listProviderOperations()) {
       if (operation.accountId === id) {
         minimum = Math.max(minimum, Date.parse(operation.accountCreatedAt) + 1);
@@ -789,59 +794,75 @@ export class ControlPlane {
     return this.command('prepare-provider-operation', id, actor, async () => {
       const existing = this.findProviderOperation(id, operationId);
       if (existing !== undefined) {
-        if (
-          existing.expectedRevision !== input.expectedRevision ||
-          existing.provider.model !== input.model
-        ) {
-          throw new HostError(
-            'conflict',
-            'This provider operation ID already has different inputs',
-          );
-        }
+        this.assertProviderOperationIntent(existing, input);
         return existing;
       }
       const record = this.require(id);
       this.requireNoProviderOperation(id);
-      if (record.state !== 'active' && record.state !== 'suspended') {
-        throw new HostError('busy', `Account ${id} is ${record.state}`);
-      }
-      if (record.keySource !== 'account') {
-        throw new HostError('refused', 'A provider operation requires an account model key');
-      }
-      if (input.expectedRevision !== null && !PROVIDER_REVISION.test(input.expectedRevision)) {
-        throw new HostError('invalid-input', 'Invalid expected provider revision');
-      }
-      if (input.expectedRevision !== (record.providerRevision ?? null)) {
-        throw new HostError('conflict', 'The account provider changed; read its current revision');
-      }
-      const provider = validateProvider({ ...record.provider, model: input.model });
-      if (provider.model === undefined || provider.model.trim() === '') {
-        throw new HostError('invalid-input', 'A provider operation requires a model');
-      }
-      if (provider.baseUrl !== undefined) {
-        const url = new URL(provider.baseUrl);
-        if (url.search !== '' || url.hash !== '') {
-          throw new HostError(
-            'invalid-input',
-            'A provider URL must not contain a query or fragment',
-          );
-        }
-      }
-      const now = this.timestamp(Date.parse(record.createdAt));
-      const prepared: IProviderOperation = {
-        accountId: id,
-        operationId,
-        accountCreatedAt: record.createdAt,
-        expectedRevision: input.expectedRevision,
-        candidateRevision: randomUUID(),
-        provider: { ...provider, model: provider.model },
-        status: 'prepared',
-        createdAt: now,
-        updatedAt: now,
-      };
+      const prepared = this.newProviderOperation(record, operationId, input, 'prepared');
       await this.deps.store.putProviderOperation(prepared);
       return prepared;
     });
+  }
+
+  private assertProviderOperationIntent(
+    operation: IProviderOperation,
+    input: IPrepareProviderOperationInput,
+  ): void {
+    if (
+      operation.expectedRevision !== input.expectedRevision ||
+      operation.provider.model !== input.model ||
+      (input.accountCreatedAt !== undefined &&
+        operation.accountCreatedAt !== input.accountCreatedAt)
+    ) {
+      throw new HostError('conflict', 'This provider operation ID already has different inputs');
+    }
+  }
+
+  private newProviderOperation(
+    record: IAccountRecord,
+    operationId: string,
+    input: IPrepareProviderOperationInput,
+    status: 'prepared' | 'cancelled',
+  ): IProviderOperation {
+    if (input.accountCreatedAt !== undefined && input.accountCreatedAt !== record.createdAt) {
+      throw new HostError('conflict', 'The account was replaced; read its current creation time');
+    }
+    if (record.state !== 'active' && record.state !== 'suspended') {
+      throw new HostError('busy', `Account ${record.id} is ${record.state}`);
+    }
+    if (record.keySource !== 'account') {
+      throw new HostError('refused', 'A provider operation requires an account model key');
+    }
+    if (input.expectedRevision !== null && !PROVIDER_REVISION.test(input.expectedRevision)) {
+      throw new HostError('invalid-input', 'Invalid expected provider revision');
+    }
+    if (input.expectedRevision !== (record.providerRevision ?? null)) {
+      throw new HostError('conflict', 'The account provider changed; read its current revision');
+    }
+    const provider = validateProvider({ ...record.provider, model: input.model });
+    if (provider.model === undefined || provider.model.trim() === '') {
+      throw new HostError('invalid-input', 'A provider operation requires a model');
+    }
+    if (provider.baseUrl !== undefined) {
+      const url = new URL(provider.baseUrl);
+      if (url.search !== '' || url.hash !== '') {
+        throw new HostError('invalid-input', 'A provider URL must not contain a query or fragment');
+      }
+    }
+    const now = this.timestamp(Date.parse(record.createdAt));
+    return {
+      accountId: record.id,
+      operationId,
+      accountCreatedAt: record.createdAt,
+      expectedRevision: input.expectedRevision,
+      candidateRevision: randomUUID(),
+      provider: { ...provider, model: provider.model },
+      status,
+      createdAt: now,
+      updatedAt: now,
+      ...(status === 'cancelled' && { providerRevision: input.expectedRevision, changed: false }),
+    };
   }
 
   async executeProviderOperation(
@@ -931,10 +952,24 @@ export class ControlPlane {
   async cancelProviderOperation(
     id: string,
     operationId: string,
+    input?: ICancelProviderOperationInput,
     actor = DEFAULT_ACTOR,
   ): Promise<IProviderOperation> {
     return this.command('cancel-provider-operation', id, actor, async () => {
-      const operation = this.requireProviderOperation(id, operationId);
+      const operation = this.findProviderOperation(id, operationId);
+      if (operation === undefined) {
+        if (input === undefined)
+          throw new HostError('not-found', 'No provider operation with that ID');
+        const cancelled = this.newProviderOperation(
+          this.require(id),
+          operationId,
+          input,
+          'cancelled',
+        );
+        await this.deps.store.putProviderOperation(cancelled);
+        return cancelled;
+      }
+      if (input !== undefined) this.assertProviderOperationIntent(operation, input);
       if (isTerminalProviderOperationStatus(operation.status)) return operation;
       if (operation.status !== 'prepared') {
         throw new HostError('busy', 'The provider operation has already started');
