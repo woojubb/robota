@@ -4,7 +4,11 @@ import { finished, pipeline } from 'node:stream/promises';
 
 import { PROVIDER_REVISION } from '../accounts/types.js';
 import type { AuditLog } from '../audit.js';
-import type { ControlPlane, IChangeProviderInput } from '../control-plane.js';
+import type {
+  ControlPlane,
+  IChangeProviderInput,
+  IPrepareProviderOperationInput,
+} from '../control-plane.js';
 import { errorMessage, HostError } from '../errors.js';
 import { HTTP_STATUS, type IAdminErrorBody, MAX_BODY_BYTES, TAR_TYPE } from './protocol.js';
 
@@ -130,6 +134,13 @@ function providerInput(body: Json): IChangeProviderInput {
   };
 }
 
+function operationInput(body: Json): Omit<IPrepareProviderOperationInput, 'accountCreatedAt'> {
+  return {
+    model: text(body, 'model'),
+    expectedRevision: body['expectedRevision'] === null ? null : text(body, 'expectedRevision'),
+  };
+}
+
 interface IRoute {
   /** Whether the route reads a JSON body. */
   body: boolean;
@@ -166,14 +177,15 @@ function providerOperationRoute(
       run: (body) => {
         if (body === undefined)
           throw new RequestError('Preparing a model change needs a JSON body');
-        exact(body, 'The model change', ['model', 'expectedRevision'], []);
+        exact(body, 'The model change', ['model', 'expectedRevision'], ['accountCreatedAt']);
         return plane.prepareProviderOperation(
           accountId,
           operationId,
           {
-            model: text(body, 'model'),
-            expectedRevision:
-              body['expectedRevision'] === null ? null : text(body, 'expectedRevision'),
+            ...operationInput(body),
+            ...(body['accountCreatedAt'] !== undefined && {
+              accountCreatedAt: text(body, 'accountCreatedAt'),
+            }),
           },
           ACTOR,
         );
@@ -203,8 +215,16 @@ function providerOperationRoute(
     return {
       body: true,
       run: (body) => {
-        noParameters(body);
-        return plane.cancelProviderOperation(accountId, operationId, ACTOR);
+        if (body === undefined || Object.keys(body).length === 0) {
+          return plane.cancelProviderOperation(accountId, operationId, undefined, ACTOR);
+        }
+        exact(body, 'The model change', ['model', 'expectedRevision', 'accountCreatedAt'], []);
+        return plane.cancelProviderOperation(
+          accountId,
+          operationId,
+          { ...operationInput(body), accountCreatedAt: text(body, 'accountCreatedAt') },
+          ACTOR,
+        );
       },
     };
   }

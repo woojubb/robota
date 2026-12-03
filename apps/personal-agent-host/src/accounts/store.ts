@@ -251,7 +251,12 @@ export class AccountStore {
     previous: IProviderOperation | undefined,
     record: IAccountRecord | undefined,
   ): void {
-    if (previous === undefined && next.status !== 'prepared') {
+    const cancelledBeforePreparation =
+      next.status === 'cancelled' &&
+      next.changed === false &&
+      next.providerRevision === next.expectedRevision &&
+      record === undefined;
+    if (previous === undefined && next.status !== 'prepared' && !cancelledBeforePreparation) {
       throw new HostError('conflict', 'The provider operation must be prepared first');
     }
     if (

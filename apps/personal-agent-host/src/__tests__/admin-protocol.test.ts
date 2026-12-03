@@ -114,6 +114,66 @@ describe('the admin protocol', () => {
     expect(await send('GET', path)).toEqual(cancelled);
   });
 
+  it('records a bound cancellation before prepare and replays it after a restart', async () => {
+    const host = await startHost();
+    const account = await putAccount(host.env, 'vera', PROVISION);
+    expect(account.status).toBe(200);
+    const { createdAt } = JSON.parse(account.body).result;
+    const operationId = 'b789314c-32e8-41a8-80c9-7f89856efe6d';
+    const operation = `/v1/accounts/vera/provider-operations/${operationId}`;
+    const cancel = `${operation}/cancel`;
+    const binding = { model: 'candidate', expectedRevision: null, accountCreatedAt: createdAt };
+    const send = (env: NodeJS.ProcessEnv, method: string, route: string, body?: unknown) =>
+      rawRequest(
+        env,
+        method,
+        route,
+        body === undefined ? undefined : JSON.stringify(body),
+        JSON_HEADERS,
+      );
+
+    expect((await send(host.env, 'POST', cancel, {})).status).toBe(404);
+    expect(
+      (await send(host.env, 'POST', cancel, { model: 'candidate', expectedRevision: null })).status,
+    ).toBe(400);
+    expect(
+      (
+        await send(host.env, 'POST', cancel, {
+          ...binding,
+          accountCreatedAt: '2000-01-01T00:00:00.000Z',
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (await send(host.env, 'POST', cancel, { ...binding, expectedRevision: operationId })).status,
+    ).toBe(409);
+    expect((await send(host.env, 'GET', operation)).status).toBe(404);
+
+    const cancelled = await send(host.env, 'POST', cancel, binding);
+    expect(cancelled.status).toBe(200);
+    expect(JSON.parse(cancelled.body)).toMatchObject({
+      result: {
+        operationId,
+        status: 'cancelled',
+        accountCreatedAt: createdAt,
+        providerRevision: null,
+        changed: false,
+      },
+    });
+    await stopHosts();
+
+    const reopened = await startHost({ dir: host.dir, runtime: host.runtime });
+    const verify = vi.spyOn(reopened.runtime, 'verifyProvider');
+    expect(await send(reopened.env, 'GET', operation)).toEqual(cancelled);
+    expect(await send(reopened.env, 'POST', cancel, binding)).toEqual(cancelled);
+    expect(await send(reopened.env, 'PUT', operation, binding)).toEqual(cancelled);
+    expect(await send(reopened.env, 'POST', `${operation}/execute`)).toEqual(cancelled);
+    expect(
+      (await send(reopened.env, 'PUT', operation, { ...binding, model: 'other' })).status,
+    ).toBe(409);
+    expect(verify).not.toHaveBeenCalled();
+  });
+
   it('changes an existing provider atomically through its revision endpoint', async () => {
     const host = await startHost();
     const account = '/v1/accounts/vera';

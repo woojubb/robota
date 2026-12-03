@@ -148,6 +148,43 @@ describe('provider operation receipts', () => {
     expect((await host.plane.getProviderOperation(ID, operationId)).status).toBe('committed');
   });
 
+  it.each(['cancel', 'prepare'] as const)(
+    '%s can win admission with a waiting request without executing a cancelled change',
+    async (first) => {
+      const host = await makeHost();
+      const account = await host.plane.add(addInput(ID, { provider: RELAY }));
+      const binding = { ...PREPARE, accountCreatedAt: account.createdAt };
+      const operationId = randomUUID();
+      const verify = vi.spyOn(host.runtime, 'verifyProvider');
+      const prepare = () => host.plane.prepareProviderOperation(ID, operationId, binding);
+      const cancel = () => host.plane.cancelProviderOperation(ID, operationId, binding);
+      const [firstResult, cancelled] = await (first === 'cancel'
+        ? Promise.all([cancel(), prepare()])
+        : Promise.all([prepare(), cancel()]));
+      expect(firstResult.status).toBe(first === 'cancel' ? 'cancelled' : 'prepared');
+      expect(cancelled.status).toBe('cancelled');
+      expect(cancelled.candidateRevision).toBe(firstResult.candidateRevision);
+      expect(await prepare()).toEqual(cancelled);
+      expect(await host.plane.executeProviderOperation(ID, operationId, {})).toEqual(cancelled);
+      expect(verify).not.toHaveBeenCalled();
+      expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe('active');
+      expect((await AccountStore.open(host.dir)).get(ID)?.provider).toEqual(RELAY);
+    },
+  );
+
+  it('can cancel a different missing nonce while a prepared operation reserves the account', async () => {
+    const host = await makeHost();
+    const account = await host.plane.add(addInput(ID));
+    const binding = { ...PREPARE, accountCreatedAt: account.createdAt };
+    const first = randomUUID();
+    const second = randomUUID();
+    const prepared = await host.plane.prepareProviderOperation(ID, first, binding);
+    const cancelled = await host.plane.cancelProviderOperation(ID, second, binding);
+    expect(await host.plane.getProviderOperation(ID, first)).toEqual(prepared);
+    expect(cancelled.status).toBe('cancelled');
+    expect(await host.plane.prepareProviderOperation(ID, second, binding)).toEqual(cancelled);
+  });
+
   it('does not reveal an earlier account generation’s receipt to a different or recreated account', async () => {
     const host = await makeHost();
     const original = await host.plane.add(addInput(ID));
@@ -165,6 +202,14 @@ describe('provider operation receipts', () => {
     // The fixture's clock has not advanced since the first account was created.
     const replacement = await host.plane.add(addInput(ID));
     expect(replacement.createdAt).not.toBe(original.createdAt);
+    const oldBinding = { ...PREPARE, accountCreatedAt: original.createdAt };
+    const unrecorded = randomUUID();
+    await expect(
+      host.plane.cancelProviderOperation(ID, unrecorded, oldBinding),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      host.plane.prepareProviderOperation(ID, unrecorded, oldBinding),
+    ).rejects.toMatchObject({ code: 'conflict' });
     await expect(host.plane.getProviderOperation(ID, operationId)).rejects.toMatchObject({
       code: 'not-found',
     });
