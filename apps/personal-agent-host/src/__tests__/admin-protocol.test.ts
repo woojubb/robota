@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cleanTempDirs, KEY } from './harness.js';
 import { JSON_HEADERS, rawRequest, startHost, stopHosts } from './admin-harness.js';
@@ -49,6 +49,51 @@ describe('the admin protocol', () => {
       (await put({ provider: { ...provider, model: 'stale' }, expectedRevision: null })).status,
     ).toBe(409);
     expect(changed.body).not.toContain(KEY);
+  });
+
+  it('accepts a probe credential only on the provider JSON endpoint and never returns it', async () => {
+    const host = await startHost();
+    const previous = { type: 'openai', model: 'first', baseUrl: 'https://relay.example.test/v1' };
+    const account = 'vera';
+    const path = `/v1/accounts/${account}/provider`;
+    const provisioning = { ...PROVISION, provider: previous };
+    const spent = 'p-fixture-failed-probe';
+    const fresh = 'p-fixture-fresh-probe';
+    const put = (probeApiKey: unknown) =>
+      rawRequest(
+        host.env,
+        'PUT',
+        path,
+        JSON.stringify({
+          provider: { ...previous, model: 'next' },
+          expectedRevision: null,
+          probeApiKey,
+        }),
+        JSON_HEADERS,
+      );
+
+    expect(
+      (await putAccount(host.env, account, { ...provisioning, probeApiKey: spent })).status,
+    ).toBe(400);
+    expect((await putAccount(host.env, account, provisioning)).status).toBe(200);
+    const verify = vi
+      .spyOn(host.runtime, 'verifyProvider')
+      .mockRejectedValueOnce(new Error(`rejected ${spent}`));
+    expect((await put(8)).status).toBe(400);
+    expect(verify).not.toHaveBeenCalled();
+    const rejected = await put(spent);
+    expect(rejected.status).toBe(502);
+    expect(rejected.body).toContain('rejected [redacted]');
+    expect(rejected.body).not.toContain(spent);
+
+    const changed = await put(fresh);
+    expect(changed.status).toBe(200);
+    expect(changed.body).not.toContain(fresh);
+    expect((await put(fresh)).body).toBe(changed.body);
+    expect(verify.mock.calls.map(([, secrets]) => secrets.modelApiKey)).toEqual([spent, fresh]);
+    expect(host.runtime.wasStartedWithKey(account, KEY)).toBe(true);
+    expect(await host.audit()).not.toContain(spent);
+    expect(await host.audit()).not.toContain(fresh);
   });
 
   it('answers a typed error with a status for every malformed request', async () => {

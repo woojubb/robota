@@ -114,7 +114,7 @@ function addInput(body: Json, pathId?: string) {
 }
 
 function providerInput(body: Json): IChangeProviderInput {
-  exact(body, 'The provider change', ['provider', 'expectedRevision'], ['apiKey']);
+  exact(body, 'The provider change', ['provider', 'expectedRevision'], ['apiKey', 'probeApiKey']);
   const provider = object(body['provider'], 'The provider');
   exact(provider, 'The provider', ['type', 'model'], ['baseUrl']);
   return {
@@ -125,6 +125,7 @@ function providerInput(body: Json): IChangeProviderInput {
     },
     expectedRevision: body['expectedRevision'] === null ? null : text(body, 'expectedRevision'),
     ...(body['apiKey'] !== undefined && { apiKey: text(body, 'apiKey') }),
+    ...(body['probeApiKey'] !== undefined && { probeApiKey: text(body, 'probeApiKey') }),
   };
 }
 

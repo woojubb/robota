@@ -291,6 +291,20 @@ default endpoint can use the following body on its first change:
 }
 ```
 
+If the existing OpenAI-compatible HTTPS relay authorizes normal requests only while the account is
+active, issue a separate one-use relay credential and add it to the JSON request as `probeApiKey`.
+The host uses it only for the isolated check. The normal agent keeps its separate account key, or
+the replacement account key you supplied. Use the account's existing HTTPS endpoint. Keep the probe
+credential out of logs and send it only through the operator socket. No CLI flag accepts it.
+
+The relay should mint the grant for the authorized account, normal credential version, target model,
+API surface and fixed `Reply OK.` streaming probe. Give it a short expiry and consume it once while
+retaining the normal quota policy. The probe's authorization path must avoid querying the host's
+admin socket during the change, because the host is waiting for the probe. A committed replay does
+not call the provider. After a failed or interrupted change, read the current revision and get a
+fresh grant if the change still needs to run. Without `probeApiKey`, the probe uses the account's
+normal model configuration and credentials.
+
 The API returns `200` with the recorded account when the inference check and commit finish, and the
 unit is healthy if the account is active.
 An exact retry that already matches the stored configuration returns the current revision. A different
