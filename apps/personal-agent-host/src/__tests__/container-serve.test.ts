@@ -1,6 +1,10 @@
+import { mkdir, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { HostError } from '../errors.js';
+import { FakeRuntime } from '../runtime/fake.js';
 import { type IRunningHost, startServe } from '../serve.js';
 import { hostEnv } from './admin-harness.js';
 import { FakeEngine } from './fake-engine.js';
@@ -132,6 +136,34 @@ describe('serve with the container backend', () => {
     expect(report.guard).toBe('unverified');
     expect(report.stopped).toEqual(['alice']);
     expect(engine.containerNames()).toEqual([]);
+  });
+
+
+  it('logs audit write failure while a scheduled pass still stops every unit', async () => {
+    const dir = await tempDir();
+    const runtime = new FakeRuntime();
+    const lines: string[] = [];
+    const host = await startServe(hostEnv(dir), {
+      runtime,
+      log: (line) => lines.push(line),
+      reconcileMs: 20,
+    });
+    hosts.push(host);
+    await host.plane.add(addInput('alice'));
+    await host.plane.add(addInput('bob'));
+    await unlink(join(dir, 'audit.log'));
+    await mkdir(join(dir, 'audit.log'));
+    runtime.setGuard('unverified');
+
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      if (lines.includes('reconcile: audit log write failed')) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(lines).toContain('reconcile: audit log write failed');
+    expect((await runtime.list()).every((unit) => unit.state === 'stopped')).toBe(true);
+    expect(lines.join('\n')).not.toContain('alice');
+    expect(lines.join('\n')).not.toContain('bob');
+    expect(lines.join('\n')).not.toContain(KEY);
   });
 
   it('reapplies a flushed guard from the reconcile loop and keeps the units running', async () => {

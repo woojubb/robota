@@ -41,6 +41,7 @@ export interface IReconcilerDeps {
 }
 
 const ACTOR = 'reconcile';
+export const RECONCILE_AUDIT_WRITE_FAILURE = 'audit: write failed';
 
 /**
  * Brings units to what the records say. It fails closed: when the guard cannot be verified it
@@ -72,12 +73,20 @@ export class Reconciler {
   }
 
   private async record(
+    report: IReconcileReport,
     command: string,
     account: string | null,
     result: AuditResult,
     reason: string | null,
-  ): Promise<void> {
-    await this.deps.audit.append({ actor: ACTOR, command, account, result, reason });
+  ): Promise<boolean> {
+    try {
+      await this.deps.audit.append({ actor: ACTOR, command, account, result, reason });
+      return true;
+    } catch {
+      // Auditing follows the action; failure to record it must not alter its result or stop the pass.
+      report.failed.push({ account: account ?? '*', reason: RECONCILE_AUDIT_WRITE_FAILURE });
+      return false;
+    }
   }
 
   /** The host's backend while the guard is verified, otherwise nothing. */
@@ -108,11 +117,11 @@ export class Reconciler {
       try {
         await this.deps.runtime.stop(unit.account);
         report.stopped.push(unit.account);
-        await this.record('reconcile-stop', unit.account, 'ok', 'network guard not verified');
+        await this.record(report, 'reconcile-stop', unit.account, 'ok', 'network guard not verified');
       } catch (error) {
         const reason = errorMessage(error);
         report.failed.push({ account: unit.account, reason });
-        await this.record('reconcile-stop', unit.account, 'failed', reason);
+        await this.record(report, 'reconcile-stop', unit.account, 'failed', reason);
       }
     }
   }
@@ -133,8 +142,20 @@ export class Reconciler {
     if (hostBackend === undefined) {
       report.guard = 'unverified';
       await this.stopEverything(report);
-      await this.record('reconcile', null, 'failed', 'network guard not verified; units stopped');
-      await this.deps.applyRoutes().catch(() => undefined);
+      await this.record(
+        report,
+        'reconcile',
+        null,
+        'failed',
+        'network guard not verified; attempted to stop units',
+      );
+      try {
+        await this.deps.applyRoutes();
+      } catch (error) {
+        const reason = errorMessage(error);
+        report.failed.push({ account: '*', reason: `routes: ${reason}` });
+        await this.record(report, 'reconcile-routes', null, 'failed', reason);
+      }
       return report;
     }
 
@@ -149,11 +170,11 @@ export class Reconciler {
             await runtime.stop(account.id);
             report.stopped.push(account.id);
             changed = true;
-            await this.record('reconcile-stop', account.id, 'ok', 'account is suspended');
+            await this.record(report, 'reconcile-stop', account.id, 'ok', 'account is suspended');
           } catch (error) {
             const reason = errorMessage(error);
             report.failed.push({ account: account.id, reason });
-            await this.record('reconcile-stop', account.id, 'failed', reason);
+            await this.record(report, 'reconcile-stop', account.id, 'failed', reason);
           }
         }
         continue;
@@ -171,6 +192,7 @@ export class Reconciler {
           changed = true;
           current = undefined;
           await this.record(
+            report,
             'reconcile-stop',
             account.id,
             'ok',
@@ -182,7 +204,7 @@ export class Reconciler {
         } catch (error) {
           const reason = errorMessage(error);
           report.failed.push({ account: account.id, reason });
-          await this.record('reconcile-stop', account.id, 'failed', reason);
+          await this.record(report, 'reconcile-stop', account.id, 'failed', reason);
           continue;
         }
       }
@@ -210,7 +232,7 @@ export class Reconciler {
         this.lastStart.set(account.id, this.deps.now());
         report.started.push(account.id);
         changed = true;
-        await this.record('reconcile-start', account.id, 'ok', null);
+        await this.record(report, 'reconcile-start', account.id, 'ok', null);
       } catch (error) {
         const failures = (wait?.failures ?? 0) + 1;
         const delay = Math.min(
@@ -220,7 +242,7 @@ export class Reconciler {
         this.retry.set(account.id, { failures, nextAt: this.deps.now() + delay });
         const reason = scrub(errorMessage(error), known);
         report.failed.push({ account: account.id, reason });
-        await this.record('reconcile-start', account.id, 'failed', reason);
+        await this.record(report, 'reconcile-start', account.id, 'failed', reason);
       }
     }
 
@@ -229,13 +251,14 @@ export class Reconciler {
       if (recorded.has(unit.account)) continue;
       report.orphans.push(unit.account);
       if (!this.reportedOrphans.has(unit.account)) {
-        this.reportedOrphans.add(unit.account);
-        await this.record(
+        const audited = await this.record(
+          report,
           'reconcile-orphan',
           unit.account,
           'ok',
           'unit has no record; left in place',
         );
+        if (audited) this.reportedOrphans.add(unit.account);
       }
     }
 
@@ -245,7 +268,7 @@ export class Reconciler {
       } catch (error) {
         const reason = errorMessage(error);
         report.failed.push({ account: '*', reason: `routes: ${reason}` });
-        await this.record('reconcile-routes', null, 'failed', reason);
+        await this.record(report, 'reconcile-routes', null, 'failed', reason);
       }
     }
     return report;

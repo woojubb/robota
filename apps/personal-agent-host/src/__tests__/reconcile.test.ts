@@ -122,6 +122,118 @@ describe('reconcile', () => {
     expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('active');
   });
 
+
+  it('attempts every stop and reports audit failure without calling a successful stop failed', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput('alice'));
+    await host.plane.add(addInput('bob'));
+    host.runtime.setGuard('unverified');
+    host.audit.append = async () => {
+      throw new Error('disk unavailable');
+    };
+
+    const report = await host.plane.reconcile();
+    expect(report.guard).toBe('unverified');
+    expect(report.stopped.sort()).toEqual(['alice', 'bob']);
+    expect(report.failed).toEqual([
+      { account: 'alice', reason: 'audit: write failed' },
+      { account: 'bob', reason: 'audit: write failed' },
+      { account: '*', reason: 'audit: write failed' },
+    ]);
+    expect((await host.runtime.list()).every((unit) => unit.state === 'stopped')).toBe(true);
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
+  });
+
+  it('continues after a stop and audit failure and reports both independently', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput('alice'));
+    await host.plane.add(addInput('bob'));
+    host.runtime.setGuard('unverified');
+    host.runtime.failNext('stop', new Error('stop unavailable'));
+    host.audit.append = async () => {
+      throw new Error('disk unavailable');
+    };
+
+    const report = await host.plane.reconcile();
+    expect(report.stopped).toEqual(['bob']);
+    expect(report.failed).toEqual([
+      { account: 'alice', reason: 'stop unavailable' },
+      { account: 'alice', reason: 'audit: write failed' },
+      { account: 'bob', reason: 'audit: write failed' },
+      { account: '*', reason: 'audit: write failed' },
+    ]);
+    expect((await host.runtime.inspect('alice')).state).toBe('running');
+    expect((await host.runtime.inspect('bob')).state).toBe('stopped');
+  });
+
+  it('does not misreport a started unit or back it off when audit fails', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput('alice'));
+    await host.plane.add(addInput('bob'));
+    host.runtime.crash('alice');
+    host.runtime.crash('bob');
+    const append = host.audit.append.bind(host.audit);
+    let first = true;
+    host.audit.append = async (entry) => {
+      if (first) {
+        first = false;
+        throw new Error('disk unavailable');
+      }
+      await append(entry);
+    };
+
+    const report = await host.plane.reconcile();
+    expect(report.started.sort()).toEqual(['alice', 'bob']);
+    expect(report.failed).toEqual([{ account: 'alice', reason: 'audit: write failed' }]);
+    expect((await host.plane.reconcile()).backedOff).toEqual([]);
+    expect((await host.runtime.inspect('alice')).state).toBe('running');
+    expect((await host.runtime.inspect('bob')).state).toBe('running');
+  });
+
+  it('retries an orphan audit after a failed write', async () => {
+    const host = await makeHost();
+    await host.runtime.provision(unitSpecFor('stray'));
+    await host.runtime.start(unitSpecFor('stray'), {});
+    const append = host.audit.append.bind(host.audit);
+    let first = true;
+    host.audit.append = async (entry) => {
+      if (first) {
+        first = false;
+        throw new Error('disk unavailable');
+      }
+      await append(entry);
+    };
+
+    expect((await host.plane.reconcile()).failed).toEqual([
+      { account: 'stray', reason: 'audit: write failed' },
+    ]);
+    expect((await host.plane.reconcile()).orphans).toEqual(['stray']);
+    expect((await host.auditLines()).filter((line) => line.command === 'reconcile-orphan')).toHaveLength(1);
+  });
+
+
+  it('reports a failed route update after stopping units and retries it on the next pass', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput('alice'));
+    host.runtime.setGuard('unverified');
+    host.proxy.failNext(new Error('proxy unavailable'));
+
+    const first = await host.plane.reconcile();
+    expect(first.guard).toBe('unverified');
+    expect(first.stopped).toEqual(['alice']);
+    expect(first.failed).toEqual([{ account: '*', reason: 'routes: proxy unavailable' }]);
+    expect((await host.auditLines()).at(-1)).toMatchObject({
+      command: 'reconcile-routes',
+      result: 'failed',
+      reason: 'proxy unavailable',
+    });
+
+    const second = await host.plane.reconcile();
+    expect(second.guard).toBe('unverified');
+    expect(second.failed).toEqual([]);
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
+  });
+
   it('treats a guard probe that throws as unverified', async () => {
     const host = await makeHost();
     await host.plane.add(addInput('alice'));
