@@ -197,6 +197,20 @@ describe('provider operation receipts', () => {
     await expect(reopened.putProviderOperation(intent)).rejects.toMatchObject({ code: 'conflict' });
   });
 
+  it('keeps the deletion timestamp through reload and the first provider operation', async () => {
+    const dir = await tempDir();
+    const store = await AccountStore.open(dir);
+    await store.put(account());
+    await store.remove('alice');
+    const reopened = await AccountStore.open(dir);
+    expect(reopened.minimumAccountCreationTime).toBe(Date.parse(CREATED) + 1);
+
+    const other = account('bob');
+    await reopened.put(other);
+    await reopened.putProviderOperation(prepare(other));
+    expect((await AccountStore.open(dir)).minimumAccountCreationTime).toBe(Date.parse(CREATED) + 1);
+  });
+
   it('does not reopen a running or recovering operation and durably records rollback', async () => {
     const dir = await tempDir();
     const store = await AccountStore.open(dir);

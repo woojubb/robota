@@ -366,7 +366,10 @@ rollback, and use a fresh probe credential if one is required. To reopen access 
 model change, also verify the account is healthy before handing its URL back to the owner.
 
 The first prepare or bound cancel can enable the same version 4 store format. Keep a stopped-host
-backup before the first operation. Older control planes require a matching older backup to start.
+backup before the first operation. Hosts that predate version 4 require a matching older backup to
+start. If reverting to an earlier version 4 host, finish pending jobs and pause bound model changes
+before switching. The earlier host can read final receipts but may discard the optional timestamp
+that prevents an account creation time from being reused when the server clock moves backward.
 Preserve the account volume and secrets separately from the operation ID you store in the platform's
 own job record.
 

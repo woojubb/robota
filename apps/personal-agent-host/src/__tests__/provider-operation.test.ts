@@ -227,6 +227,27 @@ describe('provider operation receipts', () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
+  it('rejects an old intent after same-clock recreation even if it never reached the host', async () => {
+    const host = await makeHost();
+    const account = await host.plane.add(addInput(ID));
+    const intent = { ...PREPARE, accountCreatedAt: account.createdAt };
+    await host.plane.delete(ID, ID);
+    expect((await AccountStore.open(host.dir)).listProviderOperations()).toEqual([]);
+
+    const reopened = await makeHost({ dir: host.dir, runtime: host.runtime, proxy: host.proxy });
+    const replacement = await reopened.plane.add(addInput(ID));
+    expect(replacement.createdAt).not.toBe(account.createdAt);
+    expect(replacement.providerRevision).toBe(account.providerRevision);
+    const operationId = randomUUID();
+    await expect(
+      reopened.plane.prepareProviderOperation(ID, operationId, intent),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      reopened.plane.cancelProviderOperation(ID, operationId, intent),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect((await AccountStore.open(host.dir)).listProviderOperations()).toEqual([]);
+  });
+
   it('commits a same-model request without a runtime call and gives a receipt with no revision change', async () => {
     const host = await makeHost();
     const original = await host.plane.add(addInput(ID, { provider: RELAY }));

@@ -295,7 +295,7 @@ export class ControlPlane {
   }
 
   private accountCreationTime(id: string): string {
-    let minimum = Number.NEGATIVE_INFINITY;
+    let minimum = this.deps.store.minimumAccountCreationTime;
     for (const operation of this.deps.store.listProviderOperations()) {
       if (operation.accountId === id) {
         minimum = Math.max(minimum, Date.parse(operation.accountCreatedAt) + 1);
