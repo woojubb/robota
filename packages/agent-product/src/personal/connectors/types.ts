@@ -62,6 +62,8 @@ export interface IConnector {
   };
   /** The person's decisions, by tool name. A tool without one is sorted by what the service claims. */
   readonly decisions: Readonly<Record<string, TToolDecision>>;
+  /** The tools a provisioned connector may read when its service still marks them read-only. */
+  readonly readOnlyTools?: readonly string[];
   /**
    * What deserves a question, in the person's own words: one short paragraph a sync run reads before
    * it looks at the service. Absent means the default for the connector's kind. Only the person sets
@@ -182,6 +184,12 @@ export interface IConnectorProtocol {
   readonly id: string;
   /** Guarded calls can be admitted at the final external handoff. */
   readonly admitsToolDispatch?: true;
+  /**
+   * Opaque, nonsecret generation of the credential used for a provisioned read.
+   * Replacing a credential must change its generation, even when its value is unchanged.
+   * An unauthenticated connector has a stable generation, and a missing credential has none.
+   */
+  credentialVersion?(connector: IConnector): string | undefined;
   status(connector: IConnector): Promise<IConnectorStatus>;
   /**
    * Start the person's sign-in. Returns at once with where their browser goes; the sign-in finishes
