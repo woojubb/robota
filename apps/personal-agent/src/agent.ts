@@ -58,6 +58,8 @@ export interface IPersonalAgentOptions {
   readonly model?: string;
   /** Capabilities the personal pack contributes. */
   readonly tools?: readonly IToolWithEventService[];
+  /** Tools offered only in the owner's foreground chats. */
+  readonly chatTools?: readonly IToolWithEventService[];
   /** Text appended to the system prompt, such as the pack's own instructions. */
   readonly instructions?: string;
   readonly permissionMode?: TPermissionMode;
@@ -131,6 +133,9 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
   const chatRecipe = (): SessionRecipe =>
     runtime.sessionRecipe({
       ...base,
+      ...(options.chatTools !== undefined && {
+        additionalTools: [...(options.tools ?? []), ...options.chatTools],
+      }),
       permissionMode: options.permissionMode ?? 'acceptEdits',
       deniedTools: [...PERSONAL_WITHHELD_TOOLS, ...PERSONAL_RUN_ONLY_TOOLS],
       ...(options.instructions !== undefined && { appendSystemPrompt: options.instructions }),

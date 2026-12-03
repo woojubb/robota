@@ -64,6 +64,38 @@ interface IResolvedConnectorTool {
 }
 
 const DEFAULT_TOOL_CACHE_MS = 5 * 60_000;
+const WEB_SEARCH_TOOL = 'web_search';
+
+function permitsWebSearch(connector: IConnector): boolean {
+  return (
+    connector.protocol === 'mcp' &&
+    Array.isArray(connector.readOnlyTools) &&
+    connector.readOnlyTools.includes(WEB_SEARCH_TOOL) &&
+    (!Object.hasOwn(connector.decisions, WEB_SEARCH_TOOL) ||
+      connector.decisions[WEB_SEARCH_TOOL] === 'read')
+  );
+}
+
+/** Public search has a fixed query interface. The remote schema stays out of the model prompt. */
+function acceptsWebQuery(schema: IConnectorToolInfo['inputSchema']): boolean {
+  const { type, properties, required } = schema;
+  if (
+    type !== 'object' ||
+    typeof properties !== 'object' ||
+    properties === null ||
+    !('query' in properties)
+  )
+    return false;
+  const query = properties.query;
+  return (
+    typeof query === 'object' &&
+    query !== null &&
+    'type' in query &&
+    query.type === 'string' &&
+    (required === undefined ||
+      (Array.isArray(required) && required.every((key) => key === 'query')))
+  );
+}
 
 function isDecision(value: unknown): value is TToolDecision {
   return value === 'read' || value === 'write' || value === 'blocked';
@@ -346,11 +378,48 @@ export class ConnectorRegistry {
   }
 
   /** Call a tool that only reads. A tool that writes is refused here, whatever the caller says it is. */
-  async read(
+  read(
     id: string,
     tool: string,
     args: Readonly<Record<string, unknown>>,
     signal?: AbortSignal,
+  ): Promise<IConnectorCallResult> {
+    return this.callRead(id, tool, args, signal);
+  }
+
+  /** Use one connected provisioned web search. Choosing it needs no remote tool discovery. */
+  async searchWeb(query: string, signal?: AbortSignal): Promise<IConnectorCallResult> {
+    let selected: string | undefined;
+    for (const connector of await this.book.list()) {
+      if (!permitsWebSearch(connector)) continue;
+      if ((await this.protocolOf(connector).status(connector)).state !== 'connected') continue;
+      if (selected !== undefined) {
+        throw new ConnectorRefusedError('More than one connected web search is available');
+      }
+      selected = connector.id;
+    }
+    if (selected === undefined) {
+      throw new ConnectorRefusedError('No connected web search is enabled');
+    }
+    return this.callRead(
+      selected,
+      WEB_SEARCH_TOOL,
+      { query },
+      signal,
+      ({ connector, descriptor }) => {
+        if (!permitsWebSearch(connector) || !acceptsWebQuery(descriptor.inputSchema)) {
+          throw new ConnectorRefusedError('The connected tool cannot accept a web search query');
+        }
+      },
+    );
+  }
+
+  private async callRead(
+    id: string,
+    tool: string,
+    args: Readonly<Record<string, unknown>>,
+    signal?: AbortSignal,
+    validate?: (resolved: IResolvedConnectorTool) => void,
   ): Promise<IConnectorCallResult> {
     try {
       const resolved = await this.resolve(id, tool);
@@ -361,6 +430,7 @@ export class ConnectorRegistry {
           `${tool} changes or sends something, so it goes through ConnectorAct, which the person approves`,
         );
       }
+      validate?.(resolved);
       const result = await protocol.call(connector, tool, args, {
         ...(signal !== undefined && { signal }),
         ...(connector.readOnlyTools !== undefined && {

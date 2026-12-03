@@ -49,6 +49,7 @@ export interface ILocalModeOptions {
   readonly provider: IAIProvider;
   readonly model?: string;
   readonly tools?: readonly IToolWithEventService[];
+  readonly chatTools?: readonly IToolWithEventService[];
   readonly instructions?: string;
   readonly permissionMode?: TPermissionMode;
   /** Serve the web GUI (default true). */
@@ -111,6 +112,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     provider: options.provider,
     ...(options.model !== undefined && { model: options.model }),
     ...(options.tools !== undefined && { tools: options.tools }),
+    ...(options.chatTools !== undefined && { chatTools: options.chatTools }),
     ...(options.instructions !== undefined && { instructions: options.instructions }),
     ...(options.permissionMode !== undefined && { permissionMode: options.permissionMode }),
   });
