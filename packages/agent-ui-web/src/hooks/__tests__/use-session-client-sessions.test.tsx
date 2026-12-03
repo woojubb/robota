@@ -111,11 +111,13 @@ describe('hosted chat confirmation', () => {
     deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
     deliver(sessionStatus('a'));
     expect(result.current.sessionReady).toBe(true);
+    expect(result.current.openingChat).toBe(false);
     expect(result.current.transcriptReady).toBe(false);
     deliver({ type: 'messages', messages: [] });
     expect(result.current.transcriptReady).toBe(true);
 
     act(() => result.current.newSession());
+    expect(result.current.openingChat).toBe(true);
     const requestId = changeRequestId(wire, 0);
     expect(wire).toContainEqual({ type: 'new-session', requestId, acknowledge: true });
     deliver({ type: 'session_change_succeeded', requestId: 'unrelated-request', sessionId: 'a' });
@@ -123,8 +125,10 @@ describe('hosted chat confirmation', () => {
     expect(result.current.sessionReady).toBe(false);
     deliver(acknowledgedChange(wire, 'a'));
     expect(result.current.sessionReady).toBe(false);
+    expect(result.current.openingChat).toBe(true);
     deliver(sessionStatus('a'));
     expect(result.current.sessionReady).toBe(true);
+    expect(result.current.openingChat).toBe(false);
     expect(result.current.transcriptReady).toBe(false);
     deliver({ type: 'messages', messages: [] });
     expect(result.current.transcriptReady).toBe(true);
@@ -265,6 +269,7 @@ describe('hosted chat confirmation', () => {
     deliver({ type: 'session_change_failed', code: 'prompt_pending', message: 'Busy', requestId: 'other-request' });
     deliver(sessionStatus('a'));
     expect(result.current.sessionReady).toBe(false);
+    expect(result.current.openingChat).toBe(true);
 
     deliver({ type: 'session_change_failed', code: 'prompt_pending', message: 'Busy', requestId: changeRequestId(wire, 0) });
     deliver(sessionStatus('a'));
@@ -272,6 +277,7 @@ describe('hosted chat confirmation', () => {
     deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
     deliver(sessionStatus('a'));
     expect(result.current.sessionReady).toBe(true);
+    expect(result.current.openingChat).toBe(false);
   });
 
   it('restores Stop and replaces an interrupted transcript after newer live work settles', () => {
@@ -378,6 +384,7 @@ describe('hosted chat confirmation', () => {
     deliver(sessionStatus('a'));
     deliver({ type: 'user_message', content: 'Different chat' });
     expect(result.current.sessionReady).toBe(false);
+    expect(result.current.openingChat).toBe(false);
     expect(result.current.sessionStatus?.sessionId).toBe('b');
     expect(result.current.messages).toEqual([expect.objectContaining({ content: 'History in the original chat' })]);
     expect(wire.some((message) => message.type === 'get-messages')).toBe(false);

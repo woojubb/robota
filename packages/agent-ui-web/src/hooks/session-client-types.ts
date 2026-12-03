@@ -199,6 +199,8 @@ export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
   status: TStatus;
   /** Hosted surfaces wait for the authenticated socket to confirm the intended chat. */
   sessionReady?: boolean;
+  /** A hosted chat navigation is awaiting confirmation, so its composer stays read-only. */
+  openingChat?: boolean;
   /** The confirmed hosted chat has answered with its canonical transcript. */
   transcriptReady?: boolean;
   /**

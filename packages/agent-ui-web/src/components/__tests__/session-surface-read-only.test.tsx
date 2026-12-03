@@ -24,6 +24,68 @@ afterAll(() => {
 });
 afterEach(cleanup);
 
+describe('Hosted chat opening', () => {
+  afterEach(() => window.localStorage.clear());
+
+  it('holds the previous draft read-only until the intended chat is confirmed', () => {
+    window.localStorage.setItem('test-product.draft.s2', 'A draft for the destination');
+    const send = vi.fn();
+    const surface = (overrides: Record<string, unknown> = {}) => (
+      <SessionSurface
+        surface="web"
+        state={state({ role: 'drive', sessionReady: true, send, ...overrides })}
+        onHostedRetry={() => undefined}
+      />
+    );
+    const { rerender } = render(surface());
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'message' });
+    fireEvent.change(input, { target: { value: 'A draft for the previous chat' } });
+
+    rerender(surface({ sessionReady: false, openingChat: true }));
+    expect(screen.getByText('Opening chat…')).toBeTruthy();
+    expect(screen.queryByText(/reconnecting/iu)).toBeNull();
+    expect(input.readOnly).toBe(true);
+    fireEvent.change(input, { target: { value: 'Attempted text during navigation' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('A draft for the previous chat');
+    expect(send).not.toHaveBeenCalled();
+
+    rerender(surface({ sessionStatus: status({ sessionId: 's2' }) }));
+    expect(input.readOnly).toBe(false);
+    expect(input.value).toBe('A draft for the destination');
+    expect(screen.queryByText('Opening chat…')).toBeNull();
+    fireEvent.change(input, { target: { value: 'Edit only the destination draft' } });
+
+    rerender(surface());
+    expect(input.value).toBe('A draft for the previous chat');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps the same chat draft editable during an ordinary hosted reconnect', () => {
+    const retry = vi.fn();
+    const { rerender } = render(
+      <SessionSurface
+        surface="web"
+        state={state({ role: 'drive', sessionReady: true })}
+        onHostedRetry={retry}
+      />,
+    );
+    rerender(
+      <SessionSurface
+        surface="web"
+        state={state({ role: 'drive', status: 'connecting', sessionReady: false })}
+        onHostedRetry={retry}
+      />,
+    );
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'message' });
+    expect(screen.getByText(/reconnecting to your personal agent/iu)).toBeTruthy();
+    expect(screen.queryByText('Opening chat…')).toBeNull();
+    expect(input.readOnly).toBe(false);
+    fireEvent.change(input, { target: { value: 'Keep editing this chat' } });
+    expect(input.value).toBe('Keep editing this chat');
+  });
+});
+
 function entry(overrides: Partial<IExecutionWorkspaceEntry>): IExecutionWorkspaceEntry {
   return {
     id: 'task:agent_1',
