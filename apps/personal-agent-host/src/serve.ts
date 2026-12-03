@@ -68,14 +68,17 @@ function chooseProxy(
 ): IProxyPort {
   if (options.proxy) return options.proxy;
   if (config.proxy) {
-    const { configPath, adminSocket, adminListen } = config.proxy;
-    log(`Proxy: configuration ${configPath}, admin socket ${adminSocket}`);
+    const { configPath, adminSocket, adminListen, bind } = config.proxy;
+    log(
+      `Proxy: configuration ${bind ? `${configPath}.loopback` : configPath}, admin socket ${adminSocket}`,
+    );
     return new CaddyProxy({
       configPath,
       transport: unixSocketTransport(adminSocket),
       settings: {
         tls: config.tls,
         adminListen,
+        ...(bind !== undefined ? { bind } : {}),
         ...(config.httpPort !== undefined ? { httpPort: config.httpPort } : {}),
         ...(config.httpsPort !== undefined ? { httpsPort: config.httpsPort } : {}),
       },

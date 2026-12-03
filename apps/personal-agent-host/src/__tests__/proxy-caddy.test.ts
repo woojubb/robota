@@ -153,6 +153,35 @@ describe('a configuration the proxy refuses', () => {
     expect(await readFile(configPath, 'utf8')).toBe(generateCaddyfile([bob], SETTINGS));
   });
 
+  it('restores only loopback configurations across the first apply and a host restart', async () => {
+    const { admin, proxy, configPath } = await setup();
+    const publicText = generateCaddyfile([bob], SETTINGS);
+    await proxy.apply([bob]);
+
+    const settings = { ...SETTINGS, bind: '127.0.0.1' } as const;
+    const start = () =>
+      new CaddyProxy({
+        configPath,
+        settings,
+        transport: unixSocketTransport(admin.socketPath, 2_000),
+      });
+    const loopback = start();
+    admin.failNext();
+    await expect(loopback.apply([alice])).rejects.toMatchObject({ code: 'runtime-failed' });
+    expect(admin.calls.at(-1)?.body).toBe(generateCaddyfile([], settings));
+    expect(await readFile(configPath, 'utf8')).toBe(publicText);
+    await expect(stat(`${configPath}.loopback`)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    await loopback.apply([alice]);
+    const accepted = generateCaddyfile([alice], settings);
+    expect(await readFile(`${configPath}.loopback`, 'utf8')).toBe(accepted);
+    admin.failNext();
+    await expect(start().apply([bob])).rejects.toMatchObject({ code: 'runtime-failed' });
+    expect(admin.calls.at(-1)?.body).toBe(accepted);
+    expect(await readFile(`${configPath}.loopback`, 'utf8')).toBe(accepted);
+    expect(await readFile(configPath, 'utf8')).toBe(publicText);
+  });
+
   it('reports an admin socket that cannot be reached and keeps the previous file', async () => {
     const { admin, proxy, configPath } = await setup();
     await proxy.apply([alice]);
