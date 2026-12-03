@@ -58,7 +58,8 @@ Alt+Up/Down on it, to move it). On a narrow screen it opens from the menu button
 
 Use **Attach files** in a chat to select UTF-8 text files, such as text, Markdown or CSV. You can send
 up to eight files, with a 64 KB limit per file and a 256 KB total. The selected model receives the text
-when you send the message. Removing an unsent attachment or switching chats discards that selection.
+when you send the message. The tab keeps each main chat's selected files when you switch chats.
+Remove a file to discard it. Reloading or closing the tab clears all unsent files.
 Images, PDFs and other binary files are not supported by this picker.
 
 ## What keeps it safe

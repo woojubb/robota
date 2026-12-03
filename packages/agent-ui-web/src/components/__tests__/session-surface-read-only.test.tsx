@@ -24,6 +24,31 @@ afterAll(() => {
 });
 afterEach(cleanup);
 
+it('keeps browser file selections across a composer remount until driving access is lost', () => {
+  const surface = (overrides: Record<string, unknown> = {}) => (
+    <SessionSurface
+      state={state({ role: 'drive', sessionReady: true, ...overrides })}
+      browserTextAttachments
+      sessionBoundComposer
+    />
+  );
+  const { container, rerender } = render(surface());
+  const fileInput = container.querySelector('input[type=file]');
+  if (fileInput === null) throw new Error('Missing file input');
+  fireEvent.change(fileInput, { target: { files: [new File(['notes'], 'retained.txt')] } });
+  expect(screen.getByText('retained.txt')).toBeTruthy();
+
+  rerender(surface({ sessionStatus: status({ setupRequired: true }) }));
+  expect(screen.queryByRole('textbox', { name: 'message' })).toBeNull();
+  rerender(surface());
+  expect(screen.getByText('retained.txt')).toBeTruthy();
+
+  rerender(surface({ role: 'observe' }));
+  expect(screen.queryByText('retained.txt')).toBeNull();
+  rerender(surface());
+  expect(screen.queryByText('retained.txt')).toBeNull();
+});
+
 describe('Hosted chat opening', () => {
   afterEach(() => window.localStorage.clear());
 

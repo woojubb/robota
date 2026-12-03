@@ -19,7 +19,7 @@ import {
   type IPickedFile,
 } from './composer-attachments.js';
 import { StatusRow } from './StatusControls.js';
-import { useBrowserAttachments } from './use-browser-attachments.js';
+import { useBrowserAttachments, type TBrowserAttachmentDrafts } from './use-browser-attachments.js';
 
 import type { ITextAttachment } from '@robota-sdk/agent-interface/session';
 import type {
@@ -152,6 +152,7 @@ const ComposerInstance = forwardRef<
     onSubmit: (prompt: string, files?: readonly ITextAttachment[]) => void;
     /** The current host accepts browser text files on the authenticated prompt channel. */
     browserTextAttachments?: boolean;
+    browserAttachmentDrafts?: TBrowserAttachmentDrafts;
     onCommand: (name: string, args?: string) => void;
     catalog: TCommandCatalog | null;
     status: TSessionStatus | null;
@@ -200,6 +201,7 @@ const ComposerInstance = forwardRef<
     draftMode = 'persistent',
     onSubmit,
     browserTextAttachments = false,
+    browserAttachmentDrafts,
     onCommand,
     catalog,
     status,
@@ -233,6 +235,7 @@ const ComposerInstance = forwardRef<
     browserTextAttachments,
     connected,
     connectionEpoch,
+    browserAttachmentDrafts,
   );
   const pickerGeneration = useRef(0);
   const [fileInputEpoch, setFileInputEpoch] = useState(0);
@@ -271,6 +274,9 @@ const ComposerInstance = forwardRef<
   const legacyAttachments = browserTextAttachments ? [] : attachments;
   const displayAttachments = [...legacyAttachments, ...browserFiles.files];
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (browserTextAttachments) setAttachmentNotice(null);
+  }, [browserTextAttachments, sessionId]);
   const [selected, setSelected] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   // The slash menu is disabled while disconnected — none of its commands could run.

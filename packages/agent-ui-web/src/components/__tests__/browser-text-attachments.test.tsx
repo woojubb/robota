@@ -31,7 +31,10 @@ function status(sessionId: string): TSessionStatus {
 function fileWithBytes(name: string, bytes: Uint8Array | string): File {
   const data = typeof bytes === 'string' ? new TextEncoder().encode(bytes) : Uint8Array.from(bytes);
   const file = new File([data], name);
-  Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.resolve(data.buffer) });
+  Object.defineProperty(file, 'arrayBuffer', {
+    configurable: true,
+    value: () => Promise.resolve(data.buffer),
+  });
   return file;
 }
 
@@ -82,24 +85,82 @@ it('sends only selected files on explicit send and never asks the browser for a 
   expect(screen.queryByText('notes file.txt')).toBeNull();
 });
 
-it('drops an in-flight read when switching to another chat', async () => {
+it('keeps independent chat files in this page without reading or saving them before send', async () => {
   const onSubmit = vi.fn();
-  let finish: (value: ArrayBuffer) => void = () => {};
+  const first = fileWithBytes('first.txt', 'private first contents');
+  const second = fileWithBytes('second.txt', 'private second contents');
+  const read = vi.spyOn(first, 'arrayBuffer');
+  const composer = (sessionId: string) => (
+    <Composer {...props} status={status(sessionId)} onSubmit={onSubmit} />
+  );
+  const view = render(composer('one'));
+  pick(view.container, first);
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: 'First chat draft' } });
+  view.rerender(composer('two'));
+  expect(screen.queryByText('first.txt')).toBeNull();
+  pick(view.container, second);
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: 'Second chat draft' } });
+  expect(Object.values(window.localStorage).join()).not.toMatch(/first\.txt|second\.txt|contents/u);
+
+  view.rerender(composer('one'));
+  expect(screen.getByText('first.txt')).toBeTruthy();
+  expect(screen.queryByText('second.txt')).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith('First chat draft', [
+      { name: 'first.txt', text: 'private first contents' },
+    ]),
+  );
+  expect(screen.queryByText('first.txt')).toBeNull();
+
+  view.rerender(composer('two'));
+  expect(screen.getByText('second.txt')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove second.txt' }));
+  view.rerender(composer('one'));
+  view.rerender(composer('two'));
+  expect(screen.queryByText('second.txt')).toBeNull();
+  pick(view.container, second);
+  view.unmount();
+  render(composer('two'));
+  expect(screen.queryByText('second.txt')).toBeNull();
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+it('abandons a read on chat navigation and retains the selection for an explicit retry', async () => {
+  const onSubmit = vi.fn();
   const file = new File(['ignored'], 'late.txt');
-  Object.defineProperty(file, 'arrayBuffer', {
-    value: () =>
-      new Promise<ArrayBuffer>((resolve) => {
-        finish = resolve;
-      }),
-  });
-  const view = render(<Composer {...props} status={status('one')} onSubmit={onSubmit} />);
+  const pending: Array<(value: ArrayBuffer) => void> = [];
+  const read = vi.fn(() => new Promise<ArrayBuffer>((resolve) => pending.push(resolve)));
+  Object.defineProperty(file, 'arrayBuffer', { value: read });
+  const composer = (sessionId: string, openingChat = false) => (
+    <Composer {...props} status={status(sessionId)} onSubmit={onSubmit} openingChat={openingChat} />
+  );
+  const view = render(composer('one'));
   pick(view.container, file);
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-  view.rerender(<Composer {...props} status={status('two')} onSubmit={onSubmit} />);
+  view.rerender(composer('one', true));
+  expect(screen.getByText('late.txt')).toBeTruthy();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'message' }).readOnly).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove late.txt' }).disabled).toBe(true);
+  view.rerender(composer('two'));
+  expect(screen.queryByText('late.txt')).toBeNull();
+  view.rerender(composer('one'));
+  expect(screen.getByText('late.txt')).toBeTruthy();
+  expect(read).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(read).toHaveBeenCalledTimes(2);
   await act(async () => {
-    finish(new TextEncoder().encode('old file').buffer);
+    pending[0]?.(new TextEncoder().encode('obsolete read').buffer);
   });
   expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'message' }).readOnly).toBe(true);
+  await act(async () => {
+    pending[1]?.(new TextEncoder().encode('explicit retry').buffer);
+  });
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith('', [{ name: 'late.txt', text: 'explicit retry' }]);
   expect(screen.queryByText('late.txt')).toBeNull();
 });
 
