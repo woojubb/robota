@@ -35,7 +35,8 @@ RUN chmod -R a-w /opt/personal-agent \
 # The root filesystem is read-only, so nothing under $HOME is writable. Chromium keeps its crash-report
 # database under $XDG_CONFIG_HOME and font cache under $XDG_CACHE_HOME; with those unwritable its crash
 # handler starts without a database and the browser aborts at launch. They live in the state volume.
-ENV HOME=/home/node \
+ENV NODE_OPTIONS=--disable-sigusr1 \
+    HOME=/home/node \
     PERSONAL_AGENT_STATE_DIR=/home/node/.personal \
     PERSONAL_AGENT_CHROMIUM=/usr/bin/chromium \
     XDG_CONFIG_HOME=/home/node/.personal/xdg/config \
@@ -52,6 +53,9 @@ RUN mkdir -p /home/node/.personal && chown node:node /home/node/.personal && chm
 COPY --chmod=0755 <<'EOF' /usr/local/bin/personal-agent-entrypoint
 #!/bin/sh
 set -eu
+# Preserve host-supplied Node settings while preventing SIGUSR1 from enabling the inspector.
+NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--disable-sigusr1"
+export NODE_OPTIONS
 bridge_ingress="${PERSONAL_AGENT_BRIDGE_INGRESS-false}"
 case "$bridge_ingress" in
   true)
