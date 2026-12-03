@@ -55,6 +55,7 @@ interface IFakeContainer {
 export interface IRecordedRequest {
   method: string;
   path: string;
+  query: Record<string, string>;
   body: Json | undefined;
 }
 
@@ -113,6 +114,8 @@ export class FakeEngine {
   healthyAfterPolls = 1;
   /** Starting a unit leaves it exited with this code when set. */
   startExit: number | undefined;
+  /** Exit code of a disposable provider check. */
+  providerProbeExit = 0;
   /** Images the engine knows by name; empty accepts any. */
   images = new Set<string>();
   /** Retaining references the control plane has put on images, as `repo:tag`. */
@@ -252,7 +255,7 @@ export class FakeEngine {
     const isTar = (req.headers['content-type'] ?? '').startsWith('application/x-tar');
     const raw = isTar ? await this.rawBody(req) : undefined;
     const body = isTar ? undefined : await this.body(req);
-    this.requests.push({ method, path, body });
+    this.requests.push({ method, path, query: Object.fromEntries(url.searchParams), body });
     const send = (status: number, payload?: unknown, raw = false): void => {
       if (Buffer.isBuffer(payload)) {
         res.writeHead(status, { 'content-type': 'application/x-tar' });
@@ -629,6 +632,12 @@ export class FakeEngine {
     const labels = (container.body.Labels ?? {}) as Record<string, string>;
     if (labels['robota.personal-agent-host.kind'] === 'helper') {
       this.runHelper(container);
+      return;
+    }
+    if (labels['robota.personal-agent-host.kind'] === 'provider-probe') {
+      container.running = false;
+      container.exitCode = this.providerProbeExit;
+      container.output = 'provider check finished';
       return;
     }
     container.output = 'started';

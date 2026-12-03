@@ -112,6 +112,7 @@ export function SessionSurface({
   pickFiles,
   getPathForFile,
   onOpenMemoryInEditor,
+  onOpenModelSettings,
   appViewSandboxUrl,
 }: {
   state: IWsSessionState;
@@ -135,6 +136,8 @@ export function SessionSurface({
    * itself is hidden (only shown "if the host supports it").
    */
   onOpenMemoryInEditor?: (path: string) => void;
+  /** Hosts with their own provider settings use this in place of the shared model picker and settings. */
+  onOpenModelSettings?: () => void;
 
   appViewSandboxUrl?: string;
 }): React.ReactElement {
@@ -400,12 +403,14 @@ export function SessionSurface({
                     onCommand={(name, args) =>
                       state.send({ type: 'command', name, ...(args ? { args } : {}) })
                     }
-                    modelList={state.modelList}
-                    onRequestModelList={() => state.requestModelList()}
+                    {...(onOpenModelSettings === undefined && {
+                      modelList: state.modelList,
+                      onRequestModelList: () => state.requestModelList(),
+                    })}
                     onSilentCommand={(name, args) => state.sendCommandSilently(name, args)}
-                    // "Manage providers…" now opens Settings at the Providers & Models
-                    // section, replacing the model menu's former server-driven profile flow.
-                    onManageProviders={() => state.openSettings('providers')}
+                    onManageProviders={
+                      onOpenModelSettings ?? (() => state.openSettings('providers'))
+                    }
                     onSubmit={(prompt) => {
                       if (!prompt.startsWith('/')) {
                         state.send({ type: 'submit', prompt });

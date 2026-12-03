@@ -1,13 +1,14 @@
-import { access, readFile, unlink } from 'node:fs/promises';
+import { access, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { HostError } from '../errors.js';
 import { assertOwnerOnly, ensurePrivateDir, isNotFound, writeFileAtomic } from '../fs-util.js';
 import type { IUnitSecrets } from '../runtime/port.js';
-import type { IAccountRecord } from './types.js';
+import { type IAccountRecord, PROVIDER_REVISION } from './types.js';
 import { validateAccountId, validateApiKey } from './validate.js';
 
 const SECRET_VERSION = 1;
+const KEY_FILENAME = /^([a-z][a-z0-9-]*)\.(?:([a-f0-9-]{36})\.)?json(\.\d+\.[a-f0-9]{8}\.tmp)?$/u;
 
 /**
  * Model keys, one owner-only file per account, apart from the account records so that listing and
@@ -22,8 +23,16 @@ export class SecretStore {
     return new SecretStore(dir);
   }
 
-  private accountPath(id: string): string {
-    return join(this.dir, `${validateAccountId(id)}.json`);
+  private accountPath(id: string, revision?: string): string {
+    if (revision !== undefined && !PROVIDER_REVISION.test(revision)) {
+      throw new HostError('invalid-input', 'Invalid provider revision');
+    }
+    return join(
+      this.dir,
+      revision === undefined
+        ? `${validateAccountId(id)}.json`
+        : `${validateAccountId(id)}.${revision}.json`,
+    );
   }
 
   private operatorPath(): string {
@@ -57,28 +66,57 @@ export class SecretStore {
     return file.modelApiKey;
   }
 
-  async writeAccountKey(id: string, key: string): Promise<void> {
-    await this.write(this.accountPath(id), key);
+  async writeAccountKey(id: string, key: string, revision?: string): Promise<void> {
+    await this.write(this.accountPath(id, revision), key);
   }
 
-  async readAccountKey(id: string): Promise<string | undefined> {
-    return this.read(this.accountPath(id), `Secret file for ${id}`);
+  async readAccountKey(id: string, revision?: string): Promise<string | undefined> {
+    return this.read(this.accountPath(id, revision), `Secret file for ${id}`);
   }
 
-  async hasAccountKey(id: string): Promise<boolean> {
+  async hasAccountKey(id: string, revision?: string): Promise<boolean> {
     try {
-      await access(this.accountPath(id));
+      await access(this.accountPath(id, revision));
       return true;
     } catch {
       return false;
     }
   }
 
-  async removeAccountKey(id: string): Promise<void> {
+  private async remove(path: string): Promise<void> {
     try {
-      await unlink(this.accountPath(id));
+      await unlink(path);
     } catch (error) {
       if (!isNotFound(error)) throw error;
+    }
+  }
+
+  async removeAccountKey(id: string, revision?: string): Promise<void> {
+    await this.remove(this.accountPath(id, revision));
+  }
+
+  async removeAccountKeys(id: string): Promise<void> {
+    const checked = validateAccountId(id);
+    for (const name of await readdir(this.dir)) {
+      if (KEY_FILENAME.exec(name)?.[1] === checked) {
+        await this.remove(join(this.dir, name));
+      }
+    }
+  }
+
+  /** Called under the host command lock, when no other command can be staging a key. */
+  async pruneUnusedAccountKeys(records: readonly IAccountRecord[]): Promise<void> {
+    const byId = new Map(records.map((record) => [record.id, record]));
+    for (const name of await readdir(this.dir)) {
+      const match = KEY_FILENAME.exec(name);
+      if (!match) continue;
+      const [, id, revision, temporary] = match;
+      const record = byId.get(id);
+      if (revision === undefined && record?.providerRevision === undefined) continue;
+      if (revision !== undefined && !PROVIDER_REVISION.test(revision)) continue;
+      if (temporary || record?.keySource !== 'account' || record.providerRevision !== revision) {
+        await this.remove(join(this.dir, name));
+      }
     }
   }
 
@@ -100,7 +138,7 @@ export class SecretStore {
     if (record.keySource === 'none') return {};
     const key =
       record.keySource === 'account'
-        ? await this.readAccountKey(record.id)
+        ? await this.readAccountKey(record.id, record.providerRevision)
         : await this.read(this.operatorPath(), 'Operator key file');
     if (key === undefined) {
       throw new HostError(

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 
 import { adminPaths } from './admin/paths.js';
-import { createAdminServer } from './admin/server.js';
+import { createAdminServer, type IAdminServerDeps } from './admin/server.js';
 import { bindAdminSocket } from './admin/socket.js';
 import { SecretStore } from './accounts/secret-store.js';
 import { AccountStore } from './accounts/store.js';
@@ -162,22 +162,20 @@ export async function startServe(
   const interval = options.reconcileMs ?? reconcileMs(env);
   const paths = adminPaths({ PERSONAL_AGENT_HOST_STATE_DIR: config.stateDir });
 
-  const store = await AccountStore.open(config.stateDir);
-  const { runtime, proxy } = chooseBackend(env, config, store.installId, options, log);
-  const secrets = await SecretStore.open(config.stateDir);
-  const audit = await AuditLog.open(join(config.stateDir, 'audit.log'));
-  const spool = await Spool.open(config.stateDir);
-  const plane = new ControlPlane({ config, store, secrets, audit, runtime, proxy, spool });
-
-  let open!: () => void;
-  const ready = new Promise<void>((resolve) => {
+  let open!: (deps: IAdminServerDeps | undefined) => void;
+  const ready = new Promise<IAdminServerDeps | undefined>((resolve) => {
     open = resolve;
   });
-  const server = createAdminServer({ plane, audit, ready });
+  const { server, drain } = createAdminServer(ready);
   const bound = await bindAdminSocket(server, paths);
-  // Holding the lock, nothing in the spool can belong to a running server: it is what a crash left.
-  await spool.clear();
-
+  const close = async (): Promise<void> => {
+    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+    server.closeAllConnections();
+    await closed;
+    await bound.release();
+  };
+  let plane: ControlPlane;
+  let audit: AuditLog;
   let stopping = false;
   let timer: NodeJS.Timeout | undefined;
   let pass: Promise<void> = Promise.resolve();
@@ -197,17 +195,25 @@ export async function startServe(
   };
 
   try {
+    // The socket owns the state directory. Load records only after winning it, so a previous host
+    // cannot commit a record between this process reading the file and becoming its next writer.
+    const store = await AccountStore.open(config.stateDir);
+    const { runtime, proxy } = chooseBackend(env, config, store.installId, options, log);
+    const secrets = await SecretStore.open(config.stateDir);
+    audit = await AuditLog.open(join(config.stateDir, 'audit.log'));
+    const spool = await Spool.open(config.stateDir);
+    await spool.clear();
+    plane = new ControlPlane({ config, store, secrets, audit, runtime, proxy, spool });
     const recovered = await plane.recover();
     if (recovered.length > 0) log(`recovered unfinished accounts: ${recovered.join(', ')}`);
     await reconcileOnce();
   } catch (error) {
-    const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-    server.closeAllConnections();
-    await closed;
-    await bound.release();
+    open(undefined);
+    await drain(0);
+    await close();
     throw error;
   }
-  open();
+  open({ plane, audit });
   schedule();
   log(`serving ${config.baseDomain} on ${paths.socket}`);
 
@@ -216,13 +222,9 @@ export async function startServe(
     stopped ??= (async () => {
       stopping = true;
       if (timer) clearTimeout(timer);
-      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
-      server.closeIdleConnections();
-      const cut = setTimeout(() => server.closeAllConnections(), DRAIN_MS);
-      await closed;
-      clearTimeout(cut);
-      await pass;
-      await bound.release();
+      await Promise.all([drain(DRAIN_MS), pass]);
+      await plane.waitForIdle();
+      await close();
     })();
     return stopped;
   };

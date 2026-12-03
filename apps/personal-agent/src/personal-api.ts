@@ -53,6 +53,11 @@ import type { TPushApi } from './push/push-api.js';
 import type { TTaskCatalogApi } from './task-catalog/api.js';
 import type { ICaseActionSnapshot } from './case-action.js';
 
+export interface IProviderAuthority {
+  readonly managed: boolean;
+  readonly active?: IProviderProfile;
+}
+
 export interface IPersonalApiOptions {
   readonly wiki: KnowledgeWiki;
   readonly goals: GoalBook;
@@ -91,6 +96,8 @@ export interface IPersonalApiOptions {
   readonly runner: () => IGoalRunner | undefined;
   readonly stateDir: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
+  /** The startup profile the process is actually using and whether the host owns that choice. */
+  readonly providerAuthority?: IProviderAuthority;
   /** Whether the agent has a browser on this machine. */
   readonly browserAvailable: () => boolean;
   /** The connectors' routes: connect, disconnect, what each may do. */
@@ -147,9 +154,21 @@ export function providerTypes(): string[] {
   return createDefaultProviderDefinitions().map((definition) => definition.type);
 }
 
+function providerRestartRequired(saved: IProviderProfile, active: IProviderProfile): boolean {
+  return (
+    saved.type !== active.type ||
+    saved.model !== active.model ||
+    saved.baseURL !== active.baseURL ||
+    saved.apiKeyEnv !== active.apiKeyEnv
+  );
+}
+
 export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
   const { wiki, goals, cases, delivery, ideas, spaces, sideChats, layout, browser } = options;
   const { notificationAddress, notifications } = options;
+  const { active, managed = false } = options.providerAuthority ?? {};
+  const activeProvider =
+    active === undefined ? undefined : { type: active.type, model: active.model };
   /** A space as the page shows it: its pinned pages that still exist, and the opening they make. */
   const spaceView = async (space: ISpace) => {
     const pinned = (await Promise.all(space.pages.map((pageId) => wiki.read(pageId))))
@@ -568,15 +587,26 @@ export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
     }
 
     if (area === 'settings' && collection === undefined && method === 'GET') {
-      const { provider } = loadConfig(options.stateDir);
+      // Managed instances use the startup profile even if a previous image saved different settings.
+      const provider = managed ? activeProvider : loadConfig(options.stateDir).provider;
       return ok({
         ...(provider !== undefined && { provider }),
-        providerTypes: providerTypes(),
+        ...(activeProvider !== undefined && { activeProvider }),
+        providerManaged: managed,
+        providerRestartRequired:
+          !managed &&
+          provider !== undefined &&
+          active !== undefined &&
+          providerRestartRequired(provider, active),
+        providerTypes: managed
+          ? [activeProvider?.type].filter((type) => type !== undefined)
+          : providerTypes(),
         stateDir: options.stateDir,
         browser: { available: options.browserAvailable() },
       });
     }
-    if (area === 'settings' && collection === 'provider' && method === 'PUT') {
+    if (area === 'settings' && collection === 'provider' && id === undefined && method === 'PUT') {
+      if (managed) return fail(403, 'Model settings are managed by your host');
       const body = record(request.body);
       const type = text(body, 'type')!;
       const definitions = createDefaultProviderDefinitions();
@@ -604,7 +634,10 @@ export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
         throw new BadRequest(error instanceof Error ? error.message : String(error));
       }
       saveConfig(options.stateDir, { ...loadConfig(options.stateDir), provider });
-      return ok({ saved: true, restartRequired: true });
+      return ok({
+        saved: true,
+        restartRequired: active === undefined || providerRestartRequired(provider, active),
+      });
     }
     return fail(404, 'not found');
   };

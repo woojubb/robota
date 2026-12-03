@@ -27,6 +27,29 @@ async function everything(host: ITestHost, extra: string[] = []): Promise<string
 }
 
 describe('the CLI against a running serve', () => {
+  it('changes a model on the saved endpoint and takes a new endpoint key only on stdin', async () => {
+    const host = await startHost();
+    const baseUrl = 'https://first.example.test/v1';
+    const replacement = 'fixture-replacement-key';
+    expect((await host.cli([...ADD, '--base-url', baseUrl], KEY)).code).toBe(0);
+    const changed = await host.cli(['set-provider', 'vera', '--model', 'next', '--json']);
+    expect(changed).toMatchObject({ code: 0, err: '' });
+    expect(JSON.parse(changed.out)).toMatchObject({
+      provider: { type: 'anthropic', model: 'next', baseUrl },
+      providerRevision: expect.any(String),
+    });
+    expect(host.runtime.wasStartedWithKey('vera', KEY)).toBe(true);
+
+    const move = ['set-provider', 'vera', '--provider', 'openai', '--model', 'new', '--json'];
+    expect((await host.cli(move)).code).toBe(3);
+    const moved = await host.cli([...move, '--replace-key'], `${replacement}\n`);
+    expect(moved).toMatchObject({ code: 0, err: '' });
+    expect(JSON.parse(moved.out).provider).toEqual({ type: 'openai', model: 'new' });
+    expect(host.runtime.wasStartedWithKey('vera', replacement)).toBe(true);
+    expect(await everything(host, [moved.out])).not.toContain(replacement);
+    expect((await host.cli(['set-provider', 'vera'])).code).toBe(2);
+  });
+
   it('runs the whole lifecycle with the key on stdin', async () => {
     const host = await startHost();
 

@@ -89,6 +89,7 @@ export async function startHarness(
     connectorRegistryUrl?: string | null;
     server?: import('../local-mode.js').IServerExposure;
     guiPort?: number;
+    providerManaged?: boolean;
     /** The clock delivery reads the local day and time from. */
     deliveryClock?: () => Date;
     /** Whether the agent's own browser can run, instead of looking for a Chromium on this machine. */
@@ -109,9 +110,18 @@ export async function startHarness(
     SCRIPTED_KEY: 'scripted-key',
     ...(chromiumOverride !== undefined && { PERSONAL_AGENT_CHROMIUM: chromiumOverride }),
   };
+  const profile = {
+    type: 'openai',
+    model: 'scripted-model',
+    baseURL: model.baseURL,
+    apiKeyEnv: 'SCRIPTED_KEY',
+  };
+  // Saved the way `personal-agent configure` saves it, so settings read what this run uses.
+  saveConfig(stateDir, { ...loadConfig(stateDir), provider: profile });
   const capabilities = createPersonalCapabilities({
     stateDir,
     environment,
+    providerAuthority: { managed: options.providerManaged ?? false, active: profile },
     // Goals run when a test asks, never on a timer.
     goalTickMs: 0,
     // So does the digest.
@@ -136,18 +146,10 @@ export async function startHarness(
       connectorRegistryUrl: options.connectorRegistryUrl,
     }),
   });
-  // Saved the way `personal-agent configure` saves it, so settings read what this run uses.
-  const profile = {
-    type: 'openai',
-    model: 'scripted-model',
-    baseURL: model.baseURL,
-    apiKeyEnv: 'SCRIPTED_KEY',
-  };
-  saveConfig(stateDir, { ...loadConfig(stateDir), provider: profile });
   const local = await startLocalMode({
     stateDir,
     provider: createProviderFromProfile(profile, environment),
-    model: 'scripted-model',
+    model: profile.model,
     tools: capabilities.tools,
     chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
     instructions: capabilities.instructions,

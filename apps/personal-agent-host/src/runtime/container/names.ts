@@ -5,6 +5,7 @@ export const LABEL_INSTALL = 'robota.personal-agent-host.install';
 export const LABEL_ACCOUNT = 'robota.personal-agent-host.account';
 export const LABEL_SLOT = 'robota.personal-agent-host.slot';
 export const LABEL_KIND = 'robota.personal-agent-host.kind';
+export const LABEL_PROVIDER_REVISION = 'robota.personal-agent-host.provider-revision';
 
 /**
  * An image built by `docker compose` carries that project's labels, and a container made from it
@@ -35,6 +36,10 @@ const BRIDGE_SLOT_DIGITS = 3;
 
 export function objectName(installId: string, account: string): string {
   return `pah-${installId}-${account}`;
+}
+
+export function providerProbeName(installId: string, account: string): string {
+  return `${objectName(installId, account)}_provider_probe`;
 }
 
 /**

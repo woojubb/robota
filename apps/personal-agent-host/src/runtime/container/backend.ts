@@ -30,8 +30,10 @@ import {
   LABEL_ACCOUNT,
   LABEL_INSTALL,
   LABEL_KIND,
+  LABEL_PROVIDER_REVISION,
   LABEL_SLOT,
   objectName,
+  providerProbeName,
   RESOLVER_FILE,
   resolverVolumeName,
   retainReference,
@@ -44,6 +46,7 @@ import {
 const DEFAULT_READY_MS = 90_000;
 const DEFAULT_HELPER_MS = 60_000;
 const DEFAULT_POLL_MS = 500;
+const VERIFY_PROVIDER_MS = 25_000;
 const STOP_GRACE_SECONDS = '10';
 const READ_MOUNT = '/state';
 const ACCESS_CODE = /^[A-Za-z0-9_-]{32,}$/u;
@@ -235,6 +238,7 @@ export class ContainerRuntime implements IRuntimePort {
       (entry) =>
         entry.startsWith(`${API_KEY_VARIABLE}=`) && entry.length > API_KEY_VARIABLE.length + 1,
     );
+    const providerRevision = container?.Config.Labels?.[LABEL_PROVIDER_REVISION] || undefined;
     return {
       account,
       state: container ? runState(container.State.Status) : 'stopped',
@@ -248,6 +252,7 @@ export class ContainerRuntime implements IRuntimePort {
         ? { host: addresses.unit, guiPort: GUI_PORT, wsPort: WS_PORT }
         : { host: '', guiPort: 0, wsPort: 0 },
       ...(container?.Image !== undefined ? { imageId: container.Image } : {}),
+      ...(providerRevision !== undefined && { providerRevision }),
       keyConfigured: container?.State.Running === true ? keyConfigured : false,
     };
   }
@@ -504,7 +509,7 @@ export class ContainerRuntime implements IRuntimePort {
     return this.attempt(async () => {
       const address = accountNetwork(this.options.subnetPool, spec.subnetSlot);
       if (!address) throw new RuntimePortError('invalid-spec', 'Subnet slot is outside the pool');
-      const { found } = await this.existing(spec.account);
+      const { found, status } = await this.existing(spec.account);
       if (!found.volume || !found.network) {
         throw new RuntimePortError('unknown-account', `Unit ${spec.account} is not provisioned`);
       }
@@ -519,8 +524,11 @@ export class ContainerRuntime implements IRuntimePort {
         );
       }
       const name = objectName(this.options.installId, spec.account);
-      // A running unit made from another image is replaced, never kept as if it were this one.
-      if (found.container?.State.Running && found.container.Image === spec.image) {
+      if (
+        found.container?.State.Running &&
+        found.container.Image === spec.image &&
+        status.providerRevision === spec.providerRevision
+      ) {
         return this.statusOf(spec.account, found);
       }
       await this.retainImage(spec.image);
@@ -540,6 +548,72 @@ export class ContainerRuntime implements IRuntimePort {
       }
       return this.statusOf(spec.account, await this.resources(spec.account));
     }, known);
+  }
+
+  private async removeProviderCheck(reference: string): Promise<void> {
+    await optional(
+      this.engine.text('DELETE', `/containers/${encodeURIComponent(reference)}`, {
+        query: { force: '1', v: '1' },
+      }),
+    );
+  }
+
+  async recoverProviderChecks(): Promise<void> {
+    try {
+      const checks = await this.engine.json<Array<{ Id: string }> | null>(
+        'GET',
+        '/containers/json',
+        {
+          query: {
+            all: '1',
+            filters: JSON.stringify({
+              label: [`${LABEL_INSTALL}=${this.options.installId}`, `${LABEL_KIND}=provider-probe`],
+            }),
+          },
+        },
+      );
+      for (const check of checks ?? []) await this.removeProviderCheck(check.Id);
+    } catch {
+      throw new RuntimePortError('failed', 'The host could not remove unfinished provider checks');
+    }
+  }
+
+  async verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void> {
+    this.checkSpec(spec);
+    const name = providerProbeName(this.options.installId, spec.account);
+    try {
+      const address = accountNetwork(this.options.subnetPool, spec.subnetSlot);
+      const { found } = await this.existing(spec.account);
+      if (address === undefined || found.network === undefined || found.container !== undefined) {
+        throw new Error('The account network is unavailable or its unit still exists');
+      }
+      const guard = await this.verifiedGuard(true);
+      if (guard.state !== 'verified') throw new Error('The network guard is not verified');
+      const vmRuntime = this.options.vmRuntime;
+      const vm = vmRuntime === undefined ? undefined : await this.prepareVmUnit(vmRuntime);
+      await this.removeProviderCheck(name);
+      try {
+        await this.engine.json('POST', '/containers/create', {
+          query: { name },
+          body: unitContainerBody(spec, secrets, address, vm, true),
+        });
+        await this.engine.text('POST', `/containers/${name}/start`, { timeoutMs: this.helperMs });
+        const result = await this.engine.json<{
+          StatusCode: number;
+          Error?: { Message?: string } | null;
+        }>('POST', `/containers/${name}/wait`, {
+          query: { condition: 'not-running' },
+          timeoutMs: VERIFY_PROVIDER_MS,
+        });
+        if (result.StatusCode !== 0 || result.Error?.Message)
+          throw new Error('Provider check failed');
+      } finally {
+        await this.removeProviderCheck(name);
+      }
+    } catch {
+      // Engine and provider output can carry credentials. Report only the check outcome.
+      throw new RuntimePortError('failed', 'The unit could not complete a provider check');
+    }
   }
 
   private async waitUntilHealthy(name: string): Promise<void> {
@@ -564,6 +638,7 @@ export class ContainerRuntime implements IRuntimePort {
       if (!found.container && !found.volume && !found.network) {
         throw new RuntimePortError('unknown-account', `No unit for account ${account}`);
       }
+      await this.removeProviderCheck(providerProbeName(this.options.installId, account));
       await this.removeContainer(objectName(this.options.installId, account));
     });
   }
@@ -571,6 +646,7 @@ export class ContainerRuntime implements IRuntimePort {
   async destroy(account: string): Promise<void> {
     await this.attempt(async () => {
       const id = this.options.installId;
+      await this.removeProviderCheck(providerProbeName(id, account));
       await this.removeContainer(objectName(id, account));
       await optional(this.engine.text('DELETE', `/networks/${objectName(id, account)}`));
       await optional(this.engine.text('DELETE', `/volumes/${volumeName(id, account)}`));

@@ -1,17 +1,25 @@
 import { spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
-import { createServer } from 'node:http';
+import { EventEmitter, once } from 'node:events';
+import { createServer, request } from 'node:http';
 import { chmod, lstat, mkdir, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AccountStore } from '../accounts/store.js';
 import { adminPaths } from '../admin/paths.js';
 import { bindAdminSocket } from '../admin/socket.js';
 import { HostError } from '../errors.js';
 import { FakeRuntime } from '../runtime/fake.js';
 import { FAKE_RUNTIME_SETTING, startServe } from '../serve.js';
 import { cleanTempDirs, tempDir } from './harness.js';
-import { hostEnv, runCli, startHost, stopHosts } from './admin-harness.js';
+import {
+  hostEnv,
+  JSON_HEADERS,
+  rawRequest,
+  runCli,
+  startHost,
+  stopHosts,
+} from './admin-harness.js';
 
 afterEach(async () => {
   await stopHosts();
@@ -189,6 +197,86 @@ describe('serve', () => {
     expect(await exists(host.socket)).toBe(false);
     expect((await runCli(host.env, ['list'])).code).toBe(5);
   });
+
+  it('keeps the writer lock while a disconnected provider change is still finishing', async () => {
+    const first = await startHost();
+    expect(
+      (
+        await first.cli(
+          ['add', 'vera', '--provider', 'anthropic', '--model', 'old-model'],
+          'sk-x-1',
+        )
+      ).code,
+    ).toBe(0);
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    vi.spyOn(first.runtime, 'verifyProvider').mockImplementationOnce(async () => {
+      started.resolve();
+      await finish.promise;
+    });
+    const client = request({
+      socketPath: first.socket,
+      method: 'PUT',
+      path: '/v1/accounts/vera/provider',
+      headers: JSON_HEADERS,
+    });
+    client.on('error', () => undefined);
+    client.end(
+      JSON.stringify({
+        provider: { type: 'anthropic', model: 'new-model' },
+        expectedRevision: null,
+      }),
+    );
+
+    try {
+      await started.promise;
+      client.destroy();
+      const stopped = first.host.stop();
+      expect(await rawRequest(first.env, 'GET', '/v1/accounts')).toMatchObject({ status: 503 });
+      const openStore = vi.spyOn(AccountStore, 'open');
+      try {
+        await expect(startHost({ dir: first.dir })).rejects.toMatchObject({ code: 'conflict' });
+        expect(openStore).not.toHaveBeenCalled();
+      } finally {
+        openStore.mockRestore();
+      }
+      finish.resolve();
+      await stopped;
+      const second = await startHost({ dir: first.dir });
+      const reloaded = await rawRequest(second.env, 'GET', '/v1/accounts/vera');
+      expect(reloaded.status).toBe(200);
+      expect(JSON.parse(reloaded.body)).toMatchObject({
+        result: { provider: { type: 'anthropic', model: 'new-model' }, key: 'set' },
+      });
+    } finally {
+      client.destroy();
+      finish.resolve();
+    }
+  });
+
+  it('releases the writer lock after cutting a request that never sends its body', async () => {
+    const first = await startHost();
+    const upload = request({
+      socketPath: first.socket,
+      method: 'POST',
+      path: '/v1/accounts',
+      headers: { ...JSON_HEADERS, expect: '100-continue', 'content-length': '100' },
+    });
+    try {
+      // The server has started handling the request, but no body will ever arrive.
+      const admitted = once(upload, 'continue');
+      upload.flushHeaders();
+      await admitted;
+      const disconnected = new Promise<void>((resolve) => {
+        upload.on('error', () => undefined);
+        upload.once('close', resolve);
+      });
+      await Promise.all([first.host.stop(), disconnected]);
+      expect(await exists(first.socket)).toBe(false);
+    } finally {
+      upload.destroy();
+    }
+  }, 10_000);
 
   it('shuts down on SIGTERM and on SIGINT through the real entry point', async () => {
     for (const signal of ['SIGTERM', 'SIGINT']) {

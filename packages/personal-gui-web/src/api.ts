@@ -69,6 +69,9 @@ export interface IProviderSettings {
 
 export interface ISettings {
   readonly provider?: IProviderSettings;
+  readonly activeProvider?: Pick<IProviderSettings, 'type' | 'model'>;
+  readonly providerManaged?: boolean;
+  readonly providerRestartRequired?: boolean;
   readonly providerTypes: readonly string[];
   readonly stateDir: string;
   readonly browser: { readonly available: boolean };
