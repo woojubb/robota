@@ -38,6 +38,10 @@ export function objectName(installId: string, account: string): string {
   return `pah-${installId}-${account}`;
 }
 
+export function providerProbeName(installId: string, account: string): string {
+  return `${objectName(installId, account)}_provider_probe`;
+}
+
 /**
  * The engine reference that keeps an image an account is recorded to run alive. An image known only
  * by its id is removed with its last container once its tag has moved, and a rollback or a restart

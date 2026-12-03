@@ -192,14 +192,12 @@ export class FakeRuntime implements IRuntimePort {
     return this.status(spec.account, unit);
   }
 
-  async verifyProvider(spec: IUnitSpec): Promise<void> {
+  async recoverProviderChecks(): Promise<void> {}
+
+  async verifyProvider(spec: IUnitSpec, _secrets: IUnitSecrets): Promise<void> {
     this.enter('verifyProvider', spec.account);
     const status = this.status(spec.account, this.unit(spec.account));
-    if (
-      !status.healthy ||
-      status.imageId !== spec.image ||
-      status.providerRevision !== spec.providerRevision
-    ) {
+    if (status.state === 'running' || this.guardState !== 'verified') {
       throw new RuntimePortError('failed', 'The unit could not complete a provider check');
     }
   }

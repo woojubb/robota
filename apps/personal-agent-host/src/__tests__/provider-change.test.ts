@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AccountStore } from '../accounts/store.js';
 import { unitSpecOf } from '../unit-spec.js';
 import { addInput, BASE_DOMAIN, cleanTempDirs, KEY, makeHost } from './harness.js';
 
@@ -23,13 +24,27 @@ describe('provider change', () => {
     expect(original.providerRevision).toBeNull();
     const code = await host.plane.accessCode(ID);
     host.runtime.writeState(ID, 'wiki/notes.md', 'kept data');
-    const verify = vi.spyOn(host.runtime, 'verifyProvider').mockImplementationOnce(async (spec) => {
-      expect(spec.provider).toEqual(MODEL);
-      expect(spec.image).toBe(original.imageId);
-      expect(host.store.get(ID)?.provider).toEqual(original.provider);
+    const startUnit = host.runtime.start.bind(host.runtime);
+    const start = vi.spyOn(host.runtime, 'start').mockImplementationOnce(async (spec, secrets) => {
+      const durable = await AccountStore.open(host.dir);
+      expect(durable.get(ID)).toMatchObject({
+        provider: MODEL,
+        providerRevision: spec.providerRevision,
+      });
       expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe('unavailable');
-      expect(host.runtime.wasStartedWithKey(ID, KEY)).toBe(true);
+      return startUnit(spec, secrets);
     });
+    const verify = vi
+      .spyOn(host.runtime, 'verifyProvider')
+      .mockImplementationOnce(async (spec, secrets) => {
+        expect(spec.provider).toEqual(MODEL);
+        expect(spec.image).toBe(original.imageId);
+        expect(secrets.modelApiKey).toBe(KEY);
+        expect(host.store.get(ID)?.provider).toEqual(original.provider);
+        expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe('unavailable');
+        expect((await host.runtime.inspect(ID)).state).toBe('stopped');
+        expect(start).not.toHaveBeenCalled();
+      });
 
     const changed = await host.plane.changeProvider(ID, {
       provider: MODEL,
@@ -63,6 +78,7 @@ describe('provider change', () => {
       }),
     ).rejects.toMatchObject({ code: 'conflict' });
     expect(verify).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it('allows no previous credential to be silently sent to another endpoint', async () => {
@@ -129,13 +145,14 @@ describe('provider change', () => {
     expect(await host.secrets.hasOperatorKey()).toBe(true);
   });
 
-  it('keeps a suspended account private while proving the candidate and stops it before commit', async () => {
+  it('verifies and commits without starting a suspended unit', async () => {
     const host = await makeHost();
     await host.plane.add(addInput(ID));
     const code = await host.plane.accessCode(ID);
     await host.plane.suspend(ID);
+    const start = vi.spyOn(host.runtime, 'start');
     const verify = vi.spyOn(host.runtime, 'verifyProvider').mockImplementationOnce(async () => {
-      expect((await host.runtime.inspect(ID)).state).toBe('running');
+      expect((await host.runtime.inspect(ID)).state).toBe('stopped');
       expect(host.store.get(ID)?.state).toBe('suspended');
       expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe('suspended');
     });
@@ -144,6 +161,7 @@ describe('provider change', () => {
       expectedRevision: null,
     });
     expect(verify).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
     expect(changed).toMatchObject({
       state: 'suspended',
       provider: MODEL,
@@ -164,6 +182,7 @@ describe('provider change', () => {
       await host.plane.add(addInput(ID));
       if (state === 'suspended') await host.plane.suspend(ID);
       const original = await host.plane.show(ID);
+      const start = vi.spyOn(host.runtime, 'start');
       vi.spyOn(host.runtime, 'verifyProvider').mockRejectedValueOnce(
         new Error(`provider rejected ${ROTATED_KEY}; previous ${KEY}`),
       );
@@ -188,6 +207,9 @@ describe('provider change', () => {
       expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe(state);
       expect(await readdir(join(host.dir, 'secrets'))).toEqual([`${ID}.json`]);
       expect(host.runtime.wasStartedWithKey(ID, KEY)).toBe(state === 'active');
+      expect(start.mock.calls.map(([spec]) => spec.provider)).toEqual(
+        state === 'active' ? [original.provider] : [],
+      );
       expect(await host.auditText()).not.toContain(KEY);
       expect(await host.auditText()).not.toContain(ROTATED_KEY);
     },
@@ -197,6 +219,7 @@ describe('provider change', () => {
     const host = await makeHost();
     const original = await host.plane.add(addInput(ID));
     const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    const start = vi.spyOn(host.runtime, 'start');
     vi.spyOn(host.store, 'put').mockRejectedValueOnce(new Error('account store write failed'));
     await expect(
       host.plane.changeProvider(ID, {
@@ -206,10 +229,63 @@ describe('provider change', () => {
       }),
     ).rejects.toMatchObject({ code: 'runtime-failed' });
     expect(verify).toHaveBeenCalledTimes(1);
+    expect(start.mock.calls.map(([spec]) => spec.provider)).toEqual([original.provider]);
     expect(await host.plane.show(ID)).toEqual(original);
     expect(host.runtime.wasStartedWithKey(ID, KEY)).toBe(true);
     expect(await readdir(join(host.dir, 'secrets'))).toEqual([`${ID}.json`]);
   });
+
+  it.each([true, false])(
+    'restores the durable previous configuration after candidate startup fails (restart succeeds: %s)',
+    async (restartSucceeds) => {
+      const host = await makeHost();
+      const original = await host.plane.add(addInput(ID));
+      const previous = host.store.get(ID);
+      host.runtime.writeState(ID, 'wiki/notes.md', 'kept data');
+      const startUnit = host.runtime.start.bind(host.runtime);
+      vi.spyOn(host.runtime, 'start')
+        .mockImplementationOnce(async (spec, secrets) => {
+          const durable = await AccountStore.open(host.dir);
+          expect(durable.get(ID)).toMatchObject({
+            provider: OTHER_ENDPOINT,
+            providerRevision: spec.providerRevision,
+          });
+          expect(secrets.modelApiKey).toBe(ROTATED_KEY);
+          expect(await host.secrets.readAccountKey(ID)).toBe(KEY);
+          expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe('unavailable');
+          throw new Error('new unit startup failed');
+        })
+        .mockImplementationOnce(async (spec, secrets) => {
+          const durable = await AccountStore.open(host.dir);
+          expect(durable.get(ID)).toEqual(previous);
+          expect(spec.provider).toEqual(original.provider);
+          expect(secrets.modelApiKey).toBe(KEY);
+          if (!restartSucceeds) throw new Error('previous unit temporarily unavailable');
+          return startUnit(spec, secrets);
+        });
+
+      await expect(
+        host.plane.changeProvider(ID, {
+          provider: OTHER_ENDPOINT,
+          apiKey: ROTATED_KEY,
+          expectedRevision: null,
+        }),
+      ).rejects.toMatchObject({
+        code: 'runtime-failed',
+        message: expect.stringContaining(
+          restartSucceeds ? 'new unit startup failed' : 'previous unit temporarily unavailable',
+        ),
+      });
+      expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe(restartSucceeds ? 'active' : 'unavailable');
+      expect(await readdir(join(host.dir, 'secrets'))).toEqual([`${ID}.json`]);
+      if (!restartSucceeds) {
+        expect(await host.plane.reconcile()).toMatchObject({ started: [ID] });
+      }
+      expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe('active');
+      expect(await host.plane.show(ID)).toEqual(original);
+      expect(host.runtime.readState(ID, 'wiki/notes.md')).toBe('kept data');
+    },
+  );
 
   it('stops an uncommitted same-image revision and prunes only its staged key on restart', async () => {
     const host = await makeHost();
@@ -238,7 +314,9 @@ describe('provider change', () => {
       healthy: false,
       problems: expect.arrayContaining([expect.objectContaining({ kind: 'unit-provider' })]),
     });
+    const recoverChecks = vi.spyOn(reopened.runtime, 'recoverProviderChecks');
     await reopened.plane.recover();
+    expect(recoverChecks).toHaveBeenCalledTimes(1);
     expect(await reopened.plane.reconcile()).toMatchObject({ stopped: [ID], started: [ID] });
     expect(await reopened.plane.show(ID)).toEqual(original);
     expect(reopened.runtime.wasStartedWithKey(ID, KEY)).toBe(true);
@@ -259,12 +337,14 @@ describe('provider change', () => {
     });
     const revision = moved.providerRevision;
     assert(revision);
-    // A process can exit after committing but before deleting the former key.
+    // A process can exit after committing but before starting the new unit or deleting the former key.
+    await host.runtime.stop(ID);
+    await host.proxy.apply([{ kind: 'unavailable', hostname: HOSTNAME }]);
     await host.secrets.writeAccountKey(ID, KEY);
 
     const reopened = await makeHost({ dir: host.dir, runtime: host.runtime, proxy: host.proxy });
     await reopened.plane.recover();
-    expect(await reopened.plane.reconcile()).toMatchObject({ stopped: [], started: [] });
+    expect(await reopened.plane.reconcile()).toMatchObject({ stopped: [], started: [ID] });
     expect(await reopened.plane.show(ID)).toEqual(moved);
     expect(await readdir(join(host.dir, 'secrets'))).toEqual([`${ID}.${revision}.json`]);
     reopened.runtime.crash(ID);

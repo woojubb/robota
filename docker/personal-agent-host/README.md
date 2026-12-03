@@ -261,9 +261,10 @@ dangling images does not take an account's image away.
 
 ### Changing a provider or model
 
-Install the current host and upgrade the target account's unit image first. The new unit provides the
-inference check the host uses before committing a change. For a suspended account already on the new
-unit image, the host tests the candidate privately and leaves the account suspended. To upgrade a
+Install the current host and upgrade the target account's unit image first. The host runs a streaming
+inference check in a disposable container on the account network. The check uses a fixed prompt and
+has no access to the live account volume. For a suspended account already on the new unit image, the
+host tests the candidate without starting its agent and leaves the account suspended. To upgrade a
 suspended account's older image, resume it during a maintenance window, upgrade it, then suspend it.
 
 ```sh
@@ -290,7 +291,8 @@ default endpoint can use the following body on its first change:
 }
 ```
 
-The API returns `200` with the recorded account when the streaming inference check and commit finish.
+The API returns `200` with the recorded account when the inference check and commit finish, and the
+unit is healthy if the account is active.
 An exact retry that already matches the stored configuration returns the current revision. A different
 request with a stale revision returns `409`; reread the account before deciding what to do. Any route
 reload failure after commit is repaired by reconciliation. Use `GET` and host `health` to confirm

@@ -76,20 +76,6 @@ export async function main(
     process.stderr.write(`Unknown command "${command}"\n${USAGE}\n`);
     return 2;
   }
-  const stateDir = resolveStateDir(values['state-dir'], environment);
-  ensureStateDir(stateDir);
-
-  if (command === 'access-code') {
-    process.stdout.write(`${serverAccessCode(stateDir)}\n`);
-    return 0;
-  }
-  if (command === 'env') {
-    const path = ensureEnvFile(stateDir);
-    process.stdout.write(`Opening ${path}\nPaste your key after "=" on its line and save.\n`);
-    const status = await openInEditor(path, environment);
-    if (status !== 0) process.stderr.write(`Could not open an editor; edit ${path} yourself.\n`);
-    return 0;
-  }
   if (command === 'check-provider') {
     try {
       const profile = providerFromLaunchEnvironment(environment);
@@ -125,6 +111,20 @@ export async function main(
     }
     process.stderr.write('The managed provider check failed.\n');
     return 1;
+  }
+  const stateDir = resolveStateDir(values['state-dir'], environment);
+  ensureStateDir(stateDir);
+
+  if (command === 'access-code') {
+    process.stdout.write(`${serverAccessCode(stateDir)}\n`);
+    return 0;
+  }
+  if (command === 'env') {
+    const path = ensureEnvFile(stateDir);
+    process.stdout.write(`Opening ${path}\nPaste your key after "=" on its line and save.\n`);
+    const status = await openInEditor(path, environment);
+    if (status !== 0) process.stderr.write(`Could not open an editor; edit ${path} yourself.\n`);
+    return 0;
   }
   const managedProvider = providerFromLaunchEnvironment(environment);
   // A standalone key can be set in the state directory's .env; the process environment wins.

@@ -211,6 +211,11 @@ export class ControlPlane {
     return run;
   }
 
+  /** Drains the current queue after callers have stopped admitting work. */
+  async waitForIdle(): Promise<void> {
+    await this.queue;
+  }
+
   private track(secret: string | undefined): void {
     if (secret) this.known.push(secret);
   }
@@ -364,9 +369,10 @@ export class ControlPlane {
 
   // ---- commands ----------------------------------------------------------------------------
 
-  /** Finishes accounts a crash left in `provisioning` or `deleting` by removing them. */
+  /** Removes interrupted provider checks and finishes accounts left in `provisioning` or `deleting`. */
   async recover(actor = 'startup'): Promise<string[]> {
     return this.exclusive(async () => {
+      await this.deps.runtime.recoverProviderChecks();
       const recovered: string[] = [];
       for (const record of this.deps.store.list()) {
         if (record.state !== 'provisioning' && record.state !== 'deleting') continue;
@@ -658,20 +664,21 @@ export class ControlPlane {
   ): Promise<IAccountRecord> {
     const { id, state } = previous;
     const { runtime, config, store } = this.deps;
-    let committed: IAccountRecord;
+    let committed: IAccountRecord | undefined;
     try {
       await this.stopUnit(id);
       await this.applyRoutes();
       const spec = unitSpecOf(candidate, config, store.installId);
       await runtime.provision(spec);
-      await runtime.start(spec, candidateSecrets);
-      await runtime.verifyProvider(spec);
-      if (state === 'suspended') await this.stopUnit(id);
-      committed = { ...candidate, updatedAt: this.timestamp() };
-      await store.put(committed);
+      await runtime.verifyProvider(spec, candidateSecrets);
+      const verified = { ...candidate, updatedAt: this.timestamp() };
+      await store.put(verified);
+      committed = verified;
+      if (state === 'active') await runtime.start(spec, candidateSecrets);
     } catch (error) {
       const reason = errorMessage(error);
       try {
+        if (committed !== undefined) await store.put(previous);
         await this.stopUnit(id);
         if (state === 'active') {
           const old = unitSpecOf(previous, config, store.installId);

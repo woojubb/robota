@@ -30,7 +30,7 @@ export type EngineBody = Record<string, unknown>;
 
 export function unitLabels(
   spec: IUnitSpec,
-  kind: 'unit' | 'helper' = 'unit',
+  kind: 'unit' | 'helper' | 'provider-probe' = 'unit',
 ): Record<string, string> {
   return {
     [LABEL_INSTALL]: spec.installId,
@@ -76,12 +76,8 @@ const HEALTH_SCRIPT =
  * The environment of a unit. The key is the only secret in it, passed under a variable whose name
  * the agent is told. The launcher provider and its key stay in the process environment.
  */
-export function unitEnvironment(spec: IUnitSpec, secrets: IUnitSecrets, address: string): string[] {
-  const env = [
-    `PERSONAL_AGENT_PUBLIC_URL=${spec.publicOrigin}`,
-    `${INGRESS_VARIABLE}=${address}`,
-    `PERSONAL_AGENT_PROVIDER=${spec.provider.type}`,
-  ];
+function providerEnvironment(spec: IUnitSpec, secrets: IUnitSecrets): string[] {
+  const env = [`PERSONAL_AGENT_PROVIDER=${spec.provider.type}`];
   if (spec.provider.model !== undefined) env.push(`PERSONAL_AGENT_MODEL=${spec.provider.model}`);
   if (spec.provider.baseUrl !== undefined)
     env.push(`PERSONAL_AGENT_BASE_URL=${spec.provider.baseUrl}`);
@@ -92,6 +88,14 @@ export function unitEnvironment(spec: IUnitSpec, secrets: IUnitSecrets, address:
     );
   }
   return env;
+}
+
+export function unitEnvironment(spec: IUnitSpec, secrets: IUnitSecrets, address: string): string[] {
+  return [
+    `PERSONAL_AGENT_PUBLIC_URL=${spec.publicOrigin}`,
+    `${INGRESS_VARIABLE}=${address}`,
+    ...providerEnvironment(spec, secrets),
+  ];
 }
 
 /** How a unit runs under a hardware-virtualized runtime. */
@@ -111,24 +115,32 @@ export function unitContainerBody(
   secrets: IUnitSecrets,
   network: IAccountNetwork,
   vm?: IVmUnit,
+  probe = false,
 ): EngineBody {
   const net = objectName(spec.installId, spec.account);
+  // The tmpfs shadows the image's declared VOLUME. No account storage is available in a probe.
+  const stateMount = probe
+    ? { Type: 'tmpfs', Target: STATE_PATH, TmpfsOptions: { SizeBytes: MB, Mode: 0o700 } }
+    : { Type: 'volume', Source: volumeName(spec.installId, spec.account), Target: STATE_PATH };
   return {
     Image: spec.image,
     Hostname: spec.account,
-    Env: unitEnvironment(spec, secrets, network.unit),
+    Env: probe ? providerEnvironment(spec, secrets) : unitEnvironment(spec, secrets, network.unit),
+    ...(probe && { Entrypoint: ['tini', '--', 'personal-agent', 'check-provider'], Cmd: [] }),
     Labels: {
-      ...unitLabels(spec),
+      ...unitLabels(spec, probe ? 'provider-probe' : 'unit'),
       ...DETACH_FROM_COMPOSE,
       [LABEL_PROVIDER_REVISION]: spec.providerRevision ?? '',
     },
-    Healthcheck: {
-      Test: ['CMD', 'node', '-e', HEALTH_SCRIPT],
-      Interval: HEALTH_INTERVAL_S * NANO,
-      Timeout: HEALTH_TIMEOUT_S * NANO,
-      StartPeriod: HEALTH_START_S * NANO,
-      Retries: HEALTH_RETRIES,
-    },
+    Healthcheck: probe
+      ? { Test: ['NONE'] }
+      : {
+          Test: ['CMD', 'node', '-e', HEALTH_SCRIPT],
+          Interval: HEALTH_INTERVAL_S * NANO,
+          Timeout: HEALTH_TIMEOUT_S * NANO,
+          StartPeriod: HEALTH_START_S * NANO,
+          Retries: HEALTH_RETRIES,
+        },
     HostConfig: {
       Privileged: false,
       CapDrop: ['ALL'],
@@ -137,7 +149,7 @@ export function unitContainerBody(
       Tmpfs: { '/tmp': `rw,nosuid,nodev,size=${TMP_SIZE_MB}m` },
       ...(vm ? { Runtime: vm.runtime } : {}),
       Mounts: [
-        { Type: 'volume', Source: volumeName(spec.installId, spec.account), Target: STATE_PATH },
+        stateMount,
         ...(vm
           ? [{ Type: 'bind', Source: vm.resolverFile, Target: '/etc/resolv.conf', ReadOnly: true }]
           : []),
@@ -149,10 +161,12 @@ export function unitContainerBody(
       MemorySwap: spec.limits.memoryMb * MB,
       NanoCpus: Math.round(spec.limits.cpus * NANO),
       PidsLimit: spec.limits.pids,
-      LogConfig: {
-        Type: 'json-file',
-        Config: { 'max-size': LOG_MAX_SIZE, 'max-file': LOG_MAX_FILES },
-      },
+      LogConfig: probe
+        ? { Type: 'none' }
+        : {
+            Type: 'json-file',
+            Config: { 'max-size': LOG_MAX_SIZE, 'max-file': LOG_MAX_FILES },
+          },
       RestartPolicy: { Name: 'no' },
     },
     NetworkingConfig: {

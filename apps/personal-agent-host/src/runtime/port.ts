@@ -106,8 +106,10 @@ export interface IRuntimePort {
   provision(spec: IUnitSpec): Promise<IUnitStatus>;
   /** Starts a provisioned unit with its secrets. Refused while the guard is not verified. */
   start(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IUnitStatus>;
-  /** Checks inference from the running candidate with its own identity and network. */
-  verifyProvider(spec: IUnitSpec): Promise<void>;
+  /** Discards isolated checks left by an interrupted host before recovering accounts. */
+  recoverProviderChecks(): Promise<void>;
+  /** Checks inference on the account network without attaching its volume or launching the agent. */
+  verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void>;
   /** Stops a unit and keeps its state. */
   stop(account: string): Promise<void>;
   /** Removes everything of the unit and verifies nothing remains. An absent unit is fine. */
