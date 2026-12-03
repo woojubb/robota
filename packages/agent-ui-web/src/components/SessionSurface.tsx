@@ -154,6 +154,7 @@ export function SessionSurface({
 }): React.ReactElement {
   // An observer sees the session but changes nothing; the host stays the authority, this is presentation.
   const readOnly = state.role === 'observe';
+  const openingChat = state.openingChat === true;
   const connected = state.status === 'connected' && state.sessionReady !== false;
   const connectionStatus = state.status === 'connected' && !connected ? 'connecting' : state.status;
   const composerSessionId = sessionBoundComposer ? state.sessionStatus?.sessionId : undefined;
@@ -359,6 +360,7 @@ export function SessionSurface({
               <ConnectionBanner
                 status={connectionStatus}
                 connectionLost={state.connectionLost ?? false}
+                openingChat={openingChat}
                 onReconnect={onReconnect}
                 onHostedRetry={onHostedRetry}
               />
@@ -425,6 +427,7 @@ export function SessionSurface({
                       connected &&
                       (!sessionBoundComposer || composerSessionId !== undefined)
                     }
+                    openingChat={openingChat}
                     running={state.isThinking}
                     onStop={() =>
                       state.send({
