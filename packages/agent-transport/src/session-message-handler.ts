@@ -455,9 +455,30 @@ function handleSessionControlMessage(
           deliver({ type: 'protocol_error', message: error.message, ...request });
         },
       );
+  } else if (
+    msg.sessionId !== undefined &&
+    msg.sessionId !== session.getStatusSnapshot().sessionId
+  ) {
+    deliver({
+      type: 'protocol_error',
+      message: 'The active chat changed. Try in the intended chat.',
+    });
   } else if (msg.type === 'abort') {
     session.abort();
   } else {
+    if (
+      (msg.pendingRevision !== undefined &&
+        msg.pendingRevision !== session.getPendingQueueRevision?.()) ||
+      (msg.edit &&
+        (session.getPendingCount() !== 1 || session.getPendingHasTextAttachments?.() === true))
+    ) {
+      deliver({
+        type: 'protocol_error',
+        message: 'The queued messages changed. Check the queue and try again.',
+      });
+      deliver(pendingFrame(session));
+      return;
+    }
     session.cancelQueue();
   }
 }

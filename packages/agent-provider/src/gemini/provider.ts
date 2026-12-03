@@ -216,6 +216,10 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
    * environment, so the answer is what the client will actually do.
    */
   canPropagateTraceContext(): boolean {
+    return this.usesVerifiedGeminiEndpoint();
+  }
+
+  private usesVerifiedGeminiEndpoint(): boolean {
     if (this.executor || !this.client) return false;
     if ((this.client as { vertexai?: unknown }).vertexai === true) return false;
     if (hasGeminiBaseUrlOverride(this.client)) return false;
@@ -380,8 +384,8 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
     return GEMINI_CAPABILITY_TABLE;
   }
 
-  override effortTable(): IProviderModelEffortTable {
-    return GEMINI_MODEL_EFFORT_TABLE;
+  override effortTable(): IProviderModelEffortTable | undefined {
+    return this.usesVerifiedGeminiEndpoint() ? GEMINI_MODEL_EFFORT_TABLE : undefined;
   }
 
   override supportsTools(): boolean {

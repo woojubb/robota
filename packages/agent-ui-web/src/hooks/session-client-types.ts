@@ -146,6 +146,7 @@ export interface IQueuedPrompt {
   text: string;
   count: number;
   hasAttachments?: boolean;
+  revision?: string;
 }
 
 export interface ISessionNotice {

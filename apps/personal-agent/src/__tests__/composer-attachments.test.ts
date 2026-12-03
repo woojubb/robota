@@ -73,6 +73,11 @@ describe('browser text attachments over Personal Agent WebSocket', () => {
     try {
       await owner.request({ type: 'submit', prompt: 'Hold this turn.' }, 'user_message');
       await expect.poll(() => harness.model.requests).toHaveLength(1);
+      const oldPending = await owner.request(
+        { type: 'submit', sessionId: status.sessionId, prompt: 'Earlier plain queue entry.' },
+        'pending',
+      );
+      expect(typeof oldPending.pendingRevision).toBe('string');
       const pending = await owner.request(
         {
           type: 'submit',
@@ -88,6 +93,29 @@ describe('browser text attachments over Personal Agent WebSocket', () => {
         pendingHasTextAttachments: true,
       });
       expect(JSON.stringify(pending)).not.toContain(MAIN_TEXT);
+      expect(pending.pendingRevision).not.toBe(oldPending.pendingRevision);
+      const stale = await owner.request(
+        {
+          type: 'cancel-queue',
+          sessionId: status.sessionId,
+          pendingRevision: oldPending.pendingRevision,
+          edit: true,
+        },
+        'protocol_error',
+      );
+      expect(stale.message).toMatch(/queued messages changed/u);
+      expect(await owner.request({ type: 'get-pending' }, 'pending')).toMatchObject(pending);
+      expect(
+        await owner.request(
+          {
+            type: 'cancel-queue',
+            sessionId: status.sessionId,
+            pendingRevision: pending.pendingRevision,
+            edit: true,
+          },
+          'protocol_error',
+        ),
+      ).toMatchObject(stale);
     } finally {
       finish();
     }
@@ -113,6 +141,9 @@ describe('browser text attachments over Personal Agent WebSocket', () => {
       'command_result',
     );
     expect(stale).toMatchObject({ requestId: 'stale-mode', success: false });
+    expect(
+      await owner.request({ type: 'cancel-queue', sessionId: first.sessionId }, 'protocol_error'),
+    ).toMatchObject({ message: expect.stringContaining('active chat changed') });
     expect(
       (await owner.request({ type: 'get-status' }, 'session_status')).status.permissionMode,
     ).toBe(second.permissionMode);

@@ -187,6 +187,8 @@ export class SessionSlot<
     this.currentSession.getPendingCount(...args);
   getPendingHasTextAttachments = (): boolean =>
     this.currentSession.getPendingHasTextAttachments?.() ?? false;
+  getPendingQueueRevision = (): string | undefined =>
+    this.currentSession.getPendingQueueRevision?.();
   getActiveDriverId: IInteractiveSession['getActiveDriverId'] = (...args) =>
     this.currentSession.getActiveDriverId(...args);
   getMessages: IInteractiveSession['getMessages'] = (...args) =>

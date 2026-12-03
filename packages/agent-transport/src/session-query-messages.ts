@@ -119,11 +119,13 @@ function readExecutionDetail(
 export function pendingFrame(
   session: IProtocolSession,
 ): Extract<TServerMessage, { type: 'pending' }> {
+  const pendingRevision = session.getPendingQueueRevision?.();
   return {
     type: 'pending',
     pending: session.getPendingPrompt(),
     pendingCount: session.getPendingCount(),
     ...(session.getPendingHasTextAttachments?.() === true && { pendingHasTextAttachments: true }),
+    ...(pendingRevision !== undefined && { pendingRevision }),
   };
 }
 

@@ -166,7 +166,7 @@ const ComposerInstance = forwardRef<
     onStop: () => void;
     /** The prompt queued behind the running turn, or null when none is queued. */
     queued: IQueuedPrompt | null;
-    onCancelQueue: () => void;
+    onCancelQueue: (edit?: boolean) => void;
     /**
      * Opens the host's native multi-file dialog with real filesystem paths — present only on the
      * desktop app. Its absence means the attach button falls back to a plain HTML file
@@ -488,7 +488,7 @@ const ComposerInstance = forwardRef<
   const editQueued = (): void => {
     if (!queued || queued.hasAttachments) return;
     setDraft(queued.text);
-    onCancelQueue();
+    onCancelQueue(true);
   };
 
   return (
@@ -539,7 +539,7 @@ const ComposerInstance = forwardRef<
               )}
               <button
                 type="button"
-                onClick={onCancelQueue}
+                onClick={() => onCancelQueue()}
                 className="flex-shrink-0 rounded-lg px-2 py-1 text-muted-foreground hover:bg-hover hover:text-foreground"
               >
                 Remove
@@ -548,7 +548,7 @@ const ComposerInstance = forwardRef<
           ) : (
             <button
               type="button"
-              onClick={onCancelQueue}
+              onClick={() => onCancelQueue()}
               className="flex-shrink-0 rounded-lg px-2 py-1 text-muted-foreground hover:bg-hover hover:text-foreground"
             >
               Remove all

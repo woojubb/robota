@@ -654,6 +654,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
                   text: msg.pending,
                   count: msg.pendingCount ?? 1,
                   ...(msg.pendingHasTextAttachments === true && { hasAttachments: true }),
+                  ...(msg.pendingRevision !== undefined && { revision: msg.pendingRevision }),
                 },
           );
           break;

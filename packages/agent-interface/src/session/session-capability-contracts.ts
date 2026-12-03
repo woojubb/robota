@@ -86,6 +86,8 @@ export interface ISessionExecutionState {
   getPendingPrompt(): string | null;
   getPendingCount(): number;
   getPendingHasTextAttachments?(): boolean;
+  /** Changes whenever the visible pending entries change. */
+  getPendingQueueRevision?(): string | undefined;
 }
 
 export interface ISessionDriverAttribution {

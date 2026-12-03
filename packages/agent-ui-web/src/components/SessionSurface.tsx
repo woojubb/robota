@@ -418,13 +418,29 @@ export function SessionSurface({
                       (!sessionBoundComposer || composerSessionId !== undefined)
                     }
                     running={state.isThinking}
-                    onStop={() => state.send({ type: 'abort' })}
+                    onStop={() =>
+                      state.send({
+                        type: 'abort',
+                        ...(composerSessionId !== undefined && { sessionId: composerSessionId }),
+                      })
+                    }
                     queued={state.queuedPrompt}
                     pickFiles={pickFiles}
                     getPathForFile={getPathForFile}
                     browserTextAttachments={browserTextAttachments}
-                    onCancelQueue={() => {
-                      state.send({ type: 'cancel-queue' });
+                    onCancelQueue={(edit) => {
+                      const pendingRevision = state.queuedPrompt?.revision;
+                      if (
+                        sessionBoundComposer &&
+                        (composerSessionId === undefined || pendingRevision === undefined)
+                      )
+                        return;
+                      state.send({
+                        type: 'cancel-queue',
+                        ...(composerSessionId !== undefined && { sessionId: composerSessionId }),
+                        ...(pendingRevision !== undefined && { pendingRevision }),
+                        ...(edit === true && { edit }),
+                      });
                       // No push confirms a cleared queue (unlike a resolved prompt); ask, so the row
                       // reliably disappears instead of trusting the clear went through.
                       state.send({ type: 'get-pending' });
