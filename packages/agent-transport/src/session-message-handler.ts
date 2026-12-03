@@ -38,6 +38,7 @@ import {
 } from './session-query-messages.js';
 import { handleSettingsMessage, isSettingsMessage } from './settings-messages.js';
 import { handleSurfaceRoleMessage } from './surface-role.js';
+import { readTextAttachments } from './submit-attachments.js';
 import { handleUsageQueryMessage } from './usage-messages.js';
 
 import type { TOutboundDeliver } from './outbound-delivery.js';
@@ -87,6 +88,8 @@ export interface ISessionMessageHandlerOptions {
   sessionDirectory?: ISessionDirectory;
   /** Host-owned read/write for the GUI Settings screen. */
   settingsReporter?: ISettingsReporter;
+  /** Accept bounded browser text uploads on this product's admitted connections. */
+  textAttachmentsEnabled?: boolean;
   /**
    * Carrier-decided, like `role` — whether THIS carrier's connections are
    * provably on this machine. The loopback WS carrier is `'local'`; the device-mesh/WebRTC carrier
@@ -156,6 +159,7 @@ export function createSessionMessageHandler(options: ISessionMessageHandlerOptio
       signal: connection.signal,
       ...(options.maxFrameBytes !== undefined ? { maxFrameBytes: options.maxFrameBytes } : {}),
     },
+    options.textAttachmentsEnabled,
   );
 
   return { onMessage, cleanup };
@@ -172,6 +176,7 @@ function createMessageHandler(
   settingsReporter?: ISettingsReporter,
   commandSurfaceLocality?: TCommandSurfaceLocality,
   appMessages?: IAppMessageOptions,
+  textAttachmentsEnabled = false,
 ): (data: string) => void {
   return (data: string): void => {
     const msg = parseClientMessage(data, deliver);
@@ -188,6 +193,7 @@ function createMessageHandler(
       settingsReporter,
       commandSurfaceLocality,
       appMessages,
+      textAttachmentsEnabled,
     );
   };
 }
@@ -213,6 +219,7 @@ export function handleClientMessage(
   settingsReporter?: ISettingsReporter,
   commandSurfaceLocality?: TCommandSurfaceLocality,
   appMessages?: IAppMessageOptions,
+  textAttachmentsEnabled = false,
 ): void {
   if (handleUsageQueryMessage(session, deliver, msg, reporters)) {
     return;
@@ -234,7 +241,15 @@ export function handleClientMessage(
     return;
   }
   if (isSessionControlMessage(msg)) {
-    handleSessionControlMessage(session, deliver, msg, driverId, surface, commandSurfaceLocality);
+    handleSessionControlMessage(
+      session,
+      deliver,
+      msg,
+      driverId,
+      surface,
+      commandSurfaceLocality,
+      textAttachmentsEnabled,
+    );
     return;
   }
   if (isLoopControlMessage(msg)) {
@@ -345,6 +360,7 @@ function handleSessionControlMessage(
   driverId?: TDriverId,
   surface?: TUsageSurface,
   commandSurfaceLocality?: TCommandSurfaceLocality,
+  textAttachmentsEnabled = false,
 ): void {
   if (msg.type === 'submit') {
     // A TYPE check, not a falsy one: `{}`, `[]`, `42` and `true` are truthy
@@ -355,15 +371,46 @@ function handleSessionControlMessage(
       deliver({ type: 'protocol_error', message: 'prompt must be a non-empty string' });
       return;
     }
+    if (
+      (msg.sessionId !== undefined || msg.textAttachments !== undefined) &&
+      (typeof msg.sessionId !== 'string' || msg.sessionId !== session.getStatusSnapshot().sessionId)
+    ) {
+      deliver({
+        type: 'protocol_error',
+        message: 'The active chat changed. Send the message in the intended chat.',
+      });
+      return;
+    }
+    let textAttachments;
+    if (msg.textAttachments !== undefined) {
+      if (!textAttachmentsEnabled) {
+        deliver({ type: 'protocol_error', message: 'This chat does not accept file uploads.' });
+        return;
+      }
+      try {
+        textAttachments = readTextAttachments(msg.textAttachments);
+      } catch (error) {
+        deliver({
+          type: 'protocol_error',
+          message: error instanceof Error ? error.message : 'Invalid text attachment.',
+        });
+        return;
+      }
+    }
+    const displayInput =
+      textAttachments === undefined
+        ? undefined
+        : `${msg.prompt}\n\nAttached files: ${textAttachments.map((file) => file.name).join(', ')}`;
     // Attribute this remote turn to the SERVER-ASSIGNED driver id (never a client-sent one).
     const submitOptions = {
       ...(driverId ? { driverId } : {}),
       ...(surface ? { surface } : {}),
+      ...(textAttachments !== undefined && { textAttachments }),
     };
     session
       .submit(
         msg.prompt,
-        undefined,
+        displayInput,
         undefined,
         Object.keys(submitOptions).length > 0 ? submitOptions : undefined,
       )
@@ -379,26 +426,65 @@ function handleSessionControlMessage(
       deliver({ type: 'protocol_error', message: 'name is required', ...request });
       return;
     }
+    if (msg.sessionId !== undefined && msg.sessionId !== session.getStatusSnapshot().sessionId) {
+      deliver({
+        type: 'command_result',
+        name: msg.name,
+        message: 'The active chat changed. Apply this choice in the intended chat.',
+        success: false,
+        ...request,
+      });
+      return;
+    }
     // A transport-origin command is tagged `'remote'` (optional policy, allow-by-default).
     // The SERVER-ASSIGNED driver id is the command origin — intents route back here.
-    session.executeCommand(msg.name, msg.args ?? '', 'remote', driverId, commandSurfaceLocality).then(
-      (result) => {
-        deliver({
-          type: 'command_result',
-          name: msg.name,
-          message: result?.message ?? `Unknown command: ${msg.name}`,
-          success: result?.success ?? false,
-          data: result?.data,
-          ...request,
-        });
-      },
-      (error: Error) => {
-        deliver({ type: 'protocol_error', message: error.message, ...request });
-      },
-    );
+    session
+      .executeCommand(msg.name, msg.args ?? '', 'remote', driverId, commandSurfaceLocality)
+      .then(
+        (result) => {
+          deliver({
+            type: 'command_result',
+            name: msg.name,
+            message: result?.message ?? `Unknown command: ${msg.name}`,
+            success: result?.success ?? false,
+            data: result?.data,
+            ...request,
+          });
+        },
+        (error: Error) => {
+          deliver({ type: 'protocol_error', message: error.message, ...request });
+        },
+      );
+  } else if (
+    msg.sessionId !== undefined &&
+    msg.sessionId !== session.getStatusSnapshot().sessionId
+  ) {
+    deliver({
+      type: 'protocol_error',
+      message: 'The active chat changed. Try in the intended chat.',
+    });
   } else if (msg.type === 'abort') {
     session.abort();
   } else {
+    const hasFiles = session.getPendingHasTextAttachments?.() === true;
+    const scoped =
+      msg.sessionId !== undefined ||
+      msg.pendingRevision !== undefined ||
+      (textAttachmentsEnabled && hasFiles);
+    if (
+      (scoped &&
+        (typeof msg.sessionId !== 'string' ||
+          typeof msg.pendingRevision !== 'string' ||
+          msg.pendingRevision !== session.getPendingQueueRevision?.())) ||
+      (msg.edit && (session.getPendingCount() !== 1 || hasFiles))
+    ) {
+      deliver({
+        type: 'protocol_error',
+        message: 'The queued messages changed. Check the queue and try again.',
+      });
+      deliver(pendingFrame(session));
+      return;
+    }
     session.cancelQueue();
   }
 }

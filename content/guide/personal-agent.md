@@ -56,6 +56,11 @@ Alt+Up/Down on it, to move it). On a narrow screen it opens from the menu button
 | **Search** (foot of the menu)                                | Find anything in your library.                                                                                                                                                            |
 | **Settings** (gear) and **New chat** (pen), foot of the menu | Model, browser, where your data lives; a fresh chat.                                                                                                                                      |
 
+Use **Attach files** in a chat to select UTF-8 text files, such as text, Markdown or CSV. You can send
+up to eight files, with a 64 KB limit per file and a 256 KB total. The selected model receives the text
+when you send the message. Removing an unsent attachment or switching chats discards that selection.
+Images, PDFs and other binary files are not supported by this picker.
+
 ## What keeps it safe
 
 - **It asks before consequential actions.** Anything that would send data to a site (a form, a

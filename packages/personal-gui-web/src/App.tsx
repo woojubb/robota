@@ -132,8 +132,16 @@ function Shell({
   };
 
   // The open side chat: a new one (with the main chat's latest turns to offer) or a listed one.
+  const mainSessionId = chat.sessionStatus?.sessionId;
+  const sideKey = useRef(0);
   const [side, setSide] = useState<
-    { readonly key: number; readonly resumeId?: string; readonly context?: string } | undefined
+    | {
+        readonly key: number;
+        readonly resumeId?: string;
+        readonly context?: string;
+        readonly parentId?: string;
+      }
+    | undefined
   >(undefined);
   const [sideChats, setSideChats] = useState<readonly ISideChatView[]>([]);
   const reloadSideChats = useCallback(async () => {
@@ -151,23 +159,28 @@ function Shell({
   const openSide = (resumeId?: string): void => {
     show('chat');
     setBrowserOpen(false);
-    // The side chat records the chat it was started beside, so the listing has to be current.
-    chat.requestSessions();
-    const context = resumeId === undefined ? recentTurns(chat.messages) : undefined;
+    const savedParent = sideChats.find((entry) => entry.id === resumeId)?.parentId;
+    const parentId = resumeId === undefined ? mainSessionId : savedParent;
+    const context =
+      resumeId === undefined && mainSessionId !== undefined
+        ? recentTurns(chat.messages)
+        : undefined;
     setSide({
-      key: Date.now(),
+      key: ++sideKey.current,
       ...(resumeId !== undefined && { resumeId }),
       ...(context !== undefined && { context }),
+      ...(parentId !== undefined && { parentId }),
     });
   };
+  const sideParentId = side?.parentId;
+  const canBringBack = sideParentId !== undefined && mainSessionId === sideParentId;
   const sideStarted = useCallback(
     async (sessionId: string, title: string): Promise<string | undefined> => {
-      const parentId = chat.sessionListing?.currentSessionId;
       try {
         const { sideChat } = await api.recordSideChat({
           id: sessionId,
           title,
-          ...(parentId !== undefined && { parentId }),
+          ...(sideParentId !== undefined && { parentId: sideParentId }),
         });
         await reloadSideChats();
         // The record's fallback title marks a question it would not keep: the session keeps its name.
@@ -176,7 +189,7 @@ function Shell({
         return undefined;
       }
     },
-    [api, chat.sessionListing, reloadSideChats],
+    [api, sideParentId, reloadSideChats],
   );
   // A space's opening goes into an empty chat: the current one if it is empty, else a new one, sent
   // once the new chat is current (its conversation starts empty).
@@ -198,8 +211,14 @@ function Shell({
     chat.newSession?.();
   };
   const bringBack = (text: string): void => {
+    if (
+      sideParentId === undefined ||
+      !canBringBack ||
+      chat.isBoundToSession?.(sideParentId) !== true
+    )
+      return;
     show('chat');
-    chat.send({ type: 'submit', prompt: `From my side chat:\n\n${text}` });
+    chat.send({ type: 'submit', sessionId: sideParentId, prompt: `From my side chat:\n\n${text}` });
   };
   const [openPage, setOpenPage] = useState<string | undefined>(undefined);
   const [openGoal, setOpenGoal] = useState<string | undefined>(undefined);
@@ -291,6 +310,8 @@ function Shell({
               surface="web"
               draftMode="persistent"
               onOpenModelSettings={() => show('settings')}
+              browserTextAttachments
+              sessionBoundComposer
             />
             {side === undefined && !browserOpen && (
               <button
@@ -319,8 +340,10 @@ function Shell({
             <SideChat
               key={side.key}
               wsUrl={wsUrl}
+              {...(mainSessionId !== undefined && { mainSessionId })}
               {...(side.resumeId !== undefined && { resumeId: side.resumeId })}
               {...(side.context !== undefined && { context: side.context })}
+              canBringBack={canBringBack && chat.status === 'connected'}
               onStarted={sideStarted}
               onBringBack={bringBack}
               onClose={() => setSide(undefined)}

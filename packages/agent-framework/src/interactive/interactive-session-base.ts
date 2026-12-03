@@ -112,6 +112,15 @@ export abstract class InteractiveSessionBase {
   getPendingPrompt(): string | null {
     return this.execCtrl.pendingPrompt;
   }
+  getPendingHasTextAttachments(): boolean {
+    return this.execCtrl.pending.contents.some(({ options }) =>
+      Boolean(options.textAttachments?.length),
+    );
+  }
+  getPendingQueueRevision(): string | undefined {
+    const entries = this.execCtrl.pending.contents;
+    return entries.length > 0 ? entries.map(({ turnId }) => turnId).join('/') : undefined;
+  }
   getStreamingText(): string {
     return this.execCtrl.streamingText;
   }

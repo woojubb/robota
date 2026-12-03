@@ -47,7 +47,7 @@ export type {
   TProjectMemoryRead,
   TProjectStatusRead,
 } from './session-project-contracts.js';
-export type { ISessionProjectRead } from './session-capability-contracts.js';
+export type { ISessionProjectRead, ISessionQueueInspection } from './session-capability-contracts.js';
 // ── Interactive-session contracts ────────────────────────────
 export type {
   IInteractiveSession,
@@ -151,6 +151,12 @@ export type {
 // ── Driver identity + driver-routed event contracts ─────────
 // Co-drive driver-id constants (values, not types).
 export { OWNER_DRIVER_ID, AGENT_DRIVER_ID } from './driver-contracts.js';
+export {
+  TEXT_ATTACHMENT_LIMITS,
+  isAttachmentText,
+  validAttachmentName,
+} from './text-attachments.js';
+export type { ITextAttachment } from './text-attachments.js';
 export type {
   TDriverId,
   ISubmitOptions,

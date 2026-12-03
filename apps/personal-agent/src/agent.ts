@@ -11,7 +11,11 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { createSessionCommandModule } from '@robota-sdk/agent-product/command';
+import {
+  createEffortCommandModule,
+  createModeCommandModule,
+  createSessionCommandModule,
+} from '@robota-sdk/agent-product/command';
 import { createAgentRuntime } from '@robota-sdk/agent-framework';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
@@ -130,8 +134,17 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
     ...(options.model !== undefined && { model: options.model }),
     ...(options.tools !== undefined && { additionalTools: [...options.tools] }),
   };
-  const chatRecipe = (): SessionRecipe =>
-    runtime.sessionRecipe({
+  const effort =
+    options.model === undefined
+      ? undefined
+      : options.provider.effortTable?.()?.models[options.model];
+  const chatCommands = [
+    ...runtime.commandModules,
+    createModeCommandModule(['plan', 'default', 'acceptEdits']),
+    createEffortCommandModule(effort ?? null),
+  ];
+  const chatRecipe = (): SessionRecipe => ({
+    ...runtime.sessionRecipe({
       ...base,
       ...(options.chatTools !== undefined && {
         additionalTools: [...(options.tools ?? []), ...options.chatTools],
@@ -139,7 +152,9 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
       permissionMode: options.permissionMode ?? 'acceptEdits',
       deniedTools: [...PERSONAL_WITHHELD_TOOLS, ...PERSONAL_RUN_ONLY_TOOLS],
       ...(options.instructions !== undefined && { appendSystemPrompt: options.instructions }),
-    });
+    }),
+    commandModules: chatCommands,
+  });
   const goalSessionStore = createPersonalGoalSessionStore(options.stateDir, options.owedRedactions);
   /** Sessions `openSession` made that may still be running; weak, so a finished one is simply gone. */
   const opened = new Set<WeakRef<TPersonalSession>>();

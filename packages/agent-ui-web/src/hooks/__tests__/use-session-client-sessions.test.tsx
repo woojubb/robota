@@ -7,7 +7,7 @@
 
 import { renderHook } from '../../testing/product-provider.js';
 import { act } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { rememberSessionForRestore } from '../use-session-directory.js';
 import { useSessionClient } from '../useSessionClient.js';
@@ -17,7 +17,7 @@ import type { TClientMessage, TServerMessage } from '@robota-sdk/agent-transport
 
 afterEach(() => window.sessionStorage.clear());
 
-function setup(): {
+function setup(options?: Parameters<typeof useSessionClient>[1]): {
   result: { current: ReturnType<typeof useSessionClient> };
   deliver: (msg: TServerMessage) => void;
   connect: () => void;
@@ -32,7 +32,7 @@ function setup(): {
     onStatusChange = callbacks.onStatusChange;
     return { connect: () => {}, disconnect: () => {}, send: (message) => wire.push(message) };
   };
-  const { result } = renderHook(() => useSessionClient(makeClient));
+  const { result } = renderHook(() => useSessionClient(makeClient, options));
   return {
     result,
     wire,
@@ -61,10 +61,85 @@ function changeRequestId(wire: readonly TClientMessage[], index: number): string
 const listing = (currentSessionId: string) => ({
   currentSessionId,
   sessions: [
-    { id: 'a', cwd: '/w', updatedAt: '2026-09-26T00:00:00.000Z', messageCount: 2, preview: 'first' },
-    { id: 'b', cwd: '/w', updatedAt: '2026-09-25T00:00:00.000Z', messageCount: 4, preview: 'second' },
+    {
+      id: 'a',
+      cwd: '/w',
+      updatedAt: '2026-09-26T00:00:00.000Z',
+      messageCount: 2,
+      preview: 'first',
+    },
+    {
+      id: 'b',
+      cwd: '/w',
+      updatedAt: '2026-09-25T00:00:00.000Z',
+      messageCount: 4,
+      preview: 'second',
+    },
   ],
   unreadableSessionIds: ['broken'],
+});
+
+describe('connection-owned session selection', () => {
+  it('leaves the main restore key alone and waits for the switch event, not a different listing', async () => {
+    const { result, wire, connect, deliver } = setup({ restoreSession: false });
+    rememberSessionForRestore('test-product', 'saved-main');
+    connect();
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: listing('primary') });
+    expect(result.current.boundSessionId).toBe('primary');
+    expect(wire.some((message) => message.type === 'switch-session')).toBe(false);
+
+    const resolution = vi.fn();
+    let opened!: Promise<string>;
+    act(() => {
+      opened = result.current.selectSession();
+      void opened.then(resolution);
+      result.current.requestSessions();
+    });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: listing('other') });
+    await Promise.resolve();
+    expect(resolution).not.toHaveBeenCalled();
+
+    deliver({ type: 'session_switched', event: { sessionId: 'created-side' } });
+    await expect(opened).resolves.toBe('created-side');
+    expect(result.current.isBoundToSession('created-side')).toBe(true);
+    expect(window.sessionStorage.getItem('test-product.restoreSessionId')).toBe('saved-main');
+  });
+
+  it('loses its confirmation on disconnect and does not resolve a refused or mismatched switch', async () => {
+    const { result, wire, connect, deliver, drop } = setup({ restoreSession: false });
+    connect();
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: listing('primary') });
+    let opened!: Promise<string>;
+    act(() => {
+      opened = result.current.selectSession('saved-side');
+    });
+    const closed = expect(opened).rejects.toThrow(/connection closed/iu);
+    drop();
+    await closed;
+    expect(result.current.isBoundToSession('primary')).toBe(false);
+
+    connect();
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: listing('primary') });
+    act(() => {
+      opened = result.current.selectSession('saved-side');
+    });
+    const refused = expect(opened).rejects.toThrow(/pending prompt/iu);
+    deliver({
+      type: 'session_change_failed',
+      requestId: changeRequestId(wire, 1),
+      code: 'prompt_pending',
+      message: 'Answer the pending prompt.',
+    });
+    await refused;
+
+    act(() => {
+      opened = result.current.selectSession('saved-side');
+    });
+    const mismatched = expect(opened).rejects.toThrow(/different session/iu);
+    deliver({ type: 'session_switched', event: { sessionId: 'wrong' } });
+    await mismatched;
+    expect(result.current.isBoundToSession('saved-side')).toBe(false);
+  });
 });
 
 describe('session list, start and switch in the GUI reducer', () => {
@@ -177,7 +252,12 @@ describe('session list, start and switch in the GUI reducer', () => {
     act(() => result.current.send({ type: 'command', name: 'resume' }));
 
     deliver({ type: 'ui_intent', event: { intent: { type: 'show-session-picker' } } });
-    deliver({ type: 'command_result', name: 'resume', message: 'Opening session picker...', success: true });
+    deliver({
+      type: 'command_result',
+      name: 'resume',
+      message: 'Opening session picker...',
+      success: true,
+    });
 
     expect(result.current.sessionSidebarOpen).toBe(true);
     expect(result.current.messages).toEqual([]);
@@ -194,7 +274,12 @@ describe('session list, start and switch in the GUI reducer', () => {
     });
     act(() => result.current.send({ type: 'command', name: 'resume' }));
     deliver({ type: 'ui_intent', event: { intent: { type: 'show-session-picker' } } });
-    deliver({ type: 'command_result', name: 'resume', message: 'Opening session picker...', success: true });
+    deliver({
+      type: 'command_result',
+      name: 'resume',
+      message: 'Opening session picker...',
+      success: true,
+    });
 
     expect(result.current.messages.at(-1)).toMatchObject({
       role: 'command',
@@ -222,13 +307,23 @@ describe('session list, start and switch in the GUI reducer', () => {
     // A still-genuinely-unsupported intent: every intent with a real GUI screen (session picker,
     // settings, plugin manager, agent switcher) now suppresses the reply's conversation card by
     // design, so this generic in-flight-pairing test needs one that still does not.
-    deliver({ type: 'ui_intent', event: { intent: { type: 'show-theme-picker' } } } as TServerMessage);
+    deliver({
+      type: 'ui_intent',
+      event: { intent: { type: 'show-theme-picker' } },
+    } as TServerMessage);
     act(() => result.current.switchSession('b'));
     deliver({ type: 'protocol_error', message: 'Stop the running turn first.' });
     // The refusal is a toast; the agent command still awaits its own reply.
-    expect(result.current.sessionNotices.at(-1)).toMatchObject({ message: 'Stop the running turn first.' });
+    expect(result.current.sessionNotices.at(-1)).toMatchObject({
+      message: 'Stop the running turn first.',
+    });
     expect(result.current.messages).toEqual([]);
-    deliver({ type: 'command_result', name: 'agent', message: 'Opening agent switcher...', success: true });
+    deliver({
+      type: 'command_result',
+      name: 'agent',
+      message: 'Opening agent switcher...',
+      success: true,
+    });
     expect(result.current.messages).toEqual([
       expect.objectContaining({ role: 'command', name: 'agent', tone: 'info' }),
     ]);
@@ -268,7 +363,10 @@ describe('a refused session change and a pool-capable host', () => {
     // A still-genuinely-unsupported intent: every intent with a real GUI screen (session picker,
     // settings, plugin manager, agent switcher) now suppresses the reply's conversation card by
     // design, so this generic in-flight-pairing test needs one that still does not.
-    deliver({ type: 'ui_intent', event: { intent: { type: 'show-theme-picker' } } } as TServerMessage);
+    deliver({
+      type: 'ui_intent',
+      event: { intent: { type: 'show-theme-picker' } },
+    } as TServerMessage);
     act(() => result.current.switchSession('b'));
     deliver({
       type: 'session_change_failed',
@@ -416,7 +514,11 @@ describe("remembering the session across a desktop Reconnect's reload", () => {
   it("the person's own reload returns to the session that was open", () => {
     const first = setup();
     first.connect();
-    first.deliver({ type: 'sessions', requestId: lastListRequest(first.wire), listing: liveListing('a') });
+    first.deliver({
+      type: 'sessions',
+      requestId: lastListRequest(first.wire),
+      listing: liveListing('a'),
+    });
     act(() => first.result.current.switchSession('b'));
     first.deliver({ type: 'session_switched', event: { sessionId: 'b' } });
     expect(window.sessionStorage.getItem(RESTORE_KEY)).toBe('b');
@@ -458,7 +560,12 @@ describe('renaming and deleting a row from the list', () => {
     act(() => result.current.renameSessionInList('b', 'New name'));
     const rename = wire.filter((m) => m.type === 'rename-session').at(-1);
     if (rename?.type !== 'rename-session') throw new Error('expected a rename-session message');
-    expect(rename).toEqual({ type: 'rename-session', sessionId: 'b', name: 'New name', requestId: rename.requestId });
+    expect(rename).toEqual({
+      type: 'rename-session',
+      sessionId: 'b',
+      name: 'New name',
+      requestId: rename.requestId,
+    });
 
     deliver({
       type: 'session_renamed_in_list',

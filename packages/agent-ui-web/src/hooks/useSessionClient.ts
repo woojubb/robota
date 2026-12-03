@@ -55,6 +55,7 @@ import type {
 } from '@robota-sdk/agent-interface/session';
 import type { IExecutionWorkspaceSnapshot } from '@robota-sdk/agent-interface/execution';
 import type { TServerMessage, TSessionSurfaceRole } from '@robota-sdk/agent-transport';
+import type { ISessionBindingAccess } from './use-session-directory.js';
 
 export type {
   IActiveTool,
@@ -267,10 +268,17 @@ function buildConversationEntriesFromDisplaySegments(
   return entries;
 }
 
+interface ISessionClientOptions {
+  /** Independent panels own their selection and never consume or write the shared restore key. */
+  readonly restoreSession?: boolean;
+}
+
 export function useSessionClient<TStatus extends string = TConnectionStatus>(
   makeClient: TMakeSessionClient<TStatus>,
-): IWsSessionState<TStatus> {
+  { restoreSession = true }: ISessionClientOptions = {},
+): IWsSessionState<TStatus> & ISessionBindingAccess & { connectionEpoch: number } {
   const [status, setStatus] = useState<TStatus>('disconnected' as TStatus);
+  const [connectionEpoch, setConnectionEpoch] = useState(0);
   // The app-view requests read this to refuse at once when no connection exists to answer them.
   const statusRef = useRef<TStatus>('disconnected' as TStatus);
   // The role the host gave this connection; null until it answers and again once the connection drops.
@@ -451,10 +459,16 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
    * not pass one of those two through here.
    */
   const sendCommandSilently = useCallback(
-    (name: string, args?: string): void => {
+    (name: string, args?: string, sessionId?: string): void => {
       const requestId = nextSilentCommandRequestId();
       silentCommandRequestIdsRef.current.add(requestId);
-      send({ type: 'command', name, requestId, ...(args ? { args } : {}) });
+      send({
+        type: 'command',
+        name,
+        requestId,
+        ...(args ? { args } : {}),
+        ...(sessionId !== undefined && { sessionId }),
+      });
     },
     [send],
   );
@@ -475,8 +489,10 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     canListSessions,
     markCurrent,
     armRestore,
+    clearBinding,
+    refuseSelection,
     ...sessionDirectoryState
-  } = useSessionDirectoryState(send, isObserving);
+  } = useSessionDirectoryState(send, isObserving, restoreSession);
   const { requestSessions, setSessionSidebarOpen } = sessionDirectoryState;
   const { handleSettingsMessage, openSettings, refreshSettings, ...settingsState } =
     useSettingsState(send);
@@ -632,7 +648,14 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         // and removable (`cancel-queue`). `pending: null` means nothing waits; the row disappears.
         case 'pending': {
           setQueuedPrompt(
-            msg.pending === null ? null : { text: msg.pending, count: msg.pendingCount ?? 1 },
+            msg.pending === null
+              ? null
+              : {
+                  text: msg.pending,
+                  count: msg.pendingCount ?? 1,
+                  ...(msg.pendingHasTextAttachments === true && { hasAttachments: true }),
+                  ...(msg.pendingRevision !== undefined && { revision: msg.pendingRevision }),
+                },
           );
           break;
         }
@@ -793,6 +816,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
             break;
           }
           settleSessionChange(msg.requestId);
+          refuseSelection(msg.message, msg.requestId);
           setSessionNotices((previous) => [
             ...previous,
             { id: nextId(), kind: 'session-change-refused', message: msg.message },
@@ -837,6 +861,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           if (sessionChangesInFlightRef.current > 0) {
             // A host older than `session_change_failed` refuses a session change with this.
             settleSessionChange();
+            refuseSelection(msg.message);
             setSessionNotices((previous) => [
               ...previous,
               { id: nextId(), kind: 'protocol-error', message: msg.message },
@@ -1008,6 +1033,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       requestSchedules,
       requestSessions,
       resolveSwitchResult,
+      refuseSelection,
       rejectPendingAppRequests,
       send,
       setSessionSidebarOpen,
@@ -1031,10 +1057,13 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   }, []);
 
   useEffect(() => {
+    let disposed = false;
     const onStatusChange = (next: TStatus): void => {
+      if (disposed) return;
       statusRef.current = next;
       setStatus(next);
       if (next !== 'connected') {
+        clearBinding();
         roleRef.current = null;
         setRole(null);
         // A turn that ends while disconnected may send no end frame here. A waiting read stays: a
@@ -1054,6 +1083,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       }
       // Every client learns what it can offer and what is in effect as soon as it is attached.
       if (next === 'connected') {
+        setConnectionEpoch((epoch) => epoch + 1);
         // A reply lost with the old connection never arrives; stop waiting for it.
         commandsInFlightRef.current = 0;
         silentCommandRequestIdsRef.current.clear();
@@ -1075,7 +1105,12 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         requestSchedules();
       }
     };
-    const inner = makeClient({ onMessage: handleMessage, onStatusChange });
+    const inner = makeClient({
+      onMessage: (message) => {
+        if (!disposed) handleMessage(message);
+      },
+      onStatusChange,
+    });
     // The host is the authority; this only keeps an observer from sending what the host would refuse.
     const client: ISessionClientHandle = {
       connect: () => inner.connect(),
@@ -1088,6 +1123,8 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     clientRef.current = client;
     client.connect();
     return () => {
+      disposed = true;
+      clearBinding();
       client.disconnect();
       clientRef.current = null;
       rejectPendingAppRequests();
@@ -1096,6 +1133,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     makeClient,
     handleMessage,
     clearCompactionNotices,
+    clearBinding,
     closeExecutionDetail,
     requestSessions,
     requestSchedules,
@@ -1105,6 +1143,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
 
   return {
     status,
+    connectionEpoch,
     messages,
     activeTools,
     streamingText,
@@ -1146,17 +1185,28 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
 /** Connect to a `agent` sidecar over WebSocket (loopback / localhost path). */
 export function useWsSession(
   url: string,
-): IWsSessionState<TConnectionStatus> & { connectionLost: boolean } {
+  options?: ISessionClientOptions,
+): IWsSessionState<TConnectionStatus> &
+  ISessionBindingAccess & {
+    connectionEpoch: number;
+    connectionLost: boolean;
+    retryConnection(): void;
+  } {
   // Retries gave up — the runtime is not coming back by itself. A presentation layer
   // (e.g. `SessionSurface`) reads this to show a banner instead of a callback-driven screen swap.
   const [connectionLost, setConnectionLost] = useState(false);
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
   const makeClient = useCallback<TMakeSessionClient<TConnectionStatus>>(
     (cb) => createWsSessionClient(url, { ...cb, onGiveUp: () => setConnectionLost(true) }),
-    [url],
+    [url, connectionAttempt],
   );
-  const state = useSessionClient(makeClient);
+  const state = useSessionClient(makeClient, options);
+  const retryConnection = useCallback((): void => {
+    setConnectionLost(false);
+    setConnectionAttempt((attempt) => attempt + 1);
+  }, []);
   useEffect(() => {
     if (state.status === 'connected') setConnectionLost(false);
   }, [state.status]);
-  return { ...state, connectionLost };
+  return { ...state, connectionLost, retryConnection };
 }

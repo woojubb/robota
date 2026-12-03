@@ -8,6 +8,7 @@
 import type { ITurnHandle, TTurnSource } from './turn-contracts.js';
 import type { TUsageSurface } from '../analytics/index';
 import type { TCommandUiIntent } from '../command/index';
+import type { ITextAttachment } from './text-attachments.js';
 
 /**
  * Co-drive attribution: a stable, SERVER-ASSIGNED id for the driver of an input/turn. It
@@ -25,6 +26,8 @@ export const AGENT_DRIVER_ID: TDriverId = 'agent';
 
 /** Options for `submit` — carries the SERVER-ASSIGNED driver id for co-drive attribution. */
 export interface ISubmitOptions {
+  /** Attached data goes directly to this turn's model input, with no workspace path resolution. */
+  readonly textAttachments?: readonly ITextAttachment[];
   /** Cancels only this submission, including while queued or preparing its turn. */
   readonly signal?: AbortSignal;
   readonly driverId?: TDriverId;

@@ -1,0 +1,142 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { render } from '../../testing/product-provider.js';
+import { Composer } from '../Composer.js';
+
+import type { TSessionStatus } from '../../hooks/session-client-types.js';
+
+const props = {
+  browserTextAttachments: true,
+  onCommand: vi.fn(),
+  catalog: null,
+  running: false,
+  onStop: vi.fn(),
+  queued: null,
+  onCancelQueue: vi.fn(),
+};
+
+function status(sessionId: string): TSessionStatus {
+  return {
+    sessionId,
+    permissionMode: 'default',
+    model: 'fixture-model',
+    effort: 'auto',
+    context: { usedPercentage: 0, usedTokens: 0, maxTokens: 100, remainingPercentage: 100 },
+    goal: null,
+  } as TSessionStatus;
+}
+
+function fileWithBytes(name: string, bytes: Uint8Array | string): File {
+  const data = typeof bytes === 'string' ? new TextEncoder().encode(bytes) : Uint8Array.from(bytes);
+  const file = new File([data], name);
+  Object.defineProperty(file, 'arrayBuffer', { value: () => Promise.resolve(data.buffer) });
+  return file;
+}
+
+function pick(container: HTMLElement, ...files: File[]): void {
+  const input = container.querySelector('input[type=file]');
+  if (input === null) throw new Error('Missing file input');
+  fireEvent.change(input, { target: { files } });
+}
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+});
+
+it('sends only selected files on explicit send and never asks the browser for a device path', async () => {
+  const onSubmit = vi.fn();
+  const getPathForFile = vi.fn();
+  const { container } = render(
+    <Composer
+      {...props}
+      status={status('one')}
+      onSubmit={onSubmit}
+      getPathForFile={getPathForFile}
+    />,
+  );
+  pick(
+    container,
+    fileWithBytes('notes file.txt', 'selected file'),
+    fileWithBytes('removed.txt', 'keep local'),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Remove removed.txt' }));
+  fireEvent.change(screen.getByLabelText('message'), {
+    target: { value: 'What do the notes say?' },
+  });
+
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(getPathForFile).not.toHaveBeenCalled();
+  const draft = window.localStorage.getItem('test-product.draft.one');
+  expect(draft).toContain('What do the notes say?');
+  expect(draft).not.toContain('notes file.txt');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith('What do the notes say?', [
+      { name: 'notes file.txt', text: 'selected file' },
+    ]),
+  );
+  expect(screen.queryByText('notes file.txt')).toBeNull();
+});
+
+it('drops an in-flight read when switching to another chat', async () => {
+  const onSubmit = vi.fn();
+  let finish: (value: ArrayBuffer) => void = () => {};
+  const file = new File(['ignored'], 'late.txt');
+  Object.defineProperty(file, 'arrayBuffer', {
+    value: () =>
+      new Promise<ArrayBuffer>((resolve) => {
+        finish = resolve;
+      }),
+  });
+  const view = render(<Composer {...props} status={status('one')} onSubmit={onSubmit} />);
+  pick(view.container, file);
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  view.rerender(<Composer {...props} status={status('two')} onSubmit={onSubmit} />);
+  await act(async () => {
+    finish(new TextEncoder().encode('old file').buffer);
+  });
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.queryByText('late.txt')).toBeNull();
+});
+
+it('rejects known binary formats at selection and invalid UTF-8 before sending', async () => {
+  const onSubmit = vi.fn();
+  const { container } = render(<Composer {...props} status={status('one')} onSubmit={onSubmit} />);
+  pick(container, fileWithBytes('report.pdf', 'not an accepted extension'));
+  expect(screen.queryByText(/PDFs and other binary files/)).not.toBeNull();
+  pick(container, fileWithBytes('looks-like-text.txt', new Uint8Array([0xc3, 0x28])));
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await screen.findByText(/Could not read looks-like-text.txt as UTF-8 text/);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('keeps cancel available without editing away an attached file from a queued turn', () => {
+  const onCancelQueue = vi.fn();
+  const onSubmit = vi.fn();
+  const view = render(
+    <Composer
+      {...props}
+      status={status('one')}
+      onSubmit={onSubmit}
+      onCancelQueue={onCancelQueue}
+      queued={{ text: 'The file details', count: 1, hasAttachments: true }}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  expect(screen.queryByText('(with files)')).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  expect(onCancelQueue).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <Composer
+      {...props}
+      status={status('one')}
+      onSubmit={onSubmit}
+      queued={{ text: 'Ordinary question', count: 1 }}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeNull();
+});

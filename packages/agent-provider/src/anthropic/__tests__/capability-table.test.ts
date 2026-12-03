@@ -6,9 +6,11 @@
  * changes is that nothing here can claim the far end enforces the schema it is handed.
  */
 
-import { describe, expect, it } from 'vitest';
+import Anthropic from '@anthropic-ai/sdk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ANTHROPIC_CAPABILITY_TABLE } from '../capability-table';
+import { ANTHROPIC_MODEL_EFFORT_TABLE } from '../model-effort-table';
 import { AnthropicProvider } from '../provider';
 
 describe('Anthropic endpoint provenance', () => {
@@ -33,6 +35,27 @@ describe('Anthropic endpoint provenance', () => {
       baseURL: 'https://gateway.test/v1',
     });
     expect(provider.capabilityTable()).toBe(ANTHROPIC_CAPABILITY_TABLE);
+  });
+});
+
+describe('Anthropic native effort endpoint', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('offers the verified table on the SDK default endpoint', () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', undefined);
+    expect(new AnthropicProvider({ apiKey: 'test-key' }).effortTable()).toBe(
+      ANTHROPIC_MODEL_EFFORT_TABLE,
+    );
+  });
+
+  it('omits effort when the SDK reads a gateway from the environment', () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://gateway.test/v1');
+    expect(new AnthropicProvider({ apiKey: 'test-key' }).effortTable()).toBeUndefined();
+  });
+
+  it('omits effort for an injected gateway client', () => {
+    const client = new Anthropic({ apiKey: 'test-key', baseURL: 'https://gateway.test/v1' });
+    expect(new AnthropicProvider({ client }).effortTable()).toBeUndefined();
   });
 });
 

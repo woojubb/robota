@@ -265,7 +265,9 @@ export class OpenAIProvider extends AbstractAIProvider {
   }
 
   override effortTable(): IProviderModelEffortTable | undefined {
-    return this.endpointIsVendorDefault() && this.apiSurface === 'responses'
+    return !this.executor &&
+      this.apiSurface === 'responses' &&
+      this.effectiveBaseUrl() === 'https://api.openai.com/v1'
       ? OPENAI_MODEL_EFFORT_TABLE
       : undefined;
   }
