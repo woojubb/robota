@@ -600,6 +600,9 @@ export class ControlPlane {
       const nextKey = input.apiKey === undefined ? undefined : validateApiKey(input.apiKey);
       const probeKey =
         input.probeApiKey === undefined ? undefined : validateApiKey(input.probeApiKey);
+      if (probeKey !== undefined && /\s/u.test(probeKey)) {
+        throw new HostError('invalid-input', 'The probe key must not contain whitespace');
+      }
       const sameProvider =
         provider.type === record.provider.type && provider.baseUrl === record.provider.baseUrl;
       const replay =
@@ -645,7 +648,11 @@ export class ControlPlane {
         if (keySource !== 'account' || candidateSecrets.modelApiKey === undefined) {
           throw new HostError('invalid-input', 'A probe key requires a separate account model key');
         }
-        if (probeKey === previousSecrets.modelApiKey || probeKey === candidateSecrets.modelApiKey) {
+        // The HTTP client strips outer whitespace when putting these keys in a bearer header.
+        if (
+          probeKey === previousSecrets.modelApiKey?.trim() ||
+          probeKey === candidateSecrets.modelApiKey.trim()
+        ) {
           throw new HostError(
             'invalid-input',
             'The probe key must differ from the account’s model keys',

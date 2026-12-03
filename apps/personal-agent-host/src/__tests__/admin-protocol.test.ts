@@ -80,6 +80,7 @@ describe('the admin protocol', () => {
       .spyOn(host.runtime, 'verifyProvider')
       .mockRejectedValueOnce(new Error(`rejected ${spent}`));
     expect((await put(8)).status).toBe(400);
+    expect((await put(`${KEY} `)).status).toBe(400);
     expect(verify).not.toHaveBeenCalled();
     const rejected = await put(spent);
     expect(rejected.status).toBe(502);

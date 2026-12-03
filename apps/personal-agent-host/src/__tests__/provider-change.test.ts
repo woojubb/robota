@@ -444,6 +444,59 @@ describe('disposable provider probe credentials', () => {
     expect(stop).not.toHaveBeenCalled();
   });
 
+  it('rejects padded and internally spaced probe keys before stopping the unit', async () => {
+    const host = await makeHost();
+    const original = await host.plane.add(addInput(ID, { provider: RELAY }));
+    const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    const stop = vi.spyOn(host.runtime, 'stop');
+
+    for (const probeApiKey of [` ${PROBE}`, `${KEY} `, `${PROBE} extra`, `${PROBE}\u00a0`]) {
+      await expect(
+        host.plane.changeProvider(ID, {
+          provider: NEXT_RELAY,
+          expectedRevision: null,
+          probeApiKey,
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid-input',
+        message: expect.stringContaining('whitespace'),
+      });
+    }
+    expect(await host.plane.show(ID)).toEqual(original);
+    expect(verify).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('rejects a probe matching the trimmed current or candidate key without editing either key', async () => {
+    const host = await makeHost();
+    const storedKey = ` ${KEY} `;
+    await host.plane.add(addInput(ID, { provider: RELAY, apiKey: storedKey }));
+    const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    const stop = vi.spyOn(host.runtime, 'stop');
+
+    for (const { probeApiKey, apiKey } of [
+      { probeApiKey: KEY, apiKey: ROTATED_KEY },
+      { probeApiKey: ROTATED_KEY, apiKey: ` ${ROTATED_KEY} ` },
+    ]) {
+      await expect(
+        host.plane.changeProvider(ID, {
+          provider: NEXT_RELAY,
+          expectedRevision: null,
+          probeApiKey,
+          apiKey,
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid-input',
+        message: expect.stringContaining('must differ'),
+      });
+    }
+    expect(await host.secrets.readAccountKey(ID)).toBe(storedKey);
+    expect(host.runtime.wasStartedWithKey(ID, storedKey)).toBe(true);
+    expect(await readdir(join(host.dir, 'secrets'))).toEqual([`${ID}.json`]);
+    expect(verify).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
   it.each([
     { type: 'openai', model: 'old' },
     { type: 'openai', model: 'old', baseUrl: 'http://relay.example.test/v1' },
