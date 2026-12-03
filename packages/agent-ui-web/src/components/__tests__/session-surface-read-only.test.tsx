@@ -145,6 +145,28 @@ const CONTROLS = [
   'Continue as session',
 ];
 
+it.each([false, true])(
+  'uses the matching queue contract when session-bound composer is %s',
+  (sessionBoundComposer) => {
+    const send = vi.fn();
+    render(
+      <SessionSurface
+        sessionBoundComposer={sessionBoundComposer}
+        state={state({
+          send,
+          queuedPrompt: { text: 'Waiting question', count: 1, revision: 'queue-v1' },
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Remove', exact: true }));
+    expect(send).toHaveBeenCalledWith(
+      sessionBoundComposer
+        ? { type: 'cancel-queue', sessionId: 's1', pendingRevision: 'queue-v1' }
+        : { type: 'cancel-queue' },
+    );
+  },
+);
+
 describe('SessionSurface model settings', () => {
   it('routes the active model menu to the host settings without listing unrelated models', () => {
     const onOpenModelSettings = vi.fn();
