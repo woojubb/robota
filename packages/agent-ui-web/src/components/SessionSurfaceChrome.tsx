@@ -150,12 +150,14 @@ const BANNER_COLUMN = 'mx-auto w-full max-w-[760px] px-6';
 export function ConnectionBanner({
   status,
   connectionLost,
+  openingChat = false,
   onReconnect,
   onHostedRetry,
 }: {
   status: string;
   /** Retries ran out: the runtime is not coming back by itself (`useWsSession`'s `connectionLost`). */
   connectionLost: boolean;
+  openingChat?: boolean;
   /** Present only when the host can restart the runtime (desktop); absent in the browser. */
   onReconnect?: () => Promise<void>;
   /** A published Personal Agent retries the same host instead of starting a local runtime. */
@@ -169,19 +171,22 @@ export function ConnectionBanner({
   const [reconnecting, setReconnecting] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
 
-  if (status === 'connected') return null;
-  if (!connectionLost && !everConnectedRef.current && onHostedRetry === undefined) return null;
+  if (status === 'connected' && !openingChat) return null;
+  if (!openingChat && !connectionLost && !everConnectedRef.current && onHostedRetry === undefined)
+    return null;
 
   if (!connectionLost) {
     return (
       <div role="status" className={`${BANNER_COLUMN} flex-shrink-0 pt-3`}>
         <div className="flex items-center gap-2.5 rounded-xl bg-warning/15 px-4 py-2.5 text-[13.5px] text-foreground">
           <span className="h-2 w-2 flex-shrink-0 animate-pulse rounded-full bg-warning" aria-hidden="true" />
-          {onHostedRetry === undefined
-            ? 'Connection lost. Reconnecting…'
-            : everConnectedRef.current
-              ? 'Connection interrupted. Reconnecting to your Personal Agent…'
-              : 'Connecting to your Personal Agent…'}
+          {openingChat
+            ? 'Opening chat…'
+            : onHostedRetry === undefined
+              ? 'Connection lost. Reconnecting…'
+              : everConnectedRef.current
+                ? 'Connection interrupted. Reconnecting to your Personal Agent…'
+                : 'Connecting to your Personal Agent…'}
         </div>
       </div>
     );

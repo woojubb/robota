@@ -294,13 +294,15 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   const [status, setStatus] = useState<TStatus>('disconnected' as TStatus);
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const [sessionReady, setSessionReady] = useState(false);
+  const [openingChat, setOpeningChat] = useState(false);
   const [transcriptReady, setTranscriptReady] = useState(false);
   const [bindingTimedOut, setBindingTimedOut] = useState(false);
   const sessionReadyRef = useRef(false);
   const noteSessionReady = useCallback((ready: boolean): void => {
     sessionReadyRef.current = ready;
     setSessionReady(ready);
-    if (!ready) setTranscriptReady(false);
+    if (ready) setOpeningChat(false);
+    else setTranscriptReady(false);
   }, []);
   useEffect(() => {
     if (!hosted || status !== 'connected' || sessionReady) return;
@@ -485,6 +487,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       ) {
         // Until this delete answers, a switch event belongs to the delete rather than a new chat.
         hostedDeletionRef.current = { requestId: msg.requestId, sessionId: msg.sessionId };
+        setOpeningChat(true);
         noteSessionReady(false);
       }
       if (msg.type === 'switch-session' || msg.type === 'new-session') {
@@ -496,6 +499,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
             ...(previousId !== undefined && { previousId }),
             ...(msg.type === 'switch-session' && { expectedId: msg.sessionId }),
           };
+          if (previousId !== undefined) setOpeningChat(true);
           noteSessionReady(false);
           sessionChangesInFlightRef.current += 1;
           sessionChangeRequestIdsRef.current.add(msg.requestId);
@@ -1415,7 +1419,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
 
   return {
     status,
-    ...(hosted && { sessionReady, transcriptReady, connectionLost: bindingTimedOut }),
+    ...(hosted && { sessionReady, openingChat, transcriptReady, connectionLost: bindingTimedOut }),
     connectionEpoch,
     messages,
     activeTools,

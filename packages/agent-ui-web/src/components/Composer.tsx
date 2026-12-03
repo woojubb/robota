@@ -161,6 +161,8 @@ const ComposerInstance = forwardRef<
      * The status chips and the `/` command menu are disabled the same way.
      */
     connected?: boolean;
+    /** Keep the previous draft readable while the chat selection is being confirmed. */
+    openingChat?: boolean;
     connectionEpoch?: number;
     /** A turn (or a blocking command) is running — Send becomes Stop and Esc stops it too. */
     running: boolean;
@@ -201,7 +203,8 @@ const ComposerInstance = forwardRef<
     onCommand,
     catalog,
     status,
-    connected = true,
+    connected: transportConnected = true,
+    openingChat = false,
     connectionEpoch,
     running,
     onStop,
@@ -222,6 +225,7 @@ const ComposerInstance = forwardRef<
   } = useProductIdentity();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({ focus: () => textareaRef.current?.focus() }), []);
+  const connected = transportConnected && !openingChat;
   const sessionId = status?.sessionId;
   const workspacePath = status?.workspace?.path;
   const browserFiles = useBrowserAttachments(
@@ -311,14 +315,10 @@ const ComposerInstance = forwardRef<
     if (draftMode === 'persistent')
       writeDraft(browserNamespace, sessionIdRef.current, stateRef.current);
   };
-  // A session switch shows THAT session's own saved draft, never what was typed for
-  // another one. The session id becoming known for the very FIRST time (the fallback key was in use
-  // until now) instead carries over what is already typed, rather than discarding it. A transient
-  // `undefined` mid-switch, once a real id has already been seen, is not a change at all: stay bound
-  // to the last known session — keep showing and writing to ITS draft — until a new CONCRETE id
-  // arrives, so keystrokes typed during the round trip never land under the wrong session (or the
-  // fallback key).
-  useEffect(() => {
+  // Load the confirmed chat's own saved draft before the editor can accept input for it. A
+  // temporarily missing session id keeps the last known draft. On the first concrete id, carry
+  // any text and attachments written to the fallback key into an empty destination draft.
+  useLayoutEffect(() => {
     if (draftMode === 'volatile') return;
     if (sessionId === undefined && hasKnownSessionRef.current) return;
     if (sessionIdRef.current === sessionId) return;
@@ -390,6 +390,7 @@ const ComposerInstance = forwardRef<
     setAttachmentNotice(notice);
   };
   const removeAttachment = (id: string | number): void => {
+    if (openingChat) return;
     if (typeof id === 'number') return browserFiles.remove(id);
     setAttachments((current) => current.filter((a) => a.id !== id));
   };
@@ -440,6 +441,7 @@ const ComposerInstance = forwardRef<
     addFiles(files);
   };
   const addFiles = (files: readonly File[]): void => {
+    if (openingChat) return;
     if (browserTextAttachments) setAttachmentNotice(browserFiles.add(files));
     else addCandidates(files.map(toCandidateFromFile));
   };
@@ -493,7 +495,7 @@ const ComposerInstance = forwardRef<
    *  shown prompt's text is known here, so "Edit" would silently lose the rest — the row offers only
    *  "Remove all" instead once `queued.count > 1`. */
   const editQueued = (): void => {
-    if (!queued || queued.hasAttachments) return;
+    if (openingChat || !queued || queued.hasAttachments) return;
     setDraft(queued.text);
     onCancelQueue(true);
   };
@@ -538,6 +540,7 @@ const ComposerInstance = forwardRef<
               {!queued.hasAttachments && (
                 <button
                   type="button"
+                  disabled={openingChat}
                   onClick={editQueued}
                   className="flex-shrink-0 rounded-lg px-2 py-1 text-muted-foreground hover:bg-hover hover:text-foreground"
                 >
@@ -546,6 +549,7 @@ const ComposerInstance = forwardRef<
               )}
               <button
                 type="button"
+                disabled={openingChat}
                 onClick={() => onCancelQueue()}
                 className="flex-shrink-0 rounded-lg px-2 py-1 text-muted-foreground hover:bg-hover hover:text-foreground"
               >
@@ -555,6 +559,7 @@ const ComposerInstance = forwardRef<
           ) : (
             <button
               type="button"
+              disabled={openingChat}
               onClick={() => onCancelQueue()}
               className="flex-shrink-0 rounded-lg px-2 py-1 text-muted-foreground hover:bg-hover hover:text-foreground"
             >
@@ -638,7 +643,7 @@ const ComposerInstance = forwardRef<
                 <button
                   type="button"
                   aria-label={`Remove ${attachment.name}`}
-                  disabled={browserFiles.reading}
+                  disabled={browserFiles.reading || openingChat}
                   onClick={() => removeAttachment(attachment.id)}
                   className="flex-shrink-0 rounded-full p-0.5 hover:bg-hover hover:text-foreground"
                 >
@@ -673,8 +678,10 @@ const ComposerInstance = forwardRef<
           aria-describedby="composer-attach-hint"
           rows={1}
           value={draft}
-          readOnly={browserFiles.reading}
-          onChange={(e) => setDraft(e.target.value)}
+          readOnly={browserFiles.reading || openingChat}
+          onChange={(e) => {
+            if (!openingChat) setDraft(e.target.value);
+          }}
           onKeyDown={(e) => {
             // An Enter that only finishes an IME (Korean/Japanese/Chinese) composition must
             // not submit or accept the menu — `isComposing` (or `keyCode` 229, on browsers that
@@ -755,7 +762,7 @@ const ComposerInstance = forwardRef<
               browserFiles.reading ||
               (!running && !draft.trim() && displayAttachments.length === 0)
             }
-            aria-description={connected ? undefined : 'Not connected'}
+            aria-description={openingChat ? 'Opening chat' : connected ? undefined : 'Not connected'}
             className="ml-1 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-all hover:opacity-85 disabled:bg-raised disabled:text-subtle"
           >
             {running ? (
