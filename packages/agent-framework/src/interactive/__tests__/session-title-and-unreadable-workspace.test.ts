@@ -198,6 +198,27 @@ describe('session title', () => {
     });
   });
 
+  it('recognizes an old file by matching its stored JSON and filenames after the heading was forgotten', () => {
+    const store = new NodeSessionStore(newStoreDir(), { sealing: 'plain' });
+    const question = 'Read the selected text';
+    const model = legacyModelPrompt(question).replace(
+      'The following JSON contains files the user attached.',
+      '[forgotten]',
+    );
+    store.save(
+      record({
+        messages: [createUserMessage(model), createAssistantMessage(FILE_CONTENT)],
+        history: [
+          messageToHistoryEntry(createUserMessage(`${question}\n\nAttached files: ${FILE_NAME}`)),
+        ],
+      }),
+    );
+    expect(listResumableSessionSummaries(store, '/work/project')[0]).toMatchObject({
+      title: question,
+      preview: '',
+    });
+  });
+
   it('keeps ordinary previews but suppresses them when a later turn includes a selected file', () => {
     const store = new NodeSessionStore(newStoreDir(), { sealing: 'plain' });
     const first = createUserMessage('First question');
@@ -265,13 +286,25 @@ describe('listUnreadableSessionsForWorkspace', () => {
     // to decode fully (no envelope).
     writeFileSync(
       join(dir, 'mine.json'),
-      JSON.stringify({ id: 'mine', cwd: '/work/project', createdAt: 'x', updatedAt: 'x', messages: [] }),
+      JSON.stringify({
+        id: 'mine',
+        cwd: '/work/project',
+        createdAt: 'x',
+        updatedAt: 'x',
+        messages: [],
+      }),
       'utf-8',
     );
     // The same shape, for a DIFFERENT workspace.
     writeFileSync(
       join(dir, 'theirs.json'),
-      JSON.stringify({ id: 'theirs', cwd: '/work/other', createdAt: 'x', updatedAt: 'x', messages: [] }),
+      JSON.stringify({
+        id: 'theirs',
+        cwd: '/work/other',
+        createdAt: 'x',
+        updatedAt: 'x',
+        messages: [],
+      }),
       'utf-8',
     );
     // Truncated bytes: not even a peekable cwd.
@@ -286,7 +319,13 @@ describe('listUnreadableSessionsForWorkspace', () => {
     const store = new NodeSessionStore(dir, { sealing: 'plain' });
     writeFileSync(
       join(dir, 'theirs.json'),
-      JSON.stringify({ id: 'theirs', cwd: '/work/other', createdAt: 'x', updatedAt: 'x', messages: [] }),
+      JSON.stringify({
+        id: 'theirs',
+        cwd: '/work/other',
+        createdAt: 'x',
+        updatedAt: 'x',
+        messages: [],
+      }),
       'utf-8',
     );
     expect(listUnreadableSessionsForWorkspace(store, '/work/project')).toEqual([]);
@@ -296,7 +335,9 @@ describe('listUnreadableSessionsForWorkspace', () => {
 describe('resolveReusableEmptySessionId', () => {
   it('finds an existing empty session of this workspace with no client on it', () => {
     const store = new NodeSessionStore(newStoreDir(), { sealing: 'plain' });
-    store.save(record({ id: 'session_empty', messages: [], updatedAt: '2026-05-05T00:05:00.000Z' }));
+    store.save(
+      record({ id: 'session_empty', messages: [], updatedAt: '2026-05-05T00:05:00.000Z' }),
+    );
     store.save(
       record({
         id: 'session_full',

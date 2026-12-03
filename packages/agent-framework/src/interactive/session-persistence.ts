@@ -4,7 +4,6 @@ import { lockedReasonOf, sealedSessionState } from './locked-session-wording.js'
 import {
   ATTACHMENT_TITLE_INPUT,
   NEUTRAL_ATTACHMENT_TITLE,
-  hasTextAttachmentEnvelope,
   legacyAttachmentTitleInput,
 } from './text-attachment-prompt.js';
 
@@ -385,13 +384,10 @@ function hasTextAttachments(session: IInteractiveSessionRecord): boolean {
   for (const message of session.messages) {
     if (message.role !== 'user') continue;
     const displayed = userDisplayText(display[index++]);
-    if (typeof message.content !== 'string' || message.content === displayed) continue;
-    if (hasTextAttachmentEnvelope(message.content)) return true;
     if (
-      displayed !== undefined &&
+      typeof message.content === 'string' &&
       legacyAttachmentTitleInput(message.content, displayed) !== undefined
-    )
-      return true;
+    ) return true;
   }
   return false;
 }

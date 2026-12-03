@@ -1,3 +1,5 @@
+import { TEXT_ATTACHMENT_LIMITS, validAttachmentName } from '@robota-sdk/agent-interface/session';
+
 import type { ITextAttachment } from '@robota-sdk/agent-interface/session';
 
 export const ATTACHMENT_TITLE_INPUT = 'attachmentTitleInput';
@@ -15,14 +17,31 @@ export function promptWithTextAttachments(
   return `${prompt || ATTACHMENT_ONLY_PROMPT}${ATTACHMENT_ENVELOPE}${JSON.stringify(files)}`;
 }
 
-/** Older records may keep the canonical provider envelope even when display history is missing. */
-export function hasTextAttachmentEnvelope(modelInput: string): boolean {
-  const start = modelInput.lastIndexOf(ATTACHMENT_ENVELOPE);
-  return (
-    start >= 0 &&
-    modelInput.startsWith('[{', start + ATTACHMENT_ENVELOPE.length) &&
-    modelInput.endsWith(']')
-  );
+function legacyFileNames(raw: string): string | undefined {
+  if (!raw.startsWith('[{"name":') || !raw.endsWith(']')) return undefined;
+  let files: unknown;
+  try {
+    files = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(files) || files.length === 0 || files.length > TEXT_ATTACHMENT_LIMITS.count)
+    return undefined;
+  const names: string[] = [];
+  for (const file of files as unknown[]) {
+    if (
+      typeof file !== 'object' ||
+      file === null ||
+      !('name' in file) ||
+      typeof file.name !== 'string' ||
+      !validAttachmentName(file.name) ||
+      !('text' in file) ||
+      typeof file.text !== 'string'
+    )
+      return undefined;
+    names.push(file.name);
+  }
+  return names.join(', ');
 }
 
 /**
@@ -35,16 +54,26 @@ export function legacyAttachmentTitleInput(
 ): string | undefined {
   if (modelInput === displayInput) return undefined;
   const start = modelInput.lastIndexOf(ATTACHMENT_ENVELOPE);
-  if (start < 0) return undefined;
-  const input = modelInput.slice(0, start);
-  const displayPrefix = input + LEGACY_DISPLAY_SUFFIX;
-  if (
-    input === ATTACHMENT_ONLY_PROMPT ||
-    !displayInput?.startsWith(displayPrefix) ||
-    !/^[^\n\r]+$/u.test(displayInput.slice(displayPrefix.length)) ||
-    !hasTextAttachmentEnvelope(modelInput)
-  ) {
-    return '';
+  if (start >= 0) {
+    const names = legacyFileNames(modelInput.slice(start + ATTACHMENT_ENVELOPE.length));
+    if (names === undefined) return undefined;
+    const input = modelInput.slice(0, start);
+    return input !== ATTACHMENT_ONLY_PROMPT &&
+      displayInput === input + LEGACY_DISPLAY_SUFFIX + names
+      ? input
+      : '';
   }
-  return input;
+
+  // Forgetting can redact the old envelope heading while leaving its JSON and display filenames.
+  // An ordinary workspace expansion still starts with the full displayed prompt.
+  if (displayInput === undefined || modelInput.startsWith(displayInput)) return undefined;
+  const payloadStart = modelInput.lastIndexOf('\n[{"name":');
+  if (payloadStart < 0) return undefined;
+  const names = legacyFileNames(modelInput.slice(payloadStart + 1));
+  if (names === undefined) return undefined;
+  const displaySuffix = LEGACY_DISPLAY_SUFFIX + names;
+  if (!displayInput.endsWith(displaySuffix)) return undefined;
+  const input = displayInput.slice(0, -displaySuffix.length);
+  if (!modelInput.startsWith(`${input}\n`)) return undefined;
+  return input === ATTACHMENT_ONLY_PROMPT ? '' : input;
 }
