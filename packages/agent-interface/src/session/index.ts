@@ -47,7 +47,7 @@ export type {
   TProjectMemoryRead,
   TProjectStatusRead,
 } from './session-project-contracts.js';
-export type { ISessionProjectRead } from './session-capability-contracts.js';
+export type { ISessionProjectRead, ISessionQueueInspection } from './session-capability-contracts.js';
 // ── Interactive-session contracts ────────────────────────────
 export type {
   IInteractiveSession,

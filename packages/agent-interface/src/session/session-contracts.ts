@@ -33,6 +33,7 @@ import type {
   ISessionIdentity,
   ISessionLifecycle,
   ISessionPromptResolution,
+  ISessionQueueInspection,
   ISessionSelfPacedLoopControl,
   ISessionTurnControl,
   ISessionTurnSubmission,
@@ -139,7 +140,8 @@ export interface IInteractiveSession
     ISessionExecutionWorkspace,
     ISessionExecutionDetail,
     ISessionSelfPacedLoopControl,
-    ISessionAgentJobs {}
+    ISessionAgentJobs,
+    Partial<ISessionQueueInspection> {}
 
 /** Persisted record for a resumable interactive session. */
 export interface IInteractiveSessionRecord {
