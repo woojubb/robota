@@ -220,6 +220,7 @@ export {
   CONNECTOR_INSTRUCTIONS,
   CONNECTOR_TOOL_NAMES,
   createConnectorTools,
+  createConnectedWebSearchTool,
   parseConnectorArguments,
 } from './connectors/tools.js';
 export {

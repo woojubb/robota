@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createConnectedWebSearchTool } from '@robota-sdk/agent-product/personal';
+
 import { loadConfig, saveConfig } from '../config.js';
 import { startLocalMode } from '../local-mode.js';
 import { createProviderFromProfile } from '../provider.js';
@@ -147,6 +149,7 @@ export async function startHarness(
     provider: createProviderFromProfile(profile, environment),
     model: 'scripted-model',
     tools: capabilities.tools,
+    chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
     instructions: capabilities.instructions,
     gui: options.gui ?? false,
     api: capabilities.api,
