@@ -2,6 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 
+import {
+  type IProviderOperation,
+  isTerminalProviderOperationStatus,
+  type TProviderOperationReason,
+} from './accounts/provider-operation.js';
 import type { SecretStore } from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
 import { type IAccountRecord, type KeySource, PROVIDER_REVISION } from './accounts/types.js';
@@ -72,6 +77,15 @@ export interface IChangeProviderInput {
   /** Used only for the disposable check, never for storage or the account's normal unit. */
   probeApiKey?: string;
   expectedRevision: string | null;
+}
+
+export interface IPrepareProviderOperationInput {
+  model: string;
+  expectedRevision: string | null;
+}
+
+export interface IExecuteProviderOperationInput {
+  probeApiKey?: string;
 }
 
 export interface IAccountView {
@@ -271,13 +285,75 @@ export class ControlPlane {
     });
   }
 
-  private timestamp(): string {
-    return new Date((this.deps.now ?? Date.now)()).toISOString();
+  private timestamp(minimum = Number.NEGATIVE_INFINITY): string {
+    return isoOf(Math.max((this.deps.now ?? Date.now)(), minimum));
+  }
+
+  private accountCreationTime(id: string): string {
+    let minimum = Number.NEGATIVE_INFINITY;
+    for (const operation of this.deps.store.listProviderOperations()) {
+      if (operation.accountId === id) {
+        minimum = Math.max(minimum, Date.parse(operation.accountCreatedAt) + 1);
+      }
+    }
+    return this.timestamp(minimum);
   }
 
   private require(id: string): IAccountRecord {
     const record = this.deps.store.get(validateAccountId(id));
     if (!record) throw new HostError('not-found', `No account named ${id}`);
+    return record;
+  }
+
+  private requireNoProviderOperation(id: string): void {
+    const busy = this.deps.store
+      .listProviderOperations()
+      .some(
+        (operation) =>
+          operation.accountId === id && !isTerminalProviderOperationStatus(operation.status),
+      );
+    if (busy) throw new HostError('busy', `Account ${id} has a pending provider operation`);
+  }
+
+  private findProviderOperation(id: string, operationId: string): IProviderOperation | undefined {
+    if (!PROVIDER_REVISION.test(operationId)) {
+      throw new HostError('invalid-input', 'Invalid provider operation ID');
+    }
+    const operation = this.deps.store.getProviderOperation(validateAccountId(id), operationId);
+    if (operation === undefined) return undefined;
+    const account = this.deps.store.get(id);
+    if (
+      account === undefined
+        ? !isTerminalProviderOperationStatus(operation.status)
+        : account.createdAt !== operation.accountCreatedAt
+    ) {
+      throw new HostError('not-found', 'No provider operation with that ID');
+    }
+    return operation;
+  }
+
+  private requireProviderOperation(id: string, operationId: string): IProviderOperation {
+    const operation = this.findProviderOperation(id, operationId);
+    if (operation === undefined)
+      throw new HostError('not-found', 'No provider operation with that ID');
+    return operation;
+  }
+
+  private providerOperationAccount(operation: IProviderOperation): IAccountRecord {
+    const record = this.require(operation.accountId);
+    if (
+      record.createdAt !== operation.accountCreatedAt ||
+      (record.providerRevision ?? null) !== operation.expectedRevision ||
+      record.provider.type !== operation.provider.type ||
+      record.provider.baseUrl !== operation.provider.baseUrl ||
+      record.keySource !== 'account' ||
+      (record.state !== 'active' && record.state !== 'suspended')
+    ) {
+      throw new HostError(
+        'conflict',
+        'The account no longer matches the prepared provider operation',
+      );
+    }
     return record;
   }
 
@@ -296,6 +372,14 @@ export class ControlPlane {
   private async sites(replacing?: IAccountRecord): Promise<ProxySite[]> {
     const records = this.deps.store.list().filter((r) => r.id !== replacing?.id);
     if (replacing) records.push(replacing);
+    const recovering = new Map(
+      this.deps.store
+        .listProviderOperations()
+        .filter(
+          (operation) => operation.status === 'running' || operation.status === 'recovery_required',
+        )
+        .map((operation) => [operation.accountId, operation.accountCreatedAt]),
+    );
     const units = new Map((await this.deps.runtime.list()).map((u) => [u.account, u]));
     const sites: ProxySite[] = [];
     for (const record of records) {
@@ -309,6 +393,7 @@ export class ControlPlane {
       if (
         unit?.state === 'running' &&
         unit.endpoints.host !== '' &&
+        (recovering.get(record.id) !== record.createdAt || replacing?.id === record.id) &&
         unit.providerRevision === record.providerRevision
       ) {
         const { host, guiPort, wsPort } = unit.endpoints;
@@ -379,6 +464,7 @@ export class ControlPlane {
   async recover(actor = 'startup'): Promise<string[]> {
     return this.exclusive(async () => {
       await this.deps.runtime.recoverProviderChecks();
+      await this.recoverProviderOperations();
       const recovered: string[] = [];
       for (const record of this.deps.store.list()) {
         if (record.state !== 'provisioning' && record.state !== 'deleting') continue;
@@ -479,6 +565,7 @@ export class ControlPlane {
       if (stored) {
         throw new HostError('conflict', `An account named ${accountId} already exists`);
       }
+      this.requireNoProviderOperation(accountId);
       const description = await this.deps.runtime.describe();
       if (requested !== undefined && description.backend !== requested) {
         throw new HostError(
@@ -489,7 +576,7 @@ export class ControlPlane {
       const backend = description.backend;
       if (backend === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
 
-      const now = this.timestamp();
+      const now = this.accountCreationTime(accountId);
       const record: IAccountRecord = {
         id: accountId,
         hostname: hostnameFor(accountId, this.deps.config.baseDomain),
@@ -513,7 +600,11 @@ export class ControlPlane {
         const secrets = await this.deps.secrets.resolve(record);
         this.track(secrets.modelApiKey);
         await this.deps.runtime.start(spec, secrets);
-        const active: IAccountRecord = { ...record, state: 'active', updatedAt: this.timestamp() };
+        const active: IAccountRecord = {
+          ...record,
+          state: 'active',
+          updatedAt: this.timestamp(Date.parse(record.createdAt)),
+        };
         await this.applyRoutes(active);
         await this.deps.store.put(active);
         return await this.view(active);
@@ -541,6 +632,7 @@ export class ControlPlane {
   async suspend(id: string, actor = DEFAULT_ACTOR): Promise<IAccountView> {
     return this.command('suspend', id, actor, async () => {
       const record = this.require(id);
+      this.requireNoProviderOperation(id);
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
@@ -562,6 +654,7 @@ export class ControlPlane {
   async resume(id: string, actor = DEFAULT_ACTOR): Promise<IAccountView> {
     return this.command('resume', id, actor, async () => {
       const record = this.require(id);
+      this.requireNoProviderOperation(id);
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
@@ -587,6 +680,7 @@ export class ControlPlane {
       this.track(input.apiKey);
       this.track(input.probeApiKey);
       const record = this.require(id);
+      this.requireNoProviderOperation(id);
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
@@ -686,6 +780,302 @@ export class ControlPlane {
     });
   }
 
+  async prepareProviderOperation(
+    id: string,
+    operationId: string,
+    input: IPrepareProviderOperationInput,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IProviderOperation> {
+    return this.command('prepare-provider-operation', id, actor, async () => {
+      const existing = this.findProviderOperation(id, operationId);
+      if (existing !== undefined) {
+        if (
+          existing.expectedRevision !== input.expectedRevision ||
+          existing.provider.model !== input.model
+        ) {
+          throw new HostError(
+            'conflict',
+            'This provider operation ID already has different inputs',
+          );
+        }
+        return existing;
+      }
+      const record = this.require(id);
+      this.requireNoProviderOperation(id);
+      if (record.state !== 'active' && record.state !== 'suspended') {
+        throw new HostError('busy', `Account ${id} is ${record.state}`);
+      }
+      if (record.keySource !== 'account') {
+        throw new HostError('refused', 'A provider operation requires an account model key');
+      }
+      if (input.expectedRevision !== null && !PROVIDER_REVISION.test(input.expectedRevision)) {
+        throw new HostError('invalid-input', 'Invalid expected provider revision');
+      }
+      if (input.expectedRevision !== (record.providerRevision ?? null)) {
+        throw new HostError('conflict', 'The account provider changed; read its current revision');
+      }
+      const provider = validateProvider({ ...record.provider, model: input.model });
+      if (provider.model === undefined || provider.model.trim() === '') {
+        throw new HostError('invalid-input', 'A provider operation requires a model');
+      }
+      if (provider.baseUrl !== undefined) {
+        const url = new URL(provider.baseUrl);
+        if (url.search !== '' || url.hash !== '') {
+          throw new HostError(
+            'invalid-input',
+            'A provider URL must not contain a query or fragment',
+          );
+        }
+      }
+      const now = this.timestamp(Date.parse(record.createdAt));
+      const prepared: IProviderOperation = {
+        accountId: id,
+        operationId,
+        accountCreatedAt: record.createdAt,
+        expectedRevision: input.expectedRevision,
+        candidateRevision: randomUUID(),
+        provider: { ...provider, model: provider.model },
+        status: 'prepared',
+        createdAt: now,
+        updatedAt: now,
+      };
+      await this.deps.store.putProviderOperation(prepared);
+      return prepared;
+    });
+  }
+
+  async executeProviderOperation(
+    id: string,
+    operationId: string,
+    input: IExecuteProviderOperationInput,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IProviderOperation> {
+    return this.command('execute-provider-operation', id, actor, async () => {
+      this.track(input.probeApiKey);
+      const operation = this.requireProviderOperation(id, operationId);
+      if (operation.status !== 'prepared') return operation;
+      const record = this.providerOperationAccount(operation);
+      if (operation.provider.model === record.provider.model) {
+        const unchanged: IProviderOperation = {
+          ...operation,
+          status: 'committed',
+          providerRevision: operation.expectedRevision,
+          changed: false,
+          updatedAt: this.timestamp(Date.parse(operation.updatedAt)),
+        };
+        await this.deps.store.putProviderOperation(unchanged);
+        return unchanged;
+      }
+
+      const modelKey = (await this.deps.secrets.resolve(record)).modelApiKey;
+      if (modelKey === undefined)
+        throw new HostError('secret-missing', 'The account model key is missing');
+      this.track(modelKey);
+      const probeKey =
+        input.probeApiKey === undefined ? modelKey : validateApiKey(input.probeApiKey);
+      if (input.probeApiKey !== undefined) {
+        if (/\s/u.test(probeKey)) {
+          throw new HostError('invalid-input', 'The probe key must not contain whitespace');
+        }
+        const { type, baseUrl } = operation.provider;
+        if (type !== 'openai' || baseUrl === undefined || new URL(baseUrl).protocol !== 'https:') {
+          throw new HostError(
+            'invalid-input',
+            'A probe key requires the account’s existing OpenAI HTTPS endpoint',
+          );
+        }
+        if (probeKey === modelKey.trim()) {
+          throw new HostError(
+            'invalid-input',
+            'The probe key must differ from the account’s model key',
+          );
+        }
+      }
+      const running: IProviderOperation = {
+        ...operation,
+        status: 'running',
+        updatedAt: this.timestamp(Date.parse(operation.updatedAt)),
+      };
+      await this.deps.store.putProviderOperation(running);
+      try {
+        return await this.runProviderOperation(running, record, modelKey, probeKey);
+      } finally {
+        await this.pruneProviderKeys(actor);
+      }
+    });
+  }
+
+  async getProviderOperation(
+    id: string,
+    operationId: string,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IProviderOperation> {
+    let operation: IProviderOperation | undefined;
+    try {
+      operation = this.requireProviderOperation(id, operationId);
+      return operation;
+    } finally {
+      // Read the durable store snapshot without waiting on a provider request in the mutation queue.
+      await this.deps.audit
+        .append({
+          actor,
+          command: 'get-provider-operation',
+          account: operation?.accountId ?? null,
+          result: operation === undefined ? 'refused' : 'ok',
+          reason: operation === undefined ? 'Provider operation lookup refused' : null,
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  async cancelProviderOperation(
+    id: string,
+    operationId: string,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IProviderOperation> {
+    return this.command('cancel-provider-operation', id, actor, async () => {
+      const operation = this.requireProviderOperation(id, operationId);
+      if (isTerminalProviderOperationStatus(operation.status)) return operation;
+      if (operation.status !== 'prepared') {
+        throw new HostError('busy', 'The provider operation has already started');
+      }
+      const cancelled: IProviderOperation = {
+        ...operation,
+        status: 'cancelled',
+        updatedAt: this.timestamp(Date.parse(operation.updatedAt)),
+      };
+      await this.deps.store.putProviderOperation(cancelled);
+      return cancelled;
+    });
+  }
+
+  private async runProviderOperation(
+    operation: IProviderOperation,
+    previous: IAccountRecord,
+    modelKey: string,
+    probeKey: string,
+  ): Promise<IProviderOperation> {
+    const { config, runtime, secrets, store } = this.deps;
+    const candidate: IAccountRecord = {
+      ...previous,
+      provider: operation.provider,
+      providerRevision: operation.candidateRevision,
+    };
+    let reason: TProviderOperationReason = 'runtime_failed';
+    let committed: IProviderOperation;
+    try {
+      await this.applyRoutes();
+      await this.stopUnit(previous.id);
+      await this.requireGuard(previous);
+      await secrets.writeAccountKey(previous.id, modelKey, operation.candidateRevision);
+      const spec = unitSpecOf(candidate, config, store.installId);
+      await runtime.provision(spec);
+      reason = 'verification_failed';
+      await runtime.verifyProvider(spec, { modelApiKey: probeKey });
+      reason = 'candidate_start_failed';
+      if (previous.state === 'active') {
+        await runtime.start(spec, { modelApiKey: modelKey });
+      }
+      await this.assertProviderUnit(candidate);
+      const now = this.timestamp(Date.parse(operation.updatedAt));
+      committed = {
+        ...operation,
+        status: 'committed',
+        providerRevision: operation.candidateRevision,
+        changed: true,
+        updatedAt: now,
+      };
+      reason = 'runtime_failed';
+      await store.putProviderOperation(committed, { ...candidate, updatedAt: now });
+    } catch {
+      return this.rollbackProviderOperation(operation, reason);
+    }
+    await this.applyRoutes().catch(() => undefined);
+    return committed;
+  }
+
+  private async providerUnitMatches(record: IAccountRecord): Promise<boolean> {
+    const unit = await this.deps.runtime.inspect(record.id).catch((error: unknown) => {
+      if (error instanceof RuntimePortError && error.code === 'unknown-account') return undefined;
+      throw error;
+    });
+    if (unit === undefined) return false;
+    return record.state === 'suspended'
+      ? unit.state === 'stopped' || unit.state === 'provisioned'
+      : unit.state === 'running' &&
+          unit.healthy &&
+          unit.keyConfigured &&
+          unit.imageId === record.imageId &&
+          unit.providerRevision === record.providerRevision;
+  }
+
+  private async assertProviderUnit(record: IAccountRecord): Promise<void> {
+    if (!(await this.providerUnitMatches(record))) {
+      throw new HostError('runtime-failed', 'The provider unit could not be verified');
+    }
+  }
+
+  private async rollbackProviderOperation(
+    operation: IProviderOperation,
+    reason: TProviderOperationReason,
+  ): Promise<IProviderOperation> {
+    const { config, runtime, secrets, store } = this.deps;
+    const recovery: IProviderOperation = {
+      ...operation,
+      status: 'recovery_required',
+      reason,
+      updatedAt: this.timestamp(Date.parse(operation.updatedAt)),
+    };
+    await store.putProviderOperation(recovery);
+    try {
+      const previous = this.providerOperationAccount(recovery);
+      await runtime.recoverProviderChecks();
+      if (previous.state === 'active') {
+        try {
+          await this.requireGuard(previous);
+        } catch (error) {
+          await this.stopUnit(previous.id);
+          throw error;
+        }
+      }
+      if (!(await this.providerUnitMatches(previous))) {
+        await this.stopUnit(previous.id);
+        if (previous.state === 'active') {
+          const credentials = await secrets.resolve(previous);
+          const spec = unitSpecOf(previous, config, store.installId);
+          await runtime.provision(spec);
+          await runtime.start(spec, credentials);
+        }
+      }
+      await this.assertProviderUnit(previous);
+      await this.applyRoutes(previous);
+      const rolledBack: IProviderOperation = {
+        ...recovery,
+        status: 'rolled_back',
+        providerRevision: operation.expectedRevision,
+        changed: false,
+        updatedAt: this.timestamp(Date.parse(recovery.updatedAt)),
+      };
+      await store.putProviderOperation(rolledBack);
+      return rolledBack;
+    } catch {
+      await this.applyRoutes().catch(() => undefined);
+      return recovery;
+    }
+  }
+
+  private async recoverProviderOperations(): Promise<boolean> {
+    const operations = this.deps.store
+      .listProviderOperations()
+      .filter(
+        (operation) => operation.status === 'running' || operation.status === 'recovery_required',
+      );
+    for (const operation of operations) {
+      await this.rollbackProviderOperation(operation, operation.reason ?? 'interrupted');
+    }
+    return operations.length > 0;
+  }
+
   private async verifyProviderChange(
     previous: IAccountRecord,
     candidate: IAccountRecord,
@@ -741,6 +1131,7 @@ export class ControlPlane {
     const single = typeof target === 'string' ? target : null;
     return this.command('upgrade', single, actor, async () => {
       const records = single === null ? this.deps.store.list() : [this.require(single)];
+      for (const record of records) this.requireNoProviderOperation(record.id);
       const result: IUpgradeResult = {
         target: await this.deps.runtime.resolveImage(this.deps.config.unitImage),
         moved: [],
@@ -825,6 +1216,7 @@ export class ControlPlane {
   async delete(id: string, confirmation: string, actor = DEFAULT_ACTOR): Promise<void> {
     return this.command('delete', id, actor, async () => {
       const record = this.require(id);
+      this.requireNoProviderOperation(id);
       if (confirmation !== record.id) {
         throw new HostError(
           'confirmation-required',
@@ -952,6 +1344,7 @@ export class ControlPlane {
   async backup(id: string, actor = DEFAULT_ACTOR): Promise<IBackupHandle> {
     return this.command('backup', id, actor, async () => {
       const record = this.require(id);
+      this.requireNoProviderOperation(id);
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
@@ -1039,6 +1432,7 @@ export class ControlPlane {
   ): Promise<IRestoreResult> {
     return this.command('restore', id, actor, async () => {
       const record = this.require(id);
+      this.requireNoProviderOperation(id);
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
@@ -1232,7 +1626,10 @@ export class ControlPlane {
 
   /** One reconcile pass: re-verify the guard, restart what should run, report strays. */
   async reconcile(): Promise<IReconcileReport> {
-    return this.exclusive(() => this.reconciler.pass());
+    return this.exclusive(async () => {
+      if (await this.recoverProviderOperations()) await this.pruneProviderKeys('reconcile');
+      return this.reconciler.pass();
+    });
   }
 
   private async view(record: IAccountRecord, unit?: IUnitStatus): Promise<IAccountView> {

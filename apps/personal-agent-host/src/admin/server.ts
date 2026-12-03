@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { Readable } from 'node:stream';
 import { finished, pipeline } from 'node:stream/promises';
 
+import { PROVIDER_REVISION } from '../accounts/types.js';
 import type { AuditLog } from '../audit.js';
 import type { ControlPlane, IChangeProviderInput } from '../control-plane.js';
 import { errorMessage, HostError } from '../errors.js';
@@ -139,6 +140,77 @@ interface IRoute {
   query?: readonly string[];
 }
 
+function providerOperationRoute(
+  plane: ControlPlane,
+  method: string,
+  accountId: string,
+  path: readonly string[],
+): IRoute {
+  const [operationId, action] = path;
+  if (
+    operationId === undefined ||
+    path.length > 2 ||
+    (action !== undefined && action !== 'execute' && action !== 'cancel')
+  ) {
+    throw new RequestError('No such route', 404);
+  }
+  if (!PROVIDER_REVISION.test(operationId)) {
+    throw new RequestError('The operation id must be a lowercase UUID v4');
+  }
+  if (action === undefined && method === 'GET') {
+    return { body: false, run: () => plane.getProviderOperation(accountId, operationId, ACTOR) };
+  }
+  if (action === undefined && method === 'PUT') {
+    return {
+      body: true,
+      run: (body) => {
+        if (body === undefined)
+          throw new RequestError('Preparing a model change needs a JSON body');
+        exact(body, 'The model change', ['model', 'expectedRevision'], []);
+        return plane.prepareProviderOperation(
+          accountId,
+          operationId,
+          {
+            model: text(body, 'model'),
+            expectedRevision:
+              body['expectedRevision'] === null ? null : text(body, 'expectedRevision'),
+          },
+          ACTOR,
+        );
+      },
+    };
+  }
+  if (action === 'execute' && method === 'POST') {
+    return {
+      body: true,
+      run: (body) => {
+        const options = body ?? {};
+        exact(options, 'The execution', [], ['probeApiKey']);
+        return plane.executeProviderOperation(
+          accountId,
+          operationId,
+          {
+            ...(options['probeApiKey'] !== undefined && {
+              probeApiKey: text(options, 'probeApiKey'),
+            }),
+          },
+          ACTOR,
+        );
+      },
+    };
+  }
+  if (action === 'cancel' && method === 'POST') {
+    return {
+      body: true,
+      run: (body) => {
+        noParameters(body);
+        return plane.cancelProviderOperation(accountId, operationId, ACTOR);
+      },
+    };
+  }
+  throw new RequestError(`${method} is not allowed here`, 405);
+}
+
 /** Reads the one flag restore takes: `from-other-account=true`, nothing else. */
 function restoreFlags(search: URLSearchParams): { fromOtherAccount: boolean } {
   let fromOtherAccount = false;
@@ -161,6 +233,10 @@ function route(
   const parts = path.split('/').filter((part, index) => index > 0 || part !== '');
   if (parts[0] !== 'v1') throw new RequestError('No such route', 404);
   const [, collection, id, action, ...rest] = parts;
+  if (collection === 'accounts' && action === 'provider-operations' && id !== undefined) {
+    if (!ROUTE_ID.test(id)) throw new RequestError('The account id in the path is malformed');
+    return providerOperationRoute(plane, method, id, rest);
+  }
   if (rest.length > 0) throw new RequestError('No such route', 404);
   const wrongMethod = (): never => {
     throw new RequestError(`${method} is not allowed here`, 405);
