@@ -13,6 +13,15 @@ interface ISelectedFile {
   readonly name: string;
 }
 
+export type TBrowserAttachmentDrafts = Map<string, readonly ISelectedFile[]>;
+
+interface IFileSelection {
+  readonly sessionId: string;
+  readonly files: readonly ISelectedFile[];
+}
+
+const NO_FILES: readonly ISelectedFile[] = [];
+
 async function readFile(file: File): Promise<ITextAttachment> {
   try {
     const data = await file.arrayBuffer();
@@ -24,41 +33,48 @@ async function readFile(file: File): Promise<ITextAttachment> {
   }
 }
 
-/** Browser files stay in memory until an explicit send. They never enter the saved draft. */
+/** Keep selected browser files in memory by chat and read them only on explicit send. */
 export function useBrowserAttachments(
   sessionId: string | undefined,
   enabled: boolean,
   connected: boolean,
   connectionEpoch: number | undefined,
+  pageDrafts?: TBrowserAttachmentDrafts,
 ) {
-  const selection = useRef<readonly ISelectedFile[]>([]);
-  const generation = useRef(0);
-  const deliveryGeneration = useRef(0);
-  const nextId = useRef(0);
-  const busy = useRef(false);
-  const [files, setFiles] = useState<readonly ISelectedFile[]>([]);
+  const localDrafts = useRef<TBrowserAttachmentDrafts>(new Map());
+  const drafts = pageDrafts ?? localDrafts.current;
+  const activeRead = useRef<symbol | null>(null);
+  const [selection, setSelection] = useState<IFileSelection | null>(null);
   const [reading, setReading] = useState(false);
+  const files =
+    enabled && selection !== null && selection.sessionId === sessionId ? selection.files : NO_FILES;
 
-  const replace = (next: readonly ISelectedFile[]): void => {
-    selection.current = next;
-    setFiles(next);
+  const replace = (chat: string, next: readonly ISelectedFile[]): void => {
+    if (next.length === 0) drafts.delete(chat);
+    else drafts.set(chat, next);
+    setSelection({ sessionId: chat, files: next });
   };
 
   useLayoutEffect(() => {
-    replace([]);
-    busy.current = false;
+    if (!enabled) drafts.clear();
+    setSelection(
+      enabled && sessionId !== undefined
+        ? { sessionId, files: drafts.get(sessionId) ?? NO_FILES }
+        : null,
+    );
+  }, [drafts, sessionId, enabled]);
+  useLayoutEffect(() => {
     setReading(false);
     return () => {
-      generation.current += 1;
+      // The browser may finish the old read after a new chat or connection becomes ready.
+      activeRead.current = null;
     };
-  }, [sessionId, enabled]);
-  useLayoutEffect(() => {
-    deliveryGeneration.current += 1;
-  }, [connected, connectionEpoch]);
+  }, [drafts, sessionId, enabled, connected, connectionEpoch]);
 
   const add = (picked: readonly File[]): string | null => {
-    if (!sessionId || !enabled || !connected || busy.current) return null;
-    const next = [...selection.current];
+    if (!sessionId || !enabled || !connected || activeRead.current !== null) return null;
+    const next = [...(drafts.get(sessionId) ?? NO_FILES)];
+    let lastId = next[next.length - 1]?.id ?? 0;
     let total = next.reduce((sum, item) => sum + item.file.size, 0);
     let notice: string | null = null;
     for (const file of picked) {
@@ -78,41 +94,39 @@ export function useBrowserAttachments(
         notice = 'You can send up to 8 text files and 256 KB per message.';
         continue;
       }
-      next.push({ id: ++nextId.current, file, name: file.name });
+      next.push({ id: ++lastId, file, name: file.name });
       total += file.size;
     }
-    replace(next);
+    replace(sessionId, next);
     return notice;
   };
 
   const remove = (id: number): void => {
-    if (!busy.current) replace(selection.current.filter((item) => item.id !== id));
+    if (!sessionId || !enabled || activeRead.current !== null) return;
+    replace(sessionId, (drafts.get(sessionId) ?? NO_FILES).filter((item) => item.id !== id));
   };
 
   const send = async (
     submit: (files: readonly ITextAttachment[]) => void,
   ): Promise<string | null> => {
-    if (!sessionId || !enabled || !connected || busy.current || selection.current.length === 0)
-      return null;
-    const at = generation.current;
-    const deliveryAt = deliveryGeneration.current;
-    busy.current = true;
+    if (!sessionId || !enabled || !connected || activeRead.current !== null) return null;
+    const selected = drafts.get(sessionId);
+    if (selected === undefined) return null;
+    const attempt = Symbol();
+    activeRead.current = attempt;
     setReading(true);
     try {
-      const contents = await Promise.all(selection.current.map(({ file }) => readFile(file)));
-      if (generation.current === at) {
-        if (deliveryGeneration.current !== deliveryAt) {
-          return 'Connection changed while reading the files. Send the message again when connected.';
-        }
+      const contents = await Promise.all(selected.map(({ file }) => readFile(file)));
+      if (activeRead.current === attempt) {
         submit(contents);
-        replace([]);
+        replace(sessionId, NO_FILES);
       }
     } catch (error) {
-      if (generation.current === at)
+      if (activeRead.current === attempt)
         return error instanceof Error ? error.message : 'Could not attach the files.';
     } finally {
-      if (generation.current === at) {
-        busy.current = false;
+      if (activeRead.current === attempt) {
+        activeRead.current = null;
         setReading(false);
       }
     }

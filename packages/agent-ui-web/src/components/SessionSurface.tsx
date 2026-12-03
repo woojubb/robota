@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { AppViewHostContext } from '../app-view/host-context.js';
 import { useProductIdentity } from '../product-identity.js';
@@ -21,6 +21,7 @@ import { NARROW_WINDOW_QUERY, useMediaQuery } from '../hooks/use-media-query.js'
 import type { IComposerHandle, IPickedFile } from './Composer.js';
 import type { TSessionView } from './SessionSurfaceChrome.js';
 import type { IWsSessionState } from '../hooks/useSessionClient.js';
+import type { TBrowserAttachmentDrafts } from './use-browser-attachments.js';
 
 /**
  * The desktop session shell — the GUI analog of the TUI's presentation. Pure presentation over an
@@ -154,6 +155,11 @@ export function SessionSurface({
 }): React.ReactElement {
   // An observer sees the session but changes nothing; the host stays the authority, this is presentation.
   const readOnly = state.role === 'observe';
+  const browserAttachmentDrafts = useRef<TBrowserAttachmentDrafts>(new Map());
+  useLayoutEffect(() => {
+    if (readOnly || !browserTextAttachments || draftMode === 'volatile')
+      browserAttachmentDrafts.current.clear();
+  }, [readOnly, browserTextAttachments, draftMode]);
   const openingChat = state.openingChat === true;
   const connected = state.status === 'connected' && state.sessionReady !== false;
   const connectionStatus = state.status === 'connected' && !connected ? 'connecting' : state.status;
@@ -439,6 +445,9 @@ export function SessionSurface({
                     pickFiles={pickFiles}
                     getPathForFile={getPathForFile}
                     browserTextAttachments={browserTextAttachments}
+                    {...(browserTextAttachments && draftMode === 'persistent' && {
+                      browserAttachmentDrafts: browserAttachmentDrafts.current,
+                    })}
                     onCancelQueue={(edit) => {
                       if (sessionBoundComposer) {
                         const pendingRevision = state.queuedPrompt?.revision;
