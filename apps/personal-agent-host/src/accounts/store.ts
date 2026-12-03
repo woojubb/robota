@@ -1,24 +1,41 @@
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { HostError } from '../errors.js';
 import { assertOwnerOnly, ensurePrivateDir, isNotFound, writeFileAtomic } from '../fs-util.js';
+import {
+  canAdvanceProviderOperation,
+  type IProviderOperation,
+  isTerminalProviderOperationStatus,
+  parseProviderOperation,
+} from './provider-operation.js';
 import { type IAccountRecord, PROVIDER_REVISION } from './types.js';
 import { parseAccountRecord } from './validate.js';
 
 const LEGACY_STORE_VERSION = 2;
-const STORE_VERSION = 3;
+const REVISION_STORE_VERSION = 3;
+const OPERATION_STORE_VERSION = 4;
 const INSTALL_ID = /^[a-f0-9]{8}$/u;
 
-interface IStoreFile {
-  version: typeof LEGACY_STORE_VERSION | typeof STORE_VERSION;
+interface IStoreState {
   /** Generated once; prefixes every object the engine holds for this install. */
   installId: string;
   accounts: IAccountRecord[];
 }
 
-function parseStore(text: string, path: string): IStoreFile {
+type TStoreFile = IStoreState &
+  (
+    | { version: typeof LEGACY_STORE_VERSION | typeof REVISION_STORE_VERSION }
+    | { version: typeof OPERATION_STORE_VERSION; providerOperations: IProviderOperation[] }
+  );
+
+function operationKey(operation: Pick<IProviderOperation, 'accountId' | 'operationId'>): string {
+  return `${operation.accountId}/${operation.operationId}`;
+}
+
+function parseStore(text: string, path: string): TStoreFile {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -30,7 +47,11 @@ function parseStore(text: string, path: string): IStoreFile {
   }
   const file = raw as Record<string, unknown>;
   const { version } = file;
-  if (version !== LEGACY_STORE_VERSION && version !== STORE_VERSION) {
+  if (
+    version !== LEGACY_STORE_VERSION &&
+    version !== REVISION_STORE_VERSION &&
+    version !== OPERATION_STORE_VERSION
+  ) {
     throw new HostError('store-corrupt', `${path} has an unsupported version`);
   }
   if (typeof file.installId !== 'string' || !INSTALL_ID.test(file.installId)) {
@@ -47,7 +68,7 @@ function parseStore(text: string, path: string): IStoreFile {
     }
     const { providerRevision } = entry;
     if (
-      version !== STORE_VERSION ||
+      version === LEGACY_STORE_VERSION ||
       typeof providerRevision !== 'string' ||
       !PROVIDER_REVISION.test(providerRevision)
     ) {
@@ -67,14 +88,48 @@ function parseStore(text: string, path: string): IStoreFile {
     }
     slots.add(account.subnetSlot);
   }
-  return { version, installId: file.installId, accounts };
+  if (version !== OPERATION_STORE_VERSION) {
+    if ('providerOperations' in file) {
+      throw new HostError(
+        'store-corrupt',
+        `${path} has provider operations before their store version`,
+      );
+    }
+    return { version, installId: file.installId, accounts };
+  }
+  if (!Array.isArray(file.providerOperations)) {
+    throw new HostError('store-corrupt', `${path} must hold a provider operations list`);
+  }
+  const operationKeys = new Set<string>();
+  const providerOperations = file.providerOperations.map((entry: unknown, index) => {
+    const operation = parseProviderOperation(entry, `${path} providerOperations[${index}]`);
+    const key = operationKey(operation);
+    if (operationKeys.has(key)) {
+      throw new HostError('store-corrupt', `${path} repeats a provider operation`);
+    }
+    operationKeys.add(key);
+    return operation;
+  });
+  return { version, installId: file.installId, accounts, providerOperations };
+}
+
+function withAccount(
+  accounts: readonly IAccountRecord[],
+  record: IAccountRecord,
+): IAccountRecord[] {
+  const next = accounts.filter((account) => account.id !== record.id);
+  next.push(record);
+  next.sort((left, right) => left.id.localeCompare(right.id));
+  return next;
 }
 
 /** Account records in one owner-only file, written atomically and checked on every load. */
 export class AccountStore {
+  private writes: Promise<void> = Promise.resolve();
+
   private constructor(
     private readonly path: string,
-    private file: IStoreFile,
+    private file: TStoreFile,
   ) {}
 
   static async open(stateDir: string): Promise<AccountStore> {
@@ -110,28 +165,160 @@ export class AccountStore {
   }
 
   /** Older hosts must refuse the store before a candidate with a revision can run. */
-  async enableProviderRevisions(): Promise<void> {
-    if (this.file.version !== STORE_VERSION) {
-      await this.persist({ ...this.file, version: STORE_VERSION });
-    }
+  enableProviderRevisions(): Promise<void> {
+    return this.write(async () => {
+      if (this.file.version === LEGACY_STORE_VERSION) {
+        await this.persist({ ...this.file, version: REVISION_STORE_VERSION });
+      }
+    });
   }
 
   /** Inserts or replaces a record. The in-memory view changes only after the file is on disk. */
-  async put(record: IAccountRecord): Promise<void> {
-    const accounts = this.file.accounts.filter((a) => a.id !== record.id);
-    accounts.push(structuredClone(record));
-    accounts.sort((a, b) => a.id.localeCompare(b.id));
-    const version = record.providerRevision === undefined ? this.file.version : STORE_VERSION;
-    await this.persist({ ...this.file, version, accounts });
+  put(record: IAccountRecord): Promise<void> {
+    const input = structuredClone(record);
+    return this.write(async () => {
+      const accounts = withAccount(this.file.accounts, input);
+      if (this.file.version === LEGACY_STORE_VERSION && input.providerRevision !== undefined) {
+        await this.persist({ ...this.file, version: REVISION_STORE_VERSION, accounts });
+      } else {
+        await this.persist({ ...this.file, accounts });
+      }
+    });
   }
 
-  async remove(id: string): Promise<void> {
-    const accounts = this.file.accounts.filter((a) => a.id !== id);
-    if (accounts.length === this.file.accounts.length) return;
-    await this.persist({ ...this.file, accounts });
+  remove(id: string): Promise<void> {
+    return this.write(async () => {
+      const accounts = this.file.accounts.filter((a) => a.id !== id);
+      if (accounts.length !== this.file.accounts.length) {
+        await this.persist({ ...this.file, accounts });
+      }
+    });
   }
 
-  private async persist(next: IStoreFile): Promise<void> {
+  getProviderOperation(accountId: string, operationId: string): IProviderOperation | undefined {
+    const match = this.providerOperations.find(
+      (operation) => operation.accountId === accountId && operation.operationId === operationId,
+    );
+    return match === undefined ? undefined : structuredClone(match);
+  }
+
+  listProviderOperations(): IProviderOperation[] {
+    return structuredClone(this.providerOperations);
+  }
+
+  /** Publish the outcome and the account record in the same durable snapshot. */
+  putProviderOperation(operation: IProviderOperation, account?: IAccountRecord): Promise<void> {
+    const input = structuredClone(operation);
+    const accountInput = account === undefined ? undefined : structuredClone(account);
+    return this.write(async () => {
+      const next = parseProviderOperation(input, 'Provider operation');
+      const key = operationKey(next);
+      const previous = this.providerOperations.find((entry) => operationKey(entry) === key);
+      if (previous !== undefined && isTerminalProviderOperationStatus(previous.status)) {
+        if (isDeepStrictEqual(previous, next)) return;
+        throw new HostError('conflict', 'The provider operation already has a final outcome');
+      }
+      const record =
+        accountInput === undefined
+          ? undefined
+          : {
+              ...parseAccountRecord(accountInput, 'Provider operation account'),
+              ...(accountInput.providerRevision !== undefined && {
+                providerRevision: accountInput.providerRevision,
+              }),
+            };
+      this.validateProviderOperationUpdate(next, previous, record);
+      const providerOperations = this.providerOperations.filter(
+        (entry) => operationKey(entry) !== key,
+      );
+      providerOperations.push(next);
+      await this.persist({
+        version: OPERATION_STORE_VERSION,
+        installId: this.file.installId,
+        accounts:
+          record === undefined ? this.file.accounts : withAccount(this.file.accounts, record),
+        providerOperations,
+      });
+    });
+  }
+
+  private get providerOperations(): IProviderOperation[] {
+    return this.file.version === OPERATION_STORE_VERSION ? this.file.providerOperations : [];
+  }
+
+  private validateProviderOperationUpdate(
+    next: IProviderOperation,
+    previous: IProviderOperation | undefined,
+    record: IAccountRecord | undefined,
+  ): void {
+    if (previous === undefined && next.status !== 'prepared') {
+      throw new HostError('conflict', 'The provider operation must be prepared first');
+    }
+    if (
+      previous !== undefined &&
+      (previous.accountCreatedAt !== next.accountCreatedAt ||
+        previous.createdAt !== next.createdAt ||
+        previous.expectedRevision !== next.expectedRevision ||
+        previous.candidateRevision !== next.candidateRevision ||
+        !isDeepStrictEqual(previous.provider, next.provider))
+    ) {
+      throw new HostError('conflict', 'The provider operation intent cannot change');
+    }
+    if (previous !== undefined && !canAdvanceProviderOperation(previous.status, next.status)) {
+      throw new HostError('conflict', 'The provider operation cannot return to an earlier state');
+    }
+    const current = this.get(next.accountId);
+    if (
+      current?.createdAt !== next.accountCreatedAt ||
+      (current.providerRevision ?? null) !== next.expectedRevision ||
+      current.provider.type !== next.provider.type ||
+      current.provider.baseUrl !== next.provider.baseUrl
+    ) {
+      throw new HostError('conflict', 'The provider operation no longer matches the account');
+    }
+    if (
+      next.status === 'committed' &&
+      (next.changed
+        ? previous?.status !== 'running'
+        : current.provider.model !== next.provider.model)
+    ) {
+      throw new HostError('conflict', 'The provider operation cannot commit this outcome');
+    }
+    if (record === undefined) {
+      if (next.status === 'committed' && next.changed) {
+        throw new HostError(
+          'conflict',
+          'A changed provider outcome requires the matching account record',
+        );
+      }
+      return;
+    }
+    if (
+      !isTerminalProviderOperationStatus(next.status) ||
+      !isDeepStrictEqual(record, {
+        ...current,
+        provider: next.status === 'committed' ? next.provider : current.provider,
+        ...(next.providerRevision !== undefined &&
+          next.providerRevision !== null && {
+            providerRevision: next.providerRevision,
+          }),
+        updatedAt: record.updatedAt,
+      })
+    ) {
+      throw new HostError(
+        'conflict',
+        'The account record does not match the provider operation outcome',
+      );
+    }
+  }
+
+  private write(operation: () => Promise<void>): Promise<void> {
+    const pending = this.writes.then(operation);
+    this.writes = pending.catch(() => undefined);
+    return pending;
+  }
+
+  private async persist(next: TStoreFile): Promise<void> {
     await writeFileAtomic(this.path, `${JSON.stringify(next, null, 2)}\n`);
     this.file = next;
   }
