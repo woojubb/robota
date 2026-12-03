@@ -16,6 +16,9 @@ const HOSTNAME = `${ID}.${BASE_DOMAIN}`;
 const ROTATED_KEY = 'sk-fixture-replacement-model-key';
 const MODEL = { type: 'anthropic', model: 'updated-model' };
 const OTHER_ENDPOINT = { ...MODEL, baseUrl: 'https://provider.example.test/v1' };
+const RELAY = { type: 'openai', model: 'initial-model', baseUrl: 'https://relay.example.test/v1' };
+const NEXT_RELAY = { ...RELAY, model: 'updated-model' };
+const PROBE = 'p-fixture-one-shot-credential';
 
 describe('provider change', () => {
   it('verifies before committing on the same image and preserves data, access and replay', async () => {
@@ -353,4 +356,182 @@ describe('provider change', () => {
     await reopened.plane.delete(ID, ID);
     expect(await readdir(join(host.dir, 'secrets'))).toEqual([]);
   });
+});
+
+describe('disposable provider probe credentials', () => {
+  it('sends the grant to verification only and does not reuse it on a committed replay', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput(ID, { provider: RELAY }));
+    const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    const start = vi.spyOn(host.runtime, 'start');
+    const request = { provider: NEXT_RELAY, expectedRevision: null, probeApiKey: PROBE };
+
+    const changed = await host.plane.changeProvider(ID, request);
+    const revision = changed.providerRevision;
+    assert(revision);
+    expect(verify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ provider: NEXT_RELAY }),
+      { modelApiKey: PROBE },
+    );
+    expect(start).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ provider: NEXT_RELAY }),
+      { modelApiKey: KEY },
+    );
+    expect(await host.secrets.readAccountKey(ID, revision)).toBe(KEY);
+    expect(await readdir(join(host.dir, 'secrets'))).toEqual([`${ID}.${revision}.json`]);
+    expect(await host.plane.changeProvider(ID, request)).toEqual(changed);
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(changed)).not.toContain(PROBE);
+    expect(await readFile(join(host.dir, 'accounts.json'), 'utf8')).not.toContain(PROBE);
+    expect(await host.auditText()).not.toContain(PROBE);
+  });
+
+  it('preserves the old credential on a failed probe and permits a new grant to rotate the durable key', async () => {
+    const host = await makeHost();
+    const original = await host.plane.add(addInput(ID, { provider: RELAY }));
+    const overlappingProbe = `p-${ROTATED_KEY}-private-probe-tail`;
+    const verify = vi
+      .spyOn(host.runtime, 'verifyProvider')
+      .mockRejectedValueOnce(
+        new Error(`probe rejection ${overlappingProbe}, candidate ${ROTATED_KEY}, previous ${KEY}`),
+      );
+    const request = { provider: NEXT_RELAY, apiKey: ROTATED_KEY, expectedRevision: null };
+    const failed = host.plane.changeProvider(ID, {
+      ...request,
+      probeApiKey: overlappingProbe,
+    });
+    await expect(failed).rejects.toMatchObject({
+      code: 'runtime-failed',
+      message: expect.stringContaining(
+        'probe rejection [redacted], candidate [redacted], previous [redacted]',
+      ),
+    });
+    expect(await host.plane.show(ID)).toEqual(original);
+    expect(host.runtime.wasStartedWithKey(ID, KEY)).toBe(true);
+    expect(await readdir(join(host.dir, 'secrets'))).toEqual([`${ID}.json`]);
+    expect(await host.auditText()).not.toContain('private-probe-tail');
+
+    const changed = await host.plane.changeProvider(ID, { ...request, probeApiKey: PROBE });
+    const revision = changed.providerRevision;
+    assert(revision);
+    expect(verify).toHaveBeenLastCalledWith(expect.objectContaining({ provider: NEXT_RELAY }), {
+      modelApiKey: PROBE,
+    });
+    expect(host.runtime.wasStartedWithKey(ID, ROTATED_KEY)).toBe(true);
+    expect(await host.secrets.readAccountKey(ID, revision)).toBe(ROTATED_KEY);
+    expect(await host.auditText()).not.toContain(PROBE);
+  });
+
+  it('refuses grants for changed endpoints and model keys before stopping the unit', async () => {
+    const host = await makeHost();
+    const original = await host.plane.add(addInput(ID, { provider: RELAY }));
+    const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    const stop = vi.spyOn(host.runtime, 'stop');
+
+    for (const rejected of [
+      { provider: { ...NEXT_RELAY, baseUrl: 'https://other.example.test/v1' }, probeApiKey: PROBE },
+      { provider: { ...NEXT_RELAY, type: 'anthropic' }, probeApiKey: PROBE },
+      { provider: NEXT_RELAY, probeApiKey: KEY, apiKey: ROTATED_KEY },
+      { provider: NEXT_RELAY, probeApiKey: ROTATED_KEY, apiKey: ROTATED_KEY },
+    ]) {
+      await expect(
+        host.plane.changeProvider(ID, { ...rejected, expectedRevision: null }),
+      ).rejects.toMatchObject({ code: 'invalid-input' });
+    }
+    expect(await host.plane.show(ID)).toEqual(original);
+    expect(verify).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('rejects padded and internally spaced probe keys before stopping the unit', async () => {
+    const host = await makeHost();
+    const original = await host.plane.add(addInput(ID, { provider: RELAY }));
+    const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    const stop = vi.spyOn(host.runtime, 'stop');
+
+    for (const probeApiKey of [` ${PROBE}`, `${KEY} `, `${PROBE} extra`, `${PROBE}\u00a0`]) {
+      await expect(
+        host.plane.changeProvider(ID, {
+          provider: NEXT_RELAY,
+          expectedRevision: null,
+          probeApiKey,
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid-input',
+        message: expect.stringContaining('whitespace'),
+      });
+    }
+    expect(await host.plane.show(ID)).toEqual(original);
+    expect(verify).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('rejects a probe matching the trimmed current or candidate key without editing either key', async () => {
+    const host = await makeHost();
+    const storedKey = ` ${KEY} `;
+    await host.plane.add(addInput(ID, { provider: RELAY, apiKey: storedKey }));
+    const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    const stop = vi.spyOn(host.runtime, 'stop');
+
+    for (const { probeApiKey, apiKey } of [
+      { probeApiKey: KEY, apiKey: ROTATED_KEY },
+      { probeApiKey: ROTATED_KEY, apiKey: ` ${ROTATED_KEY} ` },
+    ]) {
+      await expect(
+        host.plane.changeProvider(ID, {
+          provider: NEXT_RELAY,
+          expectedRevision: null,
+          probeApiKey,
+          apiKey,
+        }),
+      ).rejects.toMatchObject({
+        code: 'invalid-input',
+        message: expect.stringContaining('must differ'),
+      });
+    }
+    expect(await host.secrets.readAccountKey(ID)).toBe(storedKey);
+    expect(host.runtime.wasStartedWithKey(ID, storedKey)).toBe(true);
+    expect(await readdir(join(host.dir, 'secrets'))).toEqual([`${ID}.json`]);
+    expect(verify).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { type: 'openai', model: 'old' },
+    { type: 'openai', model: 'old', baseUrl: 'http://relay.example.test/v1' },
+    { type: 'anthropic', model: 'old', baseUrl: RELAY.baseUrl },
+  ])('requires an explicit same OpenAI HTTPS endpoint for $type $baseUrl', async (provider) => {
+    const host = await makeHost();
+    const original = await host.plane.add(addInput(ID, { provider }));
+    const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    await expect(
+      host.plane.changeProvider(ID, {
+        provider: { ...provider, model: 'new' },
+        expectedRevision: null,
+        probeApiKey: PROBE,
+      }),
+    ).rejects.toMatchObject({ code: 'invalid-input' });
+    expect(await host.plane.show(ID)).toEqual(original);
+    expect(verify).not.toHaveBeenCalled();
+  });
+
+  it.each(['operator', 'none'] as const)(
+    'requires an account key when the current key source is %s',
+    async (keySource) => {
+      const host = await makeHost();
+      if (keySource === 'operator') await host.secrets.writeOperatorKey(KEY);
+      await host.plane.add(addInput(ID, { provider: RELAY, keySource, apiKey: undefined }));
+      const verify = vi.spyOn(host.runtime, 'verifyProvider');
+      const request = { provider: NEXT_RELAY, expectedRevision: null };
+      await expect(
+        host.plane.changeProvider(ID, { ...request, probeApiKey: PROBE }),
+      ).rejects.toMatchObject({ code: 'invalid-input' });
+      expect(verify).not.toHaveBeenCalled();
+      const changed = await host.plane.changeProvider(ID, request);
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(changed.keySource).toBe(keySource);
+      if (keySource === 'none') expect(changed.key).toBe('unset');
+    },
+  );
 });
