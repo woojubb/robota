@@ -124,8 +124,16 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
   });
 
   const cleanups: (() => Promise<void>)[] = [];
-  const unwind = async (): Promise<void> => {
-    for (const step of cleanups.splice(0).reverse()) await step().catch(() => undefined);
+  const unwind = async (strict = false): Promise<void> => {
+    const failures: unknown[] = [];
+    for (const step of cleanups.splice(0).reverse()) {
+      try {
+        await step();
+      } catch (error) {
+        if (strict) failures.push(error);
+      }
+    }
+    if (failures.length > 0) throw new AggregateError(failures, 'The agent did not stop cleanly');
   };
   let wsUrl: string;
   let httpUrl: string;
@@ -229,8 +237,20 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
         // (a WebSocket port already taken, say) still stops the transports and closes the sessions.
         cleanups.push(async () => {
           stopping = true;
-          await registry.stopAll();
-          await live.shutdownAll('The personal agent is stopping');
+          const failures: unknown[] = [];
+          try {
+            const result = await registry.stopAll();
+            failures.push(...result.errors);
+          } catch (error) {
+            failures.push(error);
+          }
+          try {
+            await live.shutdownAll('The personal agent is stopping');
+          } catch (error) {
+            failures.push(error);
+          }
+          if (options.activity !== undefined && failures.length > 0)
+            throw new AggregateError(failures, 'Transport shutdown was not confirmed');
         });
         directory.attach({
           pool: live,
@@ -245,6 +265,28 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     });
     cleanups.push(async () => {
       stopping = true;
+      if (options.activity !== undefined) {
+        const failures: unknown[] = [];
+        try {
+          const result = await registry.stopAll();
+          failures.push(...result.errors);
+        } catch (error) {
+          failures.push(error);
+        }
+        try {
+          await pool?.shutdownAll('The personal agent is stopping');
+        } catch (error) {
+          failures.push(error);
+        }
+        try {
+          await host.shutdown('The personal agent is stopping');
+        } catch (error) {
+          failures.push(error);
+        }
+        if (failures.length > 0)
+          throw new AggregateError(failures, 'Host shutdown was not confirmed');
+        return;
+      }
       await host.shutdown('The personal agent is stopping');
       await pool?.shutdownAll('The personal agent is stopping');
     });
@@ -260,7 +302,9 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     const http = createHttpTransport({ admission: { token: httpToken } });
     http.attach(primary);
     await http.start();
-    cleanups.push(() => http.stop().catch(() => undefined));
+    cleanups.push(() =>
+      options.activity === undefined ? http.stop().catch(() => undefined) : http.stop(),
+    );
     const httpServer: Server = createServer(getRequestListener(http.getApp().fetch));
     await new Promise<void>((resolve, reject) => {
       httpServer.once('error', reject);
@@ -269,8 +313,11 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     // An open SSE stream (a turn waiting on a prompt) must not hold shutdown, so connections are ended.
     cleanups.push(
       () =>
-        new Promise<void>((resolve) => {
-          httpServer.close(() => resolve());
+        new Promise<void>((resolve, reject) => {
+          httpServer.close((error) => {
+            if (options.activity !== undefined && error !== undefined) reject(error);
+            else resolve();
+          });
           httpServer.closeAllConnections();
         }),
     );
@@ -287,7 +334,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     throw error;
   }
 
-  let stopped = false;
+  let stopTask: Promise<void> | undefined;
   return {
     agent,
     primary,
@@ -314,9 +361,19 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       for (const session of sessions) session.checkpointForHostMaintenance();
     },
     async stop() {
-      if (stopped) return;
-      stopped = true;
-      await unwind();
+      if (stopTask !== undefined) return stopTask;
+      const release = options.activity?.enter();
+      if (options.activity !== undefined && release === undefined) {
+        throw new Error('The agent cannot stop while maintenance is sealed.');
+      }
+      stopTask = (async () => {
+        try {
+          await unwind(options.activity !== undefined);
+        } finally {
+          release?.();
+        }
+      })();
+      return stopTask;
     },
   };
 }

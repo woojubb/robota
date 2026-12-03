@@ -84,6 +84,8 @@ export interface IQuestionDeliveryOptions {
   readonly now?: () => Date;
   /** How long a sink may take before its attempt is given up. */
   readonly sinkTimeoutMs?: number;
+  /** Hold host activity until the sink itself settles, even if the attempt times out. */
+  readonly admitSink?: () => (() => void) | undefined;
   /** Whether a held offer is still offered; one that is not is left out of the digest. */
   readonly offers?: { stillOffered(offerId: string): boolean | Promise<boolean> };
 }
@@ -127,8 +129,13 @@ export class QuestionDelivery {
   private async attempt(sink: IDeliverySink, message: IDeliveryMessage): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
+      const release = this.options.admitSink?.();
+      if (this.options.admitSink !== undefined && release === undefined) return false;
+      const delivery = Promise.resolve()
+        .then(() => sink.deliver(message))
+        .finally(() => release?.());
       await Promise.race([
-        sink.deliver(message),
+        delivery,
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(
             () => reject(new Error('The sink did not answer in time')),

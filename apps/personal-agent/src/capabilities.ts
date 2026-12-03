@@ -505,6 +505,7 @@ export function createPersonalCapabilities(
     // An offer held for the digest is named in it only while it is still offered: still open, and still
     // what the person's preferences and the gate allow.
     offers: { stillOffered: (id) => offerService?.stillOffered(id) ?? false },
+    ...(options.activity !== undefined && { admitSink: () => options.activity?.enter() }),
     ...(options.deliveryClock !== undefined && { now: options.deliveryClock }),
   });
   // What kind of service each question came from and whether it was answered: counts and times only.
@@ -857,6 +858,7 @@ export function createPersonalCapabilities(
             binding: (id) => bindings.authoritySnapshot(id),
             scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
           }),
+        ...(options.activity !== undefined && { captureActivity: options.activity }),
         ...(answerOutbox !== undefined && {
           recoverCaseAnswer: async (feedItemId) => {
             let recovered: readonly import('@robota-sdk/agent-product/personal').ICase[];

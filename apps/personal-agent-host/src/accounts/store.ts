@@ -327,6 +327,12 @@ export class AccountStore {
       const next = parseProviderOperation(input, 'Provider operation');
       const key = operationKey(next);
       const previous = this.providerOperations.find((entry) => operationKey(entry) === key);
+      // Recover snapshots written before cancellation was fenced, without permitting a new commit.
+      const restoringPreviousProvider =
+        previous !== undefined &&
+        (previous.status === 'running' || previous.status === 'recovery_required') &&
+        (next.status === 'recovery_required' || next.status === 'rolled_back') &&
+        accountInput === undefined;
       if (
         this.maintenanceOperations.some(
           (item) => item.accountId === next.accountId && item.status === 'prepared',
@@ -342,7 +348,8 @@ export class AccountStore {
         ) &&
         previous !== undefined &&
         !isDeepStrictEqual(previous, next) &&
-        next.status !== 'cancelled'
+        next.status !== 'cancelled' &&
+        !restoringPreviousProvider
       ) {
         throw new HostError(
           'conflict',
@@ -433,6 +440,16 @@ export class AccountStore {
         (account.providerRevision ?? null) !== next.expectedRevision
       ) {
         throw new HostError('conflict', 'The maintenance operation no longer matches the account');
+      }
+      if (
+        this.providerOperations.some(
+          (item) =>
+            item.accountId === next.accountId &&
+            item.accountCreatedAt === next.accountCreatedAt &&
+            (item.status === 'running' || item.status === 'recovery_required'),
+        )
+      ) {
+        throw new HostError('busy', 'The account has a provider operation requiring recovery');
       }
       if (next.status === 'prepared') {
         const provider = this.getProviderOperation(next.accountId, next.operationId);

@@ -83,7 +83,9 @@ function maintenanceGate() {
     enter() {
       if (phase !== 'open') return undefined;
       active += 1;
-      return () => { active -= 1; };
+      return () => {
+        active -= 1;
+      };
     },
     isCheckpointing: () => phase === 'checkpointing',
     freeze(checkpoint: () => void): boolean {
@@ -98,7 +100,9 @@ function maintenanceGate() {
         throw error;
       }
     },
-    release(): void { phase = 'open'; },
+    release(): void {
+      phase = 'open';
+    },
   };
 }
 
@@ -108,6 +112,50 @@ describe('SessionPool', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('keeps maintenance shutdown pending until the actual session shutdown settles', async () => {
+    const activity = maintenanceGate();
+    const pending = deferred();
+    const { pool } = createPool({ activity, shutdown: () => pending.promise });
+    const closing = pool.shutdownAll();
+    let finished = false;
+    void closing.then(() => {
+      finished = true;
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(finished).toBe(false);
+    expect(activity.freeze(() => pool.sessionsForHostMaintenance())).toBe(false);
+    pending.resolve();
+    await closing;
+    expect(finished).toBe(true);
+  });
+
+  it('reports an unconfirmed session shutdown rather than claiming success', async () => {
+    const activity = maintenanceGate();
+    const { pool } = createPool({
+      activity,
+      shutdown: async () => {
+        throw new Error('save failed');
+      },
+    });
+    const closing = pool.shutdownAll();
+    await expect(closing).rejects.toThrow(/shutdown was not confirmed/i);
+    await expect(pool.shutdownAll()).rejects.toThrow(/shutdown was not confirmed/i);
+  });
+
+  it('does not retire a session whose checked shutdown failed', async () => {
+    const activity = maintenanceGate();
+    const { pool } = createPool({
+      activity,
+      shutdown: async () => {
+        throw new Error('save failed');
+      },
+    });
+    const lease = await pool.acquire('secondary');
+    lease.cancel();
+    await expect(pool.retire('secondary')).rejects.toThrow(/shutdown could not be confirmed/i);
+    await expect(pool.retire('secondary')).rejects.toThrow(/shutdown could not be confirmed/i);
   });
 
   it('keeps maintenance busy throughout a build and lease, then enumerates every stable session', async () => {
@@ -138,7 +186,11 @@ describe('SessionPool', () => {
     });
     secondaryBinding.moveTo(lease);
 
-    const privateLease = await pool.acquireAccepted('private', 'digest', new AbortController().signal);
+    const privateLease = await pool.acquireAccepted(
+      'private',
+      'digest',
+      new AbortController().signal,
+    );
     expect(activity.freeze(checkpoint)).toBe(false);
     primaryBinding.moveTo(privateLease);
     expect(pool.listLive().map(({ session }) => session.id)).toEqual(['primary', 'secondary']);
@@ -149,7 +201,9 @@ describe('SessionPool', () => {
   it('refuses all new lifecycle work while sealed and retries idle shutdown after release', async () => {
     const activity = maintenanceGate();
     const stopped = deferred();
-    const secondary = Object.assign(poolSession('secondary'), { shutdown: vi.fn(() => stopped.promise) });
+    const secondary = Object.assign(poolSession('secondary'), {
+      shutdown: vi.fn(() => stopped.promise),
+    });
     const { pool, primary } = createPool({ activity, build: () => secondary });
     const checkpoint = vi.fn(() => pool.sessionsForHostMaintenance());
     const binding = pool.bind('drive');
@@ -158,8 +212,9 @@ describe('SessionPool', () => {
 
     expect(() => pool.bind('observe')).toThrow('paused for maintenance');
     await expect(pool.acquire()).rejects.toMatchObject({ code: 'stopping' });
-    await expect(pool.acquireAccepted('private', 'digest', new AbortController().signal))
-      .rejects.toMatchObject({ code: 'stopping' });
+    await expect(
+      pool.acquireAccepted('private', 'digest', new AbortController().signal),
+    ).rejects.toMatchObject({ code: 'stopping' });
     await expect(pool.retire('secondary')).rejects.toMatchObject({ code: 'stopping' });
     await expect(pool.shutdownAll()).rejects.toMatchObject({ code: 'stopping' });
     expect(primary.shutdown).not.toHaveBeenCalled();
@@ -201,9 +256,11 @@ describe('SessionPool', () => {
     ready.resolve();
     stopped.resolve();
     await flush();
-    expect(activity.freeze(() => {
-      expect(pool.sessionsForHostMaintenance()).toEqual([primary]);
-    })).toBe(true);
+    expect(
+      activity.freeze(() => {
+        expect(pool.sessionsForHostMaintenance()).toEqual([primary]);
+      }),
+    ).toBe(true);
   });
 
   it('keeps a failed acceptance move and its shutdown admitted while restoring the prior binding', async () => {
@@ -211,7 +268,9 @@ describe('SessionPool', () => {
     const stopped = deferred();
     const checkpoint = vi.fn(() => pool.sessionsForHostMaintenance());
     const privateSession = Object.assign(poolSession('private'), {
-      commitAcceptedAdmission() { throw new Error('decision expired'); },
+      commitAcceptedAdmission() {
+        throw new Error('decision expired');
+      },
       discardAcceptedAdmission: vi.fn(() => {
         expect(activity.freeze(checkpoint)).toBe(false);
       }),
@@ -236,7 +295,9 @@ describe('SessionPool', () => {
     const activity = maintenanceGate();
     const primary = poolSession('primary');
     const getSession = primary.getSession;
-    primary.getSession = () => { throw new Error('not initialized'); };
+    primary.getSession = () => {
+      throw new Error('not initialized');
+    };
     const { pool } = createPool({ activity, primary });
     const checkpoint = vi.fn(() => pool.sessionsForHostMaintenance());
 
@@ -256,8 +317,9 @@ describe('SessionPool', () => {
     vi.advanceTimersByTime(GRACE_MS);
     await flush();
 
-    expect(() => activity.freeze(() => pool.sessionsForHostMaintenance()))
-      .toThrow('shutdown could not be confirmed');
+    expect(() => activity.freeze(() => pool.sessionsForHostMaintenance())).toThrow(
+      'shutdown could not be confirmed',
+    );
   });
 
   it('does not share an accepted build with an ordinary acquire', async () => {
@@ -281,7 +343,11 @@ describe('SessionPool', () => {
     const session = poolSession('s-accepted');
     const { pool } = createPool({ buildAccepted: () => session });
     const owner = pool.bind('drive');
-    const lease = await pool.acquireAccepted('s-accepted', 'a'.repeat(64), new AbortController().signal);
+    const lease = await pool.acquireAccepted(
+      's-accepted',
+      'a'.repeat(64),
+      new AbortController().signal,
+    );
 
     expect(pool.listLive().some((entry) => entry.sessionId === 's-accepted')).toBe(false);
     await expect(pool.acquire('s-accepted')).rejects.toMatchObject({ code: 'in_progress' });
@@ -301,7 +367,11 @@ describe('SessionPool', () => {
       expect(commitAcceptedAdmission).toHaveBeenCalledOnce();
       expect(pool.listLive().some((entry) => entry.sessionId === 's-accepted')).toBe(true);
     });
-    const lease = await pool.acquireAccepted('s-accepted', 'a'.repeat(64), new AbortController().signal);
+    const lease = await pool.acquireAccepted(
+      's-accepted',
+      'a'.repeat(64),
+      new AbortController().signal,
+    );
     expect(commitAcceptedAdmission).not.toHaveBeenCalled();
     owner.moveTo(lease);
     expect(owner.slot.current).toBe(session);
@@ -309,12 +379,21 @@ describe('SessionPool', () => {
   });
 
   it('returns the owner to its original session if acceptance activation fails', async () => {
-    const commitAcceptedAdmission = vi.fn(() => { throw new Error('decision expired'); });
+    const commitAcceptedAdmission = vi.fn(() => {
+      throw new Error('decision expired');
+    });
     const discardAcceptedAdmission = vi.fn();
-    const session = Object.assign(poolSession('s-accepted'), { commitAcceptedAdmission, discardAcceptedAdmission });
+    const session = Object.assign(poolSession('s-accepted'), {
+      commitAcceptedAdmission,
+      discardAcceptedAdmission,
+    });
     const { pool, primary } = createPool({ buildAccepted: () => session });
     const owner = pool.bind('drive');
-    const lease = await pool.acquireAccepted('s-accepted', 'a'.repeat(64), new AbortController().signal);
+    const lease = await pool.acquireAccepted(
+      's-accepted',
+      'a'.repeat(64),
+      new AbortController().signal,
+    );
     expect(() => owner.moveTo(lease)).toThrow('decision expired');
     expect(owner.slot.current).toBe(primary);
     expect(discardAcceptedAdmission).toHaveBeenCalledOnce();
@@ -326,7 +405,11 @@ describe('SessionPool', () => {
   it('closes a cancelled ready accepted lease without ever sharing it', async () => {
     const session = poolSession('s-accepted');
     const { pool } = createPool({ buildAccepted: () => session });
-    const lease = await pool.acquireAccepted('s-accepted', 'a'.repeat(64), new AbortController().signal);
+    const lease = await pool.acquireAccepted(
+      's-accepted',
+      'a'.repeat(64),
+      new AbortController().signal,
+    );
     await expect(pool.acquire('s-accepted')).rejects.toMatchObject({ code: 'in_progress' });
     lease.cancel();
     expect(session.shutdown).toHaveBeenCalledTimes(1);
@@ -336,13 +419,17 @@ describe('SessionPool', () => {
   it('cancels before a delayed primary names itself without starting an accepted build', async () => {
     const primaryReady = deferred();
     const primary = poolSession('primary', primaryReady.promise);
-    primary.getSession = () => { throw new Error('not initialized'); };
+    primary.getSession = () => {
+      throw new Error('not initialized');
+    };
     const buildAccepted = vi.fn(() => poolSession('s-accepted'));
     const pool = new SessionPool({ primary, build: () => poolSession('other'), buildAccepted });
     const controller = new AbortController();
     const outcomes: string[] = [];
-    const opening = pool.acquireAccepted('s-accepted', 'a'.repeat(64), controller.signal)
-      .then(() => outcomes.push('opened'), () => outcomes.push('refused'));
+    const opening = pool.acquireAccepted('s-accepted', 'a'.repeat(64), controller.signal).then(
+      () => outcomes.push('opened'),
+      () => outcomes.push('refused'),
+    );
     await flush();
     controller.abort();
     await flush();
@@ -361,8 +448,9 @@ describe('SessionPool', () => {
     const opening = pool.acquire('s-accepted');
     await flush();
 
-    await expect(pool.acquireAccepted('s-accepted', 'a'.repeat(64), new AbortController().signal))
-      .rejects.toMatchObject({ code: 'in_progress' });
+    await expect(
+      pool.acquireAccepted('s-accepted', 'a'.repeat(64), new AbortController().signal),
+    ).rejects.toMatchObject({ code: 'in_progress' });
     expect(buildAccepted).not.toHaveBeenCalled();
     ready.resolve();
     (await opening).cancel();
@@ -374,7 +462,10 @@ describe('SessionPool', () => {
     const { pool } = createPool({ buildAccepted: () => session });
     const controller = new AbortController();
     const opening = pool.acquireAccepted('s-accepted', 'a'.repeat(64), controller.signal);
-    const outcome = opening.then(() => 'opened', () => 'refused');
+    const outcome = opening.then(
+      () => 'opened',
+      () => 'refused',
+    );
     await flush();
     controller.abort();
     await flush();

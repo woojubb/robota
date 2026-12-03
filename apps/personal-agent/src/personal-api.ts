@@ -52,6 +52,7 @@ import type { TConnectorsApi } from './connectors/connectors-api.js';
 import type { TPushApi } from './push/push-api.js';
 import type { TTaskCatalogApi } from './task-catalog/api.js';
 import type { ICaseActionSnapshot } from './case-action.js';
+import type { createUnitActivity } from './unit-activity.js';
 
 export interface IProviderAuthority {
   readonly managed: boolean;
@@ -83,6 +84,8 @@ export interface IPersonalApiOptions {
     caseId: string,
     feedItemId: string,
   ) => Promise<ICaseActionSnapshot | undefined>;
+  /** Track a capture until it settles even if the answer proceeds without its authority. */
+  readonly captureActivity?: Pick<ReturnType<typeof createUnitActivity>, 'enter'>;
   readonly recoverCaseAnswer?: (feedItemId: string) => Promise<ICase | undefined>;
   readonly ideas: IdeaBook;
   readonly spaces: SpaceBook;
@@ -415,11 +418,22 @@ export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
         const item = await goals.feedItem(collection);
         if (item === undefined) return fail(404, 'no such feed item');
         let snapshot: ICaseActionSnapshot | undefined;
-        if (item.question?.state === 'open' && options.captureCaseAction !== undefined) {
+        const captureCaseAction = options.captureCaseAction;
+        if (item.question?.state === 'open' && captureCaseAction !== undefined) {
+          const caseId = item.question.caseId;
+          const capture = async (): Promise<ICaseActionSnapshot | undefined> => {
+            const release = options.captureActivity?.enter();
+            if (options.captureActivity !== undefined && release === undefined) return undefined;
+            try {
+              return await captureCaseAction(caseId, collection);
+            } finally {
+              release?.();
+            }
+          };
           let cancelTimeout = (): void => undefined;
           try {
             snapshot = await Promise.race([
-              options.captureCaseAction(item.question.caseId, collection),
+              capture(),
               new Promise<undefined>((resolve) => {
                 const timer = setTimeout(resolve, 1_000);
                 cancelTimeout = () => clearTimeout(timer);

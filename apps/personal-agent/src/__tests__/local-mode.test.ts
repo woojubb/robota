@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { rmSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import { getToolPermissionProfile } from '@robota-sdk/agent-core';
+import { TransportRegistry } from '@robota-sdk/agent-framework';
 import { createFixtureChannel } from '@robota-sdk/agent-product/personal';
 
 import { offeredTools } from './scripted-model.js';
@@ -17,16 +19,59 @@ afterEach(async () => {
 });
 
 describe('local mode', () => {
+  it('reports a transport shutdown error after attempting the other cleanup steps', async () => {
+    const activity = createUnitActivity();
+    harness = await startHarness({ activity });
+    const current = harness;
+    const original = TransportRegistry.prototype.stopAll;
+    const stopTransport = vi
+      .spyOn(TransportRegistry.prototype, 'stopAll')
+      .mockImplementationOnce(async function (this: TransportRegistry) {
+        const result = await original.call(this);
+        return { errors: [...result.errors, new Error('transport failure')] };
+      });
+    const shutdown = vi.spyOn(current.local.primary, 'shutdown');
+    try {
+      await expect(current.local.stop()).rejects.toThrow(/did not stop cleanly/i);
+      expect(shutdown).toHaveBeenCalled();
+      await expect(current.local.stop()).rejects.toThrow(/did not stop cleanly/i);
+    } finally {
+      stopTransport.mockRestore();
+      shutdown.mockRestore();
+      await current.capabilities.dispose();
+      await current.model.close();
+      rmSync(current.stateDir, { recursive: true, force: true });
+      harness = undefined;
+    }
+  });
+
+  it('does not report a stopped unit while the maintenance seal is held', async () => {
+    const activity = createUnitActivity();
+    harness = await startHarness({ activity });
+    const frozen = activity.freezeIfIdle('sealed-stop', () => {
+      harness!.capabilities.assertReadyForHostMaintenance();
+      harness!.local.checkpointSessionsForHostMaintenance();
+      return undefined;
+    });
+    if (frozen.status !== 'frozen') throw new Error('expected frozen');
+    await expect(harness.local.stop()).rejects.toThrow(/cannot stop while maintenance is sealed/i);
+    expect((await harness.get('/messages')).status).toBe(200);
+    activity.release('sealed-stop', frozen.token);
+    await harness.local.stop();
+  });
+
   it('refuses maintenance with a live channel and leaves its message delivery intact', async () => {
     const activity = createUnitActivity();
     harness = await startHarness({ activity });
     const channel = createFixtureChannel();
     await harness.capabilities.channels.connect({ adapter: channel, ownerSenderIds: ['owner'] });
-    expect(() => activity.freezeIfIdle('channel-op', () => {
-      harness!.capabilities.assertReadyForHostMaintenance();
-      harness!.local.checkpointSessionsForHostMaintenance();
-      return undefined;
-    })).toThrow(/disconnect active channels/i);
+    expect(() =>
+      activity.freezeIfIdle('channel-op', () => {
+        harness!.capabilities.assertReadyForHostMaintenance();
+        harness!.local.checkpointSessionsForHostMaintenance();
+        return undefined;
+      }),
+    ).toThrow(/disconnect active channels/i);
     harness.model.script({ text: 'Message received' });
     await channel.deliver('chat', 'owner', 'Hello');
     expect(channel.sent.at(-1)?.text).toContain('Message received');

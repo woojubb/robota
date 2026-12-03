@@ -3,6 +3,8 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { IMaintenanceOperation } from '../accounts/maintenance-operation.js';
+import type { IProviderOperation } from '../accounts/provider-operation.js';
 import { AccountStore } from '../accounts/store.js';
 import { addInput, cleanTempDirs, makeHost } from './harness.js';
 
@@ -222,6 +224,182 @@ describe('maintenance reservations', () => {
       code: 'refused',
     });
     expect((await host.runtime.inspect(ID)).state).toBe('running');
+  });
+
+  it.each([false, true])(
+    'recovers an interrupted provider change before another cancellation (previous tombstone: %s)',
+    async (previousTombstone) => {
+      const { host, operationId, binding } = await fixture();
+      const original = await host.plane.show(ID);
+      host.runtime.writeState(ID, 'wiki/notes.md', 'previous state');
+      const verify = vi.spyOn(host.runtime, 'verifyProvider').mockImplementationOnce(async () => {
+        host.runtime.setGuard('unverified');
+        throw new Error('fixture provider refused');
+      });
+      expect(await host.plane.executeProviderOperation(ID, operationId, {})).toMatchObject({
+        status: 'recovery_required',
+      });
+      const otherId = randomUUID();
+      if (previousTombstone) {
+        // A prior version could persist this combination before the recovery completed.
+        const path = join(host.dir, 'accounts.json');
+        const file = JSON.parse(await readFile(path, 'utf8'));
+        file.version = 5;
+        file.maintenanceOperations = [
+          {
+            accountId: ID,
+            operationId: otherId,
+            ...binding,
+            status: 'cancelled',
+            createdAt: binding.accountCreatedAt,
+            updatedAt: binding.accountCreatedAt,
+          },
+        ];
+        await writeFile(path, JSON.stringify(file));
+      } else {
+        await expect(
+          host.plane.cancelMaintenanceOperation(ID, otherId, binding),
+        ).rejects.toMatchObject({ code: 'busy' });
+        await expect(host.plane.getMaintenanceOperation(ID, otherId)).rejects.toMatchObject({
+          code: 'not-found',
+        });
+      }
+
+      const reopened = await makeHost({ dir: host.dir, runtime: host.runtime, proxy: host.proxy });
+      host.runtime.setGuard('verified');
+      await reopened.plane.recover();
+      expect(await reopened.plane.getProviderOperation(ID, operationId)).toMatchObject({
+        status: 'rolled_back',
+        changed: false,
+      });
+      expect(await reopened.plane.show(ID)).toEqual(original);
+      expect(host.runtime.readState(ID, 'wiki/notes.md')).toBe('previous state');
+      expect(verify).toHaveBeenCalledTimes(1);
+      const cancelled = await reopened.plane.cancelMaintenanceOperation(ID, otherId, binding);
+      expect(cancelled.status).toBe('cancelled');
+      expect((await AccountStore.open(host.dir)).getMaintenanceOperation(ID, otherId)).toEqual(
+        cancelled,
+      );
+      await reopened.plane.prepareProviderOperation(ID, otherId, {
+        model: 'new-fixture',
+        expectedRevision: null,
+      });
+      await expect(reopened.plane.executeProviderOperation(ID, otherId, {})).rejects.toMatchObject({
+        code: 'refused',
+      });
+      expect(verify).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(['provider', 'cancel'] as const)(
+    'serializes a provider start and unrelated cancellation when %s writes first',
+    async (first) => {
+      const { host, operationId, binding } = await fixture();
+      const provider = host.store.getProviderOperation(ID, operationId);
+      expect(provider).toBeDefined();
+      if (provider === undefined) throw new Error('Missing prepared fixture operation');
+      const otherId = randomUUID();
+      const cancellation = {
+        accountId: ID,
+        operationId: otherId,
+        ...binding,
+        status: 'cancelled',
+        createdAt: binding.accountCreatedAt,
+        updatedAt: binding.accountCreatedAt,
+      } satisfies IMaintenanceOperation;
+      const start = () => host.store.putProviderOperation({ ...provider, status: 'running' });
+      const cancel = () => host.store.putMaintenanceOperation(cancellation);
+      const results = await Promise.allSettled(
+        first === 'provider' ? [start(), cancel()] : [cancel(), start()],
+      );
+      expect(results[0]?.status).toBe('fulfilled');
+      expect(results[1]).toMatchObject({
+        status: 'rejected',
+        reason: { code: first === 'provider' ? 'busy' : 'conflict' },
+      });
+      const reopened = await makeHost({ dir: host.dir, runtime: host.runtime, proxy: host.proxy });
+      await reopened.plane.recover();
+      if (first === 'provider') {
+        expect((await reopened.plane.getProviderOperation(ID, operationId)).status).toBe(
+          'rolled_back',
+        );
+        expect(reopened.store.getMaintenanceOperation(ID, otherId)).toBeUndefined();
+      } else {
+        expect(reopened.store.getMaintenanceOperation(ID, otherId)).toEqual(cancellation);
+        await expect(
+          reopened.plane.executeProviderOperation(ID, operationId, {}),
+        ).rejects.toMatchObject({ code: 'refused' });
+      }
+    },
+  );
+
+  it('limits legacy recovery to rollback while preserving cancelled receipt replay', async () => {
+    const { host, operationId, binding } = await fixture();
+    const provider = host.store.getProviderOperation(ID, operationId);
+    const account = host.store.get(ID);
+    if (provider === undefined || account === undefined) {
+      throw new Error('Missing prepared fixture state');
+    }
+    const running = { ...provider, status: 'running' } satisfies IProviderOperation;
+    await host.store.putProviderOperation(running);
+    const otherId = randomUUID();
+    const cancelled = {
+      accountId: ID,
+      operationId: otherId,
+      ...binding,
+      status: 'cancelled',
+      createdAt: binding.accountCreatedAt,
+      updatedAt: binding.accountCreatedAt,
+    } satisfies IMaintenanceOperation;
+    const path = join(host.dir, 'accounts.json');
+    const file = JSON.parse(await readFile(path, 'utf8'));
+    file.version = 5;
+    file.maintenanceOperations = [cancelled];
+    await writeFile(path, JSON.stringify(file));
+
+    const reopened = await makeHost({ dir: host.dir, runtime: host.runtime, proxy: host.proxy });
+    const candidate = {
+      ...account,
+      provider: running.provider,
+      providerRevision: running.candidateRevision,
+    };
+    await expect(
+      reopened.store.putProviderOperation(
+        {
+          ...running,
+          status: 'committed',
+          providerRevision: running.candidateRevision,
+          changed: true,
+        },
+        candidate,
+      ),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      reopened.store.putProviderOperation(
+        { ...running, status: 'recovery_required', reason: 'interrupted' },
+        candidate,
+      ),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(reopened.store.get(ID)).toEqual(account);
+    expect(reopened.store.getProviderOperation(ID, operationId)).toEqual(running);
+    await expect(
+      reopened.plane.cancelMaintenanceOperation(ID, operationId, binding),
+    ).rejects.toMatchObject({ code: 'busy' });
+    await expect(reopened.plane.getMaintenanceOperation(ID, operationId)).rejects.toMatchObject({
+      code: 'not-found',
+    });
+    expect(await reopened.plane.cancelMaintenanceOperation(ID, otherId, binding)).toEqual(cancelled);
+    await expect(
+      reopened.plane.cancelMaintenanceOperation(ID, otherId, {
+        ...binding,
+        processGeneration: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+
+    await reopened.plane.recover();
+    expect((await reopened.plane.getProviderOperation(ID, operationId)).status).toBe('rolled_back');
+    expect(reopened.store.get(ID)).toEqual(account);
+    expect(await reopened.plane.cancelMaintenanceOperation(ID, otherId, binding)).toEqual(cancelled);
   });
 
   it('keeps a reservation after the writing host is killed before responding', async () => {

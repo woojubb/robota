@@ -31,6 +31,8 @@ import {
 } from '@robota-sdk/agent-product/personal';
 
 import { createPersonalApi } from '../personal-api.js';
+import { withActivityAdmission } from '../activity-api.js';
+import { createUnitActivity } from '../unit-activity.js';
 import { createCaseConnectorBindings } from '../case-connector-binding.js';
 import { createCaseActionScope } from '../connectors/case-action-scope.js';
 import { offeredTools, toolResults } from './scripted-model.js';
@@ -1156,15 +1158,19 @@ describe('the seam an answer leaves for what continues the case', () => {
   function apiWith(
     onCaseAnswered: (answered: ICase, snapshot?: ICaseActionSnapshot) => void,
     captureCaseAction?: IPersonalApiOptions['captureCaseAction'],
+    activity?: ReturnType<typeof createUnitActivity>,
+    admitApi = true,
   ) {
     const goals = new GoalBook({ store: createMemoryGoalStore() });
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
-    const api = createPersonalApi({
+    const inner = createPersonalApi({
       goals,
       cases,
       onCaseAnswered,
       captureCaseAction,
+      captureActivity: activity,
     } as unknown as IPersonalApiOptions);
+    const api = activity === undefined || !admitApi ? inner : withActivityAdmission(inner, activity);
     const answer = (id: string, body: unknown) =>
       api({
         method: 'POST',
@@ -1250,6 +1256,93 @@ describe('the seam an answer leaves for what continues the case', () => {
     await Promise.resolve();
     expect(seen).toEqual([undefined]);
     expect((await cases.get(opened.id))?.history.at(-1)?.kind).toBe('answered');
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'keeps maintenance busy until a timed-out lock capture can %s',
+    async (settlement) => {
+      const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-capture-'));
+      dirs.push(stateDir);
+      const scope = createCaseActionScope(join(stateDir, 'scope'));
+      const activity = createUnitActivity();
+      let releaseLock!: () => void;
+      let lockAcquired!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        releaseLock = resolve;
+      });
+      const held = new Promise<void>((resolve) => {
+        lockAcquired = resolve;
+      });
+      const holding = scope.exclusive(async () => {
+        lockAcquired();
+        await gate;
+      });
+      const seen: (ICaseActionSnapshot | undefined)[] = [];
+      let captureFinished!: () => void;
+      const finished = new Promise<void>((resolve) => {
+        captureFinished = resolve;
+      });
+      const { cases, answer } = apiWith(
+        (_answered, snapshot) => seen.push(snapshot),
+        async (caseId, feedItemId) => {
+          try {
+            return await scope.exclusive(async () => {
+              if (settlement === 'reject') throw new Error('capture failed');
+              return {
+                caseId,
+                feedItemId,
+                connectorId: 'connector-mail',
+                bindingGeneration: 'late',
+                scopeGeneration: 'late',
+                tools: ['send'],
+              };
+            });
+          } finally {
+            captureFinished();
+          }
+        },
+        activity,
+      );
+      try {
+        await held;
+        const { case: opened } = await cases.open(SIGN_IN);
+        const { item } = await cases.ask(opened.id, { question: 'Sure?', options: ['Yes'] });
+        expect((await answer(item.id, { choice: 'Yes' })).status).toBe(200);
+        expect(seen).toEqual([undefined]);
+        expect(activity.freezeIfIdle('operation', () => undefined)).toEqual({ status: 'busy' });
+        releaseLock();
+        await holding;
+        await finished;
+        // The API's capture wrapper releases its own permit after the capture settles.
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(activity.freezeIfIdle('operation', () => undefined).status).toBe('frozen');
+        expect(seen).toEqual([undefined]);
+        expect((await cases.get(opened.id))?.history.at(-1)?.kind).toBe('answered');
+      } finally {
+        releaseLock();
+        await holding;
+      }
+    },
+    15_000,
+  );
+
+  it('does not begin authority capture when its activity admission is denied', async () => {
+    const activity = createUnitActivity();
+    expect(activity.freezeIfIdle('operation', () => undefined).status).toBe('frozen');
+    const captured = vi.fn(async () => undefined);
+    const seen: (ICaseActionSnapshot | undefined)[] = [];
+    // Exercise the capture boundary directly; the public API gate normally rejects sooner.
+    const { cases, answer } = apiWith(
+      (_answered, snapshot) => seen.push(snapshot),
+      captured,
+      activity,
+      false,
+    );
+    const { case: opened } = await cases.open(SIGN_IN);
+    const { item } = await cases.ask(opened.id, { question: 'Sure?', options: ['Yes'] });
+    expect((await answer(item.id, { choice: 'Yes' })).status).toBe(200);
+    expect(captured).not.toHaveBeenCalled();
+    expect(seen).toEqual([undefined]);
   });
 });
 

@@ -333,6 +333,7 @@ function world(
       state: IDeliveryStore<IDeliveryState>;
     };
     sinkTimeoutMs?: number;
+    admitSink?: () => (() => void) | undefined;
     stillOffered?: (offerId: string) => boolean;
   } = {},
 ): IWorld {
@@ -352,6 +353,7 @@ function world(
       offers: { stillOffered: options.stillOffered },
     }),
     ...(options.sinkTimeoutMs !== undefined && { sinkTimeoutMs: options.sinkTimeoutMs }),
+    ...(options.admitSink !== undefined && { admitSink: options.admitSink }),
   });
   const book = new CaseBook({
     store: createMemoryCaseStore(),
@@ -480,6 +482,68 @@ describe('pushing a question', () => {
     expect(works.received).toHaveLength(2);
     expect(stuck.attempts).toBe(2);
     expect((await delivery.status()).today.sent).toBe(2);
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'holds activity after a timeout until the sink actually settles by %s',
+    async (outcome) => {
+      let resolve = () => {};
+      let reject = () => {};
+      const pending = new Promise<void>((done, fail) => {
+        resolve = done;
+        reject = () => fail(new Error('late failure'));
+      });
+      let active = 0;
+      const slow: IDeliverySink = { id: 'slow', deliver: () => pending };
+      const { ask, delivery } = world({
+        sinks: [slow],
+        sinkTimeoutMs: 20,
+        admitSink: () => {
+          active += 1;
+          return () => {
+            active -= 1;
+          };
+        },
+      });
+      await ask('now');
+      expect((await delivery.status()).today.sent).toBe(0);
+      expect(active).toBe(1);
+      if (outcome === 'resolve') resolve();
+      else reject();
+      await new Promise<void>((done) => setImmediate(done));
+      expect(active).toBe(0);
+      expect((await delivery.status()).today.sent).toBe(0);
+    },
+  );
+
+  it('does not call a sink when host activity is unavailable', async () => {
+    const only = sink('only');
+    const { ask, delivery } = world({ sinks: [only], admitSink: () => undefined });
+    await ask('now');
+    expect(only.attempts).toBe(0);
+    expect((await delivery.status()).today.sent).toBe(0);
+  });
+
+  it('releases activity when a sink throws before returning a promise', async () => {
+    let active = 0;
+    const failing: IDeliverySink = {
+      id: 'failing',
+      deliver: () => {
+        throw new Error('failed immediately');
+      },
+    };
+    const { ask, delivery } = world({
+      sinks: [failing],
+      admitSink: () => {
+        active += 1;
+        return () => {
+          active -= 1;
+        };
+      },
+    });
+    await ask('now');
+    expect(active).toBe(0);
+    expect((await delivery.status()).today.sent).toBe(0);
   });
 
   it('lets two questions asked together pass the limit only once', async () => {

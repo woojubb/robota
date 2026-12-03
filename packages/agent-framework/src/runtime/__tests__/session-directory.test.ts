@@ -127,6 +127,7 @@ function served(
     maxLive?: number;
     stopping?: () => boolean;
     activity?: { enter(): (() => void) | undefined };
+    poolActivity?: { enter(): (() => void) | undefined };
     buildAccepted?: (id: string, digest: string, signal: AbortSignal) => TFakeSession;
   } = {},
 ) {
@@ -136,6 +137,7 @@ function served(
     build: buildSession,
     ...(options.buildAccepted !== undefined ? { buildAccepted: options.buildAccepted } : {}),
     ...(options.maxLive !== undefined ? { maxLive: options.maxLive } : {}),
+    ...(options.poolActivity !== undefined ? { activity: options.poolActivity } : {}),
   });
   const directory = createServeSessionDirectory<TFakeSession, SessionSlot<TFakeSession>>();
   directory.attach({
@@ -982,6 +984,28 @@ describe('serve session directory', () => {
   });
 
   describe('renaming a session from the list', () => {
+    it('does not delete a record when the live session shutdown fails', async () => {
+      const store = STORED();
+      const activity = { enter: () => () => undefined };
+      const { pool, directory } = served(
+        fakeSession('a'),
+        store,
+        (id) => {
+          const session = fakeSession(id ?? 'fresh');
+          session.shutdown.mockRejectedValue(new Error('save failed'));
+          return session;
+        },
+        { activity, poolActivity: activity },
+      );
+      const lease = await pool.acquire('b');
+      lease.cancel();
+      const binding = directory.bind('drive');
+      await expect(binding.directory.deleteSession('b')).rejects.toThrow(
+        /shutdown could not be confirmed/i,
+      );
+      expect(store.load('b').status).toBe('valid');
+    });
+
     it('holds admission until a new session has finished initializing', async () => {
       let active = 0;
       let finish!: () => void;
