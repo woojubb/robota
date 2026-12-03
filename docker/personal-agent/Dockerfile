@@ -53,6 +53,9 @@ RUN mkdir -p /home/node/.personal && chown node:node /home/node/.personal && chm
 COPY --chmod=0755 <<'EOF' /usr/local/bin/personal-agent-entrypoint
 #!/bin/sh
 set -eu
+# Preserve host-supplied Node settings while preventing SIGUSR1 from enabling the inspector.
+NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--disable-sigusr1"
+export NODE_OPTIONS
 bridge_ingress="${PERSONAL_AGENT_BRIDGE_INGRESS-false}"
 case "$bridge_ingress" in
   true)

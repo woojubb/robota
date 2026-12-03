@@ -12,7 +12,7 @@ log="$(mktemp)"
 fixture_log="$(mktemp)"
 
 cleanup() {
-  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker rm -fv "$name" >/dev/null 2>&1 || true
   [ -n "${fixture_pid:-}" ] && kill "$fixture_pid" 2>/dev/null || true
   rm -f "$log" "$fixture_log"
 }
@@ -24,6 +24,7 @@ fixture_pid=$!
 
 docker run -d --name "$name" --network host \
   -e PERSONAL_AGENT_PROVIDER=openai -e PERSONAL_AGENT_MODEL=smoke-model \
+  -e NODE_OPTIONS='--max-old-space-size=256' \
   -e PERSONAL_AGENT_BASE_URL="http://127.0.0.1:$port/v1" \
   -e PERSONAL_AGENT_API_KEY_ENV=SMOKE_KEY -e SMOKE_KEY=smoke-secret-key \
   --cap-drop ALL --security-opt no-new-privileges:true --read-only --tmpfs /tmp \
@@ -35,6 +36,23 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 grep -q 'HTTP API at' "$log" || { echo "FAIL: the agent did not start"; cat "$log"; exit 1; }
+
+docker exec -i "$name" node - <<'NODE'
+const fs = require('node:fs');
+const agents = [];
+for (const pid of fs.readdirSync('/proc').filter((value) => /^\d+$/.test(value))) {
+  try {
+    const args = fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+    if (args.some((arg) => arg.includes('/personal-agent')) && args.includes('start')) agents.push(pid);
+  } catch { /* A process may have exited while looking. */ }
+}
+if (agents.length !== 1) throw new Error('could not identify the personal agent');
+const env = fs.readFileSync(`/proc/${agents[0]}/environ`, 'utf8').split('\0');
+if (!env.includes('NODE_OPTIONS=--max-old-space-size=256 --disable-sigusr1')) {
+  throw new Error('custom Node options were not preserved with inspector protection');
+}
+console.log('ok: custom Node options retain inspector protection');
+NODE
 
 http_url="$(grep -o 'HTTP API at [^ ]*' "$log" | awk '{print $4}')"
 token="$(grep -o 'once): .*' "$log" | cut -d' ' -f2)"
@@ -74,5 +92,36 @@ if docker exec "$name" grep -rq smoke-secret-key /home/node/.personal; then echo
 docker logs "$name" >"$log" 2>&1
 if grep -q smoke-secret-key "$log"; then echo "FAIL: the provider key reached the log"; exit 1; fi
 echo "ok: state is owner-only and holds no provider key"
+
+# A second process with the unit UID must not be able to open Node's inspector by signal.
+# A separate network namespace makes this independent of inspector ports on the host.
+docker run --rm --label robota.test=personal-agent-inspector --network none --read-only \
+  --cap-drop ALL --security-opt no-new-privileges:true \
+  --entrypoint node "$image" -e '
+const { spawn } = require("node:child_process");
+const http = require("node:http");
+const { setTimeout: wait } = require("node:timers/promises");
+const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+(async () => {
+  try {
+    await wait(1000);
+    if (!child.kill("SIGUSR1")) throw new Error("could not signal the child");
+    await wait(1000);
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error("the child stopped");
+    const result = await new Promise((resolve) => {
+      const request = http.get("http://127.0.0.1:9229/json/list", (response) => {
+        response.resume();
+        resolve("inspector opened");
+      });
+      request.setTimeout(2000, () => request.destroy(new Error("inspector check timed out")));
+      request.on("error", (error) => resolve(error.code));
+    });
+    if (result !== "ECONNREFUSED") throw new Error("inspector was not confirmed closed");
+    console.log("ok: SIGUSR1 does not open the Node inspector");
+  } finally {
+    child.kill("SIGTERM");
+  }
+})().catch((error) => { console.error(error.message); process.exitCode = 1; });
+'
 
 echo "PASS"
