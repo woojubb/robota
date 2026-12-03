@@ -994,17 +994,25 @@ export class ControlPlane {
     return committed;
   }
 
-  private async assertProviderUnit(record: IAccountRecord): Promise<void> {
-    const unit = await this.deps.runtime.inspect(record.id);
-    const verified =
-      record.state === 'suspended'
-        ? unit.state === 'stopped' || unit.state === 'provisioned'
-        : unit.state === 'running' &&
+  private async providerUnitMatches(record: IAccountRecord): Promise<boolean> {
+    const unit = await this.deps.runtime.inspect(record.id).catch((error: unknown) => {
+      if (error instanceof RuntimePortError && error.code === 'unknown-account') return undefined;
+      throw error;
+    });
+    if (unit === undefined) return false;
+    return record.state === 'suspended'
+      ? unit.state === 'stopped' || unit.state === 'provisioned'
+      : unit.state === 'running' &&
           unit.healthy &&
           unit.keyConfigured &&
           unit.imageId === record.imageId &&
           unit.providerRevision === record.providerRevision;
-    if (!verified) throw new HostError('runtime-failed', 'The provider unit could not be verified');
+  }
+
+  private async assertProviderUnit(record: IAccountRecord): Promise<void> {
+    if (!(await this.providerUnitMatches(record))) {
+      throw new HostError('runtime-failed', 'The provider unit could not be verified');
+    }
   }
 
   private async rollbackProviderOperation(
@@ -1021,13 +1029,23 @@ export class ControlPlane {
     await store.putProviderOperation(recovery);
     try {
       const previous = this.providerOperationAccount(recovery);
-      await this.stopUnit(previous.id);
+      await runtime.recoverProviderChecks();
       if (previous.state === 'active') {
-        await this.requireGuard(previous);
-        const credentials = await secrets.resolve(previous);
-        const spec = unitSpecOf(previous, config, store.installId);
-        await runtime.provision(spec);
-        await runtime.start(spec, credentials);
+        try {
+          await this.requireGuard(previous);
+        } catch (error) {
+          await this.stopUnit(previous.id);
+          throw error;
+        }
+      }
+      if (!(await this.providerUnitMatches(previous))) {
+        await this.stopUnit(previous.id);
+        if (previous.state === 'active') {
+          const credentials = await secrets.resolve(previous);
+          const spec = unitSpecOf(previous, config, store.installId);
+          await runtime.provision(spec);
+          await runtime.start(spec, credentials);
+        }
       }
       await this.assertProviderUnit(previous);
       await this.applyRoutes(previous);

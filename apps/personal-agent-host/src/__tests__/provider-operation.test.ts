@@ -286,6 +286,79 @@ describe('provider operation receipts', () => {
     expect(verify).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { stage: 'initial fencing', state: 'active' },
+    { stage: 'route restoration', state: 'active' },
+    { stage: 'initial fencing', state: 'suspended' },
+  ] as const)(
+    'preserves the $state previous unit after a proxy timeout during $stage',
+    async ({ stage, state }) => {
+      const host = await makeHost();
+      await host.plane.add(addInput(ID));
+      if (state === 'suspended') await host.plane.suspend(ID);
+      const original = await host.plane.show(ID);
+      const operationId = randomUUID();
+      await host.plane.prepareProviderOperation(ID, operationId, PREPARE);
+
+      const beforeProbe = stage === 'initial fencing';
+      let proxyDown = beforeProbe;
+      const apply = host.proxy.apply.bind(host.proxy);
+      vi.spyOn(host.proxy, 'apply').mockImplementation(async (sites) => {
+        if (proxyDown) {
+          await setTimeout(1);
+          throw new Error('Fixture proxy timed out');
+        }
+        return apply(sites);
+      });
+      const stop = vi.spyOn(host.runtime, 'stop');
+      const start = vi.spyOn(host.runtime, 'start');
+      const cleanChecks = vi.spyOn(host.runtime, 'recoverProviderChecks');
+      const verify = vi.spyOn(host.runtime, 'verifyProvider').mockImplementationOnce(async () => {
+        proxyDown = true;
+        throw new Error('Fixture model rejected the request');
+      });
+
+      const reason = beforeProbe ? 'runtime_failed' : 'verification_failed';
+      const receipt = await host.plane.executeProviderOperation(ID, operationId, {});
+      expect(receipt).toMatchObject({ status: 'recovery_required', reason });
+      expect(await host.plane.show(ID)).toEqual(original);
+      if (beforeProbe) {
+        expect(stop).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+        expect(verify).not.toHaveBeenCalled();
+      } else {
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(verify).toHaveBeenCalledTimes(1);
+      }
+      const priorStartCount = start.mock.calls.length;
+      const priorStopCount = stop.mock.calls.length;
+      const priorProbeCount = verify.mock.calls.length;
+
+      for (let pass = 0; pass < 2; pass++) {
+        await host.plane.reconcile();
+        expect(await host.plane.getProviderOperation(ID, operationId)).toMatchObject({
+          status: 'recovery_required',
+          reason,
+        });
+        expect(await host.plane.show(ID)).toEqual(original);
+      }
+
+      proxyDown = false;
+      await host.plane.reconcile();
+      expect(await host.plane.getProviderOperation(ID, operationId)).toMatchObject({
+        status: 'rolled_back',
+        reason,
+        changed: false,
+      });
+      expect(host.proxy.siteFor(HOSTNAME)?.kind).toBe(state);
+      expect(await host.plane.show(ID)).toEqual(original);
+      expect(stop).toHaveBeenCalledTimes(priorStopCount);
+      expect(start).toHaveBeenCalledTimes(priorStartCount);
+      expect(verify).toHaveBeenCalledTimes(priorProbeCount);
+      expect(cleanChecks).toHaveBeenCalledTimes(4);
+    },
+  );
+
   it('restores the exact previous revision on restart after a candidate started before commit', async () => {
     const host = await makeHost();
     await host.plane.add(addInput(ID));
