@@ -139,8 +139,8 @@ export type TClientMessage =
   // The host's sessions — list them, start a new one, make another current. A refused change
   // answers `session_change_failed` with the same `requestId`.
   | { type: 'list-sessions'; requestId: string }
-  | { type: 'new-session'; requestId?: string }
-  | { type: 'switch-session'; sessionId: string; requestId?: string }
+  | { type: 'new-session'; requestId?: string; acknowledge?: true }
+  | { type: 'switch-session'; sessionId: string; requestId?: string; acknowledge?: true }
   // Rename a session from the list — current or not. Answered by `session_renamed_in_list`
   // or `session_rename_failed`, both carrying the same `requestId`.
   | { type: 'rename-session'; sessionId: string; name: string; requestId: string }
@@ -332,6 +332,8 @@ export type TServerMessage =
   // This client's session is now another one; it re-reads what it shows. A host that binds each
   // client to its own session sends it only to the client that moved.
   | { type: 'session_switched'; event: ISessionSwitchedEvent }
+  // Opt-in response identifying the confirmed binding, including when it did not move.
+  | { type: 'session_change_succeeded'; requestId: string; sessionId: string }
   // A new-session or switch-session was refused; `code` says why without parsing `message`.
   | {
       type: 'session_change_failed';

@@ -17,6 +17,7 @@ interface IFakeSocket {
 }
 
 let lastSocket: IFakeSocket | null = null;
+const sockets: FakeWebSocket[] = [];
 
 class FakeWebSocket {
   onopen: ((ev: unknown) => void) | null = null;
@@ -25,14 +26,16 @@ class FakeWebSocket {
   onerror: ((ev: unknown) => void) | null = null;
   send = vi.fn();
   close = vi.fn();
-  constructor() {
+  constructor(readonly url: string) {
     lastSocket = this as unknown as IFakeSocket;
+    sockets.push(this);
   }
 }
 
 describe('createWsSessionClient', () => {
   beforeEach(() => {
     lastSocket = null;
+    sockets.length = 0;
     (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeWebSocket;
   });
   afterEach(() => {
@@ -153,6 +156,55 @@ describe('createWsSessionClient', () => {
       }
       lastSocket!.onclose?.({});
       expect(onGiveUp).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps trying the same hosted URL after the local retry window and gives up within its budget', () => {
+    vi.useFakeTimers();
+    try {
+      const onGiveUp = vi.fn();
+      const url = 'wss://service.example.test/account/ws?token=fixture';
+      const client = createWsSessionClient(
+        url,
+        { onMessage: () => {}, onStatusChange: () => {}, onGiveUp },
+        { hosted: true },
+      );
+      client.connect();
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        lastSocket!.onclose?.({ code: 1006 });
+        expect(onGiveUp).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(2000);
+      }
+      lastSocket!.onclose?.({ code: 1006 });
+      expect(onGiveUp).toHaveBeenCalledTimes(1);
+      expect(sockets).toHaveLength(31);
+      expect(sockets.every((socket) => socket.url === url)).toBe(true);
+      vi.advanceTimersByTime(5000);
+      expect(sockets).toHaveLength(31);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry a hosted policy refusal or reuse a closed socket', () => {
+    vi.useFakeTimers();
+    try {
+      const onGiveUp = vi.fn();
+      const onMessage = vi.fn();
+      const client = createWsSessionClient(
+        'wss://service.example.test/ws?token=fixture',
+        { onMessage, onStatusChange: () => {}, onGiveUp },
+        { hosted: true },
+      );
+      client.connect();
+      lastSocket!.onclose?.({ code: 1008 });
+      lastSocket!.onmessage?.({ data: '{"type":"thinking","isThinking":true}' });
+      vi.advanceTimersByTime(8000);
+      expect(onGiveUp).toHaveBeenCalledTimes(1);
+      expect(onMessage).not.toHaveBeenCalled();
+      expect(sockets).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }

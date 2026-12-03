@@ -91,6 +91,25 @@ describe('ConnectionBanner', () => {
     render(<ConnectionBanner status="disconnected" connectionLost />);
     expect(screen.getByRole('alert').textContent).toContain('Test Product stopped.');
   });
+
+  it('offers hosted Retry and guides expired sessions back to the service', () => {
+    const onHostedRetry = vi.fn();
+    const { rerender } = render(
+      <ConnectionBanner status="connected" connectionLost={false} onHostedRetry={onHostedRetry} />,
+    );
+    rerender(
+      <ConnectionBanner status="connecting" connectionLost={false} onHostedRetry={onHostedRetry} />,
+    );
+    expect(screen.getByRole('status').textContent).toContain('Reconnecting to your Personal Agent');
+    rerender(
+      <ConnectionBanner status="disconnected" connectionLost onHostedRetry={onHostedRetry} />,
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('reopen it from your service');
+    expect(alert.textContent).not.toContain('--serve');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(onHostedRetry).toHaveBeenCalledOnce();
+  });
 });
 
 /**

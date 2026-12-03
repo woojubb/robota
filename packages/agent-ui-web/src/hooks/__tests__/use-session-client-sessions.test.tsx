@@ -10,7 +10,7 @@ import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { rememberSessionForRestore } from '../use-session-directory.js';
-import { useSessionClient } from '../useSessionClient.js';
+import { useSessionClient, useWsSession } from '../useSessionClient.js';
 
 import type { TMakeSessionClient } from '../useSessionClient.js';
 import type { TClientMessage, TServerMessage } from '@robota-sdk/agent-transport';
@@ -58,6 +58,10 @@ function changeRequestId(wire: readonly TClientMessage[], index: number): string
   return change.requestId;
 }
 
+function acknowledgedChange(wire: readonly TClientMessage[], sessionId: string): TServerMessage {
+  return { type: 'session_change_succeeded', requestId: changeRequestId(wire, 0), sessionId };
+}
+
 const listing = (currentSessionId: string) => ({
   currentSessionId,
   sessions: [
@@ -77,6 +81,364 @@ const listing = (currentSessionId: string) => ({
     },
   ],
   unreadableSessionIds: ['broken'],
+});
+
+function sessionStatus(sessionId: string, sessionName?: string): TServerMessage {
+  return {
+    type: 'session_status',
+    status: {
+      sessionId,
+      ...(sessionName !== undefined && { sessionName }),
+      model: 'fixture',
+      permissionMode: 'acceptEdits',
+      effort: 'auto',
+      context: { usedPercentage: 0, usedTokens: 0, maxTokens: 100, remainingPercentage: 100 },
+      goal: null,
+    },
+  };
+}
+
+function liveListing(currentSessionId: string) {
+  const { sessions, ...rest } = listing(currentSessionId);
+  return { ...rest, sessions: sessions.map((row) => ({ ...row, live: row.id === currentSessionId, clients: 0 })) };
+}
+
+describe('hosted chat confirmation', () => {
+  it('confirms reused empty chats without a switch event and still hydrates the transcript', async () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.transcriptReady).toBe(false);
+    deliver({ type: 'messages', messages: [] });
+    expect(result.current.transcriptReady).toBe(true);
+
+    act(() => result.current.newSession());
+    const requestId = changeRequestId(wire, 0);
+    expect(wire).toContainEqual({ type: 'new-session', requestId, acknowledge: true });
+    deliver({ type: 'session_change_succeeded', requestId: 'unrelated-request', sessionId: 'a' });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(acknowledgedChange(wire, 'a'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.transcriptReady).toBe(false);
+    deliver({ type: 'messages', messages: [] });
+    expect(result.current.transcriptReady).toBe(true);
+
+    let selected!: Promise<string>;
+    act(() => {
+      selected = result.current.selectSession();
+    });
+    deliver({ type: 'session_change_succeeded', requestId: changeRequestId(wire, 1), sessionId: 'a' });
+    await expect(selected).resolves.toBe('a');
+    expect(result.current.sessionReady).toBe(false);
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(true);
+  });
+
+  it('does not accept a delete-induced switch as the destination of a new chat', async () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+
+    act(() => {
+      result.current.deleteSession('a');
+      result.current.newSession();
+      result.current.switchSession('b');
+    });
+    await expect(result.current.selectSession()).rejects.toThrow('Another session change');
+    const deletion = wire.find((frame) => frame.type === 'delete-session');
+    if (deletion === undefined) throw new Error('Expected the current deletion on the socket');
+    expect(wire.some((frame) => frame.type === 'new-session' || frame.type === 'switch-session')).toBe(
+      false,
+    );
+
+    deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    deliver(sessionStatus('b'));
+    deliver({ type: 'session_deleted', requestId: 'unrelated-delete', sessionId: 'a' });
+    deliver({ type: 'session_deleted', requestId: deletion.requestId, sessionId: 'b' });
+    deliver({
+      type: 'session_delete_failed', requestId: 'unrelated-delete', code: 'failed', message: 'Unrelated',
+    });
+    expect(result.current.sessionReady).toBe(false);
+    await expect(result.current.selectSession()).rejects.toThrow('Another session change');
+
+    deliver({ type: 'session_deleted', requestId: deletion.requestId, sessionId: 'a' });
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('b') });
+    await expect(result.current.selectSession()).rejects.toThrow('Another session change');
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(true);
+
+    let selection!: Promise<string>;
+    act(() => {
+      selection = result.current.selectSession();
+    });
+    deliver({ type: 'session_switched', event: { sessionId: 'new-chat' } });
+    deliver(acknowledgedChange(wire, 'new-chat'));
+    await expect(selection).resolves.toBe('new-chat');
+    expect(wire.filter((frame) => frame.type === 'new-session')).toHaveLength(1);
+  });
+
+  it.each([false, true])('rechecks the exact current chat after a refused deletion (moved: %s)', (moved) => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    act(() => result.current.deleteSession('a'));
+    const deletion = wire.find((frame) => frame.type === 'delete-session');
+    if (deletion === undefined) throw new Error('Expected the current deletion on the socket');
+    if (moved) deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    deliver({
+      type: 'session_delete_failed', requestId: deletion.requestId, code: 'failed', message: 'Could not delete',
+    });
+
+    const current = moved ? 'b' : 'a';
+    deliver(sessionStatus(current));
+    expect(result.current.sessionReady).toBe(false);
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing(current) });
+    deliver(sessionStatus(current));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.sessionStatus?.sessionId).toBe(current);
+    expect(result.current.sessionNotices).toContainEqual(expect.objectContaining({ message: 'Could not delete' }));
+  });
+
+  it('keeps only authenticated welcome driver metadata before chat confirmation', () => {
+    const { result, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({
+      type: 'messages',
+      driverId: 'owner',
+      messages: [{ id: 'old', role: 'user', content: 'Primary chat', timestamp: new Date(), state: 'complete' }],
+    });
+    expect(result.current.ownDriverId).toBe('owner');
+    expect(result.current.sessionReady).toBe(false);
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it('keeps sends gated through stale status on a sidebar switch and clears the old title', () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a', 'Renamed chat A'));
+    expect(result.current.sessionName).toBe('Renamed chat A');
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionName).toBe('Renamed chat A');
+
+    act(() => result.current.switchSession('b'));
+    deliver(sessionStatus('a', 'Renamed chat A'));
+    expect(result.current.sessionReady).toBe(false);
+    act(() => result.current.send({ type: 'submit', sessionId: 'a', prompt: 'Do not send' }));
+    expect(wire.some((frame) => frame.type === 'submit')).toBe(false);
+
+    deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    deliver(sessionStatus('a', 'Renamed chat A'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(acknowledgedChange(wire, 'other-chat'));
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(acknowledgedChange(wire, 'b'));
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.sessionName).toBeNull();
+    expect(result.current.sessionStatus?.sessionId).toBe('b');
+  });
+
+  it('requires a matching refusal and a fresh listing/status after a hosted new-chat request fails', () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    act(() => result.current.newSession());
+    deliver({ type: 'session_change_failed', code: 'prompt_pending', message: 'Busy', requestId: 'other-request' });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+
+    deliver({ type: 'session_change_failed', code: 'prompt_pending', message: 'Busy', requestId: changeRequestId(wire, 0) });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(true);
+  });
+
+  it('restores Stop and replaces an interrupted transcript after newer live work settles', () => {
+    const { result, wire, connect, drop, deliver } = setup({ hosted: true });
+    const bind = () => {
+      connect();
+      deliver({ type: 'surface_role', role: 'drive' });
+      deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+      deliver(sessionStatus('a'));
+    };
+    const snapshot = (...lines: ReadonlyArray<readonly ['user' | 'assistant', string]>): void => {
+      deliver({
+        type: 'messages',
+        messages: lines.map(([role, content], index) => ({
+          id: `message-${index}`, role, content, timestamp: new Date(), state: 'complete',
+        })),
+      });
+    };
+    const done: TServerMessage = {
+      type: 'complete',
+      result: {
+        response: 'OK',
+        toolSummaries: [],
+        contextState: { usedPercentage: 0, usedTokens: 0, maxTokens: 100, remainingPercentage: 100 },
+      },
+    };
+    const content = () => result.current.messages.flatMap((entry) => 'content' in entry ? [entry.content] : []);
+    const reads = () => wire.filter((frame) => frame.type === 'get-messages').length;
+    const executionReads = () => wire.filter((frame) => frame.type === 'get-executing').length;
+    bind();
+    deliver({ type: 'executing', executing: false });
+    snapshot();
+    deliver({ type: 'user_message', content: 'Original question' });
+    deliver({ type: 'text_delta', delta: 'Full prefix ' });
+    drop();
+    const beforeReconnect = executionReads();
+    bind();
+    expect(executionReads()).toBe(beforeReconnect + 1);
+    deliver({ type: 'executing', executing: true });
+    expect(result.current.isThinking).toBe(true);
+    snapshot(['user', 'Original question']);
+    deliver({ type: 'text_delta', delta: 'and suffix' });
+    const before = reads();
+    deliver(done);
+    expect(reads()).toBe(before + 1);
+
+    deliver({ type: 'user_message', content: 'New question' });
+    deliver({ type: 'text_delta', delta: 'New reply' });
+    snapshot(['user', 'Original question'], ['assistant', 'Full prefix and suffix']);
+    expect(content()).toContain('New question');
+    expect(result.current.streamingText).toBe('New reply');
+    deliver(done);
+    expect(reads()).toBe(before + 2);
+    snapshot(['user', 'Original question'], ['assistant', 'Full prefix and suffix'], ['user', 'New question'], ['assistant', 'New reply']);
+    expect(content()).toEqual(['Original question', 'Full prefix and suffix', 'New question', 'New reply']);
+  });
+
+  it('replaces a refused socket on manual retry and uses the original authenticated URL', () => {
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      onclose?: (event: { code: number }) => void;
+      close = vi.fn();
+      constructor(readonly url: string) { sockets.push(this); }
+    }
+    vi.stubGlobal('WebSocket', FakeSocket);
+    try {
+      const url = 'wss://service.example.test/assistant/ws?token=fixture';
+      const { result, unmount } = renderHook(() => useWsSession(url, { hosted: true }));
+      expect(sockets).toHaveLength(1);
+      act(() => sockets[0]?.onclose?.({ code: 1008 }));
+      expect(result.current.connectionLost).toBe(true);
+      act(() => result.current.retryConnection());
+      expect(result.current.connectionLost).toBe(false);
+      expect(result.current.sessionReady).toBe(false);
+      expect(sockets.map((socket) => socket.url)).toEqual([url, url]);
+      unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores the primary chat while restoring the original chat before allowing new actions', () => {
+    const { result, wire, connect, drop, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('b') });
+    deliver(sessionStatus('b'));
+    deliver({ type: 'user_message', content: 'History in the original chat' });
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.sessionStatus?.sessionId).toBe('b');
+
+    drop();
+    connect();
+    wire.length = 0;
+    act(() => {
+      result.current.send({ type: 'submit', prompt: 'Do not replay' });
+      result.current.sendCommandSilently('mode', 'plan');
+    });
+    expect(wire).toEqual([]);
+    deliver({ type: 'surface_role', role: 'drive' });
+    act(() => result.current.requestSessions());
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    expect(wire).toContainEqual({ type: 'switch-session', sessionId: 'b', requestId: expect.any(String), acknowledge: true });
+    deliver(sessionStatus('a'));
+    deliver({ type: 'user_message', content: 'Different chat' });
+    expect(result.current.sessionReady).toBe(false);
+    expect(result.current.sessionStatus?.sessionId).toBe('b');
+    expect(result.current.messages).toEqual([expect.objectContaining({ content: 'History in the original chat' })]);
+    expect(wire.some((message) => message.type === 'get-messages')).toBe(false);
+
+    deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    expect(result.current.sessionReady).toBe(false);
+    deliver(acknowledgedChange(wire, 'b'));
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(wire).toContainEqual({ type: 'get-messages' });
+    act(() => result.current.send({ type: 'submit', prompt: 'Use the recovered chat', sessionId: 'b' }));
+    expect(wire.filter((message) => message.type === 'submit')).toEqual([
+      { type: 'submit', prompt: 'Use the recovered chat', sessionId: 'b' },
+    ]);
+  });
+
+  it('holds a new hosted side connection until its explicitly selected chat answers', async () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true, restoreSession: false });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    let selected!: Promise<string>;
+    act(() => { selected = result.current.selectSession('b'); });
+    deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    deliver(acknowledgedChange(wire, 'b'));
+    await expect(selected).resolves.toBe('b');
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    expect(result.current.sessionStatus).toBeNull();
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.sessionStatus?.sessionId).toBe('b');
+  });
+
+  it('offers recovery after a missing hosted chat rather than making the default chat writable', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, wire, connect, drop, deliver } = setup({ hosted: true });
+      rememberSessionForRestore('test-product', 'previous-page-chat');
+      connect();
+      deliver({ type: 'surface_role', role: 'drive' });
+      deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('missing-chat') });
+      deliver(sessionStatus('missing-chat'));
+      expect(result.current.sessionReady).toBe(true);
+
+      drop();
+      connect();
+      deliver({ type: 'surface_role', role: 'drive' });
+      deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+      deliver(sessionStatus('a'));
+      act(() => {
+        vi.advanceTimersByTime(15_000);
+      });
+      expect(result.current.connectionLost).toBe(true);
+      expect(result.current.sessionReady).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('connection-owned session selection', () => {

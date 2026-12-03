@@ -36,6 +36,7 @@ export const SERVER_MESSAGE_HANDLING = {
   sessions: 'reducer-state',
   sessions_error: 'reducer-state',
   session_switched: 'reducer-state',
+  session_change_succeeded: 'reducer-state',
   session_change_failed: 'visible-notice',
   session_renamed_in_list: 'reducer-state',
   session_rename_failed: 'visible-notice',
@@ -46,7 +47,7 @@ export const SERVER_MESSAGE_HANDLING = {
   personal_usage_report_error: 'visible-notice',
   stored_session_usage_report: 'reducer-state',
   stored_session_usage_report_error: 'visible-notice',
-  executing: 'intentionally-not-rendered',
+  executing: 'reducer-state',
   // The prompt queued behind a running turn — shown above the composer with Edit/Remove.
   pending: 'reducer-state',
   execution_workspace_event: 'reducer-state',

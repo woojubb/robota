@@ -62,6 +62,8 @@ export interface ISessionListing {
  */
 export interface ISessionDirectory {
   listSessions(): ISessionListing;
+  /** The current binding without reading saved session records. */
+  getCurrentSessionId?(): string;
   /** Make the stored session `sessionId` the current one. */
   switchSession(sessionId: string): Promise<void>;
   /**

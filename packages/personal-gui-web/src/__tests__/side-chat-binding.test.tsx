@@ -13,6 +13,7 @@ vi.mock('@robota-sdk/agent-ui-web/client', () => ({
   SessionSurface: ({ state }: { state: Pick<IWsSessionState, 'messages' | 'send'> }) => (
     <>
       <div data-testid="side-transcript">{JSON.stringify(state.messages)}</div>
+      <input aria-label="Side draft" />
       <button type="button" onClick={() => state.send({ type: 'submit', prompt: 'Follow up' })}>
         Send follow-up
       </button>
@@ -35,7 +36,7 @@ function pendingSessionId() {
   return { promise, resolve, reject };
 }
 
-function createPanel(resumeId?: string) {
+function createPanel(resumeId?: string, hosted = false) {
   let binding: string | null = 'main-session';
   const currentBinding = (): string | null => binding;
   const starting = pendingSessionId();
@@ -50,6 +51,7 @@ function createPanel(resumeId?: string) {
     boundSessionId: currentBinding(),
     connectionEpoch: 1,
     connectionLost: false,
+    sessionReady: !hosted,
     selectSession,
     isBoundToSession: (sessionId: string) => binding === sessionId,
     sessionStatus: { sessionId: 'main-session' },
@@ -65,6 +67,7 @@ function createPanel(resumeId?: string) {
   hooks.useWsSession.mockImplementation(() => snapshot);
   const props = {
     wsUrl: 'ws://localhost/',
+    hosted,
     mainSessionId: 'main-session',
     ...(resumeId !== undefined && { resumeId }),
     onStarted,
@@ -90,6 +93,46 @@ function createPanel(resumeId?: string) {
 }
 
 describe('the side chat session boundary', () => {
+  it('keeps the hosted side draft and transcript while the independent session is restored', async () => {
+    const panel = createPanel('saved-side', true);
+    expect(hooks.useWsSession).toHaveBeenCalledWith('ws://localhost/', { restoreSession: false, hosted: true });
+    await act(async () => panel.starting.resolve('saved-side'));
+    panel.update({
+      boundSessionId: 'saved-side',
+      sessionReady: true,
+      sessionStatus: { sessionId: 'saved-side' },
+      messages: [{ id: 'side-answer', role: 'assistant', content: 'Side answer' }],
+    });
+    fireEvent.change(screen.getByLabelText('Side draft'), { target: { value: 'Unsent side draft' } });
+    panel.update({ status: 'disconnected', boundSessionId: null, sessionReady: false });
+    expect(screen.getByDisplayValue('Unsent side draft')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Send follow-up' }));
+    expect(panel.send).not.toHaveBeenCalled();
+
+    const reopened = pendingSessionId();
+    panel.selectSession.mockReturnValueOnce(reopened.promise);
+    panel.update({
+      status: 'connected',
+      connectionEpoch: 2,
+      boundSessionId: 'main-session',
+      sessionStatus: { sessionId: 'main-session' },
+      messages: [{ id: 'main-answer', role: 'assistant', content: 'Other chat' }],
+    });
+    expect(panel.selectSession).toHaveBeenLastCalledWith('saved-side');
+    expect(screen.getByTestId('side-transcript').textContent).toContain('Side answer');
+    expect(screen.getByTestId('side-transcript').textContent).not.toContain('Other chat');
+    await act(async () => reopened.resolve('saved-side'));
+    panel.update({
+      boundSessionId: 'saved-side',
+      sessionReady: true,
+      sessionStatus: { sessionId: 'saved-side' },
+      messages: [{ id: 'side-answer', role: 'assistant', content: 'Side answer' }],
+    });
+    expect(screen.getByDisplayValue('Unsent side draft')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Send follow-up' }));
+    expect(panel.send).toHaveBeenCalledWith({ type: 'submit', prompt: 'Follow up', sessionId: 'saved-side' });
+  });
+
   it('does not select an existing side chat that the main panel is currently driving', () => {
     const panel = createPanel('main-session');
     expect(panel.selectSession).not.toHaveBeenCalled();

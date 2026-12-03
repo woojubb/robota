@@ -25,19 +25,24 @@ export interface IWsSessionClient {
   connect: () => void;
   disconnect: () => void;
   send: (msg: TClientMessage) => void;
+  confirmConnection: () => void;
   status: () => TConnectionStatus;
 }
 
 const RECONNECT_DELAY_MS = 2000;
 const MAX_RECONNECT_ATTEMPTS = 10;
+const HOSTED_MAX_RECONNECT_ATTEMPTS = 30;
+const HOSTED_CONNECT_TIMEOUT_MS = 8000;
 
 export function createWsSessionClient(
   url: string,
   callbacks: IWsSessionClientCallbacks,
+  { hosted = false }: { hosted?: boolean } = {},
 ): IWsSessionClient {
   let ws: WebSocket | null = null;
   let currentStatus: TConnectionStatus = 'disconnected';
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let connectTimer: ReturnType<typeof setTimeout> | undefined;
   let reconnectAttempts = 0;
   let intentionalDisconnect = false;
 
@@ -48,11 +53,12 @@ export function createWsSessionClient(
 
   function scheduleReconnect(): void {
     if (intentionalDisconnect) return;
-    if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+    if (reconnectAttempts >= (hosted ? HOSTED_MAX_RECONNECT_ATTEMPTS : MAX_RECONNECT_ATTEMPTS)) {
       callbacks.onGiveUp?.();
       return;
     }
     reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
       reconnectAttempts++;
       doConnect();
     }, RECONNECT_DELAY_MS);
@@ -60,16 +66,29 @@ export function createWsSessionClient(
 
   function doConnect(): void {
     setStatus('connecting');
-    ws = new WebSocket(url);
+    const socket = new WebSocket(url);
+    ws = socket;
+    if (hosted) {
+      connectTimer = setTimeout(() => {
+        if (ws !== socket) return;
+        ws = null;
+        socket.close();
+        setStatus('disconnected');
+        scheduleReconnect();
+      }, HOSTED_CONNECT_TIMEOUT_MS);
+    }
 
-    ws.onopen = (): void => {
-      reconnectAttempts = 0;
+    socket.onopen = (): void => {
+      if (ws !== socket) return;
+      clearTimeout(connectTimer);
+      if (!hosted) reconnectAttempts = 0;
       setStatus('connected');
-      // Request full message history on connect
-      send({ type: 'get-messages' });
+      // A hosted tab reads history only once the host confirms the intended chat.
+      if (!hosted) send({ type: 'get-messages' });
     };
 
-    ws.onmessage = (event: MessageEvent): void => {
+    socket.onmessage = (event: MessageEvent): void => {
+      if (ws !== socket) return;
       const data = event.data;
       if (typeof data !== 'string') return;
       // `raw → owner decoder → typed`. A malformed frame (invalid JSON or an invalid
@@ -86,22 +105,22 @@ export function createWsSessionClient(
       callbacks.onMessage(decoded.message);
     };
 
-    ws.onclose = (): void => {
+    socket.onclose = (event): void => {
+      if (ws !== socket) return;
+      clearTimeout(connectTimer);
       ws = null;
-      if (!intentionalDisconnect) {
-        setStatus('disconnected');
-        scheduleReconnect();
-      } else {
-        setStatus('disconnected');
-      }
+      setStatus('disconnected');
+      if (hosted && event.code === 1008) callbacks.onGiveUp?.();
+      else scheduleReconnect();
     };
 
-    ws.onerror = (): void => {
-      setStatus('error');
+    socket.onerror = (): void => {
+      if (ws === socket) setStatus('error');
     };
   }
 
   function connect(): void {
+    if (ws !== null) return;
     intentionalDisconnect = false;
     if (reconnectTimer !== null) {
       clearTimeout(reconnectTimer);
@@ -116,8 +135,10 @@ export function createWsSessionClient(
       clearTimeout(reconnectTimer);
       reconnectTimer = null;
     }
-    ws?.close();
+    clearTimeout(connectTimer);
+    const socket = ws;
     ws = null;
+    socket?.close();
     setStatus('disconnected');
   }
 
@@ -127,5 +148,13 @@ export function createWsSessionClient(
     }
   }
 
-  return { connect, disconnect, send, status: () => currentStatus };
+  return {
+    connect,
+    disconnect,
+    send,
+    status: () => currentStatus,
+    confirmConnection: () => {
+      reconnectAttempts = 0;
+    },
+  };
 }

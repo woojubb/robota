@@ -3,7 +3,7 @@ import { connect } from 'node:net';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { resolveGuiRoot } from '../gui-server.js';
+import { guiHeadHtml, resolveGuiRoot } from '../gui-server.js';
 import { publicWsUrl } from '../local-mode.js';
 import { findChromium } from './browser-driver.js';
 import { startHarness } from './harness.js';
@@ -72,6 +72,16 @@ async function startProxy(guiPort: number, wsPort: number): Promise<number> {
 }
 
 describe('the page address of a published agent', () => {
+  it('marks only pages served in hosted mode and preserves the connection markup', () => {
+    const wsUrl = 'wss://agent.example.com/ws/?token=t&example=e';
+    expect(guiHeadHtml(wsUrl, false)).toBe(
+      '<meta name="ws-url" content="wss://agent.example.com/ws/?token=t&amp;example=e" />',
+    );
+    expect(guiHeadHtml(wsUrl, true)).toContain(
+      '<meta name="personal-agent-hosted" content="true" />',
+    );
+  });
+
   it('reaches the WebSocket through the proxy, secure when the site is', () => {
     expect(publicWsUrl('https://agent.example.com', 'a b')).toBe(
       'wss://agent.example.com/ws/?token=a%20b',
@@ -109,6 +119,9 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         expect(page.url().startsWith(`${publicOrigin}/`)).toBe(true);
         const wsMeta = await page.getAttribute('meta[name="ws-url"]', 'content');
         expect(wsMeta).toMatch(new RegExp(`^ws://agent\\.test:${proxyPort}/ws/\\?token=`, 'u'));
+        expect(await page.getAttribute('meta[name="personal-agent-hosted"]', 'content')).toBe(
+          'true',
+        );
 
         await page.locator('main textarea').first().fill('Hi');
         await page.keyboard.press('Enter');

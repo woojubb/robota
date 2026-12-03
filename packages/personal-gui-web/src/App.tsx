@@ -39,15 +39,17 @@ const SIDE_CHAT_FALLBACK_TITLE = 'Side chat';
  */
 export function App({
   wsUrl,
+  hosted = false,
   api,
 }: {
   readonly wsUrl: string;
+  readonly hosted?: boolean;
   readonly api: IPersonalApi;
 }): React.ReactElement {
   // The shared surface's hooks read the product identity, so everything sits inside its provider.
   return (
     <ProductIdentityProvider value={PERSONAL_IDENTITY}>
-      <Shell wsUrl={wsUrl} api={api} />
+      <Shell wsUrl={wsUrl} hosted={hosted} api={api} />
     </ProductIdentityProvider>
   );
 }
@@ -68,11 +70,22 @@ function useNarrowScreen(): boolean {
 /** What the main area shows: a tab, or one of the views the menu's other controls open. */
 type TView = TTab | 'search' | 'settings' | 'create-space';
 
+type TSpaceOpening =
+  | { readonly kind: 'local'; readonly prompt: string }
+  | {
+      readonly kind: 'hosted';
+      readonly prompt: string;
+      readonly epoch: number;
+      readonly sessionId?: string;
+    };
+
 function Shell({
   wsUrl,
+  hosted,
   api,
 }: {
   readonly wsUrl: string;
+  readonly hosted: boolean;
   readonly api: IPersonalApi;
 }): React.ReactElement {
   const [view, setView] = useState<TView>(() => initialTab(window.location.hash));
@@ -95,7 +108,8 @@ function Shell({
     setFocusOffer(undefined);
   };
   // The chat connection lives here, so the menu can start a new chat as well as the chat list can.
-  const chat = useWsSession(wsUrl);
+  const chat = useWsSession(wsUrl, { hosted });
+  const chatReady = chat.status === 'connected' && chat.sessionReady !== false;
   // The menu is the navigation: the chat's own session list starts closed, one toggle away.
   const compact = useRef(false);
   useEffect(() => {
@@ -157,6 +171,7 @@ function Shell({
   // One panel beside the chat at a time: a side chat, or the agent's browser.
   const [browserOpen, setBrowserOpen] = useState(false);
   const openSide = (resumeId?: string): void => {
+    if (hosted && resumeId === undefined && !chatReady) return;
     show('chat');
     setBrowserOpen(false);
     const savedParent = sideChats.find((entry) => entry.id === resumeId)?.parentId;
@@ -193,27 +208,76 @@ function Shell({
   );
   // A space's opening goes into an empty chat: the current one if it is empty, else a new one, sent
   // once the new chat is current (its conversation starts empty).
-  const opening = useRef<string | undefined>(undefined);
+  const [opening, setOpening] = useState<TSpaceOpening>();
   const chatIsEmpty = chat.messages.length === 0;
+  const { boundSessionId, transcriptReady } = chat;
   useEffect(() => {
-    const pending = opening.current;
-    if (pending === undefined || !chatIsEmpty || chat.status !== 'connected') return;
-    opening.current = undefined;
-    chat.send({ type: 'submit', prompt: pending });
-  }, [chatIsEmpty, chat]);
+    if (opening === undefined) return;
+    if (opening.kind === 'hosted') {
+      const { epoch, sessionId } = opening;
+      if (
+        chat.status !== 'connected' ||
+        epoch !== chat.connectionEpoch ||
+        (sessionId !== undefined && !chat.isBoundToSession(sessionId))
+      ) {
+        setOpening(undefined);
+        return;
+      }
+      if (
+        sessionId === undefined ||
+        chat.sessionReady !== true ||
+        transcriptReady !== true ||
+        boundSessionId !== sessionId
+      ) {
+        return;
+      }
+      setOpening(undefined);
+      if (mainSessionId === sessionId && chatIsEmpty) {
+        chat.send({ type: 'submit', prompt: opening.prompt, sessionId });
+      }
+    } else if (chatIsEmpty && chatReady) {
+      setOpening(undefined);
+      chat.send({ type: 'submit', prompt: opening.prompt });
+    }
+  }, [boundSessionId, chatIsEmpty, chat, chatReady, mainSessionId, opening, transcriptReady]);
   const startChat = (text: string): void => {
+    if (hosted) {
+      if (
+        !chatReady ||
+        chat.sessionReady !== true ||
+        transcriptReady !== true ||
+        mainSessionId === undefined ||
+        !chat.isBoundToSession(mainSessionId)
+      ) {
+        return;
+      }
+      show('chat');
+      if (chatIsEmpty) {
+        chat.send({ type: 'submit', prompt: text, sessionId: mainSessionId });
+        return;
+      }
+      const request = { kind: 'hosted', prompt: text, epoch: chat.connectionEpoch } as const;
+      setOpening(request);
+      void chat.selectSession().then(
+        (sessionId) =>
+          setOpening((current) => (current === request ? { ...request, sessionId } : current)),
+        () => setOpening((current) => (current === request ? undefined : current)),
+      );
+      return;
+    }
     show('chat');
     if (chatIsEmpty) {
       chat.send({ type: 'submit', prompt: text });
       return;
     }
-    opening.current = text;
+    setOpening({ kind: 'local', prompt: text });
     chat.newSession?.();
   };
   const bringBack = (text: string): void => {
     if (
       sideParentId === undefined ||
       !canBringBack ||
+      (hosted && !chatReady) ||
       chat.isBoundToSession?.(sideParentId) !== true
     )
       return;
@@ -306,10 +370,13 @@ function Shell({
         <div className={view === 'chat' ? 'relative flex h-full min-h-0' : 'hidden'}>
           <div className="relative min-w-0 flex-1">
             <SessionSurface
-              state={chat}
+              state={hosted && !chatReady && chat.status === 'connected'
+                ? { ...chat, status: 'connecting' }
+                : chat}
               surface="web"
               draftMode="persistent"
               onOpenModelSettings={() => show('settings')}
+              {...(hosted && { onHostedRetry: chat.retryConnection })}
               browserTextAttachments
               sessionBoundComposer
             />
@@ -329,6 +396,7 @@ function Shell({
                 type="button"
                 aria-label="Side chat"
                 title="Ask something on the side"
+                disabled={hosted && !chatReady}
                 onClick={() => openSide()}
                 className="absolute bottom-40 right-5 z-10 flex h-12 w-12 items-center justify-center rounded-full border border-border bg-background shadow-md hover:bg-hover"
               >
@@ -340,10 +408,11 @@ function Shell({
             <SideChat
               key={side.key}
               wsUrl={wsUrl}
+              hosted={hosted}
               {...(mainSessionId !== undefined && { mainSessionId })}
               {...(side.resumeId !== undefined && { resumeId: side.resumeId })}
               {...(side.context !== undefined && { context: side.context })}
-              canBringBack={canBringBack && chat.status === 'connected'}
+              canBringBack={canBringBack && chatReady}
               onStarted={sideStarted}
               onBringBack={bringBack}
               onClose={() => setSide(undefined)}
@@ -389,6 +458,7 @@ function Shell({
             api={api}
             spaceId={openSpace}
             onStartChat={startChat}
+            canStartChat={!hosted || (chatReady && transcriptReady === true)}
             onChanged={() => void reloadTabs()}
             onRemoved={() => {
               void reloadTabs();

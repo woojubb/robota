@@ -374,6 +374,10 @@ the browser profile, and the agent's `workspace/`. Back the folder up to keep ev
 
 ## Use it from anywhere: your own server
 
+When the browser loses its connection, it tries to reconnect to the current chat. If it cannot
+reconnect, use **Retry**. If your browser session has expired, reopen the assistant from
+the service where you signed in. Drafts in the open tab stay there while it tries to reconnect.
+
 The agent can run on a small server (2 GB of memory leaves room for the first build) and be opened over HTTPS
 from any browser. It still listens only on the server's loopback; Caddy, in the same bundle, holds the
 certificate and forwards your domain to it. Point your domain's DNS at the server, open ports 80 and
