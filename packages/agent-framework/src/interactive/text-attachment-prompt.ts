@@ -35,11 +35,7 @@ export function legacyAttachmentTitleInput(
 ): string | undefined {
   if (modelInput === displayInput) return undefined;
   const start = modelInput.lastIndexOf(ATTACHMENT_ENVELOPE);
-  if (start < 0) {
-    // A prior redaction can remove the envelope marker. A display-only file list still tells us
-    // that the model text and display are not interchangeable.
-    return displayInput?.includes(LEGACY_DISPLAY_SUFFIX) ? '' : undefined;
-  }
+  if (start < 0) return undefined;
   const input = modelInput.slice(0, start);
   const displayPrefix = input + LEGACY_DISPLAY_SUFFIX;
   if (

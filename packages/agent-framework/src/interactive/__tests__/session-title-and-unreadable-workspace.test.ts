@@ -238,6 +238,23 @@ describe('session title', () => {
       'Ordinary answer preview',
     );
   });
+
+  it('does not treat a typed file-list heading and expanded workspace reference as an upload', () => {
+    const store = new NodeSessionStore(newStoreDir(), { sealing: 'plain' });
+    const input = 'Summarize @README.md\n\nAttached files: notes.txt';
+    store.save(
+      record({
+        messages: [
+          createUserMessage(`${input}\n\n<file path="README.md">Workspace preview</file>`),
+          createAssistantMessage('Ordinary answer preview'),
+        ],
+        history: [messageToHistoryEntry(createUserMessage(input))],
+      }),
+    );
+    const [summary] = listResumableSessionSummaries(store, '/work/project');
+    expect(summary?.title).toMatch(/^Summarize @README\.md Attached files: notes\.txt/u);
+    expect(summary?.preview).toBe('Ordinary answer preview');
+  });
 });
 
 describe('listUnreadableSessionsForWorkspace', () => {
