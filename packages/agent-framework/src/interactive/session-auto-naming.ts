@@ -112,10 +112,15 @@ export class SessionAutoNaming {
     });
   }
 
+  /** Replace the display text with the typed question before an attached turn finishes. */
+  setAttachmentTitleInput(input: string): void {
+    this.turnMessage = input;
+  }
+
   private onTurnRan(): void {
     const message = this.turnMessage;
     this.turnMessage = undefined;
-    if (this.named || this.generating || message === undefined) return;
+    if (this.named || this.generating || message === undefined || message.trim() === '') return;
     if (this.port.getName()) {
       this.named = true;
       return;

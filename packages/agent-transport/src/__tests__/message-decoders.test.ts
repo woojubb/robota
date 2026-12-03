@@ -707,6 +707,20 @@ describe('decodeClientMessage', () => {
     });
   });
 
+  it('passes an attachment-only prompt to the scoped upload handler', () => {
+    const message = {
+      type: 'submit',
+      prompt: '',
+      sessionId: 'existing-chat',
+      textAttachments: [{ name: 'note.txt', text: 'selected text' }],
+    };
+    expect(decodeClientMessage(message)).toEqual({ ok: true, message });
+    expect(decodeClientMessage({ type: 'submit', prompt: '' })).toEqual({
+      ok: false,
+      reason: 'prompt must be a non-empty string',
+    });
+  });
+
   it.each([
     { field: 'mcpServerEnabled', serverId: 'docs', enabled: true },
     { field: 'reloadMcpServers' },
