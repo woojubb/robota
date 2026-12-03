@@ -144,14 +144,15 @@ for creation and an existing account retains its credentials, volume and lifecyc
 particular, a suspended account stays suspended until the service explicitly resumes it. For an
 active account, use its `runtime` to check availability before handing off the URL.
 
-| Request | Service use |
-| --- | --- |
-| `GET /v1/accounts/<id>` | Read the current state and URL. A missing account returns `404`. |
-| `PUT /v1/accounts/<id>/provider` | Change the existing space's provider or model. See [Changing a provider or model](#changing-a-provider-or-model). |
-| `PUT /v1/accounts/<id>/provider-operations/<uuid>` | Prepare a model change with a durable operation ID. See [Durable model changes](#durable-model-changes). |
-| `POST /v1/accounts/<id>/access-code` | Get `result.code` for the authenticated owner. Keep the code out of URLs and logs. |
-| `POST /v1/accounts/<id>/suspend` or `/resume` | Stop a unit while retaining its volume, or bring it back. |
-| `POST /v1/accounts/<id>/delete` | Permanently remove the account and its data with `{"confirmation":"<id>"}`. |
+| Request                                                                  | Service use                                                                                                       |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/accounts/<id>`                                                  | Read the current state, URL, account creation time and provider revision. A missing account returns `404`.        |
+| `PUT /v1/accounts/<id>/provider`                                         | Change the existing space's provider or model. See [Changing a provider or model](#changing-a-provider-or-model). |
+| `PUT` or `GET /v1/accounts/<id>/provider-operations/<uuid>`              | Prepare or read a durable model change. See [Durable model changes](#durable-model-changes).                      |
+| `POST /v1/accounts/<id>/provider-operations/<uuid>/execute` or `/cancel` | Execute or cancel a durable model change. Bound cancellation can record the outcome before preparation arrives.   |
+| `POST /v1/accounts/<id>/access-code`                                     | Get `result.code` for the authenticated owner. Keep the code out of URLs and logs.                                |
+| `POST /v1/accounts/<id>/suspend` or `/resume`                            | Stop a unit while retaining its volume, or bring it back.                                                         |
+| `POST /v1/accounts/<id>/delete`                                          | Permanently remove the account and its data with `{"confirmation":"<id>"}`.                                       |
 
 Use account IDs for retries within the same account lifetime. After a permanent deletion, retire the
 ID and any jobs that still refer to it before assigning a new ID to that person.
@@ -331,30 +332,46 @@ that profile now requires. The unit state volumes are separate from the host-sta
 Use a receipt when the platform pauses access while changing an account's model. This API runs on
 the same root-local admin socket and uses the account's existing provider endpoint and account key.
 Authenticate the owner in the platform, check the requested model against the platform's model
-allowlist, and persist a new lowercase UUID v4 for that account before making the request.
+allowlist, and persist a new lowercase UUID v4 for that account before making the request. Read
+`result.createdAt` and `result.providerRevision` from `GET /v1/accounts/<id>`. Store them with the
+UUID and model. Pass `createdAt` as `accountCreatedAt` on prepare and cancel so late requests stay
+bound to the same account lifetime. Pass `null` as `expectedRevision` when the account has no
+provider revision.
 
-| Request under `/v1/accounts/<id>/provider-operations/<uuid>` | Behavior |
-| --- | --- |
-| `PUT` with `{"model":"target-model","expectedRevision":null}` | Reserve that exact model and provider revision. Use the current account's actual `providerRevision` in place of `null` when present. Repeating the same intent returns the stored operation. A different intent or stale revision returns a conflict. |
-| `POST …/execute` with optional `{"probeApiKey":"…"}` | Execute the reserved operation. Supply a one-use credential when the existing OpenAI-compatible HTTPS relay requires it. The credential goes only to the isolated inference check. |
-| `GET` | Read that operation's persisted state, including after a host restart. |
-| `POST …/cancel` | Cancel a prepared operation. Cancellation has no effect on a completed change. |
+| Request under `/v1/accounts/<id>/provider-operations/<uuid>`                                                | Behavior                                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUT` with `{"model":"target-model","expectedRevision":null,"accountCreatedAt":"2026-01-01T00:00:00.000Z"}` | Reserve that exact model for the account lifetime and provider revision. Repeating the same intent returns the stored operation. Existing callers may omit `accountCreatedAt`.                                                     |
+| `POST …/execute` with optional `{"probeApiKey":"…"}`                                                        | Execute the reserved operation. Supply a one-use credential when the existing OpenAI-compatible HTTPS relay requires it. The credential goes only to the isolated inference check.                                                 |
+| `GET`                                                                                                       | Read that operation's persisted state, including after a host restart.                                                                                                                                                             |
+| `POST …/cancel` with the same `model`, `expectedRevision` and `accountCreatedAt`                            | Cancel a prepared operation or record cancellation before prepare arrives. Omitting the body or sending `{}` uses the existing behavior and requires an operation to be present. An object with any fields must include all three. |
+
+When a bound cancel arrives first, the host checks the current account lifetime and provider revision,
+then records `cancelled` in one durable write. A late prepare with the same intent and a late execute
+for that UUID only read the receipt and return it with HTTP `200`. A request that conflicts with an
+intent stored for this account lifetime returns `409`. If a receipt is already terminal, a matching
+cancel returns its actual stored outcome. Without a matching receipt for the same account lifetime,
+a missing account, a replaced account or a stale provider revision leaves the result unconfirmed.
 
 A `committed` receipt records the resulting revision and whether the model changed. A `rolled_back`
 receipt means the previous configuration and lifecycle state were restored. A `cancelled` receipt
 means the operation ended before the change executed. A `prepared`, `running` or `recovery_required`
-receipt still needs resolution. A missing receipt or a read of the live account alone cannot
-establish how an interrupted request ended.
+receipt still needs resolution. HTTP `404` after a timeout can mean the prepare request has yet to
+arrive. Keep access paused until a successful response returns a terminal receipt matching the
+account ID, UUID, account creation time, expected revision and target model in the platform's record.
 
 After a lost response, read or retry the same UUID. Terminal operations return their saved result
 without another provider call. After an interruption the host restores the previous configuration
-before it publishes a rollback receipt. A fresh attempt after rollback uses a new operation ID and
-probe credential. To reopen access after a committed model change, also verify the account is
-healthy before handing its URL back to the owner.
+before it publishes a rollback receipt. Use a new UUID for a fresh attempt after cancellation or
+rollback, and use a fresh probe credential if one is required. To reopen access after a committed
+model change, also verify the account is healthy before handing its URL back to the owner.
 
-Preparing an operation enables the new store format. Keep a stopped-host backup before the first
-operation. Older control planes require a matching older backup to start. Preserve the account
-volume and secrets separately from the operation ID you store in the platform's own job record.
+The first prepare or bound cancel can enable the same version 4 store format. Keep a stopped-host
+backup before the first operation. Hosts that predate version 4 require a matching older backup to
+start. If reverting to an earlier version 4 host, finish pending jobs and pause bound model changes
+before switching. The earlier host can read final receipts but may discard the optional timestamp
+that prevents an account creation time from being reused when the server clock moves backward.
+Preserve the account volume and secrets separately from the operation ID you store in the platform's
+own job record.
 
 ### Upgrading the host
 

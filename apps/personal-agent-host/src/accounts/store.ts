@@ -23,6 +23,8 @@ interface IStoreState {
   /** Generated once; prefixes every object the engine holds for this install. */
   installId: string;
   accounts: IAccountRecord[];
+  /** Keeps account creation times distinct after deletion, even when the clock goes backward. */
+  latestDeletedAccountCreatedAt?: number;
 }
 
 type TStoreFile = IStoreState &
@@ -57,6 +59,15 @@ function parseStore(text: string, path: string): TStoreFile {
   if (typeof file.installId !== 'string' || !INSTALL_ID.test(file.installId)) {
     throw new HostError('store-corrupt', `${path} has an invalid install id`);
   }
+  const latestDeletedAccountCreatedAt = file.latestDeletedAccountCreatedAt;
+  if (
+    latestDeletedAccountCreatedAt !== undefined &&
+    (typeof latestDeletedAccountCreatedAt !== 'number' ||
+      !Number.isSafeInteger(latestDeletedAccountCreatedAt) ||
+      Math.abs(latestDeletedAccountCreatedAt) >= 8_640_000_000_000_000)
+  ) {
+    throw new HostError('store-corrupt', `${path} has an invalid deleted account timestamp`);
+  }
   if (!Array.isArray(file.accounts)) {
     throw new HostError('store-corrupt', `${path} must hold an accounts list`);
   }
@@ -88,6 +99,11 @@ function parseStore(text: string, path: string): TStoreFile {
     }
     slots.add(account.subnetSlot);
   }
+  const state: IStoreState = {
+    installId: file.installId,
+    accounts,
+    ...(latestDeletedAccountCreatedAt !== undefined && { latestDeletedAccountCreatedAt }),
+  };
   if (version !== OPERATION_STORE_VERSION) {
     if ('providerOperations' in file) {
       throw new HostError(
@@ -95,7 +111,7 @@ function parseStore(text: string, path: string): TStoreFile {
         `${path} has provider operations before their store version`,
       );
     }
-    return { version, installId: file.installId, accounts };
+    return { ...state, version };
   }
   if (!Array.isArray(file.providerOperations)) {
     throw new HostError('store-corrupt', `${path} must hold a provider operations list`);
@@ -110,7 +126,7 @@ function parseStore(text: string, path: string): TStoreFile {
     operationKeys.add(key);
     return operation;
   });
-  return { version, installId: file.installId, accounts, providerOperations };
+  return { ...state, version, providerOperations };
 }
 
 function withAccount(
@@ -155,6 +171,10 @@ export class AccountStore {
     return this.file.installId;
   }
 
+  get minimumAccountCreationTime(): number {
+    return (this.file.latestDeletedAccountCreatedAt ?? Number.NEGATIVE_INFINITY) + 1;
+  }
+
   list(): IAccountRecord[] {
     return this.file.accounts.map((a) => structuredClone(a));
   }
@@ -188,10 +208,19 @@ export class AccountStore {
 
   remove(id: string): Promise<void> {
     return this.write(async () => {
-      const accounts = this.file.accounts.filter((a) => a.id !== id);
-      if (accounts.length !== this.file.accounts.length) {
-        await this.persist({ ...this.file, accounts });
-      }
+      const removed = this.get(id);
+      if (removed === undefined) return;
+      const createdAt = Date.parse(removed.createdAt);
+      if (!Number.isFinite(createdAt))
+        throw new HostError('store-corrupt', 'The deleted account has an invalid creation time');
+      await this.persist({
+        ...this.file,
+        accounts: this.file.accounts.filter((account) => account.id !== id),
+        latestDeletedAccountCreatedAt: Math.max(
+          createdAt,
+          this.file.latestDeletedAccountCreatedAt ?? Number.NEGATIVE_INFINITY,
+        ),
+      });
     });
   }
 
@@ -233,8 +262,8 @@ export class AccountStore {
       );
       providerOperations.push(next);
       await this.persist({
+        ...this.file,
         version: OPERATION_STORE_VERSION,
-        installId: this.file.installId,
         accounts:
           record === undefined ? this.file.accounts : withAccount(this.file.accounts, record),
         providerOperations,
@@ -251,7 +280,12 @@ export class AccountStore {
     previous: IProviderOperation | undefined,
     record: IAccountRecord | undefined,
   ): void {
-    if (previous === undefined && next.status !== 'prepared') {
+    const cancelledBeforePreparation =
+      next.status === 'cancelled' &&
+      next.changed === false &&
+      next.providerRevision === next.expectedRevision &&
+      record === undefined;
+    if (previous === undefined && next.status !== 'prepared' && !cancelledBeforePreparation) {
       throw new HostError('conflict', 'The provider operation must be prepared first');
     }
     if (

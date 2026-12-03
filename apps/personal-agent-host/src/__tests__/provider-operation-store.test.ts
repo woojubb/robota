@@ -172,6 +172,45 @@ describe('provider operation receipts', () => {
     expect(store.getProviderOperation('alice', OPERATION_ID)).toEqual(intent);
   });
 
+  it('admits a cancelled receipt first only as a terminal no-change write', async () => {
+    const dir = await tempDir();
+    const store = await AccountStore.open(dir);
+    const original = account();
+    const intent = prepare(original);
+    const cancelled: IProviderOperation = {
+      ...intent,
+      status: 'cancelled',
+      providerRevision: intent.expectedRevision,
+      changed: false,
+    };
+    await store.put(original);
+    await expect(
+      store.putProviderOperation({ ...intent, status: 'cancelled' }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      store.putProviderOperation(cancelled, { ...original, provider: intent.provider }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await store.putProviderOperation(cancelled);
+    const reopened = await AccountStore.open(dir);
+    expect(reopened.getProviderOperation('alice', OPERATION_ID)).toEqual(cancelled);
+    expect(reopened.get('alice')).toEqual(original);
+    await expect(reopened.putProviderOperation(intent)).rejects.toMatchObject({ code: 'conflict' });
+  });
+
+  it('keeps the deletion timestamp through reload and the first provider operation', async () => {
+    const dir = await tempDir();
+    const store = await AccountStore.open(dir);
+    await store.put(account());
+    await store.remove('alice');
+    const reopened = await AccountStore.open(dir);
+    expect(reopened.minimumAccountCreationTime).toBe(Date.parse(CREATED) + 1);
+
+    const other = account('bob');
+    await reopened.put(other);
+    await reopened.putProviderOperation(prepare(other));
+    expect((await AccountStore.open(dir)).minimumAccountCreationTime).toBe(Date.parse(CREATED) + 1);
+  });
+
   it('does not reopen a running or recovering operation and durably records rollback', async () => {
     const dir = await tempDir();
     const store = await AccountStore.open(dir);
