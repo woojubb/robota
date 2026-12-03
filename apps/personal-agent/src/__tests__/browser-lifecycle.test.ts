@@ -154,6 +154,7 @@ describe('browser lifecycle', () => {
       handler = async (route) => {
         await routeHandler(route, route.request());
       };
+      return { dispose: async () => {}, [Symbol.asyncDispose]: async () => {} };
     });
     const request = {
       url: () => 'https://example.test/send',
@@ -226,6 +227,7 @@ describe('browser lifecycle', () => {
       handler = async (route) => {
         await routeHandler(route, route.request());
       };
+      return { dispose: async () => {}, [Symbol.asyncDispose]: async () => {} };
     });
     const fetch = vi.fn(async () => {});
     const abort = vi.fn(async () => {});
