@@ -158,7 +158,7 @@ it.each([false, true])(
         })}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Remove', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: /^Remove$/u }));
     expect(send).toHaveBeenCalledWith(
       sessionBoundComposer
         ? { type: 'cancel-queue', sessionId: 's1', pendingRevision: 'queue-v1' }

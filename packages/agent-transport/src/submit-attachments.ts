@@ -5,6 +5,8 @@ import {
   type ITextAttachment,
 } from '@robota-sdk/agent-interface/session';
 
+const utf8 = new TextEncoder();
+
 export function readTextAttachments(files: unknown): readonly ITextAttachment[] {
   if (!Array.isArray(files) || files.length < 1 || files.length > LIMITS.count) {
     throw new Error(`Attach between 1 and ${LIMITS.count} text files.`);
@@ -21,7 +23,7 @@ export function readTextAttachments(files: unknown): readonly ITextAttachment[] 
     if (typeof text !== 'string' || text.length > LIMITS.fileBytes || !isAttachmentText(text)) {
       throw new Error('Each attachment must be UTF-8 text and at most 64 KB.');
     }
-    const bytes = Buffer.byteLength(text, 'utf8');
+    const bytes = utf8.encode(text).byteLength;
     if (bytes > LIMITS.fileBytes) throw new Error('A text attachment is larger than 64 KB.');
     total += bytes;
     if (total > LIMITS.totalBytes) throw new Error('Attachments cannot total more than 256 KB.');
