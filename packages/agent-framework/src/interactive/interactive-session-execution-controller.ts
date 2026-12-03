@@ -434,6 +434,7 @@ export class SessionExecutionController {
       // prompt from an agent-wakeup re-entry.
       this.callbacks.emit('turn_source', turnOptions.turnSource ?? 'user');
       this.callbacks.emit('user_message', displayInput ?? input);
+      if (turnOptions.textAttachments?.length) this.callbacks.setAttachmentTitleInput?.(input);
       // What the owner typed, recorded after the message is on the channel.
       this.callbacks.recordPrompt?.({
         input,

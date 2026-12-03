@@ -1,7 +1,12 @@
-
 import { isSafeSessionId as sessionIsSafeSessionId } from '@robota-sdk/agent-session';
 
 import { lockedReasonOf, sealedSessionState } from './locked-session-wording.js';
+import {
+  ATTACHMENT_TITLE_INPUT,
+  NEUTRAL_ATTACHMENT_TITLE,
+  hasTextAttachmentEnvelope,
+  legacyAttachmentTitleInput,
+} from './text-attachment-prompt.js';
 
 import type { TLockedSessionReason } from './locked-session-wording.js';
 import type {
@@ -10,7 +15,7 @@ import type {
   IResumableSessionSummary,
   TSessionLoadOutcome,
 } from './session-store-types.js';
-import type { TUniversalMessage } from '@robota-sdk/agent-core';
+import type { IHistoryEntry, TUniversalMessage } from '@robota-sdk/agent-core';
 import type {
   ISessionListEntry,
   ISessionStoreScan,
@@ -86,14 +91,14 @@ export function listResumableSessions(
     .filter(({ record }) => record.cwd === cwd)
     .sort(compareResumable)
     .map(({ record: session, authorship }) => {
-      const title = getFirstUserMessageTitle(session.messages);
+      const title = getFirstUserMessageTitle(session);
       return {
         id: session.id,
         ...(session.name !== undefined ? { name: session.name } : {}),
         cwd: session.cwd,
         updatedAt: session.updatedAt,
         messageCount: session.messages.length,
-        preview: getLastAssistantPreview(session.messages),
+        preview: hasTextAttachments(session) ? '' : getLastAssistantPreview(session.messages),
         ...(title !== undefined ? { title } : {}),
         ...(authorship !== undefined ? { authorship } : {}),
       };
@@ -348,6 +353,49 @@ function getLastAssistantPreview(messages: readonly TUniversalMessage[]): string
   return '';
 }
 
+function isDisplayUserEntry(entry: IHistoryEntry): boolean {
+  return entry.category === 'chat' && entry.type === 'user';
+}
+
+function persistedAttachmentTitleInput(entry: IHistoryEntry): string | undefined {
+  const data = entry.data;
+  if (typeof data !== 'object' || data === null || !('metadata' in data)) return undefined;
+  const metadata = data.metadata;
+  if (typeof metadata !== 'object' || metadata === null || !(ATTACHMENT_TITLE_INPUT in metadata))
+    return undefined;
+  const input = metadata[ATTACHMENT_TITLE_INPUT];
+  return typeof input === 'string' ? input : undefined;
+}
+
+function userDisplayText(entry: IHistoryEntry | undefined): string | undefined {
+  const data = entry?.data;
+  return typeof data === 'object' &&
+    data !== null &&
+    'content' in data &&
+    typeof data.content === 'string'
+    ? data.content
+    : undefined;
+}
+
+/** An assistant reply can quote a selected file. Keep it in the transcript, outside list previews. */
+function hasTextAttachments(session: IInteractiveSessionRecord): boolean {
+  const display = session.history?.filter(isDisplayUserEntry) ?? [];
+  if (display.some((entry) => persistedAttachmentTitleInput(entry) !== undefined)) return true;
+  let index = 0;
+  for (const message of session.messages) {
+    if (message.role !== 'user') continue;
+    const displayed = userDisplayText(display[index++]);
+    if (typeof message.content !== 'string' || message.content === displayed) continue;
+    if (hasTextAttachmentEnvelope(message.content)) return true;
+    if (
+      displayed !== undefined &&
+      legacyAttachmentTitleInput(message.content, displayed) !== undefined
+    )
+      return true;
+  }
+  return false;
+}
+
 /** A title never runs past this many characters before the ellipsis. */
 const TITLE_MAX_LENGTH = 60;
 
@@ -359,12 +407,22 @@ const TITLE_MAX_LENGTH = 60;
  * a session titled from its first question does not retitle itself to `##`, a code fence, or "OK." on
  * the next turn.
  */
-function getFirstUserMessageTitle(messages: readonly TUniversalMessage[]): string | undefined {
-  for (const message of messages) {
+function getFirstUserMessageTitle(session: IInteractiveSessionRecord): string | undefined {
+  const firstDisplayEntry = session.history?.find(isDisplayUserEntry);
+  if (firstDisplayEntry !== undefined) {
+    const input = persistedAttachmentTitleInput(firstDisplayEntry);
+    if (input !== undefined) return titleFromText(input) || NEUTRAL_ATTACHMENT_TITLE;
+  }
+  let displayInput = userDisplayText(firstDisplayEntry);
+  for (const message of session.messages) {
     if (message.role !== 'user') continue;
     if (typeof message.content !== 'string') continue;
+    const attachmentInput = legacyAttachmentTitleInput(message.content, displayInput);
+    if (attachmentInput !== undefined)
+      return titleFromText(attachmentInput) || NEUTRAL_ATTACHMENT_TITLE;
     const title = titleFromText(message.content);
     if (title.length > 0) return title;
+    displayInput = undefined;
   }
   return undefined;
 }
