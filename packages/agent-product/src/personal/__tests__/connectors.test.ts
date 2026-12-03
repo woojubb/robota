@@ -424,6 +424,63 @@ describe('the connector registry', () => {
     expect(fake.events).toContain('call send');
   });
 
+  it.each([
+    { changed: 'owner policy at handoff', reason: /blocked by the current policy/u },
+    { changed: 'credential during discovery', reason: /credential changed/u },
+    { changed: 'credential at handoff', reason: /credential changed/u },
+  ])('refuses a provisioned read when $changed changes', async ({ changed, reason }) => {
+    const store = createMemoryConnectorStore();
+    const book = new ConnectorBook({ store });
+    const fake = fakeProtocol();
+    const connector = await book.create({
+      title: 'Notes',
+      kind: 'notes',
+      protocol: 'fake',
+      endpoint: ENDPOINT,
+    });
+    await store.put({ ...connector, readOnlyTools: [SEARCH.name] });
+
+    let phase: 'stable' | 'changing' = 'stable';
+    let generation = 'original';
+    const protocol: IConnectorProtocol = {
+      ...fake,
+      admitsToolDispatch: true,
+      credentialVersion: () => generation,
+      tools: async (current) => {
+        const tools = await fake.tools(current);
+        if (phase === 'changing' && changed === 'credential during discovery')
+          generation = 'changed';
+        return tools;
+      },
+      call: async (current, tool, args, options) => {
+        if (phase === 'changing' && changed === 'owner policy at handoff')
+          await book.decide(current.id, tool, 'blocked');
+        if (options?.admitDispatch === undefined) throw new Error('Missing admission');
+        const admitted = await options.admitDispatch(() => fake.call(current, tool, args), {
+          tool,
+          argumentsJson: JSON.stringify(args),
+        });
+        await admitted.response;
+        return fake.reply;
+      },
+    };
+    const registry = new ConnectorRegistry({
+      book,
+      protocols: [protocol],
+      admitProvisionedRead: async ({ connectorId, validatePolicy, dispatch }) => {
+        expect(connectorId).toBe(connector.id);
+        await validatePolicy();
+        if (phase === 'changing' && changed === 'credential at handoff') generation = 'changed';
+        return { response: dispatch() };
+      },
+    });
+
+    expect(await registry.read(connector.id, SEARCH.name, {})).toEqual(fake.reply);
+    phase = 'changing';
+    await expect(registry.read(connector.id, SEARCH.name, {})).rejects.toThrow(reason);
+    expect(fake.events.filter((event) => event.startsWith('call'))).toHaveLength(1);
+  });
+
   it('applies a new decision at once, without waiting for the tool list to expire', async () => {
     const { registry, connector } = await setup();
     await registry.view(connector.id);

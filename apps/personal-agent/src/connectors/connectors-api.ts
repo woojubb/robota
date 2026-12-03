@@ -42,6 +42,7 @@ export interface IConnectorsApiOptions {
   /** The services the add form can suggest. */
   readonly catalog: IConnectorCatalog;
   readonly caseActions: ICaseActionScope;
+  readonly provision?: TConnectorsApi;
 }
 
 export type TConnectorsApi = (
@@ -381,6 +382,7 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
   return async (request) => {
     const [area, id, action, tool] = request.segments;
     if (area !== 'connectors') return undefined;
+    if (id === 'provision') return options.provision?.(request);
     const { method } = request;
     const body =
       typeof request.body === 'object' && request.body !== null && !Array.isArray(request.body)
@@ -713,7 +715,10 @@ export function createConnectorsApi(options: IConnectorsApiOptions): TConnectors
         changed = await change(async () => {
           if (!(await known(id))) return false;
           const previous = await book.existing(id);
-          if (decision !== 'write' || previous.decisions[tool] === 'blocked') {
+          if (
+            previous.readOnlyTools === undefined &&
+            (decision !== 'write' || previous.decisions[tool] === 'blocked')
+          ) {
             try {
               await caseActions.set(id, tool, false);
             } catch (error) {

@@ -43,18 +43,18 @@ the same page can remove browsers left on an earlier address from the agent.
 The menu lists your tabs: the fixed ones and one per space, in your order (drag a tab, or press
 Alt+Up/Down on it, to move it). On a narrow screen it opens from the menu button.
 
-| Menu | What it is for |
-| --- | --- |
-| **Chat** | Talk with your agent. Earlier chats are in the chat's own list, one toggle away. |
-| **Feed** | Results from your goals, and actions waiting for your approval. Approve or decline here. |
-| **Ideas** | Thoughts kept for later, yours or suggested by your agent (marked as such). Make one a goal when you want. |
-| **Goals** | What your agent keeps working on, once or on a schedule, with each run's report and what it did. |
-| **Spaces** (one tab each) | Areas of your life with your own instructions and pinned library pages; a chat started in a space opens with them. **Create space** adds one. |
-| **Side chats** | The round button in the chat starts a quick chat beside it, optionally from the main chat's latest turns. Side chats are listed in the menu; bring an answer back when you want it there. |
-| **Library** | What your agent knows about you, page by page, with where each fact came from. Correct or forget anything. |
-| **Connectors** | The services you connected (mail, calendar, files, chat, notes): sign in once, see what your agent may do there, keep them in sync, disconnect. |
-| **Search** (foot of the menu) | Find anything in your library. |
-| **Settings** (gear) and **New chat** (pen), foot of the menu | Model, browser, where your data lives; a fresh chat. |
+| Menu                                                         | What it is for                                                                                                                                                                            |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Chat**                                                     | Talk with your agent. Earlier chats are in the chat's own list, one toggle away.                                                                                                          |
+| **Feed**                                                     | Results from your goals, and actions waiting for your approval. Approve or decline here.                                                                                                  |
+| **Ideas**                                                    | Thoughts kept for later, yours or suggested by your agent (marked as such). Make one a goal when you want.                                                                                |
+| **Goals**                                                    | What your agent keeps working on, once or on a schedule, with each run's report and what it did.                                                                                          |
+| **Spaces** (one tab each)                                    | Areas of your life with your own instructions and pinned library pages; a chat started in a space opens with them. **Create space** adds one.                                             |
+| **Side chats**                                               | The round button in the chat starts a quick chat beside it, optionally from the main chat's latest turns. Side chats are listed in the menu; bring an answer back when you want it there. |
+| **Library**                                                  | What your agent knows about you, page by page, with where each fact came from. Correct or forget anything.                                                                                |
+| **Connectors**                                               | The services you connected (mail, calendar, files, chat, notes): sign in once, see what your agent may do there, keep them in sync, disconnect.                                           |
+| **Search** (foot of the menu)                                | Find anything in your library.                                                                                                                                                            |
+| **Settings** (gear) and **New chat** (pen), foot of the menu | Model, browser, where your data lives; a fresh chat.                                                                                                                                      |
 
 ## What keeps it safe
 
@@ -95,24 +95,24 @@ or a token, or needing no sign-in) fits the same way; nothing is built in for on
    registry (set `PERSONAL_AGENT_REGISTRY_URL` to another registry's `https` address, or to `off`).
    Choosing a result only fills in the form below, and anyone can list a service in the registry, so check
    that you trust it before you add it. The registry does not say whether a service needs a sign-in, so a
-   service that lists no required header is offered with the usual sign-in page; change it to *No sign-in
-   needed* when it asks for nothing. Then fill in or check: a name, what it is for, the service's `https`
-   address and, for a service from step 1, the client id (and scopes). Tick *Ask the service for a
-   long-lasting sign-in* if the service ends sign-ins after about an hour unless asked otherwise; it
+   service that lists no required header is offered with the usual sign-in page; change it to _No sign-in
+   needed_ when it asks for nothing. Then fill in or check: a name, what it is for, the service's `https`
+   address and, for a service from step 1, the client id (and scopes). Tick _Ask the service for a
+   long-lasting sign-in_ if the service ends sign-ins after about an hour unless asked otherwise; it
    asks you to agree again.
 3. A connector with a client id shows a field for the client secret beside **Connect**; type it there.
-   It goes with that one sign-in and is not kept on the page. Press **Connect**. The service's own page opens in *this* browser, the one you are using (the card
+   It goes with that one sign-in and is not kept on the page. Press **Connect**. The service's own page opens in _this_ browser, the one you are using (the card
    also offers it as a link if a pop-up blocker stops it), so you sign in and agree there, wherever the
    agent runs, on your machine or on a server. The agent never sees your password. The service sends
    the browser back to the page's `/connector-callback` address, and the card shows **Connected** with
    the permissions the service reports, when it reports them in plain words. A sign-in left unfinished
    expires after a few minutes; press **Connect again** (and type the client secret again, since the page
-   does not keep it), and **Start over** opens the same sign-in page again. If Connect ends in *Could not
-   connect*, read the reason on the card and press **Connect again**; if the client id was wrong, remove
+   does not keep it), and **Start over** opens the same sign-in page again. If Connect ends in _Could not
+   connect_, read the reason on the card and press **Connect again**; if the client id was wrong, remove
    the connector and add it again with the right one.
 
 The agent gets a client for the sign-in in this order. The client id you typed in step 2 comes first.
-Otherwise, when the service accepts a *client metadata document* and you set
+Otherwise, when the service accepts a _client metadata document_ and you set
 `PERSONAL_AGENT_CLIENT_METADATA_URL` to the `https` address (with a path) of one you host, that document
 stands in for a registration and nothing is registered at the service. The document is a JSON file
 naming this agent: `client_id` equal to its own address, a `client_name`, `redirect_uris` listing
@@ -120,7 +120,7 @@ naming this agent: `client_id` equal to its own address, a `client_name`, `redir
 `refresh_token`, `response_types` `code`, and `token_endpoint_auth_method` `none`. A document that cannot
 be read, is not this agent's, or does not list the redirect address this page uses is not used. Otherwise
 the agent registers itself, saying whether it is a native or a web application. If the service offers
-none of these, the card says *Could not connect* with a note that you register a client yourself (step 1).
+none of these, the card says _Could not connect_ with a note that you register a client yourself (step 1).
 
 A service that only signs in clients registered by hand has three ways through, from least to most
 effort for each person. First, register a client yourself as in step 1 and type its id in the add form (the
@@ -130,7 +130,7 @@ deployment and put it in `connector-catalog.json`: an entry may carry an `oauth`
 secret (a secret in the file is dropped), so each person still types it when they connect. Check the
 service's terms before sharing a client. Third, use a gateway: a server that signs in to many services
 itself and offers one tool address, with the standard sign-in or a token. Add it like any other service,
-choosing *Paste a token or API key* for one that gives you a token. Everything the gateway reads passes
+choosing _Paste a token or API key_ for one that gives you a token. Everything the gateway reads passes
 through its operator, so choose one you trust as much as the service itself.
 
 ```json
@@ -150,12 +150,12 @@ through its operator, so choose one you trust as much as the service itself.
 }
 ```
 
-If the service takes a token or API key instead of a sign-in page, choose *Paste a token or API key* in
+If the service takes a token or API key instead of a sign-in page, choose _Paste a token or API key_ in
 the add form (name the header only when the service does not use the standard `Authorization` header),
 then paste the token into the field on the card and press **Connect**. The agent checks it by listing the
 service's tools; a token the service refuses is not kept, and a token you had before stays in place. When
 the service later stops accepting it, the card asks for a new one. A service that needs no sign-in is added
-with *No sign-in needed* and shows its tools at once. **Disconnect** deletes the token from your agent, but
+with _No sign-in needed_ and shows its tools at once. **Disconnect** deletes the token from your agent, but
 the service keeps honouring it until you revoke it there.
 
 Only public values are kept in the connector. A client secret you type, or one the service issues when it
@@ -165,7 +165,7 @@ registers your agent, is kept with the sign-in in `connector-credentials/`, and 
 What the agent may do is shown per tool, in three groups: **Reads** it may use on its own, **Writes**
 (anything that changes or sends) held for your approval every time, and **Blocked**. The groups follow
 what the service says about each tool, and a tool that says nothing counts as a write. A select next to
-each tool records your own decision over that; **Blocked** holds the tools you set to *Never allow*.
+each tool records your own decision over that; **Blocked** holds the tools you set to _Never allow_.
 Case requests remain read-only on Windows while the required approval storage guarantees are unavailable.
 Windows syncs answer recovery files but does not sync their parent directories, so recovery after an
 abrupt power loss has weaker guarantees than recovery after an ordinary process restart.
@@ -191,6 +191,48 @@ A service on your own network is refused by default, like the agent's browser. T
 exact host names in `PERSONAL_AGENT_CONNECTOR_HOSTS` (comma-separated, for example `mail.lan`) and restart
 the agent. Only the hosts you list are exempted from that refusal, and the service must still use `https`.
 The same list decides whether the notification address you set in Settings, and the push service of a browser you subscribed, may be at such a host.
+
+## Provision a read-only MCP connector through the API
+
+An integration can give a space a search or other read-only connector with a stable provisioning
+key. Use the account's authenticated Personal Agent session. The path is
+`<session-path>/api/connectors/provision/<key>`. Use `PUT` with the session cookie,
+`Content-Type: application/json`, and `X-Robota-API: 1`. Use `GET` on the same path to
+read the recorded outcome without contacting the MCP server.
+
+```json
+{
+  "title": "Search",
+  "endpoint": "https://search.example.com/mcp",
+  "auth": "none",
+  "readTools": ["search"]
+}
+```
+
+Store the key before the first request and reuse it when the outcome is unknown. A key
+has 1 to 96 letters, digits, dots, hyphens, or underscores and starts with a letter or digit.
+For `auth: "token"`, provide the read-only service token in `token` until the request settles.
+An optional `tokenHeader` selects a service-specific header. Otherwise the agent uses bearer
+authentication. Use a trusted HTTPS endpoint and a credential whose server-side permissions
+limit it to the intended reads.
+
+The response contains `operation.connectorId` and `operation.state`. A terminal installation
+is a historical receipt. Use the connector's normal GET route to check its current connection.
+
+| Result          | Handling                                                                                                                               |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP 404 on GET | No provisioning request was recorded for this key.                                                                                     |
+| `pending`       | The intent was recorded. Repeat the same PUT after an interruption. Discovery may run again.                                           |
+| `installed`     | Discovery passed and the connector was published. Matching retries keep its current token and owner settings.                          |
+| `failed`        | The receipt carries `rejected`, `unreachable`, or `missing-read-tool`. Resolve the failure and use a new key to start another attempt. |
+| `removed`       | The owner removed the connector. Replaying the key keeps it removed.                                                                   |
+| HTTP 409 on PUT | This key belongs to different connector settings.                                                                                      |
+
+The API accepts explicit tool names that advertise a read-only effect. Only those tools can run
+through the provisioned connector. The owner can block reads or remove the connector. For token
+connections, the owner can also disconnect or replace the credential.
+Manual connectors are separate, even when they use the same address. Keep the same state volume
+when upgrading so the installed records and their receipts survive replacement.
 
 ## Recover case-request settings
 

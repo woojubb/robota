@@ -44,6 +44,23 @@ export interface IConnectorRegistryOptions {
   /** How long a service's tool list is reused; a new decision or a miss refreshes it sooner. */
   readonly toolCacheMs?: number;
   readonly now?: () => number;
+  /**
+   * Holds the host's owner policy authority while validating, then hands off the request
+   * synchronously with connection changes excluded. Only the host may supply this gate.
+   */
+  readonly admitProvisionedRead?: (handoff: {
+    readonly connectorId: string;
+    readonly validatePolicy: () => Promise<void>;
+    readonly dispatch: () => Promise<unknown>;
+  }) => Promise<{ readonly response: Promise<unknown> }>;
+}
+
+interface IResolvedConnectorTool {
+  readonly connector: IConnector;
+  readonly protocol: IConnectorProtocol;
+  readonly descriptor: IConnectorToolInfo;
+  readonly access: TToolAccess;
+  readonly credentialVersion: string | undefined;
 }
 
 const DEFAULT_TOOL_CACHE_MS = 5 * 60_000;
@@ -56,12 +73,21 @@ function isDecision(value: unknown): value is TToolDecision {
  * What a tool is treated as: the person's decision first, else the service's read-only claim, else a
  * write. A decision that is present but not one of the three words (a hand-edited or damaged file)
  * is something the person said that cannot be read, so the tool is blocked rather than guessed at.
+ * A provisioned connector has a read-only ceiling that neither a service hint nor a decision can widen.
  */
 export function classifyTool(connector: IConnector, tool: IConnectorToolInfo): TToolAccess {
-  if (Object.hasOwn(connector.decisions, tool.name)) {
-    const decision: unknown = connector.decisions[tool.name];
-    return isDecision(decision) ? decision : 'blocked';
+  const hasDecision = Object.hasOwn(connector.decisions, tool.name);
+  const decision = hasDecision ? connector.decisions[tool.name] : undefined;
+  if (connector.readOnlyTools !== undefined) {
+    const permitted =
+      Array.isArray(connector.readOnlyTools) &&
+      connector.readOnlyTools.includes(tool.name) &&
+      tool.hints?.readOnly === true &&
+      tool.hints.destructive !== true &&
+      (!hasDecision || decision === 'read');
+    return permitted ? 'read' : 'blocked';
   }
+  if (hasDecision) return isDecision(decision) ? decision : 'blocked';
   return tool.hints?.readOnly === true ? 'read' : 'write';
 }
 
@@ -73,6 +99,7 @@ export class ConnectorRegistry {
   private readonly protocols: ReadonlyMap<string, IConnectorProtocol>;
   private readonly cacheMs: number;
   private readonly now: () => number;
+  private readonly admitProvisionedRead: IConnectorRegistryOptions['admitProvisionedRead'];
   private readonly cache = new Map<string, { at: number; tools: readonly IConnectorToolInfo[] }>();
   private readonly reads = new Map<string, { succeeded: number; failed: number }>();
 
@@ -81,6 +108,7 @@ export class ConnectorRegistry {
     this.protocols = new Map(options.protocols.map((protocol) => [protocol.id, protocol]));
     this.cacheMs = options.toolCacheMs ?? DEFAULT_TOOL_CACHE_MS;
     this.now = options.now ?? Date.now;
+    this.admitProvisionedRead = options.admitProvisionedRead;
   }
 
   private protocolOf(connector: IConnector): IConnectorProtocol {
@@ -225,22 +253,79 @@ export class ConnectorRegistry {
       : `${connector.title} is not connected (${status.state}); the person connects it from the Connectors tab`;
   }
 
-  private async resolve(
-    id: string,
-    tool: string,
-  ): Promise<{ connector: IConnector; protocol: IConnectorProtocol; access: TToolAccess }> {
+  private async resolve(id: string, tool: string): Promise<IResolvedConnectorTool> {
     const connector = await this.book.existing(id);
     const protocol = this.protocolOf(connector);
     const status = await protocol.status(connector);
     if (status.state !== 'connected')
       throw new ConnectorRefusedError(this.notReady(connector, status));
-    let info = (await this.toolsOf(connector)).find((candidate) => candidate.name === tool);
-    // A tool the cached list lacks may be new: look once more before refusing.
-    info ??= (await this.toolsOf(connector, true)).find((candidate) => candidate.name === tool);
+    const provisioned = connector.readOnlyTools !== undefined;
+    const credentialVersion = provisioned ? protocol.credentialVersion?.(connector) : undefined;
+    // Cached annotations cannot authorize a provisioned call after the service changes its tools.
+    let info = (await this.toolsOf(connector, provisioned)).find(
+      (candidate) => candidate.name === tool,
+    );
+    if (info === undefined && !provisioned) {
+      info = (await this.toolsOf(connector, true)).find((candidate) => candidate.name === tool);
+    }
     if (info === undefined) {
       throw new ConnectorRefusedError(`${connector.title} has no tool named ${tool}`);
     }
-    return { connector, protocol, access: classifyTool(connector, info) };
+    const current = provisioned ? await this.book.existing(id) : connector;
+    if (provisioned && current.readOnlyTools === undefined)
+      throw new ConnectorRefusedError('The provisioned read is blocked by the current policy');
+    return {
+      connector: current,
+      protocol,
+      descriptor: info,
+      access: classifyTool(current, info),
+      credentialVersion,
+    };
+  }
+
+  private provisionedReadGuard({
+    connector,
+    protocol,
+    descriptor,
+    credentialVersion,
+  }: IResolvedConnectorTool): TConnectorDispatchAdmission {
+    const admit = this.admitProvisionedRead;
+    if (
+      admit === undefined ||
+      protocol.admitsToolDispatch !== true ||
+      protocol.credentialVersion === undefined
+    ) {
+      throw new ConnectorRefusedError('This service cannot admit a provisioned read at dispatch');
+    }
+    const checkCredential = (): void => {
+      if (
+        credentialVersion === undefined ||
+        protocol.credentialVersion?.(connector) !== credentialVersion
+      ) {
+        throw new ConnectorRefusedError('The connector credential changed before dispatch');
+      }
+    };
+    checkCredential();
+
+    return async (send, request) => {
+      if (request.tool !== descriptor.name)
+        throw new ConnectorRefusedError('The provisioned tool changed before dispatch');
+      return admit({
+        connectorId: connector.id,
+        validatePolicy: async () => {
+          const current = await this.book.existing(connector.id);
+          if (current.readOnlyTools === undefined || classifyTool(current, descriptor) !== 'read') {
+            throw new ConnectorRefusedError(
+              'The provisioned read is blocked by the current policy',
+            );
+          }
+        },
+        dispatch: () => {
+          checkCredential();
+          return send();
+        },
+      });
+    };
   }
 
   /**
@@ -268,19 +353,20 @@ export class ConnectorRegistry {
     signal?: AbortSignal,
   ): Promise<IConnectorCallResult> {
     try {
-      const { connector, protocol, access } = await this.resolve(id, tool);
+      const resolved = await this.resolve(id, tool);
+      const { connector, protocol, access } = resolved;
       if (access === 'blocked') throw new ConnectorRefusedError(`${tool} is blocked by the person`);
       if (access !== 'read') {
         throw new ConnectorRefusedError(
           `${tool} changes or sends something, so it goes through ConnectorAct, which the person approves`,
         );
       }
-      const result = await protocol.call(
-        connector,
-        tool,
-        args,
-        signal === undefined ? {} : { signal },
-      );
+      const result = await protocol.call(connector, tool, args, {
+        ...(signal !== undefined && { signal }),
+        ...(connector.readOnlyTools !== undefined && {
+          admitDispatch: this.provisionedReadGuard(resolved),
+        }),
+      });
       this.noteRead(id, !result.isError);
       return result;
     } catch (error) {
