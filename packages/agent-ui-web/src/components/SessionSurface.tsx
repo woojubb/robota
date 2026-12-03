@@ -110,6 +110,7 @@ export function SessionSurface({
   sessionNavigation = true,
   draftMode = 'persistent',
   onReconnect,
+  onHostedRetry,
   pickFiles,
   getPathForFile,
   browserTextAttachments = false,
@@ -131,6 +132,7 @@ export function SessionSurface({
    * desktop app); absent in the browser, where the banner says how to reopen it instead.
    */
   onReconnect?: () => Promise<void>;
+  onHostedRetry?: () => void;
   /** Forwarded to the composer's attach button — present only on the desktop app. */
   pickFiles?: () => Promise<readonly IPickedFile[]>;
   /** Forwarded to the composer's drag-and-drop — present only on the desktop app. */
@@ -152,6 +154,8 @@ export function SessionSurface({
 }): React.ReactElement {
   // An observer sees the session but changes nothing; the host stays the authority, this is presentation.
   const readOnly = state.role === 'observe';
+  const connected = state.status === 'connected' && state.sessionReady !== false;
+  const connectionStatus = state.status === 'connected' && !connected ? 'connecting' : state.status;
   const composerSessionId = sessionBoundComposer ? state.sessionStatus?.sessionId : undefined;
   const sendComposerCommand = (name: string, args?: string, silent = false): void => {
     if (sessionBoundComposer && composerSessionId === undefined) return;
@@ -311,7 +315,7 @@ export function SessionSurface({
 
       <div className="flex min-w-0 flex-1 flex-col">
         <SessionTitleBar
-          status={state.status}
+          status={connectionStatus}
           surface={surface}
           title={title}
           workspace={state.sessionStatus?.workspace}
@@ -353,15 +357,16 @@ export function SessionSurface({
           <div className="flex min-h-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col">
               <ConnectionBanner
-                status={state.status}
+                status={connectionStatus}
                 connectionLost={state.connectionLost ?? false}
                 onReconnect={onReconnect}
+                onHostedRetry={onHostedRetry}
               />
               <div className="min-h-0 flex-1 overflow-hidden">
                 {setupRequired && !readOnly ? (
                   <SetupPanel
                     onSetUp={() => state.send({ type: 'command', name: 'provider', args: 'add' })}
-                    disabled={state.status !== 'connected'}
+                    disabled={!connected}
                   />
                 ) : isEmpty ? (
                   <EmptyState />
@@ -414,7 +419,7 @@ export function SessionSurface({
                     catalog={state.commandCatalog ?? null}
                     status={state.sessionStatus ?? null}
                     connected={
-                      state.status === 'connected' &&
+                      connected &&
                       (!sessionBoundComposer || composerSessionId !== undefined)
                     }
                     running={state.isThinking}

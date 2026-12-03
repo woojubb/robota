@@ -10,11 +10,13 @@ if (root === null) throw new Error('The page has no #root element');
 const wsUrl =
   document.querySelector('meta[name="ws-url"]')?.getAttribute('content')?.trim() ||
   `ws://${window.location.host}`;
+const hosted =
+  document.querySelector('meta[name="personal-agent-hosted"]')?.getAttribute('content') === 'true';
 
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <div className="h-screen w-screen overflow-hidden">
-      <App wsUrl={wsUrl} api={createPersonalApi()} />
+      <App wsUrl={wsUrl} hosted={hosted} api={createPersonalApi()} />
     </div>
   </React.StrictMode>,
 );

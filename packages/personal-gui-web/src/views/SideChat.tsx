@@ -55,6 +55,7 @@ export function recentTurns(messages: readonly TConversationEntry[]): string | u
  */
 export function SideChat({
   wsUrl,
+  hosted = false,
   resumeId,
   mainSessionId,
   canBringBack = true,
@@ -65,6 +66,7 @@ export function SideChat({
   onOpenModelSettings,
 }: {
   readonly wsUrl: string;
+  readonly hosted?: boolean;
   /** The side chat to reopen; a new one starts when absent. */
   readonly resumeId?: string;
   /** Keep the side panel from driving the same session as the main panel. */
@@ -82,7 +84,8 @@ export function SideChat({
   readonly onClose: () => void;
   readonly onOpenModelSettings: () => void;
 }): React.ReactElement {
-  const side = useWsSession(wsUrl, { restoreSession: false });
+  const side = useWsSession(wsUrl, { restoreSession: false, ...(hosted && { hosted }) });
+  const keptChat = useRef<Pick<typeof side, 'messages' | 'sessionStatus'> | undefined>(undefined);
   const target = useRef(resumeId);
   const attemptedEpoch = useRef<number | undefined>(undefined);
   const [confirmed, setConfirmed] = useState<{ sessionId: string; epoch: number }>();
@@ -117,12 +120,16 @@ export function SideChat({
 
   const sessionId =
     status === 'connected' &&
+    side.sessionReady !== false &&
     confirmed?.epoch === connectionEpoch &&
     confirmed.sessionId === boundSessionId &&
     confirmed.sessionId === side.sessionStatus?.sessionId &&
     confirmed.sessionId !== mainSessionId
       ? confirmed.sessionId
       : undefined;
+  if (hosted && sessionId !== undefined) {
+    keptChat.current = { messages: side.messages, sessionStatus: side.sessionStatus };
+  }
   const mayUseSession = (): boolean => sessionId !== undefined && side.isBoundToSession(sessionId);
   const answer = sessionId === undefined ? undefined : lastAnswer(side.messages);
   const overlap = target.current !== undefined && target.current === mainSessionId;
@@ -140,7 +147,9 @@ export function SideChat({
   const error = overlap
     ? 'This side chat is open in the main panel.'
     : side.connectionLost
-      ? 'The connection to the side chat was lost.'
+      ? hosted
+        ? 'Could not connect to your side chat. If your session expired, reopen it from your service.'
+        : 'The connection to the side chat was lost.'
       : bindingMoved
         ? 'The connection moved away from the side chat.'
         : selectionFailed;
@@ -162,6 +171,8 @@ export function SideChat({
     sendCommandSilently('rename', `Side: ${naming.slice(0, 60)}`, sessionId);
   }, [naming, turnOver, sessionId, isBoundToSession, sendCommandSilently]);
   const starting = resumeId === undefined && !asked;
+  // Keep the open composer mounted with its own chat identity while the hosted socket reconnects.
+  const keepSurface = hosted && confirmed !== undefined && !starting && !overlap;
   return (
     <aside
       aria-label="Side chat"
@@ -182,14 +193,20 @@ export function SideChat({
           <Button onClick={onClose}>Close</Button>
         </span>
       </div>
-      {sessionId === undefined ? (
+      {sessionId === undefined && !keepSurface ? (
         <div className="flex flex-col items-start gap-3 p-4">
           {error === undefined ? (
-            <Notice>{status === 'connected' ? 'Opening side chat…' : 'Connecting…'}</Notice>
+            <Notice>
+              {status === 'connected'
+                ? 'Opening side chat…'
+                : hosted
+                  ? 'Connecting to your side chat…'
+                  : 'Connecting…'}
+            </Notice>
           ) : (
             <>
               <Notice tone="error">{error}</Notice>
-              {!overlap && <Button onClick={side.retryConnection}>Try again</Button>}
+              {!overlap && <Button onClick={side.retryConnection}>{hosted ? 'Retry' : 'Try again'}</Button>}
             </>
           )}
         </div>
@@ -200,7 +217,7 @@ export function SideChat({
           onSubmit={(event) => {
             event.preventDefault();
             const asking = question.trim();
-            if (asking === '' || !mayUseSession()) return;
+            if (asking === '' || sessionId === undefined || !mayUseSession()) return;
             const prompt =
               withContext && context !== undefined
                 ? `${context}\n\nMy question: ${asking}`
@@ -244,6 +261,12 @@ export function SideChat({
           <SessionSurface
             state={{
               ...side,
+              ...(hosted && {
+                ...(sessionId === undefined && keptChat.current),
+                status: sessionId === undefined && status === 'connected' ? 'connecting' : status,
+                connectionLost: error !== undefined,
+                sessionReady: sessionId !== undefined,
+              }),
               send: (message) => {
                 if (!mayUseSession()) return;
                 side.send(
@@ -269,6 +292,7 @@ export function SideChat({
             browserTextAttachments
             sessionBoundComposer
             onOpenModelSettings={onOpenModelSettings}
+            {...(hosted && { onHostedRetry: side.retryConnection })}
           />
         </div>
       )}

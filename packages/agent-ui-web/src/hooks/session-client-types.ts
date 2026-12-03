@@ -187,6 +187,7 @@ export interface ISessionClientHandle {
   connect: () => void;
   disconnect: () => void;
   send: (msg: TClientMessage) => void;
+  confirmConnection?: () => void;
 }
 
 export type TMakeSessionClient<TStatus extends string = TConnectionStatus> = (callbacks: {
@@ -196,6 +197,8 @@ export type TMakeSessionClient<TStatus extends string = TConnectionStatus> = (ca
 
 export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
   status: TStatus;
+  /** Hosted surfaces wait for the authenticated socket to confirm the intended chat. */
+  sessionReady?: boolean;
   /**
    * Set by `useWsSession` once its reconnect retries give up: the runtime is not
    * coming back by itself. Cleared again once `status` reaches `connected`. Undefined for a reducer

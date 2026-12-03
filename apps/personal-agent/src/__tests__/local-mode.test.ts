@@ -138,6 +138,7 @@ describe('web GUI server', () => {
     expect(html).toContain(
       `<meta name="ws-url" content="${harness.local.wsUrl.replaceAll('"', '&quot;')}"`,
     );
+    expect(html).not.toContain('personal-agent-hosted');
 
     const asset = await fetch(new URL(`${location}assets/app.js`, gui.url), {
       headers: { cookie },

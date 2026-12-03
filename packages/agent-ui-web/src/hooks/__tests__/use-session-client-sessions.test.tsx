@@ -10,7 +10,7 @@ import { act } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { rememberSessionForRestore } from '../use-session-directory.js';
-import { useSessionClient } from '../useSessionClient.js';
+import { useSessionClient, useWsSession } from '../useSessionClient.js';
 
 import type { TMakeSessionClient } from '../useSessionClient.js';
 import type { TClientMessage, TServerMessage } from '@robota-sdk/agent-transport';
@@ -77,6 +77,134 @@ const listing = (currentSessionId: string) => ({
     },
   ],
   unreadableSessionIds: ['broken'],
+});
+
+function sessionStatus(sessionId: string): TServerMessage {
+  return {
+    type: 'session_status',
+    status: {
+      sessionId,
+      model: 'fixture',
+      permissionMode: 'acceptEdits',
+      effort: 'auto',
+      context: { usedPercentage: 0, usedTokens: 0, maxTokens: 100, remainingPercentage: 100 },
+      goal: null,
+    },
+  };
+}
+
+function liveListing(currentSessionId: string) {
+  const { sessions, ...rest } = listing(currentSessionId);
+  return { ...rest, sessions: sessions.map((row) => ({ ...row, live: row.id === currentSessionId, clients: 0 })) };
+}
+
+describe('hosted chat confirmation', () => {
+  it('replaces a refused socket on manual retry and uses the original authenticated URL', () => {
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      onclose?: (event: { code: number }) => void;
+      close = vi.fn();
+      constructor(readonly url: string) { sockets.push(this); }
+    }
+    vi.stubGlobal('WebSocket', FakeSocket);
+    try {
+      const url = 'wss://service.example.test/assistant/ws?token=fixture';
+      const { result, unmount } = renderHook(() => useWsSession(url, { hosted: true }));
+      expect(sockets).toHaveLength(1);
+      act(() => sockets[0]?.onclose?.({ code: 1008 }));
+      expect(result.current.connectionLost).toBe(true);
+      act(() => result.current.retryConnection());
+      expect(result.current.connectionLost).toBe(false);
+      expect(result.current.sessionReady).toBe(false);
+      expect(sockets.map((socket) => socket.url)).toEqual([url, url]);
+      unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('ignores the primary chat while restoring the original chat before allowing new actions', () => {
+    const { result, wire, connect, drop, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('b') });
+    deliver(sessionStatus('b'));
+    deliver({ type: 'user_message', content: 'History in the original chat' });
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.sessionStatus?.sessionId).toBe('b');
+
+    drop();
+    connect();
+    wire.length = 0;
+    act(() => {
+      result.current.send({ type: 'submit', prompt: 'Do not replay' });
+      result.current.sendCommandSilently('mode', 'plan');
+    });
+    expect(wire).toEqual([]);
+    deliver({ type: 'surface_role', role: 'drive' });
+    act(() => result.current.requestSessions());
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    expect(wire).toContainEqual({ type: 'switch-session', sessionId: 'b', requestId: expect.any(String) });
+    deliver(sessionStatus('a'));
+    deliver({ type: 'user_message', content: 'Different chat' });
+    expect(result.current.sessionReady).toBe(false);
+    expect(result.current.sessionStatus?.sessionId).toBe('b');
+    expect(result.current.messages).toEqual([expect.objectContaining({ content: 'History in the original chat' })]);
+    expect(wire.some((message) => message.type === 'get-messages')).toBe(false);
+
+    deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    expect(result.current.sessionReady).toBe(false);
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(wire).toContainEqual({ type: 'get-messages' });
+    act(() => result.current.send({ type: 'submit', prompt: 'Use the recovered chat', sessionId: 'b' }));
+    expect(wire.filter((message) => message.type === 'submit')).toEqual([
+      { type: 'submit', prompt: 'Use the recovered chat', sessionId: 'b' },
+    ]);
+  });
+
+  it('holds a new hosted side connection until its explicitly selected chat answers', async () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true, restoreSession: false });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    let selected!: Promise<string>;
+    act(() => { selected = result.current.selectSession('b'); });
+    deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    await expect(selected).resolves.toBe('b');
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    expect(result.current.sessionStatus).toBeNull();
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.sessionStatus?.sessionId).toBe('b');
+  });
+
+  it('offers recovery after a missing hosted chat rather than making the default chat writable', () => {
+    vi.useFakeTimers();
+    try {
+      const { result, wire, connect, drop, deliver } = setup({ hosted: true });
+      rememberSessionForRestore('test-product', 'previous-page-chat');
+      connect();
+      deliver({ type: 'surface_role', role: 'drive' });
+      deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('missing-chat') });
+      deliver(sessionStatus('missing-chat'));
+      expect(result.current.sessionReady).toBe(true);
+
+      drop();
+      connect();
+      deliver({ type: 'surface_role', role: 'drive' });
+      deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+      deliver(sessionStatus('a'));
+      act(() => vi.advanceTimersByTime(15_000));
+      expect(result.current.connectionLost).toBe(true);
+      expect(result.current.sessionReady).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('connection-owned session selection', () => {

@@ -273,7 +273,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       if (kept !== pendingGuiPort.port)
         throw new Error('Another agent selected a GUI port; start again');
     }
-    pageHeadHtml = guiHeadHtml(pageWsUrl);
+    pageHeadHtml = guiHeadHtml(pageWsUrl, options.server !== undefined);
   } catch (error) {
     await unwind();
     throw error;

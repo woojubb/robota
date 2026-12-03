@@ -271,14 +271,29 @@ function buildConversationEntriesFromDisplaySegments(
 interface ISessionClientOptions {
   /** Independent panels own their selection and never consume or write the shared restore key. */
   readonly restoreSession?: boolean;
+  readonly hosted?: boolean;
 }
+
+const HOSTED_SESSION_TIMEOUT_MS = 15_000;
 
 export function useSessionClient<TStatus extends string = TConnectionStatus>(
   makeClient: TMakeSessionClient<TStatus>,
-  { restoreSession = true }: ISessionClientOptions = {},
+  { restoreSession = true, hosted = false }: ISessionClientOptions = {},
 ): IWsSessionState<TStatus> & ISessionBindingAccess & { connectionEpoch: number } {
   const [status, setStatus] = useState<TStatus>('disconnected' as TStatus);
   const [connectionEpoch, setConnectionEpoch] = useState(0);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [bindingTimedOut, setBindingTimedOut] = useState(false);
+  const sessionReadyRef = useRef(false);
+  const noteSessionReady = useCallback((ready: boolean): void => {
+    sessionReadyRef.current = ready;
+    setSessionReady(ready);
+  }, []);
+  useEffect(() => {
+    if (!hosted || status !== 'connected' || sessionReady) return;
+    const timer = setTimeout(() => setBindingTimedOut(true), HOSTED_SESSION_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [hosted, sessionReady, status]);
   // The app-view requests read this to refuse at once when no connection exists to answer them.
   const statusRef = useRef<TStatus>('disconnected' as TStatus);
   // The role the host gave this connection; null until it answers and again once the connection drops.
@@ -393,7 +408,8 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   }>();
   const executionDetailInputRef = useRef<string | null>(null);
   const send = useCallback(
-    (msg: TClientMessage): void => {
+    (msg: TClientMessage, selecting = false): void => {
+      if (hosted && !sessionReadyRef.current && !selecting && msg.type !== 'list-sessions') return;
       // A frame an observer may not send never leaves, so nothing may start waiting for its reply.
       // The surface's own answers (`/help`, an excluded command) still run below.
       const refused = isObserving() && !isObserverMessageType(msg.type);
@@ -430,13 +446,15 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       }
       if (refused) return;
       if (msg.type === 'switch-session' || msg.type === 'new-session') {
+        if (hosted) noteSessionReady(false);
         sessionChangesInFlightRef.current += 1;
         if (msg.requestId !== undefined) sessionChangeRequestIdsRef.current.add(msg.requestId);
       }
       clientRef.current?.send(msg);
     },
-    [appendEntry, isObserving],
+    [appendEntry, hosted, isObserving, noteSessionReady],
   );
+  const sendSelection = useCallback((msg: TClientMessage): void => send(msg, true), [send]);
   /** One session change this surface asked for has been answered. */
   const settleSessionChange = useCallback((requestId?: string): void => {
     sessionChangesInFlightRef.current = Math.max(0, sessionChangesInFlightRef.current - 1);
@@ -460,6 +478,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
    */
   const sendCommandSilently = useCallback(
     (name: string, args?: string, sessionId?: string): void => {
+      if (hosted && !sessionReadyRef.current) return;
       const requestId = nextSilentCommandRequestId();
       silentCommandRequestIdsRef.current.add(requestId);
       send({
@@ -470,7 +489,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         ...(sessionId !== undefined && { sessionId }),
       });
     },
-    [send],
+    [hosted, send],
   );
   const { handleUsageMessage, ...personalUsageState } = usePersonalUsageState(send);
   const {
@@ -481,7 +500,10 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   } = useExecutionDetailState(send);
   const { handleModelListMessage, ...modelListState } = useModelListState(send);
   const { handleProjectMessage, ...projectPanelState } = useProjectPanelState(send);
-  const isConnected = useCallback((): boolean => statusRef.current === 'connected', []);
+  const isConnected = useCallback(
+    (): boolean => statusRef.current === 'connected' && (!hosted || sessionReadyRef.current),
+    [hosted],
+  );
   const { handleAppViewMessage, rejectPendingAppRequests, readAppView, callAppTool } =
     useAppViewRequests(send, isConnected, isObserving);
   const {
@@ -490,9 +512,10 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     markCurrent,
     armRestore,
     clearBinding,
+    confirmHostedSession,
     refuseSelection,
     ...sessionDirectoryState
-  } = useSessionDirectoryState(send, isObserving, restoreSession);
+  } = useSessionDirectoryState(send, isObserving, restoreSession, hosted, sendSelection);
   const { requestSessions, setSessionSidebarOpen } = sessionDirectoryState;
   const { handleSettingsMessage, openSettings, refreshSettings, ...settingsState } =
     useSettingsState(send);
@@ -523,11 +546,36 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     send({ type: 'get-messages' });
   }, [send]);
 
+  const clearSessionActivity = useCallback((): void => {
+    turnOpenRef.current = false;
+    rewrittenReadPendingRef.current = false;
+    streamingTextRef.current = '';
+    turnSegmentsRef.current = [];
+    setStreamingText('');
+    setIsThinking(false);
+    updateActiveTools(() => []);
+    setPendingPrompts([]);
+    setQueuedPrompt(null);
+    setExecutionWorkspace(null);
+    closeExecutionDetail();
+    clearCompactionNotices();
+  }, [clearCompactionNotices, closeExecutionDetail, updateActiveTools]);
+
   const handleMessage = useCallback(
     (msg: TServerMessage): void => {
       // Touching the exhaustive registry here keeps every decoded variant tied to an
       // explicit GUI ownership decision, including variants intentionally handled by focused views.
       void SERVER_MESSAGE_HANDLING[msg.type];
+      if (
+        hosted &&
+        !sessionReadyRef.current &&
+        msg.type !== 'surface_role' &&
+        msg.type !== 'sessions' &&
+        msg.type !== 'sessions_error' &&
+        msg.type !== 'session_switched' &&
+        msg.type !== 'session_change_failed' &&
+        msg.type !== 'session_status'
+      ) return;
       if (handleUsageMessage(msg)) return;
       if (handleExecutionDetailMessage(msg)) return;
       if (handleModelListMessage(msg)) return;
@@ -546,6 +594,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         case 'surface_role': {
           roleRef.current = msg.role;
           setRole(msg.role);
+          if (hosted && !sessionReadyRef.current) sendSelection({ type: 'get-status' });
           break;
         }
         case 'messages': {
@@ -745,23 +794,18 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         case 'session_switched': {
           rejectPendingAppRequests('The active session changed.');
           settleSessionChange();
+          if (hosted) {
+            noteSessionReady(false);
+            markCurrent(msg.event.sessionId);
+            sendSelection({ type: 'get-status' });
+            break;
+          }
           // Nothing of the old session stays on screen until the new one's answers arrive.
           sessionStatusRef.current = null;
           setSessionStatus(null);
-          clearCompactionNotices();
-          turnOpenRef.current = false;
-          rewrittenReadPendingRef.current = false;
-          streamingTextRef.current = '';
-          turnSegmentsRef.current = [];
-          setStreamingText('');
-          setIsThinking(false);
-          updateActiveTools(() => []);
+          clearSessionActivity();
           setMessages([]);
-          setPendingPrompts([]);
-          setQueuedPrompt(null);
           setSessionName(null);
-          setExecutionWorkspace(null);
-          closeExecutionDetail();
           markCurrent(msg.event.sessionId);
           send({ type: 'get-messages' });
           send({ type: 'get-status' });
@@ -817,6 +861,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           }
           settleSessionChange(msg.requestId);
           refuseSelection(msg.message, msg.requestId);
+          if (hosted) sendSelection({ type: 'get-status' });
           setSessionNotices((previous) => [
             ...previous,
             { id: nextId(), kind: 'session-change-refused', message: msg.message },
@@ -927,6 +972,22 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           break;
         }
         case 'session_status': {
+          if (hosted) {
+            if (roleRef.current === null || !confirmHostedSession(msg.status.sessionId)) break;
+            if (!sessionReadyRef.current) {
+              if (sessionStatusRef.current?.sessionId !== msg.status.sessionId) setMessages([]);
+              clearSessionActivity();
+              setBindingTimedOut(false);
+              noteSessionReady(true);
+              clientRef.current?.confirmConnection?.();
+              send({ type: 'get-messages' });
+              send({ type: 'get-commands' });
+              send({ type: 'get-execution-workspace' });
+              send({ type: 'get-pending' });
+              send({ type: 'get-prompts' });
+              requestSchedules();
+            }
+          }
           sessionStatusRef.current = msg.status;
           setSessionStatus(msg.status);
           // A rewritten history can change the name; it arrives here, not as a rename event.
@@ -1012,9 +1073,12 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     [
       appendEntry,
       canListSessions,
+      clearSessionActivity,
       closeExecutionDetail,
       clearCompactionNotices,
       finishTurn,
+      confirmHostedSession,
+      hosted,
       handleAgentDefinitionsMessage,
       handleAppViewMessage,
       handleExecutionDetailMessage,
@@ -1026,6 +1090,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       handleSettingsMessage,
       handleUsageMessage,
       markCurrent,
+      noteSessionReady,
       readRewrittenTranscript,
       openAgentSwitcher,
       openSettings,
@@ -1036,6 +1101,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       refuseSelection,
       rejectPendingAppRequests,
       send,
+      sendSelection,
       setSessionSidebarOpen,
       settleSessionChange,
       updateActiveTools,
@@ -1043,14 +1109,16 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   );
 
   const answerPermission = useCallback((id: string, result: TPermissionResultValue): void => {
+    if (hosted && !sessionReadyRef.current) return;
     clientRef.current?.send(permissionResponse(id, result));
     setPendingPrompts((prev) => prev.filter((p) => p.id !== id)); // optimistic dismiss (prompt_resolved confirms)
-  }, []);
+  }, [hosted]);
 
   const answerAsk = useCallback((id: string, response: TActionResponse): void => {
+    if (hosted && !sessionReadyRef.current) return;
     clientRef.current?.send(askResponse(id, response));
     setPendingPrompts((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  }, [hosted]);
 
   const dismissSessionNotice = useCallback((id: string): void => {
     setSessionNotices((previous) => previous.filter((notice) => notice.id !== id));
@@ -1063,6 +1131,11 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       statusRef.current = next;
       setStatus(next);
       if (next !== 'connected') {
+        if (hosted) {
+          noteSessionReady(false);
+          setBindingTimedOut(false);
+          clearSessionActivity();
+        }
         clearBinding();
         roleRef.current = null;
         setRole(null);
@@ -1092,17 +1165,19 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         pendingIntentRef.current = null;
         // First, so its reply precedes the session listing the reconnect restore reads.
         client.send({ type: 'get-surface-role' });
-        client.send({ type: 'get-commands' });
-        client.send({ type: 'get-status' });
         // A reconnect that lands back on the SAME session (the common case) fires no
         // `session_switched` — its own `get-pending` would be missed — so ask here too, or a stale
         // `queuedPrompt` from before the drop keeps showing (with working Edit/Remove) until the
         // turn it was queued behind happens to end.
-        client.send({ type: 'get-pending' });
+        if (!hosted) {
+          client.send({ type: 'get-commands' });
+          client.send({ type: 'get-status' });
+          client.send({ type: 'get-pending' });
+        }
         // A host that keeps sessions live puts a new connection on its primary session.
         armRestore();
         requestSessions();
-        requestSchedules();
+        if (!hosted) requestSchedules();
       }
     };
     const inner = makeClient({
@@ -1115,6 +1190,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     const client: ISessionClientHandle = {
       connect: () => inner.connect(),
       disconnect: () => inner.disconnect(),
+      ...(inner.confirmConnection !== undefined && { confirmConnection: inner.confirmConnection }),
       send: (msg) => {
         if (roleRef.current === 'observe' && !isObserverMessageType(msg.type)) return;
         inner.send(msg);
@@ -1133,16 +1209,20 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     makeClient,
     handleMessage,
     clearCompactionNotices,
+    clearSessionActivity,
     clearBinding,
     closeExecutionDetail,
     requestSessions,
     requestSchedules,
+    hosted,
+    noteSessionReady,
     armRestore,
     rejectPendingAppRequests,
   ]);
 
   return {
     status,
+    ...(hosted && { sessionReady, connectionLost: bindingTimedOut }),
     connectionEpoch,
     messages,
     activeTools,
@@ -1196,9 +1276,10 @@ export function useWsSession(
   // (e.g. `SessionSurface`) reads this to show a banner instead of a callback-driven screen swap.
   const [connectionLost, setConnectionLost] = useState(false);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const hosted = options?.hosted === true;
   const makeClient = useCallback<TMakeSessionClient<TConnectionStatus>>(
-    (cb) => createWsSessionClient(url, { ...cb, onGiveUp: () => setConnectionLost(true) }),
-    [url, connectionAttempt],
+    (cb) => createWsSessionClient(url, { ...cb, onGiveUp: () => setConnectionLost(true) }, { hosted }),
+    [url, connectionAttempt, hosted],
   );
   const state = useSessionClient(makeClient, options);
   const retryConnection = useCallback((): void => {
@@ -1206,7 +1287,7 @@ export function useWsSession(
     setConnectionAttempt((attempt) => attempt + 1);
   }, []);
   useEffect(() => {
-    if (state.status === 'connected') setConnectionLost(false);
-  }, [state.status]);
-  return { ...state, connectionLost, retryConnection };
+    if (state.status === 'connected' && state.sessionReady !== false) setConnectionLost(false);
+  }, [state.sessionReady, state.status]);
+  return { ...state, connectionLost: connectionLost || state.connectionLost === true, retryConnection };
 }
