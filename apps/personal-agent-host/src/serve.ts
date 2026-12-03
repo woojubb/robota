@@ -12,6 +12,7 @@ import { ControlPlane } from './control-plane.js';
 import { errorMessage, HostError } from './errors.js';
 import { CaddyProxy, unixSocketTransport } from './proxy/caddy.js';
 import { FakeProxy } from './proxy/fake.js';
+import { RECONCILE_AUDIT_WRITE_FAILURE } from './reconcile.js';
 import type { IProxyPort } from './proxy/port.js';
 import { FakeRuntime } from './runtime/fake.js';
 import { ContainerRuntime } from './runtime/container/backend.js';
@@ -182,7 +183,10 @@ export async function startServe(
 
   const reconcileOnce = async (): Promise<void> => {
     try {
-      await plane.reconcile();
+      const report = await plane.reconcile();
+      if (report.failed.some((failure) => failure.reason === RECONCILE_AUDIT_WRITE_FAILURE)) {
+        log('reconcile: audit log write failed');
+      }
     } catch (error) {
       log(`reconcile failed: ${errorMessage(error)}`);
     }
