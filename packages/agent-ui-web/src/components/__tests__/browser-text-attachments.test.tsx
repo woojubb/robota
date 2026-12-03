@@ -103,6 +103,58 @@ it('drops an in-flight read when switching to another chat', async () => {
   expect(screen.queryByText('late.txt')).toBeNull();
 });
 
+it('retains the selected file and text until an explicit send after reconnection', async () => {
+  const onSubmit = vi.fn();
+  const chat = status('one');
+  const view = render(<Composer {...props} status={chat} onSubmit={onSubmit} />);
+  pick(view.container, fileWithBytes('notes.txt', 'attachment text'));
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: 'Draft question' } });
+  view.rerender(<Composer {...props} status={chat} connected={false} onSubmit={onSubmit} />);
+
+  pick(view.container, fileWithBytes('ignored.txt', 'file picked while offline'));
+  expect(screen.queryByText('notes.txt')).not.toBeNull();
+  expect(screen.queryByText('ignored.txt')).toBeNull();
+  expect((screen.getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+  view.rerender(<Composer {...props} status={chat} connected onSubmit={onSubmit} />);
+  expect(onSubmit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() =>
+    expect(onSubmit).toHaveBeenCalledWith('Draft question', [
+      { name: 'notes.txt', text: 'attachment text' },
+    ]),
+  );
+});
+
+it('drops the old send attempt while retaining its draft when the authenticated connection changes', async () => {
+  const onSubmit = vi.fn();
+  let finish: (value: ArrayBuffer) => void = () => {};
+  const file = new File(['fixture'], 'late.txt');
+  Object.defineProperty(file, 'arrayBuffer', {
+    value: () =>
+      new Promise<ArrayBuffer>((resolve) => {
+        finish = resolve;
+      }),
+  });
+  const chat = status('one');
+  const view = render(
+    <Composer {...props} status={chat} connectionEpoch={1} onSubmit={onSubmit} />,
+  );
+  pick(view.container, file);
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: 'Waiting draft' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  view.rerender(<Composer {...props} status={chat} connectionEpoch={2} onSubmit={onSubmit} />);
+  const contents = new TextEncoder().encode('fixture').buffer;
+  await act(async () => finish(contents));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(screen.queryByText('late.txt')).not.toBeNull();
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('Waiting draft');
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await act(async () => finish(contents));
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith('Waiting draft', [
+    { name: 'late.txt', text: 'fixture' },
+  ]);
+});
+
 it('rejects known binary formats at selection and invalid UTF-8 before sending', async () => {
   const onSubmit = vi.fn();
   const { container } = render(<Composer {...props} status={status('one')} onSubmit={onSubmit} />);

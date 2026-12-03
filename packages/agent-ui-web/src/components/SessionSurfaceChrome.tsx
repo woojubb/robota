@@ -151,12 +151,15 @@ export function ConnectionBanner({
   status,
   connectionLost,
   onReconnect,
+  onHostedRetry,
 }: {
   status: string;
   /** Retries ran out: the runtime is not coming back by itself (`useWsSession`'s `connectionLost`). */
   connectionLost: boolean;
   /** Present only when the host can restart the runtime (desktop); absent in the browser. */
   onReconnect?: () => Promise<void>;
+  /** A published Personal Agent retries the same host instead of starting a local runtime. */
+  onHostedRetry?: () => void;
 }): React.ReactElement | null {
   const everConnectedRef = useRef(false);
   useEffect(() => {
@@ -167,14 +170,18 @@ export function ConnectionBanner({
   const [failed, setFailed] = useState<string | null>(null);
 
   if (status === 'connected') return null;
-  if (!connectionLost && !everConnectedRef.current) return null;
+  if (!connectionLost && !everConnectedRef.current && onHostedRetry === undefined) return null;
 
   if (!connectionLost) {
     return (
       <div role="status" className={`${BANNER_COLUMN} flex-shrink-0 pt-3`}>
         <div className="flex items-center gap-2.5 rounded-xl bg-warning/15 px-4 py-2.5 text-[13.5px] text-foreground">
           <span className="h-2 w-2 flex-shrink-0 animate-pulse rounded-full bg-warning" aria-hidden="true" />
-          Connection lost. Reconnecting…
+          {onHostedRetry === undefined
+            ? 'Connection lost. Reconnecting…'
+            : everConnectedRef.current
+              ? 'Connection interrupted. Reconnecting to your Personal Agent…'
+              : 'Connecting to your Personal Agent…'}
         </div>
       </div>
     );
@@ -196,15 +203,25 @@ export function ConnectionBanner({
         <div className="flex flex-wrap items-center gap-3">
           <span className="h-2 w-2 flex-shrink-0 rounded-full bg-destructive" aria-hidden="true" />
           <span className="min-w-0 flex-1">
-            {identity.displayName} stopped.
-            {!onReconnect && (
+            {onHostedRetry === undefined
+              ? `${identity.displayName} stopped.`
+              : 'Could not connect to your Personal Agent. If your session expired, reopen it from your service.'}
+            {!onReconnect && onHostedRetry === undefined && (
               <>
                 {' '}
                 Run <code className="font-mono">{identity.cliName} --serve --open</code> again to reopen it.
               </>
             )}
           </span>
-          {onReconnect ? (
+          {onHostedRetry ? (
+            <button
+              type="button"
+              onClick={onHostedRetry}
+              className="flex-shrink-0 rounded-lg bg-primary px-3 py-1.5 text-[13px] font-medium text-primary-foreground hover:opacity-90"
+            >
+              Retry
+            </button>
+          ) : onReconnect ? (
             <button
               type="button"
               onClick={reconnect}

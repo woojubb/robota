@@ -240,10 +240,14 @@ export const CLIENT_MESSAGE_SHAPES: Readonly<Record<TClientMessage['type'], TVar
   'list-models': { requestId: isNonEmptyString },
   'get-agent-definitions': { requestId: isNonEmptyString },
   'list-sessions': { requestId: isNonEmptyString },
-  'new-session': { requestId: isOptional(isNonEmptyString) },
+  'new-session': {
+    requestId: isOptional(isNonEmptyString),
+    acknowledge: isOptional((value) => value === true),
+  },
   'switch-session': {
     sessionId: isNonEmptyString,
     requestId: isOptional(isNonEmptyString),
+    acknowledge: isOptional((value) => value === true),
     acceptedDigest: (value) => value === undefined,
     digest: (value) => value === undefined,
   },
@@ -362,6 +366,7 @@ export const SERVER_MESSAGE_SHAPES: Readonly<Record<TServerMessage['type'], TVar
     message: isString,
   },
   session_switched: { event: isRecord },
+  session_change_succeeded: { requestId: isNonEmptyString, sessionId: isNonEmptyString },
   session_change_failed: {
     code: oneOf(SESSION_CHANGE_REFUSAL_CODES),
     message: isString,

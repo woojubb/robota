@@ -25,9 +25,15 @@ async function readFile(file: File): Promise<ITextAttachment> {
 }
 
 /** Browser files stay in memory until an explicit send. They never enter the saved draft. */
-export function useBrowserAttachments(sessionId: string | undefined, enabled: boolean) {
+export function useBrowserAttachments(
+  sessionId: string | undefined,
+  enabled: boolean,
+  connected: boolean,
+  connectionEpoch: number | undefined,
+) {
   const selection = useRef<readonly ISelectedFile[]>([]);
   const generation = useRef(0);
+  const deliveryGeneration = useRef(0);
   const nextId = useRef(0);
   const busy = useRef(false);
   const [files, setFiles] = useState<readonly ISelectedFile[]>([]);
@@ -46,9 +52,12 @@ export function useBrowserAttachments(sessionId: string | undefined, enabled: bo
       generation.current += 1;
     };
   }, [sessionId, enabled]);
+  useLayoutEffect(() => {
+    deliveryGeneration.current += 1;
+  }, [connected, connectionEpoch]);
 
   const add = (picked: readonly File[]): string | null => {
-    if (!sessionId || !enabled || busy.current) return null;
+    if (!sessionId || !enabled || !connected || busy.current) return null;
     const next = [...selection.current];
     let total = next.reduce((sum, item) => sum + item.file.size, 0);
     let notice: string | null = null;
@@ -83,13 +92,18 @@ export function useBrowserAttachments(sessionId: string | undefined, enabled: bo
   const send = async (
     submit: (files: readonly ITextAttachment[]) => void,
   ): Promise<string | null> => {
-    if (!sessionId || !enabled || busy.current || selection.current.length === 0) return null;
+    if (!sessionId || !enabled || !connected || busy.current || selection.current.length === 0)
+      return null;
     const at = generation.current;
+    const deliveryAt = deliveryGeneration.current;
     busy.current = true;
     setReading(true);
     try {
       const contents = await Promise.all(selection.current.map(({ file }) => readFile(file)));
       if (generation.current === at) {
+        if (deliveryGeneration.current !== deliveryAt) {
+          return 'Connection changed while reading the files. Send the message again when connected.';
+        }
         submit(contents);
         replace([]);
       }

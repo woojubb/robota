@@ -22,9 +22,10 @@ export function resolveGuiRoot(): string | undefined {
   }
 }
 
-/** The index markup that tells the GUI where its runtime is; the URL carries the WebSocket credential. */
-export function guiHeadHtml(wsUrl: string): string {
-  return `<meta name="ws-url" content="${wsUrl.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" />`;
+/** The index markup that describes the runtime connection. The URL carries the WebSocket credential. */
+export function guiHeadHtml(wsUrl: string, hosted: boolean): string {
+  const wsMeta = `<meta name="ws-url" content="${wsUrl.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}" />`;
+  return hosted ? `${wsMeta}\n<meta name="personal-agent-hosted" content="true" />` : wsMeta;
 }
 
 export const GUI_LABELS = {

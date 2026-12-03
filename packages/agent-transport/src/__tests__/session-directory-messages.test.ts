@@ -115,6 +115,51 @@ describe('session directory messages', () => {
     expect(client.sent).toEqual([]);
   });
 
+  it('acknowledges an empty session reuse and a real switch with their confirmed IDs', async () => {
+    let currentSessionId = listing.currentSessionId;
+    const directory = createDirectory({
+      getCurrentSessionId: () => currentSessionId,
+      listSessions: () => {
+        throw new Error('The saved session catalog is temporarily unavailable.');
+      },
+      switchSession: async (id) => {
+        currentSessionId = id;
+      },
+    });
+    const client = attach({ directory });
+    client.send({ type: 'new-session', requestId: 'reuse', acknowledge: true });
+    await flush();
+    client.send({
+      type: 'switch-session',
+      sessionId: 'session-2',
+      requestId: 'move',
+      acknowledge: true,
+    });
+    await flush();
+    expect(client.sent).toEqual([
+      { type: 'session_change_succeeded', requestId: 'reuse', sessionId: 'session-1' },
+      { type: 'session_change_succeeded', requestId: 'move', sessionId: 'session-2' },
+    ]);
+  });
+
+  it('does not run an opt-in change that cannot be acknowledged', async () => {
+    const directory = createDirectory();
+    const client = attach({ directory });
+    client.send({ type: 'new-session', acknowledge: true });
+    client.send({ type: 'new-session', requestId: 'missing-binding', acknowledge: true });
+    await flush();
+    expect(directory.newSession).not.toHaveBeenCalled();
+    expect(client.sent).toEqual([
+      { type: 'protocol_error', message: 'Session acknowledgment requires a requestId.' },
+      {
+        type: 'session_change_failed',
+        code: 'not_available',
+        message: 'This host cannot acknowledge a session change.',
+        requestId: 'missing-binding',
+      },
+    ]);
+  });
+
   it('delivers a declared refusal as session_change_failed with its code and the requestId', async () => {
     const directory = createDirectory({
       switchSession: vi.fn(async () => {
@@ -203,7 +248,12 @@ describe('rename-session', () => {
   it('renames and answers session_renamed_in_list, correlated by requestId', async () => {
     const directory = createDirectory();
     const client = attach({ directory });
-    client.send({ type: 'rename-session', sessionId: 'session-2', name: 'Renamed', requestId: 'r1' });
+    client.send({
+      type: 'rename-session',
+      sessionId: 'session-2',
+      name: 'Renamed',
+      requestId: 'r1',
+    });
     await flush();
     expect(directory.renameSession).toHaveBeenCalledExactlyOnceWith('session-2', 'Renamed');
     expect(client.sent).toEqual([
