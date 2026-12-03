@@ -57,16 +57,26 @@ export function handleSessionDirectoryMessage(
     });
     return;
   }
+  const readBinding = directory.getCurrentSessionId?.bind(directory);
+  if (acknowledgment !== undefined && readBinding === undefined) {
+    deliver({
+      type: 'session_change_failed',
+      code: 'not_available',
+      message: 'This host cannot acknowledge a session change.',
+      requestId: acknowledgment,
+    });
+    return;
+  }
   const change = (): Promise<void> =>
     msg.type === 'new-session' ? directory.newSession() : directory.switchSession(msg.sessionId);
   void Promise.resolve()
     .then(change)
     .then(() => {
-      if (acknowledgment === undefined) return;
+      if (acknowledgment === undefined || readBinding === undefined) return;
       deliver({
         type: 'session_change_succeeded',
         requestId: acknowledgment,
-        sessionId: directory.listSessions().currentSessionId,
+        sessionId: readBinding(),
       });
     })
     .catch((error: Error | string) =>

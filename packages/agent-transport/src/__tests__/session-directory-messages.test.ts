@@ -118,7 +118,10 @@ describe('session directory messages', () => {
   it('acknowledges an empty session reuse and a real switch with their confirmed IDs', async () => {
     let currentSessionId = listing.currentSessionId;
     const directory = createDirectory({
-      listSessions: () => ({ ...listing, currentSessionId }),
+      getCurrentSessionId: () => currentSessionId,
+      listSessions: () => {
+        throw new Error('The saved session catalog is temporarily unavailable.');
+      },
       switchSession: async (id) => {
         currentSessionId = id;
       },
@@ -143,10 +146,17 @@ describe('session directory messages', () => {
     const directory = createDirectory();
     const client = attach({ directory });
     client.send({ type: 'new-session', acknowledge: true });
+    client.send({ type: 'new-session', requestId: 'missing-binding', acknowledge: true });
     await flush();
     expect(directory.newSession).not.toHaveBeenCalled();
     expect(client.sent).toEqual([
       { type: 'protocol_error', message: 'Session acknowledgment requires a requestId.' },
+      {
+        type: 'session_change_failed',
+        code: 'not_available',
+        message: 'This host cannot acknowledge a session change.',
+        requestId: 'missing-binding',
+      },
     ]);
   });
 

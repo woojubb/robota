@@ -314,6 +314,7 @@ export function createServeSessionDirectory<
 
     const directory: ISessionDirectory = {
       listSessions: () => listFor(target, binding.slot.current),
+      getCurrentSessionId: () => binding.slot.current.getSession().getSessionId(),
       async switchSession(sessionId) {
         invalidate();
         if (sessionId === binding.slot.current.getSession().getSessionId()) return;
