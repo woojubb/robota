@@ -17,12 +17,15 @@ export function SettingsView({ api }: { readonly api: IPersonalApi }): React.Rea
   const [settings, setSettings] = useState<ISettings | undefined>(undefined);
   const [provider, setProvider] = useState<IProviderSettings>({ type: '', model: '' });
   const [error, setError] = useState<string | undefined>(undefined);
-  const [saved, setSaved] = useState<string | undefined>(undefined);
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [restartRequired, setRestartRequired] = useState(false);
   useEffect(() => {
     api.settings().then(
       (loaded) => {
         setSettings(loaded);
         setProvider(loaded.provider ?? { type: loaded.providerTypes[0] ?? '', model: '' });
+        setRestartRequired(loaded.providerRestartRequired === true);
       },
       (caught: unknown) => setError(errorText(caught)),
     );
@@ -33,83 +36,114 @@ export function SettingsView({ api }: { readonly api: IPersonalApi }): React.Rea
         {error === undefined ? <Notice>Loading…</Notice> : <Notice tone="error">{error}</Notice>}
       </ViewFrame>
     );
-  const field = (key: keyof IProviderSettings, value: string): void => {
-    setSaved(undefined);
+  const field = (key: Exclude<keyof IProviderSettings, 'type'>, value: string): void => {
+    setSaved(false);
     setProvider((current) => {
-      const next: Record<string, string> = { ...current, [key]: value };
-      if (value === '' && (key === 'baseURL' || key === 'apiKeyEnv')) delete next[key];
-      return next as unknown as IProviderSettings;
+      const next = { ...current };
+      if (key !== 'model' && value === '') delete next[key];
+      else next[key] = value;
+      return next;
     });
   };
+  const providerTypes =
+    provider.type !== '' && !settings.providerTypes.includes(provider.type)
+      ? [provider.type, ...settings.providerTypes]
+      : settings.providerTypes;
   return (
     <ViewFrame title="Settings">
       <div className="flex max-w-xl flex-col gap-6 p-4">
-        <form
-          aria-label="Model"
-          className="flex flex-col gap-3"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            try {
-              const answer = await api.saveProvider(provider);
-              setError(undefined);
-              setSaved(
-                answer.restartRequired
-                  ? 'Saved. Restart the personal agent to use the new model.'
-                  : 'Saved.',
-              );
-            } catch (caught) {
-              setError(errorText(caught));
-            }
-          }}
-        >
-          <h2 className="text-[15px] font-semibold">Model</h2>
-          <label className="flex flex-col gap-1 text-[13px]">
-            Provider
-            <select
-              className={inputClass}
-              value={provider.type}
-              onChange={(event) => field('type', event.target.value)}
-            >
-              {settings.providerTypes.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-[13px]">
+        <section className="flex flex-col gap-3" aria-labelledby="model-settings-heading">
+          <h2 id="model-settings-heading" className="text-[15px] font-semibold">
             Model
-            <input
-              className={inputClass}
-              value={provider.model}
-              onChange={(event) => field('model', event.target.value)}
-              required
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-[13px]">
-            Base URL (optional)
-            <input
-              className={inputClass}
-              value={provider.baseURL ?? ''}
-              onChange={(event) => field('baseURL', event.target.value)}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-[13px]">
-            Environment variable holding the key (optional)
-            <input
-              className={inputClass}
-              value={provider.apiKeyEnv ?? ''}
-              onChange={(event) => field('apiKeyEnv', event.target.value)}
-            />
-          </label>
-          {error !== undefined && <p className="text-[13px] text-destructive">{error}</p>}
-          {saved !== undefined && <p className="text-[13px] text-muted-foreground">{saved}</p>}
-          <div>
-            <Button type="submit" tone="primary">
-              Save model
-            </Button>
-          </div>
-        </form>
+          </h2>
+          {settings.activeProvider !== undefined && (
+            <p className="break-words text-[13px]">
+              In use: {settings.activeProvider.type} / {settings.activeProvider.model}
+            </p>
+          )}
+          {settings.providerManaged === true ? (
+            <p className="text-[13px] text-muted-foreground">
+              Your host manages the provider and model.
+            </p>
+          ) : (
+            <form
+              aria-labelledby="model-settings-heading"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (saving) return;
+                setSaving(true);
+                try {
+                  const answer = await api.saveProvider(provider);
+                  setError(undefined);
+                  setRestartRequired(answer.restartRequired);
+                  setSaved(true);
+                } catch (caught) {
+                  setError(errorText(caught));
+                } finally {
+                  setSaving(false);
+                }
+              }}
+            >
+              <fieldset className="flex min-w-0 flex-col gap-3" disabled={saving}>
+                <label className="flex flex-col gap-1 text-[13px]">
+                  Provider
+                  <select
+                    className={inputClass}
+                    value={provider.type}
+                    onChange={(event) => {
+                      setSaved(false);
+                      setProvider({ type: event.target.value, model: '' });
+                    }}
+                  >
+                    {providerTypes.map((type) => (
+                      <option key={type} value={type}>
+                        {type}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1 text-[13px]">
+                  Model
+                  <input
+                    className={inputClass}
+                    value={provider.model}
+                    onChange={(event) => field('model', event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[13px]">
+                  Base URL (optional)
+                  <input
+                    className={inputClass}
+                    value={provider.baseURL ?? ''}
+                    onChange={(event) => field('baseURL', event.target.value)}
+                  />
+                </label>
+                <label className="flex flex-col gap-1 text-[13px]">
+                  Environment variable holding the key (optional)
+                  <input
+                    className={inputClass}
+                    value={provider.apiKeyEnv ?? ''}
+                    onChange={(event) => field('apiKeyEnv', event.target.value)}
+                  />
+                </label>
+                {error !== undefined && <p className="text-[13px] text-destructive">{error}</p>}
+                {(restartRequired || saved) && (
+                  <p className="text-[13px] text-muted-foreground" role="status">
+                    {restartRequired
+                      ? 'Changes saved. Restart the personal agent to apply them.'
+                      : 'Saved.'}
+                  </p>
+                )}
+                <div>
+                  <Button type="submit" tone="primary">
+                    Save model
+                  </Button>
+                </div>
+              </fieldset>
+            </form>
+          )}
+        </section>
         <NotificationsSection api={api} />
         <SuggestionsSection api={api} />
         <NotificationAddress api={api} />

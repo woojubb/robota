@@ -4,14 +4,15 @@ import { join } from 'node:path';
 
 import { HostError } from '../errors.js';
 import { assertOwnerOnly, ensurePrivateDir, isNotFound, writeFileAtomic } from '../fs-util.js';
-import type { IAccountRecord } from './types.js';
+import { type IAccountRecord, PROVIDER_REVISION } from './types.js';
 import { parseAccountRecord } from './validate.js';
 
-const STORE_VERSION = 2;
+const LEGACY_STORE_VERSION = 2;
+const STORE_VERSION = 3;
 const INSTALL_ID = /^[a-f0-9]{8}$/u;
 
 interface IStoreFile {
-  version: typeof STORE_VERSION;
+  version: typeof LEGACY_STORE_VERSION | typeof STORE_VERSION;
   /** Generated once; prefixes every object the engine holds for this install. */
   installId: string;
   accounts: IAccountRecord[];
@@ -28,7 +29,8 @@ function parseStore(text: string, path: string): IStoreFile {
     throw new HostError('store-corrupt', `${path} must hold an object`);
   }
   const file = raw as Record<string, unknown>;
-  if (file.version !== STORE_VERSION) {
+  const { version } = file;
+  if (version !== LEGACY_STORE_VERSION && version !== STORE_VERSION) {
     throw new HostError('store-corrupt', `${path} has an unsupported version`);
   }
   if (typeof file.installId !== 'string' || !INSTALL_ID.test(file.installId)) {
@@ -37,9 +39,22 @@ function parseStore(text: string, path: string): IStoreFile {
   if (!Array.isArray(file.accounts)) {
     throw new HostError('store-corrupt', `${path} must hold an accounts list`);
   }
-  const accounts = file.accounts.map((entry, index) =>
-    parseAccountRecord(entry, `${path} accounts[${index}]`),
-  );
+  const accounts = file.accounts.map((entry: unknown, index) => {
+    const where = `${path} accounts[${index}]`;
+    const account = parseAccountRecord(entry, where);
+    if (typeof entry !== 'object' || entry === null || !('providerRevision' in entry)) {
+      return account;
+    }
+    const { providerRevision } = entry;
+    if (
+      version !== STORE_VERSION ||
+      typeof providerRevision !== 'string' ||
+      !PROVIDER_REVISION.test(providerRevision)
+    ) {
+      throw new HostError('store-corrupt', `${where} has an invalid provider revision`);
+    }
+    return { ...account, providerRevision };
+  });
   const seen = new Set<string>();
   const slots = new Set<number>();
   for (const account of accounts) {
@@ -52,7 +67,7 @@ function parseStore(text: string, path: string): IStoreFile {
     }
     slots.add(account.subnetSlot);
   }
-  return { version: STORE_VERSION, installId: file.installId, accounts };
+  return { version, installId: file.installId, accounts };
 }
 
 /** Account records in one owner-only file, written atomically and checked on every load. */
@@ -73,7 +88,7 @@ export class AccountStore {
       if (!isNotFound(error)) throw error;
     }
     const store = new AccountStore(path, {
-      version: STORE_VERSION,
+      version: LEGACY_STORE_VERSION,
       installId: randomBytes(4).toString('hex'),
       accounts: [],
     });
@@ -94,12 +109,20 @@ export class AccountStore {
     return found ? structuredClone(found) : undefined;
   }
 
+  /** Older hosts must refuse the store before a candidate with a revision can run. */
+  async enableProviderRevisions(): Promise<void> {
+    if (this.file.version !== STORE_VERSION) {
+      await this.persist({ ...this.file, version: STORE_VERSION });
+    }
+  }
+
   /** Inserts or replaces a record. The in-memory view changes only after the file is on disk. */
   async put(record: IAccountRecord): Promise<void> {
     const accounts = this.file.accounts.filter((a) => a.id !== record.id);
     accounts.push(structuredClone(record));
     accounts.sort((a, b) => a.id.localeCompare(b.id));
-    await this.persist({ ...this.file, accounts });
+    const version = record.providerRevision === undefined ? this.file.version : STORE_VERSION;
+    await this.persist({ ...this.file, version, accounts });
   }
 
   async remove(id: string): Promise<void> {

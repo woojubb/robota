@@ -194,6 +194,7 @@ describe('the unit as the engine is asked to build it', () => {
     expect(fake.volumeNames()).toEqual([`${NAME}-state`]);
     expect(fake.container(NAME)?.Labels).toEqual({
       ...labels,
+      'robota.personal-agent-host.provider-revision': '',
       'com.docker.compose.project': '',
       'com.docker.compose.service': '',
       'com.docker.compose.version': '',
@@ -875,6 +876,148 @@ describe('image identity', () => {
     ).rejects.toMatchObject({
       code: 'invalid-spec',
     });
+  });
+});
+
+describe('provider checks', () => {
+  const candidate = spec('alpha', { providerRevision: 'ea6b8ca2-6ae3-4a38-a29e-fddd172989bf' });
+  const probeName = `${NAME}_provider_probe`;
+  const probePath = `/containers/${probeName}`;
+  const secrets = { modelApiKey: KEY };
+  const labels = {
+    'robota.personal-agent-host.install': INSTALL,
+    'robota.personal-agent-host.account': 'alpha',
+    'robota.personal-agent-host.kind': 'provider-probe',
+  };
+
+  it('checks the exact image and key in the guarded account network using only scratch state', async () => {
+    const { fake, runtime } = await started();
+    const volume = fake.volumeFiles(`${NAME}-state`);
+    volume?.set('notes.md', 'account state');
+    await runtime.stop('alpha');
+    const from = fake.requests.length;
+    await expect(runtime.verifyProvider(candidate, secrets)).resolves.toBeUndefined();
+
+    const calls = fake.requests.slice(from);
+    const probe = calls.find((r) => r.query.name === probeName);
+    expect(probe?.body).toMatchObject({
+      Image: candidate.image,
+      Labels: {
+        ...labels,
+        'robota.personal-agent-host.provider-revision': candidate.providerRevision,
+      },
+      Entrypoint: ['tini', '--', 'personal-agent', 'check-provider'],
+      Cmd: [],
+      Healthcheck: { Test: ['NONE'] },
+      HostConfig: {
+        NetworkMode: NAME,
+        LogConfig: { Type: 'none' },
+        PublishAllPorts: false,
+        PortBindings: {},
+        Privileged: false,
+        CapDrop: ['ALL'],
+        SecurityOpt: ['no-new-privileges:true'],
+        ReadonlyRootfs: true,
+        RestartPolicy: { Name: 'no' },
+      },
+      NetworkingConfig: {
+        EndpointsConfig: { [NAME]: { IPAMConfig: { IPv4Address: '10.200.0.2' } } },
+      },
+    });
+    expect(probe?.body?.Env).toEqual([
+      'PERSONAL_AGENT_PROVIDER=openai',
+      'PERSONAL_AGENT_MODEL=m',
+      'PERSONAL_AGENT_BASE_URL=https://models.example.test/v1',
+      'PERSONAL_AGENT_API_KEY_ENV=PERSONAL_AGENT_MODEL_API_KEY',
+      `PERSONAL_AGENT_MODEL_API_KEY=${KEY}`,
+    ]);
+    expect(probe?.body?.HostConfig?.Mounts).toEqual([
+      {
+        Type: 'tmpfs',
+        Target: '/home/node/.personal',
+        TmpfsOptions: { SizeBytes: 1024 ** 2, Mode: 0o700 },
+      },
+    ]);
+    expect(calls.slice(-3).map(({ method, path, query }) => ({ method, path, query }))).toEqual([
+      { method: 'POST', path: `${probePath}/start`, query: {} },
+      { method: 'POST', path: `${probePath}/wait`, query: { condition: 'not-running' } },
+      { method: 'DELETE', path: probePath, query: { force: '1', v: '1' } },
+    ]);
+    expect(fake.containerNames()).toEqual([]);
+    expect(fake.volumeNames()).toEqual([`${NAME}-state`]);
+    expect(fake.volumeFiles(`${NAME}-state`)?.get('notes.md')).toBe('account state');
+  });
+
+  it('refuses to check while a normal unit still owns the account network address', async () => {
+    const { fake, runtime } = await started();
+    await expect(runtime.verifyProvider(candidate, secrets)).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(fake.requests.some((r) => r.query.name === probeName)).toBe(false);
+    expect(fake.containerNames()).toEqual([NAME]);
+  });
+
+  it('refuses to launch the provider check when the network guard cannot be restored', async () => {
+    const { fake, runtime } = await started();
+    await runtime.stop('alpha');
+    fake.flushGuard();
+    fake.guardApplyFailure = { code: 1, output: 'guard blocked' };
+    await expect(runtime.verifyProvider(candidate, secrets)).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(fake.requests.some((r) => r.query.name === probeName)).toBe(false);
+  });
+
+  it('removes the probe after a nonzero exit or private engine error', async () => {
+    const { fake, runtime } = await started();
+    await runtime.stop('alpha');
+    const result = { code: 'failed', message: 'The unit could not complete a provider check' };
+    fake.providerProbeExit = 17;
+    await expect(runtime.verifyProvider(candidate, secrets)).rejects.toMatchObject(result);
+    expect(fake.containerNames()).toEqual([]);
+    fake.failNext(new RegExp(`^POST ${probePath}/wait$`, 'u'), 500, KEY);
+    await expect(runtime.verifyProvider(candidate, secrets)).rejects.toMatchObject(result);
+    expect(fake.containerNames()).toEqual([]);
+  });
+
+  it('recovers only provider checks from its own install, preserving other containers and account state', async () => {
+    const { fake, runtime } = await started();
+    const engine = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+    const create = (name: string, installId: string) =>
+      engine.json<{ Id: string }>('POST', '/containers/create', {
+        query: { name },
+        body: {
+          Image: candidate.image,
+          Labels: { ...labels, 'robota.personal-agent-host.install': installId },
+        },
+      });
+    const local = await create(probeName, INSTALL);
+    const other = 'another-install-provider-probe';
+    await create(other, '98765432');
+    await engine.text('POST', `${probePath}/start`);
+
+    await runtime.recoverProviderChecks();
+
+    expect(fake.containerNames()).toEqual([NAME, other]);
+    expect(fake.volumeNames()).toEqual([`${NAME}-state`]);
+    expect(fake.requests.at(-1)).toMatchObject({
+      method: 'DELETE',
+      path: `/containers/${local.Id}`,
+      query: { force: '1', v: '1' },
+    });
+  });
+
+  it('can restore a revisionless unit from the same image', async () => {
+    const { fake, runtime } = await started();
+    await runtime.start(candidate, secrets);
+    expect(await runtime.inspect('alpha')).toMatchObject({
+      imageId: candidate.image,
+      providerRevision: candidate.providerRevision,
+      healthy: true,
+    });
+    await runtime.start(spec('alpha'), secrets);
+    expect((await runtime.inspect('alpha')).providerRevision).toBeUndefined();
+    expect(fake.container(NAME)?.Labels?.['robota.personal-agent-host.provider-revision']).toBe('');
   });
 });
 

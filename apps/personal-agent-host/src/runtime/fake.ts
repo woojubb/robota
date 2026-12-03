@@ -22,6 +22,7 @@ export type FakeStep =
   | 'releaseImage'
   | 'provision'
   | 'start'
+  | 'verifyProvider'
   | 'stop'
   | 'destroy'
   | 'inspect'
@@ -134,6 +135,9 @@ export class FakeRuntime implements IRuntimePort {
       healthy: unit.state === 'running' && !this.sick.has(account),
       endpoints,
       imageId: unit.spec.image,
+      ...(unit.spec.providerRevision !== undefined && {
+        providerRevision: unit.spec.providerRevision,
+      }),
       keyConfigured: unit.startedWithKey !== undefined,
     };
   }
@@ -186,6 +190,16 @@ export class FakeRuntime implements IRuntimePort {
       unit.files.set(ACCESS_CODE_FILE, Buffer.from(randomBytes(12).toString('base64url')));
     }
     return this.status(spec.account, unit);
+  }
+
+  async recoverProviderChecks(): Promise<void> {}
+
+  async verifyProvider(spec: IUnitSpec, _secrets: IUnitSecrets): Promise<void> {
+    this.enter('verifyProvider', spec.account);
+    const status = this.status(spec.account, this.unit(spec.account));
+    if (status.state === 'running' || this.guardState !== 'verified') {
+      throw new RuntimePortError('failed', 'The unit could not complete a provider check');
+    }
   }
 
   async stop(account: string): Promise<void> {

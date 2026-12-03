@@ -1,9 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { finished, pipeline } from 'node:stream/promises';
 
 import type { AuditLog } from '../audit.js';
-import type { ControlPlane } from '../control-plane.js';
+import type { ControlPlane, IChangeProviderInput } from '../control-plane.js';
 import { errorMessage, HostError } from '../errors.js';
 import { HTTP_STATUS, type IAdminErrorBody, MAX_BODY_BYTES, TAR_TYPE } from './protocol.js';
 
@@ -113,6 +113,21 @@ function addInput(body: Json, pathId?: string) {
   };
 }
 
+function providerInput(body: Json): IChangeProviderInput {
+  exact(body, 'The provider change', ['provider', 'expectedRevision'], ['apiKey']);
+  const provider = object(body['provider'], 'The provider');
+  exact(provider, 'The provider', ['type', 'model'], ['baseUrl']);
+  return {
+    provider: {
+      type: text(provider, 'type'),
+      model: text(provider, 'model'),
+      ...(provider['baseUrl'] !== undefined && { baseUrl: text(provider, 'baseUrl') }),
+    },
+    expectedRevision: body['expectedRevision'] === null ? null : text(body, 'expectedRevision'),
+    ...(body['apiKey'] !== undefined && { apiKey: text(body, 'apiKey') }),
+  };
+}
+
 interface IRoute {
   /** Whether the route reads a JSON body. */
   body: boolean;
@@ -195,6 +210,16 @@ function route(
       };
     }
     return wrongMethod();
+  }
+  if (action === 'provider') {
+    if (method !== 'PUT') return wrongMethod();
+    return {
+      body: true,
+      run: (body) => {
+        if (body === undefined) throw new RequestError('Changing the provider needs a JSON body');
+        return plane.changeProvider(id, providerInput(body), ACTOR);
+      },
+    };
   }
   if (!ACTIONS.includes(action as Action)) throw new RequestError('No such route', 404);
   if (method !== 'POST') wrongMethod();
@@ -319,8 +344,19 @@ function send(res: ServerResponse, status: number, payload: unknown): void {
 export interface IAdminServerDeps {
   plane: ControlPlane;
   audit: AuditLog;
-  /** Requests wait for this, so none runs before start-up recovery has finished. */
-  ready?: Promise<unknown>;
+}
+
+export interface IAdminServer {
+  readonly server: Server;
+  /** Refuse new work without releasing the socket that owns the state directory. */
+  drain(socketGraceMs: number): Promise<void>;
+}
+
+function sendUnavailable(res: ServerResponse): void {
+  const payload: IAdminErrorBody = {
+    error: { code: 'busy', message: 'The control plane is unavailable' },
+  };
+  send(res, 503, payload);
 }
 
 /**
@@ -328,11 +364,17 @@ export interface IAdminServerDeps {
  * Every request that becomes a command is audited by the control plane; one that is rejected
  * before it becomes one is audited here, without the body.
  */
-export function createAdminServer({ plane, audit, ready }: IAdminServerDeps): Server {
+export function createAdminServer(ready: Promise<IAdminServerDeps | undefined>): IAdminServer {
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const deps = await ready;
+    if (res.destroyed) return;
+    if (!deps) {
+      sendUnavailable(res);
+      return;
+    }
+    const { plane, audit } = deps;
     let reached = false;
     try {
-      await ready;
       const url = new URL(req.url ?? '/', 'http://admin.invalid');
       const method = req.method ?? 'GET';
       const target = route(plane, audit, method, url.pathname, url.searchParams);
@@ -350,6 +392,7 @@ export function createAdminServer({ plane, audit, ready }: IAdminServerDeps): Se
       reached = true;
       send(res, 200, { result: await target.run(body) });
     } catch (error) {
+      if (res.destroyed) return;
       if (error instanceof RequestError && !reached) {
         await audit
           .append({
@@ -371,8 +414,33 @@ export function createAdminServer({ plane, audit, ready }: IAdminServerDeps): Se
     }
   };
   // An archive upload can take longer than the default request timeout; only the operator's own
-  // user can reach this socket, so a slow client is not a threat to guard against.
-  return createServer({ requestTimeout: 0 }, (req, res) => {
-    void handle(req, res);
+  // user can reach this socket. Shutdown gives open connections a separate, bounded grace period.
+  const pending = new Set<Promise<unknown>>();
+  let accepting = true;
+  const server = createServer({ requestTimeout: 0 }, (req, res) => {
+    if (!accepting) {
+      sendUnavailable(res);
+      return;
+    }
+    // Track the work and the response independently. A disconnect cannot end the handler's work.
+    const work = Promise.resolve().then(() => handle(req, res));
+    const task = Promise.allSettled([work, finished(res, { cleanup: true })]);
+    pending.add(task);
+    void task.then(() => {
+      pending.delete(task);
+    });
   });
+  return {
+    server,
+    async drain(socketGraceMs) {
+      accepting = false;
+      server.closeIdleConnections();
+      const cut = setTimeout(() => server.closeAllConnections(), socketGraceMs);
+      try {
+        await Promise.allSettled(pending);
+      } finally {
+        clearTimeout(cut);
+      }
+    },
+  };
 }

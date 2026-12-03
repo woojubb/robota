@@ -5,6 +5,7 @@ import { adminDownload, adminRequest, adminUpload, UnreachableError } from '../a
 import { EXIT, exitCodeFor } from '../admin/protocol.js';
 import type {
   IAccountView,
+  IChangeProviderInput,
   IHealthReport,
   IRestoreResult,
   IStatusReport,
@@ -39,6 +40,9 @@ Commands:
   access-code <id>            Print the account's access code
   upgrade <id> | --all        Move accounts to the unit image now configured; each new image
                               is proven healthy first, else the previous one is restored
+  set-provider <id> --model <name> [--provider <type>] [--base-url <url> | --default-base-url]
+                              Check and change an existing account's provider and model
+      [--replace-key]         Read a replacement account key from stdin or a hidden prompt
   backup <id> > file          Write a consistent copy of an account's state to stdout (the unit is
                               stopped for a moment). The file holds the access code and connector
                               tokens, not the model key: keep it like a secret.
@@ -69,6 +73,7 @@ const CLIENT_COMMANDS = [
   'delete',
   'access-code',
   'upgrade',
+  'set-provider',
   'backup',
   'restore',
   'list',
@@ -87,6 +92,8 @@ const OPTIONS = {
   provider: { type: 'string' },
   model: { type: 'string' },
   'base-url': { type: 'string' },
+  'default-base-url': { type: 'boolean' },
+  'replace-key': { type: 'boolean' },
   backend: { type: 'string' },
   'key-source': { type: 'string' },
   'memory-mb': { type: 'string' },
@@ -114,6 +121,7 @@ const ALLOWED: Record<ClientCommand, readonly string[]> = {
   resume: ['json'],
   'access-code': ['json'],
   upgrade: ['json', 'all'],
+  'set-provider': ['json', 'provider', 'model', 'base-url', 'default-base-url', 'replace-key'],
   backup: [],
   restore: ['json', 'from-other-account'],
   list: ['json'],
@@ -128,6 +136,7 @@ const NEEDS_ID: ReadonlySet<ClientCommand> = new Set<ClientCommand>([
   'resume',
   'delete',
   'access-code',
+  'set-provider',
   'backup',
   'restore',
   'show',
@@ -149,6 +158,12 @@ function parse(command: ClientCommand, args: string[]) {
   for (const name of Object.keys(parsed.values)) {
     if (!ALLOWED[command].includes(name)) {
       throw new UsageError(`--${name} does not apply to ${command}`);
+    }
+  }
+  if (command === 'set-provider') {
+    if (!parsed.values.model) throw new UsageError('set-provider needs --model <name>');
+    if (parsed.values['base-url'] !== undefined && parsed.values['default-base-url']) {
+      throw new UsageError('Use either --base-url or --default-base-url');
     }
   }
   if (command === 'upgrade' && (parsed.values.all === true) === parsed.positionals.length > 0) {
@@ -200,6 +215,27 @@ async function addBody(values: Record<string, unknown>, id: string, io: ICliIo) 
   };
 }
 
+async function providerChangeBody(
+  values: Record<string, unknown>,
+  current: IAccountView,
+  io: ICliIo,
+): Promise<IChangeProviderInput> {
+  const type = typeof values.provider === 'string' ? values.provider : current.provider.type;
+  const model = values.model;
+  if (typeof model !== 'string') throw new UsageError('set-provider needs --model <name>');
+  const baseUrl =
+    typeof values['base-url'] === 'string'
+      ? values['base-url']
+      : type === current.provider.type && values['default-base-url'] !== true
+        ? current.provider.baseUrl
+        : undefined;
+  return {
+    provider: { type, model, ...(baseUrl !== undefined && { baseUrl }) },
+    expectedRevision: current.providerRevision,
+    ...(values['replace-key'] === true && { apiKey: await readKey(io) }),
+  };
+}
+
 async function confirmation(values: Record<string, unknown>, id: string, io: ICliIo) {
   if (typeof values.confirm === 'string') return values.confirm;
   if (io.stdin.isTTY === true) {
@@ -234,6 +270,11 @@ async function execute(
       return account(await adminRequest(socket, 'POST', `${path}/${command}`));
     case 'show':
       return account(await adminRequest(socket, 'GET', path));
+    case 'set-provider': {
+      const current = await adminRequest<IAccountView>(socket, 'GET', path);
+      const input = await providerChangeBody(values, current, io);
+      return account(await adminRequest(socket, 'PUT', `${path}/provider`, input));
+    }
     case 'delete': {
       const result = await adminRequest(socket, 'POST', `${path}/delete`, {
         confirmation: await confirmation(values, id ?? '', io),

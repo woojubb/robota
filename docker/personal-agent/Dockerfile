@@ -66,12 +66,6 @@ case "$bridge_ingress" in
     exit 2
     ;;
 esac
-if [ -n "${PERSONAL_AGENT_PROVIDER:-}" ]; then
-  set -- --type "$PERSONAL_AGENT_PROVIDER" --model "${PERSONAL_AGENT_MODEL:?PERSONAL_AGENT_MODEL is required with PERSONAL_AGENT_PROVIDER}"
-  if [ -n "${PERSONAL_AGENT_BASE_URL:-}" ]; then set -- "$@" --base-url "$PERSONAL_AGENT_BASE_URL"; fi
-  if [ -n "${PERSONAL_AGENT_API_KEY_ENV:-}" ]; then set -- "$@" --api-key-env "$PERSONAL_AGENT_API_KEY_ENV"; fi
-  personal-agent configure "$@"
-fi
 # The bridge has dynamically assigned addresses. Forward two separate ingress ports and keep
 # their listeners and the agent under one process so a bind failure stops the container.
 if [ "$bridge_ingress" = true ]; then exec node /opt/personal-agent-ingress.mjs --bridge; fi

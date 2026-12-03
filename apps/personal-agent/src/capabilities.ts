@@ -111,7 +111,7 @@ import type { IChannelTurns } from './channel-turns.js';
 import type { IHeldConversations } from './conversation-forgetting.js';
 import type { IPersonalAgent } from './agent.js';
 import type { IGoalRunner } from './goal-runner.js';
-import type { TPersonalApi } from './personal-api.js';
+import type { IProviderAuthority, TPersonalApi } from './personal-api.js';
 import type { IVerifiedConnectorBindingSpec } from './task-catalog/binding-providers.js';
 import type { ITaskCatalog } from './task-catalog/catalog.js';
 import type { ILaunchCoordinator } from './task-catalog/launch/coordinator.js';
@@ -179,6 +179,7 @@ export interface IPersonalCapabilities {
 export interface IPersonalCapabilityOptions {
   readonly stateDir: string;
   readonly environment: Readonly<Record<string, string | undefined>>;
+  readonly providerAuthority?: IProviderAuthority;
   /** Exact `host:port` origins the browser may reach despite being loopback or private. */
   readonly browserAllowedHosts?: readonly string[];
   /** How often to look for due goals; 0 runs them only when asked. */
@@ -817,6 +818,9 @@ export function createPersonalCapabilities(
         runner: () => runner,
         stateDir: options.stateDir,
         environment: options.environment,
+        ...(options.providerAuthority !== undefined && {
+          providerAuthority: options.providerAuthority,
+        }),
         browserAvailable,
         connectors: createConnectorsApi({
           registry: connectors,

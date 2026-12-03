@@ -29,6 +29,8 @@ export interface IUnitSpec {
   hostname: string;
   publicOrigin: string;
   provider: IProviderInfo;
+  /** The persisted provider configuration this container applies. Absent for legacy units. */
+  providerRevision?: string;
 }
 
 /** Secrets handed to a unit at start only, typed instead of an environment map. */
@@ -51,6 +53,7 @@ export interface IUnitStatus {
   endpoints: IUnitEndpoints;
   /** The image id the unit's container was created from; absent while no container exists. */
   imageId?: string;
+  providerRevision?: string;
   /** Whether the unit was started with a model key; never the key. */
   keyConfigured: boolean;
 }
@@ -103,6 +106,10 @@ export interface IRuntimePort {
   provision(spec: IUnitSpec): Promise<IUnitStatus>;
   /** Starts a provisioned unit with its secrets. Refused while the guard is not verified. */
   start(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IUnitStatus>;
+  /** Discards isolated checks left by an interrupted host before recovering accounts. */
+  recoverProviderChecks(): Promise<void>;
+  /** Checks inference on the account network without attaching its volume or launching the agent. */
+  verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void>;
   /** Stops a unit and keeps its state. */
   stop(account: string): Promise<void>;
   /** Removes everything of the unit and verifies nothing remains. An absent unit is fine. */

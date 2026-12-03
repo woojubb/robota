@@ -60,6 +60,7 @@ export function SideChat({
   onStarted,
   onBringBack,
   onClose,
+  onOpenModelSettings,
 }: {
   readonly wsUrl: string;
   /** The side chat to reopen; a new one starts when absent. */
@@ -73,6 +74,7 @@ export function SideChat({
   readonly onStarted: (sessionId: string, title: string) => Promise<string | undefined>;
   readonly onBringBack: (text: string) => void;
   readonly onClose: () => void;
+  readonly onOpenModelSettings: () => void;
 }): React.ReactElement {
   const side = useWsSession(wsUrl);
   const started = useRef(false);
@@ -181,7 +183,12 @@ export function SideChat({
         </form>
       ) : (
         <div className="min-h-0 flex-1">
-          <SessionSurface state={side} surface="web" draftMode="volatile" />
+          <SessionSurface
+            state={side}
+            surface="web"
+            draftMode="volatile"
+            onOpenModelSettings={onOpenModelSettings}
+          />
         </div>
       )}
     </aside>

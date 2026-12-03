@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
 
+import { loadConfig, saveConfig } from '../config.js';
 import { createFixtureWebRoot, startHarness } from './harness.js';
 
 import type { IHarness } from './harness.js';
@@ -140,6 +142,11 @@ describe('the personal API behind the web UI', () => {
     const api = await client(harness);
     const settings = (await api.get('settings')).body;
     expect(settings.providerTypes).toEqual(expect.arrayContaining(['openai', 'anthropic']));
+    expect(settings).toMatchObject({
+      activeProvider: { type: 'openai', model: 'scripted-model' },
+      providerManaged: false,
+      providerRestartRequired: false,
+    });
     expect(settings.stateDir).toBe(harness.stateDir);
     expect(typeof settings.browser.available).toBe('boolean');
 
@@ -170,7 +177,83 @@ describe('the personal API behind the web UI', () => {
       apiKeyEnv: 'SCRIPTED_KEY',
     });
     expect(JSON.stringify(config)).not.toContain('scripted-key');
-    expect((await api.get('settings')).body.provider.model).toBe('gpt-x');
+    expect((await api.get('settings')).body).toMatchObject({
+      provider: { type: 'openai', model: 'gpt-x' },
+      activeProvider: { type: 'openai', model: 'scripted-model' },
+      providerRestartRequired: true,
+    });
+    expect((await harness.submit('Which model is still running?')).status).toBe(200);
+    expect(harness.model.requests).toMatchObject([{ model: 'scripted-model' }]);
+  });
+
+  it('shows the active hosted model and refuses writes through either browser protocol', async () => {
+    harness = await startHarness({
+      gui: true,
+      webRoot: createFixtureWebRoot(),
+      providerManaged: true,
+    });
+    const saved = { type: 'anthropic', model: 'stale-config', baseURL: 'https://old.example.test' };
+    saveConfig(harness.stateDir, { ...loadConfig(harness.stateDir), provider: saved });
+    const api = await client(harness);
+    const settings = await api.get('settings');
+    expect(settings.body).toMatchObject({
+      provider: { type: 'openai', model: 'scripted-model' },
+      activeProvider: { type: 'openai', model: 'scripted-model' },
+      providerManaged: true,
+      providerRestartRequired: false,
+      providerTypes: ['openai'],
+    });
+    expect(settings.body.provider).toEqual(settings.body.activeProvider);
+    expect(JSON.stringify(settings.body)).not.toMatch(
+      /stale-config|SCRIPTED_KEY|baseURL|apiKeyEnv/u,
+    );
+    for (const attempted of [null, { type: 'openai', model: 'new-model' }]) {
+      expect(await api.send('PUT', 'settings/provider', attempted)).toEqual({
+        status: 403,
+        body: { error: 'Model settings are managed by your host' },
+      });
+    }
+
+    const socket = new WebSocket(harness.local.wsUrl);
+    try {
+      const response = await new Promise<unknown>((resolve, reject) => {
+        socket.on('error', reject);
+        socket.once('open', () => {
+          socket.send(
+            JSON.stringify({
+              type: 'update-settings',
+              requestId: 'provider-update',
+              patch: { field: 'providerModel', profileName: 'openai', modelId: 'new-model' },
+            }),
+          );
+        });
+        socket.on('message', (message) => {
+          const frame = JSON.parse(message.toString());
+          if (frame.requestId === 'provider-update') resolve(frame);
+        });
+      });
+      expect(response).toMatchObject({ type: 'settings_error', code: 'not_available' });
+    } finally {
+      socket.terminate();
+    }
+
+    for (const [name, args] of [
+      ['model', 'new-model'],
+      ['provider', 'switch openai'],
+    ]) {
+      const response = await fetch(`${harness.local.httpUrl}/command`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${harness.local.httpToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name, args }),
+      });
+      expect(response.status).toBe(404);
+    }
+    expect(loadConfig(harness.stateDir).provider).toEqual(saved);
+    expect((await harness.submit('Use the assigned model.')).status).toBe(200);
+    expect(harness.model.requests).toMatchObject([{ model: 'scripted-model' }]);
   });
 
   it('keeps ideas by tag and turns one into a goal that remembers where it came from', async () => {

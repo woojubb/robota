@@ -25,6 +25,32 @@ interface IError {
 }
 
 describe('the admin protocol', () => {
+  it('changes an existing provider atomically through its revision endpoint', async () => {
+    const host = await startHost();
+    const account = '/v1/accounts/vera';
+    const path = `${account}/provider`;
+    const put = (body: unknown) =>
+      rawRequest(host.env, 'PUT', path, JSON.stringify(body), JSON_HEADERS);
+    expect((await putAccount(host.env, 'vera', PROVISION)).status).toBe(200);
+    const provider = { ...PROVISION.provider, model: 'next' };
+    expect((await put({ provider })).status).toBe(400);
+    expect(
+      (await put({ provider: { ...provider, extra: true }, expectedRevision: null })).status,
+    ).toBe(400);
+    expect((await rawRequest(host.env, 'POST', path)).status).toBe(405);
+    expect((await putAccount(host.env, 'vera', { ...PROVISION, provider })).status).toBe(409);
+
+    const changed = await put({ provider, expectedRevision: null });
+    expect(changed.status).toBe(200);
+    const result = JSON.parse(changed.body).result;
+    expect(result).toMatchObject({ provider, providerRevision: expect.any(String) });
+    expect((await put({ provider, expectedRevision: null })).body).toBe(changed.body);
+    expect(
+      (await put({ provider: { ...provider, model: 'stale' }, expectedRevision: null })).status,
+    ).toBe(409);
+    expect(changed.body).not.toContain(KEY);
+  });
+
   it('answers a typed error with a status for every malformed request', async () => {
     const host = await startHost();
     const post = (path: string, body: unknown, headers = JSON_HEADERS) =>
