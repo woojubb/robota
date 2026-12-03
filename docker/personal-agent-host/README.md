@@ -36,10 +36,10 @@ is what each account runs.
 
 - A Debian-family server (Debian, Ubuntu) with a container engine (Docker, API 1.41 or newer), Docker
   Compose v2 and the `nf_tables` kernel module. The installer checks all three and stops if one is missing.
-- A domain. Point a wildcard record (`*.agents.example.com`) at the server, or one record per account before you
-  add it. The server needs ports 80 and 443 reachable from the internet: certificates are issued per account
-  hostname over HTTP-01, and a hostname that is not an account never gets one.
-- An email address for the certificate authority's expiry notices.
+- A domain. For direct public HTTPS, point a wildcard record (`*.agents.example.com`) at the server,
+  or add a DNS record per account. Open ports 80 and 443 for certificate issuance and traffic, and
+  supply an email address for certificate notices. For a same-host reverse proxy or tunnel, see
+  [Bind Caddy to loopback](#bind-caddy-to-loopback).
 - Root on the server.
 - For the vm backend: KVM (`/dev/kvm`; bare metal, or a cloud VM with nested virtualization) and a VM runtime the
   engine can start, below.
@@ -165,7 +165,44 @@ sudo docker exec personal-agent-host-proxy cat /data/caddy/pki/authorities/local
 curl --cacert local-ca.crt --resolve alice.agents.example.test:8443:127.0.0.1 https://alice.agents.example.test:8443/
 ```
 
-Never use `internal` for people: browsers will not trust it.
+With `internal`, clients must trust the local CA. For a public service with same-host ingress,
+keep this trust between the ingress and Caddy and serve browser traffic with a publicly trusted
+certificate.
+
+## Bind Caddy to loopback
+
+Set `PERSONAL_AGENT_HOST_PROXY_BIND=127.0.0.1` when a reverse proxy or tunnel on the same host opens
+connections to Caddy. Leave the setting unset or empty for direct public ingress. In loopback mode
+the kernel limits HTTPS and the HTTP 308 redirect to `127.0.0.1` even if the host firewall rules are
+removed. An empty host opens neither listener. The network guard still protects account units and
+their egress.
+
+Use `PERSONAL_AGENT_HOST_TLS=internal`. Configure the ingress to trust Caddy's local CA and send
+the account hostname in both TLS SNI and the HTTP `Host` header. Forward WebSocket upgrades to the
+same origin. A process outside the Docker engine host's network namespace needs a same-host ingress
+to reach the loopback listener.
+
+For an existing install, stop the control plane and proxy before replacing the bundle files. Keep
+the existing `.env`, state path, project name, and named volumes. Set both variables in the existing
+`.env`, then start the proxy before the control plane.
+
+```sh
+docker compose stop control-plane proxy
+# Install the matching bundle files and set the variables in the existing .env here.
+docker compose config --quiet
+docker compose up -d proxy
+docker compose up -d control-plane
+sudo personal-agent-host health --json
+```
+
+Caddy keeps the last accepted loopback configuration separately from the public configuration,
+and keeps its certificate storage. From the engine host, check the configured listeners with
+`ss -lntu` and verify HTTPS and WebSocket access through the ingress. A probe to the engine host's
+non-loopback address on the configured origin ports must fail. Repeat the checks after each service
+restarts before returning traffic to the ingress.
+
+Keep loopback mode active while rolling back an account image. An older control plane that predates
+this option can send Caddy a wildcard listener. Keep Caddy stopped if you need to run such an image.
 
 ## Checking the isolation: the acceptance script
 

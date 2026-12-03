@@ -2,6 +2,7 @@ import { isAbsolute } from 'node:path';
 
 import { HostError } from './errors.js';
 import { validateSocketPath } from './proxy/validate.js';
+import type { ProxyBind } from './proxy/caddyfile.js';
 import type { IUnitLimits } from './runtime/port.js';
 
 export type TlsMode = { mode: 'internal' } | { mode: 'acme'; email: string };
@@ -23,6 +24,7 @@ export interface IProxyConfig {
   adminSocket: string;
   /** The same socket as the proxy itself sees it, when the two sit at different paths. */
   adminListen: string;
+  bind?: ProxyBind;
 }
 
 export interface IHostConfig {
@@ -245,7 +247,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): IHostConfig {
   const proxyConfig = get('PROXY_CONFIG');
   const proxySocket = get('PROXY_ADMIN_SOCKET');
   const proxyListen = get('PROXY_ADMIN_LISTEN');
-  if (proxyConfig !== '' || proxySocket !== '' || proxyListen !== '') {
+  const proxyBind = env[PREFIX + 'PROXY_BIND'] ?? '';
+  if (proxyBind !== '' && proxyBind !== '127.0.0.1') {
+    problems.add('PROXY_BIND', 'must be 127.0.0.1 or unset');
+  }
+  if (proxyBind === '127.0.0.1' && tlsRaw !== 'internal') {
+    problems.add('PROXY_BIND', 'requires PERSONAL_AGENT_HOST_TLS=internal');
+  }
+  if (proxyConfig !== '' || proxySocket !== '' || proxyListen !== '' || proxyBind !== '') {
     for (const [name, value] of [
       ['PROXY_CONFIG', proxyConfig],
       ['PROXY_ADMIN_SOCKET', proxySocket],
@@ -264,6 +273,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): IHostConfig {
       configPath: proxyConfig,
       adminSocket: proxySocket,
       adminListen: proxyListen || proxySocket,
+      ...(proxyBind === '127.0.0.1' && { bind: proxyBind }),
     };
   }
 

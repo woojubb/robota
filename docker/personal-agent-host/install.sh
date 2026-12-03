@@ -19,7 +19,7 @@ repo_ref="${PERSONAL_AGENT_HOST_REF:-main}"
 install_dir="${PERSONAL_AGENT_HOST_DIR:-/opt/robota}"
 bin_dir="${PERSONAL_AGENT_HOST_BIN_DIR:-/usr/local/bin}"
 container='personal-agent-host-control-plane'
-settings='BASE_DOMAIN TLS VM_RUNTIME ALLOW_CONTAINER HTTP_PORT HTTPS_PORT SUBNET_POOL DNS_SERVERS MEMORY_MB CPUS PIDS BACKUP_MAX_BYTES STATE_PATH ENGINE_SOCKET'
+settings='BASE_DOMAIN TLS VM_RUNTIME ALLOW_CONTAINER HTTP_PORT HTTPS_PORT PROXY_BIND SUBNET_POOL DNS_SERVERS MEMORY_MB CPUS PIDS BACKUP_MAX_BYTES STATE_PATH ENGINE_SOCKET'
 
 dry_run=0
 
@@ -131,6 +131,11 @@ ask() {
 say '== Settings'
 ask PERSONAL_AGENT_HOST_BASE_DOMAIN 'Domain accounts live under (each is <id>.<domain>; its DNS must point here)'
 ask PERSONAL_AGENT_HOST_TLS 'Email for the HTTPS certificates ("internal" only for a test)'
+case "${PERSONAL_AGENT_HOST_PROXY_BIND:-}" in
+  '') ;;
+  127.0.0.1) [ "$PERSONAL_AGENT_HOST_TLS" = internal ] || fail 'Loopback proxy binding requires internal TLS' ;;
+  *) fail 'PERSONAL_AGENT_HOST_PROXY_BIND must be 127.0.0.1 or unset' ;;
+esac
 if [ -n "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ]; then
   [ "${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}" != true ] \
     || fail 'choose one backend: to switch to the vm backend, also set PERSONAL_AGENT_HOST_ALLOW_CONTAINER=false'
@@ -160,10 +165,15 @@ for setting in $settings; do
   printf '%s=%s\n' "$name" "$value" >>"$bundle/.env.new"
 done
 chmod 600 "$bundle/.env.new"
+
+cd "$bundle"
+if [ "${PERSONAL_AGENT_HOST_PROXY_BIND:-}" = 127.0.0.1 ]; then
+  say '== Stopping the previous proxy and control plane before selecting loopback'
+  docker compose --env-file .env.new stop proxy control-plane
+fi
 mv "$bundle/.env.new" "$bundle/.env"
 
 say '== Building and starting (the first build takes several minutes)'
-cd "$bundle"
 docker compose --profile build build
 if [ -n "${PERSONAL_AGENT_HOST_VM_RUNTIME:-}" ]; then
   # Asked of the engine, not of this machine: the engine is where KVM and the runtime must be.

@@ -36,6 +36,7 @@ services:
       PERSONAL_AGENT_HOST_ALLOW_CONTAINER: ${PERSONAL_AGENT_HOST_ALLOW_CONTAINER:-}
       PERSONAL_AGENT_HOST_HTTP_PORT: ${PERSONAL_AGENT_HOST_HTTP_PORT:-}
       PERSONAL_AGENT_HOST_HTTPS_PORT: ${PERSONAL_AGENT_HOST_HTTPS_PORT:-}
+      PERSONAL_AGENT_HOST_PROXY_BIND: ${PERSONAL_AGENT_HOST_PROXY_BIND:-}
       PERSONAL_AGENT_HOST_SUBNET_POOL: ${PERSONAL_AGENT_HOST_SUBNET_POOL:-}
       PERSONAL_AGENT_HOST_DNS_SERVERS: ${PERSONAL_AGENT_HOST_DNS_SERVERS:-}
       PERSONAL_AGENT_HOST_MEMORY_MB: ${PERSONAL_AGENT_HOST_MEMORY_MB:-}
@@ -60,11 +61,10 @@ services:
   proxy:
     image: caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     container_name: personal-agent-host-proxy
-    # --resume restarts from the last configuration the control plane loaded (kept in the config
-    # volume), so a proxy that restarts alone keeps serving every account instead of falling back to
-    # the bootstrap file, which has no sites.
-    command:
-      ['caddy', 'run', '--config', '/etc/caddy/Caddyfile', '--adapter', 'caddyfile', '--resume']
+    # Resume the last configuration from the selected listener policy's history.
+    command: ['/bin/sh', '/etc/caddy/proxy-start.sh']
+    environment:
+      PERSONAL_AGENT_HOST_PROXY_BIND: ${PERSONAL_AGENT_HOST_PROXY_BIND:-}
     # The host's network: it must see each unit's private address and keep the visitor's Host
     # header. It binds ports 80 and 443 and nothing else.
     network_mode: host
@@ -79,6 +79,7 @@ services:
       - no-new-privileges:true
     volumes:
       - ./proxy.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./proxy-start.sh:/etc/caddy/proxy-start.sh:ro
       # Only the subdirectory with the proxy's own files, never the state itself.
       - ${PERSONAL_AGENT_HOST_STATE_PATH:-/var/lib/personal-agent-host}/proxy:/run/personal-agent-host-proxy
       - proxy-data:/data
