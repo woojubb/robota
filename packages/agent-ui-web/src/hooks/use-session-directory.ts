@@ -110,6 +110,7 @@ export function useSessionDirectoryState(
   restoreSession: boolean,
   hosted: boolean,
   sendSelection: (msg: TClientMessage) => void,
+  maySelectSession: () => boolean,
 ): TSessionDirectoryState &
   ISessionBindingAccess & {
     handleSessionsMessage: (msg: TServerMessage) => boolean;
@@ -165,7 +166,7 @@ export function useSessionDirectoryState(
       const initialSessionId = currentIdRef.current;
       if (initialSessionId === null || isObserving())
         return Promise.reject(new Error('This connection cannot select a session yet.'));
-      if (pendingSelection.current !== undefined)
+      if (pendingSelection.current !== undefined || !maySelectSession())
         return Promise.reject(new Error('Another session change is already in progress.'));
       if (sessionId === initialSessionId) {
         if (hosted && !restoreSession) {
@@ -194,7 +195,7 @@ export function useSessionDirectoryState(
         );
       });
     },
-    [hosted, isObserving, refuseSelection, restoreSession, sendSelection],
+    [hosted, isObserving, maySelectSession, refuseSelection, restoreSession, sendSelection],
   );
   const clearBinding = useCallback((): void => {
     latestRequestRef.current = null;

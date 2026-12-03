@@ -100,6 +100,78 @@ function liveListing(currentSessionId: string) {
 }
 
 describe('hosted chat confirmation', () => {
+  it('does not accept a delete-induced switch as the destination of a new chat', async () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+
+    act(() => {
+      result.current.deleteSession('a');
+      result.current.newSession();
+      result.current.switchSession('b');
+    });
+    await expect(result.current.selectSession()).rejects.toThrow('Another session change');
+    const deletion = wire.find((frame) => frame.type === 'delete-session');
+    if (deletion === undefined) throw new Error('Expected the current deletion on the socket');
+    expect(wire.some((frame) => frame.type === 'new-session' || frame.type === 'switch-session')).toBe(
+      false,
+    );
+
+    deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    deliver(sessionStatus('b'));
+    deliver({ type: 'session_deleted', requestId: 'unrelated-delete', sessionId: 'a' });
+    deliver({ type: 'session_deleted', requestId: deletion.requestId, sessionId: 'b' });
+    deliver({
+      type: 'session_delete_failed', requestId: 'unrelated-delete', code: 'failed', message: 'Unrelated',
+    });
+    expect(result.current.sessionReady).toBe(false);
+    await expect(result.current.selectSession()).rejects.toThrow('Another session change');
+
+    deliver({ type: 'session_deleted', requestId: deletion.requestId, sessionId: 'a' });
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('b') });
+    await expect(result.current.selectSession()).rejects.toThrow('Another session change');
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(true);
+
+    let selection!: Promise<string>;
+    act(() => {
+      selection = result.current.selectSession();
+    });
+    deliver({ type: 'session_switched', event: { sessionId: 'new-chat' } });
+    await expect(selection).resolves.toBe('new-chat');
+    expect(wire.filter((frame) => frame.type === 'new-session')).toHaveLength(1);
+  });
+
+  it.each([false, true])('rechecks the exact current chat after a refused deletion (moved: %s)', (moved) => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    act(() => result.current.deleteSession('a'));
+    const deletion = wire.find((frame) => frame.type === 'delete-session');
+    if (deletion === undefined) throw new Error('Expected the current deletion on the socket');
+    if (moved) deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    deliver({
+      type: 'session_delete_failed', requestId: deletion.requestId, code: 'failed', message: 'Could not delete',
+    });
+
+    const current = moved ? 'b' : 'a';
+    deliver(sessionStatus(current));
+    expect(result.current.sessionReady).toBe(false);
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing(current) });
+    deliver(sessionStatus(current));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.sessionStatus?.sessionId).toBe(current);
+    expect(result.current.sessionNotices).toContainEqual(expect.objectContaining({ message: 'Could not delete' }));
+  });
+
   it('keeps only authenticated welcome driver metadata before chat confirmation', () => {
     const { result, connect, deliver } = setup({ hosted: true });
     connect();

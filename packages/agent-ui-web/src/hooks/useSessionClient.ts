@@ -419,7 +419,20 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     readonly previousId?: string;
     readonly expectedId?: string;
   } | null>(null);
-  const refusedHostedSessionRef = useRef<string | undefined>(undefined);
+  const hostedDeletionRef = useRef<{
+    readonly requestId: string;
+    readonly sessionId: string;
+    destinationId?: string;
+  } | null>(null);
+  const expectedHostedStatusIdRef = useRef<string | undefined>(undefined);
+  const maySelectSession = useCallback(
+    (): boolean =>
+      !hosted ||
+      (hostedDeletionRef.current === null &&
+        hostedSelectionRef.current === null &&
+        expectedHostedStatusIdRef.current === undefined),
+    [hosted],
+  );
   const [executionDetailInput, setExecutionDetailInput] = useState<{
     taskId: string;
     status: 'pending' | 'sent' | 'failed';
@@ -463,9 +476,18 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         commandsInFlightRef.current += 1;
       }
       if (refused) return;
+      if (
+        hosted &&
+        msg.type === 'delete-session' &&
+        msg.sessionId === sessionStatusRef.current?.sessionId
+      ) {
+        // Until this delete answers, a switch event belongs to the delete rather than a new chat.
+        hostedDeletionRef.current = { requestId: msg.requestId, sessionId: msg.sessionId };
+        noteSessionReady(false);
+      }
       if (msg.type === 'switch-session' || msg.type === 'new-session') {
         if (hosted) {
-          if (hostedSelectionRef.current !== null) return;
+          if (!maySelectSession()) return;
           const previousId = sessionReadyRef.current ? sessionStatusRef.current?.sessionId : undefined;
           hostedSelectionRef.current = {
             ...(msg.requestId !== undefined && { requestId: msg.requestId }),
@@ -479,7 +501,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       }
       clientRef.current?.send(msg);
     },
-    [appendEntry, hosted, isObserving, noteSessionReady],
+    [appendEntry, hosted, isObserving, maySelectSession, noteSessionReady],
   );
   const sendSelection = useCallback((msg: TClientMessage): void => send(msg, true), [send]);
   /** One session change this surface asked for has been answered. */
@@ -542,8 +564,23 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     confirmHostedSession,
     refuseSelection,
     ...sessionDirectoryState
-  } = useSessionDirectoryState(send, isObserving, restoreSession, hosted, sendSelection);
+  } = useSessionDirectoryState(
+    send,
+    isObserving,
+    restoreSession,
+    hosted,
+    sendSelection,
+    maySelectSession,
+  );
   const { requestSessions, setSessionSidebarOpen } = sessionDirectoryState;
+  const recheckHostedBinding = useCallback(
+    (sessionId: string): void => {
+      expectedHostedStatusIdRef.current = sessionId;
+      clearBinding();
+      requestSessions();
+    },
+    [clearBinding, requestSessions],
+  );
   const { handleSettingsMessage, openSettings, refreshSettings, ...settingsState } =
     useSettingsState(send);
   // Read inside `handleMessage` via a ref, never `settingsState.settingsOpen` directly —
@@ -629,7 +666,9 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         msg.type !== 'sessions_error' &&
         msg.type !== 'session_switched' &&
         msg.type !== 'session_change_failed' &&
-        msg.type !== 'session_status'
+        msg.type !== 'session_status' &&
+        !(hostedDeletionRef.current !== null &&
+          (msg.type === 'session_deleted' || msg.type === 'session_delete_failed'))
       ) return;
       if (handleUsageMessage(msg)) return;
       if (handleExecutionDetailMessage(msg)) return;
@@ -876,12 +915,18 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         case 'session_switched': {
           rejectPendingAppRequests('The active session changed.');
           if (hosted) {
+            const deletion = hostedDeletionRef.current;
+            if (deletion !== null) {
+              if (deletion.sessionId !== msg.event.sessionId) {
+                deletion.destinationId = msg.event.sessionId;
+              }
+              break;
+            }
             const pending = hostedSelectionRef.current;
             if (pending?.expectedId !== undefined && pending.expectedId !== msg.event.sessionId) break;
             if (pending?.expectedId === undefined && pending?.previousId === msg.event.sessionId) break;
-            if (refusedHostedSessionRef.current !== undefined && refusedHostedSessionRef.current !== msg.event.sessionId) break;
+            if (expectedHostedStatusIdRef.current !== undefined) break;
             hostedSelectionRef.current = null;
-            refusedHostedSessionRef.current = undefined;
             settleSessionChange(pending?.requestId);
             noteSessionReady(false);
             markCurrent(msg.event.sessionId);
@@ -956,11 +1001,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           refuseSelection(msg.message, msg.requestId);
           if (hosted) {
             hostedSelectionRef.current = null;
-            if (pending?.previousId !== undefined) {
-              refusedHostedSessionRef.current = pending.previousId;
-              clearBinding();
-              requestSessions();
-            }
+            if (pending?.previousId !== undefined) recheckHostedBinding(pending.previousId);
           }
           setSessionNotices((previous) => [
             ...previous,
@@ -981,14 +1022,28 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           ]);
           break;
         }
-        // A row was deleted. If it was this surface's own session, `session_switched`
-        // already arrived (the host switches away before answering) and reset the conversation; this
-        // only needs the listing refreshed so the row is gone everywhere it shows.
         case 'session_deleted': {
-          requestSessions();
+          const deletion = hostedDeletionRef.current;
+          if (deletion === null) {
+            requestSessions();
+          } else if (
+            deletion.requestId === msg.requestId &&
+            deletion.sessionId === msg.sessionId &&
+            deletion.destinationId !== undefined
+          ) {
+            hostedDeletionRef.current = null;
+            recheckHostedBinding(deletion.destinationId);
+          }
           break;
         }
         case 'session_delete_failed': {
+          const deletion = hostedDeletionRef.current;
+          if (deletion !== null) {
+            if (deletion.requestId !== msg.requestId) break;
+            hostedDeletionRef.current = null;
+            // The host may have moved before a later delete step failed.
+            recheckHostedBinding(deletion.destinationId ?? deletion.sessionId);
+          }
           setSessionNotices((previous) => [
             ...previous,
             { id: nextId(), kind: 'session-change-refused', message: msg.message },
@@ -1075,14 +1130,15 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         case 'session_status': {
           const changedSession = sessionStatusRef.current?.sessionId !== msg.status.sessionId;
           if (hosted) {
-            const refusedSession = refusedHostedSessionRef.current;
+            const expectedId = expectedHostedStatusIdRef.current;
             if (
               roleRef.current === null ||
               hostedSelectionRef.current !== null ||
-              (refusedSession !== undefined && refusedSession !== msg.status.sessionId) ||
+              hostedDeletionRef.current !== null ||
+              (expectedId !== undefined && expectedId !== msg.status.sessionId) ||
               !confirmHostedSession(msg.status.sessionId)
             ) break;
-            refusedHostedSessionRef.current = undefined;
+            expectedHostedStatusIdRef.current = undefined;
             if (!sessionReadyRef.current) {
               if (changedSession) setMessages([]);
               clearSessionActivity();
@@ -1187,7 +1243,6 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     [
       appendEntry,
       canListSessions,
-      clearBinding,
       clearSessionActivity,
       closeExecutionDetail,
       clearCompactionNotices,
@@ -1208,6 +1263,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       markCurrent,
       noteSessionReady,
       readRewrittenTranscript,
+      recheckHostedBinding,
       openAgentSwitcher,
       openSettings,
       refreshSettings,
@@ -1252,7 +1308,8 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           noteSessionReady(false);
           setBindingTimedOut(false);
           hostedSelectionRef.current = null;
-          refusedHostedSessionRef.current = undefined;
+          hostedDeletionRef.current = null;
+          expectedHostedStatusIdRef.current = undefined;
           setOwnDriverId(null);
           clearSessionActivity();
         }
