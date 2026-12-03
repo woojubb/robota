@@ -55,8 +55,17 @@ export function legacyAttachmentTitleInput(
   if (modelInput === displayInput) return undefined;
   const start = modelInput.lastIndexOf(ATTACHMENT_ENVELOPE);
   if (start >= 0) {
-    const names = legacyFileNames(modelInput.slice(start + ATTACHMENT_ENVELOPE.length));
-    if (names === undefined) return undefined;
+    if (
+      displayInput?.lastIndexOf(ATTACHMENT_ENVELOPE) === start &&
+      modelInput.startsWith(displayInput)
+    )
+      return undefined;
+    const payload = modelInput.slice(start + ATTACHMENT_ENVELOPE.length);
+    if (!payload.startsWith('[') || !payload.endsWith(']')) return undefined;
+    // A verified old wrapper is enough to hide its preview. Recover its title only if the
+    // filename list is still valid and matches what the person was shown before any redaction.
+    const names = legacyFileNames(payload);
+    if (names === undefined) return '';
     const input = modelInput.slice(0, start);
     return input !== ATTACHMENT_ONLY_PROMPT &&
       displayInput === input + LEGACY_DISPLAY_SUFFIX + names

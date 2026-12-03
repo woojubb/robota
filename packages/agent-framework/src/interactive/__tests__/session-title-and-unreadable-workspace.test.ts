@@ -219,6 +219,28 @@ describe('session title', () => {
     });
   });
 
+  it('keeps the preview hidden if redaction invalidates a legacy filename but keeps the envelope', () => {
+    const store = new NodeSessionStore(newStoreDir(), { sealing: 'plain' });
+    const question = 'Read the selected text';
+    const oldName = `A-${'b'.repeat(174)}.txt`;
+    const redactedName = oldName.replace('A', '[forgotten]');
+    const model = legacyModelPrompt(question).replace(FILE_NAME, redactedName);
+    store.save(
+      record({
+        messages: [createUserMessage(model), createAssistantMessage(FILE_CONTENT)],
+        history: [
+          messageToHistoryEntry(
+            createUserMessage(`${question}\n\nAttached files: ${redactedName}`),
+          ),
+        ],
+      }),
+    );
+    expect(listResumableSessionSummaries(store, '/work/project')[0]).toMatchObject({
+      title: 'New session',
+      preview: '',
+    });
+  });
+
   it('keeps ordinary previews but suppresses them when a later turn includes a selected file', () => {
     const store = new NodeSessionStore(newStoreDir(), { sealing: 'plain' });
     const first = createUserMessage('First question');
