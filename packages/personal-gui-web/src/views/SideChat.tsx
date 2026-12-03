@@ -1,7 +1,7 @@
 import { SessionSurface, useWsSession } from '@robota-sdk/agent-ui-web/client';
 import { useEffect, useRef, useState } from 'react';
 
-import { Button, inputClass } from './ui.js';
+import { Button, errorText, inputClass, Notice } from './ui.js';
 
 import type { IConversationMessage, TConversationEntry } from '@robota-sdk/agent-ui-web/client';
 
@@ -56,6 +56,8 @@ export function recentTurns(messages: readonly TConversationEntry[]): string | u
 export function SideChat({
   wsUrl,
   resumeId,
+  mainSessionId,
+  canBringBack = true,
   context,
   onStarted,
   onBringBack,
@@ -65,6 +67,10 @@ export function SideChat({
   readonly wsUrl: string;
   /** The side chat to reopen; a new one starts when absent. */
   readonly resumeId?: string;
+  /** Keep the side panel from driving the same session as the main panel. */
+  readonly mainSessionId?: string;
+  /** Whether the main panel can receive a message for the chat this side chat came from. */
+  readonly canBringBack?: boolean;
   /** The main chat's latest turns, offered to a new side chat. */
   readonly context?: string;
   /**
@@ -76,51 +82,86 @@ export function SideChat({
   readonly onClose: () => void;
   readonly onOpenModelSettings: () => void;
 }): React.ReactElement {
-  const side = useWsSession(wsUrl);
-  const started = useRef(false);
-  const compact = useRef(false);
+  const side = useWsSession(wsUrl, { restoreSession: false });
+  const target = useRef(resumeId);
+  const attemptedEpoch = useRef<number | undefined>(undefined);
+  const [confirmed, setConfirmed] = useState<{ sessionId: string; epoch: number }>();
+  const [failure, setFailure] = useState<{ message: string; epoch: number }>();
   const [question, setQuestion] = useState('');
   const [withContext, setWithContext] = useState(context !== undefined);
-  // Set once the first message is sent; the session id is read from a listing that arrives after it.
-  const pending = useRef<{ title: string; listing: unknown } | undefined>(undefined);
   const [asked, setAsked] = useState(false);
-  // The panel is narrow: the side chat's own chat list stays closed (it is this connection's alone).
+  const [naming, setNaming] = useState<string | undefined>(undefined);
+
+  const { boundSessionId, connectionEpoch, selectSession, status } = side;
   useEffect(() => {
-    if (compact.current || side.status !== 'connected') return;
-    compact.current = true;
-    side.setSessionSidebarOpen(false);
-  }, [side.status, side.setSessionSidebarOpen]);
-  useEffect(() => {
-    if (started.current || side.status !== 'connected') return;
-    if (resumeId !== undefined) {
-      started.current = true;
-      side.switchSession(resumeId);
-    } else if (side.newSession !== undefined) {
-      started.current = true;
-      side.newSession();
-    }
-  }, [side.status, side.newSession, side.switchSession, resumeId]);
-  useEffect(() => {
-    const waiting = pending.current;
-    const listing = side.sessionListing;
-    if (waiting === undefined || listing === null || listing === waiting.listing) return;
-    pending.current = undefined;
-    void onStarted(listing.currentSessionId, waiting.title).then((kept) => {
-      if (kept !== undefined) setNaming(kept);
-    });
-  }, [side.sessionListing, onStarted]);
-  const answer = lastAnswer(side.messages);
+    if (
+      status !== 'connected' ||
+      boundSessionId === null ||
+      attemptedEpoch.current === connectionEpoch
+    )
+      return;
+    if (target.current !== undefined && target.current === mainSessionId) return;
+    attemptedEpoch.current = connectionEpoch;
+    void selectSession(target.current).then(
+      (sessionId) => {
+        if (attemptedEpoch.current !== connectionEpoch) return;
+        target.current = sessionId;
+        setConfirmed({ sessionId, epoch: connectionEpoch });
+      },
+      (error: unknown) => {
+        if (attemptedEpoch.current === connectionEpoch)
+          setFailure({ message: errorText(error), epoch: connectionEpoch });
+      },
+    );
+  }, [boundSessionId, connectionEpoch, mainSessionId, selectSession, status]);
+
+  const sessionId =
+    status === 'connected' &&
+    confirmed?.epoch === connectionEpoch &&
+    confirmed.sessionId === boundSessionId &&
+    confirmed.sessionId === side.sessionStatus?.sessionId &&
+    confirmed.sessionId !== mainSessionId
+      ? confirmed.sessionId
+      : undefined;
+  const mayUseSession = (): boolean => sessionId !== undefined && side.isBoundToSession(sessionId);
+  const answer = sessionId === undefined ? undefined : lastAnswer(side.messages);
+  const overlap = target.current !== undefined && target.current === mainSessionId;
+  const bindingMoved =
+    status === 'connected' &&
+    confirmed?.epoch === connectionEpoch &&
+    boundSessionId !== null &&
+    confirmed.sessionId !== boundSessionId;
+  const selectionFailed =
+    status === 'connected'
+      ? failure?.epoch === connectionEpoch
+        ? failure.message
+        : side.sessionsError?.message
+      : undefined;
+  const error = overlap
+    ? 'This side chat is open in the main panel.'
+    : side.connectionLost
+      ? 'The connection to the side chat was lost.'
+      : bindingMoved
+        ? 'The connection moved away from the side chat.'
+        : selectionFailed;
+
   // Named after the question as the record kept it, rather than the quoted context its first
   // message starts with, once the first turn is over (a session busy with a turn is not renamed).
-  const [naming, setNaming] = useState<string | undefined>(undefined);
   const turnOver = answer !== undefined && !side.isThinking && side.activeTools.length === 0;
+  const { isBoundToSession, sendCommandSilently } = side;
   useEffect(() => {
-    if (naming === undefined || !turnOver) return;
+    if (
+      naming === undefined ||
+      !turnOver ||
+      sessionId === undefined ||
+      !isBoundToSession(sessionId)
+    )
+      return;
     setNaming(undefined);
     // The open session's own rename path; renaming it through the list would be overwritten.
-    side.sendCommandSilently('rename', `Side: ${naming.slice(0, 60)}`);
-  }, [naming, turnOver, side.sendCommandSilently]);
-  const starting = resumeId === undefined && !asked && side.messages.length === 0;
+    sendCommandSilently('rename', `Side: ${naming.slice(0, 60)}`);
+  }, [naming, turnOver, sessionId, isBoundToSession, sendCommandSilently]);
+  const starting = resumeId === undefined && !asked;
   return (
     <aside
       aria-label="Side chat"
@@ -130,30 +171,47 @@ export function SideChat({
         <span className="text-[14px] font-semibold">Side chat</span>
         <span className="ml-auto flex gap-2">
           <Button
-            disabled={answer === undefined}
-            onClick={() => answer !== undefined && onBringBack(answer)}
+            disabled={answer === undefined || !canBringBack || !turnOver}
+            onClick={() => {
+              if (answer !== undefined && canBringBack && turnOver && mayUseSession())
+                onBringBack(answer);
+            }}
           >
             Bring back
           </Button>
           <Button onClick={onClose}>Close</Button>
         </span>
       </div>
-      {starting ? (
+      {sessionId === undefined ? (
+        <div className="flex flex-col items-start gap-3 p-4">
+          {error === undefined ? (
+            <Notice>{status === 'connected' ? 'Opening side chat…' : 'Connecting…'}</Notice>
+          ) : (
+            <>
+              <Notice tone="error">{error}</Notice>
+              {!overlap && <Button onClick={side.retryConnection}>Try again</Button>}
+            </>
+          )}
+        </div>
+      ) : starting ? (
         <form
           aria-label="Start a side chat"
           className="flex flex-col gap-3 p-4"
           onSubmit={(event) => {
             event.preventDefault();
             const asking = question.trim();
-            if (asking === '' || side.status !== 'connected') return;
+            if (asking === '' || !mayUseSession()) return;
             const prompt =
               withContext && context !== undefined
                 ? `${context}\n\nMy question: ${asking}`
                 : asking;
-            pending.current = { title: asking, listing: side.sessionListing };
             setAsked(true);
-            side.send({ type: 'submit', prompt });
-            side.requestSessions();
+            side.send({ type: 'submit', prompt, sessionId });
+            void onStarted(sessionId, asking)
+              .then((kept) => {
+                if (kept !== undefined) setNaming(kept);
+              })
+              .catch(() => undefined);
           }}
         >
           <label className="flex flex-col gap-1 text-[13px]">
@@ -176,7 +234,7 @@ export function SideChat({
             </label>
           )}
           <div>
-            <Button type="submit" tone="primary" disabled={side.status !== 'connected'}>
+            <Button type="submit" tone="primary" disabled={question.trim() === ''}>
               Ask
             </Button>
           </div>
@@ -184,9 +242,30 @@ export function SideChat({
       ) : (
         <div className="min-h-0 flex-1">
           <SessionSurface
-            state={side}
+            state={{
+              ...side,
+              send: (message) => {
+                if (!mayUseSession()) return;
+                side.send(
+                  message.type === 'submit'
+                    ? { ...message, sessionId: message.sessionId ?? sessionId }
+                    : message,
+                );
+              },
+              sendCommandSilently: (name, args) => {
+                if (mayUseSession()) side.sendCommandSilently(name, args);
+              },
+              answerPermission: (id, answer) => {
+                if (mayUseSession()) side.answerPermission(id, answer);
+              },
+              answerAsk: (id, answer) => {
+                if (mayUseSession()) side.answerAsk(id, answer);
+              },
+            }}
             surface="web"
             draftMode="volatile"
+            sessionNavigation={false}
+            browserTextAttachments
             onOpenModelSettings={onOpenModelSettings}
           />
         </div>

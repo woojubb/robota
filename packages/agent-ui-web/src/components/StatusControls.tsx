@@ -7,7 +7,11 @@ import { ConfirmDialog } from './Dialog.js';
 import { PopupMenu } from './PopupMenu.js';
 
 import type { IPopupMenuItem, IPopupMenuSection } from './PopupMenu.js';
-import type { TCommandCatalog, TModelListSnapshot, TSessionStatus } from '../hooks/session-client-types.js';
+import type {
+  TCommandCatalog,
+  TModelListSnapshot,
+  TSessionStatus,
+} from '../hooks/session-client-types.js';
 
 /**
  * The plain label for each effort selection. Kept in step with
@@ -143,14 +147,13 @@ export function StatusRow({
   const modelSections: IPopupMenuSection[] = [
     ...(modelList?.groups ?? []).map((group) => ({
       heading: group.providerLabel,
-      items: group.models.map(
-        (model): IPopupMenuItem => ({
-          key: model.id,
-          label: model.label,
-          checked: model.id === modelList?.currentModel && group.profileName === modelList?.currentProfile,
-          onSelect: () => onSilentCommand('model', model.id),
-        }),
-      ),
+      items: group.models.map((model): IPopupMenuItem => ({
+        key: model.id,
+        label: model.label,
+        checked:
+          model.id === modelList?.currentModel && group.profileName === modelList?.currentProfile,
+        onSelect: () => onSilentCommand('model', model.id),
+      })),
     })),
     {
       items: [
@@ -167,62 +170,60 @@ export function StatusRow({
     },
   ];
 
+  const availableModes = modeSubcommands(catalog);
   const modeSections: IPopupMenuSection[] = [
     {
-      items: modeSubcommands(catalog).map(
-        (sub): IPopupMenuItem => ({
-          key: sub.name,
-          label: sub.displayName ?? sub.name,
-          description: sub.description,
-          checked: sub.name === status?.permissionMode,
-          // Every mode but "Skip all checks" applies at once; that one opens a
-          // confirmation first (rendered below) instead of applying here directly.
-          onSelect:
-            sub.name === 'bypassPermissions'
-              ? () => setPendingBypassConfirm(true)
-              : () => onSilentCommand('mode', sub.name),
-        }),
-      ),
+      items: availableModes.map((sub): IPopupMenuItem => ({
+        key: sub.name,
+        label: sub.displayName ?? sub.name,
+        description: sub.description,
+        checked: sub.name === status?.permissionMode,
+        // Every mode but "Skip all checks" applies at once; that one opens a
+        // confirmation first (rendered below) instead of applying here directly.
+        onSelect:
+          sub.name === 'bypassPermissions'
+            ? () => setPendingBypassConfirm(true)
+            : () => onSilentCommand('mode', sub.name),
+      })),
     },
   ];
 
+  const effort = catalog?.commands.find((command) => command.name === 'effort');
+  const effortItems = (values: readonly TSessionStatus['effort'][]): IPopupMenuItem[] =>
+    values
+      .filter(
+        (value) =>
+          effort !== undefined &&
+          (effort.subcommands === undefined
+            ? effort.argumentHint !== undefined
+            : effort.subcommands.some((sub) => sub.name === value)),
+      )
+      .map((value): IPopupMenuItem => ({
+        key: value,
+        label: EFFORT_LEVEL_LABELS[value],
+        checked: value === status?.effort,
+        onSelect: () => onSilentCommand('effort', value),
+      }));
   const effortSections: IPopupMenuSection[] = [
-    {
-      items: EFFORT_PRIMARY.map(
-        (value): IPopupMenuItem => ({
-          key: value,
-          label: EFFORT_LEVEL_LABELS[value],
-          checked: value === status?.effort,
-          onSelect: () => onSilentCommand('effort', value),
-        }),
-      ),
-    },
-    {
-      heading: 'More',
-      items: EFFORT_MORE.map(
-        (value): IPopupMenuItem => ({
-          key: value,
-          label: EFFORT_LEVEL_LABELS[value],
-          checked: value === status?.effort,
-          onSelect: () => onSilentCommand('effort', value),
-        }),
-      ),
-    },
-  ];
+    { items: effortItems(EFFORT_PRIMARY) },
+    { heading: 'More', items: effortItems(EFFORT_MORE) },
+  ].filter((section) => section.items.length > 0);
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-0.5">
       {status ? (
         <>
-          <StatusChip
-            chipLabel="mode"
-            value={modeLabel(catalog, status.permissionMode)}
-            icon={<Shield {...ICON_PROPS} />}
-            connected={connected}
-            warning={status.permissionMode === 'bypassPermissions'}
-            menuLabel="Mode"
-            sections={modeSections}
-          />
+          {availableModes.length > 0 && (
+            <StatusChip
+              chipLabel="mode"
+              value={modeLabel(catalog, status.permissionMode)}
+              icon={<Shield {...ICON_PROPS} />}
+              connected={connected}
+              warning={status.permissionMode === 'bypassPermissions'}
+              menuLabel="Mode"
+              sections={modeSections}
+            />
+          )}
           <span className="ml-auto" />
           <StatusChip
             chipLabel="model"
@@ -233,14 +234,16 @@ export function StatusRow({
             sections={modelSections}
             onOpen={onRequestModelList}
           />
-          <StatusChip
-            chipLabel="effort"
-            value={EFFORT_LEVEL_LABELS[status.effort]}
-            icon={<Gauge {...ICON_PROPS} />}
-            connected={connected}
-            menuLabel="Effort"
-            sections={effortSections}
-          />
+          {effortSections.length > 0 && (
+            <StatusChip
+              chipLabel="effort"
+              value={EFFORT_LEVEL_LABELS[status.effort]}
+              icon={<Gauge {...ICON_PROPS} />}
+              connected={connected}
+              menuLabel="Effort"
+              sections={effortSections}
+            />
+          )}
         </>
       ) : (
         <span className="ml-auto px-2 text-[13px] text-subtle">…</span>

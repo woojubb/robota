@@ -33,6 +33,7 @@ export interface IWsTransportConfig {
   sessionDirectory?: ISessionMessageHandlerOptions['sessionDirectory'];
   /** Host-owned read/write for the GUI Settings screen, forwarded unchanged. */
   settingsReporter?: ISessionMessageHandlerOptions['settingsReporter'];
+  textAttachmentsEnabled?: boolean;
   /**
    * Gives each connection a binding of its own — its own session and its own directory view —
    * so one connection's switch moves only that connection. Released when the connection closes. When
@@ -112,6 +113,7 @@ type TConfiguredHandlerOptions = Pick<
   | 'storedSessionUsageReporter'
   | 'sessionDirectory'
   | 'settingsReporter'
+  | 'textAttachmentsEnabled'
 >;
 
 /** Project immutable transport attribution/reporters into each protocol handler. */
@@ -122,6 +124,7 @@ export function configuredWsHandlerOptions(config: IWsTransportConfig): TConfigu
     ...configuredUsageReporters(config),
     ...(config.sessionDirectory ? { sessionDirectory: config.sessionDirectory } : {}),
     ...(config.settingsReporter ? { settingsReporter: config.settingsReporter } : {}),
+    ...(config.textAttachmentsEnabled ? { textAttachmentsEnabled: true } : {}),
   };
 }
 

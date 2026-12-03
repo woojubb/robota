@@ -36,6 +36,7 @@ export class StoppedWakeSubmissionError extends Error {
  */
 export function publicTurnOptions(options: ISubmitOptions): ITurnOptions {
   return {
+    ...(options.textAttachments !== undefined ? { textAttachments: options.textAttachments } : {}),
     ...(options.signal !== undefined ? { signal: options.signal } : {}),
     ...(options.driverId !== undefined ? { driverId: options.driverId } : {}),
     ...(options.turnSource !== undefined ? { turnSource: options.turnSource } : {}),

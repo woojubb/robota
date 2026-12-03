@@ -465,6 +465,9 @@ export class SessionExecutionController {
       const traceContext = this.promptTraceContext(promptRoot);
       await this.skillRouter.validateTurnSkillActivations(turnId);
       await executePromptTurn(input, displayInput, rawInput, {
+        ...(turnOptions.textAttachments !== undefined && {
+          textAttachments: turnOptions.textAttachments,
+        }),
         providerErrorGuidance: this.callbacks.providerErrorGuidance,
         promptFileReferenceTag: this.callbacks.promptFileReferenceTag,
         turnSource: turnOptions.turnSource,

@@ -1,6 +1,13 @@
 import { useProductIdentity } from '../product-identity.js';
 import { ArrowUp, Paperclip, Square, Target, X } from 'lucide-react';
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { commandMenuFor } from '../hooks/command-menu.js';
 import type { ICommandMenuItem } from '../hooks/command-menu.js';
@@ -12,7 +19,9 @@ import {
   type IPickedFile,
 } from './composer-attachments.js';
 import { StatusRow } from './StatusControls.js';
+import { useBrowserAttachments } from './use-browser-attachments.js';
 
+import type { ITextAttachment } from '@robota-sdk/agent-interface/session';
 import type {
   IQueuedPrompt,
   TCommandCatalog,
@@ -92,7 +101,11 @@ function parseStoredDraft(raw: string | null): IStoredDraft {
   if (!raw) return EMPTY_DRAFT;
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object' && typeof (parsed as { text?: unknown }).text === 'string') {
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      typeof (parsed as { text?: unknown }).text === 'string'
+    ) {
       const attachments = (parsed as { attachments?: unknown }).attachments;
       return {
         text: (parsed as { text: string }).text,
@@ -136,7 +149,9 @@ const ComposerInstance = forwardRef<
   {
     /** Volatile drafts stay within this composer lifetime and never access persistent storage. */
     draftMode?: 'persistent' | 'volatile';
-    onSubmit: (prompt: string) => void;
+    onSubmit: (prompt: string, files?: readonly ITextAttachment[]) => void;
+    /** The current host accepts browser text files on the authenticated prompt channel. */
+    browserTextAttachments?: boolean;
     onCommand: (name: string, args?: string) => void;
     catalog: TCommandCatalog | null;
     status: TSessionStatus | null;
@@ -181,6 +196,7 @@ const ComposerInstance = forwardRef<
   {
     draftMode = 'persistent',
     onSubmit,
+    browserTextAttachments = false,
     onCommand,
     catalog,
     status,
@@ -198,18 +214,24 @@ const ComposerInstance = forwardRef<
   },
   ref,
 ): React.ReactElement {
-  const { identity, storage: { browserNamespace } } = useProductIdentity();
+  const {
+    identity,
+    storage: { browserNamespace },
+  } = useProductIdentity();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({ focus: () => textareaRef.current?.focus() }), []);
   const sessionId = status?.sessionId;
   const workspacePath = status?.workspace?.path;
+  const browserFiles = useBrowserAttachments(sessionId, browserTextAttachments && connected);
   const pickerGeneration = useRef(0);
   const [fileInputEpoch, setFileInputEpoch] = useState(0);
   const browserPickerOpen = useRef(false);
   useLayoutEffect(() => {
     pickerGeneration.current += 1;
     browserPickerOpen.current = false;
-    return () => { pickerGeneration.current += 1; };
+    return () => {
+      pickerGeneration.current += 1;
+    };
   }, [sessionId, workspacePath]);
   const invalidatePickers = (): void => {
     pickerGeneration.current += 1;
@@ -235,11 +257,16 @@ const ComposerInstance = forwardRef<
   const [attachments, setAttachmentsState] = useState<readonly IDraftAttachment[]>(
     () => stateRef.current.attachments,
   );
+  const legacyAttachments = browserTextAttachments ? [] : attachments;
+  const displayAttachments = [...legacyAttachments, ...browserFiles.files];
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   // The slash menu is disabled while disconnected — none of its commands could run.
-  const menu = dismissed || !connected ? null : commandMenuFor(catalog, draft);
+  const menu =
+    dismissed || !connected || browserFiles.files.length > 0
+      ? null
+      : commandMenuFor(catalog, draft);
   // The menu can hold more rows than fit in its scroll area — keyboard navigation (below)
   // must keep the highlighted row in view, not just move the highlight off-screen.
   const menuOptionRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -262,16 +289,20 @@ const ComposerInstance = forwardRef<
     if (value !== stateRef.current.text) resetMenu();
     stateRef.current = { ...stateRef.current, text: value };
     setDraftState(value);
-    if (draftMode === 'persistent') writeDraft(browserNamespace, sessionIdRef.current, stateRef.current);
+    if (draftMode === 'persistent')
+      writeDraft(browserNamespace, sessionIdRef.current, stateRef.current);
   };
   /** Attachment chips persist alongside the text, under the same per-session draft key. */
   const setAttachments = (
-    updater: readonly IDraftAttachment[] | ((current: readonly IDraftAttachment[]) => readonly IDraftAttachment[]),
+    updater:
+      | readonly IDraftAttachment[]
+      | ((current: readonly IDraftAttachment[]) => readonly IDraftAttachment[]),
   ): void => {
     const next = typeof updater === 'function' ? updater(stateRef.current.attachments) : updater;
     stateRef.current = { ...stateRef.current, attachments: next };
     setAttachmentsState(next);
-    if (draftMode === 'persistent') writeDraft(browserNamespace, sessionIdRef.current, stateRef.current);
+    if (draftMode === 'persistent')
+      writeDraft(browserNamespace, sessionIdRef.current, stateRef.current);
   };
   // A session switch shows THAT session's own saved draft, never what was typed for
   // another one. The session id becoming known for the very FIRST time (the fallback key was in use
@@ -304,14 +335,32 @@ const ComposerInstance = forwardRef<
   }, [browserNamespace, draftMode, sessionId]);
 
   const submit = (): void => {
-    if (!connected) return;
+    if (!connected || browserFiles.reading) return;
     const text = draft.trim();
-    if (!text && attachments.length === 0) return;
+    if (!text && displayAttachments.length === 0) return;
     invalidatePickers();
-    onSubmit(buildPromptWithAttachments(text, attachments));
-    setDraft('');
-    setAttachments([]);
-    setAttachmentNotice(null);
+    const clearDraft = (): void => {
+      setDraft('');
+      setAttachments([]);
+      setAttachmentNotice(null);
+    };
+    if (browserFiles.files.length > 0) {
+      void browserFiles
+        .send((files) => {
+          onSubmit(text || 'Review the attached files.', files);
+          clearDraft();
+        })
+        .then((notice) => {
+          if (notice) setAttachmentNotice(notice);
+        });
+      return;
+    }
+    try {
+      onSubmit(buildPromptWithAttachments(text, legacyAttachments));
+      clearDraft();
+    } catch (error) {
+      setAttachmentNotice(error instanceof Error ? error.message : 'Could not send the message.');
+    }
   };
   /** Evaluate every dropped/picked file in order, so a mixed batch attaches what it can. */
   const addCandidates = (candidates: readonly ICandidateFile[]): void => {
@@ -333,7 +382,8 @@ const ComposerInstance = forwardRef<
     if (added.length > 0) setAttachments((current) => [...current, ...added]);
     setAttachmentNotice(notice);
   };
-  const removeAttachment = (id: string): void => {
+  const removeAttachment = (id: string | number): void => {
+    if (typeof id === 'number') return browserFiles.remove(id);
     setAttachments((current) => current.filter((a) => a.id !== id));
   };
   const toCandidateFromFile = (file: File): ICandidateFile => ({
@@ -346,13 +396,17 @@ const ComposerInstance = forwardRef<
   useEffect(() => {
     const input = fileInputRef.current;
     if (!input) return;
-    const cancel = (): void => { browserPickerOpen.current = false; };
+    const cancel = (): void => {
+      browserPickerOpen.current = false;
+    };
     input.addEventListener('cancel', cancel);
-    return () => { input.removeEventListener('cancel', cancel); };
+    return () => {
+      input.removeEventListener('cancel', cancel);
+    };
   }, [sessionId, workspacePath, fileInputEpoch]);
   const handleAttachClick = (): void => {
     if (!connected) return;
-    if (pickFiles) {
+    if (!browserTextAttachments && pickFiles) {
       const generation = pickerGeneration.current;
       pickFiles()
         .then((picked) => {
@@ -376,7 +430,11 @@ const ComposerInstance = forwardRef<
     browserPickerOpen.current = false;
     const files = Array.from(event.target.files ?? []);
     event.target.value = ''; // allow picking the same (rejected) file again after fixing it
-    addCandidates(files.map(toCandidateFromFile));
+    addFiles(files);
+  };
+  const addFiles = (files: readonly File[]): void => {
+    if (browserTextAttachments) setAttachmentNotice(browserFiles.add(files));
+    else addCandidates(files.map(toCandidateFromFile));
   };
   const dragDepthRef = useRef(0);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
@@ -401,7 +459,7 @@ const ComposerInstance = forwardRef<
     event.preventDefault();
     dragDepthRef.current = 0;
     setIsDraggingFiles(false);
-    addCandidates(Array.from(event.dataTransfer?.files ?? []).map(toCandidateFromFile));
+    addFiles(Array.from(event.dataTransfer?.files ?? []));
   };
   /** Choosing a command from the menu, by mouse or by keyboard (`acceptMenu` below). */
   const chooseMenuItem = (item: ICommandMenuItem): void => {
@@ -444,7 +502,9 @@ const ComposerInstance = forwardRef<
       {/* The drop target is announced even to someone who cannot drag a file —
           the attach button beside the textarea is how they reach the same result. */}
       <p id="composer-attach-hint" className="sr-only">
-        Drag files here, or use Attach files, to add them to your message.
+        {browserTextAttachments
+          ? 'Attach UTF-8 text files. Up to 64 KB per file and 256 KB per message. The model receives them when you send the message.'
+          : 'Drag files here, or use Attach files, to add them to your message.'}
       </p>
       {isDraggingFiles && (
         <div
@@ -463,9 +523,7 @@ const ComposerInstance = forwardRef<
         >
           <span className="min-w-0 flex-1 truncate text-muted-foreground">
             Queued: {queued.text}
-            {queued.count > 1 && (
-              <span className="text-subtle"> and {queued.count - 1} more</span>
-            )}
+            {queued.count > 1 && <span className="text-subtle"> and {queued.count - 1} more</span>}
           </span>
           {queued.count === 1 ? (
             <>
@@ -505,7 +563,8 @@ const ComposerInstance = forwardRef<
             // "Commands" then "Skills" — a header appears once, above the first row of
             // its group (the menu always lists every command before every skill, so a group's rows
             // are contiguous).
-            const showGroupHeader = index === 0 || menuGroupLabel(menu[index - 1]!) !== menuGroupLabel(item);
+            const showGroupHeader =
+              index === 0 || menuGroupLabel(menu[index - 1]!) !== menuGroupLabel(item);
             return (
               <div key={`${item.kind}:${item.name}`}>
                 {showGroupHeader && (
@@ -551,22 +610,25 @@ const ComposerInstance = forwardRef<
           submit();
         }}
       >
-        {attachments.length > 0 && (
-          <ul
-            aria-label="attachments"
-            className="mb-1.5 flex flex-wrap gap-1.5 px-1 pt-0.5"
-          >
-            {attachments.map((attachment) => (
+        {displayAttachments.length > 0 && (
+          <ul aria-label="attachments" className="mb-1.5 flex flex-wrap gap-1.5 px-1 pt-0.5">
+            {displayAttachments.map((attachment) => (
               <li
                 key={attachment.id}
-                title={attachment.relativePath}
+                title={'relativePath' in attachment ? attachment.relativePath : attachment.name}
                 className="flex max-w-full items-center gap-1.5 rounded-lg bg-raised px-2 py-1 text-[12.5px] text-muted-foreground"
               >
-                <Paperclip size={12} strokeWidth={1.75} aria-hidden="true" className="flex-shrink-0" />
+                <Paperclip
+                  size={12}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                  className="flex-shrink-0"
+                />
                 <span className="max-w-[180px] truncate">{attachment.name}</span>
                 <button
                   type="button"
                   aria-label={`Remove ${attachment.name}`}
+                  disabled={browserFiles.reading}
                   onClick={() => removeAttachment(attachment.id)}
                   className="flex-shrink-0 rounded-full p-0.5 hover:bg-hover hover:text-foreground"
                 >
@@ -577,7 +639,11 @@ const ComposerInstance = forwardRef<
           </ul>
         )}
         {attachmentNotice && (
-          <p role="status" aria-live="polite" className="mb-1.5 px-1.5 text-[12.5px] text-muted-foreground">
+          <p
+            role="status"
+            aria-live="polite"
+            className="mb-1.5 px-1.5 text-[12.5px] text-muted-foreground"
+          >
             {attachmentNotice}
           </p>
         )}
@@ -597,6 +663,7 @@ const ComposerInstance = forwardRef<
           aria-describedby="composer-attach-hint"
           rows={1}
           value={draft}
+          readOnly={browserFiles.reading}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             // An Enter that only finishes an IME (Korean/Japanese/Chinese) composition must
@@ -643,8 +710,18 @@ const ComposerInstance = forwardRef<
             aria-label="Attach files"
             // The attach button follows the same disconnected rule as the status
             // chips and the `/` menu — a short "Reconnecting…" tooltip in place of its usual one.
-            title={connected ? 'Attach files' : 'Reconnecting…'}
-            disabled={!connected}
+            title={
+              connected
+                ? browserTextAttachments
+                  ? 'Attach UTF-8 text files (64 KB each)'
+                  : 'Attach files'
+                : 'Reconnecting…'
+            }
+            disabled={
+              !connected ||
+              browserFiles.reading ||
+              (browserTextAttachments && sessionId === undefined)
+            }
             onClick={handleAttachClick}
             className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-hover hover:text-foreground disabled:text-subtle disabled:hover:bg-transparent"
           >
@@ -663,7 +740,11 @@ const ComposerInstance = forwardRef<
             type={running ? 'button' : 'submit'}
             onClick={running ? onStop : undefined}
             // Stop is unavailable while disconnected too: an abort could not reach the host either.
-            disabled={!connected || (!running && !draft.trim() && attachments.length === 0)}
+            disabled={
+              !connected ||
+              browserFiles.reading ||
+              (!running && !draft.trim() && displayAttachments.length === 0)
+            }
             aria-description={connected ? undefined : 'Not connected'}
             className="ml-1 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-all hover:opacity-85 disabled:bg-raised disabled:text-subtle"
           >
@@ -683,9 +764,10 @@ const ComposerInstance = forwardRef<
 /** Volatile state belongs to one session and never crosses a mode or session boundary. */
 export const Composer = forwardRef<IComposerHandle, React.ComponentProps<typeof ComposerInstance>>(
   function Composer(props, ref) {
-    const key = props.draftMode === 'volatile'
-      ? JSON.stringify(['volatile', props.status?.sessionId ?? null])
-      : 'persistent';
+    const key =
+      props.draftMode === 'volatile'
+        ? JSON.stringify(['volatile', props.status?.sessionId ?? null])
+        : 'persistent';
     return <ComposerInstance {...props} key={key} ref={ref} />;
   },
 );

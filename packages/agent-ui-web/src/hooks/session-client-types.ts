@@ -214,6 +214,8 @@ export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
   commandCatalog: TCommandCatalog | null;
   /** Null until the session has answered; refreshed after every command and turn. */
   sessionStatus: TSessionStatus | null;
+  /** Verifies the live connection before an action that must stay bound to one session. */
+  isBoundToSession?: (sessionId: string) => boolean;
   /**
    * The models the model control's pop-up menu offers. Null until requested — the
    * menu asks for it when it opens (or refreshes it) rather than every surface fetching it eagerly.

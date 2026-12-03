@@ -1,3 +1,4 @@
+import type { ITextAttachment } from '@robota-sdk/agent-interface/session';
 import type {
   IToolAppView,
   IToolExecutionResult,
@@ -101,7 +102,12 @@ export type TWireExecutionResult = Omit<IExecutionResult, 'history'>;
 
 /** Inbound message from client to server. */
 export type TClientMessage =
-  | { type: 'submit'; prompt: string }
+  | {
+      type: 'submit';
+      prompt: string;
+      sessionId?: string;
+      textAttachments?: readonly ITextAttachment[];
+    }
   // `requestId` is echoed on the command's `command_result` or `protocol_error`, so a client with
   // several commands in flight knows which one each answer settles.
   | { type: 'command'; name: string; args?: string; requestId?: string }

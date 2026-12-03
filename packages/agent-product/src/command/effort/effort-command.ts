@@ -1,5 +1,9 @@
 import { MODEL_EFFORT_VALUES, selectAction } from '@robota-sdk/agent-core';
-import { EFFORT_LEVEL_LABELS, parseModelEffort, resolveModelEffort } from '@robota-sdk/agent-framework';
+import {
+  EFFORT_LEVEL_LABELS,
+  parseModelEffort,
+  resolveModelEffort,
+} from '@robota-sdk/agent-framework';
 
 import type {
   ICommandHostAdapterAccess,
@@ -11,8 +15,19 @@ import type {
   TEffortSelection,
 } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
+import type { IModelEffortCapability } from '@robota-sdk/agent-core';
 
 const EFFORT_SELECTIONS: readonly TEffortSelection[] = ['auto', ...MODEL_EFFORT_VALUES];
+
+export function effortChoices(
+  capability: IModelEffortCapability | null | undefined,
+): readonly TEffortSelection[] {
+  if (capability === undefined) return EFFORT_SELECTIONS;
+  if (capability === null || !capability.supportedEfforts.includes(capability.defaultEffort)) {
+    return [];
+  }
+  return ['auto', ...capability.supportedEfforts];
+}
 
 /**
  * Re-exported for callers already importing it from here; the canonical definition moved
@@ -39,6 +54,7 @@ function formatEffortMessage(resolution: {
 
 async function askForEffort(
   context: ICommandHostUserInteraction,
+  choices: readonly TEffortSelection[],
 ): Promise<TEffortSelection | undefined> {
   const interaction = context.getUserInteraction();
   if (interaction === undefined) return undefined;
@@ -46,7 +62,7 @@ async function askForEffort(
     selectAction(
       'effort',
       'Select model effort',
-      EFFORT_SELECTIONS.map((value) => ({ value, label: EFFORT_LEVEL_LABELS[value] })),
+      choices.map((value) => ({ value, label: EFFORT_LEVEL_LABELS[value] })),
     ),
   );
   const selected = response.type === 'answer' ? response.values[0] : undefined;
@@ -55,13 +71,14 @@ async function askForEffort(
 
 function readCurrentResolution(
   context: ICommandHostAdapterAccess & ICommandHostSessionAccess,
+  capability?: IModelEffortCapability,
 ): IModelEffortResolution {
   const adapter = context.getCommandHostAdapters?.().effort;
   if (adapter !== undefined) return adapter.getResolution();
   const selection = context.getSession().getModelEffort();
   return resolveModelEffort({
     command: selection,
-    modelDefault: selection === 'auto' ? 'high' : selection,
+    modelDefault: capability?.defaultEffort ?? (selection === 'auto' ? 'high' : selection),
   });
 }
 
@@ -90,21 +107,32 @@ export async function executeEffortCommand(
     ICommandHostUserInteraction &
     ICommandHostWorkspace,
   args: string,
+  capability?: IModelEffortCapability | null,
 ): Promise<ICommandResult> {
+  const choices = effortChoices(capability);
+  if (choices.length === 0) {
+    return { message: 'This model uses its default effort.', success: args.trim() === '' };
+  }
   let selection: TEffortSelection | undefined;
   try {
     selection = parseModelEffort(args.trim() || undefined, '/effort');
-    if (selection === undefined) selection = await askForEffort(context);
+    if (selection === undefined) selection = await askForEffort(context, choices);
   } catch (error) {
     return { message: error instanceof Error ? error.message : String(error), success: false };
   }
 
-  const current = readCurrentResolution(context);
+  const current = readCurrentResolution(context, capability ?? undefined);
   if (selection === undefined) {
     return {
       message: formatEffortMessage(current),
       success: true,
       data: { effort: current },
+    };
+  }
+  if (!choices.includes(selection)) {
+    return {
+      message: `This model supports these effort levels: ${choices.join(', ')}.`,
+      success: false,
     };
   }
 
@@ -113,7 +141,10 @@ export async function executeEffortCommand(
   try {
     resolution =
       adapter === undefined
-        ? resolveModelEffort({ command: selection, modelDefault: current.effective })
+        ? resolveModelEffort({
+            command: selection,
+            modelDefault: capability?.defaultEffort ?? current.effective,
+          })
         : await adapter.apply(selection, context.getSession());
     if (adapter === undefined) {
       await context.getSession().applyModelOptions({ effort: selection });

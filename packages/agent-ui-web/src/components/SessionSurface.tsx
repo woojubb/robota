@@ -107,10 +107,12 @@ export function SessionSurface({
   state,
   surface,
   personalUsageEnabled: personalUsageRequested = false,
+  sessionNavigation = true,
   draftMode = 'persistent',
   onReconnect,
   pickFiles,
   getPathForFile,
+  browserTextAttachments = false,
   onOpenMemoryInEditor,
   onOpenModelSettings,
   appViewSandboxUrl,
@@ -119,6 +121,8 @@ export function SessionSurface({
   surface?: string;
   /** Desktop shells opt in; embedded/session-only surfaces keep their existing chat-only contract. */
   personalUsageEnabled?: boolean;
+  /** A panel bound to one conversation can hide the shared session directory controls. */
+  sessionNavigation?: boolean;
   /** Secure desktop discards unsent text and attachment paths when the session closes. */
   draftMode?: 'persistent' | 'volatile';
   /**
@@ -130,6 +134,8 @@ export function SessionSurface({
   pickFiles?: () => Promise<readonly IPickedFile[]>;
   /** Forwarded to the composer's drag-and-drop — present only on the desktop app. */
   getPathForFile?: (file: File) => string;
+  /** Enable browser File uploads only for a matching host that accepts them. */
+  browserTextAttachments?: boolean;
   /**
    * The Project panel's memory "Open in editor" action — present only when the host can open a file
    * in an external editor (the desktop app). Absent in the browser, where the action
@@ -189,6 +195,7 @@ export function SessionSurface({
   const setupRequired = state.sessionStatus?.setupRequired === true;
   // Switching, starting, renaming and deleting sessions are driver actions: an observer has no sidebar.
   const hasSessionList =
+    sessionNavigation &&
     !readOnly &&
     ((state.sessionListing ?? null) !== null || state.sessionsError?.code === 'list_failed');
   const sidebarOpen = hasSessionList && state.sessionSidebarOpen;
@@ -394,6 +401,7 @@ export function SessionSurface({
                     queued={state.queuedPrompt}
                     pickFiles={pickFiles}
                     getPathForFile={getPathForFile}
+                    browserTextAttachments={browserTextAttachments}
                     onCancelQueue={() => {
                       state.send({ type: 'cancel-queue' });
                       // No push confirms a cleared queue (unlike a resolved prompt); ask, so the row
@@ -411,7 +419,28 @@ export function SessionSurface({
                     onManageProviders={
                       onOpenModelSettings ?? (() => state.openSettings('providers'))
                     }
-                    onSubmit={(prompt) => {
+                    onSubmit={(prompt, textAttachments) => {
+                      if (
+                        textAttachments !== undefined ||
+                        (browserTextAttachments && !prompt.startsWith('/'))
+                      ) {
+                        const sessionId = state.sessionStatus?.sessionId;
+                        if (
+                          sessionId === undefined ||
+                          state.isBoundToSession?.(sessionId) !== true
+                        ) {
+                          throw new Error(
+                            'The active chat changed. Send the message in the intended chat.',
+                          );
+                        }
+                        state.send({
+                          type: 'submit',
+                          prompt,
+                          sessionId,
+                          ...(textAttachments !== undefined && { textAttachments }),
+                        });
+                        return;
+                      }
                       if (!prompt.startsWith('/')) {
                         state.send({ type: 'submit', prompt });
                         return;

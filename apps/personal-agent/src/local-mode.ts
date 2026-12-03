@@ -200,6 +200,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       maxRetries: 0,
       driverId: 'local:web',
       surface: 'browser',
+      textAttachmentsEnabled: true,
       sessionBinder: directory,
     });
     const registry = new TransportRegistry(createMemoryTransportSettingsRepository());
