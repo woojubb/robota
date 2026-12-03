@@ -107,10 +107,13 @@ export function SessionSurface({
   state,
   surface,
   personalUsageEnabled: personalUsageRequested = false,
+  sessionNavigation = true,
   draftMode = 'persistent',
   onReconnect,
   pickFiles,
   getPathForFile,
+  browserTextAttachments = false,
+  sessionBoundComposer = false,
   onOpenMemoryInEditor,
   onOpenModelSettings,
   appViewSandboxUrl,
@@ -119,6 +122,8 @@ export function SessionSurface({
   surface?: string;
   /** Desktop shells opt in; embedded/session-only surfaces keep their existing chat-only contract. */
   personalUsageEnabled?: boolean;
+  /** A panel bound to one conversation can hide the shared session directory controls. */
+  sessionNavigation?: boolean;
   /** Secure desktop discards unsent text and attachment paths when the session closes. */
   draftMode?: 'persistent' | 'volatile';
   /**
@@ -130,6 +135,10 @@ export function SessionSurface({
   pickFiles?: () => Promise<readonly IPickedFile[]>;
   /** Forwarded to the composer's drag-and-drop — present only on the desktop app. */
   getPathForFile?: (file: File) => string;
+  /** Enable browser File uploads only for a matching host that accepts them. */
+  browserTextAttachments?: boolean;
+  /** Keep this product's composer commands and prompts on the chat shown to the user. */
+  sessionBoundComposer?: boolean;
   /**
    * The Project panel's memory "Open in editor" action — present only when the host can open a file
    * in an external editor (the desktop app). Absent in the browser, where the action
@@ -143,6 +152,21 @@ export function SessionSurface({
 }): React.ReactElement {
   // An observer sees the session but changes nothing; the host stays the authority, this is presentation.
   const readOnly = state.role === 'observe';
+  const composerSessionId = sessionBoundComposer ? state.sessionStatus?.sessionId : undefined;
+  const sendComposerCommand = (name: string, args?: string, silent = false): void => {
+    if (sessionBoundComposer && composerSessionId === undefined) return;
+    if (silent) {
+      if (composerSessionId === undefined) state.sendCommandSilently(name, args);
+      else state.sendCommandSilently(name, args, composerSessionId);
+    } else {
+      state.send({
+        type: 'command',
+        name,
+        ...(args ? { args } : {}),
+        ...(composerSessionId !== undefined && { sessionId: composerSessionId }),
+      });
+    }
+  };
   const [view, setView] = useState<TSessionView>('chat');
   const { identity } = useProductIdentity();
   const appViewHost = useMemo(
@@ -189,6 +213,7 @@ export function SessionSurface({
   const setupRequired = state.sessionStatus?.setupRequired === true;
   // Switching, starting, renaming and deleting sessions are driver actions: an observer has no sidebar.
   const hasSessionList =
+    sessionNavigation &&
     !readOnly &&
     ((state.sessionListing ?? null) !== null || state.sessionsError?.code === 'list_failed');
   const sidebarOpen = hasSessionList && state.sessionSidebarOpen;
@@ -388,30 +413,70 @@ export function SessionSurface({
                     draftMode={draftMode}
                     catalog={state.commandCatalog ?? null}
                     status={state.sessionStatus ?? null}
-                    connected={state.status === 'connected'}
+                    connected={
+                      state.status === 'connected' &&
+                      (!sessionBoundComposer || composerSessionId !== undefined)
+                    }
                     running={state.isThinking}
-                    onStop={() => state.send({ type: 'abort' })}
+                    onStop={() =>
+                      state.send({
+                        type: 'abort',
+                        ...(composerSessionId !== undefined && { sessionId: composerSessionId }),
+                      })
+                    }
                     queued={state.queuedPrompt}
                     pickFiles={pickFiles}
                     getPathForFile={getPathForFile}
-                    onCancelQueue={() => {
-                      state.send({ type: 'cancel-queue' });
+                    browserTextAttachments={browserTextAttachments}
+                    onCancelQueue={(edit) => {
+                      if (sessionBoundComposer) {
+                        const pendingRevision = state.queuedPrompt?.revision;
+                        if (composerSessionId === undefined || pendingRevision === undefined)
+                          return;
+                        state.send({
+                          type: 'cancel-queue',
+                          sessionId: composerSessionId,
+                          pendingRevision,
+                          ...(edit === true && { edit }),
+                        });
+                      } else {
+                        state.send({ type: 'cancel-queue' });
+                      }
                       // No push confirms a cleared queue (unlike a resolved prompt); ask, so the row
                       // reliably disappears instead of trusting the clear went through.
                       state.send({ type: 'get-pending' });
                     }}
-                    onCommand={(name, args) =>
-                      state.send({ type: 'command', name, ...(args ? { args } : {}) })
-                    }
+                    onCommand={sendComposerCommand}
                     {...(onOpenModelSettings === undefined && {
                       modelList: state.modelList,
                       onRequestModelList: () => state.requestModelList(),
                     })}
-                    onSilentCommand={(name, args) => state.sendCommandSilently(name, args)}
+                    onSilentCommand={(name, args) => sendComposerCommand(name, args, true)}
                     onManageProviders={
                       onOpenModelSettings ?? (() => state.openSettings('providers'))
                     }
-                    onSubmit={(prompt) => {
+                    onSubmit={(prompt, textAttachments) => {
+                      if (
+                        textAttachments !== undefined ||
+                        (sessionBoundComposer && !prompt.startsWith('/'))
+                      ) {
+                        const sessionId = state.sessionStatus?.sessionId;
+                        if (
+                          sessionId === undefined ||
+                          state.isBoundToSession?.(sessionId) !== true
+                        ) {
+                          throw new Error(
+                            'The active chat changed. Send the message in the intended chat.',
+                          );
+                        }
+                        state.send({
+                          type: 'submit',
+                          prompt,
+                          sessionId,
+                          ...(textAttachments !== undefined && { textAttachments }),
+                        });
+                        return;
+                      }
                       if (!prompt.startsWith('/')) {
                         state.send({ type: 'submit', prompt });
                         return;
@@ -419,7 +484,7 @@ export function SessionSurface({
                       const [name, ...rest] = prompt.slice(1).trim().split(/\s+/u);
                       if (!name) return;
                       const args = rest.join(' ');
-                      state.send({ type: 'command', name, ...(args ? { args } : {}) });
+                      sendComposerCommand(name, args);
                     }}
                   />
                 )}

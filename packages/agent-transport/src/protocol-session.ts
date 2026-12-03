@@ -11,6 +11,7 @@ import type {
   ISessionExecutionWorkspace,
   ISessionProjectRead,
   ISessionPromptResolution,
+  ISessionQueueInspection,
   ISessionRuntimeTools,
   ISessionSelfPacedLoopControl,
   ISessionStatusRead,
@@ -43,7 +44,8 @@ export interface IProtocolSession
     // A driving surface that hosts an app view runs one runtime tool for it (`call-app-tool`) and
     // reads a finished call's view (`read-app-view`).
     ISessionRuntimeTools,
-    ISessionToolAppViews {}
+    ISessionToolAppViews,
+    Partial<ISessionQueueInspection> {}
 
 /**
  * A protocol session that ALSO answers the Project panel's reads. `Partial` (not a fourth

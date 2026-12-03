@@ -19,7 +19,28 @@ type TSessionDirectoryState = Pick<
 >;
 
 let requestCounter = 0;
-function nextRequestId(kind: 'sessions' | 'session_change' | 'session_rename' | 'session_delete'): string {
+const SESSION_SELECTION_TIMEOUT_MS = 15_000;
+
+interface IPendingSessionSelection {
+  readonly requestId: string;
+  readonly expectedSessionId: string | undefined;
+  readonly initialSessionId: string;
+  readonly resolve: (sessionId: string) => void;
+  readonly reject: (error: Error) => void;
+  readonly timeout: ReturnType<typeof setTimeout>;
+}
+
+export interface ISessionBindingAccess {
+  /** The current connection's binding. Its value is cleared when the connection drops. */
+  readonly boundSessionId: string | null;
+  /** Resolve only when this connection is confirmed on the requested or newly created session. */
+  selectSession(sessionId?: string): Promise<string>;
+  /** Synchronous guard for controls that act on a specific session. */
+  isBoundToSession(sessionId: string): boolean;
+}
+function nextRequestId(
+  kind: 'sessions' | 'session_change' | 'session_rename' | 'session_delete',
+): string {
   requestCounter += 1;
   return `${kind}_${requestCounter}_${Date.now()}`;
 }
@@ -35,7 +56,9 @@ function keepsSessionsLive(listing: TSessionListing): boolean {
  * the reload (and only that tab), so it carries the id across it. Namespaced so a page hosting other
  * state under the same origin does not collide.
  */
-function restoreSessionStorageKey(namespace: string): string { return `${namespace}.restoreSessionId`; }
+function restoreSessionStorageKey(namespace: string): string {
+  return `${namespace}.restoreSessionId`;
+}
 
 /**
  * Remember `sessionId` so a reload can switch back to it once the first session listing arrives (see
@@ -84,19 +107,27 @@ function initialSidebarOpen(): boolean {
 export function useSessionDirectoryState(
   send: (msg: TClientMessage) => void,
   isObserving: () => boolean,
-): TSessionDirectoryState & {
-  handleSessionsMessage: (msg: TServerMessage) => boolean;
-  /** Whether the host can list sessions, as far as its last answer says. */
-  canListSessions: () => boolean;
-  /** The host made `sessionId` current; show it as current until the fresh list arrives. */
-  markCurrent: (sessionId: string) => void;
-  /** The connection is (re)established: the next listing decides whether to go back. */
-  armRestore: () => void;
-} {
-  const { storage: { browserNamespace } } = useProductIdentity();
+  restoreSession: boolean,
+): TSessionDirectoryState &
+  ISessionBindingAccess & {
+    handleSessionsMessage: (msg: TServerMessage) => boolean;
+    /** Whether the host can list sessions, as far as its last answer says. */
+    canListSessions: () => boolean;
+    /** The host made `sessionId` current; show it as current until the fresh list arrives. */
+    markCurrent: (sessionId: string) => void;
+    /** The connection is (re)established: the next listing decides whether to go back. */
+    armRestore: () => void;
+    /** Discard state confirmed only on the previous connection. */
+    clearBinding: () => void;
+    refuseSelection: (message: string, requestId?: string) => void;
+  } {
+  const {
+    storage: { browserNamespace },
+  } = useProductIdentity();
   const [sessionListing, setSessionListing] = useState<TSessionListing | null>(null);
   const [sessionsError, setSessionsError] = useState<TSessionsError | null>(null);
   const [sessionSidebarOpen, setSessionSidebarOpen] = useState(initialSidebarOpen);
+  const [boundSessionId, setBoundSessionId] = useState<string | null>(null);
   const latestRequestRef = useRef<string | null>(null);
   const notAvailableRef = useRef(false);
 
@@ -108,7 +139,58 @@ export function useSessionDirectoryState(
   // The host answers a switch to the current session with nothing; asking it would leave the
   // surface waiting for a reply that never comes.
   const currentIdRef = useRef<string | null>(null);
-  currentIdRef.current = sessionListing?.currentSessionId ?? null;
+  const pendingSelection = useRef<IPendingSessionSelection | undefined>(undefined);
+  const noteBinding = useCallback((sessionId: string): void => {
+    currentIdRef.current = sessionId;
+    setBoundSessionId(sessionId);
+  }, []);
+  const isBoundToSession = useCallback(
+    (sessionId: string): boolean => currentIdRef.current === sessionId,
+    [],
+  );
+  const refuseSelection = useCallback((message: string, requestId?: string): void => {
+    const pending = pendingSelection.current;
+    if (!pending || (requestId !== undefined && pending.requestId !== requestId)) return;
+    pendingSelection.current = undefined;
+    clearTimeout(pending.timeout);
+    pending.reject(new Error(message));
+  }, []);
+  const selectSession = useCallback(
+    (sessionId?: string): Promise<string> => {
+      const initialSessionId = currentIdRef.current;
+      if (initialSessionId === null || isObserving())
+        return Promise.reject(new Error('This connection cannot select a session yet.'));
+      if (pendingSelection.current !== undefined)
+        return Promise.reject(new Error('Another session change is already in progress.'));
+      if (sessionId === initialSessionId) return Promise.resolve(sessionId);
+      const requestId = nextRequestId('session_change');
+      return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          refuseSelection('The host did not confirm the side chat.', requestId);
+        }, SESSION_SELECTION_TIMEOUT_MS);
+        pendingSelection.current = {
+          requestId,
+          expectedSessionId: sessionId,
+          initialSessionId,
+          resolve,
+          reject,
+          timeout,
+        };
+        send(
+          sessionId === undefined
+            ? { type: 'new-session', requestId }
+            : { type: 'switch-session', sessionId, requestId },
+        );
+      });
+    },
+    [isObserving, refuseSelection, send],
+  );
+  const clearBinding = useCallback((): void => {
+    latestRequestRef.current = null;
+    currentIdRef.current = null;
+    setBoundSessionId(null);
+    refuseSelection('The connection closed before the session change was confirmed.');
+  }, [refuseSelection]);
   const switchSession = useCallback(
     (sessionId: string): void => {
       if (sessionId === currentIdRef.current) return;
@@ -138,10 +220,11 @@ export function useSessionDirectoryState(
   const lastSwitchedIdRef = useRef<string | null>(null);
   const restoreTargetRef = useRef<string | null>(null);
   const armRestore = useCallback((): void => {
+    if (!restoreSession) return;
     // A remembered id (a desktop Reconnect's reload) wins over the same-page target:
     // on a fresh page, `lastSwitchedIdRef` is always null anyway, so this only ever adds a source.
     restoreTargetRef.current = readStoredRestoreId(browserNamespace) ?? lastSwitchedIdRef.current;
-  }, [browserNamespace]);
+  }, [browserNamespace, restoreSession]);
   const restoreAfterReconnect = useCallback(
     (listing: TSessionListing): void => {
       const target = restoreTargetRef.current;
@@ -156,7 +239,11 @@ export function useSessionDirectoryState(
       if (!keepsSessionsLive(listing)) return;
       // A session the host no longer lists (an empty one it never saved) is nothing to go back to.
       if (!listing.sessions.some((row) => row.id === target)) return;
-      send({ type: 'switch-session', sessionId: target, requestId: nextRequestId('session_change') });
+      send({
+        type: 'switch-session',
+        sessionId: target,
+        requestId: nextRequestId('session_change'),
+      });
     },
     [send, browserNamespace, isObserving],
   );
@@ -167,6 +254,7 @@ export function useSessionDirectoryState(
       if (msg.requestId !== latestRequestRef.current) return true;
       if (msg.type === 'sessions') {
         notAvailableRef.current = false;
+        noteBinding(msg.listing.currentSessionId);
         setSessionListing(msg.listing);
         setSessionsError(null);
         restoreAfterReconnect(msg.listing);
@@ -178,22 +266,47 @@ export function useSessionDirectoryState(
       setSessionsError({ code: msg.code, message: msg.message });
       return true;
     },
-    [restoreAfterReconnect],
+    [noteBinding, restoreAfterReconnect],
   );
 
   const canListSessions = useCallback((): boolean => !notAvailableRef.current, []);
-  const markCurrent = useCallback((sessionId: string): void => {
-    lastSwitchedIdRef.current = sessionId;
-    // A reload lands on the host's primary session; this is what takes it back to the open one.
-    rememberSessionForRestore(browserNamespace, sessionId);
-    setSessionListing((previous) =>
-      previous === null ? previous : { ...previous, currentSessionId: sessionId },
-    );
-  }, [browserNamespace]);
+  const markCurrent = useCallback(
+    (sessionId: string): void => {
+      noteBinding(sessionId);
+      const pending = pendingSelection.current;
+      if (pending !== undefined) {
+        if (
+          (pending.expectedSessionId === undefined && sessionId !== pending.initialSessionId) ||
+          pending.expectedSessionId === sessionId
+        ) {
+          pendingSelection.current = undefined;
+          clearTimeout(pending.timeout);
+          pending.resolve(sessionId);
+        } else {
+          refuseSelection(
+            'The host confirmed a different session than requested.',
+            pending.requestId,
+          );
+        }
+      }
+      if (restoreSession) {
+        lastSwitchedIdRef.current = sessionId;
+        // A reload lands on the host's primary session; this is what takes it back to the open one.
+        rememberSessionForRestore(browserNamespace, sessionId);
+      }
+      setSessionListing((previous) =>
+        previous === null ? previous : { ...previous, currentSessionId: sessionId },
+      );
+    },
+    [browserNamespace, noteBinding, refuseSelection, restoreSession],
+  );
 
   return {
     sessionListing,
     sessionsError,
+    boundSessionId,
+    selectSession,
+    isBoundToSession,
     requestSessions,
     switchSession,
     newSession,
@@ -205,5 +318,7 @@ export function useSessionDirectoryState(
     canListSessions,
     markCurrent,
     armRestore,
+    clearBinding,
+    refuseSelection,
   };
 }

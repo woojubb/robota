@@ -1,29 +1,31 @@
 import {
-  buildPermissionModeSubcommands,
-  PERMISSION_MODE_ARGUMENT_HINT,
   PERMISSION_MODE_COMMAND_DESCRIPTION,
+  VALID_PERMISSION_MODES,
 } from '@robota-sdk/agent-framework';
 
-import { executeModeCommand } from './mode-command.js';
+import { executeModeCommand, modeChoices } from './mode-command.js';
 
+import type { TPermissionMode } from '@robota-sdk/agent-core';
 import type { ICommandModule, ISystemCommand } from '@robota-sdk/agent-framework';
 import type { ICommand, ICommandSource } from '@robota-sdk/agent-interface/command';
 
-export function createModeCommandEntry(): ICommand {
+export function createModeCommandEntry(
+  allowed: readonly TPermissionMode[] = VALID_PERMISSION_MODES,
+): ICommand {
   return {
     name: 'mode',
     displayName: 'Interaction Mode',
     description: PERMISSION_MODE_COMMAND_DESCRIPTION,
     source: 'mode',
-    argumentHint: PERMISSION_MODE_ARGUMENT_HINT,
-    subcommands: buildPermissionModeSubcommands('mode'),
+    argumentHint: allowed.join(' | '),
+    subcommands: modeChoices(allowed),
     // User-only: changes the permission mode; permission widening is the user's.
     modelInvocable: false,
   };
 }
 
-function createModeSystemCommand(): ISystemCommand {
-  const entry = createModeCommandEntry();
+function createModeSystemCommand(allowed: readonly TPermissionMode[]): ISystemCommand {
+  const entry = createModeCommandEntry(allowed);
   return {
     name: entry.name,
     displayName: entry.displayName,
@@ -34,22 +36,31 @@ function createModeSystemCommand(): ISystemCommand {
     argumentHint: entry.argumentHint,
     subcommands: entry.subcommands,
     lifecycle: 'inline',
-    execute: executeModeCommand,
+    execute: (context, args) => {
+      if (context.getCommandInvocationSource() === 'model') {
+        return { message: 'Only the user can change the permission mode.', success: false };
+      }
+      return executeModeCommand(context, args, allowed);
+    },
   };
 }
 
 export class ModeCommandSource implements ICommandSource {
   readonly name = 'mode';
 
+  constructor(private readonly allowed: readonly TPermissionMode[] = VALID_PERMISSION_MODES) {}
+
   getCommands(): ICommand[] {
-    return [createModeCommandEntry()];
+    return [createModeCommandEntry(this.allowed)];
   }
 }
 
-export function createModeCommandModule(): ICommandModule {
+export function createModeCommandModule(
+  allowed: readonly TPermissionMode[] = VALID_PERMISSION_MODES,
+): ICommandModule {
   return {
     name: 'agent-command-mode',
-    commandSources: [new ModeCommandSource()],
-    systemCommands: [createModeSystemCommand()],
+    commandSources: [new ModeCommandSource(allowed)],
+    systemCommands: [createModeSystemCommand(allowed)],
   };
 }

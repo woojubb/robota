@@ -120,4 +120,10 @@ describe('Gemini trusted trace context', () => {
     const executor = { name: 'remote', version: '1', executeChat: async () => ({}), supportsTools: () => true, validateConfig: () => true };
     expect(new GeminiProvider({ executor } as never).canPropagateTraceContext()).toBe(false);
   });
+
+  it('advertises Gemini effort only for the SDK client on its verified endpoint', () => {
+    expect(new GeminiProvider({ apiKey: 'test-key' }).effortTable()?.models['gemini-3-flash-preview']).toBeDefined();
+    vi.stubEnv('GOOGLE_GEMINI_BASE_URL', 'https://gateway.example.com');
+    expect(new GeminiProvider({ apiKey: 'test-key' }).effortTable()).toBeUndefined();
+  });
 });

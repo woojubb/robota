@@ -1,3 +1,4 @@
+import type { ITextAttachment } from '@robota-sdk/agent-interface/session';
 import type {
   IToolAppView,
   IToolExecutionResult,
@@ -101,12 +102,17 @@ export type TWireExecutionResult = Omit<IExecutionResult, 'history'>;
 
 /** Inbound message from client to server. */
 export type TClientMessage =
-  | { type: 'submit'; prompt: string }
+  | {
+      type: 'submit';
+      prompt: string;
+      sessionId?: string;
+      textAttachments?: readonly ITextAttachment[];
+    }
   // `requestId` is echoed on the command's `command_result` or `protocol_error`, so a client with
   // several commands in flight knows which one each answer settles.
-  | { type: 'command'; name: string; args?: string; requestId?: string }
-  | { type: 'abort' }
-  | { type: 'cancel-queue' }
+  | { type: 'command'; name: string; args?: string; requestId?: string; sessionId?: string }
+  | { type: 'abort'; sessionId?: string }
+  | { type: 'cancel-queue'; sessionId?: string; pendingRevision?: string; edit?: boolean }
   | { type: 'get-messages' }
   // The session's full history — what a client that renders the whole session (the TUI) shows —
   // one bounded page at a time, from `fromIndex` (default 0). The client asks for the next page
@@ -372,7 +378,13 @@ export type TServerMessage =
   | { type: 'executing'; executing: boolean }
   // The next queued prompt and how many wait. Sent in reply to `get-pending`, and to a `submit` once
   // the host has taken the prompt (queued it behind a running turn, or run it).
-  | { type: 'pending'; pending: string | null; pendingCount?: number }
+  | {
+      type: 'pending';
+      pending: string | null;
+      pendingCount?: number;
+      pendingHasTextAttachments?: boolean;
+      pendingRevision?: string;
+    }
   | { type: 'execution_workspace_event'; snapshot: IExecutionWorkspaceSnapshot }
   | { type: 'execution_detail'; requestId: string; page: IExecutionDetailPage }
   | { type: 'execution_detail_error'; requestId: string; message: string }

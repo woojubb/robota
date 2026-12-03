@@ -312,7 +312,9 @@ export class AnthropicProvider extends AbstractAIProvider {
   }
 
   override effortTable(): IProviderModelEffortTable | undefined {
-    return this.endpointIsVendorDefault() ? ANTHROPIC_MODEL_EFFORT_TABLE : undefined;
+    return !this.executor && this.effectiveBaseUrl() === 'https://api.anthropic.com'
+      ? ANTHROPIC_MODEL_EFFORT_TABLE
+      : undefined;
   }
 
   /** A configured `baseURL` is a gateway, whose guarantees are not the vendor's. */

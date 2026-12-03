@@ -145,6 +145,8 @@ export interface IActiveTool {
 export interface IQueuedPrompt {
   text: string;
   count: number;
+  hasAttachments?: boolean;
+  revision?: string;
 }
 
 export interface ISessionNotice {
@@ -214,6 +216,8 @@ export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
   commandCatalog: TCommandCatalog | null;
   /** Null until the session has answered; refreshed after every command and turn. */
   sessionStatus: TSessionStatus | null;
+  /** Verifies the live connection before an action that must stay bound to one session. */
+  isBoundToSession?: (sessionId: string) => boolean;
   /**
    * The models the model control's pop-up menu offers. Null until requested — the
    * menu asks for it when it opens (or refreshes it) rather than every surface fetching it eagerly.
@@ -243,7 +247,7 @@ export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
    * outcome as controls-triggered — `useSessionClient` skips the conversation card for a change made
    * this way (the control's own label confirms it instead), while a typed command keeps its card.
    */
-  sendCommandSilently: (name: string, args?: string) => void;
+  sendCommandSilently: (name: string, args?: string, sessionId?: string) => void;
   pendingPrompts: readonly TPendingPrompt[];
   /** The prompt queued behind a running turn, or null when none is queued. */
   queuedPrompt: IQueuedPrompt | null;

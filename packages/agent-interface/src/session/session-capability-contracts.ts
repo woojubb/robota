@@ -87,6 +87,13 @@ export interface ISessionExecutionState {
   getPendingCount(): number;
 }
 
+/** Optional pending-message metadata for hosts that support guarded browser queue actions. */
+export interface ISessionQueueInspection {
+  getPendingHasTextAttachments(): boolean;
+  /** Changes whenever the visible pending entries change. */
+  getPendingQueueRevision(): string | undefined;
+}
+
 export interface ISessionDriverAttribution {
   getActiveDriverId(): TDriverId | null;
 }

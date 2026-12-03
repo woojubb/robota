@@ -13,7 +13,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { StatusRow } from '../StatusControls.js';
 
-import type { TCommandCatalog, TModelListSnapshot, TSessionStatus } from '../../hooks/session-client-types.js';
+import type {
+  TCommandCatalog,
+  TModelListSnapshot,
+  TSessionStatus,
+} from '../../hooks/session-client-types.js';
 
 afterEach(cleanup);
 
@@ -39,7 +43,11 @@ const catalog: TCommandCatalog = {
       subcommands: [
         { name: 'plan', displayName: 'Plan only', description: 'Plan only, no execution' },
         { name: 'default', displayName: 'Ask first', description: 'Ask before risky actions' },
-        { name: 'acceptEdits', displayName: 'Accept edits', description: 'Auto-approve file edits' },
+        {
+          name: 'acceptEdits',
+          displayName: 'Accept edits',
+          description: 'Auto-approve file edits',
+        },
         {
           name: 'bypassPermissions',
           displayName: 'Skip all checks',
@@ -51,6 +59,13 @@ const catalog: TCommandCatalog = {
           description: 'A model classifier approves or blocks risky actions',
         },
       ],
+    },
+    {
+      name: 'effort',
+      description: 'Show or change the model effort level',
+      argumentHint: 'auto | none | minimal | low | medium | high | xhigh | max',
+      modelInvocable: false,
+      runner: 'runtime',
     },
   ],
   skills: [],
@@ -222,13 +237,24 @@ describe('StatusRow — mode control', () => {
       expect(screen.queryByRole('alertdialog')).toBeNull();
       // The label itself confirms the change once `session_status` reflects it — simulated here by
       // re-rendering with the new status, as the real chip does after its `get-status` refresh.
-      rerender(<StatusRow {...baseProps({ onSilentCommand, status: statusFor({ permissionMode: 'bypassPermissions' }) })} />);
-      expect(screen.getByRole('button', { name: 'mode: Skip all checks' }).className).toMatch(/warning/);
+      rerender(
+        <StatusRow
+          {...baseProps({
+            onSilentCommand,
+            status: statusFor({ permissionMode: 'bypassPermissions' }),
+          })}
+        />,
+      );
+      expect(screen.getByRole('button', { name: 'mode: Skip all checks' }).className).toMatch(
+        /warning/,
+      );
     });
   });
 
   it('the chip carries a warning style while Skip all checks is on', () => {
-    render(<StatusRow {...baseProps({ status: statusFor({ permissionMode: 'bypassPermissions' }) })} />);
+    render(
+      <StatusRow {...baseProps({ status: statusFor({ permissionMode: 'bypassPermissions' }) })} />,
+    );
     const chip = screen.getByRole('button', { name: 'mode: Skip all checks' });
     expect(chip.className).toMatch(/warning/);
   });
@@ -241,6 +267,64 @@ describe('StatusRow — mode control', () => {
 });
 
 describe('StatusRow — effort control', () => {
+  it('offers only advertised levels for a model with a limited effort control', () => {
+    const onSilentCommand = vi.fn();
+    render(
+      <StatusRow
+        {...baseProps({
+          catalog: {
+            ...catalog,
+            commands: catalog.commands.map((command) =>
+              command.name === 'effort'
+                ? {
+                    ...command,
+                    argumentHint: 'auto | low',
+                    subcommands: [
+                      { name: 'auto', description: 'Use the model default' },
+                      { name: 'low', description: 'Use low effort' },
+                    ],
+                  }
+                : command,
+            ),
+          },
+          onSilentCommand,
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'effort: Auto' }));
+    const menu = screen.getByRole('menu', { name: 'Effort' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitemradio')
+        .map((item) => item.textContent),
+    ).toEqual(['Auto', 'Low']);
+    expect(within(menu).queryByText('More')).toBeNull();
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'Low' }));
+    expect(onSilentCommand).toHaveBeenCalledWith('effort', 'low');
+  });
+
+  it('omits unavailable mode and effort pickers', () => {
+    render(
+      <StatusRow
+        {...baseProps({
+          catalog: {
+            ...catalog,
+            commands: [
+              {
+                name: 'effort',
+                description: 'Show the model effort behavior',
+                modelInvocable: false,
+                runner: 'runtime',
+              },
+            ],
+          },
+        })}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /^mode:/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^effort:/ })).toBeNull();
+  });
+
   it('shows Auto, Low, Medium, High directly, and None/Minimal/Extra high/Maximum under "More"', () => {
     render(<StatusRow {...baseProps()} />);
     fireEvent.click(screen.getByRole('button', { name: /^effort:/ }));
@@ -311,7 +395,9 @@ describe('StatusRow — collapses to icons below the md breakpoint', () => {
   });
 
   it('the icon (not just the now-hidden text) carries the warning mark while Skip all checks is on', () => {
-    render(<StatusRow {...baseProps({ status: statusFor({ permissionMode: 'bypassPermissions' }) })} />);
+    render(
+      <StatusRow {...baseProps({ status: statusFor({ permissionMode: 'bypassPermissions' }) })} />,
+    );
 
     const modeChip = screen.getByRole('button', { name: 'mode: Skip all checks' });
     // The icon has no color class of its own — it inherits the button's `text-warning` via
