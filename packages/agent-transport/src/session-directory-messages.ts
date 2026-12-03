@@ -1,4 +1,7 @@
-import { isSessionChangeRefusal, isSessionDeleteRefusal } from '@robota-sdk/agent-interface/session';
+import {
+  isSessionChangeRefusal,
+  isSessionDeleteRefusal,
+} from '@robota-sdk/agent-interface/session';
 
 import type { TOutboundDeliver } from './outbound-delivery.js';
 import type { TClientMessage } from './wire-messages.js';
@@ -27,10 +30,8 @@ export function isSessionDeleteMessage(msg: TClientMessage): msg is TSessionDele
 }
 
 /**
- * The host's sessions. Listing answers on its own correlated reply. A new session or a switch
- * answers nothing on success: `session_switched` from the connection's own session is the signal. A
- * refusal answers `session_change_failed`, carrying the host's code (or `failed` for an error that is
- * not a declared refusal) and the request's `requestId`.
+ * Session moves always emit `session_switched` when the binding changes. A client can also request
+ * a correlated result, including when the host reuses an already-bound empty chat.
  */
 export function handleSessionDirectoryMessage(
   deliver: TOutboundDeliver,
@@ -42,6 +43,11 @@ export function handleSessionDirectoryMessage(
     return;
   }
   const request = msg.requestId !== undefined ? { requestId: msg.requestId } : {};
+  const acknowledgment = msg.acknowledge ? msg.requestId : undefined;
+  if (msg.acknowledge && acknowledgment === undefined) {
+    deliver({ type: 'protocol_error', message: 'Session acknowledgment requires a requestId.' });
+    return;
+  }
   if (!directory) {
     deliver({
       type: 'session_change_failed',
@@ -55,6 +61,14 @@ export function handleSessionDirectoryMessage(
     msg.type === 'new-session' ? directory.newSession() : directory.switchSession(msg.sessionId);
   void Promise.resolve()
     .then(change)
+    .then(() => {
+      if (acknowledgment === undefined) return;
+      deliver({
+        type: 'session_change_succeeded',
+        requestId: acknowledgment,
+        sessionId: directory.listSessions().currentSessionId,
+      });
+    })
     .catch((error: Error | string) =>
       deliver({
         type: 'session_change_failed',

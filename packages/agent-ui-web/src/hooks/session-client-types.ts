@@ -199,6 +199,8 @@ export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
   status: TStatus;
   /** Hosted surfaces wait for the authenticated socket to confirm the intended chat. */
   sessionReady?: boolean;
+  /** The confirmed hosted chat has answered with its canonical transcript. */
+  transcriptReady?: boolean;
   /**
    * Set by `useWsSession` once its reconnect retries give up: the runtime is not
    * coming back by itself. Cleared again once `status` reaches `connected`. Undefined for a reducer

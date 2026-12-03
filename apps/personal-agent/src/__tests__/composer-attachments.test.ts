@@ -62,6 +62,23 @@ async function openClient(url = new URL(harness.local.wsUrl)) {
 }
 
 describe('browser text attachments over Personal Agent WebSocket', () => {
+  it('acknowledges consecutive New requests that reuse the current empty chat', async () => {
+    const owner = await openClient();
+    const { status } = await owner.request({ type: 'get-status' }, 'session_status');
+    for (const requestId of ['reuse-first-empty-chat', 'reuse-again']) {
+      const result = await owner.request(
+        { type: 'new-session', requestId, acknowledge: true },
+        'session_change_succeeded',
+      );
+      expect(result).toMatchObject({ requestId, sessionId: status.sessionId });
+    }
+    const complete = await owner.request(
+      { type: 'submit', sessionId: status.sessionId, prompt: 'The reused chat is ready.' },
+      'complete',
+    );
+    expect(complete.result.response).toBe('Scripted answer.');
+  });
+
   it('reports that a queued message includes files without broadcasting the file body', async () => {
     let finish = (): void => {};
     const first = new Promise<{ text: string }>((resolve) => {

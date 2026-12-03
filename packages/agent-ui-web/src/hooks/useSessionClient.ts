@@ -294,11 +294,13 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   const [status, setStatus] = useState<TStatus>('disconnected' as TStatus);
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const [sessionReady, setSessionReady] = useState(false);
+  const [transcriptReady, setTranscriptReady] = useState(false);
   const [bindingTimedOut, setBindingTimedOut] = useState(false);
   const sessionReadyRef = useRef(false);
   const noteSessionReady = useCallback((ready: boolean): void => {
     sessionReadyRef.current = ready;
     setSessionReady(ready);
+    if (!ready) setTranscriptReady(false);
   }, []);
   useEffect(() => {
     if (!hosted || status !== 'connected' || sessionReady) return;
@@ -415,7 +417,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   // answers with no id, so an id that succeeded stays here until the connection is replaced.
   const sessionChangeRequestIdsRef = useRef(new Set<string>());
   const hostedSelectionRef = useRef<{
-    readonly requestId?: string;
+    readonly requestId: string;
     readonly previousId?: string;
     readonly expectedId?: string;
   } | null>(null);
@@ -487,14 +489,18 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       }
       if (msg.type === 'switch-session' || msg.type === 'new-session') {
         if (hosted) {
-          if (!maySelectSession()) return;
+          if (!maySelectSession() || msg.requestId === undefined) return;
           const previousId = sessionReadyRef.current ? sessionStatusRef.current?.sessionId : undefined;
           hostedSelectionRef.current = {
-            ...(msg.requestId !== undefined && { requestId: msg.requestId }),
+            requestId: msg.requestId,
             ...(previousId !== undefined && { previousId }),
             ...(msg.type === 'switch-session' && { expectedId: msg.sessionId }),
           };
           noteSessionReady(false);
+          sessionChangesInFlightRef.current += 1;
+          sessionChangeRequestIdsRef.current.add(msg.requestId);
+          clientRef.current?.send({ ...msg, requestId: msg.requestId, acknowledge: true });
+          return;
         }
         sessionChangesInFlightRef.current += 1;
         if (msg.requestId !== undefined) sessionChangeRequestIdsRef.current.add(msg.requestId);
@@ -665,6 +671,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         msg.type !== 'sessions' &&
         msg.type !== 'sessions_error' &&
         msg.type !== 'session_switched' &&
+        msg.type !== 'session_change_succeeded' &&
         msg.type !== 'session_change_failed' &&
         msg.type !== 'session_status' &&
         !(hostedDeletionRef.current !== null &&
@@ -718,6 +725,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
                 return [{ id: nextId(), role: m.role as 'user' | 'assistant', content }];
               });
           setMessages(reconstructed);
+          if (hosted) setTranscriptReady(true);
           if (msg.driverId) setOwnDriverId(msg.driverId);
           break;
         }
@@ -922,12 +930,9 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
               }
               break;
             }
-            const pending = hostedSelectionRef.current;
-            if (pending?.expectedId !== undefined && pending.expectedId !== msg.event.sessionId) break;
-            if (pending?.expectedId === undefined && pending?.previousId === msg.event.sessionId) break;
-            if (expectedHostedStatusIdRef.current !== undefined) break;
-            hostedSelectionRef.current = null;
-            settleSessionChange(pending?.requestId);
+            // Hosted selections complete through the request-ID acknowledgment, even when the
+            // server reuses the same empty chat and consequently emits no switch event.
+            if (hostedSelectionRef.current !== null || expectedHostedStatusIdRef.current !== undefined) break;
             noteSessionReady(false);
             markCurrent(msg.event.sessionId);
             sendSelection({ type: 'get-status' });
@@ -948,6 +953,17 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           send({ type: 'get-pending' });
           requestSessions();
           requestSchedules();
+          break;
+        }
+        case 'session_change_succeeded': {
+          const pending = hostedSelectionRef.current;
+          if (!hosted || pending?.requestId !== msg.requestId) break;
+          if (pending.expectedId !== undefined && pending.expectedId !== msg.sessionId) break;
+          hostedSelectionRef.current = null;
+          expectedHostedStatusIdRef.current = msg.sessionId;
+          settleSessionChange(msg.requestId);
+          markCurrent(msg.sessionId, msg.requestId);
+          sendSelection({ type: 'get-status' });
           break;
         }
         case 'history_cleared': {
@@ -1399,7 +1415,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
 
   return {
     status,
-    ...(hosted && { sessionReady, connectionLost: bindingTimedOut }),
+    ...(hosted && { sessionReady, transcriptReady, connectionLost: bindingTimedOut }),
     connectionEpoch,
     messages,
     activeTools,

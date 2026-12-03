@@ -117,7 +117,7 @@ export function useSessionDirectoryState(
     /** Whether the host can list sessions, as far as its last answer says. */
     canListSessions: () => boolean;
     /** The host made `sessionId` current; show it as current until the fresh list arrives. */
-    markCurrent: (sessionId: string) => void;
+    markCurrent: (sessionId: string, requestId?: string) => void;
     /** The connection is (re)established: the next listing decides whether to go back. */
     armRestore: () => void;
     /** Discard state confirmed only on the previous connection. */
@@ -141,8 +141,7 @@ export function useSessionDirectoryState(
     latestRequestRef.current = requestId;
     send({ type: 'list-sessions', requestId });
   }, [send]);
-  // The host answers a switch to the current session with nothing; asking it would leave the
-  // surface waiting for a reply that never comes.
+  // Only the hosted protocol asks for an acknowledgment when the current session is reused.
   const currentIdRef = useRef<string | null>(null);
   const sideTargetRef = useRef<string | null>(null);
   const pendingSelection = useRef<IPendingSessionSelection | undefined>(undefined);
@@ -168,13 +167,7 @@ export function useSessionDirectoryState(
         return Promise.reject(new Error('This connection cannot select a session yet.'));
       if (pendingSelection.current !== undefined || !maySelectSession())
         return Promise.reject(new Error('Another session change is already in progress.'));
-      if (sessionId === initialSessionId) {
-        if (hosted && !restoreSession) {
-          sideTargetRef.current = sessionId;
-          sendSelection({ type: 'get-status' });
-        }
-        return Promise.resolve(sessionId);
-      }
+      if (!hosted && sessionId === initialSessionId) return Promise.resolve(sessionId);
       const requestId = nextRequestId('session_change');
       return new Promise((resolve, reject) => {
         const timeout = setTimeout(() => {
@@ -195,7 +188,7 @@ export function useSessionDirectoryState(
         );
       });
     },
-    [hosted, isObserving, maySelectSession, refuseSelection, restoreSession, sendSelection],
+    [hosted, isObserving, maySelectSession, refuseSelection, sendSelection],
   );
   const clearBinding = useCallback((): void => {
     latestRequestRef.current = null;
@@ -291,13 +284,14 @@ export function useSessionDirectoryState(
 
   const canListSessions = useCallback((): boolean => !notAvailableRef.current, []);
   const markCurrent = useCallback(
-    (sessionId: string): void => {
+    (sessionId: string, requestId?: string): void => {
       if (hosted) latestRequestRef.current = null;
       noteBinding(sessionId);
       const pending = pendingSelection.current;
-      if (pending !== undefined) {
+      if (pending !== undefined && (!hosted || pending.requestId === requestId)) {
         if (
-          (pending.expectedSessionId === undefined && sessionId !== pending.initialSessionId) ||
+          (pending.expectedSessionId === undefined &&
+            (hosted || sessionId !== pending.initialSessionId)) ||
           pending.expectedSessionId === sessionId
         ) {
           if (hosted && !restoreSession) sideTargetRef.current = sessionId;

@@ -36,6 +36,7 @@ export const SERVER_MESSAGE_HANDLING = {
   sessions: 'reducer-state',
   sessions_error: 'reducer-state',
   session_switched: 'reducer-state',
+  session_change_succeeded: 'reducer-state',
   session_change_failed: 'visible-notice',
   session_renamed_in_list: 'reducer-state',
   session_rename_failed: 'visible-notice',

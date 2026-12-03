@@ -46,6 +46,7 @@ async function beginOpening(start = true) {
   const chat = {
     status: 'connected',
     sessionReady: true,
+    transcriptReady: true,
     connectionEpoch: 1,
     sessionStatus: { sessionId: 'current-chat' },
     boundSessionId: 'current-chat',
@@ -100,15 +101,34 @@ describe('hosted Space chat openings', () => {
 
   it('sends only after the selected destination is bound and ready', async () => {
     const app = await beginOpening();
-    app.update({ sessionReady: false, boundSessionId: 'new-chat', messages: [] });
+    app.update({ sessionReady: false, transcriptReady: false, boundSessionId: 'new-chat', messages: [] });
     await act(async () => app.acknowledge('new-chat'));
     expect(app.send).not.toHaveBeenCalled();
     app.update({ sessionReady: true, sessionStatus: { sessionId: 'new-chat' } });
+    expect(app.send).not.toHaveBeenCalled();
+    app.update({ transcriptReady: true });
     expect(app.send).toHaveBeenCalledExactlyOnceWith({
       type: 'submit',
       prompt: space.opening,
       sessionId: 'new-chat',
     });
+  });
+
+  it('does not mistake an unhydrated chat for an empty chat', async () => {
+    const app = await beginOpening(false);
+    app.update({ transcriptReady: false, messages: [] });
+    expect(app.startButton.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(app.startButton);
+    expect(app.send).not.toHaveBeenCalled();
+    expect(app.selectSession).not.toHaveBeenCalled();
+
+    app.update({
+      transcriptReady: true,
+      messages: [{ role: 'user', content: 'Earlier question in this chat' }],
+    });
+    fireEvent.click(app.startButton);
+    expect(app.selectSession).toHaveBeenCalledOnce();
+    expect(app.send).not.toHaveBeenCalled();
   });
 
   it.each(['refusal', 'epoch change', 'moved destination'])('discards the prompt after %s', async (interruption) => {

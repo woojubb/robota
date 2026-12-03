@@ -175,6 +175,7 @@ const SERVER_SAMPLES: Readonly<Record<TServerMessage['type'], TServerMessage>> =
     message: 'unreadable store',
   },
   session_switched: { type: 'session_switched', event: { sessionId: 'session-2' } },
+  session_change_succeeded: { type: 'session_change_succeeded', requestId: 'r', sessionId: 's' },
   session_change_failed: {
     type: 'session_change_failed',
     code: 'prompt_pending',

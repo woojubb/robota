@@ -58,6 +58,10 @@ function changeRequestId(wire: readonly TClientMessage[], index: number): string
   return change.requestId;
 }
 
+function acknowledgedChange(wire: readonly TClientMessage[], sessionId: string): TServerMessage {
+  return { type: 'session_change_succeeded', requestId: changeRequestId(wire, 0), sessionId };
+}
+
 const listing = (currentSessionId: string) => ({
   currentSessionId,
   sessions: [
@@ -100,6 +104,42 @@ function liveListing(currentSessionId: string) {
 }
 
 describe('hosted chat confirmation', () => {
+  it('confirms reused empty chats without a switch event and still hydrates the transcript', async () => {
+    const { result, wire, connect, deliver } = setup({ hosted: true });
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.transcriptReady).toBe(false);
+    deliver({ type: 'messages', messages: [] });
+    expect(result.current.transcriptReady).toBe(true);
+
+    act(() => result.current.newSession());
+    const requestId = changeRequestId(wire, 0);
+    expect(wire).toContainEqual({ type: 'new-session', requestId, acknowledge: true });
+    deliver({ type: 'session_change_succeeded', requestId: 'unrelated-request', sessionId: 'a' });
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(acknowledgedChange(wire, 'a'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(true);
+    expect(result.current.transcriptReady).toBe(false);
+    deliver({ type: 'messages', messages: [] });
+    expect(result.current.transcriptReady).toBe(true);
+
+    let selected!: Promise<string>;
+    act(() => {
+      selected = result.current.selectSession();
+    });
+    deliver({ type: 'session_change_succeeded', requestId: changeRequestId(wire, 1), sessionId: 'a' });
+    await expect(selected).resolves.toBe('a');
+    expect(result.current.sessionReady).toBe(false);
+    deliver(sessionStatus('a'));
+    expect(result.current.sessionReady).toBe(true);
+  });
+
   it('does not accept a delete-induced switch as the destination of a new chat', async () => {
     const { result, wire, connect, deliver } = setup({ hosted: true });
     connect();
@@ -144,6 +184,7 @@ describe('hosted chat confirmation', () => {
       selection = result.current.selectSession();
     });
     deliver({ type: 'session_switched', event: { sessionId: 'new-chat' } });
+    deliver(acknowledgedChange(wire, 'new-chat'));
     await expect(selection).resolves.toBe('new-chat');
     expect(wire.filter((frame) => frame.type === 'new-session')).toHaveLength(1);
   });
@@ -204,6 +245,10 @@ describe('hosted chat confirmation', () => {
     deliver({ type: 'session_switched', event: { sessionId: 'b' } });
     deliver(sessionStatus('a', 'Renamed chat A'));
     expect(result.current.sessionReady).toBe(false);
+    deliver(acknowledgedChange(wire, 'other-chat'));
+    deliver(sessionStatus('b'));
+    expect(result.current.sessionReady).toBe(false);
+    deliver(acknowledgedChange(wire, 'b'));
     deliver(sessionStatus('b'));
     expect(result.current.sessionReady).toBe(true);
     expect(result.current.sessionName).toBeNull();
@@ -329,7 +374,7 @@ describe('hosted chat confirmation', () => {
     deliver({ type: 'surface_role', role: 'drive' });
     act(() => result.current.requestSessions());
     deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: liveListing('a') });
-    expect(wire).toContainEqual({ type: 'switch-session', sessionId: 'b', requestId: expect.any(String) });
+    expect(wire).toContainEqual({ type: 'switch-session', sessionId: 'b', requestId: expect.any(String), acknowledge: true });
     deliver(sessionStatus('a'));
     deliver({ type: 'user_message', content: 'Different chat' });
     expect(result.current.sessionReady).toBe(false);
@@ -339,6 +384,7 @@ describe('hosted chat confirmation', () => {
 
     deliver({ type: 'session_switched', event: { sessionId: 'b' } });
     expect(result.current.sessionReady).toBe(false);
+    deliver(acknowledgedChange(wire, 'b'));
     deliver(sessionStatus('b'));
     expect(result.current.sessionReady).toBe(true);
     expect(wire).toContainEqual({ type: 'get-messages' });
@@ -358,6 +404,7 @@ describe('hosted chat confirmation', () => {
     let selected!: Promise<string>;
     act(() => { selected = result.current.selectSession('b'); });
     deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    deliver(acknowledgedChange(wire, 'b'));
     await expect(selected).resolves.toBe('b');
     deliver(sessionStatus('a'));
     expect(result.current.sessionReady).toBe(false);

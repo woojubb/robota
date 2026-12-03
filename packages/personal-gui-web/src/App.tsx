@@ -210,7 +210,7 @@ function Shell({
   // once the new chat is current (its conversation starts empty).
   const [opening, setOpening] = useState<TSpaceOpening>();
   const chatIsEmpty = chat.messages.length === 0;
-  const { boundSessionId } = chat;
+  const { boundSessionId, transcriptReady } = chat;
   useEffect(() => {
     if (opening === undefined) return;
     if (opening.kind === 'hosted') {
@@ -223,7 +223,12 @@ function Shell({
         setOpening(undefined);
         return;
       }
-      if (sessionId === undefined || chat.sessionReady !== true || boundSessionId !== sessionId) {
+      if (
+        sessionId === undefined ||
+        chat.sessionReady !== true ||
+        transcriptReady !== true ||
+        boundSessionId !== sessionId
+      ) {
         return;
       }
       setOpening(undefined);
@@ -234,12 +239,13 @@ function Shell({
       setOpening(undefined);
       chat.send({ type: 'submit', prompt: opening.prompt });
     }
-  }, [boundSessionId, chatIsEmpty, chat, chatReady, mainSessionId, opening]);
+  }, [boundSessionId, chatIsEmpty, chat, chatReady, mainSessionId, opening, transcriptReady]);
   const startChat = (text: string): void => {
     if (hosted) {
       if (
         !chatReady ||
         chat.sessionReady !== true ||
+        transcriptReady !== true ||
         mainSessionId === undefined ||
         !chat.isBoundToSession(mainSessionId)
       ) {
@@ -452,7 +458,7 @@ function Shell({
             api={api}
             spaceId={openSpace}
             onStartChat={startChat}
-            canStartChat={!hosted || chatReady}
+            canStartChat={!hosted || (chatReady && transcriptReady === true)}
             onChanged={() => void reloadTabs()}
             onRemoved={() => {
               void reloadTabs();
