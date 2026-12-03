@@ -40,7 +40,14 @@ const DEFAULT_MAX_TEXT = 6000;
 const ACTION_SETTLE_MS = 1500;
 const RESOLVED_TTL_MS = 60_000;
 const NAVIGATION_TIMEOUT_MS = 20_000;
+const STOP_TIMEOUT_MS = 10_000;
 const REFUSED = 'private and loopback addresses are not reachable';
+
+class BrowserStopTimeoutError extends BrowserUnavailableError {
+  constructor() {
+    super('browser stop timed out; its state is unverified');
+  }
+}
 
 export interface IPlaywrightBrowserOptions {
   /** The browser profile directory, inside the agent's state directory. */
@@ -158,19 +165,46 @@ interface IForward {
   readonly postData?: string;
 }
 
-export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBrowserPort {
+export function createPlaywrightBrowser(
+  options: IPlaywrightBrowserOptions,
+  dependencies: {
+    readonly launchContext?: TPlaywright['chromium']['launchPersistentContext'];
+    readonly stopTimeoutMs?: number;
+  } = {},
+): IBrowserPort {
   const allowed = new Set(options.allowedHosts ?? []);
   const maxText = options.maxTextChars ?? DEFAULT_MAX_TEXT;
   let context: BrowserContext | undefined;
   let page: Page | undefined;
   let launching: Promise<Page> | undefined;
+  let closing: Promise<void> | undefined;
+  let closingContext: Promise<void> | undefined;
+  let closeFailed = false;
+  let generation = 0;
+  const operations = new Set<Promise<void>>();
+  const waitForStop = async <T>(work: Promise<T>): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new BrowserStopTimeoutError()),
+            dependencies.stopTimeoutMs ?? STOP_TIMEOUT_MS,
+          );
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
   let sequence = 0;
   /** Writes held by the agent's most recent click or keystroke; any other action discards them. */
   const held = new Map<string, IHeldRequest>();
   /** True only while the agent's own click or keystroke runs: the only time a write is held. */
   let acting = false;
   /** An approved page submission: the next navigation to its URL is sent as the held request. */
-  let approvedNavigation: IHeldRequest | undefined;
+  let approvedNavigation: { entry: IHeldRequest; generation: number } | undefined;
   /** Why the page's last navigation was stopped, if it was; `navigate` turns it into a refusal. */
   let stoppedNavigation: string | undefined;
 
@@ -240,15 +274,26 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
     await route.abort(status === 403 ? 'blockedbyclient' : 'failed');
   };
 
-  const forward = async (route: Route, overrides: IForward = {}): Promise<void> => {
+  const routeStopped = (startedIn: number): boolean => startedIn !== generation;
+  const cancelRoute = async (route: Route): Promise<void> => {
+    await route.abort('blockedbyclient').catch(() => undefined);
+  };
+
+  const forward = async (
+    route: Route,
+    startedIn: number,
+    overrides: IForward = {},
+  ): Promise<void> => {
     let response: Awaited<ReturnType<Route['fetch']>>;
     try {
+      if (routeStopped(startedIn)) return cancelRoute(route);
       response = await route.fetch({
         ...overrides,
         maxRedirects: 0,
         timeout: NAVIGATION_TIMEOUT_MS,
       });
     } catch (error) {
+      if (routeStopped(startedIn)) return cancelRoute(route);
       // allow-fallback: an unreachable host fails that one request, as it would in any browser.
       const detail =
         error instanceof Error
@@ -257,9 +302,12 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
       await stop(route, `the page did not load (${detail})`, 502);
       return;
     }
+    if (routeStopped(startedIn)) return cancelRoute(route);
     const location = response.headers()['location'];
     if (response.status() >= 300 && response.status() < 400 && location !== undefined) {
-      if ((await refusal(new URL(location, route.request().url()).href)) !== undefined) {
+      const refused = await refusal(new URL(location, route.request().url()).href);
+      if (routeStopped(startedIn)) return cancelRoute(route);
+      if (refused !== undefined) {
         await stop(route, `it led to an address that is not reachable (${REFUSED})`, 403);
         return;
       }
@@ -268,18 +316,19 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
   };
 
   /** A route handler must never reject: an unhandled rejection would take the agent down with the page. */
-  const gate = async (route: Route): Promise<void> => {
+  const gate = async (route: Route, startedIn: number): Promise<void> => {
     try {
-      await decide(route);
+      await decide(route, startedIn);
     } catch {
       // allow-fallback: whatever went wrong deciding this request, it does not go out.
       await route.abort('failed').catch(() => undefined);
     }
   };
 
-  const decide = async (route: Route): Promise<void> => {
+  const decide = async (route: Route, startedIn: number): Promise<void> => {
     const request = route.request();
     const refused = await refusal(request.url());
+    if (routeStopped(startedIn)) return cancelRoute(route);
     if (refused !== undefined) {
       await stop(route, refused, 403);
       return;
@@ -289,18 +338,22 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
     if (
       approved !== undefined &&
       request.isNavigationRequest() &&
-      request.url() === approved.submission.url
+      request.url() === approved.entry.submission.url
     ) {
       approvedNavigation = undefined;
-      await forward(route, {
-        method: approved.submission.method,
-        headers: approved.headers,
-        ...(approved.postData !== null && { postData: approved.postData }),
+      if (approved.generation !== generation) {
+        await route.abort('blockedbyclient');
+        return;
+      }
+      await forward(route, startedIn, {
+        method: approved.entry.submission.method,
+        headers: approved.entry.headers,
+        ...(approved.entry.postData !== null && { postData: approved.entry.postData }),
       });
       return;
     }
     if (READ_METHODS.has(method)) {
-      await forward(route);
+      await forward(route, startedIn);
       return;
     }
     if (acting) {
@@ -330,35 +383,83 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
   };
 
   const ensurePage = async (): Promise<Page> => {
+    if (closeFailed) throw new BrowserUnavailableError('the browser could not be closed');
+    const startedIn = generation;
     if (page !== undefined) return page;
     launching ??= (async () => {
       const executablePath = options.executablePath ?? findChromiumExecutable(options.environment);
       if (executablePath === undefined)
         throw new BrowserUnavailableError('no Chromium is installed on this machine');
       try {
-        context = await loadPlaywright().chromium.launchPersistentContext(options.profileDir, {
+        const launchOptions = {
           headless: true,
           executablePath,
-          serviceWorkers: 'block',
+          serviceWorkers: 'block' as const,
           acceptDownloads: false,
-        });
+        };
+        context =
+          dependencies.launchContext === undefined
+            ? await loadPlaywright().chromium.launchPersistentContext(
+                options.profileDir,
+                launchOptions,
+              )
+            : await dependencies.launchContext(options.profileDir, launchOptions);
       } catch (error) {
         throw new BrowserUnavailableError(
           error instanceof Error ? error.message.split('\n')[0]! : String(error),
         );
       }
-      await context.route('**/*', gate);
-      await context.routeWebSocket('**/*', async (socket) => {
-        await socket.close({ code: 1008, reason: 'WebSockets are not available in this browser' });
-      });
-      page = context.pages()[0] ?? (await context.newPage());
+      try {
+        await context.route('**/*', async (route) => gate(route, startedIn));
+        await context.routeWebSocket('**/*', async (socket) => {
+          await socket.close({ code: 1008, reason: 'WebSockets are not available in this browser' });
+        });
+        page = context.pages()[0] ?? (await context.newPage());
+      } catch (error) {
+        try {
+          await context.close();
+          context = undefined;
+        } catch (closeError) {
+          closeFailed = true;
+          throw new AggregateError([error, closeError], 'browser setup and cleanup failed');
+        }
+        throw error;
+      }
       return page;
     })();
-    return launching;
+    const pending = launching;
+    let current: Page;
+    try {
+      current = await pending;
+    } catch (error) {
+      if (launching === pending && context === undefined) launching = undefined;
+      throw error;
+    }
+    if (generation !== startedIn) throw new BrowserUnavailableError('the browser was stopped');
+    return current;
   };
 
-  const view = async (): Promise<IBrowserView> => {
+  const operation = async <T>(run: (check: () => void) => Promise<T>): Promise<T> => {
+    while (closing !== undefined) await closing;
+    if (closeFailed) throw new BrowserUnavailableError('the browser could not be closed');
+    const done = Promise.withResolvers<void>();
+    operations.add(done.promise);
+    const startedIn = generation;
+    const check = (): void => {
+      if (generation !== startedIn) throw new BrowserUnavailableError('the browser was stopped');
+    };
+    try {
+      return await run(check);
+    } finally {
+      operations.delete(done.promise);
+      done.resolve();
+    }
+  };
+
+  const view = async (check: () => void): Promise<IBrowserView> => {
+    check();
     const current = await ensurePage();
+    check();
     const snapshot = await current.evaluate((limit: number) => {
       const interactive =
         'a[href], button, input:not([type=hidden]), textarea, select, [role=button], [role=link], [role=checkbox], [role=tab], [role=menuitem], [onclick]';
@@ -409,6 +510,7 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
       }
       return { text: (document.body?.innerText ?? '').slice(0, limit), marks };
     }, maxText);
+    check();
     return {
       url: current.url(),
       title: await current.title(),
@@ -421,21 +523,26 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
   const act = async (
     action: (current: Page) => Promise<void>,
     holds: boolean,
+    check: () => void,
   ): Promise<IBrowserActionResult> => {
+    check();
     const current = await ensurePage();
+    check();
     held.clear();
     acting = holds;
     try {
       await action(current);
+      check();
       await current
         .waitForLoadState('domcontentloaded', { timeout: ACTION_SETTLE_MS })
         .catch(() => undefined);
       await current.waitForTimeout(200);
+      check();
     } finally {
       acting = false;
     }
     const submissions = [...held.values()].map((entry) => entry.submission);
-    return { view: await view(), ...(submissions.length > 0 && { held: submissions }) };
+    return { view: await view(check), ...(submissions.length > 0 && { held: submissions }) };
   };
 
   /** Go to a URL, turning a navigation the gate stopped, or the network failed, into a refusal the model can read. */
@@ -458,12 +565,13 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
     current.locator(`[data-robota-mark="${mark}"]`);
 
   /** Resend a background request the page made, with the profile's cookies only for the page's own origin. */
-  const resendBackground = async (entry: IHeldRequest): Promise<void> => {
+  const resendBackground = async (entry: IHeldRequest, check: () => void): Promise<void> => {
     const sameOrigin = new URL(entry.submission.url).origin === entry.pageOrigin;
     const request = sameOrigin
       ? (context as BrowserContext).request
       : await loadPlaywright().request.newContext();
     try {
+      check();
       await request.fetch(entry.submission.url, {
         method: entry.submission.method,
         headers: entry.headers,
@@ -476,27 +584,29 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
     }
   };
 
-  return {
+  const port = (check: () => void): IBrowserPort => ({
     async open(url) {
       const reason = await refusal(url);
+      check();
       if (reason !== undefined) throw new BrowserNavigationRefusedError(url, reason);
       const result = await act(async (current) => {
         await navigate(current, url);
-      }, false);
+      }, false, check);
       return result.view;
     },
-    view,
+    view: () => view(check),
     async click(mark) {
       return act(async (current) => {
         await markLocator(current, mark).click({ timeout: 5_000 });
-      }, true);
+      }, true, check);
     },
     async type(mark, text, pressEnter) {
       return act(async (current) => {
         const locator = markLocator(current, mark);
         await locator.fill(text, { timeout: 5_000 });
+        check();
         if (pressEnter === true) await locator.press('Enter', { timeout: 5_000 });
-      }, true);
+      }, true, check);
     },
     async submitHeld(id, expected) {
       const entry = held.get(id);
@@ -516,20 +626,21 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
         );
       }
       const reason = await refusal(entry.submission.url);
+      check();
       if (reason !== undefined)
         throw new BrowserNavigationRefusedError(entry.submission.url, reason);
       held.delete(id);
       if (!entry.navigation) {
-        await resendBackground(entry);
-        return { view: await view() };
+        await resendBackground(entry, check);
+        return { view: await view(check) };
       }
       // A page submission: the page goes to its target, and the gate sends that one navigation as the
       // held request, so the person sees the site's real answer.
-      approvedNavigation = entry;
+      approvedNavigation = { entry, generation };
       try {
         return await act(async (current) => {
           await navigate(current, entry.submission.url);
-        }, false);
+        }, false, check);
       } finally {
         approvedNavigation = undefined;
       }
@@ -549,11 +660,53 @@ export function createPlaywrightBrowser(options: IPlaywrightBrowserOptions): IBr
       }
     },
     async close() {
-      await context?.close().catch(() => undefined);
-      context = undefined;
-      page = undefined;
-      launching = undefined;
-      held.clear();
+      if (closing === undefined) {
+        generation += 1;
+        closing = Promise.resolve().then(async () => {
+          // A public operation can still be resolving a URL or finishing an action. It must
+          // finish before close returns, so it cannot launch a new context afterwards.
+          try {
+            await waitForStop(Promise.all([...operations]));
+          } catch (error) {
+            closeFailed = true;
+            throw error;
+          }
+          // A launch may still acquire a context after close was requested. Wait until it has
+          // settled, including setup, before closing that context.
+          await launching?.catch(() => undefined);
+          try {
+            if (context !== undefined) {
+              closingContext ??= context.close();
+              await waitForStop(closingContext);
+            }
+          } catch (error) {
+            closeFailed = true;
+            if (!(error instanceof BrowserStopTimeoutError)) closingContext = undefined;
+            throw error;
+          }
+          closingContext = undefined;
+          context = undefined;
+          page = undefined;
+          launching = undefined;
+          closeFailed = false;
+          held.clear();
+        });
+      }
+      const pending = closing;
+      try {
+        await pending;
+      } finally {
+        if (closing === pending) closing = undefined;
+      }
     },
+  });
+  return {
+    open: (url) => operation((check) => port(check).open(url)),
+    view: () => operation((check) => port(check).view()),
+    click: (mark) => operation((check) => port(check).click(mark)),
+    type: (mark, text, pressEnter) => operation((check) => port(check).type(mark, text, pressEnter)),
+    submitHeld: (id, expected) => operation((check) => port(check).submitHeld(id, expected)),
+    snapshot: () => operation(async (check) => port(check).snapshot?.()),
+    close: () => port(() => {}).close(),
   };
 }
