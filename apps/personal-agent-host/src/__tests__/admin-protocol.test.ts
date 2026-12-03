@@ -25,6 +25,95 @@ interface IError {
 }
 
 describe('the admin protocol', () => {
+  it('returns the same terminal receipt by operation id after a host restart without another probe', async () => {
+    const host = await startHost();
+    const provider = {
+      type: 'openai',
+      model: 'original',
+      baseUrl: 'https://relay.example.test/v1',
+    };
+    const input = { ...PROVISION, provider };
+    expect((await putAccount(host.env, 'vera', input)).status).toBe(200);
+    expect((await putAccount(host.env, 'second', input)).status).toBe(200);
+    const operationId = 'b789314c-32e8-41a8-80c9-7f89856efe6d';
+    const path = `/v1/accounts/vera/provider-operations/${operationId}`;
+    const prepare = (model: string) =>
+      rawRequest(
+        host.env,
+        'PUT',
+        path,
+        JSON.stringify({ model, expectedRevision: null }),
+        JSON_HEADERS,
+      );
+    const probe = 'synthetic-operator-probe';
+    const verify = vi.spyOn(host.runtime, 'verifyProvider');
+    expect((await rawRequest(host.env, 'GET', path)).status).toBe(404);
+    const prepared = await prepare('candidate');
+    expect(prepared.status).toBe(200);
+    expect(JSON.parse(prepared.body)).toMatchObject({
+      result: { accountId: 'vera', operationId, status: 'prepared', expectedRevision: null },
+    });
+    expect(await prepare('candidate')).toEqual(prepared);
+    expect((await prepare('different')).status).toBe(409);
+    const crossAccount = path.replace('/vera/', '/second/');
+    expect((await rawRequest(host.env, 'GET', crossAccount)).status).toBe(404);
+    const executed = await rawRequest(
+      host.env,
+      'POST',
+      `${path}/execute`,
+      JSON.stringify({ probeApiKey: probe }),
+      JSON_HEADERS,
+    );
+    expect(executed.status).toBe(200);
+    expect(JSON.parse(executed.body)).toMatchObject({
+      result: {
+        operationId,
+        status: 'committed',
+        providerRevision: expect.any(String),
+        changed: true,
+      },
+    });
+    expect(executed.body).not.toContain(probe);
+    expect(executed.body).not.toContain(KEY);
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(host.runtime.wasStartedWithKey('vera', KEY)).toBe(true);
+
+    await stopHosts();
+    const restarted = await startHost({ dir: host.dir, runtime: host.runtime });
+    expect(await rawRequest(restarted.env, 'GET', path)).toEqual(executed);
+    expect(await rawRequest(restarted.env, 'POST', `${path}/execute`)).toEqual(executed);
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(await restarted.audit()).not.toContain(probe);
+  });
+
+  it('validates operation path and JSON before execution and remembers a cancellation', async () => {
+    const host = await startHost();
+    expect((await putAccount(host.env, 'vera', PROVISION)).status).toBe(200);
+    const collection = '/v1/accounts/vera/provider-operations';
+    const path = `${collection}/72af66fb-ca01-4fd3-a82e-1ec131fbb20e`;
+    const send = (method: string, route: string, body?: unknown) =>
+      rawRequest(
+        host.env,
+        method,
+        route,
+        body === undefined ? undefined : JSON.stringify(body),
+        JSON_HEADERS,
+      );
+    expect((await send('GET', `${collection}/invalid`)).status).toBe(400);
+    expect((await send('GET', `${path}/execute`)).status).toBe(405);
+    expect((await send('GET', `${path}/other`)).status).toBe(404);
+    expect((await send('PUT', path, { model: 'next' })).status).toBe(400);
+    const input = { model: 'next', expectedRevision: null };
+    expect((await send('PUT', path, { ...input, probeApiKey: 'ignored' })).status).toBe(400);
+    expect((await send('PUT', path, input)).status).toBe(200);
+    expect((await send('POST', `${path}/execute`, { apiKey: 'unauthorized' })).status).toBe(400);
+    expect((await send('POST', `${path}/cancel`, { extra: true })).status).toBe(400);
+    const cancelled = await send('POST', `${path}/cancel`);
+    expect(cancelled.status).toBe(200);
+    expect(JSON.parse(cancelled.body)).toMatchObject({ result: { status: 'cancelled' } });
+    expect(await send('GET', path)).toEqual(cancelled);
+  });
+
   it('changes an existing provider atomically through its revision endpoint', async () => {
     const host = await startHost();
     const account = '/v1/accounts/vera';
