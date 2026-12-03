@@ -12,6 +12,8 @@
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { createConnectedWebSearchTool } from '@robota-sdk/agent-product/personal';
+
 import { ensureStateDir, loadConfig, resolveStateDir, saveConfig } from './config.js';
 import { startLocalMode } from './local-mode.js';
 import { createProviderFromProfile } from './provider.js';
@@ -149,6 +151,7 @@ export async function main(
     provider: createProviderFromProfile(config.provider, merged),
     model: config.provider.model,
     tools: capabilities.tools,
+    chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
     instructions: capabilities.instructions,
     gui: values['no-gui'] !== true,
     api: capabilities.api,

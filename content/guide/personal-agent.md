@@ -205,7 +205,7 @@ read the recorded outcome without contacting the MCP server.
   "title": "Search",
   "endpoint": "https://search.example.com/mcp",
   "auth": "none",
-  "readTools": ["search"]
+  "readTools": ["web_search"]
 }
 ```
 
@@ -233,6 +233,13 @@ through the provisioned connector. The owner can block reads or remove the conne
 connections, the owner can also disconnect or replace the credential.
 Manual connectors are separate, even when they use the same address. Keep the same state volume
 when upgrading so the installed records and their receipts survive replacement.
+
+For public web search in a regular chat, the agent can use a single connected, provisioned
+`web_search` tool whose MCP input accepts a string `query` without requiring other fields.
+Ask about current public information in your own words. The model chooses when it needs a search
+and sends only the query it supplies. Owner blocks, disconnects and removals take effect in ongoing
+chats. If more than one provisioned web search is available, the shortcut does not choose a provider.
+Manually added connectors remain available through the regular connector tools.
 
 ## Recover case-request settings
 
