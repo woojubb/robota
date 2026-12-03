@@ -26,6 +26,209 @@ function fakeContext() {
 }
 
 describe('browser lifecycle', () => {
+  it('keeps concurrent actions and their held requests separate', async () => {
+    const first = fakeContext();
+    let handler: ((route: Route) => Promise<void>) | undefined;
+    vi.mocked(first.context.route).mockImplementation(async (_url, routeHandler) => {
+      handler = async (route) => routeHandler(route, route.request());
+      return { dispose: async () => {}, [Symbol.asyncDispose]: async () => {} };
+    });
+    const firstStarted = Promise.withResolvers<void>();
+    const finishFirst = Promise.withResolvers<void>();
+    const secondClick = vi.fn(async () => {});
+    const route = (name: string) =>
+      ({
+        request: () => ({
+          url: () => `https://example.test/${name}`,
+          method: () => 'POST',
+          isNavigationRequest: () => false,
+          headers: () => ({}),
+          postData: () => null,
+          frame: () => ({ url: () => 'https://example.test/' }),
+        }),
+        abort: vi.fn(async () => {}),
+      }) as unknown as Route;
+    vi.mocked(first.page.locator).mockImplementation((selector) => {
+      const click = selector.includes('"1"')
+        ? async () => {
+            await handler?.(route('first'));
+            firstStarted.resolve();
+            await finishFirst.promise;
+          }
+        : async () => {
+            await handler?.(route('second'));
+            await secondClick();
+          };
+      return { click } as ReturnType<Page['locator']>;
+    });
+    const browser = createPlaywrightBrowser(
+      {
+        profileDir: '/unused',
+        executablePath: '/unused',
+        resolveHost: async () => ['93.184.216.34'],
+      },
+      { launchContext: vi.fn().mockResolvedValue(first.context) },
+    );
+    await browser.view();
+    const firstAction = browser.click(1);
+    await firstStarted.promise;
+    const secondAction = browser.click(2);
+    await Promise.resolve();
+    expect(secondClick).not.toHaveBeenCalled();
+    finishFirst.resolve();
+    const [firstResult, secondResult] = await Promise.all([firstAction, secondAction]);
+    expect(firstResult.held?.map((entry) => entry.url)).toEqual(['https://example.test/first']);
+    expect(secondResult.held?.map((entry) => entry.url)).toEqual(['https://example.test/second']);
+    await browser.close();
+  });
+
+  it('sends a held request only once when approval is repeated concurrently', async () => {
+    const first = fakeContext();
+    let handler: ((route: Route) => Promise<void>) | undefined;
+    vi.mocked(first.context.route).mockImplementation(async (_url, routeHandler) => {
+      handler = async (route) => routeHandler(route, route.request());
+      return { dispose: async () => {}, [Symbol.asyncDispose]: async () => {} };
+    });
+    const route = {
+      request: () => ({
+        url: () => 'https://example.test/send',
+        method: () => 'POST',
+        isNavigationRequest: () => false,
+        headers: () => ({}),
+        postData: () => null,
+        frame: () => ({ url: () => 'https://example.test/' }),
+      }),
+      abort: vi.fn(async () => {}),
+    } as unknown as Route;
+    vi.mocked(first.page.locator).mockReturnValue({
+      click: async () => handler?.(route),
+    } as ReturnType<Page['locator']>);
+    const send = vi.fn(async () => {});
+    Object.assign(first.context, { request: { fetch: send } });
+    const resolution = Promise.withResolvers<readonly string[]>();
+    const revalidationStarted = Promise.withResolvers<void>();
+    let delayed = false;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    const browser = createPlaywrightBrowser(
+      {
+        profileDir: '/unused',
+        executablePath: '/unused',
+        resolveHost: async () => {
+          if (!delayed) return ['93.184.216.34'];
+          revalidationStarted.resolve();
+          return resolution.promise;
+        },
+      },
+      { launchContext: vi.fn().mockResolvedValue(first.context) },
+    );
+    try {
+      const action = await browser.click(1);
+      const id = action.held![0]!.id;
+      const expected = { method: 'POST', url: 'https://example.test/send' };
+      now.mockReturnValue(61_000);
+      delayed = true;
+      const submit = browser.submitHeld(id, expected);
+      await revalidationStarted.promise;
+      const again = browser.submitHeld(id, expected);
+      const rejected = expect(again).rejects.toThrow('no such held submission');
+      resolution.resolve(['93.184.216.34']);
+      await submit;
+      await rejected;
+      expect(send).toHaveBeenCalledTimes(1);
+      await browser.close();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('does not attribute a delayed request from an earlier action to a later action', async () => {
+    const first = fakeContext();
+    let handler: ((route: Route) => Promise<void>) | undefined;
+    vi.mocked(first.context.route).mockImplementation(async (_url, routeHandler) => {
+      handler = async (route) => routeHandler(route, route.request());
+      return { dispose: async () => {}, [Symbol.asyncDispose]: async () => {} };
+    });
+    const resolution = Promise.withResolvers<readonly string[]>();
+    const resolving = Promise.withResolvers<void>();
+    const secondStarted = Promise.withResolvers<void>();
+    const finishSecond = Promise.withResolvers<void>();
+    const abort = vi.fn(async () => {});
+    const route = {
+      request: () => ({
+        url: () => 'https://late.example.test/send',
+        method: () => 'POST',
+        isNavigationRequest: () => false,
+        headers: () => ({}),
+        postData: () => null,
+        frame: () => ({ url: () => 'https://late.example.test/' }),
+      }),
+      abort,
+    } as unknown as Route;
+    let pendingRoute: Promise<void> | undefined;
+    vi.mocked(first.page.locator).mockImplementation((selector) => ({
+      click: selector.includes('"1"')
+        ? async () => {
+            pendingRoute = handler?.(route);
+            await resolving.promise;
+          }
+        : async () => {
+            secondStarted.resolve();
+            await finishSecond.promise;
+          },
+    }) as ReturnType<Page['locator']>);
+    const browser = createPlaywrightBrowser(
+      {
+        profileDir: '/unused',
+        executablePath: '/unused',
+        resolveHost: async () => {
+          resolving.resolve();
+          return resolution.promise;
+        },
+      },
+      { launchContext: vi.fn().mockResolvedValue(first.context) },
+    );
+    await browser.view();
+    expect((await browser.click(1)).held).toBeUndefined();
+    const second = browser.click(2);
+    await secondStarted.promise;
+    resolution.resolve(['93.184.216.34']);
+    await pendingRoute;
+    finishSecond.resolve();
+    expect((await second).held).toBeUndefined();
+    expect(abort).toHaveBeenCalledTimes(1);
+    await browser.close();
+  });
+
+  it('cancels an action queued before close without executing it', async () => {
+    const first = fakeContext();
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const secondClick = vi.fn(async () => {});
+    vi.mocked(first.page.locator).mockImplementation((selector) => ({
+      click: selector.includes('"1"')
+        ? async () => {
+            started.resolve();
+            await finish.promise;
+          }
+        : secondClick,
+    }) as ReturnType<Page['locator']>);
+    const browser = createPlaywrightBrowser(
+      { profileDir: '/unused', executablePath: '/unused' },
+      { launchContext: vi.fn().mockResolvedValue(first.context) },
+    );
+    await browser.view();
+    const action = browser.click(1);
+    const stopped = expect(action).rejects.toThrow('the browser was stopped');
+    await started.promise;
+    const queued = browser.click(2);
+    const queuedStopped = expect(queued).rejects.toThrow('the browser was stopped');
+    const close = browser.close();
+    finish.resolve();
+    await Promise.all([stopped, queuedStopped, close]);
+    expect(secondClick).not.toHaveBeenCalled();
+    expect(first.close).toHaveBeenCalledTimes(1);
+  });
+
   it('waits for a pending launch, closes it once, and opens a fresh context afterwards', async () => {
     const launch = Promise.withResolvers<BrowserContext>();
     const first = fakeContext();
@@ -49,14 +252,16 @@ describe('browser lifecycle', () => {
     });
     await Promise.resolve();
     expect(closed).toBe(false);
-    const nextView = browser.view();
+    await expect(browser.view()).rejects.toThrow(
+      'the browser is stopping; try again when it has stopped',
+    );
     expect(launchContext).toHaveBeenCalledTimes(1);
 
     launch.resolve(first.context);
     await stoppedView;
     await Promise.all([close, anotherClose]);
     expect(first.close).toHaveBeenCalledTimes(1);
-    await expect(nextView).resolves.toMatchObject({ title: 'Title' });
+    await expect(browser.view()).resolves.toMatchObject({ title: 'Title' });
     expect(launchContext).toHaveBeenCalledTimes(2);
     await browser.close();
     expect(second.close).toHaveBeenCalledTimes(1);

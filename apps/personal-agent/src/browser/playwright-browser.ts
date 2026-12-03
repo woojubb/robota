@@ -182,6 +182,7 @@ export function createPlaywrightBrowser(
   let closeFailed = false;
   let generation = 0;
   const operations = new Set<Promise<void>>();
+  let lastOperation: Promise<void> | undefined;
   const waitForStop = async <T>(work: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -201,8 +202,8 @@ export function createPlaywrightBrowser(
   let sequence = 0;
   /** Writes held by the agent's most recent click or keystroke; any other action discards them. */
   const held = new Map<string, IHeldRequest>();
-  /** True only while the agent's own click or keystroke runs: the only time a write is held. */
-  let acting = false;
+  /** The click or keystroke currently allowed to collect held requests. */
+  let acting: symbol | undefined;
   /** An approved page submission: the next navigation to its URL is sent as the held request. */
   let approvedNavigation: { entry: IHeldRequest; generation: number } | undefined;
   /** Why the page's last navigation was stopped, if it was; `navigate` turns it into a refusal. */
@@ -317,15 +318,20 @@ export function createPlaywrightBrowser(
 
   /** A route handler must never reject: an unhandled rejection would take the agent down with the page. */
   const gate = async (route: Route, startedIn: number): Promise<void> => {
+    const startedBy = acting;
     try {
-      await decide(route, startedIn);
+      await decide(route, startedIn, startedBy);
     } catch {
       // allow-fallback: whatever went wrong deciding this request, it does not go out.
       await route.abort('failed').catch(() => undefined);
     }
   };
 
-  const decide = async (route: Route, startedIn: number): Promise<void> => {
+  const decide = async (
+    route: Route,
+    startedIn: number,
+    startedBy: symbol | undefined,
+  ): Promise<void> => {
     const request = route.request();
     const refused = await refusal(request.url());
     if (routeStopped(startedIn)) return cancelRoute(route);
@@ -356,7 +362,7 @@ export function createPlaywrightBrowser(
       await forward(route, startedIn);
       return;
     }
-    if (acting) {
+    if (startedBy !== undefined && acting === startedBy) {
       sequence += 1;
       const headers = request.headers();
       const submission: IHeldSubmission = {
@@ -440,17 +446,23 @@ export function createPlaywrightBrowser(
   };
 
   const operation = async <T>(run: (check: () => void) => Promise<T>): Promise<T> => {
-    while (closing !== undefined) await closing;
+    if (closing !== undefined)
+      throw new BrowserUnavailableError('the browser is stopping; try again when it has stopped');
     if (closeFailed) throw new BrowserUnavailableError('the browser could not be closed');
     const done = Promise.withResolvers<void>();
     operations.add(done.promise);
+    const previous = lastOperation;
+    lastOperation = done.promise;
     const startedIn = generation;
     const check = (): void => {
       if (generation !== startedIn) throw new BrowserUnavailableError('the browser was stopped');
     };
     try {
+      if (previous !== undefined) await previous;
+      check();
       return await run(check);
     } finally {
+      if (lastOperation === done.promise) lastOperation = undefined;
       operations.delete(done.promise);
       done.resolve();
     }
@@ -529,7 +541,7 @@ export function createPlaywrightBrowser(
     const current = await ensurePage();
     check();
     held.clear();
-    acting = holds;
+    acting = holds ? Symbol('browser action') : undefined;
     try {
       await action(current);
       check();
@@ -539,7 +551,7 @@ export function createPlaywrightBrowser(
       await current.waitForTimeout(200);
       check();
     } finally {
-      acting = false;
+      acting = undefined;
     }
     const submissions = [...held.values()].map((entry) => entry.submission);
     return { view: await view(check), ...(submissions.length > 0 && { held: submissions }) };
