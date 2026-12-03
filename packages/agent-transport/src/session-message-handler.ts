@@ -466,11 +466,17 @@ function handleSessionControlMessage(
   } else if (msg.type === 'abort') {
     session.abort();
   } else {
+    const hasFiles = session.getPendingHasTextAttachments?.() === true;
+    const scoped =
+      msg.sessionId !== undefined ||
+      msg.pendingRevision !== undefined ||
+      (textAttachmentsEnabled && hasFiles);
     if (
-      (msg.pendingRevision !== undefined &&
-        msg.pendingRevision !== session.getPendingQueueRevision?.()) ||
-      (msg.edit &&
-        (session.getPendingCount() !== 1 || session.getPendingHasTextAttachments?.() === true))
+      (scoped &&
+        (typeof msg.sessionId !== 'string' ||
+          typeof msg.pendingRevision !== 'string' ||
+          msg.pendingRevision !== session.getPendingQueueRevision?.())) ||
+      (msg.edit && (session.getPendingCount() !== 1 || hasFiles))
     ) {
       deliver({
         type: 'protocol_error',

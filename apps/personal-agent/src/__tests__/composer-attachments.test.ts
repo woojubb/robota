@@ -94,6 +94,14 @@ describe('browser text attachments over Personal Agent WebSocket', () => {
       });
       expect(JSON.stringify(pending)).not.toContain(MAIN_TEXT);
       expect(pending.pendingRevision).not.toBe(oldPending.pendingRevision);
+      for (const request of [
+        { type: 'cancel-queue' },
+        { type: 'cancel-queue', sessionId: status.sessionId },
+      ]) {
+        expect(await owner.request(request, 'protocol_error')).toMatchObject({
+          message: expect.stringContaining('queued messages changed'),
+        });
+      }
       const stale = await owner.request(
         {
           type: 'cancel-queue',

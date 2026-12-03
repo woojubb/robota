@@ -113,8 +113,9 @@ export abstract class InteractiveSessionBase {
     return this.execCtrl.pendingPrompt;
   }
   getPendingHasTextAttachments(): boolean {
-    const first = this.execCtrl.pending.contents[0];
-    return Boolean(first?.options.textAttachments?.length);
+    return this.execCtrl.pending.contents.some(({ options }) =>
+      Boolean(options.textAttachments?.length),
+    );
   }
   getPendingQueueRevision(): string | undefined {
     const entries = this.execCtrl.pending.contents;
