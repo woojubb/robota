@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createApprovalRegistry } from '../approvals.js';
 import { createChannelTurns } from '../channel-turns.js';
 import { createGoalRunner, describeCall } from '../goal-runner.js';
+import { createUnitActivity } from '../unit-activity.js';
 
 import type { TRunSession } from '../goal-runner.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
@@ -714,6 +715,104 @@ async function pendingApproval(book: GoalBook) {
 }
 
 describe('goal runner', () => {
+  it('leaves a frozen goal due and runs it once after release', async () => {
+    const book = new GoalBook({ store: createMemoryGoalStore() });
+    const goal = await book.create({ title: 'Due', instructions: 'Run after release.' });
+    const stub = promptingSession();
+    const activity = createUnitActivity();
+    const approvals = createApprovalRegistry(book);
+    const recovery = vi.fn(async () => undefined);
+    const settling = vi.spyOn(approvals, 'settleFailed');
+    const startRun = vi.spyOn(book, 'startRun');
+    const openSession = vi.fn(() => stub.session);
+    const runner = createGoalRunner({
+      book,
+      approvals,
+      activity,
+      openSession,
+      beforeRunDue: recovery,
+    });
+    try {
+      const frozen = activity.freezeIfIdle('switch');
+      if (frozen.status !== 'frozen') throw new Error('The test unit did not freeze');
+      expect(await runner.runDue()).toBe(0);
+      expect(await book.due()).toEqual([goal]);
+      expect(await book.runs(goal.id)).toEqual([]);
+      expect(settling).not.toHaveBeenCalled();
+      expect(recovery).not.toHaveBeenCalled();
+      expect(startRun).not.toHaveBeenCalled();
+      expect(openSession).not.toHaveBeenCalled();
+
+      expect(activity.release('switch', frozen.token)).toEqual({ status: 'released' });
+      expect(await runner.runDue()).toBe(1);
+      await pendingApproval(book);
+      stub.backstop();
+      await runner.settled();
+      expect(await runner.runDue()).toBe(0);
+      expect(await book.runs(goal.id)).toHaveLength(1);
+      expect(startRun).toHaveBeenCalledOnce();
+      expect(openSession).toHaveBeenCalledOnce();
+    } finally {
+      await runner.stop();
+    }
+  });
+
+  it('owns activity from before recovery until the run shuts down', async () => {
+    const book = new GoalBook({ store: createMemoryGoalStore() });
+    const goal = await book.create({ title: 'Due', instructions: 'Finish the run.' });
+    const stub = promptingSession();
+    const activity = createUnitActivity();
+    const enter = vi.spyOn(activity, 'enter');
+    const recoveryEntered = Promise.withResolvers<void>();
+    const recoveryGate = Promise.withResolvers<void>();
+    const shutdownEntered = Promise.withResolvers<void>();
+    const shutdownGate = Promise.withResolvers<void>();
+    const shutdown = vi.spyOn(stub.session, 'shutdown').mockImplementation(async () => {
+      shutdownEntered.resolve();
+      await shutdownGate.promise;
+    });
+    const finish = vi.spyOn(book, 'finishRun');
+    const runner = createGoalRunner({
+      book,
+      approvals: createApprovalRegistry(book),
+      activity,
+      openSession: () => stub.session,
+      beforeRunDue: async () => {
+        recoveryEntered.resolve();
+        await recoveryGate.promise;
+      },
+    });
+    const scheduling = runner.runDue();
+    try {
+      expect(activity.freezeIfIdle('switch')).toEqual({ status: 'busy' });
+      await recoveryEntered.promise;
+      expect(activity.freezeIfIdle('switch')).toEqual({ status: 'busy' });
+      expect(await book.runs(goal.id)).toEqual([]);
+      recoveryGate.resolve();
+      expect(await scheduling).toBe(1);
+
+      await pendingApproval(book);
+      expect(activity.freezeIfIdle('switch')).toEqual({ status: 'busy' });
+      stub.backstop();
+      await shutdownEntered.promise;
+      expect(finish).toHaveBeenCalledOnce();
+      expect(activity.freezeIfIdle('switch')).toEqual({ status: 'busy' });
+      expect(runner.isRunning(goal.id)).toBe(true);
+      shutdownGate.resolve();
+      await runner.settled(goal.id);
+
+      expect(enter).toHaveBeenCalledOnce();
+      expect(shutdown).toHaveBeenCalledOnce();
+      expect(activity.freezeIfIdle('switch').status).toBe('frozen');
+    } finally {
+      recoveryGate.resolve();
+      shutdownGate.resolve();
+      stub.backstop();
+      await Promise.allSettled([scheduling]);
+      await runner.stop();
+    }
+  });
+
   it.each(['completes', 'fails'] as const)(
     'does not open a session when interrupted preparation %s',
     async (preparation) => {

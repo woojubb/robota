@@ -24,6 +24,7 @@ import type { GoalBook, IFeedItem, IGoal, IGoalRun } from '@robota-sdk/agent-pro
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { IExtraSessionOptions, TPersonalSession } from './agent.js';
 import type { IApprovalRegistry } from './approvals.js';
+import type { createUnitActivity } from './unit-activity.js';
 
 export type TRunSession = Pick<
   TPersonalSession,
@@ -73,6 +74,8 @@ export interface ICaseAction {
 export interface IGoalRunnerOptions {
   readonly book: GoalBook;
   readonly openSession: (extra: IExtraSessionOptions) => TRunSession;
+  /** Holds the unit active from admission until scheduling and the runs it started have settled. */
+  readonly activity?: Pick<ReturnType<typeof createUnitActivity>, 'enter'>;
   /** Where the runs' approvals wait for the person, shared with every other source of approvals. */
   readonly approvals: IApprovalRegistry;
   /**
@@ -97,7 +100,7 @@ export interface IGoalRunnerOptions {
 }
 
 export interface IGoalRunner {
-  /** Start every due goal that is not already running; returns how many started. */
+  /** Start due goals; a frozen unit leaves them due and returns zero. */
   runDue(): Promise<number>;
   isRunning(goalId: string): boolean;
   /** Answer an approval waiting in the feed. */
@@ -441,15 +444,16 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
     await session.shutdown().catch(() => undefined);
   };
 
-  const runDueWork = async (activity: {
-    cancelledAll: boolean;
-    readonly cancelled: Set<string>;
-  }): Promise<number> => {
+  const runDueWork = async (
+    activity: { cancelledAll: boolean; readonly cancelled: Set<string> },
+    retain: () => () => void,
+  ): Promise<number> => {
     if (stopped || activity.cancelledAll) return 0;
     await approvals.settleFailed();
     await options.beforeRunDue?.(owns, async (goalId, work) => {
       if (stopped || activity.cancelledAll || activity.cancelled.has(goalId)) return;
       const task = work();
+      const finish = retain();
       const tasks = recovering.get(goalId) ?? new Set<Promise<unknown>>();
       tasks.add(task);
       recovering.set(goalId, tasks);
@@ -458,6 +462,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       } finally {
         tasks.delete(task);
         if (tasks.size === 0) recovering.delete(goalId);
+        finish();
       }
     });
     if (stopped) return 0;
@@ -499,6 +504,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       started += 1;
       const control = { cancelled: false };
       controls.set(goal.id, control);
+      const finishRun = retain();
       const task = runGoal(goal, run, control)
         .catch(async (error: unknown) => {
           await book.post({
@@ -513,6 +519,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
         .finally(() => {
           running.delete(goal.id);
           controls.delete(goal.id);
+          finishRun();
         });
       running.set(goal.id, task);
       claiming.delete(goal.id);
@@ -522,18 +529,31 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
   };
 
   const runDue = (): Promise<number> => {
+    if (stopped) return Promise.resolve(0);
+    const leave = options.activity?.enter();
+    if (options.activity !== undefined && leave === undefined) return Promise.resolve(0);
+    let outstanding = 1;
+    const finish = (): void => {
+      outstanding -= 1;
+      if (outstanding === 0) leave?.();
+    };
+    const retain = (): (() => void) => {
+      outstanding += 1;
+      return finish;
+    };
     const activity = {
       cancelledAll: false,
       cancelled: new Set<string>(),
       done: Promise.resolve(0),
     };
     scheduling.add(activity);
-    const task = runDueWork(activity);
+    const task = runDueWork(activity, retain);
     activity.done = task;
-    void task.then(
-      () => scheduling.delete(activity),
-      () => scheduling.delete(activity),
-    );
+    const finishScheduling = (): void => {
+      scheduling.delete(activity);
+      finish();
+    };
+    void task.then(finishScheduling, finishScheduling);
     return task;
   };
 
