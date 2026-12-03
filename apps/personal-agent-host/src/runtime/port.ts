@@ -112,7 +112,7 @@ export interface IRuntimePort {
   recoverProviderChecks(): Promise<void>;
   /** Checks inference on the account network without attaching its volume or launching the agent. */
   verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void>;
-  /** Stops a unit and keeps its state. */
+  /** Stops an existing unit and keeps its state. Repeated stops of an existing unit succeed. */
   stop(account: string): Promise<void>;
   /**
    * Stop only this verified container ID. `absent` reports current absence, not a durable receipt

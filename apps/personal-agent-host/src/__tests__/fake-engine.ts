@@ -50,6 +50,7 @@ interface IFakeContainer {
   exitCode: number;
   polls: number;
   output: string;
+  statusOverride?: string;
 }
 
 export interface IRecordedRequest {
@@ -171,6 +172,11 @@ export class FakeEngine {
 
   container(name: string): Json | undefined {
     return this.find(name)?.body;
+  }
+
+  /** Changes the state returned by inspect without changing the simulated container's existence. */
+  setContainerStatus(name: string, status: string): void {
+    this.need(name).statusOverride = status;
   }
 
   network(name: string): Json | undefined {
@@ -609,11 +615,11 @@ export class FakeEngine {
   private containerView(container: IFakeContainer): Json {
     container.polls += 1;
     const healthy = container.running && container.polls > this.healthyAfterPolls;
-    const status = container.running
+    const status = container.statusOverride ?? (container.running
       ? 'running'
       : container.exitCode === 0 && container.output === ''
         ? 'created'
-        : 'exited';
+        : 'exited');
     return {
       Id: container.Id,
       Name: `/${container.name}`,

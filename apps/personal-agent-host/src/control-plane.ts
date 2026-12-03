@@ -39,7 +39,7 @@ import type { AuditLog } from './audit.js';
 import { ALLOW_CONTAINER_SETTING, type IHostConfig, publicOrigin } from './config.js';
 import { errorMessage, HostError, REFUSAL_CODES, scrub } from './errors.js';
 import type { IProxyPort, ProxySite } from './proxy/port.js';
-import { type IBackoff, Reconciler, type IReconcileReport } from './reconcile.js';
+import { type IBackoff, Reconciler, RECONCILE_AUDIT_WRITE_FAILURE, type IReconcileReport } from './reconcile.js';
 import type {
   GuardState,
   IProviderInfo,
@@ -63,6 +63,8 @@ export interface IControlPlaneDeps {
   spool: Spool;
   now?: () => number;
   backoff?: IBackoff;
+  /** Reports a recovery audit failure without changing the recovery error returned to its caller. */
+  onRecoveryAuditFailure?: () => void;
 }
 
 export interface IAddAccountInput {
@@ -235,6 +237,37 @@ export class ControlPlane {
     const run = this.queue.then(task, task);
     this.queue = run.catch(() => undefined);
     return run;
+  }
+
+  /** On recovery failure, never start units; check the guard and stop them if it is unverified. */
+  private async withRecoveryGuard<T>(task: () => Promise<T>): Promise<T> {
+    try {
+      return await task();
+    } catch (error) {
+      const report = await this.reconciler.guardAfterRecoveryFailure();
+      if (report.guard === 'verified') {
+        const failures = report.failed.filter((entry) => entry.reason === RECONCILE_AUDIT_WRITE_FAILURE);
+        for (const _failure of failures) this.noteAuditFailure(RECONCILE_AUDIT_WRITE_FAILURE);
+        if (failures.length > 0) {
+          try {
+            this.deps.onRecoveryAuditFailure?.();
+          } catch {
+            // A diagnostic sink must not replace the recovery error.
+          }
+        }
+        throw error;
+      }
+      const problems = report.failed
+        .map(({ account, reason }) => `${account}: ${scrub(reason, this.known)}`)
+        .join('; ');
+      const original = this.toHostError(error);
+      const failure = new HostError(
+        original.code,
+        `Provider recovery failed (${this.reconciler.describeGuardError(error)}); network guard not verified; attempted to stop units${problems ? `; ${problems}` : ''}`,
+      );
+      failure.cause = error;
+      throw failure;
+    }
   }
 
   /** Drains the current queue after callers have stopped admitting work. */
@@ -496,7 +529,7 @@ export class ControlPlane {
 
   /** Removes interrupted provider checks and finishes accounts left in `provisioning` or `deleting`. */
   async recover(actor = 'startup'): Promise<string[]> {
-    return this.exclusive(async () => {
+    return this.exclusive(() => this.withRecoveryGuard(async () => {
       await this.deps.runtime.recoverProviderChecks();
       await this.recoverProviderOperations();
       const recovered: string[] = [];
@@ -525,7 +558,7 @@ export class ControlPlane {
       await this.pruneProviderKeys(actor);
       if (recovered.length > 0) await this.applyRoutes().catch(() => undefined);
       return recovered;
-    });
+    }));
   }
 
   add(input: IAddAccountInput, actor = DEFAULT_ACTOR): Promise<IAccountView> {
@@ -1847,7 +1880,9 @@ export class ControlPlane {
   /** One reconcile pass: re-verify the guard, restart what should run, report strays. */
   async reconcile(): Promise<IReconcileReport> {
     return this.exclusive(async () => {
-      if (await this.recoverProviderOperations()) await this.pruneProviderKeys('reconcile');
+      await this.withRecoveryGuard(async () => {
+        if (await this.recoverProviderOperations()) await this.pruneProviderKeys('reconcile');
+      });
       return this.reconciler.pass();
     });
   }

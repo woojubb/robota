@@ -1048,6 +1048,30 @@ describe('provider checks', () => {
     'robota.personal-agent-host.kind': 'provider-probe',
   };
 
+  it('removes its pending provider check on repeated stops while preserving account resources', async () => {
+    const { fake, runtime } = await started();
+    const engine = new EngineClient({ endpoint: fake.endpoint, timeoutMs: 2_000 });
+    await engine.json<{ Id: string }>('POST', '/containers/create', {
+      query: { name: probeName },
+      body: { Image: candidate.image, Labels: labels },
+    });
+    const other = 'another-install-provider-probe';
+    await engine.json<{ Id: string }>('POST', '/containers/create', {
+      query: { name: other },
+      body: { Image: candidate.image, Labels: { ...labels, 'robota.personal-agent-host.install': '98765432' } },
+    });
+    const state = fake.volumeFiles(`${NAME}-state`);
+    state?.set('notes.md', 'account state');
+
+    await runtime.stop('alpha');
+    await runtime.stop('alpha');
+
+    expect(fake.container(probeName)).toBeUndefined();
+    expect(fake.container(other)).toBeDefined();
+    expect(fake.volumeFiles(`${NAME}-state`)?.get('notes.md')).toBe('account state');
+    expect(fake.networkNames()).toContain(NAME);
+  });
+
   it('checks the exact image and key in the guarded account network using only scratch state', async () => {
     const { fake, runtime } = await started();
     const volume = fake.volumeFiles(`${NAME}-state`);

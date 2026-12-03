@@ -207,7 +207,10 @@ export async function startServe(
     audit = await AuditLog.open(join(config.stateDir, 'audit.log'));
     const spool = await Spool.open(config.stateDir);
     await spool.clear();
-    plane = new ControlPlane({ config, store, secrets, audit, runtime, proxy, spool });
+    plane = new ControlPlane({
+      config, store, secrets, audit, runtime, proxy, spool,
+      onRecoveryAuditFailure: () => log('reconcile: audit log write failed'),
+    });
     const recovered = await plane.recover();
     if (recovered.length > 0) log(`recovered unfinished accounts: ${recovered.join(', ')}`);
     await reconcileOnce();

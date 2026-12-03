@@ -1,7 +1,7 @@
 import { mkdir, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HostError } from '../errors.js';
 import { FakeRuntime } from '../runtime/fake.js';
@@ -138,6 +138,25 @@ describe('serve with the container backend', () => {
     expect(engine.containerNames()).toEqual([]);
   });
 
+  it.each(['restarting', 'paused', 'unknown-future-state'])(
+    'stops an existing container in %s state when the guard is lost',
+    async (status) => {
+      const { engine, host } = await serveOnFakeEngine();
+      await host.plane.add(addInput('alice'));
+      const [name] = engine.containerNames();
+      if (!name) throw new Error('expected unit container');
+      engine.setContainerStatus(name, status);
+      engine.flushGuard();
+      engine.guardApplyFailure = { code: 1, output: 'Error: Operation not supported' };
+      const report = await host.plane.reconcile();
+      expect(report.guard).toBe('unverified');
+      expect(report.stopped).toEqual(['alice']);
+      expect(engine.container(name)).toBeUndefined();
+      expect(engine.volumeNames()).toContain(`${name}-state`);
+      expect(engine.networkNames()).toContain(name);
+    },
+  );
+
 
   it('logs audit write failure while a scheduled pass still stops every unit', async () => {
     const dir = await tempDir();
@@ -163,6 +182,43 @@ describe('serve with the container backend', () => {
     expect((await runtime.list()).every((unit) => unit.state === 'stopped')).toBe(true);
     expect(lines.join('\n')).not.toContain('alice');
     expect(lines.join('\n')).not.toContain('bob');
+    expect(lines.join('\n')).not.toContain(KEY);
+  });
+
+  it('reports a verified recovery audit failure without replacing the original error', async () => {
+    const dir = await tempDir();
+    const runtime = new FakeRuntime();
+    const lines: string[] = [];
+    let failDiagnostic = false;
+    const host = await startServe(hostEnv(dir), {
+      runtime,
+      log: (line) => {
+        lines.push(line);
+        if (failDiagnostic && line === 'reconcile: audit log write failed') throw new Error('log sink failed');
+      },
+      reconcileMs: 3_600_000,
+    });
+    hosts.push(host);
+    await host.plane.add(addInput('alice'));
+    await unlink(join(dir, 'audit.log'));
+    await mkdir(join(dir, 'audit.log'));
+    runtime.setGuard('unverified');
+    runtime.failNext('stop', new Error('injected stop failure'));
+    await host.plane.reconcile();
+
+    runtime.setGuard('verified');
+    const original = new Error('injected recovery failure');
+    vi.spyOn(runtime, 'recoverProviderChecks').mockRejectedValue(original);
+    runtime.calls.length = 0;
+    await expect(host.plane.recover()).rejects.toBe(original);
+    expect(lines).toContain('reconcile: audit log write failed');
+    const status = await host.plane.status();
+    expect(status.audit.failures).toBeGreaterThan(0);
+    expect(status.audit.last).toBe('audit: write failed');
+    expect(runtime.calls.some((call) => /^(?:start|stop):/u.test(call))).toBe(false);
+    failDiagnostic = true;
+    await expect(host.plane.recover()).rejects.toBe(original);
+    expect(lines.join('\n')).not.toContain('alice');
     expect(lines.join('\n')).not.toContain(KEY);
   });
 
