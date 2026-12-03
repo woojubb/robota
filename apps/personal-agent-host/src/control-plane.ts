@@ -69,6 +69,8 @@ export interface IAddAccountInput {
 export interface IChangeProviderInput {
   provider: IProviderInfo;
   apiKey?: string;
+  /** Used only for the disposable check, never for storage or the account's normal unit. */
+  probeApiKey?: string;
   expectedRevision: string | null;
 }
 
@@ -217,7 +219,11 @@ export class ControlPlane {
   }
 
   private track(secret: string | undefined): void {
-    if (secret) this.known.push(secret);
+    if (secret) {
+      this.known.push(secret);
+      // Redact a whole credential before a shorter credential it may contain.
+      this.known.sort((left, right) => right.length - left.length);
+    }
   }
 
   /** The operation already happened, so an audit failure is surfaced in status, not as a failure. */
@@ -579,6 +585,7 @@ export class ControlPlane {
   ): Promise<IAccountView> {
     return this.command('change-provider', id, actor, async () => {
       this.track(input.apiKey);
+      this.track(input.probeApiKey);
       const record = this.require(id);
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
@@ -591,28 +598,35 @@ export class ControlPlane {
         throw new HostError('invalid-input', 'A provider change requires a model');
       }
       const nextKey = input.apiKey === undefined ? undefined : validateApiKey(input.apiKey);
+      const probeKey =
+        input.probeApiKey === undefined ? undefined : validateApiKey(input.probeApiKey);
+      if (probeKey !== undefined && /\s/u.test(probeKey)) {
+        throw new HostError('invalid-input', 'The probe key must not contain whitespace');
+      }
       const sameProvider =
         provider.type === record.provider.type && provider.baseUrl === record.provider.baseUrl;
-      if (
+      const replay =
         sameProvider &&
         provider.model === record.provider.model &&
         (nextKey === undefined ||
           (record.keySource === 'account' &&
-            nextKey === (await this.deps.secrets.readAccountKey(id, record.providerRevision))))
-      ) {
-        return this.view(record);
-      }
-      if (input.expectedRevision !== (record.providerRevision ?? null)) {
+            nextKey === (await this.deps.secrets.readAccountKey(id, record.providerRevision))));
+      if (replay && probeKey === undefined) return this.view(record);
+      if (!replay && input.expectedRevision !== (record.providerRevision ?? null)) {
         throw new HostError('conflict', 'The account provider changed; read its current revision');
       }
-      if (provider.baseUrl !== undefined) {
-        const { search, hash } = new URL(provider.baseUrl);
-        if (search !== '' || hash !== '') {
-          throw new HostError(
-            'invalid-input',
-            'A provider URL must not contain a query or fragment',
-          );
-        }
+      const providerUrl = provider.baseUrl === undefined ? undefined : new URL(provider.baseUrl);
+      if (providerUrl !== undefined && (providerUrl.search !== '' || providerUrl.hash !== '')) {
+        throw new HostError('invalid-input', 'A provider URL must not contain a query or fragment');
+      }
+      if (
+        probeKey !== undefined &&
+        (!sameProvider || provider.type !== 'openai' || providerUrl?.protocol !== 'https:')
+      ) {
+        throw new HostError(
+          'invalid-input',
+          'A probe key requires the account’s existing OpenAI HTTPS endpoint',
+        );
       }
       if (!sameProvider && record.keySource !== 'none' && nextKey === undefined) {
         throw new HostError(
@@ -628,6 +642,24 @@ export class ControlPlane {
           'The current key cannot be reused with a different provider or endpoint',
         );
       }
+      const keySource = nextKey === undefined ? record.keySource : 'account';
+      const candidateSecrets = nextKey === undefined ? previousSecrets : { modelApiKey: nextKey };
+      if (probeKey !== undefined) {
+        if (keySource !== 'account' || candidateSecrets.modelApiKey === undefined) {
+          throw new HostError('invalid-input', 'A probe key requires a separate account model key');
+        }
+        // The HTTP client strips outer whitespace when putting these keys in a bearer header.
+        if (
+          probeKey === previousSecrets.modelApiKey?.trim() ||
+          probeKey === candidateSecrets.modelApiKey.trim()
+        ) {
+          throw new HostError(
+            'invalid-input',
+            'The probe key must differ from the account’s model keys',
+          );
+        }
+      }
+      if (replay) return this.view(record);
       await this.requireGuard(record);
 
       const revision = randomUUID();
@@ -635,20 +667,18 @@ export class ControlPlane {
         ...record,
         provider,
         providerRevision: revision,
-        keySource: nextKey === undefined ? record.keySource : 'account',
+        keySource,
       };
-      const candidateSecrets = nextKey === undefined ? previousSecrets : { modelApiKey: nextKey };
       try {
         if (candidate.keySource === 'account' && candidateSecrets.modelApiKey !== undefined) {
           await this.deps.secrets.writeAccountKey(id, candidateSecrets.modelApiKey, revision);
         }
         await this.deps.store.enableProviderRevisions();
-        const verified = await this.verifyProviderChange(
-          record,
-          candidate,
-          previousSecrets,
-          candidateSecrets,
-        );
+        const verified = await this.verifyProviderChange(record, candidate, {
+          previous: previousSecrets,
+          candidate: candidateSecrets,
+          probe: probeKey === undefined ? candidateSecrets : { modelApiKey: probeKey },
+        });
         return this.view(verified);
       } finally {
         await this.pruneProviderKeys(actor);
@@ -659,8 +689,7 @@ export class ControlPlane {
   private async verifyProviderChange(
     previous: IAccountRecord,
     candidate: IAccountRecord,
-    previousSecrets: IUnitSecrets,
-    candidateSecrets: IUnitSecrets,
+    credentials: { previous: IUnitSecrets; candidate: IUnitSecrets; probe: IUnitSecrets },
   ): Promise<IAccountRecord> {
     const { id, state } = previous;
     const { runtime, config, store } = this.deps;
@@ -670,11 +699,11 @@ export class ControlPlane {
       await this.applyRoutes();
       const spec = unitSpecOf(candidate, config, store.installId);
       await runtime.provision(spec);
-      await runtime.verifyProvider(spec, candidateSecrets);
+      await runtime.verifyProvider(spec, credentials.probe);
       const verified = { ...candidate, updatedAt: this.timestamp() };
       await store.put(verified);
       committed = verified;
-      if (state === 'active') await runtime.start(spec, candidateSecrets);
+      if (state === 'active') await runtime.start(spec, credentials.candidate);
     } catch (error) {
       const reason = errorMessage(error);
       try {
@@ -683,7 +712,7 @@ export class ControlPlane {
         if (state === 'active') {
           const old = unitSpecOf(previous, config, store.installId);
           await runtime.provision(old);
-          await runtime.start(old, previousSecrets);
+          await runtime.start(old, credentials.previous);
         }
       } catch (rollback) {
         throw new HostError(
