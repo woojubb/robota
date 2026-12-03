@@ -459,10 +459,16 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
    * not pass one of those two through here.
    */
   const sendCommandSilently = useCallback(
-    (name: string, args?: string): void => {
+    (name: string, args?: string, sessionId?: string): void => {
       const requestId = nextSilentCommandRequestId();
       silentCommandRequestIdsRef.current.add(requestId);
-      send({ type: 'command', name, requestId, ...(args ? { args } : {}) });
+      send({
+        type: 'command',
+        name,
+        requestId,
+        ...(args ? { args } : {}),
+        ...(sessionId !== undefined && { sessionId }),
+      });
     },
     [send],
   );
@@ -642,7 +648,13 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
         // and removable (`cancel-queue`). `pending: null` means nothing waits; the row disappears.
         case 'pending': {
           setQueuedPrompt(
-            msg.pending === null ? null : { text: msg.pending, count: msg.pendingCount ?? 1 },
+            msg.pending === null
+              ? null
+              : {
+                  text: msg.pending,
+                  count: msg.pendingCount ?? 1,
+                  ...(msg.pendingHasTextAttachments === true && { hasAttachments: true }),
+                },
           );
           break;
         }

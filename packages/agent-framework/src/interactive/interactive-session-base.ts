@@ -112,6 +112,10 @@ export abstract class InteractiveSessionBase {
   getPendingPrompt(): string | null {
     return this.execCtrl.pendingPrompt;
   }
+  getPendingHasTextAttachments(): boolean {
+    const first = this.execCtrl.pending.contents[0];
+    return Boolean(first?.options.textAttachments?.length);
+  }
   getStreamingText(): string {
     return this.execCtrl.streamingText;
   }

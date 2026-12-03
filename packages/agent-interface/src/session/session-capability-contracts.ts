@@ -85,6 +85,7 @@ export interface ISessionExecutionState {
   isExecuting(): boolean;
   getPendingPrompt(): string | null;
   getPendingCount(): number;
+  getPendingHasTextAttachments?(): boolean;
 }
 
 export interface ISessionDriverAttribution {

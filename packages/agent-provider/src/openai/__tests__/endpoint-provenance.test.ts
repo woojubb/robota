@@ -12,8 +12,10 @@
  * a separate member rather than a field on the table.
  */
 
-import { describe, expect, it } from 'vitest';
+import OpenAI from 'openai';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { OPENAI_MODEL_EFFORT_TABLE } from '../model-effort-table';
 import { OpenAIProvider } from '../provider';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
@@ -40,5 +42,31 @@ describe('OpenAI endpoint provenance', () => {
     });
     expect(provider.capabilityTable).toBeUndefined();
     expect(provider.endpointIsVendorDefault?.()).toBe(false);
+  });
+});
+
+describe('OpenAI native effort endpoint', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('offers the verified table on the SDK default endpoint for Responses only', () => {
+    vi.stubEnv('OPENAI_BASE_URL', undefined);
+    expect(new OpenAIProvider({ apiKey: 'test-key' }).effortTable()).toBe(
+      OPENAI_MODEL_EFFORT_TABLE,
+    );
+    const chatCompletions = new OpenAIProvider({
+      apiKey: 'test-key',
+      apiSurface: 'chat-completions',
+    });
+    expect(chatCompletions.effortTable()).toBeUndefined();
+  });
+
+  it('omits effort when the SDK reads a gateway from the environment', () => {
+    vi.stubEnv('OPENAI_BASE_URL', 'https://gateway.test/v1');
+    expect(new OpenAIProvider({ apiKey: 'test-key' }).effortTable()).toBeUndefined();
+  });
+
+  it('omits effort for an injected gateway client even on Responses', () => {
+    const client = new OpenAI({ apiKey: 'test-key', baseURL: 'https://gateway.test/v1' });
+    expect(new OpenAIProvider({ client, apiSurface: 'responses' }).effortTable()).toBeUndefined();
   });
 });

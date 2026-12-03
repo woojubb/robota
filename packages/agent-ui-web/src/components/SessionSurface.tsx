@@ -113,6 +113,7 @@ export function SessionSurface({
   pickFiles,
   getPathForFile,
   browserTextAttachments = false,
+  sessionBoundComposer = false,
   onOpenMemoryInEditor,
   onOpenModelSettings,
   appViewSandboxUrl,
@@ -136,6 +137,8 @@ export function SessionSurface({
   getPathForFile?: (file: File) => string;
   /** Enable browser File uploads only for a matching host that accepts them. */
   browserTextAttachments?: boolean;
+  /** Keep this product's composer commands and prompts on the chat shown to the user. */
+  sessionBoundComposer?: boolean;
   /**
    * The Project panel's memory "Open in editor" action — present only when the host can open a file
    * in an external editor (the desktop app). Absent in the browser, where the action
@@ -149,6 +152,21 @@ export function SessionSurface({
 }): React.ReactElement {
   // An observer sees the session but changes nothing; the host stays the authority, this is presentation.
   const readOnly = state.role === 'observe';
+  const composerSessionId = sessionBoundComposer ? state.sessionStatus?.sessionId : undefined;
+  const sendComposerCommand = (name: string, args?: string, silent = false): void => {
+    if (sessionBoundComposer && composerSessionId === undefined) return;
+    if (silent) {
+      if (composerSessionId === undefined) state.sendCommandSilently(name, args);
+      else state.sendCommandSilently(name, args, composerSessionId);
+    } else {
+      state.send({
+        type: 'command',
+        name,
+        ...(args ? { args } : {}),
+        ...(composerSessionId !== undefined && { sessionId: composerSessionId }),
+      });
+    }
+  };
   const [view, setView] = useState<TSessionView>('chat');
   const { identity } = useProductIdentity();
   const appViewHost = useMemo(
@@ -395,7 +413,10 @@ export function SessionSurface({
                     draftMode={draftMode}
                     catalog={state.commandCatalog ?? null}
                     status={state.sessionStatus ?? null}
-                    connected={state.status === 'connected'}
+                    connected={
+                      state.status === 'connected' &&
+                      (!sessionBoundComposer || composerSessionId !== undefined)
+                    }
                     running={state.isThinking}
                     onStop={() => state.send({ type: 'abort' })}
                     queued={state.queuedPrompt}
@@ -408,21 +429,19 @@ export function SessionSurface({
                       // reliably disappears instead of trusting the clear went through.
                       state.send({ type: 'get-pending' });
                     }}
-                    onCommand={(name, args) =>
-                      state.send({ type: 'command', name, ...(args ? { args } : {}) })
-                    }
+                    onCommand={sendComposerCommand}
                     {...(onOpenModelSettings === undefined && {
                       modelList: state.modelList,
                       onRequestModelList: () => state.requestModelList(),
                     })}
-                    onSilentCommand={(name, args) => state.sendCommandSilently(name, args)}
+                    onSilentCommand={(name, args) => sendComposerCommand(name, args, true)}
                     onManageProviders={
                       onOpenModelSettings ?? (() => state.openSettings('providers'))
                     }
                     onSubmit={(prompt, textAttachments) => {
                       if (
                         textAttachments !== undefined ||
-                        (browserTextAttachments && !prompt.startsWith('/'))
+                        (sessionBoundComposer && !prompt.startsWith('/'))
                       ) {
                         const sessionId = state.sessionStatus?.sessionId;
                         if (
@@ -448,7 +467,7 @@ export function SessionSurface({
                       const [name, ...rest] = prompt.slice(1).trim().split(/\s+/u);
                       if (!name) return;
                       const args = rest.join(' ');
-                      state.send({ type: 'command', name, ...(args ? { args } : {}) });
+                      sendComposerCommand(name, args);
                     }}
                   />
                 )}

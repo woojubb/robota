@@ -145,6 +145,7 @@ export interface IActiveTool {
 export interface IQueuedPrompt {
   text: string;
   count: number;
+  hasAttachments?: boolean;
 }
 
 export interface ISessionNotice {
@@ -245,7 +246,7 @@ export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
    * outcome as controls-triggered — `useSessionClient` skips the conversation card for a change made
    * this way (the control's own label confirms it instead), while a typed command keeps its card.
    */
-  sendCommandSilently: (name: string, args?: string) => void;
+  sendCommandSilently: (name: string, args?: string, sessionId?: string) => void;
   pendingPrompts: readonly TPendingPrompt[];
   /** The prompt queued behind a running turn, or null when none is queued. */
   queuedPrompt: IQueuedPrompt | null;

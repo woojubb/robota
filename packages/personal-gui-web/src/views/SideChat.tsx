@@ -159,7 +159,7 @@ export function SideChat({
       return;
     setNaming(undefined);
     // The open session's own rename path; renaming it through the list would be overwritten.
-    sendCommandSilently('rename', `Side: ${naming.slice(0, 60)}`);
+    sendCommandSilently('rename', `Side: ${naming.slice(0, 60)}`, sessionId);
   }, [naming, turnOver, sessionId, isBoundToSession, sendCommandSilently]);
   const starting = resumeId === undefined && !asked;
   return (
@@ -252,8 +252,9 @@ export function SideChat({
                     : message,
                 );
               },
-              sendCommandSilently: (name, args) => {
-                if (mayUseSession()) side.sendCommandSilently(name, args);
+              sendCommandSilently: (name, args, boundSessionId) => {
+                if (mayUseSession())
+                  side.sendCommandSilently(name, args, boundSessionId ?? sessionId);
               },
               answerPermission: (id, answer) => {
                 if (mayUseSession()) side.answerPermission(id, answer);
@@ -266,6 +267,7 @@ export function SideChat({
             draftMode="volatile"
             sessionNavigation={false}
             browserTextAttachments
+            sessionBoundComposer
             onOpenModelSettings={onOpenModelSettings}
           />
         </div>

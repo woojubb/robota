@@ -127,11 +127,12 @@ function makeStreamEvents(response: Anthropic.Message): AsyncIterable<Record<str
 }
 
 describe('AnthropicProvider', () => {
-  let mockClient: { messages: { create: ReturnType<typeof vi.fn> } };
+  let mockClient: { baseURL: string; messages: { create: ReturnType<typeof vi.fn> } };
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockClient = {
+      baseURL: 'https://api.anthropic.com',
       messages: {
         create: vi.fn(),
       },
@@ -181,6 +182,7 @@ describe('AnthropicProvider', () => {
       };
       const provider = new AnthropicProvider({ executor });
       expect(provider).toBeDefined();
+      expect(provider.effortTable()).toBeUndefined();
     });
 
     it('should throw when no client, apiKey, or executor is provided', () => {
@@ -509,9 +511,9 @@ describe('AnthropicProvider', () => {
     });
 
     it('custom endpoints omit unverified effort and expose not-applied', async () => {
+      mockClient.baseURL = 'https://gateway.example/v1';
       const gatewayProvider = new AnthropicProvider({
         client: mockClient as unknown as Anthropic,
-        baseURL: 'https://gateway.example/v1',
       });
       mockClient.messages.create.mockResolvedValue(makeStreamEvents(makeTextResponse('ok')));
       const outcomes: unknown[] = [];

@@ -92,7 +92,11 @@ export class SessionSlot<
    * may still be on it. Listeners registered on this slot move to `next`, then this slot's listeners
    * — and no one else's — receive `session_switched`.
    */
-  moveTo(next: TSession, beforeNotify?: () => void, onNotifyError?: (error: unknown) => void): void {
+  moveTo(
+    next: TSession,
+    beforeNotify?: () => void,
+    onNotifyError?: (error: unknown) => void,
+  ): void {
     const moved = this.swap(next);
     if (moved === undefined) return;
     try {
@@ -181,6 +185,8 @@ export class SessionSlot<
     this.currentSession.getPendingPrompt(...args);
   getPendingCount: IInteractiveSession['getPendingCount'] = (...args) =>
     this.currentSession.getPendingCount(...args);
+  getPendingHasTextAttachments = (): boolean =>
+    this.currentSession.getPendingHasTextAttachments?.() ?? false;
   getActiveDriverId: IInteractiveSession['getActiveDriverId'] = (...args) =>
     this.currentSession.getActiveDriverId(...args);
   getMessages: IInteractiveSession['getMessages'] = (...args) =>

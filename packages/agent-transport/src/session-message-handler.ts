@@ -426,6 +426,16 @@ function handleSessionControlMessage(
       deliver({ type: 'protocol_error', message: 'name is required', ...request });
       return;
     }
+    if (msg.sessionId !== undefined && msg.sessionId !== session.getStatusSnapshot().sessionId) {
+      deliver({
+        type: 'command_result',
+        name: msg.name,
+        message: 'The active chat changed. Apply this choice in the intended chat.',
+        success: false,
+        ...request,
+      });
+      return;
+    }
     // A transport-origin command is tagged `'remote'` (optional policy, allow-by-default).
     // The SERVER-ASSIGNED driver id is the command origin — intents route back here.
     session

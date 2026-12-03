@@ -113,3 +113,30 @@ it('rejects known binary formats at selection and invalid UTF-8 before sending',
   await screen.findByText(/Could not read looks-like-text.txt as UTF-8 text/);
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+it('keeps cancel available without editing away an attached file from a queued turn', () => {
+  const onCancelQueue = vi.fn();
+  const onSubmit = vi.fn();
+  const view = render(
+    <Composer
+      {...props}
+      status={status('one')}
+      onSubmit={onSubmit}
+      onCancelQueue={onCancelQueue}
+      queued={{ text: 'The file details', count: 1, hasAttachments: true }}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  expect(screen.queryByText('(with files)')).not.toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+  expect(onCancelQueue).toHaveBeenCalledTimes(1);
+  view.rerender(
+    <Composer
+      {...props}
+      status={status('one')}
+      onSubmit={onSubmit}
+      queued={{ text: 'Ordinary question', count: 1 }}
+    />,
+  );
+  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeNull();
+});

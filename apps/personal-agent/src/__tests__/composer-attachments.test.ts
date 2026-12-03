@@ -13,8 +13,8 @@ type TFrameType = TServerMessage['type'];
 type TFrame<Type extends TFrameType> = Extract<TServerMessage, { type: Type }>;
 
 const sockets = new Set<WebSocket>();
-const MAIN_NAME = '제주 일정.md';
-const MAIN_TEXT = '첨부 본문 기준 8842 🧭';
+const MAIN_NAME = '\uc81c\uc8fc \uc77c\uc815.md';
+const MAIN_TEXT = '\ucca8\ubd80 \ubcf8\ubb38 \uae30\uc900 8842 🧭';
 const SECOND_NAME = 'side-only.txt';
 const SECOND_TEXT = 'Side attachment marker 9881.';
 const UNSELECTED_NAME = 'unselected.txt';
@@ -62,6 +62,70 @@ async function openClient(url = new URL(harness.local.wsUrl)) {
 }
 
 describe('browser text attachments over Personal Agent WebSocket', () => {
+  it('reports that a queued message includes files without broadcasting the file body', async () => {
+    let finish = (): void => {};
+    const first = new Promise<{ text: string }>((resolve) => {
+      finish = () => resolve({ text: 'First reply.' });
+    });
+    harness.model.script(() => first, { text: 'Second reply.' });
+    const owner = await openClient();
+    const { status } = await owner.request({ type: 'get-status' }, 'session_status');
+    try {
+      await owner.request({ type: 'submit', prompt: 'Hold this turn.' }, 'user_message');
+      await expect.poll(() => harness.model.requests).toHaveLength(1);
+      const pending = await owner.request(
+        {
+          type: 'submit',
+          sessionId: status.sessionId,
+          prompt: 'Read the waiting file.',
+          textAttachments: [{ name: MAIN_NAME, text: MAIN_TEXT }],
+        },
+        'pending',
+      );
+      expect(pending).toMatchObject({
+        pending: 'Read the waiting file.',
+        pendingCount: 1,
+        pendingHasTextAttachments: true,
+      });
+      expect(JSON.stringify(pending)).not.toContain(MAIN_TEXT);
+    } finally {
+      finish();
+    }
+    await expect.poll(() => harness.model.requests).toHaveLength(2);
+    expect(JSON.stringify(harness.model.requests[1])).toContain(MAIN_TEXT);
+  });
+
+  it('rejects a mode control captured before the browser changed sessions', async () => {
+    const owner = await openClient();
+    await owner.request({ type: 'submit', prompt: 'Start the first conversation.' }, 'complete');
+    const first = (await owner.request({ type: 'get-status' }, 'session_status')).status;
+    await owner.request({ type: 'new-session', requestId: 'mode-switch' }, 'session_switched');
+    const second = (await owner.request({ type: 'get-status' }, 'session_status')).status;
+    expect(second.sessionId).not.toBe(first.sessionId);
+    const stale = await owner.request(
+      {
+        type: 'command',
+        name: 'mode',
+        args: 'plan',
+        sessionId: first.sessionId,
+        requestId: 'stale-mode',
+      },
+      'command_result',
+    );
+    expect(stale).toMatchObject({ requestId: 'stale-mode', success: false });
+    expect(
+      (await owner.request({ type: 'get-status' }, 'session_status')).status.permissionMode,
+    ).toBe(second.permissionMode);
+    const current = await owner.request(
+      { type: 'command', name: 'mode', args: 'plan', sessionId: second.sessionId },
+      'command_result',
+    );
+    expect(current.success).toBe(true);
+    expect(
+      (await owner.request({ type: 'get-status' }, 'session_status')).status.permissionMode,
+    ).toBe('plan');
+  });
+
   it('requires the owner token and rejects uploads from an authorized observer', async () => {
     const authenticated = await openClient();
     const { status } = await authenticated.request({ type: 'get-status' }, 'session_status');

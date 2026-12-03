@@ -486,7 +486,7 @@ const ComposerInstance = forwardRef<
    *  shown prompt's text is known here, so "Edit" would silently lose the rest — the row offers only
    *  "Remove all" instead once `queued.count > 1`. */
   const editQueued = (): void => {
-    if (!queued) return;
+    if (!queued || queued.hasAttachments) return;
     setDraft(queued.text);
     onCancelQueue();
   };
@@ -523,17 +523,20 @@ const ComposerInstance = forwardRef<
         >
           <span className="min-w-0 flex-1 truncate text-muted-foreground">
             Queued: {queued.text}
+            {queued.hasAttachments && <span className="text-subtle"> (with files)</span>}
             {queued.count > 1 && <span className="text-subtle"> and {queued.count - 1} more</span>}
           </span>
           {queued.count === 1 ? (
             <>
-              <button
-                type="button"
-                onClick={editQueued}
-                className="flex-shrink-0 rounded-lg px-2 py-1 text-muted-foreground hover:bg-hover hover:text-foreground"
-              >
-                Edit
-              </button>
+              {!queued.hasAttachments && (
+                <button
+                  type="button"
+                  onClick={editQueued}
+                  className="flex-shrink-0 rounded-lg px-2 py-1 text-muted-foreground hover:bg-hover hover:text-foreground"
+                >
+                  Edit
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onCancelQueue}

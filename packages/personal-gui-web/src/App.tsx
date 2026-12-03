@@ -311,6 +311,7 @@ function Shell({
               draftMode="persistent"
               onOpenModelSettings={() => show('settings')}
               browserTextAttachments
+              sessionBoundComposer
             />
             {side === undefined && !browserOpen && (
               <button

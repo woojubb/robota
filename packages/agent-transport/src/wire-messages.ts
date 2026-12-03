@@ -110,7 +110,7 @@ export type TClientMessage =
     }
   // `requestId` is echoed on the command's `command_result` or `protocol_error`, so a client with
   // several commands in flight knows which one each answer settles.
-  | { type: 'command'; name: string; args?: string; requestId?: string }
+  | { type: 'command'; name: string; args?: string; requestId?: string; sessionId?: string }
   | { type: 'abort' }
   | { type: 'cancel-queue' }
   | { type: 'get-messages' }
@@ -378,7 +378,12 @@ export type TServerMessage =
   | { type: 'executing'; executing: boolean }
   // The next queued prompt and how many wait. Sent in reply to `get-pending`, and to a `submit` once
   // the host has taken the prompt (queued it behind a running turn, or run it).
-  | { type: 'pending'; pending: string | null; pendingCount?: number }
+  | {
+      type: 'pending';
+      pending: string | null;
+      pendingCount?: number;
+      pendingHasTextAttachments?: boolean;
+    }
   | { type: 'execution_workspace_event'; snapshot: IExecutionWorkspaceSnapshot }
   | { type: 'execution_detail'; requestId: string; page: IExecutionDetailPage }
   | { type: 'execution_detail_error'; requestId: string; message: string }

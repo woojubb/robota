@@ -18,6 +18,7 @@ import {
 vi.mock('openai', () => {
   const MockOpenAI = vi.fn().mockImplementation(function () {
     return {
+      baseURL: 'https://api.openai.com/v1',
       chat: { completions: { create: vi.fn() } },
       responses: { create: vi.fn() },
     };
@@ -216,6 +217,7 @@ describe('reasoning-effort wiring', () => {
       validateConfig: () => true,
     };
     const provider = new OpenAIProvider({ executor });
+    expect(provider.effortTable()).toBeUndefined();
     const outcomes: IModelEffortOutcome[] = [];
 
     await provider.chat([createUserMessage('Hello')], {
@@ -260,15 +262,5 @@ describe('reasoning-effort wiring', () => {
         providerDispatch: { state: 'sent' },
       }),
     ]);
-  });
-
-  it('reports the source-dated table only for the official Responses endpoint', () => {
-    expect(new OpenAIProvider({ apiKey: 'sk-test' }).effortTable()).toBe(OPENAI_MODEL_EFFORT_TABLE);
-    expect(
-      new OpenAIProvider({
-        apiKey: 'sk-test',
-        apiSurface: 'chat-completions',
-      }).effortTable(),
-    ).toBeUndefined();
   });
 });
