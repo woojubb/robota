@@ -413,6 +413,17 @@ describe('forgetting reaches the saved conversations', () => {
     expect(holders(dir, FACT)).toHaveLength(2);
   });
 
+  it('also cleans a durable checkpoint while a session owes a forget', () => {
+    const dir = stateDir();
+    const owed = createOwedRedactions();
+    const store = createPersonalSessionStore(dir, owed);
+    owed.owe('chat-busy', [FACT]);
+    expect(store.saveDurable).toBeDefined();
+    store.saveDurable?.(record('chat-busy', FACT));
+    expect(holders(dir, FACT)).toHaveLength(0);
+    expect(store.load('chat-busy')).toMatchObject({ status: 'valid' });
+  });
+
   it('runs two forgets at once one after the other', async () => {
     const dir = stateDir();
     mkdirSync(join(dir, 'wiki'), { recursive: true });

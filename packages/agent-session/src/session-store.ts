@@ -16,6 +16,7 @@ import { createProcessOperationLock } from '@robota-sdk/agent-os/node-lock';
 import {
   closeSync,
   existsSync,
+  fsyncSync,
   fstatSync,
   openSync,
   readFileSync,
@@ -23,7 +24,7 @@ import {
   readdirSync,
   unlinkSync,
 } from 'fs';
-import { join, resolve, sep } from 'path';
+import { dirname, join, resolve, sep } from 'path';
 
 import { SEALED_ARTIFACT_MAGIC, isSealedArtifactBytes } from '@robota-sdk/agent-core';
 import {
@@ -55,6 +56,15 @@ import type {
   TSessionLoadOutcome,
   TSessionRestoreCommitOutcome,
 } from '@robota-sdk/agent-interface/session';
+
+function syncDirectory(directory: string): void {
+  const descriptor = openSync(directory, 'r');
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
 
 function errnoCode(error: unknown): unknown {
   return typeof error === 'object' && error !== null
@@ -163,6 +173,13 @@ export class NodeSessionStore implements IInteractiveSessionStore {
           this.ensureDir();
           writeOwnerOnlyFile(this.filePath(id), stored);
         },
+        replaceDurable: (id, stored) => {
+          this.ensureDir();
+          const path = this.filePath(id);
+          // A claim or an ordinary save may have created the record directory without flushing it.
+          syncDirectory(dirname(dirname(path)));
+          writeOwnerOnlyFile(path, stored, { durable: true, syncFile: fsyncSync, syncDirectory });
+        },
       },
       createProcessMarkers(join(resolve(baseDir), SESSION_CLAIMS_DIRECTORY), {
         operationLock: createProcessOperationLock(join(resolve(baseDir), SESSION_CLAIMS_DIRECTORY)),
@@ -207,11 +224,11 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    * sessions directory came out 0755 and its records 0644 — and a directory pre-created at 0777
    * stayed 0777.
    */
-  private ensureDir(): void {
-    ensureOwnerOnlyDirectory(
-      this.baseDir,
-      this.ownedRoot === undefined ? {} : { withinRoot: this.ownedRoot },
-    );
+  private ensureDir(durable = false): void {
+    ensureOwnerOnlyDirectory(this.baseDir, {
+      ...(this.ownedRoot === undefined ? {} : { withinRoot: this.ownedRoot }),
+      ...(durable ? { durable: true, syncDirectory } : {}),
+    });
   }
 
   /**
@@ -254,7 +271,19 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    * on disk.
    */
   save(session: IInteractiveSessionRecord, options: ISessionSaveOptions = {}): void {
-    this.ensureDir();
+    this.saveRecord(session, options, false);
+  }
+
+  saveDurable(session: IInteractiveSessionRecord, options: ISessionSaveOptions = {}): void {
+    this.saveRecord(session, options, true);
+  }
+
+  private saveRecord(
+    session: IInteractiveSessionRecord,
+    options: ISessionSaveOptions,
+    durable: boolean,
+  ): void {
+    this.ensureDir(durable);
     this.filePath(session.id);
     // A sealed file this store cannot open is a session nobody here has read; replacing it would
     // destroy the only copy — unless it is provably exactly what this instance last wrote or holds,
@@ -267,7 +296,7 @@ export class NodeSessionStore implements IInteractiveSessionStore {
     // The owner-only atomic write carries it: the envelope is WHAT is written, the mode is HOW.
     // A store that seals writes the same envelope sealed to this session's id, tagged when it can
     // vouch that the content is the owner's and the keys are unlocked.
-    this.records.save(session, options);
+    this.records.save(session, options, durable);
   }
 
   saveRestoreTransaction(

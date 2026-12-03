@@ -6,6 +6,7 @@ import type {
   ITurnOptions,
   SessionExecutionController,
 } from './interactive-session-execution-controller.js';
+import type { ISessionActivity } from './interactive-session-options.js';
 import type { ISubmitOptions, ITurnHandle, TDriverId } from '@robota-sdk/agent-interface/session';
 
 export interface INewTurnSubmissionDeps {
@@ -15,6 +16,7 @@ export interface INewTurnSubmissionDeps {
   readonly executeAcceptedTurn: (entry: IQueuedInput) => Promise<void>;
   readonly emitDropped: (driverId: TDriverId, maxDepth: number) => void;
   readonly isWakeStopped: (wakeTaskId: string) => boolean;
+  readonly sessionActivity?: ISessionActivity | undefined;
   /** See `ISubmitOptions.onAccepted`. */
   readonly onAccepted?: ((handle: ITurnHandle) => void) | undefined;
 }
@@ -55,6 +57,26 @@ export async function submitNewTurn(
   options: ITurnOptions,
   deps: INewTurnSubmissionDeps,
 ): Promise<ITurnHandle> {
+  const leave = deps.sessionActivity?.enter();
+  if (deps.sessionActivity !== undefined && leave === undefined) {
+    throw new Error('The runtime is paused for maintenance. Try again once it reopens.');
+  }
+  let leaveUnstarted = leave;
+  const releaseUnstarted = (): void => {
+    const release = leaveUnstarted;
+    leaveUnstarted = undefined;
+    release?.();
+  };
+  const activityPermit =
+    leave === undefined
+      ? undefined
+      : {
+          beginExecution: () => {
+            leaveUnstarted = undefined;
+          },
+          finishExecution: leave,
+        };
+
   // Reserve admission before initialization yields, so a direct call cannot overtake this turn.
   deps.execCtrl.executionClaim.beginSubmission();
   try {
@@ -65,7 +87,13 @@ export async function submitNewTurn(
       throw new StoppedWakeSubmissionError(options.wakeTaskId);
     }
     const { driverId, turnId, completed, resolvedOptions, queueBehindRunningTurn } =
-      acceptSubmission(options, deps.execCtrl);
+      acceptSubmission(
+        activityPermit === undefined ? options : { ...options, activityPermit },
+        deps.execCtrl,
+      );
+    // A dropped or cancelled submission never starts execution. Started work passes ownership to
+    // executeAcceptedTurn and keeps its permit past completion until claim cleanup has finished.
+    if (activityPermit !== undefined) void completed.then(releaseUnstarted, releaseUnstarted);
     // Before either branch: an idle submission returns only after its turn, and a caller that
     // answers on acceptance must not be held for the whole turn.
     try {
@@ -100,6 +128,9 @@ export async function submitNewTurn(
       turnId,
     });
     return { turnId, completed };
+  } catch (error) {
+    releaseUnstarted();
+    throw error;
   } finally {
     deps.execCtrl.executionClaim.endSubmission();
   }

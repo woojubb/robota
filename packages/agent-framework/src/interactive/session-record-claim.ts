@@ -96,6 +96,7 @@ export class SessionRecordClaim {
     this.#acceptedDigest = acceptedDigest;
     this.#host = host;
     const saveRestoreTransaction = store.saveRestoreTransaction?.bind(store);
+    const saveDurable = store.saveDurable?.bind(store);
     this.store = decorateSessionStore(store, {
       save: (record: IInteractiveSessionRecord, options?: ISessionSaveOptions): void => {
         const claimed = this.#saveOptionsFor(record.id);
@@ -106,6 +107,16 @@ export class SessionRecordClaim {
         }
         store.save(record, { ...options, ...claimed });
       },
+      ...(saveDurable
+        ? {
+            saveDurable: (record: IInteractiveSessionRecord, options?: ISessionSaveOptions) => {
+              const claimed = this.#saveOptionsFor(record.id);
+              if (claimed?.claim === undefined)
+                throw new TypeError('A live session claim is required for durable save.');
+              saveDurable(record, { ...options, ...claimed });
+            },
+          }
+        : {}),
       ...(saveRestoreTransaction
         ? {
             saveRestoreTransaction: (

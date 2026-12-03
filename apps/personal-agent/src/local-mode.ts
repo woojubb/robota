@@ -35,6 +35,7 @@ import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robot
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { IPersonalAgent } from './agent.js';
+import type { createUnitActivity } from './unit-activity.js';
 import type {
   IRuntimeHostHandle,
   InteractiveSession,
@@ -52,6 +53,8 @@ export interface ILocalModeOptions {
   readonly chatTools?: readonly IToolWithEventService[];
   readonly instructions?: string;
   readonly permissionMode?: TPermissionMode;
+  /** Shared admission gate when managed by a host. */
+  readonly activity?: ReturnType<typeof createUnitActivity>;
   /** Serve the web GUI (default true). */
   readonly gui?: boolean;
   /** The built web UI to serve; defaults to the one `@robota-sdk/personal-gui-web` builds. */
@@ -110,6 +113,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     stateDir: options.stateDir,
     owedRedactions: owed,
     provider: options.provider,
+    ...(options.activity !== undefined && { activity: options.activity }),
     ...(options.model !== undefined && { model: options.model }),
     ...(options.tools !== undefined && { tools: options.tools }),
     ...(options.chatTools !== undefined && { chatTools: options.chatTools }),

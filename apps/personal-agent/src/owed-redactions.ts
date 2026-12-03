@@ -53,8 +53,12 @@ export function withOwedRedactions(
     return redact === undefined ? record : (redactSessionRecord(record, redact) ?? record);
   };
   const saveRestoreTransaction = store.saveRestoreTransaction?.bind(store);
+  const saveDurable = store.saveDurable?.bind(store);
   return decorateSessionStore(store, {
     save: (record, options) => store.save(cleaned(record), options),
+    ...(saveDurable !== undefined && {
+      saveDurable: (record, options) => saveDurable(cleaned(record), options),
+    }),
     ...(saveRestoreTransaction !== undefined && {
       saveRestoreTransaction: (record, options) => saveRestoreTransaction(cleaned(record), options),
     }),

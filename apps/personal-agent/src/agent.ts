@@ -30,6 +30,7 @@ import { createPersonalGoalSessionStore, createPersonalSessionStore } from './se
 import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robota-sdk/agent-core';
 import type { IAgentRuntime, SessionRecipe } from '@robota-sdk/agent-framework';
 import type { IOwedRedactions } from './owed-redactions.js';
+import type { createUnitActivity } from './unit-activity.js';
 
 /**
  * Tools a personal agent withholds from the model entirely: every way to run a host command
@@ -69,6 +70,8 @@ export interface IPersonalAgentOptions {
   readonly permissionMode?: TPermissionMode;
   /** What a forget still owes the sessions this agent runs, paid on each record they save. */
   readonly owedRedactions?: IOwedRedactions;
+  /** A managed host's shared admission gate for this unit. */
+  readonly activity?: ReturnType<typeof createUnitActivity>;
 }
 
 export type TPersonalSession = ReturnType<IAgentRuntime['createSession']>;
@@ -125,6 +128,7 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
     host,
     cwd: workspace,
     provider: options.provider,
+    ...(options.activity !== undefined && { sessionActivity: options.activity }),
     sessionStore: createPersonalSessionStore(options.stateDir, options.owedRedactions),
     // Naming a chat is the one session command a personal agent offers: the others change its
     // working folder or open other sessions, which its boundaries and menus own.

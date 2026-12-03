@@ -32,7 +32,7 @@ const FORGED_TEXT = 'CANARY-3e-view-forged-2c77';
 afterEach(cleanUpSealedSessionFixtures);
 
 describe('a store view built with the shared decorator', () => {
-  it('does not forward restore commits around an overridden save policy', () => {
+  it('does not forward alternate writes around an overridden save policy', () => {
     const store = new NodeSessionStore(directory(), { sealing: 'plain' });
     const guarded = decorateSessionStore(store, {
       save: () => {
@@ -40,6 +40,7 @@ describe('a store view built with the shared decorator', () => {
       },
     });
     expect(guarded.saveRestoreTransaction).toBeUndefined();
+    expect(guarded.saveDurable).toBeUndefined();
   });
 
   it('uses the live owner claim for a restore transaction and refuses after release', () => {
@@ -53,6 +54,12 @@ describe('a store view built with the shared decorator', () => {
     });
     if (!owner) throw new Error('expected claim');
     owner.readForRestore('sess_a', false);
+    owner.store.saveDurable?.(record('sess_a', cwd, 'durable'));
+    expect(store.load('sess_a')).toMatchObject({
+      status: 'valid',
+      record: record('sess_a', cwd, 'durable'),
+    });
+    expect(() => owner.store.saveDurable?.(record('other', cwd, 'not allowed'))).toThrow(/claim/i);
     expect(owner.store.saveRestoreTransaction?.(record('sess_a', cwd, 'second'))).toEqual({
       status: 'committed',
     });
@@ -60,6 +67,9 @@ describe('a store view built with the shared decorator', () => {
       /claim/i,
     );
     owner.end();
+    expect(() => owner.store.saveDurable?.(record('sess_a', cwd, 'after release'))).toThrow(
+      /claim/i,
+    );
     expect(() =>
       owner.store.saveRestoreTransaction?.(record('sess_a', cwd, 'after release')),
     ).toThrow(/claim/i);
@@ -101,7 +111,15 @@ describe('a store view built with the shared decorator', () => {
     const sealing = decorateSessionStore(sealedStore(directory(), createTestArtifactSealer()), {});
     const plain = decorateSessionStore(new NodeSessionStore(directory(), { sealing: 'plain' }), {});
 
-    for (const member of ['save', 'load', 'list', 'scan', 'claim', 'delete'] as const) {
+    for (const member of [
+      'save',
+      'saveDurable',
+      'load',
+      'list',
+      'scan',
+      'claim',
+      'delete',
+    ] as const) {
       expect(typeof sealing[member]).toBe('function');
       expect(typeof plain[member]).toBe('function');
     }

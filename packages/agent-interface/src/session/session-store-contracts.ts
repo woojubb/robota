@@ -261,6 +261,13 @@ export interface IInteractiveSessionStore {
   readonly supportsClaimDiscard?: true;
   save(session: IInteractiveSessionRecord, options?: ISessionSaveOptions): void;
   /**
+   * Synchronously save the complete, claim-fenced record and flush the record and its location to
+   * durable storage before returning. Throws if the write or its durability cannot be confirmed.
+   * An error after replacement can leave the new record visible. Stores that cannot provide this
+   * guarantee must omit this method.
+   */
+  saveDurable?(session: IInteractiveSessionRecord, options?: ISessionSaveOptions): void;
+  /**
    * Optional claimed restore commit: a successful return means the complete candidate was saved.
    * An unknown outcome means either the prior record or the complete candidate may be present;
    * neither may be overwritten by an assumed rollback. This operation must be synchronous,

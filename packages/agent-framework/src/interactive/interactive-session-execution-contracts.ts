@@ -93,6 +93,11 @@ export interface ICompletedToolExecution {
 /** Options threaded through submit/executePrompt for non-user turns. */
 export interface ITurnOptions extends ISubmitOptions {
   turnSource?: TTurnSource;
+  /** Private activity reservation transferred to execution when the accepted turn starts. */
+  activityPermit?: {
+    beginExecution(): void;
+    finishExecution(): void;
+  };
   /** Host-owned preparation runs only after this accepted turn owns foreground execution. */
   preparePrompt?: () => Promise<string>;
   /** When set, the in-flight wake for this background task id is cleared on turn completion. */

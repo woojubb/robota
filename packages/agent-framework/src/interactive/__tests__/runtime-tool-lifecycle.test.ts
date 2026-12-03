@@ -7,10 +7,12 @@ import type { ISessionRuntimeTools } from '@robota-sdk/agent-interface/session';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => {
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 function controller() {
   return new SessionExecutionController(
@@ -57,6 +59,22 @@ function submissionDeps(execCtrl: SessionExecutionController, init = Promise.res
 }
 
 describe('runtime tools and scoped submission cancellation', () => {
+  it('holds host admission before initialization yields and releases on initialization failure', async () => {
+    const init = deferred<void>();
+    const release = vi.fn();
+    const enter = vi.fn(() => release);
+    const submit = submitNewTurn('first', undefined, undefined, {}, {
+      ...submissionDeps(controller(), init.promise),
+      sessionActivity: { enter },
+    });
+
+    expect(enter).toHaveBeenCalledOnce();
+    expect(release).not.toHaveBeenCalled();
+    init.reject(new Error('The session did not initialize'));
+    await expect(submit).rejects.toThrow('The session did not initialize');
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('claims before initialization and refuses a concurrent direct call', async () => {
     const init = deferred<void>();
     const { tools, session, execCtrl } = runtime(controller(), init.promise);

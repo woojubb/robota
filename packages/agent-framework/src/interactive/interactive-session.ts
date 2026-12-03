@@ -113,6 +113,7 @@ import type {
   TExternalEventVerifierFactory,
   TInteractiveSessionOptions,
   IInteractiveSessionStandardOptions,
+  ISessionActivity,
 } from './interactive-session-options.js';
 import type { IInteractiveSessionStore, TSessionLoadOutcome } from './session-store-types.js';
 import type {
@@ -224,6 +225,7 @@ export class InteractiveSession
   /** Why initialization failed, so a readiness probe reports the cause instead of "not yet". */
   private initFailure: Error | undefined;
   private sessionStore?: IInteractiveSessionStore;
+  private readonly sessionActivity: ISessionActivity | undefined;
   private readonly sessionLoopsDisabled: boolean;
   private readonly selfPacedLoops: DurableSessionLoopStore;
   private readonly selfPacedTimerIds = new Map<string, string>();
@@ -352,11 +354,13 @@ export class InteractiveSession
    * ends on every way out of the session.
    */
   private readonly recordClaim?: SessionRecordClaim;
-  private pendingAcceptedAdmission: { readonly signal: AbortSignal; readonly onAbort: () => void } | undefined;
+  private pendingAcceptedAdmission:
+    { readonly signal: AbortSignal; readonly onAbort: () => void } | undefined;
   private discardedAcceptedAdmission = false;
 
   constructor(options: TInteractiveSessionOptions) {
     super();
+    this.sessionActivity = options.sessionActivity;
     const host = requireFrameworkHost(options.host, 'InteractiveSession');
     this.frameworkHost = host;
     // The session's own environment snapshot wins; without one the host's environment answers.
@@ -679,7 +683,8 @@ export class InteractiveSession
       this.execCtrl.shuttingDown = true;
       this.recordClaim?.discard();
     };
-    if (admission !== undefined) this.pendingAcceptedAdmission = { signal: admission, onAbort: cancelAdmission };
+    if (admission !== undefined)
+      this.pendingAcceptedAdmission = { signal: admission, onAbort: cancelAdmission };
     admission?.addEventListener('abort', cancelAdmission, { once: true });
     // A claim taken from here on is let go if the session never comes to exist.
     try {
@@ -687,17 +692,24 @@ export class InteractiveSession
       if (admission !== undefined && options.sessionStore?.supportsClaimDiscard !== true) {
         throw new Error('This session store cannot discard an abandoned owner decision.');
       }
-      if (admission !== undefined && 'workspaceManifest' in options && options.workspaceManifest !== undefined) {
-        throw new Error('This session uses a sandbox workspace that cannot be cancelled safely; review it in a local interactive terminal.');
+      if (
+        admission !== undefined &&
+        'workspaceManifest' in options &&
+        options.workspaceManifest !== undefined
+      ) {
+        throw new Error(
+          'This session uses a sandbox workspace that cannot be cancelled safely; review it in a local interactive terminal.',
+        );
       }
       const hasInjectedSession = this.configureInjectedSession(options);
       this.restoreSessionRecordIfNeeded(options);
       if (hasInjectedSession) this.recordClaim?.claimSession(this.session!.getSessionId());
       this.startAsyncInitializationIfNeeded(options, hasInjectedSession);
-      if (this.initPromise !== null) void this.initPromise.catch(() => {
-        admission?.removeEventListener('abort', cancelAdmission);
-        this.pendingAcceptedAdmission = undefined;
-      });
+      if (this.initPromise !== null)
+        void this.initPromise.catch(() => {
+          admission?.removeEventListener('abort', cancelAdmission);
+          this.pendingAcceptedAdmission = undefined;
+        });
       // The baseline is the initialized session's status, so the first push is a real change.
       if (this.initialized) this.statusPush.prime();
       else
@@ -769,8 +781,14 @@ export class InteractiveSession
     // bytes are raised only after restore, or at the binding move for a revocable owner decision.
     const outcome = this.recordClaim.readForRestore(options.resumeSessionId, this.startedAsFork);
     try {
-      if (options.resumeAdmissionSignal !== undefined && outcome.status === 'valid' && outcome.record.sandboxSnapshotId) {
-        throw new Error('This session uses a sandbox snapshot that cannot be cancelled safely; review it in a local interactive terminal.');
+      if (
+        options.resumeAdmissionSignal !== undefined &&
+        outcome.status === 'valid' &&
+        outcome.record.sandboxSnapshotId
+      ) {
+        throw new Error(
+          'This session uses a sandbox snapshot that cannot be cancelled safely; review it in a local interactive terminal.',
+        );
       }
       if (outcome.status === 'valid') options.checkRestoredRecord?.(outcome.record);
       this.restoreFromOutcome(options.resumeSessionId, outcome, copy);
@@ -1002,10 +1020,13 @@ export class InteractiveSession
       // run or save this session when the adoption result cannot be confirmed.
       this.discardAcceptedAdmission();
       try {
-        this.reportBackgroundError(new Error(
-          'The session may have been marked as yours, but the result could not be confirmed. ' +
-          'No turns will start here; reopen it in a local interactive terminal to check it.',
-        ), 'session-admission');
+        this.reportBackgroundError(
+          new Error(
+            'The session may have been marked as yours, but the result could not be confirmed. ' +
+              'No turns will start here; reopen it in a local interactive terminal to check it.',
+          ),
+          'session-admission',
+        );
       } catch {
         // allow-fallback: an observer cannot turn an uncertain write into a false rollback.
       }
@@ -1026,7 +1047,10 @@ export class InteractiveSession
         step();
       } catch (error) {
         try {
-          this.reportBackgroundError(error instanceof Error ? error : new Error(String(error)), 'session-admission');
+          this.reportBackgroundError(
+            error instanceof Error ? error : new Error(String(error)),
+            'session-admission',
+          );
         } catch {
           // allow-fallback: reporting cannot undo a record already adopted at this binding.
         }
@@ -1219,12 +1243,25 @@ export class InteractiveSession
     return this.execCtrl.appViews.get(viewId);
   }
 
-  invokeRuntimeTool(
+  async invokeRuntimeTool(
     name: string,
     parameters: TToolParameters,
     options?: IRuntimeToolInvokeOptions,
   ): Promise<IToolExecutionResult> {
-    return this.runtimeTools.invokeRuntimeTool(name, parameters, options);
+    const leave = this.enterSessionActivity();
+    try {
+      return await this.runtimeTools.invokeRuntimeTool(name, parameters, options);
+    } finally {
+      leave?.();
+    }
+  }
+
+  private enterSessionActivity(): (() => void) | undefined {
+    const leave = this.sessionActivity?.enter();
+    if (this.sessionActivity !== undefined && leave === undefined) {
+      throw new Error('The runtime is paused for maintenance. Try again once it reopens.');
+    }
+    return leave;
   }
 
   async submit(
@@ -1297,6 +1334,7 @@ export class InteractiveSession
     return submitNewTurn(input, displayInput, rawInput, options, {
       onAccepted,
       execCtrl: this.execCtrl,
+      sessionActivity: this.sessionActivity,
       ensureInitialized: () => this.ensureInitialized(),
       assertInputAllowed: () => this.admitInput(),
       executeAcceptedTurn: (entry) => this.executeAcceptedTurn(entry),
@@ -1314,7 +1352,14 @@ export class InteractiveSession
     await this.executeAcceptedTurn(entry);
   }
 
-  private async executeAcceptedTurn(entry: IQueuedInput): Promise<void> {
+  private executeAcceptedTurn(entry: IQueuedInput): Promise<void> {
+    const permit = entry.options.activityPermit;
+    if (permit === undefined) return this.runAcceptedTurn(entry);
+    permit.beginExecution();
+    return this.runAcceptedTurn(entry).finally(() => permit.finishExecution());
+  }
+
+  private async runAcceptedTurn(entry: IQueuedInput): Promise<void> {
     if (!this.admitRestoredWake(entry)) return;
     try {
       this.getSessionOrThrow().assertInputAllowed();
@@ -2299,7 +2344,9 @@ export class InteractiveSession
   /** The durable journal of this session's own executions, when the host supplied a store. */
   private currentExecutionJournal(): ISessionExecutionJournal | undefined {
     const session = this.session;
-    return session === null ? undefined : this.executionJournals?.forSession(session.getSessionId());
+    return session === null
+      ? undefined
+      : this.executionJournals?.forSession(session.getSessionId());
   }
 
   /**
@@ -2325,7 +2372,11 @@ export class InteractiveSession
 
   clearConversationHistory(): void {
     const session = this.getSessionOrThrow();
-    revokeSessionManagedRestart(session, this.currentExecutionJournal(), this.assertManagedRestartWriter);
+    revokeSessionManagedRestart(
+      session,
+      this.currentExecutionJournal(),
+      this.assertManagedRestartWriter,
+    );
     session.clearHistory();
     this.histTracker.clearHistory();
     this.execCtrl.appViews.clear();
@@ -2772,6 +2823,29 @@ export class InteractiveSession
     name: string,
     args: string,
     source: TCommandInvocationSource = 'user',
+    originDriverId?: TDriverId,
+    locality?: TCommandSurfaceLocality,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<ICommandResult | null> {
+    const leave = this.enterSessionActivity();
+    try {
+      return await this.executeAdmittedCommand(
+        name,
+        args,
+        source,
+        originDriverId,
+        locality,
+        options,
+      );
+    } finally {
+      leave?.();
+    }
+  }
+
+  private async executeAdmittedCommand(
+    name: string,
+    args: string,
+    source: TCommandInvocationSource,
     originDriverId?: TDriverId,
     locality?: TCommandSurfaceLocality,
     options?: { readonly signal?: AbortSignal },

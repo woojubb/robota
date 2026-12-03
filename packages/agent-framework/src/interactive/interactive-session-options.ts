@@ -64,10 +64,20 @@ import type { IExecutionJournalStore, Session } from '@robota-sdk/agent-session'
 import type { ISessionLogSink } from '@robota-sdk/agent-session';
 import type { ISandboxClient, IWorkspaceManifest } from '@robota-sdk/agent-tools';
 
+/** Host-owned admission for new turns, shared by the sessions the host runs. */
+export interface ISessionActivity {
+  /**
+   * Reserve activity synchronously, or refuse admission when the host is closed to new work.
+   * The release is synchronous and never throws.
+   */
+  enter(): (() => void) | undefined;
+}
+
 /** Standard construction: cwd + provider. Config/context loaded internally. */
 export interface IInteractiveSessionStandardOptions {
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
+  sessionActivity?: ISessionActivity;
   /** Additive response style applied to the composed system prompt. */
   outputStyle?: IOutputStylePrompt;
   cwd: string;
@@ -326,6 +336,7 @@ export interface IInteractiveSessionInjectedOptions {
   session: Session;
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
+  sessionActivity?: ISessionActivity;
   /** Optional product-owned remediation for recognized provider errors; scoped to this session. */
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;
