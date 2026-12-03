@@ -116,7 +116,7 @@ type WriteFailurePoint = 'temporary file sync' | 'rename' | 'directory sync';
 const failurePoints: WriteFailurePoint[] = ['temporary file sync', 'rename', 'directory sync'];
 
 it.each(failurePoints)(
-  'fences a failed %s and reopens only the snapshot that reached disk',
+  'fences a failed %s and reopens the currently visible snapshot',
   async (point) => {
     const host = await makeHost();
     const account = await host.plane.add(addInput('alice'));
