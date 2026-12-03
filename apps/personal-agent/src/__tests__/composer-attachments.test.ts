@@ -228,6 +228,14 @@ describe('browser text attachments over Personal Agent WebSocket', () => {
     const live = await owner.waitFor('user_message', from);
     expect(live.content).toContain(prompt);
     expect(live.content).toContain(MAIN_NAME);
+    const { listing } = await owner.request(
+      { type: 'list-sessions', requestId: 'attachment-title' },
+      'sessions',
+    );
+    expect(listing.sessions.find((session) => session.id === status.sessionId)).toMatchObject({
+      title: prompt,
+      preview: '',
+    });
     const reconnected = await openClient();
     const replay = await reconnected.request({ type: 'get-messages' }, 'messages');
     const history = await reconnected.request({ type: 'get-history' }, 'history');
@@ -238,6 +246,42 @@ describe('browser text attachments over Personal Agent WebSocket', () => {
     expect(browserFrames).not.toContain(MAIN_TEXT);
     expect(browserFrames).not.toContain(UNSELECTED_NAME);
     expect(browserFrames).not.toContain(UNSELECTED_TEXT);
+  });
+
+  it('keeps attachment-only chats untitled and answers inside the transcript', async () => {
+    harness.model.script({ text: `Read the detail: ${MAIN_TEXT}` });
+    const owner = await openClient();
+    const { status } = await owner.request({ type: 'get-status' }, 'session_status');
+    const submit = { type: 'submit', sessionId: status.sessionId, prompt: '' } as const;
+    const files = [{ name: MAIN_NAME, text: MAIN_TEXT }];
+    expect(await owner.request(submit, 'protocol_error')).toMatchObject({
+      message: expect.stringContaining('non-empty'),
+    });
+    expect(await owner.request({ ...submit, textAttachments: [] }, 'protocol_error')).toMatchObject(
+      {
+        message: expect.stringContaining('Attach between'),
+      },
+    );
+    const from = owner.frames.length;
+    await owner.request({ ...submit, textAttachments: files }, 'complete');
+    expect((await owner.waitFor('user_message', from)).content).toBe(
+      `Attached files: ${MAIN_NAME}`,
+    );
+    expect(
+      harness.model.requests[0]?.messages.find((message) => message.role === 'user')?.content,
+    ).toContain(JSON.stringify(files));
+    const { listing } = await owner.request(
+      { type: 'list-sessions', requestId: 'attachment-only-title' },
+      'sessions',
+    );
+    expect(listing.sessions.find((session) => session.id === status.sessionId)).toMatchObject({
+      title: 'New session',
+      preview: '',
+    });
+    const replay = await owner.request({ type: 'get-messages' }, 'messages');
+    expect(JSON.stringify(replay.messages)).toContain(MAIN_TEXT);
+    expect(JSON.stringify(listing)).not.toContain(MAIN_TEXT);
+    expect(JSON.stringify(listing)).not.toContain(MAIN_NAME);
   });
 
   it('rejects missing and stale session bindings and keeps concurrent chat histories separate', async () => {

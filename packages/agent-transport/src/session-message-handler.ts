@@ -367,7 +367,10 @@ function handleSessionControlMessage(
     // and passed the previous `!msg.prompt` guard. It matters more here than at the other payload
     // fields because the value does not stop at this session — it is re-emitted as `user_message` to
     // EVERY attached client inside a frame whose `content` is declared `string`.
-    if (typeof msg.prompt !== 'string' || msg.prompt.length === 0) {
+    if (
+      typeof msg.prompt !== 'string' ||
+      (msg.prompt.length === 0 && msg.textAttachments === undefined)
+    ) {
       deliver({ type: 'protocol_error', message: 'prompt must be a non-empty string' });
       return;
     }
@@ -397,10 +400,11 @@ function handleSessionControlMessage(
         return;
       }
     }
-    const displayInput =
-      textAttachments === undefined
-        ? undefined
-        : `${msg.prompt}\n\nAttached files: ${textAttachments.map((file) => file.name).join(', ')}`;
+    let displayInput;
+    if (textAttachments !== undefined) {
+      const fileList = `Attached files: ${textAttachments.map((file) => file.name).join(', ')}`;
+      displayInput = msg.prompt.trim() ? `${msg.prompt}\n\n${fileList}` : fileList;
+    }
     // Attribute this remote turn to the SERVER-ASSIGNED driver id (never a client-sent one).
     const submitOptions = {
       ...(driverId ? { driverId } : {}),

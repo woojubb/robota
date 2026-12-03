@@ -569,6 +569,7 @@ export class InteractiveSession
       options.modelCommandToolPrefix,
     ).toolNameToCommandName;
 
+    let autoNaming: SessionAutoNaming | undefined;
     this.execCtrl = new SessionExecutionController(this.histTracker, this.skillRouter, {
       providerErrorGuidance: this.providerErrorGuidance,
       promptFileReferenceTag: this.promptFileReferenceTag,
@@ -589,6 +590,7 @@ export class InteractiveSession
           event as TInteractiveEventName,
           ...(args as Parameters<IInteractiveSessionEvents[TInteractiveEventName]>),
         ),
+      setAttachmentTitleInput: (input) => autoNaming?.setAttachmentTitleInput(input),
       persistSession: (strict) => this.persistCurrentSession(strict),
       checkpointHistory: () => {
         if (this.sessionStore) this.persistCurrentSession(true);
@@ -653,7 +655,7 @@ export class InteractiveSession
     });
     for (const event of STATUS_CHANGING_EVENTS) this.on(event, () => this.statusPush.push());
     if (options.autoName === true) {
-      new SessionAutoNaming({
+      autoNaming = new SessionAutoNaming({
         on: (event, handler) => this.on(event, handler),
         getName: () => this.getName(),
         setName: (name) => this.setName(name),

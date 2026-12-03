@@ -347,7 +347,7 @@ const ComposerInstance = forwardRef<
     if (browserFiles.files.length > 0) {
       void browserFiles
         .send((files) => {
-          onSubmit(text || 'Review the attached files.', files);
+          onSubmit(text, files);
           clearDraft();
         })
         .then((notice) => {

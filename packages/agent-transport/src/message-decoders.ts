@@ -222,7 +222,7 @@ const isProjectMemoryRead = isKindDiscriminated(PROJECT_MEMORY_READ_SHAPES);
 
 /** One entry per `TClientMessage` variant — a variant added to the union without one fails the test. */
 export const CLIENT_MESSAGE_SHAPES: Readonly<Record<TClientMessage['type'], TVariantShape>> = {
-  submit: { prompt: isNonEmptyString },
+  submit: { prompt: isString },
   command: {
     name: isNonEmptyString,
     args: isOptional(isString),
@@ -462,9 +462,18 @@ function decodeVariant<TMessage extends { type: string }>(
 
 /** Total decode of a parsed client frame. */
 export function decodeClientMessage(value: unknown): TMessageDecodeResult<TClientMessage> {
-  return decodeVariant<TClientMessage>(value, CLIENT_MESSAGE_SHAPES, (field) =>
+  const decoded = decodeVariant<TClientMessage>(value, CLIENT_MESSAGE_SHAPES, (field) =>
     field === 'prompt' ? 'prompt must be a non-empty string' : `${field} has an invalid shape`,
   );
+  if (
+    decoded.ok &&
+    decoded.message.type === 'submit' &&
+    decoded.message.prompt === '' &&
+    decoded.message.textAttachments === undefined
+  ) {
+    return { ok: false, reason: 'prompt must be a non-empty string' };
+  }
+  return decoded;
 }
 
 /** Variant-level decode of a parsed server frame (foreign-owned payloads as records, see header). */

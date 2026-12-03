@@ -287,6 +287,67 @@ describe('InteractiveSession auto-naming', () => {
 });
 
 describe('InteractiveSession auto-naming under a managed provider', () => {
+  it('sends only the typed question to the helper and uses it for the local naming fallback', async () => {
+    const helper = fakeProvider('!');
+    const runtime = runtimeSession(fakeProvider('unused'));
+    const managedProvider = {
+      kind: 'managed-run',
+      name: 'managed',
+      version: 'test',
+      validateConfig: () => true,
+      run: vi.fn(),
+    };
+    const session = new InteractiveSession({
+      host: testHost,
+      session: {
+        ...runtime,
+        getExecutionProvider: () => managedProvider,
+        getHelperProvider: () => helper,
+      } as never,
+      cwd: '/tmp',
+      autoName: true,
+    });
+    const question = 'Summarize the selected notes';
+    const display = `${question}\n\nAttached files: private-title-name.txt`;
+    const turn = await session.submit(question, display, undefined, {
+      textAttachments: [{ name: 'private-title-name.txt', text: 'provider-only-attachment-body' }],
+    });
+    await turn.completed;
+    await vi.waitFor(() => expect(session.getName()).toBe('summarize-the-selected-notes'));
+    expect(helper.chat).toHaveBeenCalledTimes(1);
+    expect(helper.chat.mock.calls[0]?.[0].find((message) => message.role === 'user')?.content).toBe(
+      question,
+    );
+    expect(runtime.run).toHaveBeenCalledWith(
+      expect.stringContaining('provider-only-attachment-body'),
+      question,
+    );
+    expect(session.getFullHistory().find((entry) => entry.type === 'user')).toMatchObject({
+      data: { content: display },
+    });
+  });
+
+  it('does not ask a provider to name an attachment-only turn', async () => {
+    const provider = fakeProvider('unused');
+    const runtime = runtimeSession(provider);
+    const session = new InteractiveSession({
+      host: testHost,
+      session: runtime as never,
+      cwd: '/tmp',
+      autoName: true,
+    });
+    const turn = await session.submit('', 'Attached files: selected.txt', undefined, {
+      textAttachments: [{ name: 'selected.txt', text: 'attachment-only-body' }],
+    });
+    await turn.completed;
+    expect(provider.chat).not.toHaveBeenCalled();
+    expect(session.getName()).toBeUndefined();
+    expect(runtime.run).toHaveBeenCalledWith(
+      expect.stringContaining('Review the attached files.'),
+      '',
+    );
+  });
+
   it('says once that the session stays unnamed when no helper is configured', async () => {
     const managedProvider = {
       kind: 'managed-run',

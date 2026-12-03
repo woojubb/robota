@@ -67,6 +67,8 @@ export interface IExecutionControllerCallbacks {
    * the owner typed. Absent ⇒ prompt history OFF.
    */
   recordPrompt?: TPromptHistoryRecorder;
+  /** Keep the title source separate when a turn's display also includes attached filenames. */
+  setAttachmentTitleInput?: (input: string) => void;
   /** Runs after turn history is final but before the turn handle settles or the next input drains. */
   onWakeTurnFinalizing?: (
     wakeTaskId: string,
