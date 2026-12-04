@@ -698,6 +698,7 @@ async function mixed(before) {
   const approval = ok(
     grant('PUT', initialGrant.revision, {
       tools: ['search'],
+      endpoint: 'https://manuals.example.invalid/mcp',
       bearerToken: randomBytes(32).toString('hex'),
     }),
     200,
