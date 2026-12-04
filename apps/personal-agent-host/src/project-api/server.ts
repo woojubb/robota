@@ -14,6 +14,9 @@ import {
   readProjects,
 } from './projects.js';
 
+import { canUsePublished, projectPublisher } from './recipes.js';
+import type { IAgentRelease } from '../releases.js';
+
 const TTL_SECONDS = 300;
 const MAX_BODY_BYTES = 2048;
 type Plane = Pick<
@@ -48,12 +51,15 @@ function missing(): never {
   throw new HostError('not-found', 'Unknown instance or route');
 }
 
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBody(
+  req: IncomingMessage,
+  limit = MAX_BODY_BYTES,
+): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) badRequest();
+    if (size > limit) badRequest();
     chunks.push(chunk);
   }
   if (size === 0) return {};
@@ -74,7 +80,13 @@ function checkFields(body: Record<string, unknown>, ...keys: string[]): void {
     badRequest();
 }
 
-export function createProjectServer(policyPath: string, plane: Plane) {
+export function createProjectServer(
+  policyPath: string,
+  plane: Plane,
+  stateDir: string,
+  catalog: IAgentRelease[],
+) {
+  const publish = projectPublisher(stateDir, catalog);
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const project = authenticate(await readProjects(policyPath), req.headers.authorization);
     if (!project) {
@@ -82,6 +94,20 @@ export function createProjectServer(policyPath: string, plane: Plane) {
       return;
     }
     const parts = (req.url ?? '').split('/');
+    if (
+      parts.length === 4 &&
+      parts[0] === '' &&
+      parts[1] === 'v1' &&
+      parts[2] === 'recipes' &&
+      req.method === 'PUT'
+    ) {
+      const body = await readBody(req, 70 * 1024);
+      checkFields(body, 'template', 'recipe');
+      if (typeof body.template !== 'string' || !project.templates.includes(body.template))
+        throw new HostError('refused', 'Template outside project policy');
+      json(res, 200, await publish(project.id, parts[3], body.template, body.recipe));
+      return;
+    }
     const [empty, version, spaces, space, agents, slot, ...tail] = parts;
     if (
       empty !== '' ||
@@ -98,15 +124,18 @@ export function createProjectServer(policyPath: string, plane: Plane) {
     const id = `p-${binding.slice(0, 28)}`;
     const actor = `project:${project.id}`;
     const body = await readBody(req);
-    const allowed = (release: unknown): string => {
+    const allowed = async (release: unknown): Promise<string> => {
       if (typeof release !== 'string') badRequest();
-      if (!project.releases.includes(release))
+      if (
+        !project.releases.includes(release) &&
+        !(await canUsePublished(stateDir, release, project.id, project.templates))
+      )
         throw new HostError('refused', 'Release is outside the project policy');
       return release;
     };
     if (!tail.length && req.method === 'PUT') {
       checkFields(body, 'release');
-      const release = allowed(body.release);
+      const release = await allowed(body.release);
       const instance = await plane.ensureAccount(
         {
           id,
@@ -143,16 +172,22 @@ export function createProjectServer(policyPath: string, plane: Plane) {
       )
         badRequest();
       if (rollback && body.expectedRevision === view.release.revision && view.release.previous)
-        allowed(view.release.previous);
+        await allowed(view.release.previous);
       const result = rollback
         ? await plane.rollbackRelease(id, body.expectedRevision, actor, binding)
-        : await plane.setRelease(id, allowed(body.release), body.expectedRevision, actor, binding);
+        : await plane.setRelease(
+            id,
+            await allowed(body.release),
+            body.expectedRevision,
+            actor,
+            binding,
+          );
       json(res, 200, publicView(result));
       return;
     }
     if (tail.length === 3 && tail[2] === 'ticket' && req.method === 'POST') {
       checkFields(body);
-      allowed(view.release.id);
+      await allowed(view.release.id);
       const [kind, subject] = tail;
       const session = kind === 'sessions' && PROVIDER_REVISION.test(subject);
       const grant = kind === 'connectors' && /^[a-z][a-z0-9-]{0,30}$/u.test(subject);
@@ -184,13 +219,14 @@ export async function startProjectApi(
   policyPath: string,
   stateDir: string,
   plane: Plane,
+  catalog: IAgentRelease[],
 ): Promise<() => Promise<void>> {
   await readProjects(policyPath);
   const dir = join(stateDir, 'projects');
   const socket = join(dir, 'projects.sock');
   if (Buffer.byteLength(socket) > 100)
     throw new HostError('config-invalid', 'Project socket path is too long');
-  const { server, finishRequests } = createProjectServer(policyPath, plane);
+  const { server, finishRequests } = createProjectServer(policyPath, plane, stateDir, catalog);
   const bound = await bindAdminSocket(server, { dir, socket });
   return async () => {
     const closed = new Promise<void>((resolve) => server.close(() => resolve()));

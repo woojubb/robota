@@ -15,6 +15,7 @@ interface IProject {
   id: string;
   tokenHash: string;
   releases: string[];
+  templates: string[];
   maxInstances: number;
   provider: IProviderInfo;
   keySource: KeySource;
@@ -25,7 +26,7 @@ function invalid(): never {
   throw new HostError('config-invalid', 'Invalid project configuration');
 }
 
-export function fields(value: unknown): Record<string, unknown> {
+function fields(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
   return value as Record<string, unknown>;
 }
@@ -43,13 +44,27 @@ async function privateText(path: string, maxBytes: number): Promise<string> {
 }
 
 function parseProject(value: unknown): IProject {
-  const { id, tokenHash, releases, maxInstances, provider, keySource, apiKeyFile } = fields(value);
+  const {
+    id,
+    tokenHash,
+    releases,
+    maxInstances,
+    provider,
+    keySource,
+    apiKeyFile,
+    templates = [],
+  } = fields(value);
   if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,30}$/u.test(id)) invalid();
+  if (
+    !Array.isArray(templates) ||
+    templates.some((t) => typeof t !== 'string' || t.startsWith('proj-'))
+  )
+    invalid();
   if (typeof tokenHash !== 'string' || !DIGEST.test(tokenHash)) invalid();
   if (
     !Array.isArray(releases) ||
     !releases.length ||
-    releases.some((r) => typeof r !== 'string' || !r)
+    releases.some((r) => typeof r !== 'string' || !r || r.startsWith('proj-'))
   )
     invalid();
   if (typeof maxInstances !== 'number' || !Number.isSafeInteger(maxInstances) || maxInstances < 1)
@@ -65,6 +80,7 @@ function parseProject(value: unknown): IProject {
     id,
     tokenHash,
     releases,
+    templates,
     maxInstances,
     provider: validateProvider(provider),
     keySource,

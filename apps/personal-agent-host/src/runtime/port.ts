@@ -4,6 +4,8 @@
  * host is transport only. A unit's address always comes from the port, never from localhost.
  */
 
+import type { IAgentRelease } from '../releases.js';
+
 export type RuntimeBackend = 'container' | 'vm';
 
 export interface IUnitLimits {
@@ -24,6 +26,8 @@ export interface IUnitSpec {
   installId: string;
   /** An engine image id, never a mutable tag. */
   image: string;
+  release?: IAgentRelease;
+  releaseRevision?: string;
   subnetSlot: number;
   limits: IUnitLimits;
   hostname: string;
@@ -36,6 +40,7 @@ export interface IUnitSpec {
 /** Secrets handed to a unit at start only, typed instead of an environment map. */
 export interface IUnitSecrets {
   modelApiKey?: string;
+  agentToken?: string;
 }
 
 export interface IUnitEndpoints {
@@ -53,6 +58,7 @@ export interface IUnitStatus {
   endpoints: IUnitEndpoints;
   /** The image id the unit's container was created from; absent while no container exists. */
   imageId?: string;
+  releaseRevision?: string;
   providerRevision?: string;
   /** Whether the unit was started with a model key; never the key. */
   keyConfigured: boolean;
@@ -109,6 +115,8 @@ export interface IRuntimePort {
   /** Discards isolated checks left by an interrupted host before recovering accounts. */
   recoverProviderChecks(): Promise<void>;
   /** Checks inference on the account network without attaching its volume or launching the agent. */
+  /** Fence or reopen new submissions on the exact running basic unit. */
+  releaseFence(spec: IUnitSpec, operationId: string, action: 'drain' | 'resume'): Promise<void>;
   verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void>;
   /** Stops a unit and keeps its state. */
   stop(account: string): Promise<void>;

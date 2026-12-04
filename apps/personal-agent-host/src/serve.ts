@@ -215,7 +215,13 @@ export async function startServe(
     if (recovered.length > 0) log(`recovered unfinished accounts: ${recovered.join(', ')}`);
     await reconcileOnce();
     const policy = env[PROJECTS_SETTING];
-    if (policy) closeProjects = await startProjectApi(policy, config.stateDir, plane);
+    if (policy)
+      closeProjects = await startProjectApi(
+        policy,
+        config.stateDir,
+        plane,
+        config.releaseCatalog ?? [],
+      );
   } catch (error) {
     open(undefined);
     await drain(0);

@@ -24,6 +24,7 @@ import {
 export const MANIFEST_NAME = 'manifest.json';
 export const STATE_PREFIX = 'state/';
 const FORMAT = 1;
+const WORKLOAD_FORMAT = 2;
 const MAX_MANIFEST_BYTES = 64 * 1024;
 const MAX_PATH_BYTES = 4096;
 const MAX_NAME_BYTES = 255;
@@ -49,10 +50,11 @@ export class ArchiveError extends Error {
 }
 
 export interface IBackupManifest {
-  format: typeof FORMAT;
+  format: typeof FORMAT | typeof WORKLOAD_FORMAT;
   account: string;
   hostname: string;
   imageId: string;
+  workload?: { lineage: string; stateSchema: string; contract: 'personal-v1' | 'basic-v1' };
   createdAt: string;
   /** SHA-256 over the state entries as normalized by `digestEntry`; mtimes and owners excluded. */
   contentSha256: string;
@@ -307,6 +309,7 @@ export interface IManifestFields {
   account: string;
   hostname: string;
   imageId: string;
+  workload?: { lineage: string; stateSchema: string; contract: 'personal-v1' | 'basic-v1' };
   createdAt: string;
 }
 
@@ -317,7 +320,7 @@ export function archiveSize(body: IStoredBody, fields: IManifestFields): number 
 
 function manifestBytes(body: IStoredBody, fields: IManifestFields): Buffer {
   const manifest: IBackupManifest = {
-    format: FORMAT,
+    format: fields.workload ? WORKLOAD_FORMAT : FORMAT,
     ...fields,
     contentSha256: body.contentSha256,
     entries: body.entries,
@@ -374,7 +377,8 @@ function parseManifest(data: Buffer): IBackupManifest {
     }
     return value;
   };
-  if (m.format !== FORMAT) throw new ArchiveError('The archive has an unknown format version');
+  if (m.format !== FORMAT && m.format !== WORKLOAD_FORMAT)
+    throw new ArchiveError('The archive has an unknown format version');
   const account = str('account');
   if (!ACCOUNT.test(account)) throw new ArchiveError('The manifest names an invalid account');
   const hostname = str('hostname');
@@ -391,8 +395,26 @@ function parseManifest(data: Buffer): IBackupManifest {
   if (!/^[0-9a-f]{64}$/u.test(contentSha256)) {
     throw new ArchiveError('The manifest has an invalid content hash');
   }
+  if ((m.workload !== undefined) !== (m.format === WORKLOAD_FORMAT))
+    throw new ArchiveError('Invalid workload archive version');
+  let workload: IBackupManifest['workload'];
+  if (m.workload !== undefined) {
+    if (!m.workload || typeof m.workload !== 'object')
+      throw new ArchiveError('Invalid workload manifest');
+    const { lineage, stateSchema, contract } = m.workload as Record<string, unknown>;
+    if (
+      typeof lineage !== 'string' ||
+      !/^[a-z][a-z0-9-]{0,47}$/u.test(lineage) ||
+      typeof stateSchema !== 'string' ||
+      !/^[a-z][a-z0-9.-]{0,63}$/u.test(stateSchema) ||
+      (contract !== 'basic-v1' && contract !== 'personal-v1')
+    )
+      throw new ArchiveError('Invalid workload manifest');
+    workload = { lineage, stateSchema, contract };
+  }
   return {
-    format: FORMAT,
+    ...(workload && { workload }),
+    format: m.format,
     account,
     hostname,
     imageId,

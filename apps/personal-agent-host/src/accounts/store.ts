@@ -17,6 +17,7 @@ import { parseAccountRecord } from './validate.js';
 const LEGACY_STORE_VERSION = 2;
 const REVISION_STORE_VERSION = 3;
 const OPERATION_STORE_VERSION = 4;
+const RELEASE_STORE_VERSION = 5;
 const INSTALL_ID = /^[a-f0-9]{8}$/u;
 
 interface IStoreState {
@@ -30,7 +31,10 @@ interface IStoreState {
 type TStoreFile = IStoreState &
   (
     | { version: typeof LEGACY_STORE_VERSION | typeof REVISION_STORE_VERSION }
-    | { version: typeof OPERATION_STORE_VERSION; providerOperations: IProviderOperation[] }
+    | {
+        version: typeof OPERATION_STORE_VERSION | typeof RELEASE_STORE_VERSION;
+        providerOperations: IProviderOperation[];
+      }
   );
 
 function operationKey(operation: Pick<IProviderOperation, 'accountId' | 'operationId'>): string {
@@ -52,7 +56,8 @@ function parseStore(text: string, path: string): TStoreFile {
   if (
     version !== LEGACY_STORE_VERSION &&
     version !== REVISION_STORE_VERSION &&
-    version !== OPERATION_STORE_VERSION
+    version !== OPERATION_STORE_VERSION &&
+    version !== RELEASE_STORE_VERSION
   ) {
     throw new HostError('store-corrupt', `${path} has an unsupported version`);
   }
@@ -74,6 +79,8 @@ function parseStore(text: string, path: string): TStoreFile {
   const accounts = file.accounts.map((entry: unknown, index) => {
     const where = `${path} accounts[${index}]`;
     const account = parseAccountRecord(entry, where);
+    if (account.release !== undefined && version !== RELEASE_STORE_VERSION)
+      throw new HostError('store-corrupt', 'Release recorded before its store version');
     if (typeof entry !== 'object' || entry === null || !('providerRevision' in entry)) {
       return account;
     }
@@ -104,7 +111,7 @@ function parseStore(text: string, path: string): TStoreFile {
     accounts,
     ...(latestDeletedAccountCreatedAt !== undefined && { latestDeletedAccountCreatedAt }),
   };
-  if (version !== OPERATION_STORE_VERSION) {
+  if (version !== OPERATION_STORE_VERSION && version !== RELEASE_STORE_VERSION) {
     if ('providerOperations' in file) {
       throw new HostError(
         'store-corrupt',
@@ -198,7 +205,17 @@ export class AccountStore {
     const input = structuredClone(record);
     return this.write(async () => {
       const accounts = withAccount(this.file.accounts, input);
-      if (this.file.version === LEGACY_STORE_VERSION && input.providerRevision !== undefined) {
+      if (input.release && this.file.version !== RELEASE_STORE_VERSION) {
+        await this.persist({
+          ...this.file,
+          version: RELEASE_STORE_VERSION,
+          providerOperations: this.providerOperations,
+          accounts,
+        });
+      } else if (
+        this.file.version === LEGACY_STORE_VERSION &&
+        input.providerRevision !== undefined
+      ) {
         await this.persist({ ...this.file, version: REVISION_STORE_VERSION, accounts });
       } else {
         await this.persist({ ...this.file, accounts });
@@ -263,7 +280,10 @@ export class AccountStore {
       providerOperations.push(next);
       await this.persist({
         ...this.file,
-        version: OPERATION_STORE_VERSION,
+        version:
+          this.file.version === RELEASE_STORE_VERSION
+            ? RELEASE_STORE_VERSION
+            : OPERATION_STORE_VERSION,
         accounts:
           record === undefined ? this.file.accounts : withAccount(this.file.accounts, record),
         providerOperations,
@@ -272,7 +292,7 @@ export class AccountStore {
   }
 
   private get providerOperations(): IProviderOperation[] {
-    return this.file.version === OPERATION_STORE_VERSION ? this.file.providerOperations : [];
+    return 'providerOperations' in this.file ? this.file.providerOperations : [];
   }
 
   private validateProviderOperationUpdate(

@@ -6,6 +6,7 @@
 export type ProxySite =
   /** Proxied to the unit's own endpoints, as `host:port`. */
   | { kind: 'active'; hostname: string; guiUpstream: string; wsUpstream: string }
+  | { kind: 'basic'; hostname: string; upstream: string }
   /** The account is suspended: answered with 503, never proxied. */
   | { kind: 'suspended'; hostname: string }
   /** The account should be running but its unit is not: answered with 503. */

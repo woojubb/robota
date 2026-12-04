@@ -1,3 +1,5 @@
+import { parseRelease, PROJECT_BINDING, PROJECT_ID, sameLineage } from '../releases.js';
+import { PROVIDER_REVISION } from './types.js';
 import { IMAGE_ID, validateBaseDomain } from '../config.js';
 import { HostError } from '../errors.js';
 import type { IProviderInfo, IUnitLimits, RuntimeBackend } from '../runtime/port.js';
@@ -161,7 +163,71 @@ export function parseAccountRecord(value: unknown, where: string): IAccountRecor
       corrupt('updatedAt is invalid');
     if (!Number.isInteger(r.subnetSlot) || (r.subnetSlot as number) < 0)
       corrupt('subnetSlot is invalid');
+    let release: IAccountRecord['release'];
+    if (r.release !== undefined) {
+      const installed = r.release as Exclude<IAccountRecord['release'], undefined>;
+      if (
+        !installed ||
+        typeof installed.revision !== 'string' ||
+        !PROVIDER_REVISION.test(installed.revision)
+      )
+        return corrupt('invalid release revision');
+      const current = parseRelease(installed.current);
+      const previous =
+        installed.previous === undefined ? undefined : parseRelease(installed.previous);
+      if (current.imageId !== r.imageId || (previous && !sameLineage(previous, current)))
+        return corrupt('invalid release lineage or image');
+      const change = installed.lastChange;
+      if (
+        change !== undefined &&
+        (!change ||
+          !PROVIDER_REVISION.test(change.revision) ||
+          !['set', 'rollback'].includes(change.action))
+      )
+        return corrupt('invalid release receipt');
+      if (
+        installed.adopted !== undefined &&
+        (installed.adopted !== true || current.contract !== 'personal-v1' || previous || change)
+      )
+        return corrupt('invalid legacy adoption');
+      release = {
+        current,
+        revision: installed.revision,
+        ...(installed.adopted && { adopted: true }),
+        ...(previous && { previous }),
+        ...(change && { lastChange: change }),
+      };
+    }
+    if (
+      r.releaseDrain !== undefined &&
+      (!release || typeof r.releaseDrain !== 'string' || !PROVIDER_REVISION.test(r.releaseDrain))
+    )
+      return corrupt('invalid release drain');
+    if (
+      r.legacyPersonal !== undefined &&
+      (r.legacyPersonal !== true ||
+        release?.current.contract !== 'personal-v1' ||
+        r.projectBinding !== undefined)
+    )
+      return corrupt('invalid legacy personal binding');
+    if (r.releaseStopping !== undefined && (r.releaseStopping !== true || !r.releaseDrain))
+      return corrupt('invalid release stopping marker');
+    if (
+      (r.projectId !== undefined || r.projectBinding !== undefined) &&
+      (!release ||
+        typeof r.projectId !== 'string' ||
+        !PROJECT_ID.test(r.projectId) ||
+        typeof r.projectBinding !== 'string' ||
+        !PROJECT_BINDING.test(r.projectBinding))
+    )
+      return corrupt('invalid project binding');
     return {
+      ...(release && { release }),
+      ...(r.legacyPersonal === true && { legacyPersonal: true }),
+      ...(typeof r.projectId === 'string' && { projectId: r.projectId }),
+      ...(typeof r.projectBinding === 'string' && { projectBinding: r.projectBinding }),
+      ...(r.releaseStopping === true && { releaseStopping: true }),
+      ...(typeof r.releaseDrain === 'string' && { releaseDrain: r.releaseDrain }),
       id,
       hostname: r.hostname as string,
       backend: validateBackend(r.backend),
@@ -175,7 +241,10 @@ export function parseAccountRecord(value: unknown, where: string): IAccountRecor
       updatedAt: r.updatedAt as string,
     };
   } catch (error) {
-    if (error instanceof HostError && error.code === 'invalid-input') {
+    if (
+      error instanceof HostError &&
+      (error.code === 'invalid-input' || error.code === 'config-invalid')
+    ) {
       return corrupt(error.message);
     }
     throw error;

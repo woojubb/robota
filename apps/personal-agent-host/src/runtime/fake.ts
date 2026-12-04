@@ -135,6 +135,7 @@ export class FakeRuntime implements IRuntimePort {
       healthy: unit.state === 'running' && !this.sick.has(account),
       endpoints,
       imageId: unit.spec.image,
+      ...(unit.spec.releaseRevision && { releaseRevision: unit.spec.releaseRevision }),
       ...(unit.spec.providerRevision !== undefined && {
         providerRevision: unit.spec.providerRevision,
       }),
@@ -153,6 +154,7 @@ export class FakeRuntime implements IRuntimePort {
 
   async resolveImage(reference: string): Promise<string> {
     this.enter('resolveImage', reference);
+    if (/^sha256:[a-f0-9]{64}$/u.test(reference)) return reference;
     return this.images.get(reference) ?? this.rebuildImage(reference);
   }
 
@@ -193,6 +195,10 @@ export class FakeRuntime implements IRuntimePort {
   }
 
   async recoverProviderChecks(): Promise<void> {}
+
+  async releaseFence(spec: IUnitSpec): Promise<void> {
+    this.unit(spec.account);
+  }
 
   async verifyProvider(spec: IUnitSpec, _secrets: IUnitSecrets): Promise<void> {
     this.enter('verifyProvider', spec.account);

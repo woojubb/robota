@@ -21,9 +21,10 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
 - **Secrets are never output.** A model key enters through the owner-only socket, is held in a file of its
   own and is read only to start that account's unit. It appears in no result, audit line, error message,
   proxy configuration or unit description, including text an underlying runtime returns.
-- **An account runs the image recorded for it.** The configured unit image is resolved to an image id when an
-  account is added or upgraded, so rebuilding a tag never changes a running account. An upgrade is proven
-  healthy before it is recorded; otherwise the previous image is started again and the account stays on it.
+- **Each agent runs its recorded release.** A release fixes its image and recipe. Independent upgrades and rollback
+  preserve the instance's volume and stay within its workload and state schema. A healthy candidate is committed
+  only after the previous workload has drained or entered operator maintenance. Legacy personal accounts keep
+  their recorded images and support in-place adoption without replacing a live unit.
 - **A backup is a consistent copy that never holds a key, and a restore changes nothing until the whole archive
   is proven.** Only a stopped unit gives a consistent copy, so the unit is stopped for it and started again from
   its recorded image. The archive is the account's state plus a manifest with a content hash; restore targets an

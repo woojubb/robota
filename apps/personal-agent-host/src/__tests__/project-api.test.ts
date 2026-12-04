@@ -30,11 +30,15 @@ async function launch() {
     }),
   );
   const policy = join(dir, 'projects.json');
+  const apiKeyFile = join(dir, 'synthetic.key');
+  await writeFile(apiKeyFile, randomBytes(20).toString('hex'), { mode: 0o600 });
   const projects = [a, b].map((key, i) => ({
     id: 'service-' + i,
     tokenHash: createHash('sha256').update(key).digest('hex'),
     releases: releases.slice(0, 2),
-    keySource: 'none',
+    templates: ['docs@1'],
+    keySource: 'account',
+    apiKeyFile,
     provider: { type: 'openai', model: 'synthetic' },
     maxInstances: 1,
   }));
@@ -124,4 +128,44 @@ it('issues short-lived scoped tickets and reloads a replaced project policy', as
   const audit = await readFile(join(host.dir, 'audit.log'), 'utf8');
   expect(audit).not.toContain(a);
   expect(audit).not.toContain(ticket.data.token);
+});
+
+it('lets a project publish immutable recipe versions and reuse them across restart within its policy', async () => {
+  const { a, b, base, call, dir, extra, host } = await launch();
+  const recipe = {
+    template: 'docs@1',
+    recipe: {
+      instructions: 'Use project documentation.',
+      knowledge: [{ title: 'Hours', text: 'Weekdays' }],
+    },
+  };
+  const publish = (key: string, body: unknown) => call(key, 'PUT', '/v1/recipes/help@1', body);
+  const [published, retried] = await Promise.all([publish(a, recipe), publish(a, recipe)]);
+  expect(published.status).toBe(200);
+  expect(retried).toEqual(published);
+  expect((await publish(a, { ...recipe, recipe: { instructions: 'Replacement' } })).status).toBe(
+    409,
+  );
+  expect((await publish(a, { ...recipe, template: 'restricted@1' })).status).toBe(403);
+  expect((await publish(a, { ...recipe, recipe: { imageId: 'replaced' } })).status).toBe(400);
+  expect(
+    (
+      await publish(a, {
+        ...recipe,
+        recipe: {
+          connectors: [{ id: 'other', url: 'https://outside.example/mcp', tools: ['search'] }],
+        },
+      })
+    ).status,
+  ).toBe(403);
+  const ownB = await publish(b, recipe);
+  expect(ownB.data.release).not.toBe(published.data.release);
+  const input = { release: published.data.release };
+  expect((await call(b, 'PUT', base, input)).status).toBe(403);
+  const agent = await call(a, 'PUT', base, input);
+  expect(agent.data.release).toBe(published.data.release);
+  await stopHosts();
+  await startHost({ dir, extra, runtime: host.runtime });
+  expect(await publish(a, recipe)).toEqual(published);
+  expect(await call(a, 'PUT', base, input)).toEqual(agent);
 });

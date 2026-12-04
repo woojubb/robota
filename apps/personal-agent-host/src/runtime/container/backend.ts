@@ -31,6 +31,7 @@ import {
   LABEL_INSTALL,
   LABEL_KIND,
   LABEL_PROVIDER_REVISION,
+  LABEL_RELEASE_REVISION,
   LABEL_SLOT,
   objectName,
   providerProbeName,
@@ -236,11 +237,14 @@ export class ContainerRuntime implements IRuntimePort {
     }
     const keyConfigured = (container?.Config.Env ?? []).some(
       (entry) =>
-        entry.startsWith(`${API_KEY_VARIABLE}=`) && entry.length > API_KEY_VARIABLE.length + 1,
+        (entry.startsWith(`${API_KEY_VARIABLE}=`) && entry.length > API_KEY_VARIABLE.length + 1) ||
+        /^ROBOTA_AGENT_API_KEY=.+/u.test(entry),
     );
+    const releaseRevision = container?.Config.Labels?.[LABEL_RELEASE_REVISION];
     const providerRevision = container?.Config.Labels?.[LABEL_PROVIDER_REVISION] || undefined;
     return {
       account,
+      ...(releaseRevision && { releaseRevision }),
       state: container ? runState(container.State.Status) : 'stopped',
       healthy:
         container?.State.Running === true &&
@@ -505,7 +509,9 @@ export class ContainerRuntime implements IRuntimePort {
 
   async start(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IUnitStatus> {
     this.checkSpec(spec);
-    const known = secrets.modelApiKey ? [secrets.modelApiKey] : [];
+    const known = [secrets.modelApiKey, secrets.agentToken].filter(
+      (s): s is string => s !== undefined,
+    );
     return this.attempt(async () => {
       const address = accountNetwork(this.options.subnetPool, spec.subnetSlot);
       if (!address) throw new RuntimePortError('invalid-spec', 'Subnet slot is outside the pool');
@@ -527,7 +533,8 @@ export class ContainerRuntime implements IRuntimePort {
       if (
         found.container?.State.Running &&
         found.container.Image === spec.image &&
-        status.providerRevision === spec.providerRevision
+        status.providerRevision === spec.providerRevision &&
+        status.releaseRevision === spec.releaseRevision
       ) {
         return this.statusOf(spec.account, found);
       }
@@ -576,6 +583,50 @@ export class ContainerRuntime implements IRuntimePort {
     } catch {
       throw new RuntimePortError('failed', 'The host could not remove unfinished provider checks');
     }
+  }
+
+  async releaseFence(
+    spec: IUnitSpec,
+    operationId: string,
+    action: 'drain' | 'resume',
+  ): Promise<void> {
+    this.checkSpec(spec);
+    const { found, status } = await this.existing(spec.account);
+    if (
+      !found.container ||
+      status.state !== 'running' ||
+      status.releaseRevision !== spec.releaseRevision ||
+      spec.release?.contract !== 'basic-v1'
+    )
+      throw new RuntimePortError('failed', 'The release generation changed');
+    // Use the exact container ID. The host runs without a network and carries no guest credentials in this command.
+    const script = `fetch('http://'+process.env.ROBOTA_AGENT_BIND+':7360/v1/maintenance/'+process.argv[1],{method:'POST',headers:{authorization:'Bearer '+process.env.ROBOTA_AGENT_TOKEN,'content-type':'application/json'},body:JSON.stringify({operationId:process.argv[2]}),signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.ok?0:r.status===409?2:1)).catch(()=>process.exit(1))`;
+    const exec = await this.engine.json<{ Id: string }>(
+      'POST',
+      '/containers/' + found.container.Id + '/exec',
+      {
+        body: {
+          Cmd: ['node', '-e', script, action, operationId],
+          AttachStdout: false,
+          AttachStderr: false,
+        },
+      },
+    );
+    await this.engine.text('POST', '/exec/' + exec.Id + '/start', {
+      body: { Detach: false, Tty: false },
+      timeoutMs: 10000,
+    });
+    const result = await this.engine.json<{ Running: boolean; ExitCode: number }>(
+      'GET',
+      '/exec/' + exec.Id + '/json',
+    );
+    if (result.Running || result.ExitCode !== 0)
+      throw new RuntimePortError(
+        'failed',
+        result.ExitCode === 2
+          ? 'The agent is busy; retry when its run completes'
+          : 'Could not verify the release fence',
+      );
   }
 
   async verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void> {
@@ -639,7 +690,7 @@ export class ContainerRuntime implements IRuntimePort {
         throw new RuntimePortError('unknown-account', `No unit for account ${account}`);
       }
       await this.removeProviderCheck(providerProbeName(this.options.installId, account));
-      await this.removeContainer(objectName(this.options.installId, account));
+      if (found.container) await this.removeContainer(found.container.Id);
     });
   }
 
@@ -723,7 +774,8 @@ export class ContainerRuntime implements IRuntimePort {
         this.engine,
         this.options.installId,
         {
-          image: spec.image,
+          image: spec.release ? await this.resolveImage(this.options.guardImage) : spec.image,
+          ...(spec.release && { user: '1000:1000' }),
           entrypoint: ['cat', `${READ_MOUNT}/${ACCESS_CODE_FILE}`],
           mounts: [{ volume: found.volume.Name, target: READ_MOUNT }],
         },
@@ -763,7 +815,7 @@ export class ContainerRuntime implements IRuntimePort {
     let helper: Awaited<ReturnType<typeof createArchiveHelper>> | undefined;
     try {
       helper = await createArchiveHelper(this.engine, this.options.installId, {
-        image: spec.image,
+        image: spec.release ? await this.resolveImage(this.options.guardImage) : spec.image,
         volume: volume.Name,
         writable: false,
       });
@@ -792,7 +844,7 @@ export class ContainerRuntime implements IRuntimePort {
       await this.engine.text('DELETE', `/volumes/${volume.Name}`);
       await this.engine.json('POST', '/volumes/create', { body: volumeBody(spec) });
       const helper = await createArchiveHelper(this.engine, installId, {
-        image: spec.image,
+        image: spec.release ? await this.resolveImage(this.options.guardImage) : spec.image,
         volume: volume.Name,
         writable: true,
       });

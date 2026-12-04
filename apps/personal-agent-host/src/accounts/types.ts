@@ -1,3 +1,4 @@
+import type { IInstalledRelease } from '../releases.js';
 import type { IProviderInfo, IUnitLimits, RuntimeBackend } from '../runtime/port.js';
 
 /**
@@ -29,6 +30,15 @@ export interface IAccountRecord {
    * the new image healthy, so rebuilding a tag never changes a running account.
    */
   imageId: string;
+  release?: IInstalledRelease;
+  /** Keeps original operator ensure calls valid for a personal account adopted in place. */
+  legacyPersonal?: true;
+  projectId?: string;
+  projectBinding?: string;
+  /** Written before a private guest drain. Startup uses it to release an interrupted fence. */
+  releaseDrain?: string;
+  /** A stop may already be in flight for the old container ID. */
+  releaseStopping?: true;
   createdAt: string;
   updatedAt: string;
 }

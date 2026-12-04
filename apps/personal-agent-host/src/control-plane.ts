@@ -9,6 +9,14 @@ import {
 } from './accounts/provider-operation.js';
 import type { SecretStore } from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
+import {
+  pinDefinition,
+  PROJECT_BINDING,
+  PROJECT_ID,
+  sameLineage,
+  type IAgentRelease,
+  type AgentContract,
+} from './releases.js';
 import { type IAccountRecord, type KeySource, PROVIDER_REVISION } from './accounts/types.js';
 import {
   backendRefusal,
@@ -33,6 +41,7 @@ import {
 import type { AuditLog } from './audit.js';
 import { ALLOW_CONTAINER_SETTING, type IHostConfig, publicOrigin } from './config.js';
 import { errorMessage, HostError, REFUSAL_CODES, scrub } from './errors.js';
+import { loadPublishedRelease } from './project-api/recipes.js';
 import type { IProxyPort, ProxySite } from './proxy/port.js';
 import { type IBackoff, Reconciler, type IReconcileReport } from './reconcile.js';
 import type {
@@ -46,7 +55,7 @@ import type {
   RuntimeBackend,
 } from './runtime/port.js';
 import { RuntimePortError } from './runtime/port.js';
-import { unitSpecOf } from './unit-spec.js';
+import { runtimeReleaseRevision, unitSpecOf } from './unit-spec.js';
 
 export interface IControlPlaneDeps {
   config: IHostConfig;
@@ -64,6 +73,10 @@ export interface IAddAccountInput {
   id: string;
   /** The host's own backend when absent. */
   backend?: RuntimeBackend;
+  release?: string;
+  projectBinding?: string;
+  projectId?: string;
+  maxProjectAccounts?: number;
   provider: IProviderInfo;
   keySource: KeySource;
   /** Required to create an account with `keySource: 'account'`; never returned. */
@@ -95,6 +108,9 @@ export interface IExecuteProviderOperationInput {
 
 export interface IAccountView {
   id: string;
+  projectBinding?: string;
+  projectId?: string;
+  release?: { id: string; revision: string; previous?: string; contract: AgentContract };
   hostname: string;
   url: string;
   backend: RuntimeBackend;
@@ -311,6 +327,8 @@ export class ControlPlane {
   }
 
   private requireNoProviderOperation(id: string): void {
+    if (this.deps.store.get(id)?.releaseDrain)
+      throw new HostError('busy', 'Release recovery is in progress');
     const busy = this.deps.store
       .listProviderOperations()
       .some(
@@ -399,9 +417,15 @@ export class ControlPlane {
         unit?.state === 'running' &&
         unit.endpoints.host !== '' &&
         (recovering.get(record.id) !== record.createdAt || replacing?.id === record.id) &&
+        !record.releaseDrain &&
+        unit.releaseRevision === runtimeReleaseRevision(record) &&
         unit.providerRevision === record.providerRevision
       ) {
         const { host, guiPort, wsPort } = unit.endpoints;
+        if (record.release?.current.contract === 'basic-v1') {
+          sites.push({ kind: 'basic', hostname: record.hostname, upstream: host + ':' + guiPort });
+          continue;
+        }
         sites.push({
           kind: 'active',
           hostname: record.hostname,
@@ -443,7 +467,12 @@ export class ControlPlane {
 
   /** Best effort: an image that cannot be released only costs disk. */
   private async releaseIfUnused(imageId: string): Promise<void> {
-    if (this.deps.store.list().some((r) => r.imageId === imageId)) return;
+    if (
+      this.deps.store
+        .list()
+        .some((r) => r.imageId === imageId || r.release?.previous?.imageId === imageId)
+    )
+      return;
     await this.deps.runtime.releaseImage(imageId).catch(() => undefined);
   }
 
@@ -469,6 +498,7 @@ export class ControlPlane {
   async recover(actor = 'startup'): Promise<string[]> {
     return this.exclusive(async () => {
       await this.deps.runtime.recoverProviderChecks();
+      await this.recoverReleaseDrains();
       await this.recoverProviderOperations();
       const recovered: string[] = [];
       for (const record of this.deps.store.list()) {
@@ -494,7 +524,8 @@ export class ControlPlane {
         }
       }
       await this.pruneProviderKeys(actor);
-      if (recovered.length > 0) await this.applyRoutes().catch(() => undefined);
+      if (recovered.length > 0 || this.deps.store.list().some((record) => record.releaseDrain))
+        await this.applyRoutes().catch(() => undefined);
       return recovered;
     });
   }
@@ -517,6 +548,37 @@ export class ControlPlane {
       this.track(input.apiKey);
       const accountId = validateAccountId(input.id);
       const stored = this.deps.store.get(accountId);
+      const bound =
+        input.projectBinding !== undefined ||
+        input.projectId !== undefined ||
+        input.maxProjectAccounts !== undefined;
+      if (
+        bound &&
+        (typeof input.projectId !== 'string' ||
+          !PROJECT_ID.test(input.projectId) ||
+          typeof input.projectBinding !== 'string' ||
+          !PROJECT_BINDING.test(input.projectBinding) ||
+          !Number.isSafeInteger(input.maxProjectAccounts) ||
+          (input.maxProjectAccounts ?? 0) <= 0 ||
+          !input.release)
+      ) {
+        throw new HostError('invalid-input', 'Invalid project instance binding or quota');
+      }
+      if (
+        stored &&
+        (stored.projectBinding !== input.projectBinding ||
+          stored.projectId !== input.projectId ||
+          (stored.release?.current.id !== input.release &&
+            !(stored.legacyPersonal && input.release === undefined)))
+      )
+        throw new HostError('conflict', 'Account exists with a different release or owner');
+      if (
+        !stored &&
+        bound &&
+        this.deps.store.list().filter((entry) => entry.projectId === input.projectId).length >=
+          (input.maxProjectAccounts ?? 0)
+      )
+        throw new HostError('refused', 'Project instance limit reached');
       const existing = command === 'ensure-account' ? stored : undefined;
       if (existing?.state === 'provisioning' || existing?.state === 'deleting') {
         throw new HostError('busy', `Account ${accountId} is ${existing.state}`);
@@ -581,6 +643,18 @@ export class ControlPlane {
       const backend = description.backend;
       if (backend === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
 
+      const release =
+        input.release === undefined ? undefined : await this.catalogRelease(input.release);
+      if (
+        release?.contract === 'basic-v1' &&
+        (provider.type !== 'openai' || !provider.model || keySource === 'none')
+      )
+        throw new HostError(
+          'invalid-input',
+          'Basic agents require an OpenAI-compatible provider, a model and a model key source',
+        );
+      if (!release && !this.deps.config.unitImage)
+        throw new HostError('invalid-input', 'This host requires an explicit release');
       const now = this.accountCreationTime(accountId);
       const record: IAccountRecord = {
         id: accountId,
@@ -591,13 +665,20 @@ export class ControlPlane {
         keySource,
         limits,
         subnetSlot: this.nextSlot(),
-        imageId: await this.deps.runtime.resolveImage(this.deps.config.unitImage),
+        ...(release && { release: { current: release, revision: randomUUID() } }),
+        ...(input.projectId && {
+          projectId: input.projectId,
+          projectBinding: input.projectBinding,
+        }),
+        imageId:
+          release?.imageId ?? (await this.deps.runtime.resolveImage(this.deps.config.unitImage)),
         createdAt: now,
         updatedAt: now,
       };
       await this.deps.store.put(record);
       const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
       try {
+        if (release?.contract === 'basic-v1') await this.deps.secrets.createAgentToken(accountId);
         await this.deps.runtime.provision(spec);
         if (keySource === 'account')
           await this.deps.secrets.writeAccountKey(accountId, input.apiKey ?? '');
@@ -685,6 +766,8 @@ export class ControlPlane {
       this.track(input.apiKey);
       this.track(input.probeApiKey);
       const record = this.require(id);
+      if (record.release?.current.contract === 'basic-v1')
+        throw new HostError('refused', 'This agent contract does not support provider migration');
       this.requireNoProviderOperation(id);
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
@@ -825,6 +908,8 @@ export class ControlPlane {
     input: IPrepareProviderOperationInput,
     status: 'prepared' | 'cancelled',
   ): IProviderOperation {
+    if (record.release?.current.contract === 'basic-v1')
+      throw new HostError('refused', 'This agent contract does not support provider migration');
     if (input.accountCreatedAt !== undefined && input.accountCreatedAt !== record.createdAt) {
       throw new HostError('conflict', 'The account was replaced; read its current creation time');
     }
@@ -1157,6 +1242,221 @@ export class ControlPlane {
     return committed;
   }
 
+  private async catalogRelease(id: string): Promise<IAgentRelease> {
+    const entry =
+      this.deps.config.releaseCatalog?.find((r) => r.id === id) ??
+      (await loadPublishedRelease(this.deps.config.stateDir, id));
+    if (!entry) throw new HostError('invalid-input', 'Unknown release in the operator catalog');
+    if ((await this.deps.runtime.resolveImage(entry.imageId)) !== entry.imageId)
+      throw new HostError('conflict', 'The installed image does not match its release');
+    await pinDefinition(this.deps.config.stateDir, entry);
+    return entry;
+  }
+
+  sessionSigningKey(
+    id: string,
+    projectBinding: string,
+    actor = DEFAULT_ACTOR,
+    expectedReleaseRevision?: string,
+  ): Promise<{ key: string; url: string }> {
+    return this.command('session-ticket', id, actor, async () => {
+      const record = this.require(id);
+      if (
+        !record.projectBinding ||
+        record.projectBinding !== projectBinding ||
+        record.release?.current.contract !== 'basic-v1'
+      )
+        throw new HostError('not-found', 'No such project agent');
+      if (
+        expectedReleaseRevision !== undefined &&
+        record.release.revision !== expectedReleaseRevision
+      )
+        throw new HostError('conflict', 'The release revision changed');
+      if (record.state !== 'active' || record.releaseDrain)
+        throw new HostError('busy', 'Agent is unavailable');
+      await this.requireGuard(record);
+      const unit = await this.deps.runtime.inspect(id);
+      if (
+        !unit.healthy ||
+        unit.state !== 'running' ||
+        unit.imageId !== record.imageId ||
+        unit.releaseRevision !== record.release.revision
+      )
+        throw new HostError('busy', 'Agent is not ready');
+      return {
+        key: await this.deps.secrets.agentToken(id, record.release.revision),
+        url: publicOrigin(this.deps.config, record.hostname),
+      };
+    });
+  }
+
+  setRelease(
+    id: string,
+    target: string,
+    expectedRevision: string | null,
+    actor = DEFAULT_ACTOR,
+    expectedProjectBinding?: string,
+  ): Promise<IAccountView> {
+    return this.changeRelease(id, target, expectedRevision, actor, expectedProjectBinding);
+  }
+
+  rollbackRelease(
+    id: string,
+    expectedRevision: string,
+    actor = DEFAULT_ACTOR,
+    expectedProjectBinding?: string,
+  ): Promise<IAccountView> {
+    return this.changeRelease(id, undefined, expectedRevision, actor, expectedProjectBinding);
+  }
+
+  private changeRelease(
+    id: string,
+    target: string | undefined,
+    expected: string | null,
+    actor: string,
+    expectedBinding?: string,
+  ): Promise<IAccountView> {
+    const action = target === undefined ? 'rollback' : 'set';
+    return this.command('release-' + action, id, actor, async () => {
+      const record = this.require(id);
+      if (expectedBinding !== undefined && record.projectBinding !== expectedBinding)
+        throw new HostError('not-found', 'No such project agent');
+      this.requireNoProviderOperation(id);
+      if (record.state !== 'active' && record.state !== 'suspended')
+        throw new HostError('busy', 'Account is changing');
+      const installed = record.release;
+      if ((installed?.revision ?? null) !== expected) {
+        if (expected === null && installed?.adopted && installed.current.id === target)
+          return this.view(record);
+        if (
+          installed?.lastChange?.revision === expected &&
+          installed.lastChange.action === action &&
+          (action === 'rollback' || installed.current.id === target)
+        )
+          return this.view(record);
+        throw new HostError('conflict', 'The release revision changed; read the current instance');
+      }
+      const next = target === undefined ? installed?.previous : await this.catalogRelease(target);
+      if (!next) throw new HostError('conflict', 'No previous release to roll back to');
+      if (!installed) {
+        if (
+          next.contract !== 'personal-v1' ||
+          next.stateSchema !== 'personal-v1' ||
+          next.imageId !== record.imageId
+        )
+          throw new HostError(
+            'conflict',
+            'First adopt a personal release matching the current image and state schema',
+          );
+        // Adoption records ownership without touching the live unit. The first revision has no runtime label.
+        const adopted = {
+          ...record,
+          legacyPersonal: true as const,
+          release: { current: next, revision: randomUUID(), adopted: true as const },
+        };
+        await this.deps.store.put(adopted);
+        return this.view(adopted);
+      }
+      if (installed.current.id === next.id) return this.view(record);
+      if (!sameLineage(installed.current, next))
+        throw new HostError(
+          'conflict',
+          'Release lineage, runtime contract and state schema must match',
+        );
+      if (record.state === 'active' && next.contract === 'personal-v1')
+        throw new HostError(
+          'refused',
+          'Suspend the personal agent in a maintenance window before changing releases',
+        );
+      await this.requireGuard(record);
+      if ((await this.deps.runtime.resolveImage(next.imageId)) !== next.imageId)
+        throw new HostError('conflict', 'Release image unavailable');
+      const operationId = randomUUID();
+      let pending: IAccountRecord = { ...record, releaseDrain: operationId };
+      await this.deps.store.put(pending);
+      const candidate = {
+        ...record,
+        imageId: next.imageId,
+        updatedAt: this.timestamp(),
+        release: {
+          current: next,
+          previous: installed.current,
+          revision: randomUUID(),
+          lastChange: { revision: installed.revision, action } as const,
+        },
+      };
+      try {
+        const previousSpec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
+        if (record.state === 'active')
+          await this.deps.runtime.releaseFence(previousSpec, operationId, 'drain');
+        pending = { ...pending, releaseStopping: true };
+        await this.deps.store.put(pending);
+        await this.applyRoutes();
+        await this.stopUnit(id);
+        const spec = unitSpecOf(candidate, this.deps.config, this.deps.store.installId);
+        const secrets = await this.deps.secrets.resolve(candidate);
+        await this.deps.runtime.provision(spec);
+        const unit = await this.deps.runtime.start(spec, secrets);
+        if (
+          !unit.healthy ||
+          unit.imageId !== next.imageId ||
+          unit.releaseRevision !== spec.releaseRevision
+        )
+          throw new HostError('runtime-failed', 'The candidate release is not healthy');
+        if (record.state === 'suspended') await this.stopUnit(id);
+        await this.deps.store.put(candidate);
+      } catch (error) {
+        await this.restoreRelease(pending);
+        throw error;
+      }
+      await this.applyRoutes();
+      if (installed.previous) await this.releaseIfUnused(installed.previous.imageId);
+      return this.view(candidate);
+    });
+  }
+
+  private async restoreRelease(pending: IAccountRecord): Promise<void> {
+    const { releaseDrain: operationId, releaseStopping, ...record } = pending;
+    if (!operationId) return;
+    const runtime = this.deps.runtime;
+    if (record.state === 'suspended') await this.stopUnit(record.id);
+    else {
+      await this.requireGuard(record);
+      const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
+      const unit = await runtime.inspect(record.id).catch((error: unknown) => {
+        if (error instanceof RuntimePortError && error.code === 'unknown-account') return undefined;
+        throw error;
+      });
+      if (
+        !releaseStopping &&
+        unit?.state === 'running' &&
+        unit.imageId === spec.image &&
+        unit.releaseRevision === spec.releaseRevision
+      ) {
+        await runtime.releaseFence(spec, operationId, 'resume');
+      } else {
+        await this.stopUnit(record.id);
+        await runtime.provision(spec);
+        await runtime.start(spec, await this.deps.secrets.resolve(record));
+      }
+    }
+    await this.deps.store.put(record);
+    await this.applyRoutes();
+  }
+
+  private async recoverReleaseDrains(): Promise<IReconcileReport['failed']> {
+    const failed: IReconcileReport['failed'] = [];
+    for (const record of this.deps.store.list()) {
+      if (!record.releaseDrain) continue;
+      try {
+        await this.restoreRelease(record);
+      } catch {
+        failed.push({ account: record.id, reason: 'Release recovery is pending' });
+      }
+    }
+    return failed;
+  }
+
   /**
    * Moves one account, or every account, to the image the configured unit image names now. The new
    * image is recorded only after its unit is healthy; otherwise the unit is started again from the
@@ -1166,7 +1466,7 @@ export class ControlPlane {
     const single = typeof target === 'string' ? target : null;
     return this.command('upgrade', single, actor, async () => {
       const records = single === null ? this.deps.store.list() : [this.require(single)];
-      for (const record of records) this.requireNoProviderOperation(record.id);
+      for (const record of records) if (!record.release) this.requireNoProviderOperation(record.id);
       const result: IUpgradeResult = {
         target: await this.deps.runtime.resolveImage(this.deps.config.unitImage),
         moved: [],
@@ -1174,6 +1474,12 @@ export class ControlPlane {
         skipped: [],
       };
       for (const record of records) {
+        if (record.release) {
+          if (single)
+            throw new HostError('refused', 'This account requires an explicit release change');
+          result.skipped.push({ id: record.id, reason: 'managed release' });
+          continue;
+        }
         if (record.state === 'provisioning' || record.state === 'deleting') {
           throw new HostError('busy', `Account ${record.id} is ${record.state}`);
         }
@@ -1398,7 +1704,15 @@ export class ControlPlane {
             throw error;
           }
         });
+        const release = record.release?.current;
         const fields = {
+          ...(release && {
+            workload: {
+              lineage: release.id.split('@')[0],
+              stateSchema: release.stateSchema,
+              contract: release.contract,
+            },
+          }),
           account: record.id,
           hostname: record.hostname,
           imageId: record.imageId,
@@ -1406,7 +1720,7 @@ export class ControlPlane {
         };
         const handle: IBackupHandle = {
           manifest: {
-            format: 1,
+            format: release ? 2 : 1,
             ...fields,
             contentSha256: stored.contentSha256,
             entries: stored.entries,
@@ -1480,6 +1794,21 @@ export class ControlPlane {
         }
         throw error;
       }
+      const release = record.release?.current;
+      if (
+        manifest.workload
+          ? !release ||
+            manifest.workload.lineage !== release.id.split('@')[0] ||
+            manifest.workload.contract !== release.contract ||
+            manifest.workload.stateSchema !== release.stateSchema
+          : release !== undefined &&
+            (release.contract !== 'personal-v1' || release.stateSchema !== 'personal-v1')
+      ) {
+        throw new HostError(
+          'refused',
+          'The backup does not match the target workload and state schema',
+        );
+      }
       if (manifest.account !== record.id && !options.fromOtherAccount) {
         throw new HostError(
           'refused',
@@ -1524,6 +1853,8 @@ export class ControlPlane {
   async accessCode(id: string, actor = DEFAULT_ACTOR): Promise<string> {
     return this.command('access-code', id, actor, async () => {
       const record = this.require(id);
+      if (record.release?.current.contract === 'basic-v1')
+        throw new HostError('refused', 'Basic agents use scoped session tokens');
       if (record.state === 'provisioning' || record.state === 'deleting') {
         throw new HostError('busy', `Account ${id} is ${record.state}`);
       }
@@ -1647,6 +1978,12 @@ export class ControlPlane {
             account: record.id,
             message: `the unit runs image ${shortId(unit.imageId)}, not the recorded ${shortId(record.imageId)}`,
           });
+        } else if (unit.releaseRevision !== runtimeReleaseRevision(record) || record.releaseDrain) {
+          problems.push({
+            kind: 'unit-image',
+            account: record.id,
+            message: 'the release is transitioning or does not match the recorded revision',
+          });
         } else if (unit.providerRevision !== record.providerRevision) {
           problems.push({
             kind: 'unit-provider',
@@ -1662,8 +1999,11 @@ export class ControlPlane {
   /** One reconcile pass: re-verify the guard, restart what should run, report strays. */
   async reconcile(): Promise<IReconcileReport> {
     return this.exclusive(async () => {
+      const failed = await this.recoverReleaseDrains();
       if (await this.recoverProviderOperations()) await this.pruneProviderKeys('reconcile');
-      return this.reconciler.pass();
+      const report = await this.reconciler.pass();
+      report.failed.push(...failed);
+      return report;
     });
   }
 
@@ -1682,6 +2022,18 @@ export class ControlPlane {
         : record.keySource === 'operator' && (await this.deps.secrets.hasOperatorKey());
     return {
       id: record.id,
+      ...(record.release && {
+        release: {
+          id: record.release.current.id,
+          revision: record.release.revision,
+          contract: record.release.current.contract,
+          ...(record.release.previous && { previous: record.release.previous.id }),
+        },
+      }),
+      ...(record.projectId && {
+        projectId: record.projectId,
+        projectBinding: record.projectBinding,
+      }),
       hostname: record.hostname,
       url: publicOrigin(this.deps.config, record.hostname),
       backend: record.backend,

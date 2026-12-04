@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { access, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -97,6 +98,7 @@ export class SecretStore {
 
   async removeAccountKeys(id: string): Promise<void> {
     const checked = validateAccountId(id);
+    await this.remove(join(this.dir, checked + '.agent-token'));
     for (const name of await readdir(this.dir)) {
       if (KEY_FILENAME.exec(name)?.[1] === checked) {
         await this.remove(join(this.dir, name));
@@ -133,9 +135,31 @@ export class SecretStore {
     }
   }
 
+  async createAgentToken(id: string): Promise<void> {
+    await writeFileAtomic(
+      join(this.dir, validateAccountId(id) + '.agent-token'),
+      randomBytes(32).toString('hex'),
+    );
+  }
+
+  async agentToken(id: string, revision: string): Promise<string> {
+    const path = join(this.dir, validateAccountId(id) + '.agent-token');
+    await assertOwnerOnly(path, 'Agent signing key');
+    const token = await readFile(path, 'utf8');
+    if (!/^[a-f0-9]{64}$/u.test(token))
+      throw new HostError('store-corrupt', 'Invalid agent signing key');
+    return createHmac('sha256', Buffer.from(token, 'hex'))
+      .update('basic-v1:' + revision)
+      .digest('hex');
+  }
+
   /** The secrets a unit of this account is started with, by the account's key source. */
   async resolve(record: IAccountRecord): Promise<IUnitSecrets> {
-    if (record.keySource === 'none') return {};
+    const secrets: IUnitSecrets =
+      record.release?.current.contract === 'basic-v1'
+        ? { agentToken: await this.agentToken(record.id, record.release.revision) }
+        : {};
+    if (record.keySource === 'none') return secrets;
     const key =
       record.keySource === 'account'
         ? await this.readAccountKey(record.id, record.providerRevision)
@@ -148,6 +172,6 @@ export class SecretStore {
           : 'The operator-wide model key is not set',
       );
     }
-    return { modelApiKey: key };
+    return { ...secrets, modelApiKey: key };
   }
 }
