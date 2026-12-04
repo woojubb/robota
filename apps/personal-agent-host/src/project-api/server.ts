@@ -14,7 +14,7 @@ import {
   readProjects,
 } from './projects.js';
 
-import { canUsePublished, projectPublisher } from './recipes.js';
+import { canUsePublished, getProjectRecipe, projectPublisher } from './recipes.js';
 import type { IAgentRelease } from '../releases.js';
 
 const TTL_SECONDS = 300;
@@ -94,6 +94,17 @@ export function createProjectServer(
       return;
     }
     const parts = (req.url ?? '').split('/');
+    if (
+      req.method === 'GET' &&
+      parts.length === 4 &&
+      parts[0] === '' &&
+      parts[1] === 'v1' &&
+      parts[2] === 'recipes'
+    ) {
+      checkFields(await readBody(req));
+      json(res, 200, await getProjectRecipe(stateDir, project.id, parts[3], project.templates));
+      return;
+    }
     if (
       parts.length === 4 &&
       parts[0] === '' &&

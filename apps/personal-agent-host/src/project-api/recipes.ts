@@ -38,6 +38,18 @@ async function readPublished(state: string, id: string): Promise<IPublished | un
   }
 }
 
+export async function getProjectRecipe(
+  state: string,
+  project: string,
+  name: string,
+  templates: string[],
+) {
+  const record = NAME.test(name) && (await readPublished(state, namespace(project) + '-' + name));
+  if (!record || record.project !== project || !templates.includes(record.template))
+    throw new HostError('not-found', 'No such project recipe');
+  return { release: record.release.id, template: record.template, recipe: record.release.recipe };
+}
+
 export async function loadPublishedRelease(
   state: string,
   id: string,

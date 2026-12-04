@@ -158,6 +158,11 @@ it('lets a project publish immutable recipe versions and reuse them across resta
       })
     ).status,
   ).toBe(403);
+  expect((await call(a, 'GET', '/v1/recipes/help@1')).data).toEqual({
+    ...published.data,
+    recipe: recipe.recipe,
+  });
+  expect((await call(b, 'GET', '/v1/recipes/help@1')).status).toBe(404);
   const ownB = await publish(b, recipe);
   expect(ownB.data.release).not.toBe(published.data.release);
   const input = { release: published.data.release };
