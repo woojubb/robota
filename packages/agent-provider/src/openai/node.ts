@@ -1,5 +1,5 @@
 /**
- * The Node-only surface of the OpenAI provider: the file-based payload logger.
+ * Node-only OpenAI integrations that use the local filesystem.
  *
  * @example
  * ```typescript
@@ -7,3 +7,4 @@
  * ```
  */
 export { FilePayloadLogger } from './loggers/file-payload-logger';
+export { createManagedOpenAIProvider, type IManagedOpenAIOptions } from './managed-provider';

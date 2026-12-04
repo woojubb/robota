@@ -11,6 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 const [oldHost, host, personal, nextPersonal, runtime, guard, proxy] = process.argv.slice(2);
 const baselineOnly = process.env.AGENT_TEST_BASELINE_ONLY === '1';
 const testCreation = process.env.AGENT_TEST_CREATION === '1';
+const nextRuntimeImage = process.env.AGENT_TEST_NEXT_RUNTIME;
 if (!proxy)
   throw new Error('Supply legacy-host host legacy-personal new-personal runtime guard proxy tags');
 const lab = `robota-paas-test-${randomBytes(6).toString('hex')}`;
@@ -394,16 +395,20 @@ async function baseline() {
   }
   // Make a second, intentionally binary-compatible image without building from source. Only its
   // release label changes. The recipes also use different instructions, observed via the model.
-  const variant = `${lab}:variant`;
-  const unopened = docker(['create', '--network', 'none', runtime]);
-  try {
-    docker(['commit', '--change', `LABEL robota.paas-verification=${lab}`, unopened, variant]);
-    resources.variant = variant;
-    ids.nextRuntime = docker(['image', 'inspect', '--format', '{{.Id}}', variant]);
-    assert.notEqual(ids.runtime, ids.nextRuntime);
-  } finally {
-    docker(['rm', '-v', unopened]);
+  if (nextRuntimeImage) {
+    ids.nextRuntime = docker(['image', 'inspect', '--format', '{{.Id}}', nextRuntimeImage]);
+  } else {
+    const variant = `${lab}:variant`;
+    const unopened = docker(['create', '--network', 'none', runtime]);
+    try {
+      docker(['commit', '--change', `LABEL robota.paas-verification=${lab}`, unopened, variant]);
+      resources.variant = variant;
+      ids.nextRuntime = docker(['image', 'inspect', '--format', '{{.Id}}', variant]);
+    } finally {
+      docker(['rm', '-v', unopened]);
+    }
   }
+  assert.notEqual(ids.runtime, ids.nextRuntime);
   assert.notEqual(ids.personal, ids.nextPersonal, 'The personal upgrade must use another image');
   for (const name of [state, `${lab}-pki`, `${lab}-config`]) {
     docker(['volume', 'create', '--label', `robota.paas-verification=${lab}`, name]);
@@ -875,7 +880,7 @@ async function mixed(before) {
   console.log(
     'PASS upgrade and rollback reported the observed image and new runtime generation, preserved account and provider credential identity, and retained working original provider authorization',
   );
-  const currentBasic = containerId(genericUnit);
+  let currentBasic = containerId(genericUnit);
   assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.runtime);
   const afterRollback = ticket();
   const heldGrant = ok(grant('GET'), 200);
@@ -970,6 +975,57 @@ async function mixed(before) {
   console.log(
     'PASS personal image upgrade and rollback retained its conversation and code; the service unit ID and its saved run remained unchanged',
   );
+  if (nextRuntimeImage) {
+    const personalId = containerId(unit(account));
+    const selected = project('/release', 'PUT', {
+      release: nextRelease,
+      expectedRevision: reverted.revision,
+    });
+    assert.equal(containerId(unit(account)), personalId);
+    installModel(genericUnit);
+    const selectedBasic = containerId(genericUnit);
+    admin('/suspend', 'POST', {});
+    const selectedPersonal = admin('/release', 'PUT', {
+      release: 'personal@2',
+      expectedRevision: revertedPersonal.release.revision,
+    });
+    admin('/resume', 'POST', {});
+    installModel(unit(account));
+    assert.equal(containerId(genericUnit), selectedBasic);
+    assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.nextRuntime);
+    assert.equal(docker(['inspect', '--format', '{{.Image}}', unit(account)]), ids.nextPersonal);
+    const bothBasic = turn(
+      'Use the simultaneously updated service agent',
+      'fixture-reply-v2',
+      ticket(),
+    );
+    const bothMarker = 'Simultaneously updated Personal agent ' + randomUUID();
+    assert.deepEqual(legacyTurn(unit(account), bothMarker), {
+      status: 200,
+      completed: true,
+      history: true,
+    });
+    const livePersonal = containerId(unit(account));
+    project('/rollback', 'POST', { expectedRevision: selected.revision });
+    assert.equal(containerId(unit(account)), livePersonal);
+    currentBasic = containerId(genericUnit);
+    assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.runtime);
+    assert.deepEqual(
+      ok(request(`/runs/${bothBasic.id}`, 'GET', undefined, ticket()), 200),
+      bothBasic,
+    );
+    admin('/suspend', 'POST', {});
+    admin('/rollback-release', 'POST', { expectedRevision: selectedPersonal.release.revision });
+    admin('/resume', 'POST', {});
+    assert.equal(containerId(genericUnit), currentBasic);
+    assert.equal(docker(['inspect', '--format', '{{.Image}}', unit(account)]), ids.personal);
+    assert.equal(admin('/access-code', 'POST').code, before.code);
+    assert.deepEqual(historyFiles(unit(account), before.marker), before.histories);
+    assert(historyFiles(unit(account), bothMarker).length > 0);
+    console.log(
+      'PASS exact old/new binaries for both workloads ran and answered together on one host; independent round-trip upgrades retained the sibling container, provider, access code and both generations of transcripts.',
+    );
+  }
   const currentPersonal = containerId(unit(account));
   return () => {
     assert.equal(containerId(unit(account)), currentPersonal);

@@ -192,6 +192,12 @@ required; the constructor throws otherwise.
 | `payloadLogger`             | `IPayloadLogger`                           | Logs a summary of each Chat Completions request (model, message count, tools present, temperature, max tokens). |
 | `logger`                    | `ILogger`                                  | Logger for internal provider messages (silent by default).                                                      |
 
+For a managed Chat Completions relay with a per-instance private volume, the Node entry
+`@robota-sdk/agent-provider/openai/node` exports `createManagedOpenAIProvider`. It records
+an operation before each send and gates retries on the relay's authenticated refusal.
+The standard `durableOperations` header option has no local journal. The workload and
+relay must implement the [managed model call contract](../../../docker/agent-paas/README.md#use-a-relay-that-accounts-for-individual-model-calls).
+
 ## Errors
 
 A failed API call throws a typed error from `@robota-sdk/agent-core`: `RateLimitError` (with
@@ -229,3 +235,5 @@ See [SPEC.md](SPEC.md) for the package contract.
 ## License
 
 This package is dual-licensed under the [GNU AGPL-3.0](../../../LICENSE) or a [commercial license](../../../COMMERCIAL.md). See [LICENSING.md](../../../LICENSING.md).
+
+The managed journal requires POSIX file permissions and directory fsync. On Windows use the Linux workload container for `relay-v1`. The regular OpenAI provider supports native Windows independently of the managed journal.
