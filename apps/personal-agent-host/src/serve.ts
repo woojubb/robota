@@ -1,5 +1,8 @@
 import { join } from 'node:path';
 
+import { pinDefinition } from './releases.js';
+import { startProjectApi } from './project-api/server.js';
+import { PROJECTS_SETTING } from './project-api/projects.js';
 import { adminPaths } from './admin/paths.js';
 import { createAdminServer, type IAdminServerDeps } from './admin/server.js';
 import { bindAdminSocket } from './admin/socket.js';
@@ -175,6 +178,7 @@ export async function startServe(
     await closed;
     await bound.release();
   };
+  let closeProjects: (() => Promise<void>) | undefined;
   let plane: ControlPlane;
   let audit: AuditLog;
   let stopping = false;
@@ -202,6 +206,9 @@ export async function startServe(
     // The socket owns the state directory. Load records only after winning it, so a previous host
     // cannot commit a record between this process reading the file and becoming its next writer.
     const store = await AccountStore.open(config.stateDir);
+    // Pin even unused templates before either API admits requests against this catalog.
+    for (const release of config.releaseCatalog ?? [])
+      await pinDefinition(config.stateDir, release);
     const { runtime, proxy } = chooseBackend(env, config, store.installId, options, log);
     const secrets = await SecretStore.open(config.stateDir);
     audit = await AuditLog.open(join(config.stateDir, 'audit.log'));
@@ -211,6 +218,14 @@ export async function startServe(
     const recovered = await plane.recover();
     if (recovered.length > 0) log(`recovered unfinished accounts: ${recovered.join(', ')}`);
     await reconcileOnce();
+    const policy = env[PROJECTS_SETTING];
+    if (policy)
+      closeProjects = await startProjectApi(
+        policy,
+        config.stateDir,
+        plane,
+        config.releaseCatalog ?? [],
+      );
   } catch (error) {
     open(undefined);
     await drain(0);
@@ -226,7 +241,7 @@ export async function startServe(
     stopped ??= (async () => {
       stopping = true;
       if (timer) clearTimeout(timer);
-      await Promise.all([drain(DRAIN_MS), pass]);
+      await Promise.all([closeProjects?.(), drain(DRAIN_MS), pass]);
       await plane.waitForIdle();
       await close();
     })();

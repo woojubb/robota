@@ -1,0 +1,9 @@
+# Fresh hosts only. Leave an existing host's legacy unit and guard selection intact.
+services:
+  control-plane:
+    environment:
+      PERSONAL_AGENT_HOST_UNIT_IMAGE: ${ROBOTA_PAAS_PERSONAL_IMAGE:?set the verified personal image tag}
+      PERSONAL_AGENT_HOST_GUARD_IMAGE: ${ROBOTA_PAAS_GUARD_IMAGE:?set the verified guard image tag}
+  proxy:
+    image: ${ROBOTA_PAAS_PROXY_IMAGE:?set the verified proxy image tag}
+    pull_policy: never

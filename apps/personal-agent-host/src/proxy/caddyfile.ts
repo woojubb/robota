@@ -49,6 +49,20 @@ function siteBlock(site: ProxySite, tls: ProxyTls, delay: number): string {
     lines.push('\tencode zstd gzip', '\theader -Server');
     lines.push('\thandle_path /ws/* {', ...route(ws, delay), '\t}');
     lines.push('\thandle {', ...route(gui, delay), '\t}');
+  } else if (site.kind === 'basic') {
+    const upstream = validateUpstream(site.upstream);
+    lines.push('\theader -Server', '\thandle /health {', ...route(upstream, delay), '\t}');
+    lines.push(
+      '\thandle /v1/sessions/* {',
+      ...route(upstream, delay),
+      '\t}',
+      '\thandle /v1/connectors/* {',
+      ...route(upstream, delay),
+      '\t}',
+      '\thandle {',
+      '\t\trespond 404',
+      '\t}',
+    );
   } else if (site.kind === 'suspended' || site.kind === 'unavailable') {
     lines.push('\theader -Server', `\trespond "${UNAVAILABLE_BODY[site.kind]}" 503`);
   } else {

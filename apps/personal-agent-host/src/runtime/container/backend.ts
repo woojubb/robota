@@ -1,10 +1,12 @@
 import { posix } from 'node:path';
 
+import { credentialsEqual } from '../../accounts/secret-store.js';
 import { TarError } from '../../archive/tar.js';
 import { IMAGE_ID, type ISubnetPool } from '../../config.js';
 import { errorMessage, scrub } from '../../errors.js';
 import {
   type IAccessCode,
+  type IProcessIdentity,
   type IRuntimeDescription,
   type IRuntimePort,
   type IUnitSecrets,
@@ -31,6 +33,7 @@ import {
   LABEL_INSTALL,
   LABEL_KIND,
   LABEL_PROVIDER_REVISION,
+  LABEL_RELEASE_REVISION,
   LABEL_SLOT,
   objectName,
   providerProbeName,
@@ -106,7 +109,13 @@ export interface IContainerRuntimeOptions {
 interface IEngineContainer {
   Id: string;
   Image?: string;
-  State: { Status: string; Running: boolean; ExitCode: number; Health?: { Status: string } };
+  State: {
+    Status: string;
+    Running: boolean;
+    StartedAt?: string;
+    ExitCode: number;
+    Health?: { Status: string };
+  };
   Config: { Env?: string[] | null; Labels?: Record<string, string> | null };
   HostConfig?: { Runtime?: string };
 }
@@ -236,11 +245,14 @@ export class ContainerRuntime implements IRuntimePort {
     }
     const keyConfigured = (container?.Config.Env ?? []).some(
       (entry) =>
-        entry.startsWith(`${API_KEY_VARIABLE}=`) && entry.length > API_KEY_VARIABLE.length + 1,
+        (entry.startsWith(`${API_KEY_VARIABLE}=`) && entry.length > API_KEY_VARIABLE.length + 1) ||
+        /^ROBOTA_AGENT_API_KEY=.+/u.test(entry),
     );
+    const releaseRevision = container?.Config.Labels?.[LABEL_RELEASE_REVISION];
     const providerRevision = container?.Config.Labels?.[LABEL_PROVIDER_REVISION] || undefined;
     return {
       account,
+      ...(releaseRevision && { releaseRevision }),
       state: container ? runState(container.State.Status) : 'stopped',
       healthy:
         container?.State.Running === true &&
@@ -505,7 +517,9 @@ export class ContainerRuntime implements IRuntimePort {
 
   async start(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IUnitStatus> {
     this.checkSpec(spec);
-    const known = secrets.modelApiKey ? [secrets.modelApiKey] : [];
+    const known = [secrets.modelApiKey, secrets.agentToken].filter(
+      (s): s is string => s !== undefined,
+    );
     return this.attempt(async () => {
       const address = accountNetwork(this.options.subnetPool, spec.subnetSlot);
       if (!address) throw new RuntimePortError('invalid-spec', 'Subnet slot is outside the pool');
@@ -527,7 +541,8 @@ export class ContainerRuntime implements IRuntimePort {
       if (
         found.container?.State.Running &&
         found.container.Image === spec.image &&
-        status.providerRevision === spec.providerRevision
+        status.providerRevision === spec.providerRevision &&
+        status.releaseRevision === spec.releaseRevision
       ) {
         return this.statusOf(spec.account, found);
       }
@@ -576,6 +591,128 @@ export class ContainerRuntime implements IRuntimePort {
     } catch {
       throw new RuntimePortError('failed', 'The host could not remove unfinished provider checks');
     }
+  }
+
+  async inspectBasicGeneration(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IProcessIdentity> {
+    this.checkSpec(spec);
+    const unavailable = (): never => {
+      throw new RuntimePortError('busy', 'Agent runtime generation is unavailable');
+    };
+    if (
+      spec.release?.contract !== 'basic-v1' ||
+      !spec.releaseRevision ||
+      !secrets.modelApiKey ||
+      !secrets.agentToken
+    )
+      return unavailable();
+    const { found, status } = await this.existing(spec.account);
+    const container = found.container;
+    const labels = container?.Config.Labels;
+    if (
+      !container ||
+      !status.healthy ||
+      status.state !== 'running' ||
+      status.imageId !== spec.image ||
+      status.releaseRevision !== spec.releaseRevision ||
+      status.providerRevision !== spec.providerRevision ||
+      labels?.[LABEL_INSTALL] !== spec.installId ||
+      labels[LABEL_ACCOUNT] !== spec.account ||
+      labels[LABEL_KIND] !== 'unit'
+    )
+      return unavailable();
+    const {
+      Id: containerId,
+      State: { StartedAt: startedAt },
+    } = container;
+    if (
+      !/^[a-f0-9]{64}$/u.test(containerId) ||
+      !startedAt ||
+      !/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/u.test(startedAt) ||
+      !Number.isFinite(Date.parse(startedAt)) ||
+      new Date(startedAt).toISOString().slice(0, 19) !== startedAt.slice(0, 19)
+    )
+      return unavailable();
+    const env = container.Config.Env ?? [];
+    const matches = (name: string, expected: string | undefined): boolean => {
+      const entries = env.filter((entry) => entry.startsWith(name + '='));
+      if (expected === undefined) return entries.length === 0;
+      return entries.length === 1 && credentialsEqual(entries[0].slice(name.length + 1), expected);
+    };
+    if (
+      !matches('ROBOTA_AGENT_API_KEY', secrets.modelApiKey) ||
+      !matches('ROBOTA_AGENT_TOKEN', secrets.agentToken) ||
+      !matches('ROBOTA_AGENT_PROVIDER', spec.provider.type) ||
+      !matches('ROBOTA_AGENT_MODEL', spec.provider.model) ||
+      !matches('ROBOTA_AGENT_BASE_URL', spec.provider.baseUrl)
+    )
+      return unavailable();
+    return { containerId, startedAt };
+  }
+
+  async releaseFence(
+    spec: IUnitSpec,
+    operationId: string,
+    action: 'drain' | 'resume',
+  ): Promise<void> {
+    this.checkSpec(spec);
+    const { found, status } = await this.existing(spec.account);
+    if (
+      !found.container ||
+      status.state !== 'running' ||
+      status.releaseRevision !== spec.releaseRevision ||
+      spec.release?.contract !== 'basic-v1'
+    )
+      throw new RuntimePortError('failed', 'The release generation changed');
+    // Use the exact container ID. The host runs without a network and carries no guest credentials in this command.
+    const script = `
+      const [action, operationId] = process.argv.slice(1);
+      const url = 'http://' + process.env.ROBOTA_AGENT_BIND + ':7360/v1/maintenance/' + action;
+      async function confirm() {
+        const response = await fetch(url, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+          headers: {authorization: 'Bearer ' + process.env.ROBOTA_AGENT_TOKEN, 'content-type': 'application/json'},
+          body: JSON.stringify({operationId})
+        });
+        if (response.status === 409) return 2;
+        if (response.status !== 200) return 1;
+        const receipt = await response.json();
+        return receipt.operationId === operationId && receipt.drained === (action === 'drain') ? 0 : 1;
+      }
+      confirm().then(code => process.exit(code)).catch(() => process.exit(1));
+    `;
+    const exec = await this.engine.json<{ Id: string }>(
+      'POST',
+      '/containers/' + found.container.Id + '/exec',
+      {
+        body: {
+          Cmd: ['node', '-e', script, action, operationId],
+          AttachStdout: false,
+          AttachStderr: false,
+        },
+      },
+    );
+    // An Engine start response only proves the command was submitted. Kata can still report
+    // Running even after a non-attached invocation returns. Only the terminal exit is a receipt.
+    await this.engine.text('POST', '/exec/' + exec.Id + '/start', {
+      body: { Detach: true, Tty: false },
+      timeoutMs: 10000,
+    });
+    const deadline = Date.now() + 10000;
+    do {
+      const result = await this.engine.json<{ Running: boolean; ExitCode: number | null }>(
+        'GET',
+        '/exec/' + exec.Id + '/json',
+        { timeoutMs: Math.max(1, deadline - Date.now()) },
+      );
+      if (!result.Running && Number.isInteger(result.ExitCode)) {
+        if (result.ExitCode === 0) return;
+        if (result.ExitCode === 2)
+          throw new RuntimePortError('busy', 'The agent is busy; retry when its run completes');
+        throw new RuntimePortError('failed', 'The guest could not confirm the release fence');
+      }
+      await sleep(50);
+    } while (Date.now() < deadline);
+    throw new RuntimePortError('failed', 'The guest release fence did not finish in time');
   }
 
   async verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void> {
@@ -639,7 +776,7 @@ export class ContainerRuntime implements IRuntimePort {
         throw new RuntimePortError('unknown-account', `No unit for account ${account}`);
       }
       await this.removeProviderCheck(providerProbeName(this.options.installId, account));
-      await this.removeContainer(objectName(this.options.installId, account));
+      if (found.container) await this.removeContainer(found.container.Id);
     });
   }
 
@@ -723,7 +860,8 @@ export class ContainerRuntime implements IRuntimePort {
         this.engine,
         this.options.installId,
         {
-          image: spec.image,
+          image: spec.release ? await this.resolveImage(this.options.guardImage) : spec.image,
+          ...(spec.release && { user: '1000:1000' }),
           entrypoint: ['cat', `${READ_MOUNT}/${ACCESS_CODE_FILE}`],
           mounts: [{ volume: found.volume.Name, target: READ_MOUNT }],
         },
@@ -763,7 +901,7 @@ export class ContainerRuntime implements IRuntimePort {
     let helper: Awaited<ReturnType<typeof createArchiveHelper>> | undefined;
     try {
       helper = await createArchiveHelper(this.engine, this.options.installId, {
-        image: spec.image,
+        image: spec.release ? await this.resolveImage(this.options.guardImage) : spec.image,
         volume: volume.Name,
         writable: false,
       });
@@ -792,7 +930,7 @@ export class ContainerRuntime implements IRuntimePort {
       await this.engine.text('DELETE', `/volumes/${volume.Name}`);
       await this.engine.json('POST', '/volumes/create', { body: volumeBody(spec) });
       const helper = await createArchiveHelper(this.engine, installId, {
-        image: spec.image,
+        image: spec.release ? await this.resolveImage(this.options.guardImage) : spec.image,
         volume: volume.Name,
         writable: true,
       });
