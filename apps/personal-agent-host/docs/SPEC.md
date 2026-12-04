@@ -76,7 +76,7 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
 
 ## Non-goals
 
-Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created by the operator.
+Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created by the operator or an authorized project within its policy.
 
 ## Design decisions
 
@@ -126,7 +126,7 @@ Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created
   rather than leaving an unrecorded unit behind.
 - **An audit write that fails after its command completed does not fail the command.** The failure is
   counted and shown in status instead of reporting finished work as failed.
-- **Certificates are issued per listed hostname, not on demand.** Accounts are created by the operator, so
+- **Certificates are issued per listed hostname, not on demand.** Each account is provisioned before it gets a route, so
   every hostname is known when the configuration is generated and no approval endpoint is needed; a wildcard
   certificate stays a later, owner-chosen mode because it needs DNS-provider credentials.
 - **The proxy is configured through its admin socket, never a TCP port.** On a host-network proxy a TCP admin

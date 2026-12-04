@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountStore } from '../accounts/store.js';
+import { RuntimePortError } from '../runtime/port.js';
 import type { IAgentRelease } from '../releases.js';
 import { addInput as personalInput, cleanTempDirs, makeHost } from './harness.js';
 import type { IAddAccountInput } from '../control-plane.js';
@@ -131,6 +132,26 @@ describe('isolated release lifecycle', () => {
     await expect(host.plane.add(addInput('b', { release: 'docs@1' }))).rejects.toThrow('immutable');
   });
 
+  it('replays the committed release after the final proxy reload fails', async () => {
+    const host = await makeHost();
+    host.config.releaseCatalog = [basic('1'), basic('2')];
+    const initial = await host.plane.add(addInput('agent', { release: 'docs@1' }));
+    const apply = host.proxy.apply.bind(host.proxy);
+    vi.spyOn(host.proxy, 'apply')
+      .mockImplementationOnce(apply)
+      .mockRejectedValueOnce(new Error('Reload unavailable'));
+    await expect(
+      host.plane.setRelease('agent', 'docs@2', initial.release!.revision),
+    ).rejects.toThrow('Reload unavailable');
+    expect(host.proxy.siteFor(initial.hostname)?.kind).toBe('unavailable');
+    const count = host.runtime.calls.filter((call) => call === 'start:agent').length;
+    expect(
+      (await host.plane.setRelease('agent', 'docs@2', initial.release!.revision)).release?.id,
+    ).toBe('docs@2');
+    expect(host.proxy.siteFor(initial.hostname)?.kind).toBe('basic');
+    expect(host.runtime.calls.filter((call) => call === 'start:agent')).toHaveLength(count);
+  });
+
   it('refuses a backup from another workload before touching the destination and restores compatible releases', async () => {
     const host = await makeHost();
     host.config.releaseCatalog = [basic('1'), basic('2')];
@@ -160,7 +181,9 @@ describe('isolated release lifecycle', () => {
     const old = await host.plane.add(addInput('agent', { release: 'docs@1' }));
     const other = await host.plane.add(addInput('person'));
     host.runtime.writeState('agent', 'session', 'turn');
-    vi.spyOn(host.runtime, 'releaseFence').mockRejectedValueOnce(new Error('Busy'));
+    vi.spyOn(host.runtime, 'releaseFence').mockRejectedValueOnce(
+      new RuntimePortError('busy', 'Busy'),
+    );
     const stopCount = host.runtime.calls.filter((c) => c === 'stop:agent').length;
     await expect(host.plane.setRelease('agent', 'docs@2', old.release!.revision)).rejects.toThrow(
       'Busy',

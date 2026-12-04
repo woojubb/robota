@@ -600,7 +600,22 @@ export class ContainerRuntime implements IRuntimePort {
     )
       throw new RuntimePortError('failed', 'The release generation changed');
     // Use the exact container ID. The host runs without a network and carries no guest credentials in this command.
-    const script = `fetch('http://'+process.env.ROBOTA_AGENT_BIND+':7360/v1/maintenance/'+process.argv[1],{method:'POST',headers:{authorization:'Bearer '+process.env.ROBOTA_AGENT_TOKEN,'content-type':'application/json'},body:JSON.stringify({operationId:process.argv[2]}),signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.ok?0:r.status===409?2:1)).catch(()=>process.exit(1))`;
+    const script = `
+      const [action, operationId] = process.argv.slice(1);
+      const url = 'http://' + process.env.ROBOTA_AGENT_BIND + ':7360/v1/maintenance/' + action;
+      async function confirm() {
+        const response = await fetch(url, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+          headers: {authorization: 'Bearer ' + process.env.ROBOTA_AGENT_TOKEN, 'content-type': 'application/json'},
+          body: JSON.stringify({operationId})
+        });
+        if (response.status === 409) return 2;
+        if (response.status !== 200) return 1;
+        const receipt = await response.json();
+        return receipt.operationId === operationId && receipt.drained === (action === 'drain') ? 0 : 1;
+      }
+      confirm().then(code => process.exit(code)).catch(() => process.exit(1));
+    `;
     const exec = await this.engine.json<{ Id: string }>(
       'POST',
       '/containers/' + found.container.Id + '/exec',
@@ -622,7 +637,7 @@ export class ContainerRuntime implements IRuntimePort {
     );
     if (result.Running || result.ExitCode !== 0)
       throw new RuntimePortError(
-        'failed',
+        result.ExitCode === 2 ? 'busy' : 'failed',
         result.ExitCode === 2
           ? 'The agent is busy; retry when its run completes'
           : 'Could not verify the release fence',

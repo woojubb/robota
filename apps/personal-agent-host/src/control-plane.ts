@@ -268,8 +268,14 @@ export class ControlPlane {
   }
 
   private toHostError(error: unknown): HostError {
-    if (error instanceof HostError) {
-      return new HostError(error.code, scrub(error.message, this.known));
+    if (
+      error instanceof HostError ||
+      (error instanceof RuntimePortError && error.code === 'busy')
+    ) {
+      return new HostError(
+        error instanceof HostError ? error.code : 'busy',
+        scrub(error.message, this.known),
+      );
     }
     return new HostError('runtime-failed', scrub(errorMessage(error), this.known));
   }
@@ -1309,6 +1315,11 @@ export class ControlPlane {
     return this.changeRelease(id, undefined, expectedRevision, actor, expectedProjectBinding);
   }
 
+  private async releaseView(record: IAccountRecord): Promise<IAccountView> {
+    if (this.routesFailed || this.routesHash === null) await this.applyRoutes();
+    return this.view(record);
+  }
+
   private changeRelease(
     id: string,
     target: string | undefined,
@@ -1327,13 +1338,13 @@ export class ControlPlane {
       const installed = record.release;
       if ((installed?.revision ?? null) !== expected) {
         if (expected === null && installed?.adopted && installed.current.id === target)
-          return this.view(record);
+          return this.releaseView(record);
         if (
           installed?.lastChange?.revision === expected &&
           installed.lastChange.action === action &&
           (action === 'rollback' || installed.current.id === target)
         )
-          return this.view(record);
+          return this.releaseView(record);
         throw new HostError('conflict', 'The release revision changed; read the current instance');
       }
       const next = target === undefined ? installed?.previous : await this.catalogRelease(target);
@@ -1357,7 +1368,7 @@ export class ControlPlane {
         await this.deps.store.put(adopted);
         return this.view(adopted);
       }
-      if (installed.current.id === next.id) return this.view(record);
+      if (installed.current.id === next.id) return this.releaseView(record);
       if (!sameLineage(installed.current, next))
         throw new HostError(
           'conflict',

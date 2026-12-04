@@ -396,7 +396,7 @@ function parseManifest(data: Buffer): IBackupManifest {
     throw new ArchiveError('The manifest has an invalid content hash');
   }
   if ((m.workload !== undefined) !== (m.format === WORKLOAD_FORMAT))
-    throw new ArchiveError('Invalid workload archive version');
+    throw new ArchiveError('Invalid workload manifest version');
   let workload: IBackupManifest['workload'];
   if (m.workload !== undefined) {
     if (!m.workload || typeof m.workload !== 'object')

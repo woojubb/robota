@@ -78,7 +78,7 @@ export interface IAccessCode {
 }
 
 export type RuntimePortErrorCode =
-  'unknown-account' | 'no-access-code' | 'guard-unverified' | 'invalid-spec' | 'failed';
+  'unknown-account' | 'no-access-code' | 'guard-unverified' | 'invalid-spec' | 'busy' | 'failed';
 
 export class RuntimePortError extends Error {
   constructor(
