@@ -123,9 +123,8 @@ export async function connectorPack(
                 const text = result.content
                   .filter((part) => part.type === 'text' && typeof part.text === 'string')
                   .map((part) => String(part.text))
-                  .join('\n')
-                  .slice(0, 65536);
-                return token ? text.replaceAll(token, '[redacted]') : text;
+                  .join('\n');
+                return (token ? text.replaceAll(token, '[redacted]') : text).slice(0, 65536);
               } catch {
                 throw new Error('Connector read unavailable');
               } finally {

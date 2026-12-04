@@ -203,6 +203,7 @@ describe('isolated release lifecycle', () => {
       'injected start',
     );
     expect((await host.plane.show('agent')).release).toEqual(old.release);
+    expect(host.runtime.calls).toContain('releaseImage:' + image('b'));
     const record = host.store.get('agent')!;
     await host.store.put({ ...record, releaseDrain: randomUUID(), releaseStopping: true });
     const reopened = await makeHost({ dir: host.dir, runtime: host.runtime });

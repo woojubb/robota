@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -38,6 +38,30 @@ function request(url: string, method: string, bearer: string, payload?: unknown)
     method,
     headers: { authorization: 'Bearer ' + bearer },
     ...(payload !== undefined && { body: JSON.stringify(payload) }),
+  });
+}
+function mutation(
+  url: string,
+  method: 'PUT' | 'DELETE',
+  revision: string,
+  payload?: unknown,
+  override?: string,
+) {
+  const raw = payload === undefined ? undefined : JSON.stringify(payload);
+  const scope =
+    'docs~' +
+    revision +
+    (method === 'PUT'
+      ? '~' +
+        createHash('sha256')
+          .update(raw || '')
+          .digest('hex')
+      : '');
+  const bearer = override || ticket(method === 'PUT' ? 'gw1' : 'gd1', scope);
+  return fetch(url, {
+    method,
+    body: raw,
+    headers: { authorization: 'Bearer ' + bearer, 'if-match': '"' + revision + '"' },
   });
 }
 it('streams an actual SDK tool turn, preserves native history across restart and scopes tickets and replay', async () => {
@@ -95,11 +119,8 @@ it('streams an actual SDK tool turn, preserves native history across restart and
       session = base + '/v1/sessions/' + sid,
       run = session + '/runs/' + rid;
     expect(
-      (
-        await request(base + '/v1/connectors/docs/grant', 'PUT', ticket('g1', 'docs'), {
-          tools: ['search'],
-        })
-      ).status,
+      (await mutation(base + '/v1/connectors/docs/grant', 'PUT', 'initial', { tools: ['search'] }))
+        .status,
     ).toBe(200);
     expect((await request(session, 'PUT', ticket('s1', randomUUID()))).status).toBe(403);
     expect((await request(session, 'PUT', ticket('s1', sid, -1))).status).toBe(403);
@@ -133,17 +154,15 @@ it('streams an actual SDK tool turn, preserves native history across restart and
     ).toBe(true);
     expect(fixtureCalls[2].messages.some((m) => m.role === 'tool')).toBe(true);
     const grant = base + '/v1/connectors/docs/grant';
-    expect((await request(grant, 'PUT', bearer, { tools: ['search'] })).status).toBe(403);
-    expect((await request(grant, 'PUT', ticket('g1', 'other'), { tools: ['search'] })).status).toBe(
-      403,
-    );
-    expect((await request(grant, 'PUT', ticket('g1', 'docs'), { tools: ['write'] })).status).toBe(
+    const previous = await (await request(grant, 'GET', ticket('gr1', 'docs'))).json();
+    expect(previous.tools).toEqual(['search']);
+    expect(
+      (await mutation(grant, 'PUT', previous.revision, { tools: ['search'] }, bearer)).status,
+    ).toBe(403);
+    expect((await mutation(grant, 'PUT', previous.revision, { tools: ['write'] })).status).toBe(
       400,
     );
-    expect((await request(grant, 'PUT', ticket('g1', 'docs'), { tools: ['search'] })).status).toBe(
-      200,
-    );
-    expect((await request(grant, 'DELETE', ticket('g1', 'docs'))).status).toBe(200);
+    expect((await mutation(grant, 'DELETE', previous.revision)).status).toBe(200);
   } finally {
     await app.close();
     provider.close();
@@ -204,7 +223,7 @@ it('recovers unfinished durable runs without replay and invalidates grants on en
   try {
     store.create(id);
     store.start(id, run, 'unfinished');
-    store.setGrant(connector, ['a']);
+    store.changeGrant(connector.id, 'initial', connector, ['a']);
     store.close();
     store = new Store(dir);
     expect(store.run(id, run)).toMatchObject({ status: 'interrupted', message: 'unfinished' });
@@ -225,27 +244,39 @@ it('binds private grants to a definition, restores them after rollback and revok
   const credential = 'unique-private-connector-wire-fixture',
     nextKey = 'second-fixture-key';
   const app = createRuntime(cfg);
-  const endpoint = (await listen(app.server)) + '/v1/connectors/docs/grant',
-    g = ticket('g1', 'docs');
+  const endpoint = (await listen(app.server)) + '/v1/connectors/docs/grant';
   try {
+    const missing = { tools: ['search'], bearerToken: credential };
+    expect((await mutation(endpoint, 'PUT', 'initial', missing)).status).toBe(400);
     expect(
-      (await request(endpoint, 'PUT', g, { tools: ['search'], bearerToken: credential })).status,
+      (await mutation(endpoint, 'PUT', 'initial', { ...missing, endpoint: next.url })).status,
     ).toBe(400);
     expect(
       (
-        await request(endpoint, 'PUT', g, {
-          tools: ['search'],
-          bearerToken: credential,
-          endpoint: next.url,
+        await mutation(endpoint, 'PUT', 'initial', {
+          ...missing,
+          endpoint: current.url,
+          bearerToken: 'bad"token',
         })
       ).status,
     ).toBe(400);
-    const granted = await request(endpoint, 'PUT', g, {
+    const payload = { ...missing, endpoint: current.url };
+    const hash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    const bound = ticket('gw1', 'docs~initial~' + hash);
+    expect(
+      (await mutation(endpoint, 'PUT', 'initial', { ...payload, bearerToken: nextKey }, bound))
+        .status,
+    ).toBe(403);
+    expect(
+      (await mutation(endpoint, 'PUT', 'initial', payload, ticket('gd1', 'docs~initial'))).status,
+    ).toBe(403);
+    expect((await request(endpoint, 'PUT', token, payload)).status).toBe(412);
+    const receipt = await (await mutation(endpoint, 'PUT', 'initial', payload, bound)).json();
+    expect(receipt).toEqual({
+      id: 'docs',
       tools: ['search'],
-      bearerToken: credential,
-      endpoint: current.url,
+      revision: expect.stringMatching(/^[a-f0-9-]{36}$/),
     });
-    expect(await granted.json()).toEqual({ id: 'docs', tools: ['search'] });
   } finally {
     await app.close();
   }
@@ -257,9 +288,18 @@ it('binds private grants to a definition, restores them after rollback and revok
     expect(store.grant(next).tools).toEqual([]);
     expect(store.grant(current).bearerToken).toBe(credential);
     const retained = store.grant(current).revision;
-    store.setGrant(current, ['search'], credential);
+    expect(
+      store.changeGrant(current.id, 'initial', current, ['search'], credential),
+    ).toBeUndefined();
     expect(store.grant(current).revision).toBe(retained);
-    store.setGrant(next, ['search'], nextKey);
+    const v2Decision = store.changeGrant(
+      next.id,
+      store.decision(next.id),
+      next,
+      ['search'],
+      nextKey,
+    )!;
+
     store.close();
     store = new Store(dir);
     expect(store.grant(next).bearerToken).toBe(nextKey);
@@ -269,7 +309,11 @@ it('binds private grants to a definition, restores them after rollback and revok
     const removed = createRuntime({ ...cfg, recipe: {} });
     const b = await listen(removed.server);
     try {
-      expect((await request(b + '/v1/connectors/docs/grant', 'DELETE', g)).status).toBe(200);
+      const grant = b + '/v1/connectors/docs/grant';
+      const cleared = await (await mutation(grant, 'DELETE', v2Decision)).json();
+      expect(cleared.tools).toEqual([]);
+      expect((await mutation(grant, 'DELETE', v2Decision)).status).toBe(412);
+      expect(cleared.revision).not.toBe(v2Decision);
     } finally {
       await removed.close();
     }
@@ -277,6 +321,24 @@ it('binds private grants to a definition, restores them after rollback and revok
     expect(store.grant(current).tools).toEqual([]);
     expect(store.grant(next).tools).toEqual([]);
     store.close();
+    const prior = createRuntime(cfg),
+      location = (await listen(prior.server)) + '/v1/connectors/docs/grant';
+    try {
+      expect(
+        (
+          await mutation(location, 'PUT', 'initial', {
+            tools: ['search'],
+            endpoint: current.url,
+            bearerToken: credential,
+          })
+        ).status,
+      ).toBe(412);
+      const proof = await (await request(location, 'GET', ticket('gr1', 'docs'))).json();
+      expect(proof.tools).toEqual([]);
+      expect((await mutation(location, 'DELETE', proof.revision)).status).toBe(200);
+    } finally {
+      await prior.close();
+    }
   } finally {
     rmSync(dir, { recursive: true });
   }

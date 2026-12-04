@@ -13,7 +13,7 @@ staging=$(mktemp -d "${output}.tmp.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 roles=(host runtime personal guard proxy)
 script_dir=$(cd "$(dirname "$0")" && pwd)
-for file in README.md load-images.sh compose.paas.yaml compose.fresh.yaml compose.standalone.yaml init-project.mjs chat.mjs; do
+for file in README.md load-images.sh compose.paas.yaml compose.fresh.yaml compose.standalone.yaml init-project.mjs chat.mjs verify-releases.mjs verify-personal-history.mjs fixture-model.mjs; do
   cp "$script_dir/$file" "$staging/"
 done
 for file in compose.yaml proxy.Caddyfile proxy-start.sh example.env; do
@@ -25,9 +25,13 @@ for role in "${roles[@]}"; do
   if [[ ! $ref =~ ^[a-zA-Z0-9][a-zA-Z0-9./_:-]*:[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ || $ref == sha256:* ]]; then
     echo "Expected a tagged $role image" >&2; exit 2
   fi
-  image_id=$(docker image inspect --platform linux/amd64 --format '{{.Id}}' "$ref")
+  # Keep the same immutable ID the host used to provision the account. Filtering an OCI index
+  # may discard attestations even if it has only one runnable platform, changing that ID.
+  platform=$(docker image inspect --platform linux/amd64 --format '{{.Os}}/{{.Architecture}}' "$ref")
+  if [[ $platform != linux/amd64 ]]; then echo "Missing AMD64 $role image" >&2; exit 1; fi
+  image_id=$(docker image inspect --format '{{.Id}}' "$ref")
   file="$role-linux-amd64.tar.gz"
-  docker image save --platform linux/amd64 "$ref" | gzip -1n > "$staging/$file"
+  docker image save "$ref" | gzip -1n > "$staging/$file"
   printf '%s\t%s\t%s\t%s\t%s\n' "$role" "$ref" "$image_id" linux/amd64 "$file" >> "$staging/images.tsv"
 done
 (

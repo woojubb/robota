@@ -1402,7 +1402,7 @@ export class ControlPlane {
         const previousSpec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
         if (record.state === 'active')
           await this.deps.runtime.releaseFence(previousSpec, operationId, 'drain');
-        pending = { ...pending, releaseStopping: true };
+        pending = { ...pending, releaseStopping: true, releaseCandidateImage: next.imageId };
         await this.deps.store.put(pending);
         await this.applyRoutes();
         await this.stopUnit(id);
@@ -1429,7 +1429,12 @@ export class ControlPlane {
   }
 
   private async restoreRelease(pending: IAccountRecord): Promise<void> {
-    const { releaseDrain: operationId, releaseStopping, ...record } = pending;
+    const {
+      releaseDrain: operationId,
+      releaseStopping,
+      releaseCandidateImage,
+      ...record
+    } = pending;
     if (!operationId) return;
     const runtime = this.deps.runtime;
     if (record.state === 'suspended') await this.stopUnit(record.id);
@@ -1454,6 +1459,7 @@ export class ControlPlane {
       }
     }
     await this.deps.store.put(record);
+    if (releaseCandidateImage) await this.releaseIfUnused(releaseCandidateImage);
     await this.applyRoutes();
   }
 

@@ -1,3 +1,4 @@
+import { createHash, type Hash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { executeTurn } from './agent.js';
 import { hasTicket, secretMatches, uuid } from './auth.js';
@@ -5,7 +6,7 @@ import { type configuration, connectorId, validBearer } from './config.js';
 import { Store, type Run } from './store.js';
 
 class InvalidRequest extends Error {}
-async function body(request: IncomingMessage): Promise<Record<string, unknown>> {
+async function body(request: IncomingMessage, hash?: Hash): Promise<Record<string, unknown>> {
   let length = 0;
   const parts: Buffer[] = [];
   for await (const part of request) {
@@ -13,6 +14,7 @@ async function body(request: IncomingMessage): Promise<Record<string, unknown>> 
     length += chunk.length;
     if (length > 65536) throw new InvalidRequest();
     parts.push(chunk);
+    hash?.update(chunk);
   }
   try {
     const value: unknown = JSON.parse(Buffer.concat(parts).toString('utf8'));
@@ -114,36 +116,70 @@ export function createRuntime(cfg: ReturnType<typeof configuration>, turn = exec
       connectorId.test(subject) &&
       sub === 'grant' &&
       id === undefined &&
-      ['PUT', 'DELETE'].includes(req.method || '')
+      ['GET', 'PUT', 'DELETE'].includes(req.method || '')
     ) {
-      if (!owner && !hasTicket(bearer, cfg.token, 'g1', subject))
-        return send(res, 403, { error: 'forbidden' });
-      if (req.method === 'DELETE') {
-        if (stopping || fence) return send(res, 409, { error: 'draining' });
-        store.revokeGrants(subject);
-        return send(res, 200, { id: subject, tools: [] });
-      }
       const c = cfg.recipe.connectors?.find((entry) => entry.id === subject);
-      if (!c) return send(res, 404, { error: 'not_found' });
-      const input = await body(req);
-      const tools = input.tools;
+      if (req.method === 'GET') {
+        if (!owner && !hasTicket(bearer, cfg.token, 'gr1', subject))
+          return send(res, 403, { error: 'forbidden' });
+        return send(res, 200, {
+          id: subject,
+          tools: c ? store.grant(c).tools : [],
+          revision: store.decision(subject),
+        });
+      }
+      const write = req.method === 'PUT';
+      const kind = write ? 'gw1' : 'gd1';
+      // Authenticate the delegated scope before accepting a body. Verify its exact bytes and
+      // expiry again after reading, immediately before the synchronous decision transaction.
+      const claim = bearer.split('.')[1] || '';
+      const [target, version, bodySha, ...extra] = claim.split('~');
       if (
-        !Array.isArray(tools) ||
-        new Set(tools).size !== tools.length ||
-        !tools.every((name: unknown) => typeof name === 'string' && c.tools.includes(name))
+        !owner &&
+        (target !== subject ||
+          !hasTicket(bearer, cfg.token, kind, claim) ||
+          extra.length ||
+          (write ? !/^[a-f0-9]{64}$/.test(bodySha || '') : bodySha !== undefined))
       )
-        throw new InvalidRequest();
-      if (Object.keys(input).some((key) => !['tools', 'bearerToken', 'endpoint'].includes(key)))
-        throw new InvalidRequest();
-      const withSecret = Object.hasOwn(input, 'bearerToken') || Object.hasOwn(input, 'endpoint');
-      if (
-        withSecret &&
-        (!tools.length || !validBearer(input.bearerToken) || input.endpoint !== c.url)
-      )
-        throw new InvalidRequest();
+        return send(res, 403, { error: 'forbidden' });
+      const header = req.headers['if-match'];
+      const match = typeof header === 'string' && /^"(initial|[a-f0-9-]{36})"$/.exec(header);
+      if (!match || (match[1] !== 'initial' && !uuid.test(match[1])))
+        return send(res, 412, { error: 'precondition_failed' });
+      const expected = match[1];
+      if (!owner && version !== expected) return send(res, 403, { error: 'forbidden' });
+      let names: string[] = [];
+      let token: string | undefined;
+      if (write) {
+        if (!c) return send(res, 404, { error: 'not_found' });
+        const hash = createHash('sha256'),
+          input = await body(req, hash);
+        if (
+          !owner &&
+          (hash.digest('hex') !== bodySha || !hasTicket(bearer, cfg.token, kind, claim))
+        )
+          return send(res, 403, { error: 'forbidden' });
+        if (
+          !Array.isArray(input.tools) ||
+          new Set(input.tools).size !== input.tools.length ||
+          !input.tools.every(
+            (name: unknown) => typeof name === 'string' && c.tools.includes(name),
+          ) ||
+          Object.keys(input).some((key) => !['tools', 'bearerToken', 'endpoint'].includes(key))
+        )
+          throw new InvalidRequest();
+        names = input.tools;
+        if (Object.hasOwn(input, 'bearerToken') || Object.hasOwn(input, 'endpoint')) {
+          if (!names.length || !validBearer(input.bearerToken) || input.endpoint !== c.url)
+            throw new InvalidRequest();
+          token = input.bearerToken;
+        }
+      }
       if (stopping || fence) return send(res, 409, { error: 'draining' });
-      store.setGrant(c, tools, withSecret ? (input.bearerToken as string) : undefined);
-      return send(res, 200, { id: c.id, tools });
+      const revision = store.changeGrant(subject, expected, write ? c : undefined, names, token);
+      return revision
+        ? send(res, 200, { id: subject, tools: names, revision })
+        : send(res, 412, { error: 'precondition_failed' });
     }
     if (resource !== 'sessions' || !subject || !uuid.test(subject))
       return send(res, 404, { error: 'not_found' });

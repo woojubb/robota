@@ -210,6 +210,13 @@ export function parseAccountRecord(value: unknown, where: string): IAccountRecor
         r.projectBinding !== undefined)
     )
       return corrupt('invalid legacy personal binding');
+    if (
+      r.releaseCandidateImage !== undefined &&
+      (!r.releaseDrain ||
+        typeof r.releaseCandidateImage !== 'string' ||
+        !IMAGE_ID.test(r.releaseCandidateImage))
+    )
+      fail('Invalid release candidate image');
     if (r.releaseStopping !== undefined && (r.releaseStopping !== true || !r.releaseDrain))
       return corrupt('invalid release stopping marker');
     if (
@@ -226,6 +233,9 @@ export function parseAccountRecord(value: unknown, where: string): IAccountRecor
       ...(r.legacyPersonal === true && { legacyPersonal: true }),
       ...(typeof r.projectId === 'string' && { projectId: r.projectId }),
       ...(typeof r.projectBinding === 'string' && { projectBinding: r.projectBinding }),
+      ...(typeof r.releaseCandidateImage === 'string' && {
+        releaseCandidateImage: r.releaseCandidateImage,
+      }),
       ...(r.releaseStopping === true && { releaseStopping: true }),
       ...(typeof r.releaseDrain === 'string' && { releaseDrain: r.releaseDrain }),
       id,

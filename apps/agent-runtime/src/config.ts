@@ -11,7 +11,7 @@ export interface ConnectorBinding {
   bearerToken: string;
 }
 export function validBearer(value: unknown): value is string {
-  return typeof value === 'string' && /^[\x21-\x7e]{1,8192}$/.test(value);
+  return typeof value === 'string' && value.length <= 8192 && /^[a-zA-Z0-9._~+/-]+=*$/.test(value);
 }
 
 export interface Recipe {

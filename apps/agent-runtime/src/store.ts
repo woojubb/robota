@@ -43,6 +43,7 @@ export class Store {
       // The adjunct table leaves the original v1 transcript and grant layouts readable.
       this.db.exec(
         `CREATE TABLE IF NOT EXISTS connector_grants (id TEXT NOT NULL, definition TEXT NOT NULL, tools TEXT NOT NULL, revision TEXT NOT NULL, bearer BLOB, PRIMARY KEY(id,definition));
+         CREATE TABLE IF NOT EXISTS connector_decisions (id TEXT PRIMARY KEY, revision TEXT NOT NULL);
          INSERT OR IGNORE INTO connector_grants SELECT id,definition,tools,hex(randomblob(16)),NULL FROM grants`,
       );
       if (
@@ -133,36 +134,43 @@ export class Store {
         : this.staticToken(connector);
     return { tools: JSON.parse(String(row.tools)), revision, bearerToken };
   }
-  revokeGrants(id: string): void {
+  decision(id: string): string {
+    const row = this.db.prepare('SELECT revision FROM connector_decisions WHERE id=?').get(id);
+    return row ? String(row.revision) : 'initial';
+  }
+  changeGrant(
+    id: string,
+    expected: string,
+    connector?: Connector,
+    tools: string[] = [],
+    bearerToken?: string,
+  ): string | undefined {
     this.db.exec('BEGIN');
     try {
-      this.db.prepare('DELETE FROM grants WHERE id=?').run(id);
-      this.db.prepare('DELETE FROM connector_grants WHERE id=?').run(id);
+      if (this.decision(id) !== expected) {
+        this.db.exec('ROLLBACK');
+        return undefined;
+      }
+      const revision = randomUUID();
+      if (!connector || !tools.length) {
+        this.db.prepare('DELETE FROM grants WHERE id=?').run(id);
+        this.db.prepare('DELETE FROM connector_grants WHERE id=?').run(id);
+      } else {
+        if (connector.id !== id) throw new Error('Connector binding mismatch');
+        const binding = this.definition(connector);
+        const sealed = bearerToken
+          ? seal(this.volumeKey, JSON.stringify([id, binding, revision]), bearerToken)
+          : null;
+        this.db
+          .prepare('INSERT OR REPLACE INTO connector_grants VALUES(?,?,?,?,?)')
+          .run(id, binding, JSON.stringify([...tools].sort()), revision, sealed);
+      }
+      this.db.prepare('INSERT OR REPLACE INTO connector_decisions VALUES(?,?)').run(id, revision);
       this.db.exec('COMMIT');
+      return revision;
     } catch (error) {
       this.db.exec('ROLLBACK');
       throw error;
     }
-  }
-  setGrant(connector: Connector, names: string[], bearerToken?: string): void {
-    const tools = [...names].sort();
-    if (!tools.length) {
-      this.revokeGrants(connector.id);
-      return;
-    }
-    const binding = this.definition(connector),
-      revision = randomUUID();
-    const existing = this.grant(connector);
-    if (
-      JSON.stringify(existing.tools) === JSON.stringify(tools) &&
-      existing.bearerToken === (bearerToken ?? this.staticToken(connector))
-    )
-      return;
-    const secret = bearerToken
-      ? seal(this.volumeKey, JSON.stringify([connector.id, binding, revision]), bearerToken)
-      : null;
-    this.db
-      .prepare('INSERT OR REPLACE INTO connector_grants VALUES(?,?,?,?,?)')
-      .run(connector.id, binding, JSON.stringify(tools), revision, secret);
   }
 }

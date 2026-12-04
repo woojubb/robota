@@ -39,6 +39,8 @@ export interface IAccountRecord {
   releaseDrain?: string;
   /** A stop may already be in flight for the old container ID. */
   releaseStopping?: true;
+  /** Retained target to release if a partially executed change is rolled back. */
+  releaseCandidateImage?: string;
   createdAt: string;
   updatedAt: string;
 }

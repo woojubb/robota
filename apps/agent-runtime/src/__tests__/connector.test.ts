@@ -10,6 +10,7 @@ it('discovers an approved HTTP MCP tool, checks its current hints and revocation
     readOnly = true,
     granted = true;
   const key = 'connector-secret-fixture';
+  let answer = 'Found a document ' + key;
   const fixture = createServer(async (req, res) => {
     if (req.headers.authorization !== 'Bearer ' + key) {
       res.writeHead(401);
@@ -50,7 +51,7 @@ it('discovers an approved HTTP MCP tool, checks its current hints and revocation
       };
     else if (rpc.method === 'tools/call') {
       calls++;
-      result = { content: [{ type: 'text', text: 'Found a document ' + key }] };
+      result = { content: [{ type: 'text', text: answer }] };
     } else {
       res.writeHead(404);
       res.end();
@@ -96,6 +97,10 @@ it('discovers an approved HTTP MCP tool, checks its current hints and revocation
       data: 'Found a document [redacted]',
     });
     expect(calls).toBe(1);
+    answer = 'x'.repeat(65534) + key;
+    const bounded = await tool![0].execute({ query: 'sized result' });
+    expect(String(bounded.data).slice(-2)).toBe('[r');
+    expect(String(bounded.data)).not.toContain(key);
     readOnly = false;
     await expect(tool![0].execute({ query: 'changed' })).rejects.toThrow(
       'Connector read unavailable',
@@ -105,7 +110,7 @@ it('discovers an approved HTTP MCP tool, checks its current hints and revocation
     await expect(tool![0].execute({ query: 'revoked' })).rejects.toThrow(
       'Connector permission withdrawn',
     );
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
   } finally {
     await new Promise<void>((resolve) => fixture.close(() => resolve()));
   }

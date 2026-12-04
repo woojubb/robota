@@ -156,7 +156,7 @@ export function createProjectServer(
           maxProjectAccounts: project.maxInstances,
           provider: project.provider,
           keySource: project.keySource,
-          apiKey: await projectProviderKey(project),
+          apiKey: await projectProviderKey(project, binding),
         },
         actor,
       );

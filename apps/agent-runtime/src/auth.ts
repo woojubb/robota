@@ -10,7 +10,7 @@ export function secretMatches(value: string, secret: string): boolean {
 export function hasTicket(
   bearer: string,
   owner: string,
-  kind: 's1' | 'g1',
+  kind: 's1' | 'gr1' | 'gw1' | 'gd1',
   subject: string,
   now = Math.floor(Date.now() / 1000),
 ): boolean {

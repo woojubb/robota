@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -210,4 +210,34 @@ it('keeps a template immutable before first use and permits publishing-only proj
   catalog.releases[0].imageId = 'sha256:' + 'f'.repeat(64);
   await writeFile(extra.ROBOTA_AGENT_RELEASE_CATALOG, JSON.stringify(catalog));
   await expect(startHost({ dir, extra, runtime: host.runtime })).rejects.toThrow('immutable');
+});
+
+it('loads only the provider credential bound to the requested instance and preserves it on retry', async () => {
+  const { a, base, call, policy, projects, dir, host } = await launch();
+  const bindings = join(dir, 'keys');
+  await mkdir(bindings, { mode: 0o700 });
+  const { apiKeyFile: unused, ...project } = projects[0];
+  expect(unused).toBeTruthy();
+  await writeFile(
+    policy,
+    JSON.stringify({
+      version: 1,
+      projects: [{ ...project, apiKeyDirectory: bindings, maxInstances: 2 }],
+    }),
+  );
+  for (const name of ['support', 'other']) {
+    const digest = createHash('sha256')
+      .update(JSON.stringify([project.id, 'workspace', name]))
+      .digest('hex');
+    const file = join(bindings, digest + '.key'),
+      key = randomBytes(32).toString('hex');
+    const path = base.replace('/support', '/' + name);
+    expect((await call(a, 'PUT', path, { release: 'docs@1' })).status).toBe(400);
+    await writeFile(file, key, { mode: 0o600 });
+    const created = await call(a, 'PUT', path, { release: 'docs@1' });
+    expect(created.status).toBe(200);
+    expect(host.runtime.wasStartedWithKey('p-' + digest.slice(0, 28), key)).toBe(true);
+    await unlink(file);
+    expect(await call(a, 'PUT', path, { release: 'docs@1' })).toEqual(created);
+  }
 });

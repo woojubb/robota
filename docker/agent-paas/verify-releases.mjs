@@ -132,6 +132,9 @@ function writeConfig() {
       recipe: {
         instructions: `Document helper revision ${version}.`,
         knowledge: [{ title: 'Service guide', text: 'Use published documentation.' }],
+        connectors: [
+          { id: 'manuals', url: 'https://manuals.example.invalid/mcp', tools: ['search'] },
+        ],
       },
     })),
   ];
@@ -223,6 +226,19 @@ function startHost(image, modern) {
 const unit = (id) => `pah-${resources.installId}-${id}`;
 const containerId = (name) =>
   docker(['inspect', '--type', 'container', '--format', '{{.Id}}', name]);
+function stateVolume(name, destination) {
+  const mount = JSON.parse(docker(['inspect', '--format', '{{json .Mounts}}', name])).find(
+    (m) => m.Destination === destination,
+  );
+  assert.equal(mount?.Type, 'volume');
+  const info = JSON.parse(docker(['volume', 'inspect', mount.Name]))[0];
+  if (process.env.AGENT_TEST_VM_RUNTIME)
+    assert.equal(
+      docker(['inspect', '--format', '{{.HostConfig.Runtime}}', name]),
+      process.env.AGENT_TEST_VM_RUNTIME,
+    );
+  return [mount.Name, info.CreatedAt];
+}
 function installModel(name) {
   // Only the loopback of the synthetic unit listens. No account network or host firewall changes.
   const source = readFileSync(new URL('./fixture-model.mjs', import.meta.url), 'utf8');
@@ -430,6 +446,7 @@ async function baseline() {
   const created = admin('', 'PUT', { provider, keySource: 'account', apiKey: synthetic });
   assert.equal(created.imageId, ids.personal);
   const before = {
+    volume: stateVolume(unit(account), '/home/node/.personal'),
     container: containerId(unit(account)),
     code: admin('/access-code', 'POST').code,
     created: created.createdAt,
@@ -499,6 +516,9 @@ async function mixed(before) {
       recipe: {
         instructions: `Document helper revision ${version}.`,
         knowledge: [{ title: 'Service guide', text: 'Use published documentation.' }],
+        connectors: [
+          { id: 'manuals', url: 'https://manuals.example.invalid/mcp', tools: ['search'] },
+        ],
       },
     };
     const path = `/v1/recipes/search@${version}`;
@@ -512,11 +532,12 @@ async function mixed(before) {
   const base = project('', 'PUT', { release: firstRelease });
   assert.deepEqual(project('', 'PUT', { release: firstRelease }), base);
   const genericUnit = unit(new URL(base.url).hostname.split('.')[0]);
+  const serviceVolume = stateVolume(genericUnit, '/var/lib/robota-agent');
   installModel(genericUnit);
-  function tlsRequest(url, method, token, body) {
+  function tlsRequest(url, method, token, body, expectedRevision) {
     return guest(
       probe,
-      async ({ url, method, token, body, ca, port }) => {
+      async ({ url, method, token, body, ca, port, expectedRevision }) => {
         const { request } = await import('node:https');
         const target = new URL(url);
         return new Promise((resolve, reject) => {
@@ -530,6 +551,7 @@ async function mixed(before) {
               method,
               headers: {
                 host: target.host,
+                ...(expectedRevision ? { 'if-match': JSON.stringify(expectedRevision) } : {}),
                 ...(token ? { authorization: `Bearer ${token}` } : {}),
                 'content-type': 'application/json',
               },
@@ -553,7 +575,7 @@ async function mixed(before) {
           req.end(body === undefined ? undefined : JSON.stringify(body));
         });
       },
-      { url, method, token, body, ca, port: httpsPort },
+      { url, method, token, body, ca, port: httpsPort, expectedRevision },
     );
   }
   const session = randomUUID();
@@ -660,11 +682,42 @@ async function mixed(before) {
   const atSecond = ticket();
   assert.deepEqual(ok(request(`/runs/${initial.id}`, 'GET', undefined, atSecond), 200), initial);
   const later = turn('second document question', 'fixture-reply-v2', atSecond);
+  function grant(method, revision, body) {
+    const ticketBody = {
+      method,
+      ...(revision ? { expectedRevision: revision } : {}),
+      ...(body
+        ? { bodySha256: createHash('sha256').update(JSON.stringify(body)).digest('hex') }
+        : {}),
+    };
+    const authorization = project('/connectors/manuals/ticket', 'POST', ticketBody);
+    return tlsRequest(authorization.url, method, authorization.token, body, revision);
+  }
+  const initialGrant = ok(grant('GET'), 200);
+  assert.equal(initialGrant.revision, 'initial');
+  const approval = ok(
+    grant('PUT', initialGrant.revision, {
+      tools: ['search'],
+      bearerToken: randomBytes(32).toString('hex'),
+    }),
+    200,
+  );
+  assert.notEqual(approval.revision, initialGrant.revision);
   const reverted = project('/rollback', 'POST', { expectedRevision: second.revision });
   assert.equal(reverted.release, base.release);
   const currentBasic = containerId(genericUnit);
   assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.runtime);
   const afterRollback = ticket();
+  const heldGrant = ok(grant('GET'), 200);
+  assert.equal(heldGrant.revision, approval.revision);
+  assert.deepEqual(heldGrant.tools, ['search']);
+  assert.equal(grant('DELETE', 'initial').status, 412);
+  assert.deepEqual(ok(grant('GET'), 200), heldGrant);
+  ok(grant('DELETE', heldGrant.revision), 200);
+  assert.deepEqual(ok(grant('GET'), 200).tools, []);
+  console.log(
+    'PASS scoped connector approval survived release rollback, stale revocation was refused and the current owner revision revoked the grant',
+  );
   for (const completed of [initial, later])
     assert.deepEqual(
       ok(request(`/runs/${completed.id}`, 'GET', undefined, afterRollback), 200),
@@ -695,10 +748,70 @@ async function mixed(before) {
   assert.deepEqual(historyFiles(unit(account), before.marker), before.histories);
   assert.equal(containerId(genericUnit), currentBasic);
   assert.equal(project().release, firstRelease);
+  await guest(
+    hostName,
+    async ({ file, body }) => {
+      const fs = await import('node:fs/promises');
+      await fs.writeFile(file, JSON.stringify(body), { mode: 0o600 });
+    },
+    {
+      file: root + '/test-client/reopen.json',
+      body: {
+        url: admin().url,
+        code: before.code,
+        session: before.histories[0]
+          .split('/')
+          .at(-1)
+          .replace(/\.json$/u, ''),
+        marker: before.marker,
+      },
+    },
+  );
+  const reopened = docker(
+    [
+      'run',
+      '--rm',
+      '-i',
+      '--network',
+      'host',
+      '--read-only',
+      '--cap-drop',
+      'ALL',
+      '--security-opt',
+      'no-new-privileges',
+      '--add-host',
+      new URL(admin().url).hostname + ':127.0.0.1',
+      '--mount',
+      `type=volume,source=${state},target=/client,volume-subpath=test-client,readonly`,
+      '-e',
+      'NODE_EXTRA_CA_CERTS=/client/ca.crt',
+      '--entrypoint',
+      'node',
+      oldHost,
+      '--input-type=module',
+      '-',
+    ],
+    readFileSync(new URL('./verify-personal-history.mjs', import.meta.url)),
+  );
+  assert.equal(reopened, 'verified personal transcript');
+  assert.deepEqual(stateVolume(unit(account), '/home/node/.personal'), before.volume);
+  assert.deepEqual(stateVolume(genericUnit, '/var/lib/robota-agent'), serviceVolume);
   assert.deepEqual(ok(request(`/runs/${later.id}`, 'GET', undefined, ticket()), 200), later);
   console.log(
     'PASS personal image upgrade and rollback retained its conversation and code; the service unit ID and its saved run remained unchanged',
   );
+}
+for (const [signal, code] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+]) {
+  process.once(signal, () => {
+    try {
+      cleanup();
+    } finally {
+      process.exit(code);
+    }
+  });
 }
 try {
   await run();

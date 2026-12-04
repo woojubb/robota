@@ -1,10 +1,11 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import type { KeySource } from '../accounts/types.js';
 import { validateApiKey, validateProvider } from '../accounts/validate.js';
 import { HostError } from '../errors.js';
+import { isNotFound } from '../fs-util.js';
 import type { IProviderInfo } from '../runtime/port.js';
 
 export const PROJECTS_SETTING = 'ROBOTA_AGENT_PROJECTS_FILE';
@@ -20,6 +21,7 @@ interface IProject {
   provider: IProviderInfo;
   keySource: KeySource;
   apiKeyFile?: string;
+  apiKeyDirectory?: string;
 }
 
 function invalid(): never {
@@ -52,6 +54,7 @@ function parseProject(value: unknown): IProject {
     provider,
     keySource,
     apiKeyFile,
+    apiKeyDirectory,
     templates = [],
   } = fields(value);
   if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,30}$/u.test(id)) invalid();
@@ -70,10 +73,10 @@ function parseProject(value: unknown): IProject {
   if (typeof maxInstances !== 'number' || !Number.isSafeInteger(maxInstances) || maxInstances < 1)
     invalid();
   if (keySource !== 'account' && keySource !== 'operator' && keySource !== 'none') invalid();
+  const bindings = [apiKeyFile, apiKeyDirectory].filter((p) => p !== undefined);
   if (
-    keySource === 'account'
-      ? typeof apiKeyFile !== 'string' || !isAbsolute(apiKeyFile)
-      : apiKeyFile !== undefined
+    bindings.length !== (keySource === 'account' ? 1 : 0) ||
+    bindings.some((path) => typeof path !== 'string' || !isAbsolute(path))
   )
     invalid();
   return {
@@ -85,6 +88,7 @@ function parseProject(value: unknown): IProject {
     provider: validateProvider(provider),
     keySource,
     ...(typeof apiKeyFile === 'string' && { apiKeyFile }),
+    ...(typeof apiKeyDirectory === 'string' && { apiKeyDirectory }),
   };
 }
 
@@ -101,7 +105,21 @@ export async function readProjects(path: string): Promise<IProject[]> {
   return entries;
 }
 
-export async function projectProviderKey(project: IProject): Promise<string | undefined> {
+export async function projectProviderKey(
+  project: IProject,
+  binding: string,
+): Promise<string | undefined> {
+  if (project.apiKeyDirectory) {
+    if (!DIGEST.test(binding)) invalid();
+    try {
+      return validateApiKey(
+        (await privateText(join(project.apiKeyDirectory, binding + '.key'), 8192)).trim(),
+      );
+    } catch (error) {
+      if (isNotFound(error)) return undefined;
+      throw error;
+    }
+  }
   return project.apiKeyFile === undefined
     ? undefined
     : validateApiKey((await privateText(project.apiKeyFile, 8192)).trim());
