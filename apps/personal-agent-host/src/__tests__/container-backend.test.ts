@@ -73,6 +73,38 @@ describeRuntimePortContract(
   },
 );
 
+it('waits for detached guest execution to exit before distinguishing busy from drained', async () => {
+  const fake = await newEngine();
+  const runtime = runtimeOn(fake);
+  const unit = spec('alpha', {
+    release: {
+      id: 'basic@1',
+      contract: 'basic-v1',
+      stateSchema: 'basic-v1',
+      imageId: TEST_IMAGE_ID,
+    },
+    releaseRevision: 'first',
+  });
+  await runtime.provision(unit);
+  await runtime.start(unit, { agentToken: 'synthetic-private-agent-key' });
+  fake.releaseExecStates = [
+    { Running: true, ExitCode: 0 },
+    { Running: false, ExitCode: 2 },
+  ];
+  await expect(
+    runtime.releaseFence(unit, '12345678-1234-4234-9234-123456789abc', 'drain'),
+  ).rejects.toMatchObject({ code: 'busy' });
+  expect(fake.requests.filter((r) => r.path === '/exec/release-command/json')).toHaveLength(2);
+  expect(fake.requests.find((r) => r.path === '/exec/release-command/start')?.body).toMatchObject({
+    Detach: true,
+  });
+  fake.releaseExecStates = [
+    { Running: true, ExitCode: 0 },
+    { Running: false, ExitCode: 0 },
+  ];
+  await runtime.releaseFence(unit, '12345678-1234-4234-9234-123456789abc', 'resume');
+});
+
 const VM = 'io.containerd.kata.v2';
 
 async function vmEngine(): Promise<FakeEngine> {

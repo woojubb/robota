@@ -128,7 +128,7 @@ function writeConfig() {
       id: `docs-helper@${version}`,
       contract: 'basic-v1',
       stateSchema: 'basic-v1',
-      imageId: ids.runtime,
+      imageId: version === '2' ? ids.nextRuntime : ids.runtime,
       recipe: {
         instructions: `Document helper revision ${version}.`,
         knowledge: [{ title: 'Service guide', text: 'Use published documentation.' }],
@@ -142,7 +142,7 @@ function writeConfig() {
         id: 'docs',
         tokenHash: createHash('sha256').update(projectKey).digest('hex'),
         releases: ['docs-helper@1', 'docs-helper@2'],
-        templates: ['docs-helper@1'],
+        templates: ['docs-helper@1', 'docs-helper@2'],
         maxInstances: 2,
         provider,
         keySource: 'account',
@@ -338,6 +338,7 @@ function cleanup() {
       .filter(Boolean))
       tryRun(['image', 'rm', ref]);
   }
+  if (resources.variant) tryRun(['image', 'rm', resources.variant]);
   for (const volume of resources.volumes.reverse()) tryRun(['volume', 'rm', volume]);
   if (failures.length) throw new Error(`Cleanup ${lab} needs attention: ${failures.join(' / ')}`);
 }
@@ -366,6 +367,18 @@ async function baseline() {
   httpPort = httpsPort + 1;
   for (const [key, name] of Object.entries({ personal, nextPersonal, runtime })) {
     ids[key] = docker(['image', 'inspect', '--format', '{{.Id}}', name]);
+  }
+  // Make a second, intentionally binary-compatible image without building from source. Only its
+  // release label changes. The recipes also use different instructions, observed via the model.
+  const variant = `${lab}:variant`;
+  const unopened = docker(['create', '--network', 'none', runtime]);
+  try {
+    docker(['commit', '--change', `LABEL robota.paas-verification=${lab}`, unopened, variant]);
+    resources.variant = variant;
+    ids.nextRuntime = docker(['image', 'inspect', '--format', '{{.Id}}', variant]);
+    assert.notEqual(ids.runtime, ids.nextRuntime);
+  } finally {
+    docker(['rm', '-v', unopened]);
   }
   assert.notEqual(ids.personal, ids.nextPersonal, 'The personal upgrade must use another image');
   for (const name of [state, `${lab}-pki`, `${lab}-config`]) {
@@ -482,7 +495,7 @@ async function mixed(before) {
   assert.equal(containerId(unit(account)), before.container);
   const publish = (version) => {
     const input = {
-      template: 'docs-helper@1',
+      template: `docs-helper@${version}`,
       recipe: {
         instructions: `Document helper revision ${version}.`,
         knowledge: [{ title: 'Service guide', text: 'Use published documentation.' }],
@@ -639,6 +652,7 @@ async function mixed(before) {
     expectedRevision: base.revision,
   });
   assert.equal(second.release, nextRelease);
+  assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.nextRuntime);
   assert.notEqual(second.revision, base.revision);
   assert.notEqual(containerId(genericUnit), previousBasic);
   assert.equal(containerId(unit(account)), before.container);
@@ -649,6 +663,7 @@ async function mixed(before) {
   const reverted = project('/rollback', 'POST', { expectedRevision: second.revision });
   assert.equal(reverted.release, base.release);
   const currentBasic = containerId(genericUnit);
+  assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.runtime);
   const afterRollback = ticket();
   for (const completed of [initial, later])
     assert.deepEqual(
