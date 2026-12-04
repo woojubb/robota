@@ -112,6 +112,9 @@ export interface IExecuteProviderOperationInput {
 
 export interface IProjectAttestation extends IConfirmedCredential {
   id: string;
+  releaseId: string;
+  providerType: string;
+  modelId: string;
   projectId: string;
   projectBinding: string;
   imageId: string;
@@ -1330,6 +1333,8 @@ export class ControlPlane {
         throw new HostError('conflict', 'The release revision changed');
       if (record.state !== 'active' || record.releaseDrain)
         throw new HostError('busy', 'Agent is unavailable');
+      const modelId = record.provider.model;
+      if (!modelId?.trim()) throw new HostError('busy', 'The configured model is unavailable');
       this.requireNoProviderOperation(id);
       await this.requireGuard(record, { repair: false });
       const secrets = await this.deps.secrets.resolve(record);
@@ -1337,10 +1342,22 @@ export class ControlPlane {
         throw new HostError('busy', 'The current model credential is unavailable');
       this.track(secrets.modelApiKey);
       this.track(secrets.agentToken);
+      // Never publish a partially redacted identifier as a verified release or model.
+      const publicIds = [record.release.current.id, record.provider.type, modelId];
+      const privateOrigin = record.provider.baseUrl && new URL(record.provider.baseUrl).origin;
+      const privateValues = [secrets.modelApiKey, secrets.agentToken, record.provider.baseUrl];
+      if (
+        privateValues.some((value) => value && publicIds.some((id) => id.includes(value))) ||
+        (privateOrigin && modelId.toLowerCase().includes(privateOrigin.toLowerCase()))
+      )
+        throw new HostError('busy', 'The runtime identifiers cannot be attested');
       const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
       const process = await this.deps.runtime.inspectBasicGeneration(spec, secrets);
       return {
         id: record.id,
+        releaseId: record.release.current.id,
+        providerType: record.provider.type,
+        modelId,
         projectId: record.projectId,
         projectBinding: record.projectBinding,
         releaseRevision: record.release.revision,

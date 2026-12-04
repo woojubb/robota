@@ -39,7 +39,11 @@ async function launch() {
     templates: ['docs@1'],
     keySource: 'account',
     apiKeyFile,
-    provider: { type: 'openai', model: 'synthetic' },
+    provider: {
+      type: 'openai',
+      model: 'synthetic-' + i,
+      baseUrl: 'https://provider.internal.invalid/v1',
+    },
     maxInstances: 1,
   }));
   await writeFile(policy, JSON.stringify({ version: 1, projects }), { mode: 0o600 });
@@ -89,6 +93,10 @@ it('scopes the API, quotas and release revisions to the authenticated project ac
   expect(first.status).toBe(200);
   expect(again).toEqual(first);
   expect((await call(b, 'GET', base)).status).toBe(404);
+  expect(await call(b, 'GET', base + '/attestation')).toEqual({
+    status: 404,
+    data: { error: 'not-found' },
+  });
   expect((await call(a, 'PUT', base + '2', { release: 'docs@1' })).status).not.toBe(200);
   const other = await call(b, 'PUT', base, { release: 'docs@1' });
   expect(other.status).toBe(200);
@@ -96,6 +104,27 @@ it('scopes the API, quotas and release revisions to the authenticated project ac
   const change = { release: 'docs@2', expectedRevision: first.data.revision };
   const next = await call(a, 'PUT', base + '/release', change);
   expect(next.data.release).toBe('docs@2');
+  const observed = await call(a, 'GET', base + '/attestation');
+  expect(observed.status).toBe(200);
+  expect(observed.data).toMatchObject({
+    releaseId: 'docs@2',
+    releaseRevision: next.data.revision,
+    providerType: 'openai',
+    modelId: 'synthetic-0',
+  });
+  const otherObserved = await call(b, 'GET', base + '/attestation');
+  expect(otherObserved.status).toBe(200);
+  expect(otherObserved.data).toMatchObject({
+    releaseId: 'docs@1',
+    releaseRevision: other.data.revision,
+    providerType: 'openai',
+    modelId: 'synthetic-1',
+  });
+  const response = JSON.stringify(observed.data);
+  expect(response).not.toContain('provider.internal.invalid');
+  expect(response).not.toContain(await readFile(join(dir, 'synthetic.key'), 'utf8'));
+  expect(response).not.toContain(a);
+
   expect(await call(a, 'PUT', base + '/release', change)).toEqual(next);
   expect((await call(a, 'PUT', base, { release: 'docs@1' })).status).toBe(409);
   const back = await call(a, 'POST', base + '/rollback', { expectedRevision: next.data.revision });

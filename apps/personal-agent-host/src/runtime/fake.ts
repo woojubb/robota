@@ -211,6 +211,9 @@ export class FakeRuntime implements IRuntimePort {
       unit.spec.image !== spec.image ||
       unit.spec.releaseRevision !== spec.releaseRevision ||
       unit.spec.providerRevision !== spec.providerRevision ||
+      unit.spec.provider.type !== spec.provider.type ||
+      unit.spec.provider.model !== spec.provider.model ||
+      unit.spec.provider.baseUrl !== spec.provider.baseUrl ||
       !secrets.modelApiKey ||
       unit.startedWithKey !== secrets.modelApiKey ||
       unit.startedWithToken !== secrets.agentToken
