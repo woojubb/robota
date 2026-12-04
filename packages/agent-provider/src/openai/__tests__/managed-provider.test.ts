@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
+import { ManagedOperationStore } from '../managed-operation-store';
 import { createManagedOpenAIProvider } from '../managed-provider';
 
 const cleanups: (() => void)[] = [];
@@ -33,7 +34,10 @@ const chunk = (delta: unknown, reason: string | null = null) =>
   'data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: reason }] }) + '\n\n';
 const sse = (value: string) =>
   new Response(value, { headers: { 'Content-Type': 'text/event-stream' } });
-function fixture(serve: typeof fetch, config: { baseURL?: string } = {}) {
+function fixture(
+  serve: typeof fetch,
+  config: { baseURL?: string; parallelToolCalls?: boolean } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), 'managed-provider-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const provider = createManagedOpenAIProvider({
@@ -48,7 +52,148 @@ function fixture(serve: typeof fetch, config: { baseURL?: string } = {}) {
   return { provider, dir };
 }
 
+const bothTools = [...options.tools!, { ...options.tools![0], name: 'second' }];
+function modelReply(names: string[], stream: boolean): Response {
+  const calls = names.map((name, index) => ({
+    ...call,
+    id: 'call_' + index,
+    function: { name, arguments: '{}' },
+  }));
+  const reason = calls.length ? 'tool_calls' : 'stop';
+  if (stream) {
+    const delta = calls.length
+      ? { tool_calls: calls.map((tool, index) => ({ ...tool, index })) }
+      : { content: 'ok' };
+    return sse(chunk(delta) + chunk({}, reason) + 'data: [DONE]\n\n');
+  }
+  return Response.json({
+    choices: [
+      {
+        index: 0,
+        message: { role: 'assistant', content: calls.length ? null : 'ok', tool_calls: calls },
+        finish_reason: reason,
+      },
+    ],
+  });
+}
+
+describe.each(['chat', 'chatStream'] as const)('wire tool choice via %s', (method) => {
+  const cases: [string, IChatOptions['toolChoice'], string[], boolean, boolean?][] = [
+    ['forced requested name', { tool: 'lookup' }, ['lookup'], true],
+    ['forced different offered name', { tool: 'lookup' }, ['second'], false],
+    ['forced without a call', { tool: 'lookup' }, [], false],
+    ['forced twice', { tool: 'lookup' }, ['lookup', 'lookup'], false],
+    ['none with text', 'none', [], true],
+    ['none with a tool', 'none', ['lookup'], false],
+    ['required with both tools', 'required', ['lookup', 'second'], true],
+    ['required with text alone', 'required', [], false],
+    ['auto with text', 'auto', [], true],
+    ['auto with a tool', 'auto', ['second'], true],
+    ['auto with an unknown tool', 'auto', ['missing'], false],
+    ['single permitted', 'required', ['second'], true, false],
+    ['multiple with parallel off', 'required', ['lookup', 'second'], false, false],
+    ['multiple with parallel on', 'auto', ['lookup', 'second'], true, true],
+  ];
+  it.each(cases)('%s', async (_label, choice, names, allowed, parallelToolCalls) => {
+    const sent: {
+      tool_choice: unknown;
+      tools: { function: { name: string } }[];
+      parallel_tool_calls?: boolean;
+    }[] = [];
+    const { provider, dir } = fixture(
+      async (_url, init) => {
+        sent.push(JSON.parse(String(init?.body)));
+        return modelReply(names, method === 'chatStream');
+      },
+      { parallelToolCalls },
+    );
+    const settings = { ...options, tools: bothTools, toolChoice: choice };
+    const replies: TUniversalMessage[] = [];
+    const receive = async (): Promise<void> => {
+      if (method === 'chat') replies.push(await provider.chat(messages, settings));
+      else for await (const reply of provider.chatStream(messages, settings)) replies.push(reply);
+    };
+    if (allowed) {
+      await receive();
+      const last = replies.at(-1);
+      expect(last?.role).toBe('assistant');
+      expect(
+        last?.role === 'assistant' && (last.toolCalls ?? []).map((tool) => tool.function.name),
+      ).toEqual(names);
+    } else {
+      await expect(receive()).rejects.toThrow('Managed model operation could not be verified');
+      expect(
+        replies.some(
+          (reply) =>
+            reply.role === 'assistant' && (reply.toolCalls?.length || reply.metadata?.isComplete),
+        ),
+      ).toBe(false);
+      await expect(provider.chat(messages, { executionId: 'new' })).rejects.toThrow();
+      provider.closeJournal();
+      const db = new ManagedOperationStore(join(dir, 'model-operations'));
+      try {
+        expect(db.listUnresolved().map((row) => row.status)).toEqual(['uncertain']);
+      } finally {
+        db.close();
+      }
+    }
+    expect(sent).toHaveLength(1);
+    const [wire] = sent;
+    expect(wire.tool_choice).toEqual(
+      typeof choice === 'object' ? { type: 'function', function: { name: choice.tool } } : choice,
+    );
+    expect(wire.tools.map((tool) => tool.function.name)).toEqual(['lookup', 'second']);
+    expect(wire.parallel_tool_calls).toBe(parallelToolCalls);
+  });
+});
+
 describe('managed relay model operations', () => {
+  it('rejects unsatisfiable choices before dispatch and allows a corrected request', async () => {
+    let sent = 0;
+    const { provider } = fixture(async () => {
+      sent++;
+      return text();
+    });
+    await expect(
+      provider.chat(messages, { ...options, toolChoice: { tool: 'unregistered' } }),
+    ).rejects.toThrow();
+    await expect(
+      provider.chat(messages, { executionId: 'empty', toolChoice: 'required' }),
+    ).rejects.toThrow();
+    expect(sent).toBe(0);
+    await expect(
+      provider.chat(messages, { ...options, toolChoice: 'none' }),
+    ).resolves.toMatchObject({ content: 'ok' });
+    expect(sent).toBe(1);
+  });
+
+  it('holds separate wire choices for overlapping executions on the same provider', async () => {
+    const entered = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const { provider } = fixture(async (_url, init) => {
+      const wire = JSON.parse(String(init?.body));
+      if (wire.tool_choice === 'none') return modelReply([], false);
+      entered.resolve();
+      await finish.promise;
+      return modelReply(['lookup'], false);
+    });
+    const selected = provider.chat(messages, {
+      ...options,
+      executionId: 'selected',
+      toolChoice: { tool: 'lookup' },
+    });
+    await entered.promise;
+    try {
+      await expect(
+        provider.chat(messages, { ...options, executionId: 'text', toolChoice: 'none' }),
+      ).resolves.toMatchObject({ content: 'ok' });
+    } finally {
+      finish.resolve();
+    }
+    await expect(selected).resolves.toMatchObject({
+      toolCalls: [{ function: { name: 'lookup' } }],
+    });
+  });
   it('sends the same ID and exact body on an acknowledged relay retry and a new ID on an independent request', async () => {
     const sent: { id: string | undefined; body: string }[] = [];
     const server = createServer(async (req, res) => {
@@ -77,6 +222,69 @@ describe('managed relay model operations', () => {
       expect(sent[0]?.id).toMatch(/^[a-f0-9-]{36}$/);
       expect(sent[2]?.id).not.toBe(sent[1]?.id);
     } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it('keeps a delayed not-dispatched 429 followed by same-ID 409 uncertain across restart', async () => {
+    const denied = Promise.withResolvers<void>();
+    const releaseDenial = Promise.withResolvers<void>();
+    const committed = new Set<string>();
+    const sent: { id: string; body: Buffer }[] = [];
+    const server = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const bytes of req) chunks.push(bytes);
+      const id = req.headers['idempotency-key'] as string;
+      sent.push({ id, body: Buffer.concat(chunks) });
+      if (sent.length === 1) {
+        denied.resolve();
+        await releaseDenial.promise;
+        res
+          .writeHead(429, { 'Idempotency-Key': id, 'X-Robota-Operation-Status': 'not-dispatched' })
+          .end();
+      } else {
+        res.writeHead(committed.has(id) ? 409 : 200).end();
+      }
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw Error('Fixture did not start');
+      const baseURL = 'http://127.0.0.1:' + address.port + '/v1';
+      const { provider, dir } = fixture(fetch, { baseURL });
+      const rejected = expect(provider.chat(messages, options)).rejects.toThrow(
+        'Managed model operation could not be verified',
+      );
+      await denied.promise;
+      // A different same-ID attempt can commit before the relay's old denial reaches this client.
+      committed.add(sent[0].id);
+      releaseDenial.resolve();
+      await rejected;
+      expect(sent).toHaveLength(2);
+      expect(sent[0].id).toMatch(/^[a-f0-9-]{36}$/);
+      expect(sent[1]).toEqual(sent[0]);
+      await expect(provider.chat(messages, { executionId: 'new' })).rejects.toThrow();
+      provider.closeJournal();
+      const stateDir = join(dir, 'model-operations');
+      const db = new ManagedOperationStore(stateDir);
+      try {
+        expect(db.inspect(sent[0].id)).toMatchObject({ status: 'uncertain', attempts: 2 });
+      } finally {
+        db.close();
+      }
+      const fresh = createManagedOpenAIProvider({
+        stateDir,
+        baseURL,
+        model: 'approved',
+        apiKey: 'private-provider-key',
+      });
+      cleanups.push(() => fresh.closeJournal());
+      await expect(fresh.chat(messages, { executionId: 'after-restart' })).rejects.toThrow();
+      expect(sent).toHaveLength(2);
+    } finally {
+      releaseDenial.resolve();
       server.closeAllConnections();
       server.close();
     }

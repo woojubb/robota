@@ -13,6 +13,7 @@ export interface IManagedOpenAIOptions {
   baseURL: string;
   model: string;
   timeout?: number;
+  parallelToolCalls?: boolean;
   credentialGeneration?: string;
   fetch?: typeof fetch;
 }
@@ -20,7 +21,8 @@ export interface IManagedOpenAIOptions {
 interface IInvocation {
   id: string;
   executionId?: string;
-  offered: ReadonlySet<string>;
+  requiresTool: boolean;
+  toolPolicy?: { names: ReadonlySet<string>; minimum: number; maximum: number };
   predecessor?: { operationId: string; toolIds: string[] };
   reply: ManagedReply;
   admitted: boolean;
@@ -34,6 +36,45 @@ interface IPendingTools {
 }
 
 const failed = (): Error => new Error('Managed model operation could not be verified');
+
+interface IWireRequest {
+  model?: unknown;
+  stream?: unknown;
+  tools?: { type: string; function: { name: string } }[];
+  tool_choice?: 'none' | 'auto' | 'required' | { type: string; function: { name: string } };
+  parallel_tool_calls?: boolean;
+}
+
+function wireToolPolicy(
+  wire: IWireRequest,
+  requiresTool: boolean,
+): NonNullable<IInvocation['toolPolicy']> {
+  const names = new Set<string>();
+  for (const tool of wire.tools ?? []) {
+    const name = tool.function?.name;
+    if (tool.type !== 'function' || typeof name !== 'string' || !name.trim() || names.has(name))
+      throw failed();
+    names.add(name);
+  }
+  if (wire.parallel_tool_calls !== undefined && typeof wire.parallel_tool_calls !== 'boolean')
+    throw failed();
+  const choice = wire.tool_choice;
+  const maximum = wire.parallel_tool_calls === false ? 1 : Infinity;
+  if (choice === 'required') {
+    if (!names.size) throw failed();
+    return { names, minimum: 1, maximum };
+  }
+  if (choice && typeof choice === 'object') {
+    const forced = choice.function?.name;
+    if (choice.type !== 'function' || !names.has(forced)) throw failed();
+    return { names: new Set([forced]), minimum: 1, maximum: 1 };
+  }
+  // The adapter omits tool_choice when every schema is quarantined.
+  if (requiresTool || (choice !== undefined && choice !== 'auto' && choice !== 'none'))
+    throw failed();
+  return { names, minimum: 0, maximum: choice === 'none' ? 0 : maximum };
+}
+
 function callsDigest(calls: readonly IToolCall[]): string {
   return createHash('sha256')
     .update(
@@ -119,13 +160,9 @@ export function createManagedOpenAIProvider(
     )
       throw failed();
     const body = init.body;
-    const parsed = JSON.parse(body) as {
-      model?: unknown;
-      stream?: unknown;
-      tools?: { function: { name: string } }[];
-    };
+    const parsed = JSON.parse(body) as IWireRequest;
     if (parsed.model !== model) throw failed();
-    op.offered = new Set(parsed.tools?.map((tool) => tool.function.name));
+    op.toolPolicy = wireToolPolicy(parsed, op.requiresTool);
     const binding = {
       scope: op.executionId ?? op.id,
       credential: apiKey,
@@ -205,7 +242,7 @@ export function createManagedOpenAIProvider(
     const op = {
       id: randomUUID(),
       executionId,
-      offered: new Set<string>(),
+      requiresTool: chat?.toolChoice === 'required' || typeof chat?.toolChoice === 'object',
       admitted: false,
       settled: false,
       reply: new ManagedReply(),
@@ -216,9 +253,16 @@ export function createManagedOpenAIProvider(
   }
   function complete(op: IInvocation, calls: IToolCall[]): void {
     if (!op.admitted || callsDigest(op.reply.complete()) !== callsDigest(calls)) throw failed();
+    const policy = op.toolPolicy;
+    if (
+      !policy ||
+      calls.length < policy.minimum ||
+      calls.length > policy.maximum ||
+      calls.some((call) => !policy.names.has(call.function.name))
+    )
+      throw failed();
     if (calls.length) {
-      if (!op.executionId || calls.some((call) => !op.offered.has(call.function.name)))
-        throw failed();
+      if (!op.executionId) throw failed();
       const toolIds = calls.map((call) => call.id);
       ledger().finish(op.id, 'tool_pending', toolIds);
       pending.set(op.executionId, { operationId: op.id, toolIds, digest: callsDigest(calls) });
@@ -325,5 +369,6 @@ export function createManagedOpenAIProvider(
     defaultModel: model,
     baseURL: options.baseURL,
     apiSurface: 'chat-completions',
+    parallelToolCalls: options.parallelToolCalls,
   });
 }
