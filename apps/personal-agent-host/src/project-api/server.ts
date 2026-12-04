@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { PROVIDER_REVISION } from '../accounts/types.js';
@@ -14,20 +15,22 @@ import {
   readProjects,
 } from './projects.js';
 
+import { creationRequest, type CreationPlane } from './creation-routes.js';
 import { canUsePublished, getProjectRecipe, projectPublisher } from './recipes.js';
 import type { IAgentRelease } from '../releases.js';
 
 const TTL_SECONDS = 300;
 const MAX_BODY_BYTES = 2048;
-type Plane = Pick<
-  ControlPlane,
-  | 'ensureAccount'
-  | 'show'
-  | 'setRelease'
-  | 'rollbackRelease'
-  | 'sessionSigningKey'
-  | 'projectAttestation'
->;
+type Plane = CreationPlane &
+  Pick<
+    ControlPlane,
+    | 'ensureAccount'
+    | 'show'
+    | 'setRelease'
+    | 'rollbackRelease'
+    | 'sessionSigningKey'
+    | 'projectAttestation'
+  >;
 
 function publicView(view: IAccountView) {
   return {
@@ -98,6 +101,18 @@ export function createProjectServer(
       json(res, 401, { error: 'unauthorized' });
       return;
     }
+    const refreshProject = async () => {
+      const fresh = authenticate(await readProjects(policyPath), req.headers.authorization);
+      if (!fresh || fresh.id !== project.id)
+        throw new HostError('refused', 'The project authorization changed');
+      return fresh;
+    };
+    if (project.creationMode === 'operations') {
+      await plane.protectCreationProjects([project.id], `project:${project.id}`, async () => {
+        if ((await refreshProject()).creationMode !== 'operations')
+          throw new HostError('refused', 'Project creation policy changed');
+      });
+    }
     const parts = (req.url ?? '').split('/');
     if (
       req.method === 'GET' &&
@@ -140,6 +155,24 @@ export function createProjectServer(
     const id = `p-${binding.slice(0, 28)}`;
     const actor = `project:${project.id}`;
     const body = await readBody(req);
+    if (tail[0] === 'creation-operations' || tail[0] === 'creation-slot') {
+      const result = await creationRequest({
+        plane,
+        project,
+        refreshProject,
+        stateDir,
+        space,
+        slot,
+        tail,
+        method: req.method,
+        body,
+      });
+      const pending =
+        'status' in result &&
+        (result.status === 'executing' || result.status === 'recovery_required');
+      json(res, pending ? 202 : 200, result);
+      return;
+    }
     const allowed = async (release: unknown): Promise<string> => {
       if (typeof release !== 'string') badRequest();
       if (
@@ -174,6 +207,18 @@ export function createProjectServer(
           apiKey,
         },
         actor,
+        async () => {
+          const current = await refreshProject();
+          if (current.creationMode === 'operations')
+            throw new HostError('conflict', 'This project requires creation operations');
+          if (
+            !isDeepStrictEqual(project, current) ||
+            (!current.releases.includes(release) &&
+              !(await canUsePublished(stateDir, release, current.id, current.templates))) ||
+            (await projectProviderKey(current, binding)) !== apiKey
+          )
+            throw new HostError('conflict', 'The project configuration changed during creation');
+        },
       );
       if (requireKey && !instance.confirmedCredential)
         throw new HostError('conflict', 'No credential receipt for this release');
