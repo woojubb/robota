@@ -27,7 +27,12 @@ import {
   type IAgentRelease,
   type AgentContract,
 } from './releases.js';
-import { type IAccountRecord, type KeySource, PROVIDER_REVISION } from './accounts/types.js';
+import {
+  type IAccountRecord,
+  type IAddAccountInput,
+  type KeySource,
+  PROVIDER_REVISION,
+} from './accounts/types.js';
 import {
   backendRefusal,
   hostnameFor,
@@ -79,20 +84,7 @@ export interface IControlPlaneDeps {
   backoff?: IBackoff;
 }
 
-export interface IAddAccountInput {
-  id: string;
-  /** The host's own backend when absent. */
-  backend?: RuntimeBackend;
-  release?: string;
-  projectBinding?: string;
-  projectId?: string;
-  maxProjectAccounts?: number;
-  provider: IProviderInfo;
-  keySource: KeySource;
-  /** Required to create an account with `keySource: 'account'`; never returned. */
-  apiKey?: string;
-  limits?: Partial<IUnitLimits>;
-}
+export type { IAddAccountInput } from './accounts/types.js';
 
 export interface IChangeProviderInput {
   provider: IProviderInfo;

@@ -10,8 +10,7 @@ import {
 import { verifyCreationKey } from './accounts/creation-key.js';
 import type { SecretStore } from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
-import type { IAccountRecord } from './accounts/types.js';
-import type { IAddAccountInput } from './control-plane.js';
+import type { IAccountRecord, IAddAccountInput } from './accounts/types.js';
 import { HostError } from './errors.js';
 import type { IAgentRelease } from './releases.js';
 import { type IRuntimePort, RuntimePortError } from './runtime/port.js';

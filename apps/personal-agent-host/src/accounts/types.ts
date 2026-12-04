@@ -13,6 +13,21 @@ export type KeySource = 'account' | 'operator' | 'none';
 export const PROVIDER_REVISION =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 
+export interface IAddAccountInput {
+  id: string;
+  /** The host's own backend when absent. */
+  backend?: RuntimeBackend;
+  release?: string;
+  projectBinding?: string;
+  projectId?: string;
+  maxProjectAccounts?: number;
+  provider: IProviderInfo;
+  keySource: KeySource;
+  /** Required to create an account with `keySource: 'account'`; never returned. */
+  apiKey?: string;
+  limits?: Partial<IUnitLimits>;
+}
+
 export interface IAccountRecord {
   id: string;
   /** Fixed at creation. */
