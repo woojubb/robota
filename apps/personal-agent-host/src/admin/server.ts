@@ -101,7 +101,7 @@ async function readJson(req: IncomingMessage, allowed: boolean): Promise<Json | 
 function addInput(body: Json, pathId?: string) {
   const required =
     pathId === undefined ? ['id', 'provider', 'keySource'] : ['provider', 'keySource'];
-  exact(body, 'The account', required, ['backend', 'apiKey', 'limits']);
+  exact(body, 'The account', required, ['backend', 'apiKey', 'limits', 'release']);
   const provider = object(body.provider, 'The provider');
   exact(provider, 'The provider', ['type'], ['model', 'baseUrl']);
   const limits = body.limits === undefined ? undefined : object(body.limits, 'The limits');
@@ -111,6 +111,7 @@ function addInput(body: Json, pathId?: string) {
   return {
     id,
     ...(body.backend !== undefined ? { backend: text(body, 'backend') as 'container' | 'vm' } : {}),
+    ...(body.release !== undefined && { release: text(body, 'release') }),
     provider: provider as { type: string; model?: string; baseUrl?: string },
     keySource: text(body, 'keySource') as 'account' | 'operator' | 'none',
     ...(body.apiKey !== undefined ? { apiKey: text(body, 'apiKey') } : {}),
@@ -308,6 +309,29 @@ function route(
     }
     return wrongMethod();
   }
+  if (action === 'release' && method === 'PUT')
+    return {
+      body: true,
+      run: (b) => {
+        if (!b) throw new RequestError('Release and expected revision required');
+        exact(b, 'Release change', ['release', 'expectedRevision'], []);
+        return plane.setRelease(
+          id,
+          text(b, 'release'),
+          b.expectedRevision === null ? null : text(b, 'expectedRevision'),
+          ACTOR,
+        );
+      },
+    };
+  if (action === 'rollback-release' && method === 'POST')
+    return {
+      body: true,
+      run: (b) => {
+        if (!b) throw new RequestError('Expected release revision required');
+        exact(b, 'Release rollback', ['expectedRevision'], []);
+        return plane.rollbackRelease(id, text(b, 'expectedRevision'), ACTOR);
+      },
+    };
   if (action === 'provider') {
     if (method !== 'PUT') return wrongMethod();
     return {

@@ -5,7 +5,7 @@ import type { AuditLog, AuditResult } from './audit.js';
 import type { IHostConfig } from './config.js';
 import { errorMessage, scrub } from './errors.js';
 import type { IRuntimePort, IUnitStatus, RuntimeBackend } from './runtime/port.js';
-import { unitSpecOf } from './unit-spec.js';
+import { runtimeReleaseRevision, unitSpecOf } from './unit-spec.js';
 
 export interface IBackoff {
   baseMs: number;
@@ -101,7 +101,12 @@ export class Reconciler {
 
   /** Best effort, as in the control plane: an image that cannot be released only costs disk. */
   private async releaseIfUnused(imageId: string): Promise<void> {
-    if (this.deps.store.list().some((r) => r.imageId === imageId)) return;
+    if (
+      this.deps.store
+        .list()
+        .some((r) => r.imageId === imageId || r.release?.previous?.imageId === imageId)
+    )
+      return;
     await this.deps.runtime.releaseImage(imageId).catch(() => undefined);
   }
 
@@ -117,7 +122,13 @@ export class Reconciler {
       try {
         await this.deps.runtime.stop(unit.account);
         report.stopped.push(unit.account);
-        await this.record(report, 'reconcile-stop', unit.account, 'ok', 'network guard not verified');
+        await this.record(
+          report,
+          'reconcile-stop',
+          unit.account,
+          'ok',
+          'network guard not verified',
+        );
       } catch (error) {
         const reason = errorMessage(error);
         report.failed.push({ account: unit.account, reason });
@@ -179,12 +190,14 @@ export class Reconciler {
         }
         continue;
       }
-      if (account.state !== 'active') continue;
+      if (account.state !== 'active' || account.releaseDrain) continue;
       let current = unit;
       const otherImage = unit?.imageId !== undefined && unit.imageId !== account.imageId;
       if (
         unit?.state === 'running' &&
-        (otherImage || unit.providerRevision !== account.providerRevision)
+        (otherImage ||
+          unit.providerRevision !== account.providerRevision ||
+          unit.releaseRevision !== runtimeReleaseRevision(account))
       ) {
         try {
           await runtime.stop(account.id);

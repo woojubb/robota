@@ -9,6 +9,7 @@ import {
   LABEL_INSTALL,
   LABEL_KIND,
   LABEL_PROVIDER_REVISION,
+  LABEL_RELEASE_REVISION,
   LABEL_SLOT,
   objectName,
   STATE_PATH,
@@ -91,6 +92,19 @@ function providerEnvironment(spec: IUnitSpec, secrets: IUnitSecrets): string[] {
 }
 
 export function unitEnvironment(spec: IUnitSpec, secrets: IUnitSecrets, address: string): string[] {
+  if (spec.release?.contract === 'basic-v1') {
+    return [
+      'ROBOTA_AGENT_BIND=' + address,
+      'ROBOTA_AGENT_PROVIDER=' + spec.provider.type,
+      'ROBOTA_AGENT_RECIPE_JSON=' + JSON.stringify(spec.release.recipe ?? {}),
+      ...(spec.provider.model === undefined ? [] : ['ROBOTA_AGENT_MODEL=' + spec.provider.model]),
+      ...(spec.provider.baseUrl === undefined
+        ? []
+        : ['ROBOTA_AGENT_BASE_URL=' + spec.provider.baseUrl]),
+      ...(secrets.modelApiKey === undefined ? [] : ['ROBOTA_AGENT_API_KEY=' + secrets.modelApiKey]),
+      ...(secrets.agentToken === undefined ? [] : ['ROBOTA_AGENT_TOKEN=' + secrets.agentToken]),
+    ];
+  }
   return [
     `PERSONAL_AGENT_PUBLIC_URL=${spec.publicOrigin}`,
     `${INGRESS_VARIABLE}=${address}`,
@@ -119,9 +133,17 @@ export function unitContainerBody(
 ): EngineBody {
   const net = objectName(spec.installId, spec.account);
   // The tmpfs shadows the image's declared VOLUME. No account storage is available in a probe.
+  const basic = spec.release?.contract === 'basic-v1';
+  const statePath = basic ? '/var/lib/robota-agent' : STATE_PATH;
+  const healthScript = basic
+    ? HEALTH_SCRIPT.replace(INGRESS_VARIABLE, 'ROBOTA_AGENT_BIND').replace(
+        "path:'/'",
+        "path:'/health'",
+      )
+    : HEALTH_SCRIPT;
   const stateMount = probe
-    ? { Type: 'tmpfs', Target: STATE_PATH, TmpfsOptions: { SizeBytes: MB, Mode: 0o700 } }
-    : { Type: 'volume', Source: volumeName(spec.installId, spec.account), Target: STATE_PATH };
+    ? { Type: 'tmpfs', Target: statePath, TmpfsOptions: { SizeBytes: MB, Mode: 0o700 } }
+    : { Type: 'volume', Source: volumeName(spec.installId, spec.account), Target: statePath };
   return {
     Image: spec.image,
     Hostname: spec.account,
@@ -131,11 +153,12 @@ export function unitContainerBody(
       ...unitLabels(spec, probe ? 'provider-probe' : 'unit'),
       ...DETACH_FROM_COMPOSE,
       [LABEL_PROVIDER_REVISION]: spec.providerRevision ?? '',
+      ...(spec.releaseRevision && { [LABEL_RELEASE_REVISION]: spec.releaseRevision }),
     },
     Healthcheck: probe
       ? { Test: ['NONE'] }
       : {
-          Test: ['CMD', 'node', '-e', HEALTH_SCRIPT],
+          Test: ['CMD', 'node', '-e', healthScript],
           Interval: HEALTH_INTERVAL_S * NANO,
           Timeout: HEALTH_TIMEOUT_S * NANO,
           StartPeriod: HEALTH_START_S * NANO,

@@ -1,11 +1,24 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { access, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { HostError } from '../errors.js';
 import { assertOwnerOnly, ensurePrivateDir, isNotFound, writeFileAtomic } from '../fs-util.js';
-import type { IUnitSecrets } from '../runtime/port.js';
+import type { IProcessIdentity, IUnitSecrets } from '../runtime/port.js';
 import { type IAccountRecord, PROVIDER_REVISION } from './types.js';
 import { validateAccountId, validateApiKey } from './validate.js';
+
+export interface IConfirmedCredential {
+  instanceGeneration: string;
+  credentialGeneration: string;
+}
+
+export function credentialsEqual(first: string, second: string): boolean {
+  return timingSafeEqual(
+    createHash('sha256').update(first).digest(),
+    createHash('sha256').update(second).digest(),
+  );
+}
 
 const SECRET_VERSION = 1;
 const KEY_FILENAME = /^([a-z][a-z0-9-]*)\.(?:([a-f0-9-]{36})\.)?json(\.\d+\.[a-f0-9]{8}\.tmp)?$/u;
@@ -97,6 +110,7 @@ export class SecretStore {
 
   async removeAccountKeys(id: string): Promise<void> {
     const checked = validateAccountId(id);
+    await this.remove(join(this.dir, checked + '.agent-token'));
     for (const name of await readdir(this.dir)) {
       if (KEY_FILENAME.exec(name)?.[1] === checked) {
         await this.remove(join(this.dir, name));
@@ -133,9 +147,72 @@ export class SecretStore {
     }
   }
 
+  async createAgentToken(id: string): Promise<void> {
+    await writeFileAtomic(
+      join(this.dir, validateAccountId(id) + '.agent-token'),
+      randomBytes(32).toString('hex'),
+    );
+  }
+
+  agentToken(id: string, revision: string): Promise<string> {
+    return this.signInstance(id, 'basic-v1:' + revision);
+  }
+
+  archiveProof(record: IAccountRecord, contentSha256: string): Promise<string> {
+    return this.signInstance(
+      record.id,
+      JSON.stringify([
+        'backup-v1',
+        record.id,
+        record.projectBinding ?? null,
+        record.createdAt,
+        contentSha256,
+      ]),
+    );
+  }
+
+  async credentialProof(record: IAccountRecord, modelKey: string): Promise<IConfirmedCredential> {
+    const key = await this.instanceKey(record.id);
+    const subject = [record.id, record.projectId, record.projectBinding, record.createdAt];
+    const proof = (domain: string, parts: readonly string[]) =>
+      createHmac('sha256', key)
+        .update(JSON.stringify([domain, subject, parts]))
+        .digest('hex');
+    return {
+      instanceGeneration: proof('instance-generation-v1', []),
+      credentialGeneration: proof('provider-credential-v1', [record.keySource, modelKey]),
+    };
+  }
+
+  processProof(id: string, process: IProcessIdentity): Promise<string> {
+    return this.signInstance(
+      id,
+      JSON.stringify(['runtime-generation-v1', process.containerId, process.startedAt]),
+    );
+  }
+
+  private async signInstance(id: string, payload: string): Promise<string> {
+    return createHmac('sha256', await this.instanceKey(id))
+      .update(payload)
+      .digest('hex');
+  }
+
+  private async instanceKey(id: string): Promise<Buffer> {
+    const path = join(this.dir, validateAccountId(id) + '.agent-token');
+    await assertOwnerOnly(path, 'Agent signing key');
+    const token = await readFile(path, 'utf8');
+    if (!/^[a-f0-9]{64}$/u.test(token))
+      throw new HostError('store-corrupt', 'Invalid agent signing key');
+    return Buffer.from(token, 'hex');
+  }
+
   /** The secrets a unit of this account is started with, by the account's key source. */
   async resolve(record: IAccountRecord): Promise<IUnitSecrets> {
-    if (record.keySource === 'none') return {};
+    const secrets: IUnitSecrets =
+      record.release?.current.contract === 'basic-v1'
+        ? { agentToken: await this.agentToken(record.id, record.release.revision) }
+        : {};
+    if (record.keySource === 'none') return secrets;
     const key =
       record.keySource === 'account'
         ? await this.readAccountKey(record.id, record.providerRevision)
@@ -148,6 +225,6 @@ export class SecretStore {
           : 'The operator-wide model key is not set',
       );
     }
-    return { modelApiKey: key };
+    return { ...secrets, modelApiKey: key };
   }
 }

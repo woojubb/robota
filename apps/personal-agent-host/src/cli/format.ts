@@ -57,6 +57,10 @@ export function formatAccount(view: IAccountView): string {
     ['created', view.createdAt],
     ['updated', view.updatedAt],
   ];
+  if (view.release) {
+    lines.push(['release', view.release.id], ['revision', view.release.revision]);
+    if (view.release.previous) lines.push(['rollback', view.release.previous]);
+  }
   return `${lines.map(([name, value]) => `${pad(name, 9)}${value}`).join('\n')}\n`;
 }
 

@@ -1,0 +1,30 @@
+{
+  "name": "robota-agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Headless managed agent with isolated durable conversations and declarative capability packs",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node dist/server.cjs",
+    "test": "vitest run",
+    "typecheck": "tsgo --noEmit",
+    "lint": "eslint src/ --ext .ts"
+  },
+  "dependencies": {
+    "@robota-sdk/agent-core": "workspace:^",
+    "@robota-sdk/agent-framework": "workspace:^",
+    "@robota-sdk/agent-mcp": "workspace:^",
+    "@robota-sdk/agent-product": "workspace:^",
+    "@robota-sdk/agent-provider": "workspace:^",
+    "openai": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "0.28.2",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

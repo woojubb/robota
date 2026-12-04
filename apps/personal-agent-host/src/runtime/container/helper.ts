@@ -13,6 +13,7 @@ export interface IHelperMount {
 
 export interface IHelperRun {
   image: string;
+  user?: string;
   entrypoint: string[];
   cmd?: string[];
   env?: string[];
@@ -43,6 +44,7 @@ export async function runHelper(
   const created = await engine.json<{ Id: string }>('POST', '/containers/create', {
     body: {
       Image: run.image,
+      ...(run.user && { User: run.user }),
       Entrypoint: run.entrypoint,
       ...(run.cmd ? { Cmd: run.cmd } : {}),
       ...(run.env ? { Env: run.env } : {}),

@@ -4,6 +4,8 @@
  * host is transport only. A unit's address always comes from the port, never from localhost.
  */
 
+import type { IAgentRelease } from '../releases.js';
+
 export type RuntimeBackend = 'container' | 'vm';
 
 export interface IUnitLimits {
@@ -24,6 +26,8 @@ export interface IUnitSpec {
   installId: string;
   /** An engine image id, never a mutable tag. */
   image: string;
+  release?: IAgentRelease;
+  releaseRevision?: string;
   subnetSlot: number;
   limits: IUnitLimits;
   hostname: string;
@@ -36,6 +40,7 @@ export interface IUnitSpec {
 /** Secrets handed to a unit at start only, typed instead of an environment map. */
 export interface IUnitSecrets {
   modelApiKey?: string;
+  agentToken?: string;
 }
 
 export interface IUnitEndpoints {
@@ -46,6 +51,12 @@ export interface IUnitEndpoints {
 
 export type UnitRunState = 'provisioned' | 'running' | 'stopped' | 'exited';
 
+/** Private identity observed by a runtime; never exposed in the host's account views. */
+export interface IProcessIdentity {
+  containerId: string;
+  startedAt: string;
+}
+
 export interface IUnitStatus {
   account: string;
   state: UnitRunState;
@@ -53,6 +64,7 @@ export interface IUnitStatus {
   endpoints: IUnitEndpoints;
   /** The image id the unit's container was created from; absent while no container exists. */
   imageId?: string;
+  releaseRevision?: string;
   providerRevision?: string;
   /** Whether the unit was started with a model key; never the key. */
   keyConfigured: boolean;
@@ -72,7 +84,7 @@ export interface IAccessCode {
 }
 
 export type RuntimePortErrorCode =
-  'unknown-account' | 'no-access-code' | 'guard-unverified' | 'invalid-spec' | 'failed';
+  'unknown-account' | 'no-access-code' | 'guard-unverified' | 'invalid-spec' | 'busy' | 'failed';
 
 export class RuntimePortError extends Error {
   constructor(
@@ -109,12 +121,16 @@ export interface IRuntimePort {
   /** Discards isolated checks left by an interrupted host before recovering accounts. */
   recoverProviderChecks(): Promise<void>;
   /** Checks inference on the account network without attaching its volume or launching the agent. */
+  /** Fence or reopen new submissions on the exact running basic unit. */
+  releaseFence(spec: IUnitSpec, operationId: string, action: 'drain' | 'resume'): Promise<void>;
   verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void>;
   /** Stops a unit and keeps its state. */
   stop(account: string): Promise<void>;
   /** Removes everything of the unit and verifies nothing remains. An absent unit is fine. */
   destroy(account: string): Promise<void>;
   inspect(account: string): Promise<IUnitStatus>;
+  /** Observe the running generation and verify it was started with the expected configuration and credentials. */
+  inspectBasicGeneration(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IProcessIdentity>;
   /** Every unit of this install, recorded or not. */
   list(): Promise<IUnitStatus[]>;
   /**

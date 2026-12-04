@@ -1,0 +1,10 @@
+# Apply with the existing personal-agent-host Compose file on the Docker engine host.
+services:
+  control-plane:
+    image: ${ROBOTA_PAAS_HOST_IMAGE:?load the archive and set the verified host tag}
+    pull_policy: never
+    environment:
+      ROBOTA_AGENT_RELEASE_CATALOG: /run/robota-projects/releases.json
+      ROBOTA_AGENT_PROJECTS_FILE: /run/robota-projects/projects.json
+    volumes:
+      - ${ROBOTA_PAAS_POLICY_DIR:?set an absolute policy directory}:/run/robota-projects:ro

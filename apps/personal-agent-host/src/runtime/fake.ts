@@ -46,6 +46,8 @@ interface IFakeUnit {
   /** The state directory: relative path to file content, which is also where the access code lives. */
   files: Map<string, Buffer>;
   startedWithKey?: string;
+  startedWithToken?: string;
+  process?: { containerId: string; startedAt: string };
 }
 
 /**
@@ -135,6 +137,7 @@ export class FakeRuntime implements IRuntimePort {
       healthy: unit.state === 'running' && !this.sick.has(account),
       endpoints,
       imageId: unit.spec.image,
+      ...(unit.spec.releaseRevision && { releaseRevision: unit.spec.releaseRevision }),
       ...(unit.spec.providerRevision !== undefined && {
         providerRevision: unit.spec.providerRevision,
       }),
@@ -153,6 +156,7 @@ export class FakeRuntime implements IRuntimePort {
 
   async resolveImage(reference: string): Promise<string> {
     this.enter('resolveImage', reference);
+    if (/^sha256:[a-f0-9]{64}$/u.test(reference)) return reference;
     return this.images.get(reference) ?? this.rebuildImage(reference);
   }
 
@@ -186,6 +190,11 @@ export class FakeRuntime implements IRuntimePort {
     unit.spec = spec;
     unit.state = 'running';
     unit.startedWithKey = secrets.modelApiKey;
+    unit.startedWithToken = secrets.agentToken;
+    unit.process = {
+      containerId: randomBytes(32).toString('hex'),
+      startedAt: new Date().toISOString(),
+    };
     if (!unit.files.has(ACCESS_CODE_FILE)) {
       unit.files.set(ACCESS_CODE_FILE, Buffer.from(randomBytes(12).toString('base64url')));
     }
@@ -193,6 +202,26 @@ export class FakeRuntime implements IRuntimePort {
   }
 
   async recoverProviderChecks(): Promise<void> {}
+
+  async inspectBasicGeneration(spec: IUnitSpec, secrets: IUnitSecrets) {
+    const unit = this.unit(spec.account);
+    if (
+      !unit.process ||
+      !this.status(spec.account, unit).healthy ||
+      unit.spec.image !== spec.image ||
+      unit.spec.releaseRevision !== spec.releaseRevision ||
+      unit.spec.providerRevision !== spec.providerRevision ||
+      !secrets.modelApiKey ||
+      unit.startedWithKey !== secrets.modelApiKey ||
+      unit.startedWithToken !== secrets.agentToken
+    )
+      throw new RuntimePortError('busy', 'Agent runtime generation is unavailable');
+    return { ...unit.process };
+  }
+
+  async releaseFence(spec: IUnitSpec): Promise<void> {
+    this.unit(spec.account);
+  }
 
   async verifyProvider(spec: IUnitSpec, _secrets: IUnitSecrets): Promise<void> {
     this.enter('verifyProvider', spec.account);

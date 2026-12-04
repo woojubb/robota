@@ -76,6 +76,7 @@ const ACCESS_CODE_PATH = '/state/server-access-code';
  */
 export class FakeEngine {
   readonly requests: IRecordedRequest[] = [];
+  releaseExecStates: Array<{ Running: boolean; ExitCode: number | null }> = [];
   private readonly volumes = new Map<string, IFakeVolume>();
   private readonly networks = new Map<string, IFakeNetwork>();
   private readonly containers = new Map<string, IFakeContainer>();
@@ -83,6 +84,7 @@ export class FakeEngine {
   private server!: Server;
   socketPath!: string;
   apiVersion = '1.52';
+  unitStartedAt = '2026-01-01T00:00:00.000000001Z';
   minApiVersion = '1.24';
   /** Rules last applied by the guard helper; undefined while no table exists. */
   guardRules: string | undefined;
@@ -295,6 +297,10 @@ export class FakeEngine {
     const is = (m: string, pattern: RegExp): RegExpExecArray | null =>
       method === m ? pattern.exec(path) : null;
     let match: RegExpExecArray | null;
+    if (is('POST', /^\/containers\/[^/]+\/exec$/u)) return send(201, { Id: 'release-command' });
+    if (method === 'POST' && path === '/exec/release-command/start') return send(200);
+    if (method === 'GET' && path === '/exec/release-command/json')
+      return send(200, this.releaseExecStates.shift() ?? { Running: false, ExitCode: 0 });
 
     if (is('GET', /^\/info$/u)) return send(200, { KernelVersion: this.kernelVersion });
 
@@ -620,6 +626,7 @@ export class FakeEngine {
       State: {
         Status: status,
         Running: container.running,
+        StartedAt: this.unitStartedAt,
         ExitCode: container.exitCode,
         Health: { Status: healthy ? 'healthy' : 'starting' },
       },

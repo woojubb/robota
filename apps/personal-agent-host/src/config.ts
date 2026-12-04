@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 
+import { readReleaseCatalog, type IAgentRelease } from './releases.js';
 import { HostError } from './errors.js';
 import { validateSocketPath } from './proxy/validate.js';
 import type { ProxyBind } from './proxy/caddyfile.js';
@@ -37,6 +38,7 @@ export interface IHostConfig {
   /** The OCI runtime that makes the vm backend; set instead of `allowContainer`. */
   vmRuntime?: string;
   unitImage: string;
+  releaseCatalog?: IAgentRelease[];
   subnetPool: ISubnetPool;
   defaultLimits: IUnitLimits;
   httpPort?: number;
@@ -213,8 +215,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): IHostConfig {
   else problems.add('TLS', 'must be an ACME contact email address or "internal"');
 
   const unitImage = get('UNIT_IMAGE');
-  if (unitImage === '') problems.add('UNIT_IMAGE', 'is required (the personal agent image)');
-  else if (!IMAGE.test(unitImage)) problems.add('UNIT_IMAGE', 'is not a valid image reference');
+  if (unitImage === '' && !env.ROBOTA_AGENT_RELEASE_CATALOG)
+    problems.add('UNIT_IMAGE', 'is required unless a release catalog is configured');
+  else if (unitImage !== '' && !IMAGE.test(unitImage))
+    problems.add('UNIT_IMAGE', 'is not a valid image reference');
 
   const stateDir = get('STATE_DIR') || DEFAULTS.stateDir;
   if (!isAbsolute(stateDir)) problems.add('STATE_DIR', 'must be an absolute path');
@@ -320,6 +324,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): IHostConfig {
     allowContainer,
     ...(vmRuntime !== '' ? { vmRuntime } : {}),
     unitImage,
+    ...(env.ROBOTA_AGENT_RELEASE_CATALOG && {
+      releaseCatalog: readReleaseCatalog(env.ROBOTA_AGENT_RELEASE_CATALOG),
+    }),
     subnetPool: pool,
     defaultLimits,
     ...(httpPort !== undefined ? { httpPort } : {}),

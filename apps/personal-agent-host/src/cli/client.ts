@@ -29,7 +29,7 @@ Commands:
   check-config                Validate the environment
   add <id> --provider <type>  Add an account. The model key is read from stdin, or asked for
                               on a terminal without echo; it is never an argument.
-      [--model <name>] [--base-url <url>] [--backend container|vm]
+      [--release <name@version>] [--model <name>] [--base-url <url>] [--backend container|vm]
                               (the host's own backend when not given)
       [--key-source account|operator|none]
       [--memory-mb <n>] [--cpus <n>] [--pids <n>]
@@ -40,6 +40,8 @@ Commands:
   access-code <id>            Print the account's access code
   upgrade <id> | --all        Move accounts to the unit image now configured; each new image
                               is proven healthy first, else the previous one is restored
+  set-release <id> --release <name@version> --expected-revision <UUID|legacy>
+  rollback-release <id> --expected-revision <UUID>
   set-provider <id> --model <name> [--provider <type>] [--base-url <url> | --default-base-url]
                               Check and change an existing account's provider and model
       [--replace-key]         Read a replacement account key from stdin or a hidden prompt
@@ -73,6 +75,8 @@ const CLIENT_COMMANDS = [
   'delete',
   'access-code',
   'upgrade',
+  'set-release',
+  'rollback-release',
   'set-provider',
   'backup',
   'restore',
@@ -91,6 +95,8 @@ const OPTIONS = {
   json: { type: 'boolean' },
   provider: { type: 'string' },
   model: { type: 'string' },
+  release: { type: 'string' },
+  'expected-revision': { type: 'string' },
   'base-url': { type: 'string' },
   'default-base-url': { type: 'boolean' },
   'replace-key': { type: 'boolean' },
@@ -108,6 +114,7 @@ const ALLOWED: Record<ClientCommand, readonly string[]> = {
   add: [
     'json',
     'provider',
+    'release',
     'model',
     'base-url',
     'backend',
@@ -121,6 +128,8 @@ const ALLOWED: Record<ClientCommand, readonly string[]> = {
   resume: ['json'],
   'access-code': ['json'],
   upgrade: ['json', 'all'],
+  'set-release': ['json', 'release', 'expected-revision'],
+  'rollback-release': ['json', 'expected-revision'],
   'set-provider': ['json', 'provider', 'model', 'base-url', 'default-base-url', 'replace-key'],
   backup: [],
   restore: ['json', 'from-other-account'],
@@ -136,6 +145,8 @@ const NEEDS_ID: ReadonlySet<ClientCommand> = new Set<ClientCommand>([
   'resume',
   'delete',
   'access-code',
+  'set-release',
+  'rollback-release',
   'set-provider',
   'backup',
   'restore',
@@ -160,6 +171,13 @@ function parse(command: ClientCommand, args: string[]) {
       throw new UsageError(`--${name} does not apply to ${command}`);
     }
   }
+  if (
+    (command === 'set-release' || command === 'rollback-release') &&
+    !parsed.values['expected-revision']
+  )
+    throw new UsageError(command + ' needs --expected-revision');
+  if (command === 'set-release' && !parsed.values.release)
+    throw new UsageError('set-release needs --release');
   if (command === 'set-provider') {
     if (!parsed.values.model) throw new UsageError('set-provider needs --model <name>');
     if (parsed.values['base-url'] !== undefined && parsed.values['default-base-url']) {
@@ -203,6 +221,7 @@ async function addBody(values: Record<string, unknown>, id: string, io: ICliIo) 
   };
   return {
     id,
+    ...(values.release !== undefined ? { release: values.release } : {}),
     ...(values.backend !== undefined ? { backend: values.backend } : {}),
     provider: {
       type: values.provider,
@@ -270,6 +289,20 @@ async function execute(
       return account(await adminRequest(socket, 'POST', `${path}/${command}`));
     case 'show':
       return account(await adminRequest(socket, 'GET', path));
+    case 'set-release':
+      return account(
+        await adminRequest(socket, 'PUT', path + '/release', {
+          release: values.release,
+          expectedRevision:
+            values['expected-revision'] === 'legacy' ? null : values['expected-revision'],
+        }),
+      );
+    case 'rollback-release':
+      return account(
+        await adminRequest(socket, 'POST', path + '/rollback-release', {
+          expectedRevision: values['expected-revision'],
+        }),
+      );
     case 'set-provider': {
       const current = await adminRequest<IAccountView>(socket, 'GET', path);
       const input = await providerChangeBody(values, current, io);

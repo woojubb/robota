@@ -1,0 +1,29 @@
+services:
+  agent:
+    image: ${ROBOTA_AGENT_IMAGE:?Set the loaded Linux image tag or immutable digest}
+    pull_policy: never
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    ports:
+      - "127.0.0.1:${ROBOTA_AGENT_PORT:-7360}:7360"
+    environment:
+      ROBOTA_AGENT_MODEL: ${ROBOTA_AGENT_MODEL:?Select a model accessible to the provider}
+      ROBOTA_AGENT_BASE_URL: ${ROBOTA_AGENT_BASE_URL:-}
+      ROBOTA_AGENT_TOKEN_FILE: /run/secrets/agent-token
+      ROBOTA_AGENT_API_KEY_FILE: /run/secrets/provider-key
+      ROBOTA_AGENT_RECIPE_JSON: ${ROBOTA_AGENT_RECIPE_JSON:?Provide the approved recipe JSON, or an empty object}
+    secrets: [agent-token, provider-key]
+    volumes:
+      - agent-data:/var/lib/robota-agent
+    stop_grace_period: 2m
+secrets:
+  agent-token:
+    file: ${ROBOTA_AGENT_TOKEN_PATH:?Path to the instance bearer file readable by container uid 1000}
+  provider-key:
+    file: ${ROBOTA_AGENT_API_KEY_PATH:?Path to the provider key file readable by container uid 1000}
+volumes:
+  agent-data:
