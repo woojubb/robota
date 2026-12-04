@@ -627,21 +627,28 @@ export class ContainerRuntime implements IRuntimePort {
         },
       },
     );
+    // An Engine start response only proves the command was submitted. Kata can still report
+    // Running even after a non-attached invocation returns. Only the terminal exit is a receipt.
     await this.engine.text('POST', '/exec/' + exec.Id + '/start', {
-      body: { Detach: false, Tty: false },
+      body: { Detach: true, Tty: false },
       timeoutMs: 10000,
     });
-    const result = await this.engine.json<{ Running: boolean; ExitCode: number }>(
-      'GET',
-      '/exec/' + exec.Id + '/json',
-    );
-    if (result.Running || result.ExitCode !== 0)
-      throw new RuntimePortError(
-        result.ExitCode === 2 ? 'busy' : 'failed',
-        result.ExitCode === 2
-          ? 'The agent is busy; retry when its run completes'
-          : 'Could not verify the release fence',
+    const deadline = Date.now() + 10000;
+    do {
+      const result = await this.engine.json<{ Running: boolean; ExitCode: number | null }>(
+        'GET',
+        '/exec/' + exec.Id + '/json',
+        { timeoutMs: Math.max(1, deadline - Date.now()) },
       );
+      if (!result.Running && Number.isInteger(result.ExitCode)) {
+        if (result.ExitCode === 0) return;
+        if (result.ExitCode === 2)
+          throw new RuntimePortError('busy', 'The agent is busy; retry when its run completes');
+        throw new RuntimePortError('failed', 'The guest could not confirm the release fence');
+      }
+      await sleep(50);
+    } while (Date.now() < deadline);
+    throw new RuntimePortError('failed', 'The guest release fence did not finish in time');
   }
 
   async verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void> {
