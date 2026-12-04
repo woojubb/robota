@@ -112,6 +112,9 @@ export interface IExecuteProviderOperationInput {
 
 export interface IProjectAttestation extends IConfirmedCredential {
   id: string;
+  releaseId: string;
+  providerType: string;
+  modelId: string;
   projectId: string;
   projectBinding: string;
   imageId: string;
@@ -1330,6 +1333,8 @@ export class ControlPlane {
         throw new HostError('conflict', 'The release revision changed');
       if (record.state !== 'active' || record.releaseDrain)
         throw new HostError('busy', 'Agent is unavailable');
+      const modelId = record.provider.model;
+      if (!modelId?.trim()) throw new HostError('busy', 'The configured model is unavailable');
       this.requireNoProviderOperation(id);
       await this.requireGuard(record, { repair: false });
       const secrets = await this.deps.secrets.resolve(record);
@@ -1337,10 +1342,18 @@ export class ControlPlane {
         throw new HostError('busy', 'The current model credential is unavailable');
       this.track(secrets.modelApiKey);
       this.track(secrets.agentToken);
+      // Operator-provided identifiers may accidentally contain credentials. Never publish a
+      // partially redacted ID: a consumer could mistake it for a verified model or release.
+      const publicIds = [record.release.current.id, record.provider.type, modelId];
+      if (this.known.some((secret) => publicIds.some((value) => value.includes(secret))))
+        throw new HostError('busy', 'The runtime identifiers cannot be attested');
       const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
       const process = await this.deps.runtime.inspectBasicGeneration(spec, secrets);
       return {
         id: record.id,
+        releaseId: record.release.current.id,
+        providerType: record.provider.type,
+        modelId,
         projectId: record.projectId,
         projectBinding: record.projectBinding,
         releaseRevision: record.release.revision,

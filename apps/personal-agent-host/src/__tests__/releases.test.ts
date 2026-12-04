@@ -223,6 +223,74 @@ describe('isolated release lifecycle', () => {
     expect(await host.auditText()).not.toContain('new-synthetic-key');
   });
 
+  it('withholds model and release evidence when a revision or running model differs', async () => {
+    const host = await makeHost();
+    host.config.releaseCatalog = [basic('1'), basic('2')];
+    const id = 'account';
+    const binding = 'b'.repeat(64);
+    const created = await host.plane.ensureAccount(
+      addInput(id, {
+        projectId: 'project',
+        projectBinding: binding,
+        maxProjectAccounts: 1,
+        release: 'docs@1',
+      }),
+    );
+    const firstRevision = created.release!.revision;
+    const changing = host.plane.setRelease(id, 'docs@2', firstRevision);
+    const stale = host.plane.projectAttestation(id, binding, 'project', firstRevision);
+    await expect(stale).rejects.toMatchObject({ code: 'conflict' });
+    const next = await changing;
+    const observed = await host.plane.projectAttestation(
+      id,
+      binding,
+      'project',
+      next.release!.revision,
+    );
+    expect(observed).toMatchObject({
+      releaseId: 'docs@2',
+      modelId: 'test',
+      providerType: 'openai',
+    });
+    const record = host.store.get(id)!;
+    await host.store.put({ ...record, provider: { ...record.provider, model: 'other-model' } });
+    await expect(host.plane.projectAttestation(id, binding)).rejects.toMatchObject({
+      code: 'busy',
+    });
+    await host.store.put({ ...record, provider: { type: record.provider.type } });
+    await expect(host.plane.projectAttestation(id, binding)).rejects.toMatchObject({
+      code: 'busy',
+    });
+  });
+
+  it('refuses a verified model ID that would include the live credential in a receipt', async () => {
+    const host = await makeHost();
+    host.config.releaseCatalog = [basic('1')];
+    const binding = 'a'.repeat(64);
+    const key = 'synthetic-private-key';
+    const provider = {
+      type: 'openai',
+      model: 'model-' + key,
+      baseUrl: 'https://private.example.test/v1',
+    };
+    const account = await host.plane.ensureAccount(
+      addInput('secret-model', {
+        projectId: 'project',
+        projectBinding: binding,
+        release: 'docs@1',
+        maxProjectAccounts: 1,
+        provider,
+        apiKey: key,
+      }),
+    );
+    expect(account.release?.id).toBe('docs@1');
+    await expect(host.plane.projectAttestation(account.id, binding)).rejects.toMatchObject({
+      code: 'busy',
+      message: 'The runtime identifiers cannot be attested',
+    });
+    expect(await host.auditText()).not.toContain(key);
+  });
+
   it('refuses a backup from another workload before touching the destination and restores compatible releases', async () => {
     const host = await makeHost();
     host.config.releaseCatalog = [basic('1'), basic('2')];

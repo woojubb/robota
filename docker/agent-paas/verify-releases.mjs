@@ -537,8 +537,48 @@ async function mixed(before) {
   assert.deepEqual(project('', 'PUT', { release: firstRelease }), base);
   const genericAccount = new URL(base.url).hostname.split('.')[0];
   const genericUnit = unit(genericAccount);
-  function attest(releaseRevision, imageId) {
+  const policyFields = ['releaseId', 'providerType', 'modelId'];
+  const matchesPolicy = (observation, approved) =>
+    policyFields.every(
+      (key) => typeof approved[key] === 'string' && observation[key] === approved[key],
+    );
+  const approvedPolicy = (releaseId) => ({
+    releaseId,
+    providerType: provider.type,
+    modelId: provider.model,
+  });
+  function attest(releaseId, releaseRevision, imageId) {
     const response = project('/attestation');
+    const serialized = JSON.stringify(response);
+    assert(
+      ![provider.baseUrl, synthetic, projectKey].some((privateValue) =>
+        serialized.includes(privateValue),
+      ),
+    );
+    assert.deepEqual(Object.keys(response).sort(), [
+      'createdAt',
+      'credentialGeneration',
+      'guard',
+      'id',
+      'imageId',
+      'instanceGeneration',
+      'modelId',
+      'observedAt',
+      'projectBinding',
+      'projectId',
+      'providerRevision',
+      'providerType',
+      'releaseId',
+      'releaseRevision',
+      'runtimeGeneration',
+      'state',
+    ]);
+    assert(matchesPolicy(response, approvedPolicy(releaseId)));
+    const liveModel = guest(genericUnit, () => ({
+      providerType: process.env.ROBOTA_AGENT_PROVIDER,
+      modelId: process.env.ROBOTA_AGENT_MODEL,
+    }));
+    assert.deepEqual(liveModel, { providerType: response.providerType, modelId: response.modelId });
     assert.equal(response.id, genericAccount);
     assert.equal(response.projectId, 'docs');
     assert.equal(response.projectBinding, expectedBinding);
@@ -562,8 +602,22 @@ async function mixed(before) {
     value.providerRevision,
     value.createdAt,
   ];
-  const firstProof = attest(base.revision, ids.runtime);
-  const sameProcess = attest(base.revision, ids.runtime);
+  const firstProof = attest(firstRelease, base.revision, ids.runtime);
+  const approved = approvedPolicy(firstRelease);
+  // An older host may return a valid generation but omit the public dispatch policy fields.
+  const legacy = { ...firstProof };
+  for (const key of policyFields) {
+    delete legacy[key];
+    const incomplete = { ...firstProof };
+    delete incomplete[key];
+    assert(!matchesPolicy(incomplete, approved));
+    assert(!matchesPolicy(firstProof, { ...approved, [key]: 'unapproved' }));
+  }
+  assert(!matchesPolicy(legacy, approved));
+  console.log(
+    'PASS synthetic consumer accepted the approved release, provider and model and refused missing fields or a mismatched policy',
+  );
+  const sameProcess = attest(firstRelease, base.revision, ids.runtime);
   assert.deepEqual(generations(sameProcess), generations(firstProof));
   assert.equal(sameProcess.runtimeGeneration, firstProof.runtimeGeneration);
   function stage(value) {
@@ -606,7 +660,7 @@ async function mixed(before) {
   const originalUnitId = containerId(genericUnit);
   docker(['restart', genericUnit]);
   const afterRestart = await until(() => {
-    const observed = attest(base.revision, ids.runtime);
+    const observed = attest(firstRelease, base.revision, ids.runtime);
     assert.notEqual(observed.runtimeGeneration, firstProof.runtimeGeneration);
     return observed;
   }, 'observe the restarted workload generation');
@@ -759,7 +813,7 @@ async function mixed(before) {
   assert.equal(second.release, nextRelease);
   assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.nextRuntime);
   assert.notEqual(second.revision, base.revision);
-  const upgradedProof = attest(second.revision, ids.nextRuntime);
+  const upgradedProof = attest(nextRelease, second.revision, ids.nextRuntime);
   assert.deepEqual(generations(upgradedProof), generations(firstProof));
   assert.notEqual(upgradedProof.runtimeGeneration, afterRestart.runtimeGeneration);
   assert.notEqual(containerId(genericUnit), previousBasic);
@@ -792,7 +846,7 @@ async function mixed(before) {
   assert.notEqual(approval.revision, initialGrant.revision);
   const reverted = project('/rollback', 'POST', { expectedRevision: second.revision });
   assert.equal(reverted.release, base.release);
-  const rollbackProof = attest(reverted.revision, ids.runtime);
+  const rollbackProof = attest(firstRelease, reverted.revision, ids.runtime);
   assert.deepEqual(generations(rollbackProof), generations(firstProof));
   assert.notEqual(rollbackProof.runtimeGeneration, upgradedProof.runtimeGeneration);
   console.log(
