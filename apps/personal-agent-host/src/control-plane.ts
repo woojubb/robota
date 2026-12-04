@@ -1342,10 +1342,14 @@ export class ControlPlane {
         throw new HostError('busy', 'The current model credential is unavailable');
       this.track(secrets.modelApiKey);
       this.track(secrets.agentToken);
-      // Operator-provided identifiers may accidentally contain credentials. Never publish a
-      // partially redacted ID: a consumer could mistake it for a verified model or release.
+      // Never publish a partially redacted identifier as a verified release or model.
       const publicIds = [record.release.current.id, record.provider.type, modelId];
-      if (this.known.some((secret) => publicIds.some((value) => value.includes(secret))))
+      const privateOrigin = record.provider.baseUrl && new URL(record.provider.baseUrl).origin;
+      const privateValues = [secrets.modelApiKey, secrets.agentToken, record.provider.baseUrl];
+      if (
+        privateValues.some((value) => value && publicIds.some((id) => id.includes(value))) ||
+        (privateOrigin && modelId.toLowerCase().includes(privateOrigin.toLowerCase()))
+      )
         throw new HostError('busy', 'The runtime identifiers cannot be attested');
       const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
       const process = await this.deps.runtime.inspectBasicGeneration(spec, secrets);

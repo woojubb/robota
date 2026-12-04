@@ -263,14 +263,18 @@ describe('isolated release lifecycle', () => {
     });
   });
 
-  it('refuses a verified model ID that would include the live credential in a receipt', async () => {
+  it.each([
+    'model-synthetic-private-key',
+    'https://private.example.test/v1',
+    'model-https://PRIVATE.example.test/other-path',
+  ])('withholds a model ID containing private configuration (%#)', async (model) => {
     const host = await makeHost();
     host.config.releaseCatalog = [basic('1')];
     const binding = 'a'.repeat(64);
     const key = 'synthetic-private-key';
     const provider = {
       type: 'openai',
-      model: 'model-' + key,
+      model,
       baseUrl: 'https://private.example.test/v1',
     };
     const account = await host.plane.ensureAccount(
@@ -289,6 +293,26 @@ describe('isolated release lifecycle', () => {
       message: 'The runtime identifiers cannot be attested',
     });
     expect(await host.auditText()).not.toContain(key);
+  });
+
+  it('keeps credential checks scoped to the observed account', async () => {
+    const host = await makeHost();
+    host.config.releaseCatalog = [basic('1')];
+    await host.plane.ensureAccount(addInput('other', { apiKey: 'public-model-name' }));
+    const binding = 'a'.repeat(64);
+    await host.plane.ensureAccount(
+      addInput('docs', {
+        projectId: 'project',
+        projectBinding: binding,
+        release: 'docs@1',
+        maxProjectAccounts: 1,
+        provider: { type: 'openai', model: 'public-model-name' },
+        apiKey: 'docs-private-key',
+      }),
+    );
+    expect((await host.plane.projectAttestation('docs', binding)).modelId).toBe(
+      'public-model-name',
+    );
   });
 
   it('refuses a backup from another workload before touching the destination and restores compatible releases', async () => {
