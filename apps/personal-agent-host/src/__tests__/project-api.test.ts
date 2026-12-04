@@ -234,10 +234,29 @@ it('loads only the provider credential bound to the requested instance and prese
     const path = base.replace('/support', '/' + name);
     expect((await call(a, 'PUT', path, { release: 'docs@1' })).status).toBe(400);
     await writeFile(file, key, { mode: 0o600 });
+    const exact = await call(a, 'PUT', path, { release: 'docs@1', requireStagedKey: true });
+    expect(exact.status).toBe(200);
+    const snapshot = await call(a, 'GET', path + '/attestation');
+    expect(snapshot.status).toBe(200);
+    expect(exact.data.confirmedCredential).toEqual({
+      instanceGeneration: snapshot.data.instanceGeneration,
+      credentialGeneration: snapshot.data.credentialGeneration,
+    });
+    expect(snapshot.data.runtimeGeneration).toMatch(/^[a-f0-9]{64}$/);
     const created = await call(a, 'PUT', path, { release: 'docs@1' });
     expect(created.status).toBe(200);
     expect(host.runtime.wasStartedWithKey('p-' + digest.slice(0, 28), key)).toBe(true);
+    await writeFile(file, randomBytes(32).toString('hex'));
+    expect((await call(a, 'PUT', path, { release: 'docs@1', requireStagedKey: true })).status).toBe(
+      409,
+    );
+    expect((await call(a, 'GET', path + '/attestation')).data.credentialGeneration).toBe(
+      snapshot.data.credentialGeneration,
+    );
     await unlink(file);
+    expect((await call(a, 'PUT', path, { release: 'docs@1', requireStagedKey: true })).status).toBe(
+      409,
+    );
     expect(await call(a, 'PUT', path, { release: 'docs@1' })).toEqual(created);
   }
 });

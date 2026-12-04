@@ -109,20 +109,17 @@ export async function projectProviderKey(
   project: IProject,
   binding: string,
 ): Promise<string | undefined> {
-  if (project.apiKeyDirectory) {
-    if (!DIGEST.test(binding)) invalid();
-    try {
-      return validateApiKey(
-        (await privateText(join(project.apiKeyDirectory, binding + '.key'), 8192)).trim(),
-      );
-    } catch (error) {
-      if (isNotFound(error)) return undefined;
-      throw error;
-    }
+  if (!DIGEST.test(binding)) invalid();
+  const path = project.apiKeyDirectory
+    ? join(project.apiKeyDirectory, binding + '.key')
+    : project.apiKeyFile;
+  if (!path) return undefined;
+  try {
+    return validateApiKey((await privateText(path, 8192)).trim());
+  } catch (error) {
+    if (isNotFound(error)) return undefined;
+    throw error;
   }
-  return project.apiKeyFile === undefined
-    ? undefined
-    : validateApiKey((await privateText(project.apiKeyFile, 8192)).trim());
 }
 
 export function authenticate(entries: IProject[], authorization?: string): IProject | undefined {

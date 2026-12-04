@@ -21,7 +21,12 @@ const TTL_SECONDS = 300;
 const MAX_BODY_BYTES = 2048;
 type Plane = Pick<
   ControlPlane,
-  'ensureAccount' | 'show' | 'setRelease' | 'rollbackRelease' | 'sessionSigningKey'
+  | 'ensureAccount'
+  | 'show'
+  | 'setRelease'
+  | 'rollbackRelease'
+  | 'sessionSigningKey'
+  | 'projectAttestation'
 >;
 
 function publicView(view: IAccountView) {
@@ -145,8 +150,18 @@ export function createProjectServer(
       return release;
     };
     if (!tail.length && req.method === 'PUT') {
-      checkFields(body, 'release');
+      const requireKey = Object.hasOwn(body, 'requireStagedKey');
+      checkFields(body, ...(requireKey ? ['release', 'requireStagedKey'] : ['release']));
+      if (requireKey && body.requireStagedKey !== true) badRequest();
       const release = await allowed(body.release);
+      if (
+        requireKey &&
+        catalog.some((entry) => entry.id === release && entry.contract !== 'basic-v1')
+      )
+        throw new HostError('refused', 'This release does not issue project credential receipts');
+      const apiKey = await projectProviderKey(project, binding);
+      if (requireKey && (project.keySource !== 'account' || !apiKey))
+        throw new HostError('conflict', 'The requested project credential is not staged');
       const instance = await plane.ensureAccount(
         {
           id,
@@ -156,15 +171,26 @@ export function createProjectServer(
           maxProjectAccounts: project.maxInstances,
           provider: project.provider,
           keySource: project.keySource,
-          apiKey: await projectProviderKey(project, binding),
+          apiKey,
         },
         actor,
       );
-      json(res, 200, publicView(instance));
+      if (requireKey && !instance.confirmedCredential)
+        throw new HostError('conflict', 'No credential receipt for this release');
+      json(res, 200, {
+        ...publicView(instance),
+        ...(requireKey && { confirmedCredential: instance.confirmedCredential }),
+      });
       return;
     }
     const view = await plane.show(id, actor);
     if (view.projectBinding !== binding || !view.release) missing();
+    if (tail.length === 1 && tail[0] === 'attestation' && req.method === 'GET') {
+      checkFields(body);
+      await allowed(view.release.id);
+      json(res, 200, await plane.projectAttestation(id, binding, actor, view.release.revision));
+      return;
+    }
     if (tail.length === 0 && req.method === 'GET') {
       checkFields(body);
       json(res, 200, publicView(view));

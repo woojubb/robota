@@ -105,6 +105,47 @@ it('waits for detached guest execution to exit before distinguishing busy from d
   await runtime.releaseFence(unit, '12345678-1234-4234-9234-123456789abc', 'resume');
 });
 
+it('binds readiness to the observed process start, runtime configuration and credentials', async () => {
+  const fake = await newEngine();
+  const runtime = runtimeOn(fake);
+  const unit = spec('alpha', {
+    release: {
+      id: 'basic@1',
+      contract: 'basic-v1',
+      stateSchema: 'basic-v1',
+      imageId: TEST_IMAGE_ID,
+    },
+    releaseRevision: 'first',
+  });
+  const secrets = { modelApiKey: 'first-key', agentToken: 'synthetic-agent-credential' };
+  await runtime.provision(unit);
+  await runtime.start(unit, secrets);
+  const first = await runtime.inspectBasicGeneration(unit, secrets);
+  fake.unitStartedAt = '2026-01-01T00:00:00.000000002Z';
+  const restarted = await runtime.inspectBasicGeneration(unit, secrets);
+  expect(restarted.containerId).toBe(first.containerId);
+  expect(restarted.startedAt).not.toBe(first.startedAt);
+  await expect(
+    runtime.inspectBasicGeneration(unit, { ...secrets, modelApiKey: 'replacement' }),
+  ).rejects.toMatchObject({ code: 'busy' });
+  await expect(
+    runtime.inspectBasicGeneration(unit, { ...secrets, agentToken: 'replacement' }),
+  ).rejects.toMatchObject({ code: 'busy' });
+  await expect(
+    runtime.inspectBasicGeneration({ ...unit, providerRevision: 'new' }, secrets),
+  ).rejects.toMatchObject({ code: 'busy' });
+  await expect(
+    runtime.inspectBasicGeneration(
+      { ...unit, provider: { ...unit.provider, model: 'other' } },
+      secrets,
+    ),
+  ).rejects.toMatchObject({ code: 'busy' });
+  fake.unitStartedAt = '2026-02-31T00:00:00Z';
+  await expect(runtime.inspectBasicGeneration(unit, secrets)).rejects.toMatchObject({
+    code: 'busy',
+  });
+});
+
 const VM = 'io.containerd.kata.v2';
 
 async function vmEngine(): Promise<FakeEngine> {

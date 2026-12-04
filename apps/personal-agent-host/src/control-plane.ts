@@ -7,7 +7,11 @@ import {
   isTerminalProviderOperationStatus,
   type TProviderOperationReason,
 } from './accounts/provider-operation.js';
-import type { SecretStore } from './accounts/secret-store.js';
+import {
+  credentialsEqual,
+  type IConfirmedCredential,
+  type SecretStore,
+} from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
 import {
   pinDefinition,
@@ -106,7 +110,22 @@ export interface IExecuteProviderOperationInput {
   probeApiKey?: string;
 }
 
+export interface IProjectAttestation extends IConfirmedCredential {
+  id: string;
+  projectId: string;
+  projectBinding: string;
+  imageId: string;
+  runtimeGeneration: string;
+  releaseRevision: string;
+  providerRevision: string | null;
+  createdAt: string;
+  observedAt: string;
+  state: 'ready';
+  guard: 'verified';
+}
+
 export interface IAccountView {
+  confirmedCredential?: IConfirmedCredential;
   id: string;
   projectBinding?: string;
   projectId?: string;
@@ -386,8 +405,8 @@ export class ControlPlane {
     return record;
   }
 
-  private async requireGuard(record: IAccountRecord): Promise<void> {
-    const { guard, backend } = await this.deps.runtime.describe();
+  private async requireGuard(record: IAccountRecord, options?: { repair: false }): Promise<void> {
+    const { guard, backend } = await this.deps.runtime.describe(options);
     if (guard.state !== 'verified') {
       throw new HostError(
         'guard-unverified',
@@ -635,7 +654,18 @@ export class ControlPlane {
             `Account ${accountId} already exists with different settings`,
           );
         }
-        return this.view(existing);
+        if (bound && keySource === 'account' && input.apiKey !== undefined) {
+          const storedKey = await this.deps.secrets.readAccountKey(
+            accountId,
+            existing.providerRevision,
+          );
+          if (!storedKey || !credentialsEqual(storedKey, input.apiKey))
+            throw new HostError(
+              'conflict',
+              'Staged credential does not match the existing instance',
+            );
+        }
+        return this.provisionView(existing, input);
       }
       if (stored) {
         throw new HostError('conflict', `An account named ${accountId} already exists`);
@@ -685,6 +715,7 @@ export class ControlPlane {
       };
       await this.deps.store.put(record);
       const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
+      let active: IAccountRecord;
       try {
         if (release?.contract === 'basic-v1') await this.deps.secrets.createAgentToken(accountId);
         await this.deps.runtime.provision(spec);
@@ -694,19 +725,35 @@ export class ControlPlane {
         const secrets = await this.deps.secrets.resolve(record);
         this.track(secrets.modelApiKey);
         await this.deps.runtime.start(spec, secrets);
-        const active: IAccountRecord = {
+        active = {
           ...record,
           state: 'active',
           updatedAt: this.timestamp(Date.parse(record.createdAt)),
         };
         await this.applyRoutes(active);
         await this.deps.store.put(active);
-        return await this.view(active);
       } catch (error) {
         await this.rollBack(record);
         throw error;
       }
+      return this.provisionView(active, input);
     });
+  }
+
+  private async provisionView(
+    record: IAccountRecord,
+    input: IAddAccountInput,
+  ): Promise<IAccountView> {
+    const view = await this.view(record);
+    if (
+      record.projectBinding &&
+      record.release?.current.contract === 'basic-v1' &&
+      record.keySource === 'account' &&
+      input.apiKey !== undefined
+    ) {
+      view.confirmedCredential = await this.deps.secrets.credentialProof(record, input.apiKey);
+    }
+    return view;
   }
 
   /** Removes a half-made account. If the unit cannot be removed, the record stays for recovery. */
@@ -1259,6 +1306,54 @@ export class ControlPlane {
       throw new HostError('conflict', 'The installed image does not match its release');
     await pinDefinition(this.deps.config.stateDir, entry);
     return entry;
+  }
+
+  projectAttestation(
+    id: string,
+    binding: string,
+    actor = DEFAULT_ACTOR,
+    expectedReleaseRevision?: string,
+  ): Promise<IProjectAttestation> {
+    return this.command('project-attestation', id, actor, async () => {
+      const record = this.require(id);
+      if (
+        !record.projectId ||
+        !record.projectBinding ||
+        record.projectBinding !== binding ||
+        record.release?.current.contract !== 'basic-v1'
+      )
+        throw new HostError('not-found', 'No such project agent');
+      if (
+        expectedReleaseRevision !== undefined &&
+        expectedReleaseRevision !== record.release.revision
+      )
+        throw new HostError('conflict', 'The release revision changed');
+      if (record.state !== 'active' || record.releaseDrain)
+        throw new HostError('busy', 'Agent is unavailable');
+      this.requireNoProviderOperation(id);
+      await this.requireGuard(record, { repair: false });
+      const secrets = await this.deps.secrets.resolve(record);
+      if (!secrets.modelApiKey)
+        throw new HostError('busy', 'The current model credential is unavailable');
+      this.track(secrets.modelApiKey);
+      this.track(secrets.agentToken);
+      const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
+      const process = await this.deps.runtime.inspectBasicGeneration(spec, secrets);
+      return {
+        id: record.id,
+        projectId: record.projectId,
+        projectBinding: record.projectBinding,
+        releaseRevision: record.release.revision,
+        providerRevision: record.providerRevision ?? null,
+        createdAt: record.createdAt,
+        imageId: record.imageId,
+        ...(await this.deps.secrets.credentialProof(record, secrets.modelApiKey)),
+        runtimeGeneration: await this.deps.secrets.processProof(id, process),
+        observedAt: this.timestamp(),
+        state: 'ready',
+        guard: 'verified',
+      };
+    });
   }
 
   sessionSigningKey(

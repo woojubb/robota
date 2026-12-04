@@ -1,10 +1,12 @@
 import { posix } from 'node:path';
 
+import { credentialsEqual } from '../../accounts/secret-store.js';
 import { TarError } from '../../archive/tar.js';
 import { IMAGE_ID, type ISubnetPool } from '../../config.js';
 import { errorMessage, scrub } from '../../errors.js';
 import {
   type IAccessCode,
+  type IProcessIdentity,
   type IRuntimeDescription,
   type IRuntimePort,
   type IUnitSecrets,
@@ -107,7 +109,13 @@ export interface IContainerRuntimeOptions {
 interface IEngineContainer {
   Id: string;
   Image?: string;
-  State: { Status: string; Running: boolean; ExitCode: number; Health?: { Status: string } };
+  State: {
+    Status: string;
+    Running: boolean;
+    StartedAt?: string;
+    ExitCode: number;
+    Health?: { Status: string };
+  };
   Config: { Env?: string[] | null; Labels?: Record<string, string> | null };
   HostConfig?: { Runtime?: string };
 }
@@ -583,6 +591,62 @@ export class ContainerRuntime implements IRuntimePort {
     } catch {
       throw new RuntimePortError('failed', 'The host could not remove unfinished provider checks');
     }
+  }
+
+  async inspectBasicGeneration(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IProcessIdentity> {
+    this.checkSpec(spec);
+    const unavailable = (): never => {
+      throw new RuntimePortError('busy', 'Agent runtime generation is unavailable');
+    };
+    if (
+      spec.release?.contract !== 'basic-v1' ||
+      !spec.releaseRevision ||
+      !secrets.modelApiKey ||
+      !secrets.agentToken
+    )
+      return unavailable();
+    const { found, status } = await this.existing(spec.account);
+    const container = found.container;
+    const labels = container?.Config.Labels;
+    if (
+      !container ||
+      !status.healthy ||
+      status.state !== 'running' ||
+      status.imageId !== spec.image ||
+      status.releaseRevision !== spec.releaseRevision ||
+      status.providerRevision !== spec.providerRevision ||
+      labels?.[LABEL_INSTALL] !== spec.installId ||
+      labels[LABEL_ACCOUNT] !== spec.account ||
+      labels[LABEL_KIND] !== 'unit'
+    )
+      return unavailable();
+    const {
+      Id: containerId,
+      State: { StartedAt: startedAt },
+    } = container;
+    if (
+      !/^[a-f0-9]{64}$/u.test(containerId) ||
+      !startedAt ||
+      !/^[1-9]\d{3}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/u.test(startedAt) ||
+      !Number.isFinite(Date.parse(startedAt)) ||
+      new Date(startedAt).toISOString().slice(0, 19) !== startedAt.slice(0, 19)
+    )
+      return unavailable();
+    const env = container.Config.Env ?? [];
+    const matches = (name: string, expected: string | undefined): boolean => {
+      const entries = env.filter((entry) => entry.startsWith(name + '='));
+      if (expected === undefined) return entries.length === 0;
+      return entries.length === 1 && credentialsEqual(entries[0].slice(name.length + 1), expected);
+    };
+    if (
+      !matches('ROBOTA_AGENT_API_KEY', secrets.modelApiKey) ||
+      !matches('ROBOTA_AGENT_TOKEN', secrets.agentToken) ||
+      !matches('ROBOTA_AGENT_PROVIDER', spec.provider.type) ||
+      !matches('ROBOTA_AGENT_MODEL', spec.provider.model) ||
+      !matches('ROBOTA_AGENT_BASE_URL', spec.provider.baseUrl)
+    )
+      return unavailable();
+    return { containerId, startedAt };
   }
 
   async releaseFence(

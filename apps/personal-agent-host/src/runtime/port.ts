@@ -51,6 +51,12 @@ export interface IUnitEndpoints {
 
 export type UnitRunState = 'provisioned' | 'running' | 'stopped' | 'exited';
 
+/** Private identity observed by a runtime; never exposed in the host's account views. */
+export interface IProcessIdentity {
+  containerId: string;
+  startedAt: string;
+}
+
 export interface IUnitStatus {
   account: string;
   state: UnitRunState;
@@ -123,6 +129,8 @@ export interface IRuntimePort {
   /** Removes everything of the unit and verifies nothing remains. An absent unit is fine. */
   destroy(account: string): Promise<void>;
   inspect(account: string): Promise<IUnitStatus>;
+  /** Observe the running generation and verify it was started with the expected configuration and credentials. */
+  inspectBasicGeneration(spec: IUnitSpec, secrets: IUnitSecrets): Promise<IProcessIdentity>;
   /** Every unit of this install, recorded or not. */
   list(): Promise<IUnitStatus[]>;
   /**

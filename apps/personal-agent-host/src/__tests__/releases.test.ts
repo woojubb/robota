@@ -152,6 +152,77 @@ describe('isolated release lifecycle', () => {
     expect(host.runtime.calls.filter((call) => call === 'start:agent')).toHaveLength(count);
   });
 
+  it('confirms the staged key only when supplied, and attests the exact active project instance', async () => {
+    const host = await makeHost();
+    host.config.releaseCatalog = [basic('1')];
+    const binding = 'a'.repeat(64);
+    const input = addInput('service', {
+      projectId: 'docs',
+      projectBinding: binding,
+      maxProjectAccounts: 1,
+      release: 'docs@1',
+      apiKey: 'initial-synthetic-key',
+    });
+    const created = await host.plane.ensureAccount(input);
+    const receipt = created.confirmedCredential!;
+    expect(receipt.instanceGeneration).toMatch(/^[a-f0-9]{64}$/);
+    expect(receipt.credentialGeneration).toMatch(/^[a-f0-9]{64}$/);
+    expect(receipt.credentialGeneration).not.toBe(receipt.instanceGeneration);
+    expect((await host.plane.ensureAccount(input)).confirmedCredential).toEqual(receipt);
+    expect(
+      (await host.plane.ensureAccount({ ...input, apiKey: undefined })).confirmedCredential,
+    ).toBeUndefined();
+    await expect(
+      host.plane.ensureAccount({ ...input, apiKey: 'new-synthetic-key' }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect((await host.plane.show('service')).confirmedCredential).toBeUndefined();
+    const first = await host.plane.projectAttestation('service', binding);
+    expect(first).toMatchObject({
+      ...receipt,
+      projectId: 'docs',
+      id: 'service',
+      providerRevision: null,
+      releaseRevision: created.release!.revision,
+      imageId: created.imageId,
+      guard: 'verified',
+      state: 'ready',
+    });
+    expect(first.runtimeGeneration).toMatch(/^[a-f0-9]{64}$/);
+    expect(await host.plane.projectAttestation('service', binding)).toEqual(first);
+    expect(host.runtime.calls).toContain('describe:verify');
+    await expect(host.plane.projectAttestation('service', 'b'.repeat(64))).rejects.toMatchObject({
+      code: 'not-found',
+    });
+    await expect(
+      host.plane.projectAttestation('service', binding, 'project', randomUUID()),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await host.secrets.writeAccountKey('service', 'file-rotated-while-running');
+    await expect(host.plane.projectAttestation('service', binding)).rejects.toMatchObject({
+      code: 'busy',
+    });
+    await host.plane.suspend('service');
+    await expect(host.plane.projectAttestation('service', binding)).rejects.toMatchObject({
+      code: 'busy',
+    });
+    await host.plane.resume('service');
+    const rotated = await host.plane.projectAttestation('service', binding);
+    expect(rotated.instanceGeneration).toBe(first.instanceGeneration);
+    expect(rotated.credentialGeneration).not.toBe(first.credentialGeneration);
+    expect(rotated.runtimeGeneration).not.toBe(first.runtimeGeneration);
+    host.runtime.setGuard('unverified');
+    await expect(host.plane.projectAttestation('service', binding)).rejects.toMatchObject({
+      code: 'guard-unverified',
+    });
+    host.runtime.setGuard('verified');
+    await host.plane.delete('service', 'service');
+    await host.plane.ensureAccount(input);
+    const replacement = await host.plane.projectAttestation('service', binding);
+    expect(replacement.instanceGeneration).not.toBe(first.instanceGeneration);
+    expect(replacement.credentialGeneration).not.toBe(first.credentialGeneration);
+    expect(JSON.stringify(first)).not.toContain('initial-synthetic-key');
+    expect(await host.auditText()).not.toContain('new-synthetic-key');
+  });
+
   it('refuses a backup from another workload before touching the destination and restores compatible releases', async () => {
     const host = await makeHost();
     host.config.releaseCatalog = [basic('1'), basic('2')];

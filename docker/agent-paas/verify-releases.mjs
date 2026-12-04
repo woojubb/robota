@@ -108,6 +108,10 @@ function ok(result, ...codes) {
 const admin = (suffix = '', method = 'GET', body) =>
   ok(socket(`/v1/accounts/${account}${suffix}`, method, body), 200).result;
 const endpoint = '/v1/spaces/documentation/agents/support';
+const expectedBinding = createHash('sha256')
+  .update(JSON.stringify(['docs', 'documentation', 'support']))
+  .digest('hex');
+const stagedFile = 'test-keys/' + expectedBinding + '.key';
 const project = (suffix = '', method = 'GET', body) =>
   ok(socket(`${endpoint}${suffix}`, method, body, true), 200, 201, 202);
 function writeConfig() {
@@ -149,11 +153,11 @@ function writeConfig() {
         maxInstances: 2,
         provider,
         keySource: 'account',
-        apiKeyFile: `${root}/test-provider-key`,
+        apiKeyDirectory: `${root}/test-keys`,
       },
     ],
   };
-  const seed = `const fs=require('node:fs');const dir=${JSON.stringify(root)};fs.chmodSync(dir,0o700);fs.mkdirSync(dir+'/proxy',{mode:0o700}); for(const [name,data] of Object.entries(${JSON.stringify({ 'proxy/initial.Caddyfile': '{\n admin unix//run/personal-agent-host-proxy/admin.sock|0600\n skip_install_trust\n}\n', 'projects.json': JSON.stringify(projectConfig), 'releases.json': JSON.stringify({ version: 1, releases }), 'test-provider-key': synthetic })}))fs.writeFileSync(dir+'/'+name,data,{mode:0o600});`;
+  const seed = `const fs=require('node:fs');const dir=${JSON.stringify(root)};fs.chmodSync(dir,0o700);fs.mkdirSync(dir+'/proxy',{mode:0o700}); fs.mkdirSync(dir+'/test-keys',{mode:0o700}); for(const [name,data] of Object.entries(${JSON.stringify({ 'proxy/initial.Caddyfile': '{\n admin unix//run/personal-agent-host-proxy/admin.sock|0600\n skip_install_trust\n}\n', 'projects.json': JSON.stringify(projectConfig), 'releases.json': JSON.stringify({ version: 1, releases }), [stagedFile]: synthetic })}))fs.writeFileSync(dir+'/'+name,data,{mode:0o600});`;
   docker(
     [
       'run',
@@ -531,7 +535,86 @@ async function mixed(before) {
   const nextRelease = publish('2');
   const base = project('', 'PUT', { release: firstRelease });
   assert.deepEqual(project('', 'PUT', { release: firstRelease }), base);
-  const genericUnit = unit(new URL(base.url).hostname.split('.')[0]);
+  const genericAccount = new URL(base.url).hostname.split('.')[0];
+  const genericUnit = unit(genericAccount);
+  function attest(releaseRevision, imageId) {
+    const response = project('/attestation');
+    assert.equal(response.id, genericAccount);
+    assert.equal(response.projectId, 'docs');
+    assert.equal(response.projectBinding, expectedBinding);
+    assert.equal(response.releaseRevision, releaseRevision);
+    assert.equal(response.imageId, imageId);
+    assert.equal(response.state, 'ready');
+    assert.equal(response.guard, 'verified');
+    assert(Number.isFinite(Date.parse(response.createdAt)));
+    assert(
+      Number.isFinite(Date.parse(response.observedAt)) &&
+        Date.parse(response.observedAt) >= Date.parse(response.createdAt),
+    );
+    for (const field of ['instanceGeneration', 'credentialGeneration', 'runtimeGeneration'])
+      assert.match(response[field], /^[a-f0-9]{64}$/);
+    return response;
+  }
+  const generations = (value) => [
+    value.id,
+    value.instanceGeneration,
+    value.credentialGeneration,
+    value.providerRevision,
+    value.createdAt,
+  ];
+  const firstProof = attest(base.revision, ids.runtime);
+  const sameProcess = attest(base.revision, ids.runtime);
+  assert.deepEqual(generations(sameProcess), generations(firstProof));
+  assert.equal(sameProcess.runtimeGeneration, firstProof.runtimeGeneration);
+  function stage(value) {
+    guest(
+      hostName,
+      async ({ file, value }) => {
+        const fs = await import('node:fs/promises');
+        if (value === null) await fs.unlink(file);
+        else await fs.writeFile(file, value, { mode: 0o600 });
+      },
+      { file: root + '/' + stagedFile, value },
+    );
+  }
+  try {
+    const receipt = project('', 'PUT', {
+      release: firstRelease,
+      requireStagedKey: true,
+    }).confirmedCredential;
+    assert.deepEqual(receipt, {
+      instanceGeneration: firstProof.instanceGeneration,
+      credentialGeneration: firstProof.credentialGeneration,
+    });
+    stage(null);
+    assert.deepEqual(project('', 'PUT', { release: firstRelease }), base);
+    assert.equal(
+      socket(endpoint, 'PUT', { release: firstRelease, requireStagedKey: true }, true).status,
+      409,
+    );
+    stage(randomBytes(32).toString('hex'));
+    assert.equal(
+      socket(endpoint, 'PUT', { release: firstRelease, requireStagedKey: true }, true).status,
+      409,
+    );
+    assert.equal(socket(endpoint, 'PUT', { release: firstRelease }, true).status, 409);
+    assert.equal(project().revision, base.revision);
+  } finally {
+    stage(synthetic);
+  }
+  assert.deepEqual(project('', 'PUT', { release: firstRelease }), base);
+  const originalUnitId = containerId(genericUnit);
+  docker(['restart', genericUnit]);
+  const afterRestart = await until(() => {
+    const observed = attest(base.revision, ids.runtime);
+    assert.notEqual(observed.runtimeGeneration, firstProof.runtimeGeneration);
+    return observed;
+  }, 'observe the restarted workload generation');
+  assert.equal(containerId(genericUnit), originalUnitId);
+  assert.deepEqual(generations(afterRestart), generations(firstProof));
+  console.log(
+    'PASS scoped attestation matched the live binding and release; conflicting staged key was refused and restarting the same container changed only its runtime generation',
+  );
   const serviceVolume = stateVolume(genericUnit, '/var/lib/robota-agent');
   installModel(genericUnit);
   function tlsRequest(url, method, token, body, expectedRevision) {
@@ -676,6 +759,9 @@ async function mixed(before) {
   assert.equal(second.release, nextRelease);
   assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.nextRuntime);
   assert.notEqual(second.revision, base.revision);
+  const upgradedProof = attest(second.revision, ids.nextRuntime);
+  assert.deepEqual(generations(upgradedProof), generations(firstProof));
+  assert.notEqual(upgradedProof.runtimeGeneration, afterRestart.runtimeGeneration);
   assert.notEqual(containerId(genericUnit), previousBasic);
   assert.equal(containerId(unit(account)), before.container);
   installModel(genericUnit);
@@ -706,6 +792,12 @@ async function mixed(before) {
   assert.notEqual(approval.revision, initialGrant.revision);
   const reverted = project('/rollback', 'POST', { expectedRevision: second.revision });
   assert.equal(reverted.release, base.release);
+  const rollbackProof = attest(reverted.revision, ids.runtime);
+  assert.deepEqual(generations(rollbackProof), generations(firstProof));
+  assert.notEqual(rollbackProof.runtimeGeneration, upgradedProof.runtimeGeneration);
+  console.log(
+    'PASS upgrade and rollback reported the observed image and new runtime generation, preserved account and provider credential identity, and retained working original provider authorization',
+  );
   const currentBasic = containerId(genericUnit);
   assert.equal(docker(['inspect', '--format', '{{.Image}}', genericUnit]), ids.runtime);
   const afterRollback = ticket();

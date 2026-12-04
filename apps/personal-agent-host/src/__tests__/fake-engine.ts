@@ -84,6 +84,7 @@ export class FakeEngine {
   private server!: Server;
   socketPath!: string;
   apiVersion = '1.52';
+  unitStartedAt = '2026-01-01T00:00:00.000000001Z';
   minApiVersion = '1.24';
   /** Rules last applied by the guard helper; undefined while no table exists. */
   guardRules: string | undefined;
@@ -625,6 +626,7 @@ export class FakeEngine {
       State: {
         Status: status,
         Running: container.running,
+        StartedAt: this.unitStartedAt,
         ExitCode: container.exitCode,
         Health: { Status: healthy ? 'healthy' : 'starting' },
       },
