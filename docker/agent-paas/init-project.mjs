@@ -4,8 +4,15 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 const [inventory, destination, model, baseUrl] = process.argv.slice(2);
-if (![5, 6].includes(process.argv.length) || !model || model.length > 128 || /[\r\n]/u.test(model)) {
-  throw new Error('Usage: node init-project.mjs images.tsv NEW_POLICY_DIRECTORY MODEL [HTTPS_RELAY_BASE_URL]');
+if (
+  ![5, 6].includes(process.argv.length) ||
+  !model ||
+  model.length > 128 ||
+  /[\r\n]/u.test(model)
+) {
+  throw new Error(
+    'Usage: node init-project.mjs images.tsv NEW_POLICY_DIRECTORY MODEL [HTTPS_RELAY_BASE_URL]',
+  );
 }
 if (baseUrl !== undefined) {
   const url = URL.canParse(baseUrl) && new URL(baseUrl);
