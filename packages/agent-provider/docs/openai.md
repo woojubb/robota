@@ -192,6 +192,12 @@ required; the constructor throws otherwise.
 | `payloadLogger`             | `IPayloadLogger`                           | Logs a summary of each Chat Completions request (model, message count, tools present, temperature, max tokens). |
 | `logger`                    | `ILogger`                                  | Logger for internal provider messages (silent by default).                                                      |
 
+For a managed Chat Completions relay with a per-instance private volume, the Node entry
+`@robota-sdk/agent-provider/openai/node` exports `createManagedOpenAIProvider`. It records
+an operation before each send and gates retries on the relay's authenticated refusal.
+The standard `durableOperations` header option has no local journal. The workload and
+relay must implement the [managed model call contract](../../../docker/agent-paas/README.md#use-a-relay-that-accounts-for-individual-model-calls).
+
 ## Errors
 
 A failed API call throws a typed error from `@robota-sdk/agent-core`: `RateLimitError` (with

@@ -64,8 +64,9 @@ function mutation(
     headers: { authorization: 'Bearer ' + bearer, 'if-match': '"' + revision + '"' },
   });
 }
-it('streams an actual SDK tool turn, preserves native history across restart and scopes tickets and replay', async () => {
+async function verifyRuntimeToolTurn(managedOperations: boolean) {
   const dir = mkdtempSync(join(tmpdir(), 'robota-managed-agent-'));
+  const operationIds: Array<string | undefined> = [];
   const fixtureCalls: Array<{
     tools?: Array<{ function: { name: string } }>;
     messages: Array<{ role: string; content: string }>;
@@ -74,6 +75,7 @@ it('streams an actual SDK tool turn, preserves native history across restart and
     let text = '';
     for await (const chunk of req) text += chunk;
     const input = JSON.parse(text);
+    operationIds.push(req.headers['idempotency-key'] as string | undefined);
     fixtureCalls.push(input);
     const askTool = fixtureCalls.length === 1;
     const reply = input.messages.some(
@@ -107,7 +109,7 @@ it('streams an actual SDK tool turn, preserves native history across restart and
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     res.end(frame(delta, null) + frame({}, askTool ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n');
   });
-  const cfg = config(dir, (await listen(provider)) + '/v1');
+  const cfg = { ...config(dir, (await listen(provider)) + '/v1'), managedOperations };
   // A configured but unreachable optional service must not take local knowledge or conversations down.
   cfg.recipe.connectors![0].url = 'https://127.0.0.1/mcp';
   let app = createRuntime(cfg);
@@ -163,12 +165,25 @@ it('streams an actual SDK tool turn, preserves native history across restart and
       400,
     );
     expect((await mutation(grant, 'DELETE', previous.revision)).status).toBe(200);
+    if (managedOperations) {
+      expect(operationIds).toHaveLength(3);
+      expect(new Set(operationIds).size).toBe(3);
+      for (const id of operationIds) expect(id).toMatch(/^[a-f0-9-]{36}$/);
+    } else {
+      expect(operationIds.every((id) => id === undefined)).toBe(true);
+    }
   } finally {
     await app.close();
     provider.close();
     rmSync(dir, { recursive: true });
   }
-});
+}
+
+it('streams an actual SDK tool turn, preserves native history across restart and scopes tickets and replay', () =>
+  verifyRuntimeToolTurn(false));
+
+it('sends independent model operation IDs for the original call, its tool continuation and the next run', () =>
+  verifyRuntimeToolTurn(true));
 
 it('refuses concurrent runs, drains only after commit and rejects late cancelled drains', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'robota-managed-drain-'));

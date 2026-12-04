@@ -17,3 +17,10 @@ export type { IPayloadLogger, IPayloadLoggerOptions } from './interfaces/payload
 
 // Export modular components (optional - for advanced users)
 // export { OpenAIResponseParser } from './parsers/response-parser';
+
+/** Select the operation contract requested by a managed workload launcher. */
+export function usesManagedModelOperations(mode: string | undefined): boolean {
+  if (mode === undefined || mode === 'off') return false;
+  if (mode === 'relay-v1') return true;
+  throw new Error('Unsupported managed model operation mode');
+}

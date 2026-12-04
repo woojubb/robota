@@ -1,5 +1,7 @@
 import { createHash, type Hash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { join } from 'node:path';
+import { createManagedOpenAIProvider } from '@robota-sdk/agent-provider/openai/node';
 import { executeTurn } from './agent.js';
 import { hasTicket, secretMatches, uuid } from './auth.js';
 import { type configuration, connectorId, validBearer } from './config.js';
@@ -47,6 +49,16 @@ interface Live {
 }
 
 export function createRuntime(cfg: ReturnType<typeof configuration>, turn = executeTurn) {
+  const managedProvider = cfg.managedOperations
+    ? createManagedOpenAIProvider({
+        stateDir: join(cfg.stateDir, 'model-operations'),
+        baseURL: cfg.baseURL!,
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        timeout: 60000,
+        credentialGeneration: cfg.credentialGeneration,
+      })
+    : undefined;
   const store = new Store(cfg.stateDir, cfg.connectorTokens);
   let fence: string | undefined;
   let stopping = false;
@@ -67,6 +79,7 @@ export function createRuntime(cfg: ReturnType<typeof configuration>, turn = exec
             live.output += delta;
             for (const res of live.listeners) event(res, 'delta', { text: delta });
           },
+          managedProvider,
         );
         store.finish(sid, id, outcome.response, outcome.history);
       } catch {
@@ -258,6 +271,7 @@ export function createRuntime(cfg: ReturnType<typeof configuration>, turn = exec
       await Promise.all([...active.values()].map((live) => live.done));
       await closed;
       store.close();
+      managedProvider?.closeJournal();
     },
   };
 }

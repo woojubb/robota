@@ -70,6 +70,31 @@ The request body for all three mutations is the helper's `body` object. `keyProo
 
 Existing Personal and project conversations remain in their own volumes. Creation operations do not adopt or delete an account occupying the target slot. Use the operator's separate account lifecycle tools for deliberate removal. A hosting service can verify the API on isolated synthetic resources with the bundled acceptance scripts.
 
+## Use a relay that accounts for individual model calls
+
+The optional `relay-v1` Personal and basic workload images work with the existing project host and keep each unit's state in its existing volume. Select the new runtime image ID under a **new release ID**. A service using these images must supply an approved OpenAI-compatible Chat Completions relay URL and an independently issued model credential for each instance and credential generation. The opt-in is controlled by the launcher (`ROBOTA_MODEL_OPERATIONS=relay-v1`) and is preselected in the two variant images. Normal images default to `off`. A standalone launcher can also set the opaque `ROBOTA_MODEL_CREDENTIAL_GENERATION`. The ledger always binds the actual secret without storing it. Rotate the actual key when assigning a new authority. The provider-change probe uses its existing, separate, single-use credential without a conversation operation ID.
+
+Every new model inference gets a fresh UUID in the `Idempotency-Key` header. Different user submissions can produce identical request bytes. A completed tool result that requires a new inference gets a fresh UUID. Before sending, the unit persists the ID, keyed fingerprints of the authority and final request, and a dispatch reservation under the private unit state directory. The unit does not send the journal key, user identity or local conversation ID in this header. TLS and the existing instance credential authenticate the caller to the relay. Keep the project token, Docker socket and model credential on their existing trust boundaries.
+
+The relay must authenticate before looking up an operation or returning stored results. Atomically reserve the operation and the appropriate user budget, compare its immutable instance, credential generation, endpoint, model and request bytes, and reject a mismatch before forwarding. Return no other owner's response. Preserve consumed IDs across restarts and late requests. In this mode the native SDK's unqualified retries are disabled. The guarded transport permits **one additional POST with the original ID and bytes** only for HTTP 429 or 503 from the configured relay with both of these headers:
+
+```http
+Idempotency-Key: <same UUID as the request>
+X-Robota-Operation-Status: not-dispatched
+```
+
+Only emit this evidence when the durable authority established at the refusal transaction that no prior send had occurred for the bound operation. Another request can win admission before the rejected HTTP response arrives. A delayed retry must still use the same durable record, and an already admitted or uncertain operation must never cause an additional upstream send. The marker authorizes a same-ID retry. It cannot be used as final evidence to release a reservation or bill zero. Connection loss, an ordinary 5xx, a conflict, an incomplete stream or exhausting the allowed retry leave the operation unresolved. New clients must understand the relay's status protocol before using it. Plain 202 JSON is not a Chat Completions stream.
+
+Use a private unit volume for each instance. With a stopped unit, run the bundled read-only inspector with Node 22.13 or newer:
+
+```sh
+node inspect-model-operations.mjs /path/to/unit-state
+```
+
+The report contains opaque request IDs, status, attempt counts and timestamps. A `dispatched` record describes a possible send, including the crash window before the network call. A `retryable` record after restart still needs reconciliation. A `tool_pending` record requires proof of local application. A successful continuation in the same live execution consumes the exact tool reservation as it records its next model request. An uncertain outcome can suspend further inferences for the whole affected instance, including fresh chat sessions after restart. Other instances have independent journals. The inspector does not change state. Retain the volume and reconcile against the authenticated relay and tool receipts. This version provides no automatic restart replay or operator override for an unresolved effect. External billing remains subject to the upstream provider's own records.
+
+Before rolling back, drain the workload and inspect its state and the relay admission records. Keep the new journal, identity anchor and current conversations together. An older workload can read compatible conversations but cannot enforce this ledger. Require keyed inference at the relay for adopted credentials, and keep outstanding operations and their budgets fenced even when changing the workload image. Exercise rollback on a separate synthetic installation before changing an occupied instance.
+
 ## Upgrade and recover
 
 Publish the next recipe under a **new versioned ID**, using the verified Docker engine image ID and a compatible declared state schema. For recipe-only changes the image can be identical. The host reads the catalog at startup, so reload it by restarting only the control plane through the existing service manager. The project allowlist can accept more than one release. First try the new release on a separate instance and verify a stored conversation after a round-trip upgrade and rollback. A release change selects one account. The legacy bulk unit upgrade skips accounts pinned to catalog releases.
