@@ -165,10 +165,19 @@ describe('isolated release lifecycle', () => {
       await expect(
         host.plane.restore('person', staged, { fromOtherAccount: true }),
       ).rejects.toThrow('workload');
+      await host.plane.add(addInput('second', { release: 'docs@1' }));
+      await expect(
+        host.plane.restore('second', staged, { fromOtherAccount: true }),
+      ).rejects.toThrow('original instance');
       await host.plane.setRelease('agent', 'docs@2', first.release!.revision);
       host.runtime.writeState('agent', 'turn', 'later');
       await host.plane.restore('agent', staged, { fromOtherAccount: false });
       expect(host.runtime.readState('agent', 'turn')).toBe('saved');
+      await host.plane.delete('agent', 'agent');
+      await host.plane.add(addInput('agent', { release: 'docs@1' }));
+      await expect(
+        host.plane.restore('agent', staged, { fromOtherAccount: false }),
+      ).rejects.toThrow('original instance');
     } finally {
       await staged.remove();
       await snapshot.release();

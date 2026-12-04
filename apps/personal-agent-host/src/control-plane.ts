@@ -469,6 +469,8 @@ export class ControlPlane {
     await this.deps.store.remove(record.id);
     this.reconciler.forget(record.id);
     await this.releaseIfUnused(record.imageId);
+    const previous = record.release?.previous?.imageId;
+    if (previous && previous !== record.imageId) await this.releaseIfUnused(previous);
   }
 
   /** Best effort: an image that cannot be released only costs disk. */
@@ -1719,6 +1721,9 @@ export class ControlPlane {
         const fields = {
           ...(release && {
             workload: {
+              ...(release.contract === 'basic-v1' && {
+                instanceProof: await this.deps.secrets.archiveProof(record, stored.contentSha256),
+              }),
               lineage: release.id.split('@')[0],
               stateSchema: release.stateSchema,
               contract: release.contract,
@@ -1820,6 +1825,16 @@ export class ControlPlane {
           'The backup does not match the target workload and state schema',
         );
       }
+      if (
+        release?.contract === 'basic-v1' &&
+        (manifest.account !== record.id ||
+          manifest.workload?.instanceProof !==
+            (await this.deps.secrets.archiveProof(record, manifest.contentSha256)))
+      )
+        throw new HostError(
+          'refused',
+          'Basic agent credentials and history can only be restored to their original instance',
+        );
       if (manifest.account !== record.id && !options.fromOtherAccount) {
         throw new HostError(
           'refused',

@@ -54,7 +54,12 @@ export interface IBackupManifest {
   account: string;
   hostname: string;
   imageId: string;
-  workload?: { lineage: string; stateSchema: string; contract: 'personal-v1' | 'basic-v1' };
+  workload?: {
+    lineage: string;
+    stateSchema: string;
+    contract: 'personal-v1' | 'basic-v1';
+    instanceProof?: string;
+  };
   createdAt: string;
   /** SHA-256 over the state entries as normalized by `digestEntry`; mtimes and owners excluded. */
   contentSha256: string;
@@ -309,7 +314,7 @@ export interface IManifestFields {
   account: string;
   hostname: string;
   imageId: string;
-  workload?: { lineage: string; stateSchema: string; contract: 'personal-v1' | 'basic-v1' };
+  workload?: IBackupManifest['workload'];
   createdAt: string;
 }
 
@@ -401,7 +406,7 @@ function parseManifest(data: Buffer): IBackupManifest {
   if (m.workload !== undefined) {
     if (!m.workload || typeof m.workload !== 'object')
       throw new ArchiveError('Invalid workload manifest');
-    const { lineage, stateSchema, contract } = m.workload as Record<string, unknown>;
+    const { lineage, stateSchema, contract, instanceProof } = m.workload as Record<string, unknown>;
     if (
       typeof lineage !== 'string' ||
       !/^[a-z][a-z0-9-]{0,47}$/u.test(lineage) ||
@@ -410,7 +415,17 @@ function parseManifest(data: Buffer): IBackupManifest {
       (contract !== 'basic-v1' && contract !== 'personal-v1')
     )
       throw new ArchiveError('Invalid workload manifest');
-    workload = { lineage, stateSchema, contract };
+    if (
+      contract === 'basic-v1' &&
+      (typeof instanceProof !== 'string' || !/^[a-f0-9]{64}$/u.test(instanceProof))
+    )
+      throw new ArchiveError('Invalid instance proof in workload manifest');
+    workload = {
+      lineage,
+      stateSchema,
+      contract,
+      ...(typeof instanceProof === 'string' && { instanceProof }),
+    };
   }
   return {
     ...(workload && { workload }),

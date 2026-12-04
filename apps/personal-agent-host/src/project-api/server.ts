@@ -197,15 +197,41 @@ export function createProjectServer(
       return;
     }
     if (tail.length === 3 && tail[2] === 'ticket' && req.method === 'POST') {
-      checkFields(body);
       await allowed(view.release.id);
       const [kind, subject] = tail;
       const session = kind === 'sessions' && PROVIDER_REVISION.test(subject);
       const grant = kind === 'connectors' && /^[a-z][a-z0-9-]{0,30}$/u.test(subject);
       if (!session && !grant) missing();
+      let ticketKind = 's1',
+        scope = subject;
+      if (session) checkFields(body);
+      else if (body.method === 'GET') {
+        checkFields(body, 'method');
+        ticketKind = 'gr1';
+      } else {
+        const put = body.method === 'PUT';
+        if (!put && body.method !== 'DELETE') badRequest();
+        checkFields(
+          body,
+          ...(put ? ['method', 'expectedRevision', 'bodySha256'] : ['method', 'expectedRevision']),
+        );
+        const revision = body.expectedRevision;
+        if (
+          typeof revision !== 'string' ||
+          (revision !== 'initial' && !PROVIDER_REVISION.test(revision))
+        )
+          badRequest();
+        scope = subject + '~' + revision;
+        ticketKind = put ? 'gw1' : 'gd1';
+        if (put) {
+          if (typeof body.bodySha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(body.bodySha256))
+            badRequest();
+          scope += '~' + body.bodySha256;
+        }
+      }
       const { key, url } = await plane.sessionSigningKey(id, binding, actor, view.release.revision);
       const expiry = Math.floor(Date.now() / 1000) + TTL_SECONDS;
-      const prefix = `${session ? 's1' : 'g1'}.${subject}.${expiry}`;
+      const prefix = `${ticketKind}.${scope}.${expiry}`;
       const token = `${prefix}.${createHmac('sha256', key).update(prefix).digest('base64url')}`;
       const target = new URL(`/v1/${kind}/${subject}${grant ? '/grant' : ''}`, url);
       json(res, 200, { url: target.href, token, expiresAt: new Date(expiry * 1000).toISOString() });

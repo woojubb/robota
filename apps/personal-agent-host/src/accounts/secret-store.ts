@@ -142,15 +142,30 @@ export class SecretStore {
     );
   }
 
-  async agentToken(id: string, revision: string): Promise<string> {
+  agentToken(id: string, revision: string): Promise<string> {
+    return this.signInstance(id, 'basic-v1:' + revision);
+  }
+
+  archiveProof(record: IAccountRecord, contentSha256: string): Promise<string> {
+    return this.signInstance(
+      record.id,
+      JSON.stringify([
+        'backup-v1',
+        record.id,
+        record.projectBinding ?? null,
+        record.createdAt,
+        contentSha256,
+      ]),
+    );
+  }
+
+  private async signInstance(id: string, payload: string): Promise<string> {
     const path = join(this.dir, validateAccountId(id) + '.agent-token');
     await assertOwnerOnly(path, 'Agent signing key');
     const token = await readFile(path, 'utf8');
     if (!/^[a-f0-9]{64}$/u.test(token))
       throw new HostError('store-corrupt', 'Invalid agent signing key');
-    return createHmac('sha256', Buffer.from(token, 'hex'))
-      .update('basic-v1:' + revision)
-      .digest('hex');
+    return createHmac('sha256', Buffer.from(token, 'hex')).update(payload).digest('hex');
   }
 
   /** The secrets a unit of this account is started with, by the account's key source. */

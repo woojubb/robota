@@ -120,8 +120,29 @@ it('issues short-lived scoped tickets and reloads a replaced project policy', as
   expect(Date.parse(ticket.data.expiresAt) - Date.now()).toBeLessThanOrEqual(300000);
   expect(new URL(ticket.data.url).pathname).toBe('/v1/sessions/' + session);
   expect((await call(b, 'POST', route)).status).toBe(404);
-  const grant = await call(a, 'POST', base + '/connectors/docs/ticket');
-  expect(grant.data.token.split('.').slice(0, 2)).toEqual(['g1', 'docs']);
+  const grant = await call(a, 'POST', base + '/connectors/docs/ticket', { method: 'GET' });
+  expect(grant.data.token.split('.').slice(0, 2)).toEqual(['gr1', 'docs']);
+  const hash = '1'.repeat(64);
+  const write = await call(a, 'POST', base + '/connectors/docs/ticket', {
+    method: 'PUT',
+    expectedRevision: 'initial',
+    bodySha256: hash,
+  });
+  expect(write.data.token.split('.').slice(0, 2)).toEqual(['gw1', 'docs~initial~' + hash]);
+  const del = await call(a, 'POST', base + '/connectors/docs/ticket', {
+    method: 'DELETE',
+    expectedRevision: 'initial',
+  });
+  expect(del.data.token.split('.').slice(0, 2)).toEqual(['gd1', 'docs~initial']);
+  expect(
+    (
+      await call(a, 'POST', base + '/connectors/docs/ticket', {
+        method: 'PUT',
+        expectedRevision: 'initial',
+        bodySha256: 'invalid',
+      })
+    ).status,
+  ).toBe(400);
   expect((await call(a, 'POST', base + '/sessions/invalid/ticket')).status).toBe(404);
   await writeFile(policy, JSON.stringify({ version: 1, projects: [projects[1]] }));
   expect((await call(a, 'POST', route)).status).toBe(401);
