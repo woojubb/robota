@@ -62,6 +62,7 @@ await store(
           id: 'docs',
           tokenHash: createHash('sha256').update(token).digest('hex'),
           releases: ['basic@1', 'docs-helper@1'],
+          templates: ['basic@1'],
           maxInstances: 8,
           provider: { type: 'openai', model },
           keySource: 'account',

@@ -4,7 +4,7 @@ Use this guide with the offline Linux AMD64 release bundle. A release can run a 
 
 ## Load the release
 
-On the Linux Docker engine host, verify the supplied checksum manifest and run `bash load-images.sh` in the archive directory. The loader checks the platform and config ID of every image and refuses a conflicting local tag. See `images.tsv` for the host, runtime, personal, guard and proxy tags. Docker must support platform selection for image load and inspect. The deployment paths below refer to this same Linux host.
+On the Linux Docker engine host, verify the supplied checksum manifest and run `bash load-images.sh` in the archive directory. The loader checks the platform and Docker engine image ID of every image and refuses a conflicting local tag. See `images.tsv` for the host, runtime, personal, guard and proxy tags. Docker must support platform selection for image load and inspect. The deployment paths below refer to this same Linux host.
 
 ## Add the project API to an existing Personal Agent host
 
@@ -21,6 +21,8 @@ docker compose -f compose.yaml -f compose.paas.yaml -f compose.fresh.yaml up -d 
 ```
 
 ## Call from a service backend
+
+A project with an approved `templates` entry can publish its own immutable recipes immediately. For example, send `PUT /v1/recipes/help@1` with `{"template":"basic@1","recipe":{"instructions":"Answer briefly.","knowledge":[{"title":"Support hours","text":"Monday to Friday"}]}}`. Use the returned `release` string in provisioning. Publish `help@2` for a change. The platform retains the approved template's image and storage contract. A recipe may select a subset of that template's connector endpoints and tools. The project can publish at most 256 immutable versions. A different project can reuse the same short recipe name.
 
 The backend authenticates its own end user and chooses an opaque space ID and agent slot. The project credential determines the project. The following paths are relative to the project socket. Send `Authorization: Bearer <project token>`, and `Content-Type: application/json` for a JSON body. An empty-body request needs no content type.
 
@@ -41,12 +43,12 @@ A managed basic recipe accepts instructions, a small static knowledge collection
 
 ## Upgrade and recover
 
-Publish the next recipe under a **new versioned ID**, using the verified image config ID and a compatible declared state schema. For recipe-only changes the image can be identical. The host reads the catalog at startup, so reload it by restarting only the control plane through the existing service manager. The project allowlist can accept more than one release. First try the new release on a separate instance and verify a stored conversation after a round trip upgrade and rollback. A release change selects one account. The legacy bulk unit upgrade skips accounts pinned to catalog releases.
+Publish the next recipe under a **new versioned ID**, using the verified Docker engine image ID and a compatible declared state schema. For recipe-only changes the image can be identical. The host reads the catalog at startup, so reload it by restarting only the control plane through the existing service manager. The project allowlist can accept more than one release. First try the new release on a separate instance and verify a stored conversation after a round-trip upgrade and rollback. A release change selects one account. The legacy bulk unit upgrade skips accounts pinned to catalog releases.
 
 An active basic agent must finish its running turn before its release changes. If it is busy, let the turn finish and retry. For a Personal Agent binary change, arrange an operator maintenance window, ensure the conversation and background work are saved, suspend that account and perform the explicit release change. Verify resume, history and native login afterwards. A release with a different data schema needs a separate backed-up migration. Merely starting an older binary on a changed volume cannot recover incompatible data.
 
-For a host binary rollback, consult the saved host-state version. New managed-release records can require a newer reader. Stop management, keep the current state and volumes intact, and use a compatible binary or restore the matched pre-upgrade snapshot in an isolated recovery installation. Replaying old metadata onto a live system with new conversations or accounts can lose changes. Prefer per-instance release rollback when the host is healthy.
+For a host binary rollback, consult the saved host-state version. Creating or adopting the first catalog-managed instance writes host state format v5. Keep a pre-adoption state snapshot when the previous binary reads v2, v3 or v4. Stop management, keep the current state and volumes intact, and use a compatible binary or restore the matched pre-upgrade snapshot in an isolated recovery installation. Replaying old metadata onto a live system with new conversations or accounts can lose changes. Prefer per-instance release rollback when the host is healthy.
 
 ## Run just one basic agent
 
-For a local service without the control plane, set `ROBOTA_PAAS_RUNTIME_IMAGE` to the verified runtime tag. Create a private `agent.env` with `ROBOTA_AGENT_TOKEN` (at least 32 random bytes encoded as base64url), `ROBOTA_AGENT_MODEL`, `ROBOTA_AGENT_API_KEY`, and optionally `ROBOTA_AGENT_BASE_URL` and one-line `ROBOTA_AGENT_RECIPE_JSON`. Run `docker compose -f compose.standalone.yaml up -d --pull never` then access port 7360 on the Linux host's loopback interface. Use the instance bearer only from a trusted backend. Its named volume stores conversations and approvals. The managed project API, quota and project ticket issuer are provided by the control plane.
+For a local service without the control plane, set `ROBOTA_AGENT_IMAGE` to the verified runtime tag, `ROBOTA_AGENT_MODEL` to the selected model ID and `ROBOTA_AGENT_RECIPE_JSON` to a one-line recipe (use `{}` for a plain agent). Write a random base64url instance bearer of at least 32 bytes and the provider API key into separate private files readable by container uid 1000, and set `ROBOTA_AGENT_TOKEN_PATH` and `ROBOTA_AGENT_API_KEY_PATH` to their paths on the Linux host. Set `ROBOTA_AGENT_BASE_URL` when using an approved compatible relay. Run `docker compose -f compose.standalone.yaml up -d --pull never`, then access port 7360 on that host's loopback interface. Use the instance bearer only from a trusted backend. Its named volume stores conversations and approvals. The managed project API, quotas and ticket issuer are provided by the control plane.
