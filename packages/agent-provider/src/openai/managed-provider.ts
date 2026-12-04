@@ -119,8 +119,13 @@ export function createManagedOpenAIProvider(
     )
       throw failed();
     const body = init.body;
-    const parsed = JSON.parse(body) as { model?: unknown; stream?: unknown };
+    const parsed = JSON.parse(body) as {
+      model?: unknown;
+      stream?: unknown;
+      tools?: { function: { name: string } }[];
+    };
     if (parsed.model !== model) throw failed();
+    op.offered = new Set(parsed.tools?.map((tool) => tool.function.name));
     const binding = {
       scope: op.executionId ?? op.id,
       credential: apiKey,
@@ -200,7 +205,7 @@ export function createManagedOpenAIProvider(
     const op = {
       id: randomUUID(),
       executionId,
-      offered: new Set(chat?.tools?.map((tool) => tool.name)),
+      offered: new Set<string>(),
       admitted: false,
       settled: false,
       reply: new ManagedReply(),
