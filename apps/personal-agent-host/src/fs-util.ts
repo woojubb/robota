@@ -13,7 +13,7 @@ export async function ensurePrivateDir(dir: string): Promise<void> {
   await chmod(dir, PRIVATE_DIR_MODE);
 }
 
-async function syncDirectory(dir: string): Promise<void> {
+export async function syncDirectory(dir: string, strict = false): Promise<void> {
   try {
     const handle = await open(dir, 'r');
     try {
@@ -21,7 +21,8 @@ async function syncDirectory(dir: string): Promise<void> {
     } finally {
       await handle.close();
     }
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     // Some filesystems cannot sync a directory; the rename itself is already atomic.
   }
 }
@@ -31,6 +32,7 @@ export async function writeFileAtomic(
   path: string,
   data: string,
   mode: number = PRIVATE_FILE_MODE,
+  strictDirectorySync = false,
 ): Promise<void> {
   const temp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   const handle = await open(temp, 'wx', mode);
@@ -50,7 +52,7 @@ export async function writeFileAtomic(
     await unlink(temp).catch(() => undefined);
     throw error;
   }
-  await syncDirectory(dirname(path));
+  await syncDirectory(dirname(path), strictDirectorySync);
 }
 
 /** Refuses a file that group or others can touch. Skipped where the platform has no such modes. */

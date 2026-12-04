@@ -13,7 +13,7 @@ staging=$(mktemp -d "${output}.tmp.XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 roles=(host runtime personal guard proxy)
 script_dir=$(cd "$(dirname "$0")" && pwd)
-for file in README.md load-images.sh compose.paas.yaml compose.fresh.yaml compose.standalone.yaml init-project.mjs chat.mjs verify-releases.mjs verify-personal-history.mjs fixture-model.mjs; do
+for file in README.md load-images.sh compose.paas.yaml compose.fresh.yaml compose.standalone.yaml init-project.mjs chat.mjs creation-intent.mjs verify-creation.mjs verify-releases.mjs verify-personal-history.mjs fixture-model.mjs; do
   cp "$script_dir/$file" "$staging/"
 done
 for file in compose.yaml proxy.Caddyfile proxy-start.sh example.env; do
