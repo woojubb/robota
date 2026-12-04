@@ -3,9 +3,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-const [inventory, destination, model] = process.argv.slice(2);
-if (process.argv.length !== 5 || !model || model.length > 128 || /[\r\n]/u.test(model)) {
-  throw new Error('Usage: node init-project.mjs images.tsv NEW_POLICY_DIRECTORY MODEL');
+const [inventory, destination, model, baseUrl] = process.argv.slice(2);
+if (![5, 6].includes(process.argv.length) || !model || model.length > 128 || /[\r\n]/u.test(model)) {
+  throw new Error('Usage: node init-project.mjs images.tsv NEW_POLICY_DIRECTORY MODEL [HTTPS_RELAY_BASE_URL]');
+}
+if (baseUrl !== undefined) {
+  const url = URL.canParse(baseUrl) && new URL(baseUrl);
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
+    throw new Error('Supply an HTTPS relay base URL without credentials, a query or a fragment.');
+  }
 }
 const roles = new Map();
 for (const row of (await readFile(inventory, 'utf8')).trimEnd().split('\n')) {
@@ -64,7 +70,7 @@ await store(
           releases: ['basic@1', 'docs-helper@1'],
           templates: ['basic@1'],
           maxInstances: 8,
-          provider: { type: 'openai', model },
+          provider: { type: 'openai', model, ...(baseUrl && { baseUrl }) },
           keySource: 'account',
           apiKeyFile: '/run/robota-projects/provider.key',
         },
