@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { pinDefinition } from './releases.js';
 import { startProjectApi } from './project-api/server.js';
-import { PROJECTS_SETTING } from './project-api/projects.js';
+import { PROJECTS_SETTING, readProjects } from './project-api/projects.js';
 import { adminPaths } from './admin/paths.js';
 import { createAdminServer, type IAdminServerDeps } from './admin/server.js';
 import { bindAdminSocket } from './admin/socket.js';
@@ -215,10 +215,16 @@ export async function startServe(
     const spool = await Spool.open(config.stateDir);
     await spool.clear();
     plane = new ControlPlane({ config, store, secrets, audit, runtime, proxy, spool });
+    const policy = env[PROJECTS_SETTING];
+    if (policy) {
+      const projects = await readProjects(policy);
+      await plane.protectCreationProjects(
+        projects.filter((p) => p.creationMode === 'operations').map((p) => p.id),
+      );
+    }
     const recovered = await plane.recover();
     if (recovered.length > 0) log(`recovered unfinished accounts: ${recovered.join(', ')}`);
     await reconcileOnce();
-    const policy = env[PROJECTS_SETTING];
     if (policy)
       closeProjects = await startProjectApi(
         policy,

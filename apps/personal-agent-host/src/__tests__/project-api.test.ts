@@ -1,8 +1,9 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ControlPlane } from '../control-plane.js';
 import { cleanTempDirs, tempDir } from './harness.js';
 import { startHost, stopHosts } from './admin-harness.js';
 
@@ -288,4 +289,204 @@ it('loads only the provider credential bound to the requested instance and prese
     );
     expect(await call(a, 'PUT', path, { release: 'docs@1' })).toEqual(created);
   }
+});
+
+async function strictProject() {
+  const host = await launch();
+  const project = host.projects[0];
+  const strict = {
+    ...project,
+    apiKeyFile: undefined,
+    apiKeyDirectory: host.dir,
+    creationMode: 'operations',
+  };
+  const setPolicy = () =>
+    writeFile(host.policy, JSON.stringify({ version: 2, projects: [strict, host.projects[1]] }));
+  await setPolicy();
+  const binding = createHash('sha256')
+    .update(JSON.stringify([project.id, 'workspace', 'support']))
+    .digest('hex');
+  const make = (slotGeneration = 1) => {
+    const operationId = randomUUID();
+    const key = randomBytes(32).toString('base64url');
+    const ownerGeneration = randomUUID();
+    const credentialVersion = randomUUID();
+    const release = 'docs@1';
+    const fields = [
+      project.id,
+      'workspace',
+      'support',
+      operationId,
+      slotGeneration,
+      ownerGeneration,
+      credentialVersion,
+      release,
+    ];
+    const keyProof = createHmac('sha256', key)
+      .update(JSON.stringify(['robota-create-key-v1', ...fields]))
+      .digest('hex');
+    return {
+      operationId,
+      key,
+      file: join(host.dir, `${binding}.${operationId}.${credentialVersion}.key`),
+      path: host.base + '/creation-operations/' + operationId,
+      body: { slotGeneration, ownerGeneration, credentialVersion, release, keyProof },
+      intentDigest: createHash('sha256')
+        .update(JSON.stringify(['robota-create-intent-v1', ...fields, keyProof]))
+        .digest('hex'),
+    };
+  };
+  return { ...host, make, strict, setPolicy };
+}
+
+it('persists cancellation before prepare, preserves receipt after restart and fences legacy creation', async () => {
+  const { make, call, a, b, base, host, dir, extra, policy, projects } = await strictProject();
+  const first = make();
+  expect((await call(a, 'GET', first.path)).status).toBe(404);
+  const cancelled = await call(a, 'PUT', first.path + '/cancellation', first.body);
+  expect(cancelled.status).toBe(200);
+  expect(cancelled.data).toMatchObject({
+    status: 'cancelled',
+    intentDigest: first.intentDigest,
+    operationId: first.operationId,
+  });
+  expect(cancelled.data).not.toHaveProperty('keyProof');
+  expect(await call(a, 'PUT', first.path, first.body)).toEqual(cancelled);
+  expect(await call(a, 'POST', first.path + '/execute', first.body)).toEqual(cancelled);
+  expect(
+    (
+      await call(a, 'PUT', first.path + '/cancellation', {
+        ...first.body,
+        ownerGeneration: randomUUID(),
+      })
+    ).status,
+  ).toBe(409);
+  expect((await call(b, 'GET', first.path)).status).not.toBe(200);
+  expect((await call(a, 'GET', base)).status).toBe(404);
+  await host.host.stop();
+  await writeFile(policy, JSON.stringify({ version: 1, projects }));
+  await startHost({ dir, extra, runtime: host.runtime });
+  expect(await call(a, 'GET', first.path)).toEqual(cancelled);
+  expect(
+    (await call(a, 'PUT', base, { release: 'docs@1', requireStagedKey: true })).status,
+  ).not.toBe(200);
+  expect((await call(b, 'PUT', base, { release: 'docs@1' })).status).toBe(200);
+});
+
+it('rejects substituted staging and returns one committed receipt across retries and late cancellation', async () => {
+  const { make, call, a, b, base, host } = await strictProject();
+  const op = make();
+  expect((await call(a, 'PUT', op.path, op.body)).data.status).toBe('prepared');
+  expect((await call(a, 'POST', op.path + '/execute', op.body)).status).toBe(409);
+  await writeFile(op.file, randomBytes(32).toString('hex'), { mode: 0o600 });
+  expect((await call(a, 'POST', op.path + '/execute', op.body)).status).toBe(409);
+  expect((await call(a, 'GET', op.path)).data.status).toBe('prepared');
+  await writeFile(op.file, op.key);
+  const [one, two] = await Promise.all([
+    call(a, 'POST', op.path + '/execute', op.body),
+    call(a, 'POST', op.path + '/execute', op.body),
+  ]);
+  expect(one.status).toBe(200);
+  expect(one.data).toMatchObject({ status: 'committed', intentDigest: op.intentDigest });
+  expect(two).toEqual(one);
+  await unlink(op.file);
+  expect(await call(a, 'PUT', op.path + '/cancellation', op.body)).toEqual(one);
+  expect(await call(a, 'POST', op.path + '/execute', op.body)).toEqual(one);
+  expect((await call(a, 'GET', base + '/attestation')).data).toMatchObject({
+    instanceGeneration: one.data.instanceGeneration,
+    credentialGeneration: one.data.credentialGeneration,
+  });
+  expect((await call(b, 'GET', base)).status).toBe(404);
+  expect(JSON.stringify(one.data)).not.toContain(op.key);
+  expect(await host.audit()).not.toContain(op.key);
+});
+
+it('retires a vacant generation and rejects old creates and repeated advancement', async () => {
+  const { make, call, a, base } = await strictProject();
+  const cancelled = make();
+  const late = make();
+  const slot = base + '/creation-slot';
+  expect((await call(a, 'GET', slot)).data.slotGeneration).toBe(1);
+  expect((await call(a, 'PUT', cancelled.path + '/cancellation', cancelled.body)).data.status).toBe(
+    'cancelled',
+  );
+  expect(
+    (await call(a, 'POST', slot + '/advance', { expectedGeneration: 1 })).data.slotGeneration,
+  ).toBe(2);
+  expect((await call(a, 'POST', slot + '/advance', { expectedGeneration: 1 })).status).toBe(409);
+  expect((await call(a, 'PUT', late.path, late.body)).status).toBe(409);
+  const next = make(2);
+  expect((await call(a, 'PUT', next.path, next.body)).data.status).toBe('prepared');
+  expect((await call(a, 'PUT', cancelled.path, cancelled.body)).data.status).toBe('cancelled');
+});
+
+it('keeps an unconfirmed runtime dispatch pending on every socket replay after restart', async () => {
+  const { make, call, a, base, host, dir, extra } = await strictProject();
+  const op = make();
+  expect((await call(a, 'PUT', op.path, op.body)).data.status).toBe('prepared');
+  await writeFile(op.file, op.key, { mode: 0o600 });
+  host.runtime.failNext('start');
+  const observed = await call(a, 'POST', op.path + '/execute', op.body);
+  expect(observed.status).toBe(202);
+  expect(observed.data).toMatchObject({
+    intentDigest: op.intentDigest,
+    status: 'recovery_required',
+  });
+  expect(observed.data).not.toHaveProperty('instanceGeneration');
+  expect(await call(a, 'PUT', op.path + '/cancellation', op.body)).toEqual(observed);
+  await host.host.stop();
+  await startHost({ dir, extra, runtime: host.runtime });
+  expect(await call(a, 'GET', op.path)).toEqual(observed);
+  expect(await call(a, 'POST', op.path + '/execute', op.body)).toEqual(observed);
+  expect(
+    (await call(a, 'POST', base + '/creation-slot/advance', { expectedGeneration: 1 })).status,
+  ).toBe(409);
+});
+
+it('rechecks a rotated project token inside the command that would retire a slot or cancel a creation', async () => {
+  const h = await strictProject();
+  const op = h.make();
+  const nextToken = randomBytes(32).toString('base64url');
+  const rotate = () =>
+    writeFile(
+      h.policy,
+      JSON.stringify({
+        version: 2,
+        projects: [
+          { ...h.strict, tokenHash: createHash('sha256').update(nextToken).digest('hex') },
+          h.projects[1],
+        ],
+      }),
+    );
+  await h.call(h.a, 'GET', h.base + '/creation-slot');
+  const cancel = ControlPlane.prototype.cancelCreation;
+  const trackCancel = vi
+    .spyOn(ControlPlane.prototype, 'cancelCreation')
+    .mockImplementationOnce(async function (this: ControlPlane, ...args) {
+      await rotate();
+      return cancel.apply(this, args);
+    });
+  try {
+    expect((await h.call(h.a, 'PUT', op.path + '/cancellation', op.body)).status).toBe(403);
+  } finally {
+    trackCancel.mockRestore();
+  }
+  expect((await h.call(nextToken, 'GET', op.path)).status).toBe(404);
+  await h.setPolicy();
+  const advance = ControlPlane.prototype.advanceCreationSlot;
+  const trackAdvance = vi
+    .spyOn(ControlPlane.prototype, 'advanceCreationSlot')
+    .mockImplementationOnce(async function (this: ControlPlane, ...args) {
+      await rotate();
+      return advance.apply(this, args);
+    });
+  try {
+    expect(
+      (await h.call(h.a, 'POST', h.base + '/creation-slot/advance', { expectedGeneration: 1 }))
+        .status,
+    ).toBe(403);
+  } finally {
+    trackAdvance.mockRestore();
+  }
+  expect((await h.call(nextToken, 'GET', h.base + '/creation-slot')).data.slotGeneration).toBe(1);
 });

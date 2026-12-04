@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import type { KeySource } from '../accounts/types.js';
+import { PROVIDER_REVISION, type KeySource } from '../accounts/types.js';
 import { validateApiKey, validateProvider } from '../accounts/validate.js';
 import { HostError } from '../errors.js';
 import { isNotFound } from '../fs-util.js';
@@ -12,7 +12,8 @@ export const PROJECTS_SETTING = 'ROBOTA_AGENT_PROJECTS_FILE';
 export const NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/u;
 const DIGEST = /^[a-f0-9]{64}$/u;
 
-interface IProject {
+export interface IProject {
+  creationMode?: 'operations';
   id: string;
   tokenHash: string;
   releases: string[];
@@ -45,7 +46,7 @@ async function privateText(path: string, maxBytes: number): Promise<string> {
   }
 }
 
-function parseProject(value: unknown): IProject {
+function parseProject(value: unknown, version: number): IProject {
   const {
     id,
     tokenHash,
@@ -55,6 +56,7 @@ function parseProject(value: unknown): IProject {
     keySource,
     apiKeyFile,
     apiKeyDirectory,
+    creationMode,
     templates = [],
   } = fields(value);
   if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,30}$/u.test(id)) invalid();
@@ -73,6 +75,14 @@ function parseProject(value: unknown): IProject {
   if (typeof maxInstances !== 'number' || !Number.isSafeInteger(maxInstances) || maxInstances < 1)
     invalid();
   if (keySource !== 'account' && keySource !== 'operator' && keySource !== 'none') invalid();
+  if (
+    creationMode !== undefined &&
+    (version !== 2 ||
+      creationMode !== 'operations' ||
+      keySource !== 'account' ||
+      typeof apiKeyDirectory !== 'string')
+  )
+    invalid();
   const bindings = [apiKeyFile, apiKeyDirectory].filter((p) => p !== undefined);
   if (
     bindings.length !== (keySource === 'account' ? 1 : 0) ||
@@ -87,6 +97,7 @@ function parseProject(value: unknown): IProject {
     maxInstances,
     provider: validateProvider(provider),
     keySource,
+    ...(creationMode === 'operations' && { creationMode }),
     ...(typeof apiKeyFile === 'string' && { apiKeyFile }),
     ...(typeof apiKeyDirectory === 'string' && { apiKeyDirectory }),
   };
@@ -95,8 +106,8 @@ function parseProject(value: unknown): IProject {
 /** Reopen on each request so an atomic policy replacement also revokes removed project tokens. */
 export async function readProjects(path: string): Promise<IProject[]> {
   const { version, projects } = fields(JSON.parse(await privateText(path, 256 * 1024)));
-  if (version !== 1 || !Array.isArray(projects)) invalid();
-  const entries = projects.map(parseProject);
+  if ((version !== 1 && version !== 2) || !Array.isArray(projects)) invalid();
+  const entries = projects.map((project) => parseProject(project, version));
   if (
     new Set(entries.map((p) => p.id)).size !== entries.length ||
     new Set(entries.map((p) => p.tokenHash)).size !== entries.length
@@ -118,6 +129,40 @@ export async function projectProviderKey(
     return validateApiKey((await privateText(path, 8192)).trim());
   } catch (error) {
     if (isNotFound(error)) return undefined;
+    throw error;
+  }
+}
+
+/** Files are installed by the trusted service broker with exclusive creation on the engine host. */
+export async function creationProviderKey(
+  project: IProject,
+  binding: string,
+  operationId: string,
+  credentialVersion: string,
+): Promise<string> {
+  if (
+    project.creationMode !== 'operations' ||
+    !project.apiKeyDirectory ||
+    !DIGEST.test(binding) ||
+    !PROVIDER_REVISION.test(operationId) ||
+    !PROVIDER_REVISION.test(credentialVersion)
+  )
+    invalid();
+  try {
+    const key = validateApiKey(
+      (
+        await privateText(
+          join(project.apiKeyDirectory, `${binding}.${operationId}.${credentialVersion}.key`),
+          8192,
+        )
+      ).trim(),
+    );
+    if (Buffer.byteLength(key) < 32)
+      throw new HostError('conflict', 'The staged creation credential is unavailable');
+    return key;
+  } catch (error) {
+    if (isNotFound(error))
+      throw new HostError('conflict', 'The staged creation credential is unavailable');
     throw error;
   }
 }

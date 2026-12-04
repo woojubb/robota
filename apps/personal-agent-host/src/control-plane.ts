@@ -14,6 +14,12 @@ import {
 } from './accounts/secret-store.js';
 import type { AccountStore } from './accounts/store.js';
 import {
+  creationBinding,
+  type ICreationIntent,
+  type ICreationOperation,
+} from './accounts/creation-operation.js';
+import { ProjectCreations } from './project-creations.js';
+import {
   pinDefinition,
   PROJECT_BINDING,
   PROJECT_ID,
@@ -21,7 +27,12 @@ import {
   type IAgentRelease,
   type AgentContract,
 } from './releases.js';
-import { type IAccountRecord, type KeySource, PROVIDER_REVISION } from './accounts/types.js';
+import {
+  type IAccountRecord,
+  type IAddAccountInput,
+  type KeySource,
+  PROVIDER_REVISION,
+} from './accounts/types.js';
 import {
   backendRefusal,
   hostnameFor,
@@ -73,20 +84,7 @@ export interface IControlPlaneDeps {
   backoff?: IBackoff;
 }
 
-export interface IAddAccountInput {
-  id: string;
-  /** The host's own backend when absent. */
-  backend?: RuntimeBackend;
-  release?: string;
-  projectBinding?: string;
-  projectId?: string;
-  maxProjectAccounts?: number;
-  provider: IProviderInfo;
-  keySource: KeySource;
-  /** Required to create an account with `keySource: 'account'`; never returned. */
-  apiKey?: string;
-  limits?: Partial<IUnitLimits>;
-}
+export type { IAddAccountInput } from './accounts/types.js';
 
 export interface IChangeProviderInput {
   provider: IProviderInfo;
@@ -247,8 +245,17 @@ export class ControlPlane {
   private auditFailures = 0;
   private lastAuditFailure: string | null = null;
   private readonly reconciler: Reconciler;
+  private readonly creations: ProjectCreations;
 
   constructor(private readonly deps: IControlPlaneDeps) {
+    this.creations = new ProjectCreations({
+      store: deps.store,
+      runtime: deps.runtime,
+      secrets: deps.secrets,
+      timestamp: (minimum) => this.timestamp(minimum),
+      catalogRelease: (id) => this.catalogRelease(id),
+      create: (input, operation) => this.provisionUnlocked('add', input, operation),
+    });
     this.reconciler = new Reconciler({
       config: deps.config,
       store: deps.store,
@@ -307,10 +314,12 @@ export class ControlPlane {
     account: string | null,
     actor: string,
     task: () => Promise<T>,
+    authenticate?: () => Promise<void>,
   ): Promise<T> {
     return this.exclusive(async () => {
       this.known = [];
       try {
+        if (authenticate) await authenticate();
         const result = await task();
         await this.deps.audit
           .append({ actor, command: name, account, result: 'ok', reason: null })
@@ -355,6 +364,8 @@ export class ControlPlane {
   }
 
   private requireNoProviderOperation(id: string): void {
+    if (this.creations.pendingAccount(id))
+      throw new HostError('busy', 'Project instance creation is in progress');
     if (this.deps.store.get(id)?.releaseDrain)
       throw new HostError('busy', 'Release recovery is in progress');
     const busy = this.deps.store
@@ -508,7 +519,9 @@ export class ControlPlane {
 
   private async pruneProviderKeys(actor: string): Promise<void> {
     try {
-      await this.deps.secrets.pruneUnusedAccountKeys(this.deps.store.list());
+      await this.deps.secrets.pruneUnusedAccountKeys(this.deps.store.list(), (id) =>
+        this.creations.protectsUnboundId(id),
+      );
     } catch (error) {
       await this.deps.audit
         .append({
@@ -530,9 +543,11 @@ export class ControlPlane {
       await this.deps.runtime.recoverProviderChecks();
       await this.recoverReleaseDrains();
       await this.recoverProviderOperations();
+      await this.creations.recoverPending();
       const recovered: string[] = [];
       for (const record of this.deps.store.list()) {
         if (record.state !== 'provisioning' && record.state !== 'deleting') continue;
+        if (this.creations.pendingAccount(record.id)) continue;
         try {
           await this.removeEverything(record);
           recovered.push(record.id);
@@ -564,183 +579,365 @@ export class ControlPlane {
     return this.provisionAccount('add', input, actor);
   }
 
-  ensureAccount(input: IAddAccountInput, actor = DEFAULT_ACTOR): Promise<IAccountView> {
-    return this.provisionAccount('ensure-account', input, actor);
+  ensureAccount(
+    input: IAddAccountInput,
+    actor = DEFAULT_ACTOR,
+    authorizeNew?: () => Promise<void>,
+  ): Promise<IAccountView> {
+    return this.provisionAccount('ensure-account', input, actor, authorizeNew);
   }
 
   private provisionAccount(
     command: 'add' | 'ensure-account',
     input: IAddAccountInput,
     actor: string,
+    authorizeNew?: () => Promise<void>,
   ): Promise<IAccountView> {
     const id = typeof input?.id === 'string' ? input.id : null;
     return this.command(command, id, actor, async () => {
-      this.track(input.apiKey);
-      const accountId = validateAccountId(input.id);
-      const stored = this.deps.store.get(accountId);
-      const bound =
-        input.projectBinding !== undefined ||
-        input.projectId !== undefined ||
-        input.maxProjectAccounts !== undefined;
-      if (
-        bound &&
-        (typeof input.projectId !== 'string' ||
-          !PROJECT_ID.test(input.projectId) ||
-          typeof input.projectBinding !== 'string' ||
-          !PROJECT_BINDING.test(input.projectBinding) ||
-          !Number.isSafeInteger(input.maxProjectAccounts) ||
-          (input.maxProjectAccounts ?? 0) <= 0 ||
-          !input.release)
-      ) {
-        throw new HostError('invalid-input', 'Invalid project instance binding or quota');
-      }
-      if (
-        stored &&
-        (stored.projectBinding !== input.projectBinding ||
-          stored.projectId !== input.projectId ||
-          (stored.release?.current.id !== input.release &&
-            !(stored.legacyPersonal && input.release === undefined)))
-      )
-        throw new HostError('conflict', 'Account exists with a different release or owner');
-      if (
-        !stored &&
-        bound &&
-        this.deps.store.list().filter((entry) => entry.projectId === input.projectId).length >=
-          (input.maxProjectAccounts ?? 0)
-      )
-        throw new HostError('refused', 'Project instance limit reached');
-      const existing = command === 'ensure-account' ? stored : undefined;
-      if (existing?.state === 'provisioning' || existing?.state === 'deleting') {
-        throw new HostError('busy', `Account ${accountId} is ${existing.state}`);
-      }
-      const requested = input.backend === undefined ? undefined : validateBackend(input.backend);
-      const containerRefusal = new HostError(
-        'refused',
-        `The container backend is not allowed for accounts; set ${ALLOW_CONTAINER_SETTING}=true to allow it`,
-      );
-      if (!existing && requested === 'container' && !this.deps.config.allowContainer) {
-        throw containerRefusal;
-      }
-      const provider = validateProvider(input.provider);
-      const keySource = validateKeySource(input.keySource);
-      if (keySource === 'account') {
-        if (!existing || input.apiKey !== undefined) validateApiKey(input.apiKey);
-      } else if (input.apiKey !== undefined) {
-        throw new HostError(
-          'invalid-input',
-          'A model key is only accepted with key source account',
-        );
-      }
-      if (!existing && keySource === 'operator' && !(await this.deps.secrets.hasOperatorKey())) {
-        throw new HostError(
-          'refused',
-          'Key source operator needs the operator-wide key to be set first',
-        );
-      }
-      const limits = validateLimits({
-        ...(existing?.limits ?? this.deps.config.defaultLimits),
-        ...input.limits,
-      });
-      if (existing) {
-        if (
-          (requested !== undefined && existing.backend !== requested) ||
-          existing.provider.type !== provider.type ||
-          existing.provider.model !== provider.model ||
-          existing.provider.baseUrl !== provider.baseUrl ||
-          existing.keySource !== keySource ||
-          existing.limits.memoryMb !== limits.memoryMb ||
-          existing.limits.cpus !== limits.cpus ||
-          existing.limits.pids !== limits.pids
-        ) {
-          throw new HostError(
-            'conflict',
-            `Account ${accountId} already exists with different settings`,
-          );
-        }
-        if (bound && keySource === 'account' && input.apiKey !== undefined) {
-          const storedKey = await this.deps.secrets.readAccountKey(
-            accountId,
-            existing.providerRevision,
-          );
-          if (!storedKey || !credentialsEqual(storedKey, input.apiKey))
-            throw new HostError(
-              'conflict',
-              'Staged credential does not match the existing instance',
-            );
-        }
-        return this.provisionView(existing, input);
-      }
-      if (stored) {
-        throw new HostError('conflict', `An account named ${accountId} already exists`);
-      }
-      this.requireNoProviderOperation(accountId);
-      const description = await this.deps.runtime.describe();
-      if (requested !== undefined && description.backend !== requested) {
-        throw new HostError(
-          'refused',
-          `This host runs the ${description.backend} backend, not ${requested}`,
-        );
-      }
-      const backend = description.backend;
-      if (backend === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
+      if (authorizeNew && !this.deps.store.get(validateAccountId(input.id))) await authorizeNew();
+      return this.provisionView(await this.provisionUnlocked(command, input), input);
+    });
+  }
 
-      const release =
-        input.release === undefined ? undefined : await this.catalogRelease(input.release);
+  private async provisionUnlocked(
+    command: 'add' | 'ensure-account',
+    input: IAddAccountInput,
+    operation?: ICreationOperation,
+  ): Promise<IAccountRecord> {
+    this.track(input.apiKey);
+    const accountId = validateAccountId(input.id);
+    const stored = this.deps.store.get(accountId);
+    if (!stored && !operation) this.creations.checkLegacyCreate(input);
+    if (operation && stored) throw new HostError('conflict', 'The slot already has an account');
+    const bound =
+      input.projectBinding !== undefined ||
+      input.projectId !== undefined ||
+      input.maxProjectAccounts !== undefined;
+    if (
+      bound &&
+      (typeof input.projectId !== 'string' ||
+        !PROJECT_ID.test(input.projectId) ||
+        typeof input.projectBinding !== 'string' ||
+        !PROJECT_BINDING.test(input.projectBinding) ||
+        !Number.isSafeInteger(input.maxProjectAccounts) ||
+        (input.maxProjectAccounts ?? 0) <= 0 ||
+        !input.release)
+    ) {
+      throw new HostError('invalid-input', 'Invalid project instance binding or quota');
+    }
+    if (
+      stored &&
+      (stored.projectBinding !== input.projectBinding ||
+        stored.projectId !== input.projectId ||
+        (stored.release?.current.id !== input.release &&
+          !(stored.legacyPersonal && input.release === undefined)))
+    )
+      throw new HostError('conflict', 'Account exists with a different release or owner');
+    if (
+      !stored &&
+      bound &&
+      this.deps.store.list().filter((entry) => entry.projectId === input.projectId).length >=
+        (input.maxProjectAccounts ?? 0)
+    )
+      throw new HostError('refused', 'Project instance limit reached');
+    const existing = command === 'ensure-account' ? stored : undefined;
+    if (existing?.state === 'provisioning' || existing?.state === 'deleting') {
+      throw new HostError('busy', `Account ${accountId} is ${existing.state}`);
+    }
+    const requested = input.backend === undefined ? undefined : validateBackend(input.backend);
+    const containerRefusal = new HostError(
+      'refused',
+      `The container backend is not allowed for accounts; set ${ALLOW_CONTAINER_SETTING}=true to allow it`,
+    );
+    if (!existing && requested === 'container' && !this.deps.config.allowContainer) {
+      throw containerRefusal;
+    }
+    const provider = validateProvider(input.provider);
+    const keySource = validateKeySource(input.keySource);
+    if (keySource === 'account') {
+      if (!existing || input.apiKey !== undefined) validateApiKey(input.apiKey);
+    } else if (input.apiKey !== undefined) {
+      throw new HostError('invalid-input', 'A model key is only accepted with key source account');
+    }
+    if (!existing && keySource === 'operator' && !(await this.deps.secrets.hasOperatorKey())) {
+      throw new HostError(
+        'refused',
+        'Key source operator needs the operator-wide key to be set first',
+      );
+    }
+    const limits = validateLimits({
+      ...(existing?.limits ?? this.deps.config.defaultLimits),
+      ...input.limits,
+    });
+    if (existing) {
       if (
-        release?.contract === 'basic-v1' &&
-        (provider.type !== 'openai' || !provider.model || keySource === 'none')
+        (requested !== undefined && existing.backend !== requested) ||
+        existing.provider.type !== provider.type ||
+        existing.provider.model !== provider.model ||
+        existing.provider.baseUrl !== provider.baseUrl ||
+        existing.keySource !== keySource ||
+        existing.limits.memoryMb !== limits.memoryMb ||
+        existing.limits.cpus !== limits.cpus ||
+        existing.limits.pids !== limits.pids
+      ) {
+        throw new HostError(
+          'conflict',
+          `Account ${accountId} already exists with different settings`,
+        );
+      }
+      if (bound && keySource === 'account' && input.apiKey !== undefined) {
+        const storedKey = await this.deps.secrets.readAccountKey(
+          accountId,
+          existing.providerRevision,
+        );
+        if (!storedKey || !credentialsEqual(storedKey, input.apiKey))
+          throw new HostError('conflict', 'Staged credential does not match the existing instance');
+      }
+      return existing;
+    }
+    if (stored) {
+      throw new HostError('conflict', `An account named ${accountId} already exists`);
+    }
+    this.requireNoProviderOperation(accountId);
+    const description = await this.deps.runtime.describe(operation ? { repair: false } : undefined);
+    if (operation && description.guard.state !== 'verified')
+      throw new HostError('guard-unverified', 'Project creation requires a verified network guard');
+    if (requested !== undefined && description.backend !== requested) {
+      throw new HostError(
+        'refused',
+        `This host runs the ${description.backend} backend, not ${requested}`,
+      );
+    }
+    const backend = description.backend;
+    if (backend === 'container' && !this.deps.config.allowContainer) throw containerRefusal;
+
+    const release =
+      input.release === undefined ? undefined : await this.catalogRelease(input.release);
+    if (
+      release?.contract === 'basic-v1' &&
+      (provider.type !== 'openai' || !provider.model || keySource === 'none')
+    )
+      throw new HostError(
+        'invalid-input',
+        'Basic agents require an OpenAI-compatible provider, a model and a model key source',
+      );
+    if (!release && !this.deps.config.unitImage)
+      throw new HostError('invalid-input', 'This host requires an explicit release');
+    const now = this.accountCreationTime(accountId);
+    const record: IAccountRecord = {
+      id: accountId,
+      hostname: hostnameFor(accountId, this.deps.config.baseDomain),
+      backend,
+      state: 'provisioning',
+      provider,
+      keySource,
+      limits,
+      subnetSlot: this.nextSlot(),
+      ...(release && { release: { current: release, revision: randomUUID() } }),
+      ...(input.projectId && {
+        projectId: input.projectId,
+        projectBinding: input.projectBinding,
+      }),
+      imageId:
+        release?.imageId ?? (await this.deps.runtime.resolveImage(this.deps.config.unitImage)),
+      createdAt: now,
+      updatedAt: now,
+    };
+    let executing: ICreationOperation | undefined;
+    if (operation) {
+      if (release?.contract !== 'basic-v1' || !record.release)
+        throw new HostError('conflict', 'The selected creation release is unavailable');
+      executing = {
+        ...operation,
+        status: 'executing',
+        accountCreatedAt: record.createdAt,
+        releaseRevision: record.release.revision,
+        updatedAt: this.timestamp(Date.parse(operation.updatedAt)),
+      };
+      await this.deps.store.putCreationOperation(executing, record);
+    } else {
+      await this.deps.store.put(record);
+    }
+    const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
+    let active: IAccountRecord;
+    try {
+      if (executing) {
+        executing = { ...executing, runtimeDispatched: true };
+        // Persist the point of no automatic compensation before changing secrets or runtime objects.
+        await this.deps.store.putCreationOperation(executing);
+      }
+      if (release?.contract === 'basic-v1') await this.deps.secrets.createAgentToken(accountId);
+      await this.deps.runtime.provision(spec);
+      if (keySource === 'account')
+        await this.deps.secrets.writeAccountKey(accountId, input.apiKey ?? '');
+      if (executing) await this.deps.secrets.syncForCreation();
+      await this.requireGuard(record);
+      const secrets = await this.deps.secrets.resolve(record);
+      this.track(secrets.modelApiKey);
+      this.track(secrets.agentToken);
+      if (
+        executing &&
+        (!secrets.modelApiKey ||
+          !input.apiKey ||
+          !credentialsEqual(secrets.modelApiKey, input.apiKey))
       )
         throw new HostError(
-          'invalid-input',
-          'Basic agents require an OpenAI-compatible provider, a model and a model key source',
+          'conflict',
+          'The provisioned credential differs from the committed key',
         );
-      if (!release && !this.deps.config.unitImage)
-        throw new HostError('invalid-input', 'This host requires an explicit release');
-      const now = this.accountCreationTime(accountId);
-      const record: IAccountRecord = {
-        id: accountId,
-        hostname: hostnameFor(accountId, this.deps.config.baseDomain),
-        backend,
-        state: 'provisioning',
-        provider,
-        keySource,
-        limits,
-        subnetSlot: this.nextSlot(),
-        ...(release && { release: { current: release, revision: randomUUID() } }),
-        ...(input.projectId && {
-          projectId: input.projectId,
-          projectBinding: input.projectBinding,
-        }),
-        imageId:
-          release?.imageId ?? (await this.deps.runtime.resolveImage(this.deps.config.unitImage)),
-        createdAt: now,
-        updatedAt: now,
+      await this.deps.runtime.start(spec, secrets);
+      active = {
+        ...record,
+        state: 'active',
+        updatedAt: this.timestamp(Date.parse(record.createdAt)),
       };
-      await this.deps.store.put(record);
-      const spec = unitSpecOf(record, this.deps.config, this.deps.store.installId);
-      let active: IAccountRecord;
-      try {
-        if (release?.contract === 'basic-v1') await this.deps.secrets.createAgentToken(accountId);
-        await this.deps.runtime.provision(spec);
-        if (keySource === 'account')
-          await this.deps.secrets.writeAccountKey(accountId, input.apiKey ?? '');
-        await this.requireGuard(record);
-        const secrets = await this.deps.secrets.resolve(record);
-        this.track(secrets.modelApiKey);
-        await this.deps.runtime.start(spec, secrets);
-        active = {
-          ...record,
-          state: 'active',
-          updatedAt: this.timestamp(Date.parse(record.createdAt)),
-        };
+      if (executing) {
+        await this.deps.runtime.inspectBasicGeneration(spec, secrets);
+        const proof = await this.deps.secrets.credentialProof(record, input.apiKey!);
+        // If the final write commits but its acknowledgement is lost, reconcile must refresh the proxy.
+        this.routesFailed = true;
+        await this.deps.store.putCreationOperation(
+          {
+            ...executing,
+            ...proof,
+            status: 'committed',
+            updatedAt: this.timestamp(Date.parse(executing.updatedAt)),
+          },
+          active,
+        );
+      } else {
         await this.applyRoutes(active);
         await this.deps.store.put(active);
-      } catch (error) {
-        await this.rollBack(record);
-        throw error;
       }
-      return this.provisionView(active, input);
-    });
+    } catch (error) {
+      if (operation) throw error;
+      await this.rollBack(record);
+      throw error;
+    }
+    if (operation) await this.applyRoutes();
+    return active;
+  }
+
+  protectCreationProjects(
+    projectIds: string[],
+    actor = DEFAULT_ACTOR,
+    authenticate?: () => Promise<void>,
+  ): Promise<void> {
+    if (projectIds.every((id) => this.deps.store.isCreationProjectProtected(id)))
+      return Promise.resolve();
+    return this.command(
+      'protect-creation-projects',
+      null,
+      actor,
+      () => this.deps.store.protectCreationProjects(projectIds),
+      authenticate,
+    );
+  }
+
+  getCreationSlotGeneration(
+    projectId: string,
+    binding: string,
+    actor = DEFAULT_ACTOR,
+    authenticate?: () => Promise<void>,
+  ): Promise<number> {
+    return this.command(
+      'get-creation-slot',
+      null,
+      actor,
+      async () => {
+        this.creations.requireProject(projectId);
+        return this.deps.store.getCreationSlotGeneration(projectId, binding);
+      },
+      authenticate,
+    );
+  }
+
+  advanceCreationSlot(
+    projectId: string,
+    binding: string,
+    expectedGeneration: number,
+    actor = DEFAULT_ACTOR,
+    authenticate?: () => Promise<void>,
+  ): Promise<number> {
+    return this.command(
+      'advance-creation-slot',
+      null,
+      actor,
+      async () => {
+        this.creations.requireProject(projectId);
+        await this.creations.requireEmpty(binding);
+        return this.deps.store.advanceCreationSlot(projectId, binding, expectedGeneration);
+      },
+      authenticate,
+    );
+  }
+
+  getCreationOperation(
+    projectId: string,
+    operationId: string,
+    binding: string,
+    actor = DEFAULT_ACTOR,
+    authenticate?: () => Promise<void>,
+  ): Promise<ICreationOperation> {
+    return this.command(
+      'get-creation-operation',
+      null,
+      actor,
+      async () => {
+        this.creations.requireProject(projectId);
+        const operation = this.deps.store.getCreationOperation(projectId, operationId);
+        if (!operation || creationBinding(operation) !== binding)
+          throw new HostError('not-found', 'No such creation operation');
+        return operation;
+      },
+      authenticate,
+    );
+  }
+
+  prepareCreation(
+    intent: ICreationIntent,
+    actor = DEFAULT_ACTOR,
+    authorize?: () => Promise<void>,
+    authenticate?: () => Promise<void>,
+  ): Promise<ICreationOperation> {
+    return this.command(
+      'prepare-creation',
+      null,
+      actor,
+      () => this.creations.prepare(intent, authorize),
+      authenticate,
+    );
+  }
+
+  executeCreation(
+    intent: ICreationIntent,
+    input: Omit<IAddAccountInput, 'apiKey'>,
+    readStagedKey: () => Promise<string>,
+    actor = DEFAULT_ACTOR,
+    authenticate?: () => Promise<void>,
+  ): Promise<ICreationOperation> {
+    return this.command(
+      'execute-creation',
+      null,
+      actor,
+      () => this.creations.execute(intent, input, readStagedKey),
+      authenticate,
+    );
+  }
+
+  cancelCreation(
+    intent: ICreationIntent,
+    actor = DEFAULT_ACTOR,
+    authenticate?: () => Promise<void>,
+  ): Promise<ICreationOperation> {
+    return this.command(
+      'cancel-creation',
+      null,
+      actor,
+      () => this.creations.cancel(intent),
+      authenticate,
+    );
   }
 
   private async provisionView(

@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 const [oldHost, host, personal, nextPersonal, runtime, guard, proxy] = process.argv.slice(2);
 const baselineOnly = process.env.AGENT_TEST_BASELINE_ONLY === '1';
+const testCreation = process.env.AGENT_TEST_CREATION === '1';
 if (!proxy)
   throw new Error('Supply legacy-host host legacy-personal new-personal runtime guard proxy tags');
 const lab = `robota-paas-test-${randomBytes(6).toString('hex')}`;
@@ -63,31 +64,33 @@ async function until(check, task) {
   }
   throw new Error(`${task}: ${failure?.message}`);
 }
-function socket(path, method, body, project = false) {
+function socket(path, method, body, project = false, copies = 1) {
   return guest(
     hostName,
-    async ({ path, method, body, socketPath, token }) => {
+    async ({ path, method, body, socketPath, token, copies }) => {
       const { request } = await import('node:http');
-      return new Promise((resolve, reject) => {
-        const req = request(
-          {
-            socketPath,
-            path,
-            method,
-            headers: {
-              'content-type': 'application/json',
-              ...(token ? { authorization: `Bearer ${token}` } : {}),
+      const send = () =>
+        new Promise((resolve, reject) => {
+          const req = request(
+            {
+              socketPath,
+              path,
+              method,
+              headers: {
+                'content-type': 'application/json',
+                ...(token ? { authorization: `Bearer ${token}` } : {}),
+              },
             },
-          },
-          (res) => {
-            let text = '';
-            res.on('data', (chunk) => (text += chunk));
-            res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(text) }));
-          },
-        );
-        req.on('error', reject);
-        req.end(body === undefined ? undefined : JSON.stringify(body));
-      });
+            (res) => {
+              let text = '';
+              res.on('data', (chunk) => (text += chunk));
+              res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(text) }));
+            },
+          );
+          req.on('error', reject);
+          req.end(body === undefined ? undefined : JSON.stringify(body));
+        });
+      return copies === 1 ? send() : Promise.all(Array.from({ length: copies }, send));
     },
     {
       path,
@@ -95,6 +98,7 @@ function socket(path, method, body, project = false) {
       body,
       socketPath: `${root}/${project ? 'projects/projects.sock' : 'run/admin.sock'}`,
       token: project ? projectKey : undefined,
+      copies,
     },
   );
 }
@@ -433,7 +437,7 @@ async function baseline() {
     'caddyfile',
   ]);
   resources.containers.push(proxyName);
-  startHost(oldHost, false);
+  startHost(oldHost, testCreation);
   await until(() => {
     const id = guest(
       hostName,
@@ -477,18 +481,37 @@ async function baseline() {
 async function run() {
   const before = await baseline();
   if (baselineOnly) return;
+  // For migration coverage the previous released host must own both workloads at cutover.
+  const verifyExisting = testCreation ? await mixed(before) : undefined;
+  const personalBeforeUpgrade = containerId(unit(account));
   docker(['stop', '-t', '20', hostName]);
   docker(['rm', hostName]);
   startHost(host, true);
   await until(() => ok(socket('/v1/accounts', 'GET'), 200), 'wait for new host');
-  assert.equal(containerId(unit(account)), before.container);
+  assert.equal(containerId(unit(account)), personalBeforeUpgrade);
   assert.equal(admin().createdAt, before.created);
   assert.equal(admin('/access-code', 'POST').code, before.code);
   assert.deepEqual(historyFiles(unit(account), before.marker), before.histories);
   console.log(
     'PASS host upgrade preserved the running personal container, identity, code and saved conversation',
   );
-  await mixed(before);
+  if (verifyExisting) {
+    const { verifyCreation } = await import('./verify-creation.mjs');
+    await verifyCreation({
+      oldHost,
+      host,
+      hostName,
+      state,
+      root,
+      guest,
+      docker,
+      until,
+      verifyExisting,
+      call: (path, method, body, copies) => socket(path, method, body, true, copies),
+    });
+  } else {
+    await mixed(before);
+  }
 }
 async function mixed(before) {
   const probe = `${lab}-client`;
@@ -947,6 +970,16 @@ async function mixed(before) {
   console.log(
     'PASS personal image upgrade and rollback retained its conversation and code; the service unit ID and its saved run remained unchanged',
   );
+  const currentPersonal = containerId(unit(account));
+  return () => {
+    assert.equal(containerId(unit(account)), currentPersonal);
+    assert.equal(containerId(genericUnit), currentBasic);
+    assert.equal(admin('/access-code', 'POST').code, before.code);
+    assert.deepEqual(historyFiles(unit(account), before.marker), before.histories);
+    assert.deepEqual(stateVolume(unit(account), '/home/node/.personal'), before.volume);
+    assert.deepEqual(stateVolume(genericUnit, '/var/lib/robota-agent'), serviceVolume);
+    assert.deepEqual(ok(request(`/runs/${later.id}`, 'GET', undefined, ticket()), 200), later);
+  };
 }
 for (const [signal, code] of [
   ['SIGINT', 130],
