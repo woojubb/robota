@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 
+import { startProjectApi } from './project-api/server.js';
+import { PROJECTS_SETTING } from './project-api/projects.js';
 import { adminPaths } from './admin/paths.js';
 import { createAdminServer, type IAdminServerDeps } from './admin/server.js';
 import { bindAdminSocket } from './admin/socket.js';
@@ -175,6 +177,7 @@ export async function startServe(
     await closed;
     await bound.release();
   };
+  let closeProjects: (() => Promise<void>) | undefined;
   let plane: ControlPlane;
   let audit: AuditLog;
   let stopping = false;
@@ -211,6 +214,8 @@ export async function startServe(
     const recovered = await plane.recover();
     if (recovered.length > 0) log(`recovered unfinished accounts: ${recovered.join(', ')}`);
     await reconcileOnce();
+    const policy = env[PROJECTS_SETTING];
+    if (policy) closeProjects = await startProjectApi(policy, config.stateDir, plane);
   } catch (error) {
     open(undefined);
     await drain(0);
@@ -226,7 +231,7 @@ export async function startServe(
     stopped ??= (async () => {
       stopping = true;
       if (timer) clearTimeout(timer);
-      await Promise.all([drain(DRAIN_MS), pass]);
+      await Promise.all([closeProjects?.(), drain(DRAIN_MS), pass]);
       await plane.waitForIdle();
       await close();
     })();

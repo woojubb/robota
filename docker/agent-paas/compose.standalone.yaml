@@ -1,0 +1,22 @@
+# A single basic agent for development. Bind only on the engine's loopback interface.
+services:
+  agent:
+    image: ${ROBOTA_PAAS_RUNTIME_IMAGE:?load the runtime image and set its tag}
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    env_file: ./agent.env
+    environment:
+      ROBOTA_AGENT_BIND: '0.0.0.0'
+      ROBOTA_AGENT_PROVIDER: openai
+    ports:
+      - '127.0.0.1:7360:7360'
+    volumes:
+      - agent-state:/var/lib/robota-agent
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+volumes:
+  agent-state:

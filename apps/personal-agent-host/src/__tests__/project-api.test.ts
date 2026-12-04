@@ -1,0 +1,127 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile, stat, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { cleanTempDirs, tempDir } from './harness.js';
+import { startHost, stopHosts } from './admin-harness.js';
+
+afterEach(async () => {
+  await stopHosts();
+  await cleanTempDirs();
+});
+
+async function launch() {
+  const dir = await tempDir();
+  const a = randomBytes(32).toString('base64url');
+  const b = randomBytes(32).toString('base64url');
+  const releases = ['docs@1', 'docs@2', 'restricted@1'];
+  const catalog = join(dir, 'releases.json');
+  await writeFile(
+    catalog,
+    JSON.stringify({
+      version: 1,
+      releases: releases.map((id) => ({
+        id,
+        contract: 'basic-v1',
+        stateSchema: 'basic-v1',
+        imageId: 'sha256:' + 'a'.repeat(64),
+      })),
+    }),
+  );
+  const policy = join(dir, 'projects.json');
+  const projects = [a, b].map((key, i) => ({
+    id: 'service-' + i,
+    tokenHash: createHash('sha256').update(key).digest('hex'),
+    releases: releases.slice(0, 2),
+    keySource: 'none',
+    provider: { type: 'openai', model: 'synthetic' },
+    maxInstances: 1,
+  }));
+  await writeFile(policy, JSON.stringify({ version: 1, projects }), { mode: 0o600 });
+  const extra = { ROBOTA_AGENT_RELEASE_CATALOG: catalog, ROBOTA_AGENT_PROJECTS_FILE: policy };
+  const host = await startHost({ dir, extra });
+  const base = '/v1/spaces/workspace/agents/support';
+  const socketPath = join(dir, 'projects', 'projects.sock');
+  const call = (key: string, method: string, path: string, body?: unknown) =>
+    new Promise<{ status: number; data: Record<string, string> }>((resolve, reject) => {
+      const req = request(
+        {
+          socketPath,
+          method,
+          path,
+          headers: { Authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode!,
+              data: JSON.parse(Buffer.concat(chunks).toString()),
+            }),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  return { dir, a, b, base, host, policy, projects, extra, socketPath, call };
+}
+
+it('scopes the API, quotas and release revisions to the authenticated project across restart', async () => {
+  const { dir, a, b, base, host, extra, socketPath, call } = await launch();
+  expect((await stat(socketPath)).mode & 0o777).toBe(0o600);
+  expect((await call('', 'GET', base)).status).toBe(401);
+  expect((await call(a, 'GET', '/v1/accounts')).status).toBe(404);
+  expect((await call(a, 'PUT', base, { release: 'restricted@1' })).status).toBe(403);
+  expect(
+    (await call(a, 'PUT', base, { release: 'docs@1', provider: { type: 'different' } })).status,
+  ).toBe(400);
+  const [first, again] = await Promise.all([
+    call(a, 'PUT', base, { release: 'docs@1' }),
+    call(a, 'PUT', base, { release: 'docs@1' }),
+  ]);
+  expect(first.status).toBe(200);
+  expect(again).toEqual(first);
+  expect((await call(b, 'GET', base)).status).toBe(404);
+  expect((await call(a, 'PUT', base + '2', { release: 'docs@1' })).status).not.toBe(200);
+  const other = await call(b, 'PUT', base, { release: 'docs@1' });
+  expect(other.status).toBe(200);
+  expect(other.data.url).not.toBe(first.data.url);
+  const change = { release: 'docs@2', expectedRevision: first.data.revision };
+  const next = await call(a, 'PUT', base + '/release', change);
+  expect(next.data.release).toBe('docs@2');
+  expect(await call(a, 'PUT', base + '/release', change)).toEqual(next);
+  expect((await call(a, 'PUT', base, { release: 'docs@1' })).status).toBe(409);
+  const back = await call(a, 'POST', base + '/rollback', { expectedRevision: next.data.revision });
+  expect(back.data.release).toBe('docs@1');
+  expect(
+    await call(a, 'POST', base + '/rollback', { expectedRevision: next.data.revision }),
+  ).toEqual(back);
+  await stopHosts();
+  await startHost({ dir, extra, runtime: host.runtime });
+  expect(await call(a, 'GET', base)).toEqual(back);
+  expect(await call(b, 'GET', base)).toEqual(other);
+});
+
+it('issues short-lived scoped tickets and reloads a replaced project policy', async () => {
+  const { a, b, base, host, policy, projects, call } = await launch();
+  await call(a, 'PUT', base, { release: 'docs@1' });
+  const session = randomUUID();
+  const route = base + '/sessions/' + session + '/ticket';
+  const ticket = await call(a, 'POST', route);
+  expect(ticket.status).toBe(200);
+  expect(ticket.data.token.split('.').slice(0, 2)).toEqual(['s1', session]);
+  expect(Date.parse(ticket.data.expiresAt) - Date.now()).toBeLessThanOrEqual(300000);
+  expect(new URL(ticket.data.url).pathname).toBe('/v1/sessions/' + session);
+  expect((await call(b, 'POST', route)).status).toBe(404);
+  const grant = await call(a, 'POST', base + '/connectors/docs/ticket');
+  expect(grant.data.token.split('.').slice(0, 2)).toEqual(['g1', 'docs']);
+  expect((await call(a, 'POST', base + '/sessions/invalid/ticket')).status).toBe(404);
+  await writeFile(policy, JSON.stringify({ version: 1, projects: [projects[1]] }));
+  expect((await call(a, 'POST', route)).status).toBe(401);
+  const audit = await readFile(join(host.dir, 'audit.log'), 'utf8');
+  expect(audit).not.toContain(a);
+  expect(audit).not.toContain(ticket.data.token);
+});
