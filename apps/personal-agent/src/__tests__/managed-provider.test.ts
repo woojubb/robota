@@ -50,6 +50,11 @@ it('keeps probe authorization separate from persisted managed chat and requires 
     expect(readdirSync(dir)).toEqual([]);
     serving = await createPersonalServingProvider(profile, launch, dir);
     await expect(serving.provider.chat([message], { model: 'fixture' })).rejects.toThrow();
+    if (process.platform === 'win32') {
+      expect(seen).toEqual([undefined]);
+      expect(readdirSync(dir)).toEqual([]);
+      return;
+    }
     expect(seen).toHaveLength(2);
     expect(seen[1]).toMatch(/^[a-f0-9-]{36}$/);
     expect(readdirSync(dir)).toContain('model-operations');

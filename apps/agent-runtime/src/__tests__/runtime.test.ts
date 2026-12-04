@@ -182,8 +182,10 @@ async function verifyRuntimeToolTurn(managedOperations: boolean) {
 it('streams an actual SDK tool turn, preserves native history across restart and scopes tickets and replay', () =>
   verifyRuntimeToolTurn(false));
 
-it('sends independent model operation IDs for the original call, its tool continuation and the next run', () =>
-  verifyRuntimeToolTurn(true));
+it.skipIf(process.platform === 'win32')(
+  'sends independent model operation IDs for the original call, its tool continuation and the next run',
+  () => verifyRuntimeToolTurn(true),
+);
 
 it('refuses concurrent runs, drains only after commit and rejects late cancelled drains', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'robota-managed-drain-'));

@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   renameSync,
   rmSync,
   statSync,
@@ -12,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -67,7 +68,17 @@ afterEach(() => {
   for (const root of parents.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-describe('durable managed model operation ledger', () => {
+it.runIf(process.platform === 'win32')(
+  'rejects the managed ledger before changing any files on native Windows',
+  () => {
+    const dir = directory();
+    const before = readdirSync(dirname(dir));
+    expect(() => open(dir)).toThrow('unavailable on native Windows');
+    expect(readdirSync(dirname(dir))).toEqual(before);
+  },
+);
+
+describe.skipIf(process.platform === 'win32')('durable managed model operation ledger', () => {
   it('persists each independent identical call separately and never publishes raw binding data', () => {
     const dir = directory();
     const db = open(dir),

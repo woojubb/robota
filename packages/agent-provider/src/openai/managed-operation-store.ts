@@ -256,6 +256,11 @@ export class ManagedOperationStore {
   private quarantined = false;
 
   constructor(directory: string) {
+    // This ledger requires POSIX permission bits and durable directory fsync.
+    if (process.platform === 'win32')
+      throw new Error(
+        'Managed model operations require a POSIX filesystem and are unavailable on native Windows',
+      );
     try {
       const ledger = openLedger(directory);
       this.db = ledger.db;

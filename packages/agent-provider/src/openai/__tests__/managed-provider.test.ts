@@ -3,10 +3,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import OpenAI from 'openai';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
 import { ManagedOperationStore } from '../managed-operation-store';
 import { createManagedOpenAIProvider } from '../managed-provider';
+import { OpenAIProvider } from '../provider';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -77,7 +79,51 @@ function modelReply(names: string[], stream: boolean): Response {
   });
 }
 
-describe.each(['chat', 'chatStream'] as const)('wire tool choice via %s', (method) => {
+describe('OpenAI transport platform contract', () => {
+  it('sends an ordinary Chat Completions POST without an operation key', async () => {
+    const sent: { method?: string; url?: string; keyed: boolean }[] = [];
+    const server = createServer(async (req, res) => {
+      sent.push({ method: req.method, url: req.url, keyed: 'idempotency-key' in req.headers });
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(await text().text());
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw Error('Fixture did not start');
+      const baseURL = 'http://127.0.0.1:' + address.port + '/v1';
+      const provider = new OpenAIProvider({
+        client: new OpenAI({ baseURL, apiKey: 'fixture', maxRetries: 0 }),
+        baseURL,
+        defaultModel: 'approved',
+        apiSurface: 'chat-completions',
+      });
+      await expect(provider.chat(messages)).resolves.toMatchObject({ content: 'ok' });
+      expect(sent).toEqual([{ method: 'POST', url: '/v1/chat/completions', keyed: false }]);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it.runIf(process.platform === 'win32')(
+    'rejects a strict managed call before reaching the transport',
+    async () => {
+      let sent = 0;
+      const { provider } = fixture(async () => {
+        sent++;
+        return text();
+      });
+      await expect(provider.chat(messages)).rejects.toThrow(
+        'Managed model operation could not be verified',
+      );
+      expect(sent).toBe(0);
+    },
+  );
+});
+
+const describePosix = describe.skipIf(process.platform === 'win32');
+describePosix.each(['chat', 'chatStream'] as const)('wire tool choice via %s', (method) => {
   const cases: [string, IChatOptions['toolChoice'], string[], boolean, boolean?][] = [
     ['forced requested name', { tool: 'lookup' }, ['lookup'], true],
     ['forced different offered name', { tool: 'lookup' }, ['second'], false],
@@ -147,7 +193,7 @@ describe.each(['chat', 'chatStream'] as const)('wire tool choice via %s', (metho
   });
 });
 
-describe('managed relay model operations', () => {
+describePosix('managed relay model operations', () => {
   it('rejects unsatisfiable choices before dispatch and allows a corrected request', async () => {
     let sent = 0;
     const { provider } = fixture(async () => {

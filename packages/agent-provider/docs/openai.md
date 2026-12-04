@@ -235,3 +235,5 @@ See [SPEC.md](SPEC.md) for the package contract.
 ## License
 
 This package is dual-licensed under the [GNU AGPL-3.0](../../../LICENSE) or a [commercial license](../../../COMMERCIAL.md). See [LICENSING.md](../../../LICENSING.md).
+
+The managed journal requires POSIX file permissions and directory fsync. On Windows use the Linux workload container for `relay-v1`. The regular OpenAI provider supports native Windows independently of the managed journal.
