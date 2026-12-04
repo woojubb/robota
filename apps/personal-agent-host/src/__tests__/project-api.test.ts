@@ -174,3 +174,19 @@ it('lets a project publish immutable recipe versions and reuse them across resta
   expect(await publish(a, recipe)).toEqual(published);
   expect(await call(a, 'PUT', base, input)).toEqual(agent);
 });
+
+it('keeps a template immutable before first use and permits publishing-only projects', async () => {
+  const { a, base, call, policy, projects, dir, extra, host } = await launch();
+  await writeFile(
+    policy,
+    JSON.stringify({ version: 1, projects: [{ ...projects[0], releases: [] }] }),
+  );
+  expect((await call(a, 'PUT', base, { release: 'docs@1' })).status).toBe(403);
+  const create = await call(a, 'PUT', '/v1/recipes/project@1', { template: 'docs@1', recipe: {} });
+  expect((await call(a, 'PUT', base, { release: create.data.release })).status).toBe(200);
+  await stopHosts();
+  const catalog = JSON.parse(await readFile(extra.ROBOTA_AGENT_RELEASE_CATALOG, 'utf8'));
+  catalog.releases[0].imageId = 'sha256:' + 'f'.repeat(64);
+  await writeFile(extra.ROBOTA_AGENT_RELEASE_CATALOG, JSON.stringify(catalog));
+  await expect(startHost({ dir, extra, runtime: host.runtime })).rejects.toThrow('immutable');
+});

@@ -63,7 +63,7 @@ function parseProject(value: unknown): IProject {
   if (typeof tokenHash !== 'string' || !DIGEST.test(tokenHash)) invalid();
   if (
     !Array.isArray(releases) ||
-    !releases.length ||
+    (!releases.length && !templates.length) ||
     releases.some((r) => typeof r !== 'string' || !r || r.startsWith('proj-'))
   )
     invalid();

@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { pinDefinition } from './releases.js';
 import { startProjectApi } from './project-api/server.js';
 import { PROJECTS_SETTING } from './project-api/projects.js';
 import { adminPaths } from './admin/paths.js';
@@ -205,6 +206,9 @@ export async function startServe(
     // The socket owns the state directory. Load records only after winning it, so a previous host
     // cannot commit a record between this process reading the file and becoming its next writer.
     const store = await AccountStore.open(config.stateDir);
+    // Pin even unused templates before either API admits requests against this catalog.
+    for (const release of config.releaseCatalog ?? [])
+      await pinDefinition(config.stateDir, release);
     const { runtime, proxy } = chooseBackend(env, config, store.installId, options, log);
     const secrets = await SecretStore.open(config.stateDir);
     audit = await AuditLog.open(join(config.stateDir, 'audit.log'));
