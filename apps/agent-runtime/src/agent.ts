@@ -180,6 +180,7 @@ export async function executeTurn(
   history: TUniversalMessage[],
   message: string,
   delta: (value: string) => void,
+  managedProvider?: OpenAIProvider,
 ) {
   const packs: ICapabilityPack[] = [];
   if (cfg.recipe.knowledge?.length) packs.push(knowledgePack(cfg.recipe.knowledge));
@@ -189,13 +190,15 @@ export async function executeTurn(
     ),
   );
   for (const result of connectors) if (result.status === 'fulfilled') packs.push(result.value);
-  const provider = new OpenAIProvider({
-    apiKey: cfg.apiKey,
-    defaultModel: cfg.model,
-    baseURL: cfg.baseURL,
-    apiSurface: 'chat-completions',
-    timeout: 60000,
-  });
+  const provider =
+    managedProvider ??
+    new OpenAIProvider({
+      apiKey: cfg.apiKey,
+      defaultModel: cfg.model,
+      baseURL: cfg.baseURL,
+      apiSurface: 'chat-completions',
+      timeout: 60000,
+    });
   const product = assembleProduct({
     id: 'managed-agent',
     providerDefinitions: [],

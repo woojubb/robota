@@ -20,6 +20,9 @@ RUN --mount=type=secret,id=extra-ca,required=false \
   pnpm --filter robota-personal-agent deploy --prod --legacy /out
 
 FROM node:22-bookworm-slim
+ARG ROBOTA_MODEL_OPERATIONS=off
+ENV ROBOTA_MODEL_OPERATIONS=${ROBOTA_MODEL_OPERATIONS}
+
 
 # Chromium for the agent's own browser comes from the distribution; tini reaps the browser's
 # children and forwards stop signals.
