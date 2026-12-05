@@ -17,7 +17,12 @@ import { createConnectedWebSearchTool } from '@robota-sdk/agent-product/personal
 
 import { ensureStateDir, loadConfig, resolveStateDir, saveConfig } from './config.js';
 import { startLocalMode } from './local-mode.js';
-import { createProviderFromProfile, providerFromLaunchEnvironment } from './provider.js';
+import {
+  createProviderForProbe,
+  createPersonalServingProvider,
+  createProviderFromProfile,
+  providerFromLaunchEnvironment,
+} from './provider.js';
 import { createPersonalCapabilities } from './capabilities.js';
 import { registryUrlFrom } from './connectors/catalog.js';
 import { clientMetadataUrlFrom } from './connectors/client-metadata-url.js';
@@ -80,7 +85,7 @@ export async function main(
     try {
       const profile = providerFromLaunchEnvironment(environment);
       if (profile === undefined) throw new Error('No managed provider');
-      const provider = createProviderFromProfile(profile, environment);
+      const provider = await createProviderForProbe(profile, environment);
       const answer = await provider.chat(
         [
           {
@@ -190,12 +195,15 @@ export async function main(
     ...(clientMetadataUrl !== undefined && { connectorClientMetadataUrl: clientMetadataUrl }),
     ...(registryUrl !== undefined && { connectorRegistryUrl: registryUrl }),
   });
+  const serving = await createPersonalServingProvider(
+    profile,
+    environment,
+    stateDir,
+    managedProvider === undefined ? merged : environment,
+  );
   const local = await startLocalMode({
     stateDir,
-    provider: createProviderFromProfile(
-      profile,
-      managedProvider === undefined ? merged : environment,
-    ),
+    provider: serving.provider,
     model: profile.model,
     tools: capabilities.tools,
     chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
@@ -235,6 +243,7 @@ export async function main(
   });
   await capabilities.dispose();
   await local.stop();
+  serving.close?.();
   return 0;
 }
 

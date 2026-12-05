@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+# The release builder supplies the verified existing Personal unit and a source-only patch context.
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS sdk
+WORKDIR /src
+COPY . .
+RUN npm install --global --no-audit --no-fund "$(node -p 'require("./package.json").packageManager')" \
+ && pnpm install --frozen-lockfile --filter '@robota-sdk/agent-provider...' \
+ && pnpm --filter '@robota-sdk/agent-provider...' build
+
+FROM robota-paas-personal:2e6bd041-linux-amd64
+USER root
+# The deployed package is reached through pnpm's links. Resolve the installed package so all
+# existing importers get its matching ESM/CJS chunks and export map.
+RUN --mount=type=bind,from=sdk,source=/src/packages/agent-provider,target=/new-provider \
+    node --input-type=module - <<'JS'
+import { chmodSync, copyFileSync, cpSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+const deployment = '/opt/personal-agent/node_modules/';
+const target = realpathSync(deployment + '@robota-sdk/agent-provider');
+if (!target.startsWith(deployment + '.pnpm/') || JSON.parse(readFileSync(join(target, 'package.json'))).name !== '@robota-sdk/agent-provider') {
+  throw new Error('Unexpected deployed provider package');
+}
+const dist = join(target, 'dist');
+if (!statSync('/new-provider/dist/openai/node.js').isFile()) throw new Error('Missing Node provider export');
+rmSync(dist, {recursive: true});
+cpSync('/new-provider/dist', dist, {recursive: true});
+copyFileSync('/new-provider/package.json', join(target, 'package.json'));
+chmodSync(join(target, 'package.json'), 0o444);
+JS
+COPY --from=personal-patch --chown=root:root /src/ /opt/personal-agent/src/
+COPY --from=personal-patch --chown=root:root --chmod=0555 /personal-agent-entrypoint /usr/local/bin/personal-agent-entrypoint
+RUN chmod -R a-w /opt/personal-agent/src /opt/personal-agent/node_modules/@robota-sdk/agent-provider/dist
+ENV NODE_OPTIONS=--disable-sigusr1 ROBOTA_MODEL_OPERATIONS=relay-v1
+USER node
+RUN cd /opt/personal-agent && node --input-type=module -e "import {createManagedOpenAIProvider} from '@robota-sdk/agent-provider/openai/node'; if(typeof createManagedOpenAIProvider !== 'function') process.exit(1)"

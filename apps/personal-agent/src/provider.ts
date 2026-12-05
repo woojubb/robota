@@ -1,6 +1,8 @@
 /**
  * Build the model provider a profile names, from the SDK's built-in provider definitions.
  */
+import { join } from 'node:path';
+import { OpenAIProvider, usesManagedModelOperations } from '@robota-sdk/agent-provider/openai';
 import { findProviderDefinition, formatSupportedProviderTypes } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 
@@ -47,5 +49,70 @@ export function createProviderFromProfile(
     model: profile.model,
     ...(apiKey !== undefined && { apiKey }),
     ...(profile.baseURL !== undefined && { baseURL: profile.baseURL }),
+  });
+}
+
+function managedRelaySettings(profile: IProviderProfile, environment: NodeJS.ProcessEnv) {
+  const apiKey = profile.apiKeyEnv && environment[profile.apiKeyEnv];
+  if (profile.type !== 'openai' || !profile.baseURL || !apiKey) {
+    throw new Error(
+      'Managed model operations require a launcher-supplied OpenAI relay URL and credential',
+    );
+  }
+  const url = new URL(profile.baseURL);
+  const loopback =
+    url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (
+    (!loopback && url.protocol !== 'https:') ||
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.search
+  ) {
+    throw new Error('Invalid managed model relay URL');
+  }
+  return { apiKey, baseURL: profile.baseURL, model: profile.model };
+}
+
+/** Only the launch environment can select a relay for managed inference. */
+export async function createPersonalServingProvider(
+  profile: IProviderProfile,
+  environment: NodeJS.ProcessEnv,
+  stateDir: string,
+  standaloneEnvironment = environment,
+) {
+  if (!usesManagedModelOperations(environment.ROBOTA_MODEL_OPERATIONS))
+    return { provider: createProviderFromProfile(profile, standaloneEnvironment) };
+  const launched = providerFromLaunchEnvironment(environment);
+  if (!launched) throw new Error('Managed model operations require a launcher-supplied provider');
+  const { createManagedOpenAIProvider } = await import('@robota-sdk/agent-provider/openai/node');
+  const provider = createManagedOpenAIProvider({
+    ...managedRelaySettings(launched, environment),
+    stateDir: join(stateDir, 'model-operations'),
+    credentialGeneration: environment.ROBOTA_MODEL_CREDENTIAL_GENERATION,
+  });
+  return { provider, close: () => provider.closeJournal() };
+}
+
+/** The operator probe uses its single-use authorization and never enters a conversation ledger. */
+export async function createProviderForProbe(
+  profile: IProviderProfile,
+  environment: NodeJS.ProcessEnv,
+) {
+  if (!usesManagedModelOperations(environment.ROBOTA_MODEL_OPERATIONS))
+    return createProviderFromProfile(profile, environment);
+  const { apiKey, baseURL, model } = managedRelaySettings(profile, environment);
+  const { default: OpenAI } = await import('openai');
+  const client = new OpenAI({
+    apiKey,
+    baseURL,
+    maxRetries: 0,
+    fetchOptions: { redirect: 'error' },
+  });
+  return new OpenAIProvider({
+    client,
+    baseURL,
+    defaultModel: model,
+    apiSurface: 'chat-completions',
   });
 }

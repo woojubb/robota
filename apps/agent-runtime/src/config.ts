@@ -1,3 +1,4 @@
+import { usesManagedModelOperations } from '@robota-sdk/agent-provider/openai';
 import { readFileSync } from 'node:fs';
 
 export interface Connector {
@@ -109,6 +110,9 @@ export function configuration(env: NodeJS.ProcessEnv) {
     )
       throw new Error('Invalid provider endpoint');
   }
+  const managedOperations = usesManagedModelOperations(env.ROBOTA_MODEL_OPERATIONS);
+  if (managedOperations && !baseURL)
+    throw new Error('Managed operations require a model relay URL');
   const connectorTokens: unknown = JSON.parse(env.ROBOTA_AGENT_CONNECTOR_TOKENS_JSON || '{}');
   if (
     !connectorTokens ||
@@ -126,6 +130,8 @@ export function configuration(env: NodeJS.ProcessEnv) {
   )
     throw new Error('Invalid connector credential bindings');
   return {
+    managedOperations,
+    credentialGeneration: env.ROBOTA_MODEL_CREDENTIAL_GENERATION,
     model: env.ROBOTA_AGENT_MODEL,
     apiKey: secret(env, 'ROBOTA_AGENT_API_KEY'),
     baseURL,
