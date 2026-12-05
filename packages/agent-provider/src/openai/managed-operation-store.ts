@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 
 export interface IManagedOperationBinding {
   scope: string;
@@ -117,7 +117,9 @@ function transaction<T>(db: DatabaseSync, run: () => T): T {
   }
 }
 function connect(path: string): DatabaseSync {
-  const db = new DatabaseSync(path);
+  // Loaded only for this opt-in ledger, so the shared Node entry point works without SQLite.
+  const { DatabaseSync: Database } = process.getBuiltinModule('node:sqlite');
+  const db = new Database(path);
   try {
     // EXTRA also syncs the directory when SQLite removes its rollback journal.
     db.exec('PRAGMA busy_timeout=5000; PRAGMA synchronous=EXTRA; PRAGMA trusted_schema=OFF');
@@ -261,6 +263,9 @@ export class ManagedOperationStore {
       throw new Error(
         'Managed model operations require a POSIX filesystem and are unavailable on native Windows',
       );
+    // The declared module type assumes a runtime where node:sqlite is enabled.
+    if ((process.getBuiltinModule('node:sqlite') as object | undefined) === undefined)
+      throw new Error('Managed model operations require Node.js with node:sqlite (22.13 or newer)');
     try {
       const ledger = openLedger(directory);
       this.db = ledger.db;

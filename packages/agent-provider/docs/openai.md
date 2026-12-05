@@ -195,6 +195,7 @@ required; the constructor throws otherwise.
 For a managed Chat Completions relay with a per-instance private volume, the Node entry
 `@robota-sdk/agent-provider/openai/node` exports `createManagedOpenAIProvider`. It records
 an operation before each send and gates retries on the relay's authenticated refusal.
+Its journal needs `node:sqlite` (Node.js 22.13 or newer); the entry's other exports do not.
 The standard `durableOperations` header option has no local journal. The workload and
 relay must implement the [managed model call contract](../../../docker/agent-paas/README.md#use-a-relay-that-accounts-for-individual-model-calls).
 

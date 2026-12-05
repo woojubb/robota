@@ -399,7 +399,7 @@ describePosix('managed relay model operations', () => {
     const next = [...messages, result, tool];
     await expect(provider.chat(next, { ...options, executionId: 'other' })).rejects.toThrow();
     await expect(
-      provider.chat([...messages, result, { ...tool, metadata: { success: false } }], options),
+      provider.chat([...messages, result, { ...tool, metadata: {} }], options),
     ).rejects.toThrow();
     await expect(
       provider.chat([...messages, result, { ...tool, toolCallId: 'different' }], options),
@@ -410,6 +410,37 @@ describePosix('managed relay model operations', () => {
     expect(sent[1]).not.toBe(sent[0]);
     await expect(provider.chat(next, options)).rejects.toThrow();
     expect(sent).toHaveLength(2);
+  });
+
+  it('sends a recorded tool failure as a new inference and keeps admitting later runs', async () => {
+    const sent: string[] = [];
+    const { provider, dir } = fixture(async (_url, init) => {
+      sent.push(new Headers(init?.headers).get('Idempotency-Key')!);
+      return sent.length === 1 ? modelReply(['lookup'], false) : text();
+    });
+    const result = await provider.chat(messages, options);
+    expect(result.role === 'assistant' && result.toolCalls?.map((tool) => tool.id)).toEqual([
+      'call_0',
+    ]);
+    const failure: TUniversalMessage = {
+      id: 't',
+      timestamp: new Date(),
+      state: 'complete',
+      role: 'tool',
+      content: 'Error: record not found',
+      toolCallId: 'call_0',
+      metadata: { success: false, error: 'record not found' },
+    };
+    expect((await provider.chat([...messages, result, failure], options)).content).toBe('ok');
+    expect((await provider.chat(messages, { executionId: 'later' })).content).toBe('ok');
+    expect(new Set(sent).size).toBe(3);
+    provider.closeJournal();
+    const db = new ManagedOperationStore(join(dir, 'model-operations'));
+    try {
+      expect(db.listUnresolved()).toEqual([]);
+    } finally {
+      db.close();
+    }
   });
 
   it('releases a complete streamed tool only once and keeps its pending scope fenced on restart', async () => {

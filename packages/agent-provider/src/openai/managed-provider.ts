@@ -107,7 +107,8 @@ function continuation(
     if (
       message.role !== 'tool' ||
       message.state !== 'complete' ||
-      message.metadata?.success !== true ||
+      // A recorded failure is a settled local outcome; only an unrecorded result is uncertain.
+      typeof message.metadata?.success !== 'boolean' ||
       (message.name !== undefined && message.name !== remaining.get(message.toolCallId)) ||
       !remaining.delete(message.toolCallId)
     )
