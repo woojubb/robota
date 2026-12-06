@@ -88,4 +88,34 @@ describe('run worker', () => {
       usage: { units: 50 },
     });
   });
+
+  it('records a run whose reported outcome the ledger refuses as failed, without retrying', async () => {
+    const storage = new MemoryStorage();
+    const ledger = new Ledger(storage);
+    const project = await new Directory(storage).createProject('w');
+    const ref = { projectId: project.id, runId: 'run-badusage' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    let settles = 0;
+    const counting = {
+      claim: ledger.claim.bind(ledger),
+      heartbeat: ledger.heartbeat.bind(ledger),
+      settle: (...args: Parameters<Ledger['settle']>) => ((settles += 1), ledger.settle(...args)),
+    };
+    const executor: ICapabilityExecutor = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async () => ({ result: 'ok', usage: { units: -5, detail: {}, status: 'reported' } }),
+    };
+    await new RunWorker(counting, [executor], {
+      owner: 'w',
+      leaseMs: 45_000,
+      heartbeatMs: 1_000,
+      settleRetryDelaysMs: [1, 1, 1],
+    }).runOnce(ref);
+    expect(settles).toBe(2);
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'failed',
+      usage: { status: 'unknown' },
+    });
+  });
 });

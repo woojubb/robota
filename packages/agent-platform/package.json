@@ -29,6 +29,17 @@
         "default": "./dist/client/index.cjs"
       }
     },
+    "./cloudflare": {
+      "source": "./src/cloudflare/index.ts",
+      "import": {
+        "types": "./dist/cloudflare/index.d.ts",
+        "default": "./dist/cloudflare/index.js"
+      },
+      "require": {
+        "types": "./dist/cloudflare/index.d.cts",
+        "default": "./dist/cloudflare/index.cjs"
+      }
+    },
     "./node": {
       "source": "./src/node/index.ts",
       "browser": null,

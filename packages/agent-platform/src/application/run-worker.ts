@@ -1,6 +1,7 @@
 import type { IRunError } from '../contracts/index.js';
 import type { IRunRef } from '../domain/records.js';
 import { UNKNOWN_USAGE, type ISettlement } from '../domain/run.js';
+import { DomainError } from '../kernel/errors.js';
 import { ExecutionError, type ICapabilityExecutor, type TReportError } from './ports.js';
 import type { IRunExecution } from './services.js';
 
@@ -88,6 +89,21 @@ export class RunWorker {
         await this.execution.settle(ref, this.config.owner, settlement);
         return;
       } catch (error) {
+        const refused = error instanceof DomainError && error.code !== 'internal';
+        if (refused && error.code === 'invalid_request' && settlement.usage !== UNKNOWN_USAGE) {
+          // The ledger refused what the executor reported (say, usage it cannot record); retrying cannot
+          // help, so record the run as failed with unknown usage instead of losing it to an interruption.
+          this.config.report?.(error, 'settle');
+          return this.settle(ref, {
+            status: 'failed',
+            error: {
+              code: 'failed',
+              message: 'The run reported an outcome that could not be recorded',
+            },
+            usage: UNKNOWN_USAGE,
+          });
+        }
+        if (refused) throw error;
         const delay = delays[attempt];
         if (delay === undefined) throw error;
         this.config.report?.(error, 'settle');

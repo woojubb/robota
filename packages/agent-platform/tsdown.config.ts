@@ -4,6 +4,7 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     'client/index': 'src/client/index.ts',
+    'cloudflare/index': 'src/cloudflare/index.ts',
     'node/index': 'src/node/index.ts',
   },
   format: { esm: {}, cjs: {} },

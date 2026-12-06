@@ -30,6 +30,8 @@ export interface IGatewayOptions {
   basePath?: string;
   routes?: { management?: boolean; runs?: boolean };
   maxBodyBytes?: number;
+  /** Sweep, rate-limited, on run traffic; turn it off where a timer or cron trigger sweeps. Default on. */
+  sweepOnTraffic?: boolean;
   defer?: TDefer;
   report?: TReportError;
   clock?: TClock;
@@ -80,7 +82,7 @@ export function assembleGateway(
       options.authenticator ??
       new KeyAuthenticator(services.directory, options.operatorTokens ?? []),
     ...(options.authorizer ? { authorizer: options.authorizer } : {}),
-    sweeper,
+    ...(options.sweepOnTraffic === false ? {} : { sweeper }),
     // A read that touches the data host proves it answers.
     ready: async () => void (await services.events.readEvents(Number.MAX_SAFE_INTEGER, 1)),
     ...(assets ? { assets } : {}),
