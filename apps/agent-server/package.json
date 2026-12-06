@@ -2,22 +2,18 @@
   "name": "robota-agent-server",
   "version": "0.1.0",
   "private": true,
-  "description": "Hosted multi-tenant Robota server: projects, keys, limits and usage in front of a versioned agent run API, with a worker entrypoint and a web console",
+  "description": "The Robota hosted server: agent-platform composed with Robota capabilities, configured from the environment",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
     "start": "node dist/server.cjs",
-    "dev": "node build.mjs && ROBOTA_SERVER_EXECUTOR=fixture ROBOTA_SERVER_OPERATOR_TOKEN=local-operator node dist/server.cjs",
     "test": "vitest run",
     "typecheck": "tsgo --noEmit",
     "lint": "eslint src/ --ext .ts"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "workspace:^",
-    "@robota-sdk/agent-product": "workspace:^",
-    "@robota-sdk/agent-provider": "workspace:^",
-    "openai": "^6.0.0",
-    "zod": "^4.6.7"
+    "@robota-sdk/agent-platform": "workspace:^",
+    "@robota-sdk/agent-platform-robota": "workspace:^"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

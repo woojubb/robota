@@ -1,21 +1,42 @@
-import { dirname, join } from 'node:path';
+import { createExecutorHost, createStandaloneHost, httpDataLink } from '@robota-sdk/agent-platform';
+import { createNodeSqliteStorage, serveFetch } from '@robota-sdk/agent-platform/node';
+import { agentTurn, fixtureAgentTurn } from '@robota-sdk/agent-platform-robota';
 
-import { fileAssets, serveFetch } from './adapters/transport/node.js';
-import { readConfig } from './hosts/config.js';
-import { createExecutorHost } from './hosts/executor.js';
-import { createLocalHost } from './hosts/local.js';
+import { readConfig } from './config.js';
+
+const report = (error: unknown, context: string): void => {
+  console.error(`${context} failed:`, error instanceof Error ? error.message : 'unknown error');
+};
 
 async function main(): Promise<void> {
   const config = readConfig(process.env);
+  const binding =
+    config.executor === 'fixture'
+      ? fixtureAgentTurn()
+      : agentTurn({
+          models: config.models,
+          defaultModel: config.defaultModel,
+          provider: config.provider,
+        });
+
   let handler: (req: Request) => Promise<Response>;
   if (config.role === 'executor') {
-    handler = createExecutorHost(config);
-  } else {
-    const { gateway } = createLocalHost({
-      config,
-      assets: fileAssets(join(dirname(process.argv[1] ?? '.'), 'console')),
+    handler = createExecutorHost({
+      data: httpDataLink(config.dataUrl, config.internalToken),
+      internalToken: config.internalToken,
+      executors: [binding.executor],
     });
-    setInterval(() => void gateway.sweep().catch(() => undefined), 30_000).unref();
+  } else {
+    const { gateway } = createStandaloneHost({
+      capabilities: [binding],
+      operatorToken: config.operatorToken,
+      report,
+      ...(config.databasePath ? { storage: createNodeSqliteStorage(config.databasePath) } : {}),
+    });
+    setInterval(
+      () => void gateway.sweep().catch((error: unknown) => report(error, 'recovery')),
+      30_000,
+    ).unref();
     handler = (req) => gateway.fetch(req);
   }
   const server = await serveFetch(handler, { port: config.port, bind: config.bind });

@@ -1,0 +1,68 @@
+import { DomainError } from '../kernel/errors.js';
+import type { ICapability } from '../domain/capability.js';
+import {
+  ExecutionError,
+  type ICapabilityBinding,
+  type ICapabilityExecutor,
+} from '../application/ports.js';
+
+/**
+ * A capability that has nothing to do with agents, so the platform tests prove it is capability-agnostic.
+ * It echoes text; a unit is one character.
+ */
+export const TEXT_ECHO = 'text.echo@1';
+
+export const textEcho: ICapability = {
+  id: TEXT_ECHO,
+  normalize(raw) {
+    const text = (raw as { text?: unknown } | null)?.text;
+    if (typeof text !== 'string' || text.length === 0 || text.length > 1000) {
+      throw new DomainError('invalid_request', 'text: a string of 1 to 1000 characters');
+    }
+    return { text };
+  },
+  describe: () => ({ example: { text: 'hello' } }),
+};
+
+export class TextEchoExecutor implements ICapabilityExecutor {
+  readonly capability = TEXT_ECHO;
+
+  constructor(
+    private readonly delayMs = 0,
+    private readonly available = true,
+  ) {}
+
+  isAvailable(): boolean {
+    return this.available;
+  }
+
+  async execute(request: unknown, signal: AbortSignal) {
+    const { text } = request as { text: string };
+    if (this.delayMs > 0) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, this.delayMs);
+        signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+      });
+    }
+    if (signal.aborted) {
+      throw new ExecutionError('cancelled', 'Stopped', {
+        units: 1,
+        detail: {},
+        status: 'reported',
+      });
+    }
+    if (text === 'fail') throw new ExecutionError('failed', 'Asked to fail');
+    return {
+      result: { text },
+      usage: {
+        units: text.length,
+        detail: { characters: text.length },
+        status: 'reported' as const,
+      },
+    };
+  }
+}
+
+export function textEchoBinding(delayMs = 0, available = true): ICapabilityBinding {
+  return { capability: textEcho, executor: new TextEchoExecutor(delayMs, available) };
+}

@@ -1,13 +1,11 @@
-// One Node bundle for the server and one browser script for the console. The bundle resolves every
-// SDK import from the same source tree.
+// One Node bundle of the server. Every SDK import resolves from the same source tree, so the image
+// ships one file and no workspace.
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../packages/', import.meta.url));
-mkdirSync('dist/console', { recursive: true });
-
 await build({
   entryPoints: ['src/main.ts'],
   outfile: 'dist/server.cjs',
@@ -33,16 +31,3 @@ await build({
     },
   ],
 });
-
-await build({
-  entryPoints: ['src/console/app.ts'],
-  outfile: 'dist/console/app.js',
-  format: 'iife',
-  bundle: true,
-  platform: 'browser',
-  target: 'es2022',
-  minify: true,
-  logLevel: 'warning',
-});
-for (const file of ['index.html', 'style.css'])
-  copyFileSync(join('src/console', file), join('dist/console', file));
