@@ -28,7 +28,7 @@ mkdir -p "$staging/tree" "$staging/patch/src"
 git -C "$repo" archive "$source_id" | tar -xf - -C "$staging/tree"
 # A different dependency or launcher layout requires reviewing the base instead of layering an
 # incomplete update over its compiled, platform-specific dependencies.
-inherited=(apps/personal-agent/bin apps/personal-agent/package.json docker/personal-agent/ingress-forwarder.mjs
+inherited=(apps/personal-agent/bin apps/personal-agent/package.json
            packages/agent-{core,framework,interface,local-host,mcp,product,session,tools,transport}
            packages/personal-gui-web)
 if ! git -C "$repo" diff --quiet "$base_source" "$source_id" -- "${inherited[@]}"; then
@@ -55,6 +55,9 @@ awk '/^COPY / && index($0,"personal-agent-entrypoint") && index($0,"<<") { body=
 if [[ "$(head -n1 "$staging/patch/personal-agent-entrypoint")" != '#!/bin/sh' ]]; then
   echo 'The official Personal entrypoint was not found.' >&2; exit 1
 fi
+# The entrypoint and the ingress forwarder go together: the forwarder of the same source starts the
+# agent from the Node it runs from, which the entrypoint (and the overlay) name.
+cp "$staging/tree/docker/personal-agent/ingress-forwarder.mjs" "$staging/patch/personal-agent-ingress.mjs"
 epoch=$(git -C "$repo" show -s --format=%ct "$source_id")
 common=(--load --platform linux/amd64 --provenance=false --build-arg "SOURCE_DATE_EPOCH=$epoch" --label "org.opencontainers.image.revision=$source_id")
 docker buildx build "${common[@]}" --build-arg ROBOTA_MODEL_OPERATIONS=relay-v1 \
