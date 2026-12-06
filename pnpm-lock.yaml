@@ -1129,7 +1129,7 @@ importers:
         specifier: ^6.0.3
         version: 6.0.3
 
-  examples/platform-writing-desk:
+  examples/platform-support-agent:
     devDependencies:
       '@cloudflare/workers-types':
         specifier: 5.20261203.1
