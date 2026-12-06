@@ -15,6 +15,7 @@ const ALLOWED: Record<string, string[]> = {
   adapters: ['kernel', 'contracts', 'domain', 'application'],
   hosts: ['kernel', 'contracts', 'domain', 'application', 'adapters', 'console'],
   node: ['kernel', 'contracts', 'domain', 'application', 'adapters', 'hosts'],
+  cloudflare: ['kernel', 'contracts', 'domain', 'application', 'adapters', 'hosts'],
   client: ['contracts'],
   console: ['client', 'contracts'],
 };
