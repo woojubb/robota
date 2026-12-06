@@ -1,4 +1,4 @@
-import { RUN_ID_PATTERN, TERMINAL_RUN_STATUSES, type ISubmitRunBody } from '../contracts/index.js';
+import { RUN_ID_PATTERN, type ISubmitRunBody } from '../contracts/index.js';
 import type { IProject, IRun } from '../domain/records.js';
 import { DomainError } from '../kernel/errors.js';
 import { sha256Hex, stableStringify } from '../kernel/ids.js';
@@ -13,8 +13,6 @@ export interface IRunServiceDeps {
   defer?: TDefer;
   report?: TReportError;
 }
-
-const POLL_MS = 500;
 
 /**
  * Submitting, observing and cancelling runs on behalf of a project, whatever the entry point (HTTP, a
@@ -49,13 +47,9 @@ export class RunService {
 
   /** The run now, or once it settles if that happens within `waitMs`. */
   async observe(projectId: string, runId: string, waitMs = 0): Promise<IRun> {
-    const deadline = Date.now() + waitMs;
-    for (;;) {
-      const run = await this.deps.intake.get(projectId, runId);
-      if (!run) throw new DomainError('not_found', 'Run not found');
-      if (TERMINAL_RUN_STATUSES.includes(run.status) || Date.now() >= deadline) return run;
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-    }
+    const run = await this.deps.intake.watch(projectId, runId, waitMs);
+    if (!run) throw new DomainError('not_found', 'Run not found');
+    return run;
   }
 
   async cancel(projectId: string, runId: string): Promise<IRun> {

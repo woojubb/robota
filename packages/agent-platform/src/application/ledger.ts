@@ -1,4 +1,4 @@
-import type { IRunEvent } from '../contracts/index.js';
+import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
 import type { IRun, IRunRef } from '../domain/records.js';
 import {
   claim,
@@ -24,6 +24,8 @@ import type {
 
 const MAX_LEASE_MS = 3_600_000;
 const MAX_PAGE = 100;
+/** The longest a watch holds; below the request timeouts of the hosts that carry it. */
+export const MAX_WATCH_MS = 25_000;
 
 function guardLease(owner: string, leaseMs: number): void {
   if (typeof owner !== 'string' || owner.length === 0 || owner.length > 128) {
@@ -49,6 +51,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   private readonly clock: TClock;
   private readonly redispatchAfterMs: number;
   private readonly admission: IAdmissionPolicy;
+  /** Watchers by run, woken when the run settles. Writes go through this ledger, so none is missed. */
+  private readonly watchers = new Map<string, Set<() => void>>();
 
   constructor(
     private readonly storage: ITransactional<IRunRecords>,
@@ -99,6 +103,27 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     return this.storage.transaction((tx) => tx.getRun(projectId, runId));
   }
 
+  async watch(projectId: string, runId: string, waitMs: number): Promise<IRun | undefined> {
+    const key = runKey(projectId, runId);
+    let wake: () => void = () => undefined;
+    const woken = new Promise<void>((resolve) => (wake = resolve));
+    // Listen before reading, so a settlement between the read and the wait still wakes this watch.
+    const listeners = this.watchers.get(key) ?? new Set();
+    this.watchers.set(key, listeners.add(wake));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const run = await this.get(projectId, runId);
+      const ms = Math.min(Math.max(0, Number.isFinite(waitMs) ? waitMs : 0), MAX_WATCH_MS);
+      if (!run || TERMINAL_RUN_STATUSES.includes(run.status) || ms === 0) return run;
+      await Promise.race([woken, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
+      return await this.get(projectId, runId);
+    } finally {
+      clearTimeout(timer);
+      listeners.delete(wake);
+      if (listeners.size === 0) this.watchers.delete(key);
+    }
+  }
+
   async list(projectId: string, options: { limit: number; before?: string }) {
     const limit = Math.min(Math.max(1, Math.trunc(options.limit)), MAX_PAGE);
     const before = options.before ? decodeCursor(options.before) : undefined;
@@ -110,17 +135,19 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     return runs.length > limit && last ? { runs: page, next: encodeCursor(last) } : { runs: page };
   }
 
-  cancel(projectId: string, runId: string): Promise<IRun | undefined> {
+  async cancel(projectId: string, runId: string): Promise<IRun | undefined> {
     const now = this.clock().toISOString();
-    return this.storage.transaction(async (tx) => {
-      const run = await tx.getRun(projectId, runId);
-      if (!run) return undefined;
-      const next = requestCancel(run, now);
-      if (next === run) return run;
-      await tx.putRun(next);
-      if (next.status === 'cancelled') await tx.appendEvent(event('run.finished', next, now));
-      return next;
-    });
+    return this.settled(
+      await this.storage.transaction(async (tx) => {
+        const run = await tx.getRun(projectId, runId);
+        if (!run) return undefined;
+        const next = requestCancel(run, now);
+        if (next === run) return run;
+        await tx.putRun(next);
+        if (next.status === 'cancelled') await tx.appendEvent(event('run.finished', next, now));
+        return next;
+      }),
+    );
   }
 
   usage(projectId: string): Promise<IDayUsage> {
@@ -159,28 +186,29 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     if (!isValidSettlement(settlement))
       throw new DomainError('invalid_request', 'Invalid settlement');
     const now = this.clock().toISOString();
-    return this.storage.transaction(async (tx) => {
-      const run = await tx.getRun(ref.projectId, ref.runId);
-      const next = run && settle(run, owner, settlement, now);
-      return next ? this.finish(tx, next, now) : undefined;
-    });
+    return this.settled(
+      await this.storage.transaction(async (tx) => {
+        const run = await tx.getRun(ref.projectId, ref.runId);
+        const next = run && settle(run, owner, settlement, now);
+        return next ? this.finish(tx, next, now) : undefined;
+      }),
+    );
   }
 
-  recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number }> {
+  async recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number }> {
     const now = this.clock().toISOString();
-    return this.storage.transaction(async (tx) => {
+    const { redispatch, finished } = await this.storage.transaction(async (tx) => {
       const redispatch = await tx.queuedBefore(addMs(now, -this.redispatchAfterMs), limit);
-      let interrupted = 0;
+      const finished: IRun[] = [];
       for (const ref of await tx.leaseExpiredBefore(now, limit)) {
         const run = await tx.getRun(ref.projectId, ref.runId);
         const next = run && interrupt(run, now);
-        if (next) {
-          await this.finish(tx, next, now);
-          interrupted += 1;
-        }
+        if (next) finished.push(await this.finish(tx, next, now));
       }
-      return { redispatch, interrupted };
+      return { redispatch, finished };
     });
+    for (const run of finished) this.settled(run);
+    return { redispatch, interrupted: finished.length };
   }
 
   async readEvents(after: number, limit: number) {
@@ -191,6 +219,14 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       ),
     );
     return { events, next: events.at(-1)?.seq ?? after };
+  }
+
+  /** Wake the watchers of a run once its settlement is committed. */
+  private settled(run: IRun | undefined): IRun | undefined {
+    if (run && TERMINAL_RUN_STATUSES.includes(run.status)) {
+      for (const wake of this.watchers.get(runKey(run.projectId, run.id)) ?? []) wake();
+    }
+    return run;
   }
 
   /** Persist a finished run, add its usage to its capability's day counter, and log it: all at once. */
@@ -206,6 +242,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     return run;
   }
 }
+
+const runKey = (projectId: string, runId: string): string => `${projectId}/${runId}`;
 
 // A run cursor is its position in the listing order; run ids cannot contain `~`.
 function encodeCursor(run: IRun): string {

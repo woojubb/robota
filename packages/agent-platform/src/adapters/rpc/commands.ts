@@ -52,6 +52,7 @@ export const COMMANDS = {
   'directory.resolveKey': op('directory', 'resolveKey', ['secret']),
   'intake.admit': op('intake', 'admit', ['input']),
   'intake.get': op('intake', 'get', ['projectId', 'runId']),
+  'intake.watch': op('intake', 'watch', ['projectId', 'runId', 'waitMs']),
   'intake.list': op('intake', 'list', ['projectId', 'options']),
   'intake.cancel': op('intake', 'cancel', ['projectId', 'runId']),
   'intake.usage': op('intake', 'usage', ['projectId']),
