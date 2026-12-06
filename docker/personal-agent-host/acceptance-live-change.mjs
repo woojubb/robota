@@ -16,21 +16,22 @@
 //
 // Scenarios, each negative check paired with a control that proves the probe could have succeeded:
 //
-//  1. Idle: `set-provider --model` drains, the unit stops itself (exit 0, no engine kill, the helper
-//     exits 0 first) and comes back on the new model with its conversation, a file of its volume and its
-//     access code; the audit log, the outputs and the logs hold no key.
-//  2. Busy: a turn held by the fixture keeps the unit busy; `--wait 0` exits 7, the unit is the same
-//     container, serves, and takes a new turn; once the held turn ends the same command succeeds.
-//     (A turn parked on an owner approval holds the same permit; no tool of the personal agent raises
-//     one without page state the fixture cannot script, so that variant is skipped, with that reason.)
-//  3. A same-user attacker inside the real unit: what it can read of an ordinary Node it can read of
-//     nothing of the agent; ptrace and pidfd_getfd are refused; port 7362 cannot be bound again; an
-//     unsigned, forged, replayed, expired or wrong-generation request is `denied` and changes nothing
-//     (a valid quiesce, the control, does); a detached process that writes in a loop is gone long
-//     before the unit exits; a unit started from an ordinary Node answers `unsupported`.
-//  4. Failure rollback: the candidate fails its inference check after the unit stopped; the previous
-//     unit runs again and the receipt says `rolled_back`, once. A stop that fails after the listeners
-//     closed ends the unit (exit 1) and the host restarts it from the recorded configuration.
+//  1. Idle: `set-provider --model` drains, the unit stops itself (exit 0, no engine kill, after the helper
+//     hung up) and comes back on the new model with its conversation, a file of its volume and its access
+//     code; the audit log, the outputs and the logs hold no key.
+//  2. Busy: a turn held by the fixture keeps the unit busy; `--wait 0` exits 7 (the helper exits 2), the
+//     unit is the same container, serves, and takes a new turn; once the held turn ends the same command
+//     succeeds. (A turn parked on an owner approval holds the same permit; no tool of the personal agent
+//     raises one without page state the fixture cannot script, so that variant is skipped, with that reason.)
+//  3. A same-user attacker inside the real unit: Chromium starts under the execute-only Node; what it can
+//     read of an ordinary Node (environment, maps, memory) it cannot read of the agent; ptrace and
+//     pidfd_getfd are refused where an ordinary Node allows them; port 7362 cannot be bound again; an
+//     unsigned, forged, replayed, expired or wrong-generation request is `denied` and changes nothing (a
+//     valid quiesce, the control, does); a detached process that writes in a loop is gone long before the
+//     unit exits; a unit started from an ordinary Node answers `unsupported` (helper status 3, exit 8).
+//  4. Failure rollback: the candidate fails its inference check after the unit stopped; the previous unit
+//     runs again and the receipt says `rolled_back`, once. A stop that fails after the listeners closed
+//     ends the unit (exit 1, the helper exits 4) and the host restarts it from the recorded configuration.
 //  5. Host crash: the host is killed after `running` was recorded, with the previous unit stopped and
 //     the candidate not started; restarted, it converges to `rolled_back` with the previous unit running.
 //  6. Upgrade from the host build that predates the drain work (ACCEPTANCE_BASELINE_COMMIT): the new host
@@ -692,7 +693,7 @@ async function liveChangeSection(h) {
   );
 
   await check(
-    'live change 1: an idle unit drains and stops itself (exit 0, no engine kill, the helper exits 0) and returns on the new model with its conversation, file and access code; no key in any audit line, output or log',
+    'live change 1: an idle unit drains and stops itself (exit 0, no engine kill) and returns on the new model with its conversation, file and access code; no key in any audit line, output or log',
     async () => {
       const before = await facts(h, 'erin');
       const calls = state.fixtureLog.length;
@@ -1016,6 +1017,8 @@ async function liveChangeSection(h) {
   await attackerSection(h);
   await unprotectedSection(h);
   state.events.stop();
+  // The accounts of the sections after this one (and of the operations checks) are the install's own.
+  await h.cli(['delete', 'erin', '--confirm', 'erin']).catch(() => undefined);
 }
 
 // ---- scenario 3 -----------------------------------------------------------------------------------
