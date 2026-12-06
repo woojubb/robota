@@ -36,6 +36,8 @@ export interface IAdmitInput {
 export interface IRunIntake {
   admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }>;
   get(projectId: string, runId: string): Promise<IRun | undefined>;
+  /** The run once it settles, or as it stands when `waitMs` (capped) runs out; one call however long it waits. */
+  watch(projectId: string, runId: string, waitMs: number): Promise<IRun | undefined>;
   /** `before` and `next` are opaque cursors. */
   list(
     projectId: string,
