@@ -1,0 +1,392 @@
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import {
+  createStandaloneHost,
+  DomainError,
+  ExecutionError,
+  type IExecutionContext,
+} from '@robota-sdk/agent-platform';
+import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import { serveFetch } from '@robota-sdk/agent-platform/node';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  MAX_CONVERSATION_CHARS,
+  runAgentSegment,
+  type IModelReply,
+  type TLoopMessage,
+} from '../agent-loop.js';
+import {
+  AGENT_RUN,
+  createAgentRunCapability,
+  fixtureAgentRun,
+  startAgentRun,
+  type IAgentRunRunRequest,
+} from '../index.js';
+
+const CTX = { projectId: 'p_test' };
+const weather = {
+  name: 'get_weather',
+  description: 'Weather for a city',
+  parameters: { type: 'object', properties: { city: { type: 'string' } }, required: ['city'] },
+};
+
+describe('agent.run@1 capability', () => {
+  const capability = createAgentRunCapability({ models: ['a', 'b'], defaultModel: 'a' });
+
+  it('resolves the model, the tools and the model-call bound', () => {
+    expect(capability.normalize({ input: 'hi' }, CTX)).toEqual({
+      input: 'hi',
+      model: 'a',
+      tools: [],
+      maxModelCalls: 12,
+    });
+    expect(
+      capability.normalize({ input: 'hi', tools: [weather], model: 'b', maxModelCalls: 3 }, CTX),
+    ).toMatchObject({ model: 'b', tools: [weather], maxModelCalls: 3 });
+  });
+
+  it('refuses malformed tools and requests', () => {
+    const bad = [
+      { input: '' },
+      { input: 'x', extra: 1 },
+      { input: 'x', model: 'c' },
+      { input: 'x', tools: [{ ...weather, name: '1bad' }] },
+      { input: 'x', tools: [{ ...weather, parameters: { type: 'string' } }] },
+      { input: 'x', tools: [weather, weather] },
+      { input: 'x', tools: [{ ...weather, extra: true }] },
+      { input: 'x', maxModelCalls: 99 },
+    ];
+    for (const raw of bad)
+      expect(() => capability.normalize(raw, CTX), JSON.stringify(raw)).toThrow(DomainError);
+  });
+
+  it('takes an answer only when it covers every asked tool call exactly once', () => {
+    const asked = {
+      toolCalls: [
+        { id: 'c1', name: 'get_weather', arguments: {} },
+        { id: 'c2', name: 'get_weather', arguments: {} },
+      ],
+    };
+    const answer = capability.normalizeAnswer!;
+    expect(
+      answer(
+        {
+          toolResults: [
+            { toolCallId: 'c2', output: { temp: 3 } },
+            { toolCallId: 'c1', output: 'sunny' },
+          ],
+        },
+        asked,
+      ),
+    ).toMatchObject({ toolResults: [{ toolCallId: 'c2' }, { toolCallId: 'c1' }] });
+    for (const raw of [
+      { toolResults: [{ toolCallId: 'c1', output: 'x' }] },
+      {
+        toolResults: [
+          { toolCallId: 'c1', output: 'x' },
+          { toolCallId: 'c3', output: 'x' },
+        ],
+      },
+      {
+        toolResults: [
+          { toolCallId: 'c1', output: 'x' },
+          { toolCallId: 'c1', output: 'x' },
+        ],
+      },
+      { toolResults: [{ toolCallId: 'c1' }, { toolCallId: 'c2', output: 'x' }] },
+      { toolResults: [] },
+      { results: [] },
+    ]) {
+      expect(() => answer(raw, asked), JSON.stringify(raw)).toThrow(DomainError);
+    }
+  });
+
+  it('describes an example with a tool, so a console can offer it', () => {
+    expect(capability.describe()).toMatchObject({
+      continues: true,
+      example: { input: expect.any(String), tools: [{ name: 'get_weather' }] },
+    });
+  });
+});
+
+/** A model that follows a script, recording what it was sent. */
+function scripted(replies: IModelReply[]) {
+  const seen: { messages: TLoopMessage[]; tools: boolean }[] = [];
+  return {
+    seen,
+    call: async (messages: TLoopMessage[], options: { tools: boolean }) => {
+      seen.push({ messages: structuredClone(messages), tools: options.tools });
+      const reply = replies.shift();
+      if (!reply) throw new Error('script ran out');
+      return reply;
+    },
+  };
+}
+
+function context(overrides: Partial<IExecutionContext> = {}) {
+  const steps: unknown[] = [];
+  return {
+    steps,
+    context: {
+      report: async (batch: unknown[]) => (steps.push(...batch), true),
+      ...overrides,
+    } satisfies IExecutionContext,
+  };
+}
+
+const usage = { promptTokens: 10, completionTokens: 5 };
+const request = (over: Partial<IAgentRunRunRequest> = {}): IAgentRunRunRequest => ({
+  input: 'Weather in Seoul?',
+  model: 'a',
+  tools: [weather],
+  maxModelCalls: 6,
+  ...over,
+});
+
+describe('the agent loop', () => {
+  const signal = new AbortController().signal;
+
+  it('asks the caller for its tool, then answers from the result in the next segment', async () => {
+    const model = scripted([
+      {
+        content: 'Checking.',
+        toolCalls: [{ id: 'c1', name: 'get_weather', arguments: '{"city":"Seoul"}' }],
+        usage,
+      },
+      { content: 'It is 3°C and sunny in Seoul.', toolCalls: [], usage },
+    ]);
+    const first = context();
+    const asked = await runAgentSegment(request(), first.context, model.call, signal);
+    expect(asked).toMatchObject({
+      action: { toolCalls: [{ id: 'c1', name: 'get_weather', arguments: { city: 'Seoul' } }] },
+      usage: { units: 15, status: 'reported' },
+    });
+    expect(first.steps).toEqual([
+      { type: 'message', text: 'Checking.' },
+      { type: 'tool_call', id: 'c1', name: 'get_weather', arguments: { city: 'Seoul' } },
+    ]);
+    if (!('action' in asked)) throw new Error('expected an action');
+
+    const second = context({
+      state: JSON.parse(JSON.stringify(asked.state)),
+      answer: { toolResults: [{ toolCallId: 'c1', output: { temp: 3, sky: 'sunny' } }] },
+    });
+    const done = await runAgentSegment(request(), second.context, model.call, signal);
+    expect(done).toMatchObject({
+      result: { output: 'It is 3°C and sunny in Seoul.', modelCalls: 2 },
+      usage: { units: 15 },
+    });
+    expect(second.steps).toEqual([
+      { type: 'tool_result', id: 'c1', name: 'get_weather', output: '{"temp":3,"sky":"sunny"}' },
+      { type: 'message', text: 'It is 3°C and sunny in Seoul.' },
+    ]);
+    expect(model.seen[1]?.messages.map((message) => message.role)).toEqual([
+      'user',
+      'assistant',
+      'tool',
+    ]);
+  });
+
+  it('answers calls to tools it was not given, and bad arguments, itself so the model can recover', async () => {
+    const model = scripted([
+      {
+        content: null,
+        toolCalls: [
+          { id: 'c1', name: 'delete_everything', arguments: '{}' },
+          { id: 'c2', name: 'get_weather', arguments: 'not json' },
+        ],
+        usage,
+      },
+      { content: 'Sorry, I could not look that up.', toolCalls: [], usage },
+    ]);
+    const run = context();
+    const done = await runAgentSegment(request(), run.context, model.call, signal);
+    expect(done).toMatchObject({ result: { output: 'Sorry, I could not look that up.' } });
+    const tools = model.seen[1]?.messages.filter((message) => message.role === 'tool');
+    expect(tools?.map((message) => message.content)).toEqual([
+      'Error: There is no tool named "delete_everything".',
+      'Error: The arguments were not a JSON object; call it again.',
+    ]);
+  });
+
+  it('merges its own results with the caller’s in the order the model called them', async () => {
+    const model = scripted([
+      {
+        content: null,
+        toolCalls: [
+          { id: 'c1', name: 'nope', arguments: '{}' },
+          { id: 'c2', name: 'get_weather', arguments: '{"city":"Busan"}' },
+        ],
+        usage,
+      },
+      { content: 'Done.', toolCalls: [], usage },
+    ]);
+    const asked = await runAgentSegment(request(), context().context, model.call, signal);
+    if (!('action' in asked)) throw new Error('expected an action');
+    expect(asked.action).toEqual({
+      toolCalls: [{ id: 'c2', name: 'get_weather', arguments: { city: 'Busan' } }],
+    });
+    await runAgentSegment(
+      request(),
+      context({
+        state: asked.state,
+        answer: { toolResults: [{ toolCallId: 'c2', output: 'cloudy', isError: false }] },
+      }).context,
+      model.call,
+      signal,
+    );
+    const tools = model.seen[1]?.messages.filter((message) => message.role === 'tool');
+    expect(tools?.map((message) => (message.role === 'tool' ? message.toolCallId : ''))).toEqual([
+      'c1',
+      'c2',
+    ]);
+  });
+
+  it('makes its last allowed model call without tools so the agent answers', async () => {
+    const model = scripted([
+      { content: null, toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }], usage },
+      { content: 'Best I can say.', toolCalls: [], usage },
+    ]);
+    const done = await runAgentSegment(
+      request({ maxModelCalls: 2 }),
+      context().context,
+      model.call,
+      signal,
+    );
+    expect(model.seen.map((call) => call.tools)).toEqual([true, false]);
+    expect(done).toMatchObject({ result: { output: 'Best I can say.', modelCalls: 2 } });
+  });
+
+  it('continues an earlier conversation with a fresh bound of model calls', async () => {
+    const model = scripted([{ content: 'Yes, still sunny.', toolCalls: [], usage }]);
+    const earlier: TLoopMessage[] = [
+      { role: 'user', content: 'Weather in Seoul?' },
+      { role: 'assistant', content: 'Sunny.' },
+    ];
+    await runAgentSegment(
+      request({ input: 'And tomorrow?' }),
+      context({ state: { messages: earlier, modelCalls: 0 } }).context,
+      model.call,
+      signal,
+    );
+    expect(model.seen[0]?.messages).toEqual([
+      ...earlier,
+      { role: 'user', content: 'And tomorrow?' },
+    ]);
+  });
+
+  it('marks usage unknown once any model call could not report tokens', async () => {
+    const model = scripted([
+      { content: null, toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }] },
+      { content: 'Done.', toolCalls: [], usage },
+    ]);
+    const done = await runAgentSegment(request(), context().context, model.call, signal);
+    expect(done).toMatchObject({ usage: { units: 15, status: 'unknown' } });
+  });
+
+  it('answers without saving a conversation too long to keep, and stops before asking with one', async () => {
+    const huge = 'x'.repeat(MAX_CONVERSATION_CHARS);
+    const answering = scripted([{ content: 'Short answer.', toolCalls: [], usage }]);
+    const done = await runAgentSegment(
+      request({ input: huge }),
+      context().context,
+      answering.call,
+      signal,
+    );
+    expect(done).toMatchObject({ result: { output: 'Short answer.' } });
+    expect('state' in done).toBe(false);
+    const asking = scripted([
+      { content: null, toolCalls: [{ id: 'c1', name: 'get_weather', arguments: '{}' }], usage },
+    ]);
+    await expect(
+      runAgentSegment(request({ input: huge }), context().context, asking.call, signal),
+    ).rejects.toMatchObject({
+      code: 'failed',
+      reason: 'agent.run/conversation-too-large',
+      usage: { units: 15 },
+    });
+  });
+
+  it('keeps what it spent when the model fails or the run is cancelled', async () => {
+    const failing = async (): Promise<IModelReply> => {
+      throw new Error('upstream 500');
+    };
+    await expect(
+      runAgentSegment(request(), context().context, failing, signal),
+    ).rejects.toMatchObject({
+      code: 'failed',
+      reason: 'agent.run/model-error',
+    });
+    const controller = new AbortController();
+    const model = scripted([
+      { content: null, toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }], usage },
+    ]);
+    const call = async (messages: TLoopMessage[], options: { tools: boolean }) => {
+      const reply = await model.call(messages, options);
+      controller.abort();
+      return reply;
+    };
+    const stopped = await runAgentSegment(
+      request(),
+      context().context,
+      call,
+      controller.signal,
+    ).catch((error: unknown) => error);
+    expect(stopped).toBeInstanceOf(ExecutionError);
+    expect(stopped).toMatchObject({ code: 'cancelled', usage: { units: 15 } });
+  });
+});
+
+describe('agent.run@1 on a standalone host', () => {
+  let server: Server | undefined;
+  afterEach(
+    () => new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve())),
+  );
+
+  it('waits for the caller’s tool, resumes with its result, and continues in a later run', async () => {
+    const host = createStandaloneHost({
+      capabilities: [fixtureAgentRun()],
+      operatorTokens: ['operator-token-for-tests'],
+    });
+    server = await serveFetch((req) => host.fetch(req), { port: 0, bind: '127.0.0.1' });
+    const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const operator = new PlatformClient({ baseUrl, token: 'operator-token-for-tests' });
+    const project = await operator.createProject('agents');
+    const caller = operator.withToken((await operator.issueKey(project.id, 'k')).secret);
+    const tools = [{ ...weather, name: 'lookup' }];
+
+    const asked = await startAgentRun(caller, 'run-agent-001', { input: 'Seoul', tools });
+    expect(asked).toMatchObject({
+      capability: AGENT_RUN,
+      status: 'requires_action',
+      action: { request: { toolCalls: [{ name: 'lookup', arguments: { query: 'Seoul' } }] } },
+      steps: [{ type: 'message' }, { type: 'tool_call', name: 'lookup' }],
+    });
+    const call = (asked.action?.request as { toolCalls: { id: string }[] }).toolCalls[0];
+    await caller.answerRun('run-agent-001', {
+      actionId: asked.action?.id ?? '',
+      answer: { toolResults: [{ toolCallId: call?.id ?? '', output: '3°C' }] },
+    });
+    const done = await caller.waitForRun('run-agent-001');
+    expect(done).toMatchObject({
+      status: 'succeeded',
+      result: { output: 'lookup says: 3°C', modelCalls: 2 },
+      usage: { status: 'reported' },
+    });
+    expect(done.steps?.map((step) => (step as { type: string }).type)).toEqual([
+      'message',
+      'tool_call',
+      'tool_result',
+      'message',
+    ]);
+
+    const next = await startAgentRun(caller, 'run-agent-002', { input: 'thanks' }, 'run-agent-001');
+    expect(next).toMatchObject({
+      status: 'succeeded',
+      previousRunId: 'run-agent-001',
+      result: { output: 'echo: thanks' },
+    });
+  });
+});
