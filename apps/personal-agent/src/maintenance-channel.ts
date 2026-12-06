@@ -314,6 +314,8 @@ export async function startMaintenanceChannel(
       resolve();
     });
   });
+  // A failure to accept one connection (descriptors exhausted, say) must not take the unit down.
+  server.on('error', (error) => log(`The maintenance channel could not accept: ${error.message}`));
   const address = server.address();
   if (address === null || typeof address === 'string') {
     server.close();
