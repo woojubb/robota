@@ -157,7 +157,11 @@ function display(result: unknown): string {
   return JSON.stringify(result, null, 2);
 }
 
-function transcriptEntry(asked: unknown): {
+function transcriptEntry(
+  asked: unknown,
+  startedAt?: string,
+  finishedAt?: string,
+): {
   node: HTMLLIElement;
   finish: (run: IRunView | undefined, error?: string) => void;
 } {
@@ -168,7 +172,11 @@ function transcriptEntry(asked: unknown): {
   return {
     node,
     finish: (run, error) => {
-      const seconds = ((performance.now() - started) / 1000).toFixed(1);
+      const elapsed =
+        startedAt && finishedAt
+          ? Date.parse(finishedAt) - Date.parse(startedAt)
+          : performance.now() - started;
+      const seconds = (elapsed / 1000).toFixed(1);
       if (!run) {
         answer.textContent = error ?? 'Failed';
         answer.className = 'answer error';
@@ -211,9 +219,12 @@ async function runPlayground(): Promise<void> {
   const button = byId<HTMLButtonElement>('play-run');
   button.disabled = true;
   try {
-    entry.finish(
-      await client.runInProject(projectId, runId(), { capability: c.id, request: body }),
-    );
+    const run = await client.runInProject(projectId, runId(), { capability: c.id, request: body });
+    entry.finish(run);
+    // Ready for the next request: the text fields empty, the model choice kept.
+    if (run.status === 'succeeded' && !byId<HTMLDetailsElement>('play-advanced').open) {
+      for (const area of byId('play-fields').querySelectorAll('textarea')) area.value = '';
+    }
     say('');
   } catch (error) {
     entry.finish(undefined, error instanceof PlatformApiError ? error.message : 'Failed');
@@ -285,6 +296,8 @@ async function openProject(id: string): Promise<void> {
     client.projectUsage(id),
     client.listRuns(id),
   ]);
+  // A key shown once belongs to the project it was issued for.
+  if (state.project?.id !== project.id) byId('issued').hidden = true;
   state.project = project;
   byId('detail').hidden = false;
   byId('detail-title').textContent = project.name;
@@ -318,9 +331,22 @@ async function openProject(id: string): Promise<void> {
             : '',
         ),
         el('td', {}, new Date(run.createdAt).toLocaleString()),
+        el(
+          'td',
+          {},
+          el('button', { type: 'button', class: 'secondary', onclick: () => showRun(run) }, 'View'),
+        ),
       ),
     ),
   );
+}
+
+/** Put a past run's outcome at the top of the playground transcript. */
+function showRun(run: IRunView): void {
+  const entry = transcriptEntry(`Run ${run.id}`, run.startedAt, run.finishedAt);
+  entry.finish(run);
+  byId('transcript').prepend(entry.node);
+  entry.node.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 function renderKeys(keys: IKeyView[]): void {
@@ -341,6 +367,7 @@ function renderKeys(keys: IKeyView[]): void {
                   void guard(async () => {
                     if (!state.project) return;
                     await client.revokeKey(state.project.id, key.id);
+                    byId('issued').hidden = true;
                     say('Key revoked');
                     await openProject(state.project.id);
                   }),
