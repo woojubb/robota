@@ -122,7 +122,6 @@ describe('reconcile', () => {
     expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('active');
   });
 
-
   it('attempts every stop and reports audit failure without calling a successful stop failed', async () => {
     const host = await makeHost();
     await host.plane.add(addInput('alice'));
@@ -208,9 +207,10 @@ describe('reconcile', () => {
       { account: 'stray', reason: 'audit: write failed' },
     ]);
     expect((await host.plane.reconcile()).orphans).toEqual(['stray']);
-    expect((await host.auditLines()).filter((line) => line.command === 'reconcile-orphan')).toHaveLength(1);
+    expect(
+      (await host.auditLines()).filter((line) => line.command === 'reconcile-orphan'),
+    ).toHaveLength(1);
   });
-
 
   it('reports a failed route update after stopping units and retries it on the next pass', async () => {
     const host = await makeHost();
@@ -231,6 +231,20 @@ describe('reconcile', () => {
     const second = await host.plane.reconcile();
     expect(second.guard).toBe('unverified');
     expect(second.failed).toEqual([]);
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
+  });
+
+  it('stops every unit before a failed startup recovery propagates, when the guard is unverified', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput('alice'));
+    await host.plane.add(addInput('bob'));
+    host.runtime.setGuard('unverified');
+    host.runtime.recoverProviderChecks = async () => {
+      throw new Error('Fixture check cleanup failed');
+    };
+
+    await expect(host.plane.recover()).rejects.toThrow('Fixture check cleanup failed');
+    expect((await host.runtime.list()).every((unit) => unit.state === 'stopped')).toBe(true);
     expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
   });
 

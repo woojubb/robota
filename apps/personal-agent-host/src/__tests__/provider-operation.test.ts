@@ -352,6 +352,55 @@ describe('provider operation receipts', () => {
     expect(verify).toHaveBeenCalledTimes(1);
   });
 
+  it('stops every unit when recovery cannot record its state and the guard is unverified', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput(ID));
+    await host.plane.add(addInput('bob'));
+    const operationId = randomUUID();
+    await host.plane.prepareProviderOperation(ID, operationId, PREPARE);
+    vi.spyOn(host.runtime, 'verifyProvider').mockImplementationOnce(async () => {
+      host.runtime.setGuard('unverified');
+      throw new Error('provider refused');
+    });
+    expect(await host.plane.executeProviderOperation(ID, operationId, {})).toMatchObject({
+      status: 'recovery_required',
+    });
+    expect((await host.runtime.inspect('bob')).state).toBe('running');
+    vi.spyOn(host.store, 'putProviderOperation').mockRejectedValue(new Error('Fixture disk full'));
+
+    await expect(host.plane.reconcile()).rejects.toThrow('Fixture disk full');
+    expect((await host.runtime.list()).every((unit) => unit.state === 'stopped')).toBe(true);
+    expect(host.proxy.siteFor(`bob.${BASE_DOMAIN}`)?.kind).toBe('unavailable');
+    expect(
+      (await host.auditLines()).some(
+        (line) => line.command === 'reconcile-stop' && line.account === 'bob',
+      ),
+    ).toBe(true);
+  });
+
+  it('starts and stops nothing when recovery cannot record its state under a verified guard', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput(ID));
+    await host.plane.add(addInput('bob'));
+    const operationId = randomUUID();
+    await host.plane.prepareProviderOperation(ID, operationId, PREPARE);
+    vi.spyOn(host.runtime, 'verifyProvider').mockImplementationOnce(async () => {
+      host.runtime.setGuard('unverified');
+      throw new Error('provider refused');
+    });
+    await host.plane.executeProviderOperation(ID, operationId, {});
+    host.runtime.setGuard('verified');
+    vi.spyOn(host.store, 'putProviderOperation').mockRejectedValue(new Error('Fixture disk full'));
+    const start = vi.spyOn(host.runtime, 'start');
+    const stop = vi.spyOn(host.runtime, 'stop');
+
+    await expect(host.plane.reconcile()).rejects.toThrow('Fixture disk full');
+    expect(start).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    expect((await host.runtime.inspect('bob')).state).toBe('running');
+    expect((await host.runtime.inspect(ID)).state).toBe('stopped');
+  });
+
   it.each([
     { stage: 'initial fencing', state: 'active' },
     { stage: 'route restoration', state: 'active' },
