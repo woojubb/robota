@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Polish, summarize, translate or reword text. A small writing tool built on the Robota platform."
+    />
+    <title>Writing Desk · built on Robota</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap bar-inner">
+        <a class="brand" href="/" aria-label="Writing Desk, home">
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 19.5V4.5h11l5 5v10z" />
+            <path d="M8 10h6M8 13.5h8M8 17h5" />
+          </svg>
+          Writing Desk
+        </a>
+        <a class="badge" href="#how"
+          >Built on <span class="wide">the </span>Robota<span class="wide"> platform</span></a
+        >
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="intro">
+        <h1>Better text in one step.</h1>
+        <p class="lead">
+          Paste what you wrote, pick what it needs, and get it back polished, summarized, translated
+          or reworded.
+        </p>
+      </section>
+
+      <div id="notice" class="notice" role="alert" hidden></div>
+
+      <div class="desk">
+        <form id="compose" class="panel compose" novalidate>
+          <fieldset class="tasks" id="tasks" disabled>
+            <legend>What should happen to it?</legend>
+            <div class="task-list" id="task-list">
+              <span class="skeleton"></span><span class="skeleton"></span
+              ><span class="skeleton"></span>
+            </div>
+          </fieldset>
+
+          <div class="option" id="option" hidden>
+            <label for="option-select" id="option-label">Into</label>
+            <select id="option-select"></select>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <label for="text">Your text</label>
+              <button type="button" class="link" id="sample">Try an example</button>
+            </div>
+            <textarea
+              id="text"
+              rows="11"
+              spellcheck="true"
+              placeholder="Paste or write here…"
+              aria-describedby="count"
+            ></textarea>
+            <div class="field-foot">
+              <span id="count" class="count">0 / 5,000</span>
+              <button type="button" class="link" id="clear" hidden>Clear</button>
+            </div>
+          </div>
+
+          <div class="submit-row">
+            <button type="submit" id="submit" class="primary" disabled>Polish text</button>
+            <kbd class="hint" id="shortcut">⌘ Enter</kbd>
+          </div>
+        </form>
+
+        <section class="panel result" id="result" aria-labelledby="result-title">
+          <div class="result-head">
+            <h2 id="result-title">Result</h2>
+            <div class="result-actions" id="result-actions" hidden>
+              <button type="button" class="ghost" id="reuse" title="Use the result as your text">
+                Edit further
+              </button>
+              <button type="button" class="ghost" id="copy">Copy</button>
+            </div>
+          </div>
+
+          <div id="idle" class="idle">
+            <p id="idle-text">Your result appears here.</p>
+            <p class="muted">
+              Runs take a few seconds. The first after a quiet spell takes longer.
+            </p>
+          </div>
+
+          <div id="working" class="working" hidden>
+            <ol class="steps" aria-label="Progress">
+              <li data-step="sent">Sent</li>
+              <li data-step="queued">Queued</li>
+              <li data-step="running">Writing</li>
+              <li data-step="done">Done</li>
+            </ol>
+            <p class="working-line">
+              <span class="spinner" aria-hidden="true"></span>
+              <span id="working-text">Sending…</span>
+              <span id="elapsed" class="muted"></span>
+            </p>
+            <p id="cold" class="muted small" hidden>
+              Starting a writer for you. This takes a few extra seconds after a quiet spell.
+            </p>
+            <button type="button" class="ghost" id="cancel">Cancel</button>
+          </div>
+
+          <div id="output-box" hidden>
+            <div id="output" class="output" tabindex="0" aria-label="Result text"></div>
+            <p id="meta" class="meta"></p>
+          </div>
+
+          <div id="failure" class="failure" hidden>
+            <p id="failure-text"></p>
+            <button type="button" class="ghost" id="retry">Try again</button>
+          </div>
+
+          <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+        </section>
+      </div>
+
+      <section class="history" id="history" aria-labelledby="history-title" hidden>
+        <div class="section-head">
+          <h2 id="history-title">Recent on this device</h2>
+          <button type="button" class="link" id="forget">Clear history</button>
+        </div>
+        <ul id="history-list" class="history-list"></ul>
+      </section>
+
+      <section class="how" id="how" aria-labelledby="how-title">
+        <h2 id="how-title">How this site uses the platform</h2>
+        <p>
+          Writing Desk is an ordinary website. It holds no model and no provider account: every run
+          goes through a project on the Robota platform, the same way any developer's product would.
+        </p>
+        <ol class="flow">
+          <li>
+            <strong>Your browser</strong>
+            <span>sends the text and the task to this site, never a key.</span>
+          </li>
+          <li>
+            <strong>This site's server</strong>
+            <span
+              >adds the instructions and calls the platform with its project key, which only the
+              server knows.</span
+            >
+          </li>
+          <li>
+            <strong>Robota platform</strong>
+            <span
+              >checks the project's limits, queues the run, runs the model on demand and records the
+              tokens it used.</span
+            >
+          </li>
+        </ol>
+        <div class="quota" id="quota" hidden>
+          <div class="quota-head">
+            <span>Shared demo quota today</span>
+            <span id="quota-text" class="muted"></span>
+          </div>
+          <div
+            class="meter"
+            role="meter"
+            id="quota-meter"
+            aria-label="Shared demo quota used today"
+            aria-valuemin="0"
+          >
+            <span id="quota-fill"></span>
+          </div>
+        </div>
+        <p class="links">
+          <a href="https://console.robota.io">Build your own on the platform</a>
+          <a href="https://github.com/woojubb/robota/tree/main/examples/platform-writing-desk"
+            >Read this site's source</a
+          >
+        </p>
+      </section>
+    </main>
+
+    <footer class="wrap foot muted">
+      Text you submit is sent to a language model to produce the result. Do not paste anything
+      secret.
+    </footer>
+  </body>
+</html>
