@@ -22,9 +22,11 @@ const CONFLICT_DRAIN =
   'Another change, or an earlier attempt that was interrupted, still holds the unit. Wait up to ' +
   'two minutes for it to end (or cancel that operation), then retry';
 const CONFLICT_STOP =
-  'The unit could not finish stopping: it lost the change that was draining it, a process of ' +
-  'the agent would not end, or its state could not be saved. It is still running and is open ' +
-  'to work again; look at its logs, then retry';
+  'The unit could not finish stopping. If it lost the change that was draining it, it is still ' +
+  'running and open to work again. Otherwise it had already closed its listeners (a process of ' +
+  'the agent would not end, its state could not be saved, or work was still in flight), so it ' +
+  'ended and the host restarts it from the recorded configuration; look at its logs, wait for ' +
+  'it to run again, then retry';
 const DENIED =
   'The unit rejected the request as not genuine: it was started under another signing key or ' +
   'generation, or the clocks of the host and the unit disagree. Suspend and resume the account ' +

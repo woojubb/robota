@@ -8,7 +8,7 @@ import { createMaintenanceController } from '../maintenance-control.js';
 import { assertUnsealed } from '../unit-activity.js';
 import { testUnit } from './unit-kit.js';
 
-import type { IMaintenanceController } from '../maintenance-control.js';
+import type { IMaintenanceController, IStopSettle } from '../maintenance-control.js';
 import type { TClearOutcome } from '../unit-processes.js';
 
 function setup(
@@ -20,11 +20,13 @@ function setup(
     syncState?: () => Promise<unknown>;
   } = {},
   unit = testUnit(),
+  settle: IStopSettle = { rounds: 3, waitMs: 10, sleep: async () => undefined },
 ) {
   const steps: string[] = [];
   const controller: IMaintenanceController = createMaintenanceController({
     activity: unit.activity,
     stateDir: '/unused',
+    settle,
     closeIngress:
       overrides.closeIngress ??
       (async () => {
@@ -112,10 +114,10 @@ describe('resume', () => {
 describe('stop', () => {
   it('is refused outside an active lease of the same operation, and runs nothing', async () => {
     const { controller, steps, timers } = setup();
-    expect(await controller.stop('op-1')).toMatchObject({
-      status: 'conflict',
-      failure: { step: 'lease' },
-    });
+    const refused = await controller.stop('op-1');
+    expect(refused).toMatchObject({ status: 'conflict', failure: { step: 'lease' } });
+    // Nothing was closed, so the unit goes on serving as it was.
+    expect(refused).not.toHaveProperty('ingressClosed');
     await controller.quiesce('op-1', 1_000);
     expect(await controller.stop('op-2')).toMatchObject({ status: 'conflict' });
     timers.advance(1_000);
@@ -157,10 +159,11 @@ describe('stop', () => {
     expect(steps).toEqual(['ingress', 'browser', 'processes', 'checkpoint', 'state']);
   });
 
-  it('answers busy, with the lease kept and the unit not stopped, when work appears after the steps and before the end', async () => {
+  it('looks again for a few rounds when work appears after the steps, and stops once it has ended', async () => {
     const unit = testUnit();
     let pending = 0;
     let flushes = 0;
+    let sleeps = 0;
     unit.activity.count('consent flows', () => pending);
     const { controller, activity } = setup(
       {
@@ -170,9 +173,44 @@ describe('stop', () => {
         },
       },
       unit,
+      {
+        rounds: 3,
+        waitMs: 10,
+        sleep: async () => {
+          // The sign-in finishes within the wait, as an in-flight read does.
+          if ((sleeps += 1) === 2) pending = 0;
+        },
+      },
     );
     await controller.quiesce('op-1', 5_000);
-    expect(await controller.stop('op-1')).toEqual({ status: 'busy' });
+    expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
+    expect(sleeps).toBe(2);
+    expect(activity.sealed).toBe(true);
+  });
+
+  it('answers a conflict that says the ingress is closed, with the lease kept, when work outlasts the rounds', async () => {
+    const unit = testUnit();
+    let pending = 0;
+    let flushes = 0;
+    const waits: number[] = [];
+    unit.activity.count('consent flows', () => pending);
+    const { controller, activity } = setup(
+      {
+        syncState: async () => {
+          if ((flushes += 1) === 1) unit.duringQuiet(() => (pending = 1));
+        },
+      },
+      unit,
+      { rounds: 3, waitMs: 10, sleep: async (ms) => void waits.push(ms) },
+    );
+    await controller.quiesce('op-1', 5_000);
+    expect(await controller.stop('op-1')).toMatchObject({
+      status: 'conflict',
+      failure: { step: 'idle' },
+      ingressClosed: true,
+    });
+    // The first look and three more, with the wait between each.
+    expect(waits).toEqual([10, 10, 10]);
     expect(activity.holds('op-1')).toBe(true);
     expect(activity.enter()).toBeUndefined();
     pending = 0;
@@ -231,7 +269,8 @@ describe('stop', () => {
       const { controller, activity, timers } = setup(effect);
       await controller.quiesce('op-1', 1_000);
       const outcome = await controller.stop('op-1');
-      expect(outcome).toMatchObject({ status: 'conflict', failure: { step } });
+      // The ingress cannot be reopened, so the outcome says so and the caller ends the unit.
+      expect(outcome).toMatchObject({ status: 'conflict', failure: { step }, ingressClosed: true });
       expect(outcome.status === 'conflict' && outcome.failure.message).toMatch(message);
       expect(activity.holds('op-1')).toBe(true);
       expect(activity.enter()).toBeUndefined();
@@ -265,6 +304,8 @@ describe('stop', () => {
     expect(await controller.stop('op-1')).toMatchObject({
       status: 'conflict',
       failure: { step: 'ingress' },
+      // Closing is not atomic: a listener may be gone, so a failure to close counts as closed.
+      ingressClosed: true,
     });
     expect(steps).toEqual([]);
     expect(activity.sealed).toBe(false);
@@ -298,7 +339,7 @@ describe('stop', () => {
       expect(() => assertUnsealed(activity)).toThrow(/stopping/u);
     });
 
-    it('is lifted when the last look finds work, so the unit goes on as it was', async () => {
+    it('is lifted when the last look still finds work after its rounds, so the lease is as it was', async () => {
       const unit = testUnit();
       let pending = 0;
       let flushes = 0;
@@ -312,7 +353,10 @@ describe('stop', () => {
         unit,
       );
       await controller.quiesce('op-1', 5_000);
-      expect(await controller.stop('op-1')).toEqual({ status: 'busy' });
+      expect(await controller.stop('op-1')).toMatchObject({
+        status: 'conflict',
+        failure: { step: 'idle' },
+      });
       expect(activity.sealed).toBe(false);
       expect(() => assertUnsealed(activity)).not.toThrow();
       pending = 0;

@@ -46,6 +46,16 @@ import type { ILoopbackGuiServer, ILoopbackGuiServerOptions } from '@robota-sdk/
 
 const LOOPBACK = '127.0.0.1';
 
+/** Runs `close` once however many ask; a close that failed is run again by the next ask. */
+function once(close: () => Promise<void>): () => Promise<void> {
+  let pending: Promise<void> | undefined;
+  return () =>
+    (pending ??= close().catch((error: unknown) => {
+      pending = undefined;
+      throw error;
+    }));
+}
+
 export interface ILocalModeOptions {
   readonly stateDir: string;
   readonly provider: IAIProvider;
@@ -110,6 +120,11 @@ export interface ILocalMode {
   readonly conversations: IHeldConversations;
   /** Saves every live chat's record durably, or throws; for a host that has stopped admitting work. */
   checkpoint(): void;
+  /**
+   * Stops taking connections on the web UI, the WebSocket and the HTTP API and drops the ones open, so
+   * nothing outside the process can reach the agent's state any more. The sessions keep running.
+   */
+  closeIngress(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -133,6 +148,8 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
   });
 
   const cleanups: (() => Promise<void>)[] = [];
+  /** What `closeIngress` closes; each is also one of the cleanups, so a stop after it closes nothing twice. */
+  const ingress: (() => Promise<void>)[] = [];
   const unwind = async (): Promise<void> => {
     for (const step of cleanups.splice(0).reverse()) await step().catch(() => undefined);
   };
@@ -183,7 +200,9 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
         throw error;
       }
       gui = started;
-      cleanups.push(() => started.close());
+      const closeGui = once(() => started.close());
+      ingress.push(closeGui);
+      cleanups.push(closeGui);
       if (options.server === undefined) {
         const actualPort = boundGuiPort(port, started.url);
         if (remembered !== actualPort) {
@@ -219,6 +238,11 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       sessionBinder: directory,
     });
     const registry = new TransportRegistry(createMemoryTransportSettingsRepository());
+    const stopTransports = once(async () => {
+      stopping = true;
+      await registry.stopAll();
+    });
+    ingress.push(stopTransports);
     const host: IRuntimeHostHandle = await startRuntimeHost({
       session: agent.chatRecipe(),
       transportRegistry: registry,
@@ -239,8 +263,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
         // Registered as soon as there is something to release, so a start that fails after this
         // (a WebSocket port already taken, say) still stops the transports and closes the sessions.
         cleanups.push(async () => {
-          stopping = true;
-          await registry.stopAll();
+          await stopTransports();
           await live.shutdownAll('The personal agent is stopping');
         });
         directory.attach({
@@ -270,20 +293,24 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     const http = createHttpTransport({ admission: { token: httpToken } });
     http.attach(primary);
     await http.start();
-    cleanups.push(() => http.stop().catch(() => undefined));
+    const stopHttp = once(() => http.stop().catch(() => undefined));
+    ingress.push(stopHttp);
+    cleanups.push(stopHttp);
     const httpServer: Server = createServer(getRequestListener(http.getApp().fetch));
     await new Promise<void>((resolve, reject) => {
       httpServer.once('error', reject);
       httpServer.listen(0, LOOPBACK, () => resolve());
     });
     // An open SSE stream (a turn waiting on a prompt) must not hold shutdown, so connections are ended.
-    cleanups.push(
+    const closeHttpServer = once(
       () =>
         new Promise<void>((resolve) => {
           httpServer.close(() => resolve());
           httpServer.closeAllConnections();
         }),
     );
+    ingress.push(closeHttpServer);
+    cleanups.push(closeHttpServer);
     httpUrl = `http://${LOOPBACK}:${(httpServer.address() as AddressInfo).port}`;
 
     if (pendingGuiPort !== undefined) {
@@ -316,6 +343,16 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
     checkpoint() {
       if (pool === undefined) throw new Error('The agent keeps no session pool to checkpoint');
       pool.checkpointAll();
+    },
+    async closeIngress() {
+      const outcomes = await Promise.allSettled(ingress.map((close) => close()));
+      const failed = outcomes.filter((outcome) => outcome.status === 'rejected');
+      if (failed.length > 0) {
+        throw new AggregateError(
+          failed.map((outcome) => outcome.reason),
+          'The agent could not stop taking connections',
+        );
+      }
     },
     async stop() {
       if (stopped) return;

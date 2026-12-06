@@ -6,8 +6,10 @@
  * the browser is closed, every other process of the unit's user is cleared, every session is
  * checkpointed durably and the state directory is flushed. The unit is then sealed, so that no write
  * but the stop's own can change what was flushed, and idle is decided once more before admission
- * closes for good. A step that fails leaves the unit quiesced under its lease and not stopped. Nothing here exits the process or listens on a channel: the
- * caller answers the host and exits after a `stopping` outcome.
+ * closes for good. A step that fails leaves the unit quiesced under its lease and not stopped, but once
+ * the ingress is closed it cannot be opened again, so the outcome of a step that fails from there on says
+ * so and the caller ends the unit. Nothing here exits the process or listens on a channel: the caller
+ * answers the host and exits after a `stopping` outcome.
  */
 import { clearOtherProcesses, killProcess, procfsProcessTable } from './unit-processes.js';
 import { syncStateDirectory } from './unit-state-sync.js';
@@ -17,17 +19,26 @@ import type { TClearOutcome } from './unit-processes.js';
 
 export type TQuiesceAnswer = 'idle' | 'busy' | 'conflict';
 
-export type TStopStep = 'lease' | 'ingress' | 'browser' | 'processes' | 'checkpoint' | 'state';
+export type TStopStep =
+  'lease' | 'ingress' | 'browser' | 'processes' | 'checkpoint' | 'state' | 'idle';
 
 export interface IStopFailure {
   readonly step: TStopStep;
   readonly message: string;
 }
 
+export type TStopConflict = {
+  readonly status: 'conflict';
+  readonly failure: IStopFailure;
+  /**
+   * The stop failed once it had begun closing the ingress, which cannot be undone: the unit can no
+   * longer take clients, so it cannot go on as the lease promises and its caller ends it.
+   */
+  readonly ingressClosed?: true;
+};
+
 export type TStopOutcome =
-  | { readonly status: 'stopping' }
-  | { readonly status: 'busy' }
-  | { readonly status: 'conflict'; readonly failure: IStopFailure };
+  { readonly status: 'stopping' } | { readonly status: 'busy' } | TStopConflict;
 
 export interface IMaintenanceEffects {
   /** Stops taking clients: the listeners close and open client connections are dropped. */
@@ -53,12 +64,12 @@ const explain = (error: unknown): string =>
       ? error.message
       : String(error);
 
-function failure(step: TStopStep, message: string): TStopOutcome {
+function failure(step: TStopStep, message: string): TStopConflict {
   return { status: 'conflict', failure: { step, message } };
 }
 
 /** The steps between the first and the last idle decision; the first one that fails ends the stop. */
-async function runStopSteps(effects: IMaintenanceEffects): Promise<TStopOutcome | undefined> {
+async function runStopSteps(effects: IMaintenanceEffects): Promise<TStopConflict | undefined> {
   try {
     await effects.closeIngress();
   } catch (error) {
@@ -92,15 +103,39 @@ async function runStopSteps(effects: IMaintenanceEffects): Promise<TStopOutcome 
   return undefined;
 }
 
+/** How the last look repeats: admission is closed, so work still in flight ends within a few seconds. */
+export interface IStopSettle {
+  /** Looks after the first, and the wait between two of them. */
+  readonly rounds: number;
+  readonly waitMs: number;
+  readonly sleep: (ms: number) => Promise<void>;
+}
+
+const DEFAULT_SETTLE: IStopSettle = {
+  rounds: 30,
+  waitMs: 100,
+  sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+};
+
+async function idleWithin(activity: IUnitActivity, settle: IStopSettle): Promise<boolean> {
+  for (let round = 0; ; round += 1) {
+    if (await activity.idle()) return true;
+    if (round >= settle.rounds) return false;
+    await settle.sleep(settle.waitMs);
+  }
+}
+
 /**
  * Stops the unit's work inside the operation's active lease. Admission stays closed from the first idle
  * decision to the last, so nothing can start in between; any outcome but `stopping` hands the lease
- * back as it was.
+ * back as it was. Work found before the ingress is closed is `busy` and nothing has been touched; from
+ * the moment the ingress closes every failure, the last look included, is a conflict that says so.
  */
 export async function stopUnit(
   activity: IUnitActivity,
   effects: IMaintenanceEffects,
   operationId: string,
+  settle: IStopSettle = DEFAULT_SETTLE,
 ): Promise<TStopOutcome> {
   const hold = activity.beginStop(operationId);
   if (hold === undefined) return failure('lease', 'No active lease for this operation');
@@ -108,11 +143,16 @@ export async function stopUnit(
   try {
     if (!(await activity.idle())) return { status: 'busy' };
     const failed = await runStopSteps(effects);
-    if (failed !== undefined) return failed;
+    if (failed !== undefined) return { ...failed, ingressClosed: true };
     // Nothing but the stop's own writes may change the state from here: work that is still in flight
     // is counted, so the decision below sees it, and a stop that cannot finish lifts the seal.
     hold.seal();
-    if (!(await activity.idle())) return { status: 'busy' };
+    if (!(await idleWithin(activity, settle))) {
+      return {
+        ...failure('idle', 'Work was still in flight after the state was flushed'),
+        ingressClosed: true,
+      };
+    }
     hold.complete();
     stopped = true;
     return { status: 'stopping' };
@@ -131,6 +171,8 @@ export interface IMaintenanceControllerOptions {
   /** Replace what clears the process table or flushes the state; the real ones when absent. */
   readonly clearProcesses?: () => Promise<TClearOutcome>;
   readonly syncState?: () => Promise<unknown>;
+  /** How long the last look keeps looking; a few seconds when absent. */
+  readonly settle?: IStopSettle;
 }
 
 export function createMaintenanceController(
@@ -171,7 +213,10 @@ export function createMaintenanceController(
           ? current.outcome
           : Promise.resolve(failure('lease', 'Another stop is in progress'));
       }
-      const entry = { operationId, outcome: stopUnit(activity, effects, operationId) };
+      const entry = {
+        operationId,
+        outcome: stopUnit(activity, effects, operationId, options.settle),
+      };
       current = entry;
       void entry.outcome.then((outcome) => {
         if (outcome.status !== 'stopping' && current === entry) current = undefined;
