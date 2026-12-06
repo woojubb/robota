@@ -3,7 +3,15 @@
  * implemented by the local objects and by their remote clients.
  */
 import type { IAccountView, IEventPage, ILimits, TAccountRole } from '../contracts/index.js';
-import type { IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../domain/records.js';
+import type {
+  IApiKey,
+  IConnection,
+  IDayTotals,
+  IProject,
+  IRun,
+  IRunRef,
+  TConnectionSummary,
+} from '../domain/records.js';
 import type { ISettlement } from '../domain/run.js';
 
 export interface IDirectory {
@@ -19,6 +27,18 @@ export interface IDirectory {
   revokeKey(projectId: string, keyId: string): Promise<IApiKey>;
   /** The project and key behind a presented secret; revoked and unknown secrets are the same answer. */
   resolveKey(secret: string): Promise<{ project: IProject; key: IApiKey } | undefined>;
+  /** By name, with their secrets by name only: a credential never reaches a gateway. */
+  listConnections(projectId: string): Promise<TConnectionSummary[]>;
+  /**
+   * Create or replace a connection already validated by its kind. Without `secrets`, a replaced
+   * connection keeps the ones it had.
+   */
+  putConnection(
+    projectId: string,
+    name: string,
+    input: { kind: string; config: Record<string, unknown>; secrets?: Record<string, string> },
+  ): Promise<TConnectionSummary>;
+  deleteConnection(projectId: string, name: string): Promise<void>;
 }
 
 /** An account as the gateway needs it: the view and the version its sessions must carry. */
@@ -93,6 +113,8 @@ export interface IRunExecution {
   heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
   /** Append public steps to a run this owner holds; undefined when it no longer holds it. */
   progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined>;
+  /** A connection of the run's project, for the owner holding the run only. */
+  connection(ref: IRunRef, owner: string, name: string): Promise<IConnection | undefined>;
   settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined>;
 }
 

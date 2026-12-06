@@ -8,6 +8,8 @@ import type { IRunIntake } from './services.js';
 
 export interface IRunServiceDeps {
   intake: IRunIntake;
+  /** The project's connections by name and kind, for capabilities that refer to them. */
+  connections?: (projectId: string) => Promise<readonly { name: string; kind: string }[]>;
   capabilities: CapabilityRegistry;
   dispatcher: IRunDispatcher;
   defer?: TDefer;
@@ -30,7 +32,11 @@ export class RunService {
     const capability = this.deps.capabilities.requireAvailable(body.capability);
     if (body.previousRunId !== undefined && !RUN_ID_PATTERN.test(body.previousRunId))
       throw new DomainError('invalid_request', 'Invalid previousRunId');
-    const request = await capability.normalize(body.request, { projectId: project.id });
+    const connections = (await this.deps.connections?.(project.id)) ?? [];
+    const request = await capability.normalize(body.request, {
+      projectId: project.id,
+      connections,
+    });
     const previous = body.previousRunId;
     const outcome = await this.deps.intake.admit({
       projectId: project.id,

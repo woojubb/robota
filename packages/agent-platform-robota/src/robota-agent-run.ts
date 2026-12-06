@@ -15,6 +15,7 @@ import {
 } from '@robota-sdk/agent-platform';
 
 import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
+import { resolveMcpConnections } from './mcp-connection.js';
 import { connectMcpServers } from './mcp-tools.js';
 import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
 import type { IRobotaAgentTurnConfig } from './robota-executor.js';
@@ -65,13 +66,19 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
         apiSurface: 'chat-completions',
         timeout: this.config.timeoutMs ?? 120_000,
       });
-    if (request.mcpServers.length === 0)
+    // A run admitted before connections existed has none; it resumes like any other.
+    const connections = request.connections ?? [];
+    if (request.mcpServers.length === 0 && connections.length === 0)
       return runAgentSegment(request, context, modelCall(provider, request), signal);
     if (!this.config.mcpEgress)
       throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
         reason: 'agent.run/mcp-unsupported',
       });
-    const hosted = await connectMcpServers(request.mcpServers, this.config.mcpEgress(), signal);
+    const servers = [
+      ...request.mcpServers,
+      ...(await resolveMcpConnections(connections, (name) => context.connection(name))),
+    ];
+    const hosted = await connectMcpServers(servers, this.config.mcpEgress(), signal);
     try {
       return await runAgentSegment(request, context, modelCall(provider, request), signal, hosted);
     } finally {

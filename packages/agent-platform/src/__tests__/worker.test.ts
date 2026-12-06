@@ -67,6 +67,7 @@ describe('run worker', () => {
       claim: ledger.claim.bind(ledger),
       heartbeat: ledger.heartbeat.bind(ledger),
       progress: ledger.progress.bind(ledger),
+      connection: ledger.connection.bind(ledger),
       settle: async (...args: Parameters<Ledger['settle']>) => {
         if (failures-- > 0) throw new Error('data host unavailable');
         return ledger.settle(...args);
@@ -128,6 +129,7 @@ describe('run worker', () => {
       claim: ledger.claim.bind(ledger),
       heartbeat: ledger.heartbeat.bind(ledger),
       progress: ledger.progress.bind(ledger),
+      connection: ledger.connection.bind(ledger),
       settle: (...args: Parameters<Ledger['settle']>) => ((settles += 1), ledger.settle(...args)),
     };
     const executor: ICapabilityExecutor = {

@@ -6,9 +6,21 @@ import {
   type IMCPToolCallResult,
 } from '@robota-sdk/agent-mcp';
 
-import { ExecutionError } from '@robota-sdk/agent-platform';
+import {
+  ExecutionError,
+  type ICapabilityExecutor,
+  type IExecutionContext,
+  type TExecutionOutcome,
+} from '@robota-sdk/agent-platform';
 
-import { MAX_TOOL_OUTPUT_CHARS, type IAgentMcpServer } from './agent-run.js';
+import { MAX_TOOL_OUTPUT_CHARS } from './agent-run.js';
+import {
+  MCP_TOOLS,
+  resolveMcpConnections,
+  type IAgentMcpServer,
+  type IMcpToolsRequest,
+  type IMcpToolsResult,
+} from './mcp-connection.js';
 
 /** A tool the executor calls itself, on one of the run's MCP servers. */
 export interface IHostedTool {
@@ -150,4 +162,42 @@ function resultText(result: IMCPToolCallResult): string {
   const text =
     texts.length > 0 ? texts.join('\n') : JSON.stringify(result.structuredContent ?? null);
   return text.length > MAX_TOOL_OUTPUT_CHARS ? `${text.slice(0, MAX_TOOL_OUTPUT_CHARS)}…` : text;
+}
+
+/** `mcp.tools@1`: connects to the named connection through the host's egress and lists its tools. */
+export class McpToolsExecutor implements ICapabilityExecutor<IMcpToolsRequest, IMcpToolsResult> {
+  readonly capability = MCP_TOOLS;
+
+  constructor(private readonly egress: (() => IMCPHttpEgress) | undefined) {}
+
+  isAvailable(): boolean {
+    return this.egress !== undefined;
+  }
+
+  async execute(
+    request: IMcpToolsRequest,
+    signal: AbortSignal,
+    context: IExecutionContext,
+  ): Promise<TExecutionOutcome<IMcpToolsResult>> {
+    if (!this.egress)
+      throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
+        reason: 'agent.run/mcp-unsupported',
+      });
+    const [server] = await resolveMcpConnections([request.connection], (name) =>
+      context.connection(name),
+    );
+    const hosted = await connectMcpServers([server!], this.egress(), signal);
+    await hosted.close();
+    return {
+      result: {
+        server: request.connection,
+        tools: hosted.tools.map((tool) => ({
+          name: tool.toolName,
+          description: tool.description,
+          parameters: tool.parameters,
+        })),
+      },
+      usage: { units: 1, detail: {}, status: 'reported' },
+    };
+  }
 }

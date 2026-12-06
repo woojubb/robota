@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { AGENT_TURN, createAgentTurnCapability, fixtureAgentTurn, runAgentTurn } from '../index.js';
 
-const CTX = { projectId: 'p_test' };
+const CTX = { projectId: 'p_test', connections: [] };
 
 describe('agent.turn@1 capability', () => {
   const capability = createAgentTurnCapability({ models: ['a', 'b'], defaultModel: 'a' });

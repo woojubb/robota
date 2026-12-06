@@ -1,5 +1,5 @@
 import { DomainError } from '../kernel/errors.js';
-import type { ICapability } from '../domain/capability.js';
+import type { ICapability, IConnectionKind } from '../domain/capability.js';
 import {
   ExecutionError,
   defineBinding,
@@ -122,4 +122,72 @@ export class ConfirmedAddExecutor implements ICapabilityExecutor<
 
 export function confirmedAddBinding(): ICapabilityBinding {
   return defineBinding(confirmedAdd, new ConfirmedAddExecutor()) as ICapabilityBinding;
+}
+
+/** A connection kind for tests: an `endpoint` URL and any secrets. */
+export const demoConnectionKind: IConnectionKind = {
+  kind: 'demo',
+  describe: () => ({
+    title: 'Demo service',
+    description: 'A service the tests connect to.',
+    fields: [{ key: 'endpoint', label: 'Endpoint', type: 'url', required: true }],
+    secrets: { label: 'Headers', help: 'Sent with each request.', example: 'authorization' },
+  }),
+  normalize(config, secrets) {
+    const endpoint = config.endpoint;
+    if (typeof endpoint !== 'string' || !endpoint.startsWith('https://'))
+      throw new DomainError('invalid_request', 'config.endpoint: an https URL');
+    return { config: { endpoint }, ...(secrets ? { secrets } : {}) };
+  },
+};
+
+/**
+ * A capability that reads one of its project's connections on the executor and reports what it got,
+ * secrets counted, never shown. A unit is one read.
+ */
+export const CONNECTION_READ = 'connection.read@1';
+
+export const connectionRead: ICapability<{ name: string }> = {
+  id: CONNECTION_READ,
+  unit: 'read',
+  normalize(raw, context) {
+    const name = (raw as { name?: unknown } | null)?.name;
+    if (typeof name !== 'string' || !context.connections.some((entry) => entry.name === name))
+      throw new DomainError('invalid_request', 'name: a connection of this project');
+    return { name };
+  },
+  describe: () => ({ example: { name: 'demo' } }),
+};
+
+export class ConnectionReadExecutor implements ICapabilityExecutor<
+  { name: string },
+  Record<string, unknown>
+> {
+  readonly capability = CONNECTION_READ;
+
+  isAvailable(): boolean {
+    return true;
+  }
+
+  async execute(
+    { name }: { name: string },
+    _signal: AbortSignal,
+    context: IExecutionContext,
+  ): Promise<TExecutionOutcome<Record<string, unknown>>> {
+    const connection = await context.connection(name);
+    return {
+      result: connection
+        ? {
+            kind: connection.kind,
+            config: connection.config,
+            authorization: connection.secrets.authorization === 'Bearer s3cret',
+          }
+        : { missing: true },
+      usage: { units: 1, detail: {}, status: 'reported' },
+    };
+  }
+}
+
+export function connectionReadBinding(): ICapabilityBinding {
+  return defineBinding(connectionRead, new ConnectionReadExecutor()) as ICapabilityBinding;
 }

@@ -8,6 +8,8 @@ export { ERROR_CODES, type TErrorCode };
 export const CONTRACT_VERSION = 'v1';
 
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+/** A connection's name: what a run's request refers to it by. */
+export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 /** Project and key ids are opaque to callers; a deployment may choose its own format. */
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -177,6 +179,47 @@ export interface ICapabilityView {
 export interface ICapabilitiesView {
   contract: typeof CONTRACT_VERSION;
   capabilities: ICapabilityView[];
+  /** The kinds of connection a project can define here, described so a generic form can collect them. */
+  connectionKinds: IConnectionKindView[];
+}
+
+/**
+ * A project's connection to something outside the platform, such as an MCP server: public `config`,
+ * and secrets (credentials) that are written but never read back; only their names are shown.
+ */
+export interface IConnectionView {
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  secretNames: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Creating or replacing a connection. Without `secrets`, the stored ones are kept. */
+export interface IPutConnectionBody {
+  kind: string;
+  config: Record<string, unknown>;
+  secrets?: Record<string, string>;
+}
+
+/** One field of a connection kind's public config, as a form shows it. */
+export interface IConnectionField {
+  key: string;
+  label: string;
+  type: 'text' | 'url' | 'list' | 'boolean' | 'choice';
+  required?: boolean;
+  help?: string;
+  choices?: string[];
+}
+
+export interface IConnectionKindView {
+  kind: string;
+  title: string;
+  description: string;
+  fields: IConnectionField[];
+  /** What the secrets are, such as request headers, and an example name for one. */
+  secrets: { label: string; help: string; example: string };
 }
 
 /** One entry of the append-only run event log a deployment exports for billing or analytics. */

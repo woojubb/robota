@@ -66,6 +66,27 @@ export interface IRun {
   previousRunId?: string;
 }
 
+/** A project's connection as stored: the view's fields with the secrets themselves. */
+export interface IConnection {
+  projectId: string;
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  secrets: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * A connection as everyone but its executor sees it: the secrets by name only. Only this shape leaves the
+ * data host for a gateway, so a gateway never holds a credential.
+ */
+export type TConnectionSummary = Omit<IConnection, 'secrets'> & { secretNames: string[] };
+
+export function summarizeConnection({ secrets, ...rest }: IConnection): TConnectionSummary {
+  return { ...rest, secretNames: Object.keys(secrets).sort() };
+}
+
 /** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {
   units: number;
