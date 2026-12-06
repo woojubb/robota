@@ -1,0 +1,125 @@
+name: Live change acceptance
+# Temporary: runs the live model change acceptance on hosted runners, for both backends, and builds the
+# AMD64 images from this commit. Removed before the pull request is ready. Run marker: 1
+on:
+  push:
+    branches: [test/live-model-change-acceptance]
+    paths: [.github/workflows/live-change-acceptance.yml]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    name: ${{ matrix.backend }} ${{ matrix.only || 'all' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { backend: container, only: live-change }
+          - { backend: vm, only: live-change }
+          - { backend: container, only: upgrade }
+          - { backend: vm, only: upgrade }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Newest Docker
+        run: |
+          set -eux
+          sudo install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+          sudo systemctl restart docker
+      - name: Install the VM runtime
+        if: matrix.backend == 'vm'
+        run: |
+          set -euxo pipefail
+          sudo chmod 666 /dev/kvm
+          gh release download 4.4.0 --repo kata-containers/kata-containers --pattern 'kata-static-4.4.0-amd64.tar.zst' --dir /tmp
+          sudo tar --zstd -xf /tmp/kata-static-4.4.0-amd64.tar.zst -C /
+          rm /tmp/kata-static-4.4.0-amd64.tar.zst
+          sudo ln -sf /opt/kata/runtime-rs/bin/containerd-shim-kata-v2 /usr/local/bin/containerd-shim-kata-v2
+          docker run --rm --runtime io.containerd.kata.v2 alpine:3.22 cat /proc/sys/kernel/osrelease
+      - name: Engine
+        run: |
+          docker version --format '{{.Server.Version}} api {{.Server.APIVersion}}'
+          echo "commit $(git rev-parse HEAD)"
+      - name: Acceptance
+        run: |
+          set -o pipefail
+          if [ "${{ matrix.backend }}" = vm ]; then export ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2; fi
+          export ACCEPTANCE_ONLY='${{ matrix.only }}'
+          sudo -E env "PATH=$PATH" node docker/personal-agent-host/acceptance.mjs 2>&1 | tee acceptance.log
+      - name: Summary
+        if: always()
+        run: |
+          grep -E '^(PASS|FAIL|SKIP) |^Result:' acceptance.log | grep -vE '^PASS' || true
+          grep -E '^Result:' acceptance.log || true
+
+  images:
+    name: amd64 images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Newest Docker
+        run: |
+          set -eux
+          sudo install -m 0755 -d /etc/apt/keyrings
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu noble stable" | sudo tee /etc/apt/sources.list.d/docker.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-compose-plugin >/dev/null
+          sudo systemctl restart docker
+      - name: Build the images with the bundle's recipe
+        working-directory: docker/personal-agent-host
+        env:
+          PERSONAL_AGENT_HOST_BASE_DOMAIN: agents.example.test
+          PERSONAL_AGENT_HOST_TLS: internal
+        run: docker compose --profile build build
+      - name: Save the archives
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse --short=12 HEAD)"
+          mkdir archives
+          for entry in "personal-agent:local personal-agent-unit" "personal-agent-host:local personal-agent-host" "personal-agent-host-guard:local personal-agent-host-guard"; do
+            set -- $entry
+            file="archives/$2-$commit-linux-amd64.tar.gz"
+            docker save "$1" | gzip -n -9 > "$file"
+            echo "$file $(stat -c %s "$file") bytes sha256 $(sha256sum "$file" | cut -d' ' -f1) image id $(docker image inspect --format '{{.Id}}' "$1") platform $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$1")"
+          done | tee archives/SHA256SUMS.txt
+      - name: Load them back without a build and start the control plane from them
+        run: |
+          set -euxo pipefail
+          for tag in personal-agent:local personal-agent-host:local personal-agent-host-guard:local; do
+            docker image inspect --format '{{.Id}}' "$tag" >> /tmp/ids-before
+            docker rmi "$tag"
+          done
+          for archive in archives/*.tar.gz; do docker load -i "$archive"; done
+          for tag in personal-agent:local personal-agent-host:local personal-agent-host-guard:local; do
+            docker image inspect --format '{{.Id}}' "$tag" >> /tmp/ids-after
+          done
+          diff /tmp/ids-before /tmp/ids-after
+          sudo install -d -m 700 /var/lib/pah-runbook /var/lib/pah-runbook/proxy
+          cd docker/personal-agent-host
+          export PERSONAL_AGENT_HOST_BASE_DOMAIN=agents.example.test PERSONAL_AGENT_HOST_TLS=internal \
+            PERSONAL_AGENT_HOST_ALLOW_CONTAINER=true PERSONAL_AGENT_HOST_STATE_PATH=/var/lib/pah-runbook \
+            PERSONAL_AGENT_HOST_HTTP_PORT=18081 PERSONAL_AGENT_HOST_HTTPS_PORT=18444
+          docker compose up -d --no-build
+          sleep 20
+          docker exec personal-agent-host-control-plane personal-agent-host status || true
+          docker compose down -v
+      - uses: actions/upload-artifact@v7
+        with:
+          name: personal-agent-amd64-images
+          path: archives/
+          retention-days: 14
+          if-no-files-found: error
