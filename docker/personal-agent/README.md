@@ -42,7 +42,9 @@ OPENAI_API_KEY=... docker compose -f docker/personal-agent/compose.yaml up
   malformed value, or a port that cannot be bound, stops the start. Because the bridge forwards the
   container's own port `7362`, `PERSONAL_AGENT_BRIDGE_INGRESS=true` cannot be combined with them. A unit
   that finds its own process readable still binds the channel but answers every request `unsupported`,
-  and says why in its log.
+  and says why in its log. A stop refused before the unit closes its listeners leaves it running as it
+  was; one that fails after that cannot reopen them, so the unit answers `conflict`, waits for the host's
+  helper to hang up and exits with status 1, for the host to restart.
 - **On a server:** [`server/`](server/) publishes the agent over HTTPS with Caddy, and
   [`server/install.sh`](server/install.sh) sets it up on a fresh Ubuntu 22.04+ or Debian 13+ VPS. The agent still
   binds loopback only; set `PERSONAL_AGENT_PUBLIC_URL` and the image starts it with `--server`.

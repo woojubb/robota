@@ -141,7 +141,10 @@ export interface IMaintenanceChannelOptions extends IMaintenanceSettings {
   readonly port?: number;
   /** Whether this process is protected from its own user; decided once, as the channel is bound. */
   readonly protection: () => TProtection;
-  /** Ends the process. The channel never does so itself: it is called once, with 0, after a `stop`. */
+  /**
+   * Ends the process. The channel never does so itself: it is called once after an answer that ends the
+   * unit, with 0 after a `stop` and 1 after a stop that failed once the listeners were closed.
+   */
   readonly exit: (code: number) => void;
   readonly now?: () => number;
   /** Where the connection and exit deadlines run. */
@@ -160,6 +163,12 @@ const defaultTimers: IUnitTimers = {
 };
 
 const answerOf = (status: TMaintenanceStatus): string => JSON.stringify({ status });
+
+interface IAnswer {
+  readonly status: TMaintenanceStatus;
+  /** Present when the unit ends after this answer: the status it exits with. */
+  readonly exitCode?: number;
+}
 
 /** Binds the channel on the loopback address, or rejects when it cannot (a managed unit then does not start). */
 export async function startMaintenanceChannel(
@@ -181,22 +190,26 @@ export async function startMaintenanceChannel(
   /** The connections of `stop` answers, held open so the helper can take the answer before the exit. */
   const lingering = new Set<Socket>();
   let exitTimer: unknown;
+  /** The status the unit exits with, set by the first answer that ends it. */
+  let exitCode: number | undefined;
   let exited = false;
 
-  const exitNow = (): void => {
+  const exitNow = (code: number): void => {
     if (exited) return;
     exited = true;
     if (exitTimer !== undefined) timers.clear(exitTimer);
     for (const socket of lingering) socket.destroy();
-    options.exit(0);
+    options.exit(exitCode ?? code);
   };
   /**
-   * Holds a `stop` answer's connection open until the client has taken the answer and hung up. A client
+   * Holds the connection of an answer that ends the unit open until the client has taken the answer and
+   * hung up. A client
    * that already closed its sending side leaves nothing to observe when it later closes the rest, so the
    * connection is probed with whitespace, which a JSON reader ignores after the answer: a write to a
    * connection the client has closed fails, and that is how its close is seen.
    */
-  const linger = (socket: Socket): void => {
+  const linger = (socket: Socket, code: number): void => {
+    exitCode ??= code;
     lingering.add(socket);
     let probe: unknown;
     const check = (): void => {
@@ -207,10 +220,10 @@ export async function startMaintenanceChannel(
     socket.once('close', () => {
       if (probe !== undefined) timers.clear(probe);
       lingering.delete(socket);
-      if (lingering.size === 0) exitNow();
+      if (lingering.size === 0) exitNow(code);
     });
     probe = timers.set(check, PROBE_MS);
-    exitTimer ??= timers.set(exitNow, EXIT_WAIT_MS);
+    exitTimer ??= timers.set(() => exitNow(code), EXIT_WAIT_MS);
   };
 
   const fresh = (nonce: string, expiresAt: number, at: number): boolean => {
@@ -222,27 +235,27 @@ export async function startMaintenanceChannel(
     return true;
   };
 
-  /** What the controller answers to a request that passed every check. */
-  const dispatch = async (
-    request: IRequest,
-  ): Promise<{ status: TMaintenanceStatus; stopping?: true }> => {
+  /** What the controller answers to a request that passed every check, and the status the unit ends with, if it does. */
+  const dispatch = async (request: IRequest): Promise<IAnswer> => {
     if (controller === undefined) return { status: 'busy' };
     if (request.action === 'quiesce') {
       return { status: await controller.quiesce(request.operationId, request.leaseMs) };
     }
     if (request.action === 'resume') return { status: controller.resume(request.operationId) };
     const outcome = await controller.stop(request.operationId);
-    if (outcome.status === 'conflict') {
-      log(`A stop was refused at "${outcome.failure.step}": ${outcome.failure.message}`);
+    if (outcome.status === 'stopping') return { status: 'stopping', exitCode: 0 };
+    if (outcome.status === 'busy') return { status: 'busy' };
+    const refused = `A stop was refused at "${outcome.failure.step}": ${outcome.failure.message}`;
+    if (outcome.ingressClosed !== true) {
+      log(refused);
+      return { status: 'conflict' };
     }
-    return outcome.status === 'stopping'
-      ? { status: 'stopping', stopping: true }
-      : { status: outcome.status };
+    // The unit no longer takes clients and cannot again, so it ends and is started anew.
+    log(`${refused}. The unit's listeners are closed, so it ends.`);
+    return { status: 'conflict', exitCode: 1 };
   };
 
-  const answerFor = async (
-    body: Buffer,
-  ): Promise<{ status: TMaintenanceStatus; stopping?: true }> => {
+  const answerFor = async (body: Buffer): Promise<IAnswer> => {
     if (!protection.protected) return { status: 'unsupported' };
     const request = parseRequest(body);
     if (request === undefined) return { status: 'denied' };
@@ -285,10 +298,11 @@ export async function startMaintenanceChannel(
       timers.clear(deadline);
       void answerFor(Buffer.concat(chunks)).then(
         (answer) => {
-          if (answer.stopping === true) {
-            // A stopped unit has nothing left to serve, so it exits even when the client is already gone.
-            if (!socket.writable) return exitNow();
-            linger(socket);
+          if (answer.exitCode !== undefined) {
+            // A unit that ends has nothing left to serve, so it exits even when the client is already gone.
+            exitCode ??= answer.exitCode;
+            if (!socket.writable) return exitNow(answer.exitCode);
+            linger(socket, answer.exitCode);
             socket.write(answerOf(answer.status));
           } else if (socket.writable) {
             socket.end(answerOf(answer.status));

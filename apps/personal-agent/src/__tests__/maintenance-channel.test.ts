@@ -9,11 +9,13 @@ import { networkInterfaces } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startMaintenanceChannel } from '../maintenance-channel.js';
+import { createMaintenanceController } from '../maintenance-control.js';
 import { ask, ended, GENERATION, hostKey, open } from './maintenance-kit.js';
-import { manualTimers } from './unit-kit.js';
+import { manualTimers, testUnit } from './unit-kit.js';
 
 import type { IMaintenanceChannel } from '../maintenance-channel.js';
 import type { IMaintenanceController, TStopOutcome } from '../maintenance-control.js';
+import type { TClearOutcome } from '../unit-processes.js';
 import type { TProtection } from '../maintenance-settings.js';
 
 const OPERATION = '0b9d6f3e-5a21-4c87-8e14-7d3a9c2b6f01';
@@ -59,7 +61,13 @@ afterEach(async () => {
 });
 
 async function setup(
-  options: { protection?: () => TProtection; answers?: Partial<IAnswers>; wire?: boolean } = {},
+  options: {
+    protection?: () => TProtection;
+    answers?: Partial<IAnswers>;
+    wire?: boolean;
+    /** Serves this controller instead of the recording fake. */
+    controller?: IMaintenanceController;
+  } = {},
 ) {
   let clock = NOW;
   const key = hostKey(() => clock);
@@ -78,7 +86,7 @@ async function setup(
   });
   channels.push(channel);
   const fake = fakeController(options.answers);
-  if (options.wire !== false) channel.wire(fake.controller);
+  if (options.wire !== false) channel.wire(options.controller ?? fake.controller);
   return {
     channel,
     key,
@@ -423,29 +431,29 @@ describe('a unit that is not protected, or not wired yet', () => {
   });
 });
 
+/**
+ * The unit notices a client that hung up by writing to the connection, on a timer the test drives in
+ * probe-sized steps while the sockets work in real time; far less than the 2 second bound passes.
+ */
+const untilExit = (unit: Awaited<ReturnType<typeof setup>>) =>
+  vi.waitFor(() => {
+    unit.timers.advance(25);
+    expect(unit.exit).toHaveBeenCalled();
+  });
+
+/** A client that sends a stop, takes the answer, and then does what the test says with the connection. */
+async function stopAndKeepOpen(unit: Awaited<ReturnType<typeof setup>>, status = 'stopping') {
+  const client = await open(unit.channel.port);
+  sockets.push(client);
+  let text = '';
+  client.setEncoding('utf8');
+  client.on('data', (chunk: string) => (text += chunk));
+  client.end(unit.key.request({ action: 'stop', operationId: OPERATION }));
+  await vi.waitFor(() => expect(text).toContain(`"${status}"`));
+  return { client, text: () => text };
+}
+
 describe('after a stop is answered', () => {
-  /**
-   * The unit notices a client that hung up by writing to the connection, on a timer the test drives in
-   * probe-sized steps while the sockets work in real time; far less than the 2 second bound passes.
-   */
-  const untilExit = (unit: Awaited<ReturnType<typeof setup>>) =>
-    vi.waitFor(() => {
-      unit.timers.advance(25);
-      expect(unit.exit).toHaveBeenCalled();
-    });
-
-  /** A client that takes the answer and then does what the test says with the connection. */
-  async function stopAndKeepOpen(unit: Awaited<ReturnType<typeof setup>>) {
-    const client = await open(unit.channel.port);
-    sockets.push(client);
-    let text = '';
-    client.setEncoding('utf8');
-    client.on('data', (chunk: string) => (text += chunk));
-    client.end(unit.key.request({ action: 'stop', operationId: OPERATION }));
-    await vi.waitFor(() => expect(text).toContain('"stopping"'));
-    return { client, text: () => text };
-  }
-
   it('delivers the answer first and exits with 0 only when the 2 second bound is reached', async () => {
     const unit = await setup();
     const { text } = await stopAndKeepOpen(unit);
@@ -511,6 +519,196 @@ describe('after a stop is answered', () => {
     await unit.send(unit.key.request({ action: 'stop' }));
     unit.timers.advance(10_000);
     expect(unit.exit).not.toHaveBeenCalled();
+  });
+});
+
+describe('a stop that fails once the listeners are closed', () => {
+  const failed: TStopOutcome = {
+    status: 'conflict',
+    failure: { step: 'checkpoint', message: 'disk full' },
+    ingressClosed: true,
+  };
+
+  it('answers conflict, logs the step, and ends the unit with status 1 once the client has hung up', async () => {
+    const unit = await setup({ answers: { stop: failed } });
+    const { client, text } = await stopAndKeepOpen(unit, 'conflict');
+    expect(JSON.parse(text())).toEqual({ status: 'conflict' });
+    expect(unit.logs.join('\n')).toMatch(/"checkpoint": disk full.*ends/u);
+    expect(unit.exit).not.toHaveBeenCalled();
+    client.destroy();
+    await untilExit(unit);
+    expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('ends the unit with status 1 at the 2 second bound when the client stays connected', async () => {
+    const unit = await setup({ answers: { stop: failed } });
+    await stopAndKeepOpen(unit, 'conflict');
+    unit.timers.advance(1_999);
+    expect(unit.exit).not.toHaveBeenCalled();
+    unit.timers.advance(1);
+    expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  it('ends the unit with status 1 even when the client is already gone', async () => {
+    const unit = await setup();
+    let finish: (outcome: TStopOutcome) => void = () => undefined;
+    let started = false;
+    unit.channel.wire({
+      quiesce: async () => 'idle',
+      resume: () => 'released',
+      stop: () => {
+        started = true;
+        return new Promise<TStopOutcome>((resolve) => (finish = resolve));
+      },
+    });
+    const client = await open(unit.channel.port);
+    sockets.push(client);
+    client.end(unit.key.request({ action: 'stop' }));
+    await vi.waitFor(() => expect(started).toBe(true));
+    client.resetAndDestroy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    finish(failed);
+    await vi.waitFor(() => expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1));
+  });
+
+  describe('through the real stop sequence', () => {
+    const SETTLE = { rounds: 2, waitMs: 5, sleep: async () => undefined };
+
+    /** The channel serving a real controller whose effects the test decides, on a unit gate it can hold. */
+    async function serving(
+      effects: {
+        closeIngress?: () => Promise<void>;
+        closeBrowser?: () => Promise<void>;
+        clearProcesses?: () => Promise<TClearOutcome>;
+        checkpointSessions?: () => void;
+        syncState?: () => Promise<unknown>;
+      },
+      gate = testUnit(),
+    ) {
+      const controller = createMaintenanceController({
+        activity: gate.activity,
+        stateDir: '/unused',
+        settle: SETTLE,
+        closeBrowser: async () => undefined,
+        checkpointSessions: () => undefined,
+        clearProcesses: async () => ({ status: 'cleared', killed: 0 }),
+        syncState: async () => undefined,
+        ...effects,
+      });
+      const unit = await setup({ controller });
+      const quiesce = await unit.send(
+        unit.key.request({ action: 'quiesce', operationId: OPERATION }),
+      );
+      expect(quiesce.status).toBe('idle');
+      return { ...unit, gate };
+    }
+
+    it.each([
+      ['ingress', { closeIngress: () => Promise.reject(new Error('still open')) }],
+      ['browser', { closeBrowser: () => Promise.reject(new Error('would not close')) }],
+      [
+        'process clearing',
+        {
+          clearProcesses: async (): Promise<TClearOutcome> => ({ status: 'survivors', pids: [4] }),
+        },
+      ],
+      [
+        'checkpoint',
+        {
+          checkpointSessions: () => {
+            throw new Error('chat a was not saved');
+          },
+        },
+      ],
+      ['state flush', { syncState: () => Promise.reject(new Error('flush failed')) }],
+    ])('a failing %s answers conflict and ends the unit with status 1', async (_step, effects) => {
+      const unit = await serving(effects);
+      const { client } = await stopAndKeepOpen(unit, 'conflict');
+      expect(unit.exit).not.toHaveBeenCalled();
+      client.destroy();
+      await untilExit(unit);
+      expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1);
+    });
+
+    it('a last look that still finds work after its rounds answers conflict and ends the unit with status 1', async () => {
+      const gate = testUnit();
+      let pending = 0;
+      let flushes = 0;
+      gate.activity.count('read in flight', () => pending);
+      const unit = await serving(
+        {
+          syncState: async () => {
+            // Work begins during the flush, between the two looks of the last decision.
+            if ((flushes += 1) === 1) gate.duringQuiet(() => (pending = 1));
+          },
+        },
+        gate,
+      );
+      const { client } = await stopAndKeepOpen(unit, 'conflict');
+      client.destroy();
+      await untilExit(unit);
+      expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1);
+    });
+
+    it('a last look that finds work ending within its rounds still stops the unit with status 0', async () => {
+      let pending = 0;
+      let flushes = 0;
+      let sleeps = 0;
+      const gate = testUnit();
+      gate.activity.count('read in flight', () => pending);
+      const controller = createMaintenanceController({
+        activity: gate.activity,
+        stateDir: '/unused',
+        settle: {
+          rounds: 2,
+          waitMs: 5,
+          sleep: async () => {
+            if ((sleeps += 1) === 1) pending = 0;
+          },
+        },
+        closeBrowser: async () => undefined,
+        checkpointSessions: () => undefined,
+        clearProcesses: async () => ({ status: 'cleared', killed: 0 }),
+        syncState: async () => {
+          if ((flushes += 1) === 1) gate.duringQuiet(() => (pending = 1));
+        },
+      });
+      const unit = await setup({ controller });
+      await unit.send(unit.key.request({ action: 'quiesce', operationId: OPERATION }));
+      const { client } = await stopAndKeepOpen(unit);
+      client.destroy();
+      await untilExit(unit);
+      expect(unit.exit).toHaveBeenCalledExactlyOnceWith(0);
+    });
+
+    it('a refusal before the ingress is closed does not end the unit, which goes on answering', async () => {
+      const gate = testUnit();
+      const controller = createMaintenanceController({
+        activity: gate.activity,
+        stateDir: '/unused',
+        settle: SETTLE,
+        closeBrowser: async () => undefined,
+        checkpointSessions: () => undefined,
+        clearProcesses: async () => ({ status: 'cleared', killed: 0 }),
+        syncState: async () => undefined,
+      });
+      const unit = await setup({ controller });
+      // Work that began before the lease keeps the unit busy.
+      const inFlight = gate.activity.enter()!;
+      const request = (action: 'quiesce' | 'stop', operationId = OPERATION) =>
+        unit.send(unit.key.request({ action, operationId }));
+      expect((await request('quiesce')).status).toBe('busy');
+      // No lease of its own: refused before anything was touched.
+      expect((await request('stop', '8d3e5f20-1a4b-4c76-9e08-3b7a2d6c5f19')).status).toBe(
+        'conflict',
+      );
+      // The first look finds the work: nothing was closed either.
+      expect((await request('stop')).status).toBe('busy');
+      unit.timers.advance(60_000);
+      expect(unit.exit).not.toHaveBeenCalled();
+      inFlight();
+      expect((await request('quiesce')).status).toBe('idle');
+    });
   });
 });
 
