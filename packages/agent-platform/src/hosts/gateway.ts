@@ -27,8 +27,10 @@ export interface IGatewayOptions {
   /**
    * Browser sign-in for a custom authenticator, which must then accept the session cookie it names and
    * refuse a cookie-carried state change from another origin; the default authenticator does both.
+   * `null` offers no sign-in, and the default authenticator then ignores session cookies: for a host
+   * that serves machines only.
    */
-  sessions?: ISessions;
+  sessions?: ISessions | null;
   authorizer?: IAuthorizer;
   /** The embedded console by default; `null` serves none. */
   assets?: TAssets | null;
@@ -73,11 +75,14 @@ export function assembleGateway(
       ? consoleAssets(options.consoleTitle ? { title: options.consoleTitle } : {})
       : (options.assets ?? undefined);
   // The default authenticator also opens browser sessions; a deployment's own sign-in brings its own.
+  const signIn = options.sessions !== null;
   const keys = options.authenticator
     ? undefined
-    : new KeyAuthenticator(services.directory, options.operatorTokens ?? []);
+    : new KeyAuthenticator(services.directory, options.operatorTokens ?? [], {
+        acceptSessions: signIn,
+      });
   const authenticator = options.authenticator ?? (keys as KeyAuthenticator);
-  const sessions = options.sessions ?? keys;
+  const sessions = signIn ? (options.sessions ?? keys) : undefined;
   const fetch = createGateway({
     ...(sessions ? { sessions } : {}),
     directory: services.directory,

@@ -25,6 +25,21 @@ export interface IEnv {
   PROVIDER_BASE_URL: string;
   /** Comma-separated; the first is the default. */
   MODELS: string;
+  /** The hostname that serves machines: the run and management API with bearer credentials only. */
+  API_HOST?: string;
+  /** The hostname that serves people: the console, sign-in and management. */
+  CONSOLE_HOST?: string;
+}
+
+/** What a hostname serves; without configured hosts one gateway serves everything. */
+type TRole = 'api' | 'console' | 'all';
+
+function roleOf(request: Request, env: IEnv): TRole | undefined {
+  if (!env.API_HOST && !env.CONSOLE_HOST) return 'all';
+  const host = new URL(request.url).hostname;
+  if (host === env.API_HOST) return 'api';
+  if (host === env.CONSOLE_HOST) return 'console';
+  return undefined;
 }
 
 const DATA_HOST = 'platform-data.internal';
@@ -98,7 +113,7 @@ Executor.outboundByHost = {
   [DATA_HOST]: (request: Request, env: IEnv) => dataObject(env).fetch(request),
 };
 
-function gateway(env: IEnv, ctx: ExecutionContext) {
+function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
   const models = list(env.MODELS);
   return createGatewayHost({
     data: httpDataLink(DATA_URL, first(env.GATEWAY_TOKEN), fetchThrough(dataObject(env))),
@@ -111,6 +126,9 @@ function gateway(env: IEnv, ctx: ExecutionContext) {
     capabilities: [agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true)],
     operatorTokens: list(env.OPERATOR_TOKENS),
     consoleTitle: CONSOLE_TITLE,
+    // Machines get no console and no sign-in; people get no key-based run API.
+    ...(role === 'api' ? { sessions: null, assets: null } : {}),
+    ...(role === 'console' ? { routes: { runs: false } } : {}),
     // The cron trigger sweeps, so requests never pay for recovery.
     sweepOnTraffic: false,
     defer: (work) => ctx.waitUntil(work),
@@ -118,19 +136,19 @@ function gateway(env: IEnv, ctx: ExecutionContext) {
   });
 }
 
+const refuse = (status: number, code: string, message: string): Promise<Response> =>
+  Promise.resolve(Response.json({ error: { code, message } }, { status }));
+
 export default {
-  fetch: (request, env, ctx) =>
-    REQUIRED.every((name) => env[name])
-      ? gateway(env, ctx).fetch(request)
-      : Promise.resolve(
-          Response.json(
-            { error: { code: 'internal', message: 'The server is not configured' } },
-            { status: 503 },
-          ),
-        ),
+  fetch: (request, env, ctx) => {
+    if (!REQUIRED.every((name) => env[name]))
+      return refuse(503, 'internal', 'The server is not configured');
+    const role = roleOf(request, env);
+    return role ? gateway(env, ctx, role).fetch(request) : refuse(404, 'not_found', 'Unknown host');
+  },
   scheduled: (_controller, env, ctx) => {
     ctx.waitUntil(
-      gateway(env, ctx)
+      gateway(env, ctx, 'all')
         .sweep()
         .catch((error: unknown) => report(error, 'recovery')),
     );
