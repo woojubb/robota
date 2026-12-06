@@ -301,6 +301,7 @@ describe('writing desk worker', () => {
     const app = createApp({ platform: standIn().platform });
     expect((await app(page('GET', '/api/nothing'))).status).toBe(404);
     expect((await app(page('GET', '/api/runs/..%2F..'))).status).toBe(404);
+    expect((await app(page('GET', '/api/runs/%E0%A4%A'))).status).toBe(404);
     expect((await app(page('DELETE', `/api/runs/${RUN_ID}`))).status).toBe(404);
   });
 });

@@ -91,8 +91,12 @@ const ui = {
   quotaFill: $('quota-fill'),
 };
 
-/** @type {{ tasks: Task[], maxChars: number, active: AbortController | null, last: Pending | null, timer: number }} */
-const state = { tasks: [], maxChars: 5000, active: null, last: null, timer: 0 };
+/**
+ * `cancelling` holds new runs back until the platform has answered a cancel, so its late reply cannot be
+ * drawn over a run started after it.
+ * @type {{ tasks: Task[], maxChars: number, active: AbortController | null, cancelling: boolean, last: Pending | null, timer: number }}
+ */
+const state = { tasks: [], maxChars: 5000, active: null, cancelling: false, last: null, timer: 0 };
 
 /* ---------- Requests ---------- */
 
@@ -109,7 +113,7 @@ class ApiError extends Error {
   }
   /** Worth repeating unchanged: the network, or the site's server failing to reach the platform. */
   get transient() {
-    return this.code === 'network' || this.status >= 500;
+    return this.code === 'network' || (this.status >= 500 && this.code !== 'paused');
   }
 }
 
@@ -265,7 +269,7 @@ function refreshForm() {
   ui.count.textContent = `${length.toLocaleString(LOCALE)} / ${state.maxChars.toLocaleString(LOCALE)}`;
   ui.count.classList.toggle('over', over);
   ui.clear.hidden = length === 0;
-  const busy = state.active !== null;
+  const busy = state.active !== null || state.cancelling;
   ui.submit.disabled = busy || state.tasks.length === 0 || ui.text.value.trim() === '' || over;
   ui.text.readOnly = busy;
 }
@@ -372,8 +376,11 @@ function secondsOf(pending, run) {
 
 /* ---------- Running ---------- */
 
-/** @param {Pending} pending */
-async function run(pending) {
+/**
+ * @param {Pending} pending
+ * @param {{ resume?: boolean }} [options] a resumed run is read first and submitted only if it never landed
+ */
+async function run(pending, options = {}) {
   const controller = new AbortController();
   state.active = controller;
   state.last = pending;
@@ -387,7 +394,13 @@ async function run(pending) {
     if (ui.workingText.textContent === 'Waiting for a writer…') ui.cold.hidden = false;
   }, COLD_AFTER_MS);
   try {
-    let current = await submit(pending, controller.signal);
+    let current = options.resume
+      ? await observe(pending.id, controller.signal, 0).catch((error) => {
+          if (error instanceof ApiError && error.code === 'not_found')
+            return submit(pending, controller.signal);
+          throw error;
+        })
+      : await submit(pending, controller.signal);
     while (current.status === 'queued' || current.status === 'running') {
       progress(current);
       if (Date.now() - pending.sentAt > GIVE_UP_MS) {
@@ -440,12 +453,13 @@ async function submit(pending, signal) {
 /**
  * @param {string} id
  * @param {AbortSignal} signal
+ * @param {number} [wait] seconds the platform may hold the read open
  * @returns {Promise<Run>}
  */
-async function observe(id, signal) {
+async function observe(id, signal, wait = POLL_WAIT_SECONDS) {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await api(`/api/runs/${encodeURIComponent(id)}?wait=${POLL_WAIT_SECONDS}`, { signal });
+      return await api(`/api/runs/${encodeURIComponent(id)}?wait=${wait}`, { signal });
     } catch (error) {
       if (!(error instanceof ApiError) || !error.transient || attempt >= 5) throw error;
       await sleep(Math.min(1000 * 2 ** attempt, 8000), signal);
@@ -485,23 +499,39 @@ async function cancel() {
   if (!controller || !pending) return;
   controller.abort();
   state.active = null;
+  state.cancelling = true;
   save(STORE.pending, undefined);
   stopClock();
   ui.cancel.disabled = true;
+  refreshForm();
   try {
     // The platform may have finished just before the cancel arrived; then the visitor still gets the text.
-    const current = await api(`/api/runs/${encodeURIComponent(pending.id)}/cancel`, {
-      method: 'POST',
-    });
-    if (current.status === 'succeeded') settle(pending, current);
-    else {
-      showCancelled();
-    }
+    const current = await cancelOnPlatform(pending.id);
+    if (current?.status === 'succeeded') settle(pending, current);
+    else showCancelled();
   } catch {
     showCancelled();
   } finally {
+    state.cancelling = false;
     ui.cancel.disabled = false;
     refreshForm();
+  }
+}
+
+/**
+ * A submit whose reply was lost may still be on its way to the platform when the cancel is sent; one late
+ * second try catches that run instead of leaving it to finish and be charged.
+ * @param {string} id
+ * @returns {Promise<Run | undefined>}
+ */
+async function cancelOnPlatform(id) {
+  const path = `/api/runs/${encodeURIComponent(id)}/cancel`;
+  try {
+    return await api(path, { method: 'POST' });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'not_found') throw error;
+    await sleep(1500);
+    return await api(path, { method: 'POST' }).catch(() => undefined);
   }
 }
 
@@ -699,7 +729,7 @@ async function start() {
   if (pending && Date.now() - pending.sentAt < RESUME_WITHIN_MS) {
     selectTask(pending.task, pending.option);
     ui.text.value = pending.text;
-    void run(pending);
+    void run(pending, { resume: true });
   } else if (pending) {
     save(STORE.pending, undefined);
   }

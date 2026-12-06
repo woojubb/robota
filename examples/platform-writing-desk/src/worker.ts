@@ -79,8 +79,8 @@ export function createApp(deps: IAppDeps): (request: Request) => Promise<Respons
 
       const match = /^\/api\/runs\/([^/]+)(\/cancel)?$/.exec(path);
       if (match) {
-        const id = decodeURIComponent(match[1] ?? '');
-        if (!RUN_ID_PATTERN.test(id)) return fail('not_found', 'No such run.');
+        const id = decodeSegment(match[1] ?? '');
+        if (id === undefined || !RUN_ID_PATTERN.test(id)) return fail('not_found', 'No such run.');
         if (request.method === 'GET' && !match[2]) {
           const wait = clampWait(url.searchParams.get('wait'));
           return json(reply(await deps.platform.getRun(id, wait)));
@@ -209,6 +209,14 @@ function sameOrigin(request: Request): boolean {
   if (site) return site === 'same-origin';
   const origin = request.headers.get('origin');
   return origin === new URL(request.url).origin;
+}
+
+function decodeSegment(raw: string): string | undefined {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
 }
 
 function clampWait(raw: string | null): number {
