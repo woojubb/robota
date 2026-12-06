@@ -1,8 +1,20 @@
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { AuditLog } from '../audit.js';
+import { STEP_TIMEOUT_MS } from '../reconcile.js';
 import { FakeRuntime } from '../runtime/fake.js';
 import { unitSpecFor } from '../runtime/testing/contract.js';
-import { addInput, cleanTempDirs, KEY, makeHost } from './harness.js';
+import {
+  addInput,
+  cleanTempDirs,
+  expireUntilDone,
+  KEY,
+  makeHost,
+  manualTimers,
+} from './harness.js';
 
 afterEach(cleanTempDirs);
 
@@ -210,6 +222,134 @@ describe('reconcile', () => {
     expect(
       (await host.auditLines()).filter((line) => line.command === 'reconcile-orphan'),
     ).toHaveLength(1);
+  });
+
+  it('keeps guard audit entries the log could not take and writes them after a restart, in order', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput('alice'));
+    host.runtime.setGuard('unverified');
+    const path = join(host.dir, 'audit.log');
+    await rm(path);
+    await mkdir(path);
+
+    const report = await host.plane.reconcile();
+    expect(report.stopped).toEqual(['alice']);
+    expect(report.failed).toEqual([
+      { account: 'alice', reason: 'audit: write failed' },
+      { account: '*', reason: 'audit: write failed' },
+    ]);
+
+    await rm(path, { recursive: true });
+    await AuditLog.open(path);
+    expect(await host.auditLines()).toMatchObject([
+      { command: 'reconcile-stop', account: 'alice', result: 'ok' },
+      { command: 'reconcile', account: null, result: 'failed' },
+    ]);
+  });
+
+  it('serves every account as unavailable while a unit would not stop, and restores the routes once the guard is verified', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput('alice'));
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('active');
+    host.runtime.setGuard('unverified');
+    host.runtime.failNext('stop', new Error('stop unavailable'));
+
+    const report = await host.plane.reconcile();
+    expect(report.failed).toEqual([{ account: 'alice', reason: 'stop unavailable' }]);
+    expect((await host.runtime.inspect('alice')).state).toBe('running');
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
+    expect((await host.plane.health()).problems.map((problem) => problem.kind)).toContain('routes');
+
+    host.runtime.setGuard('verified');
+    const verified = await host.plane.reconcile();
+    expect(verified.started).toEqual([]);
+    expect(verified.stopped).toEqual([]);
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('active');
+    expect((await host.plane.health()).problems).toEqual([]);
+  });
+
+  it('serves every account as unavailable when the units cannot be listed', async () => {
+    const host = await makeHost();
+    await host.plane.add(addInput('alice'));
+    host.runtime.setGuard('unverified');
+    host.runtime.failNext('list', new Error('list unavailable'));
+    // The route build must not ask the runtime what runs: it cannot answer.
+    const report = await host.plane.reconcile();
+    expect(report.failed).toEqual([{ account: '*', reason: 'list unavailable' }]);
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
+  });
+
+  it('stops the other units when one stop never completes, and records it as that unit failing', async () => {
+    const timers = manualTimers();
+    const host = await makeHost({ schedule: timers.schedule });
+    await host.plane.add(addInput('alice'));
+    await host.plane.add(addInput('bob'));
+    host.runtime.setGuard('unverified');
+    const stop = host.runtime.stop.bind(host.runtime);
+    host.runtime.stop = (account) =>
+      account === 'alice' ? new Promise<void>(() => undefined) : stop(account);
+
+    const report = await expireUntilDone(host.plane.reconcile(), timers, STEP_TIMEOUT_MS.stop);
+    expect(report.stopped).toEqual(['bob']);
+    expect(report.failed).toEqual([
+      { account: 'alice', reason: `stop timed out after ${STEP_TIMEOUT_MS.stop} ms` },
+    ]);
+    expect((await host.runtime.inspect('bob')).state).toBe('stopped');
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
+    expect(
+      (await host.auditLines()).filter((line) => line.command === 'reconcile-stop'),
+    ).toMatchObject([
+      { account: 'alice', result: 'failed' },
+      { account: 'bob', result: 'ok' },
+    ]);
+  });
+
+  it('goes on when listing never completes', async () => {
+    const timers = manualTimers();
+    const host = await makeHost({ schedule: timers.schedule });
+    await host.plane.add(addInput('alice'));
+    host.runtime.setGuard('unverified');
+    host.runtime.list = () => new Promise(() => undefined);
+
+    const report = await expireUntilDone(host.plane.reconcile(), timers, STEP_TIMEOUT_MS.list);
+    expect(report.failed).toEqual([
+      { account: '*', reason: `list timed out after ${STEP_TIMEOUT_MS.list} ms` },
+    ]);
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
+  });
+
+  it('goes on when an audit write never completes, and reports each entry it lost', async () => {
+    const timers = manualTimers();
+    const host = await makeHost({ schedule: timers.schedule });
+    await host.plane.add(addInput('alice'));
+    host.runtime.setGuard('unverified');
+    host.audit.append = () => new Promise<void>(() => undefined);
+
+    const report = await expireUntilDone(host.plane.reconcile(), timers, STEP_TIMEOUT_MS.audit);
+    expect(report.stopped).toEqual(['alice']);
+    expect(report.failed).toEqual([
+      { account: 'alice', reason: 'audit: write failed' },
+      { account: '*', reason: 'audit: write failed' },
+    ]);
+    expect(host.proxy.siteFor('alice.agents.example.test')?.kind).toBe('unavailable');
+  });
+
+  it('goes on when the route update never completes', async () => {
+    const timers = manualTimers();
+    const host = await makeHost({ schedule: timers.schedule });
+    await host.plane.add(addInput('alice'));
+    host.runtime.setGuard('unverified');
+    host.proxy.apply = () => new Promise(() => undefined);
+
+    const report = await expireUntilDone(host.plane.reconcile(), timers, STEP_TIMEOUT_MS.routes);
+    expect(report.stopped).toEqual(['alice']);
+    expect(report.failed).toEqual([
+      { account: '*', reason: `routes: apply timed out after ${STEP_TIMEOUT_MS.routes} ms` },
+    ]);
+    expect((await host.auditLines()).at(-1)).toMatchObject({
+      command: 'reconcile-routes',
+      result: 'failed',
+    });
   });
 
   it('reports a failed route update after stopping units and retries it on the next pass', async () => {

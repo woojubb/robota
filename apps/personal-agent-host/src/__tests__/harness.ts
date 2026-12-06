@@ -7,6 +7,7 @@ import { SecretStore } from '../accounts/secret-store.js';
 import { AuditLog, type IAuditEntry } from '../audit.js';
 import { type IHostConfig, loadConfig } from '../config.js';
 import { ControlPlane, type IAddAccountInput } from '../control-plane.js';
+import type { Schedule } from '../reconcile.js';
 import { FakeProxy } from '../proxy/fake.js';
 import { FakeRuntime } from '../runtime/fake.js';
 
@@ -37,6 +38,43 @@ export function testConfig(stateDir: string, extra: Record<string, string> = {})
   });
 }
 
+/** A timer that only fires when the test says so, so a bounded step never makes a test wait. */
+export function manualTimers(): { schedule: Schedule; expire(ms: number): number } {
+  const live = new Set<{ fire: () => void; ms: number }>();
+  return {
+    schedule: (fire, ms) => {
+      const timer = { fire, ms };
+      live.add(timer);
+      return () => live.delete(timer);
+    },
+    expire: (ms) => {
+      const due = [...live].filter((timer) => timer.ms === ms);
+      for (const timer of due) {
+        live.delete(timer);
+        timer.fire();
+      }
+      return due.length;
+    },
+  };
+}
+
+/** Lets `run` go on, expiring the `ms` timers it leaves waiting, until it finishes. */
+export async function expireUntilDone<T>(
+  run: Promise<T>,
+  timers: ReturnType<typeof manualTimers>,
+  ms: number,
+): Promise<T> {
+  let done = false;
+  const finished = run.finally(() => {
+    done = true;
+  });
+  while (!done) {
+    await new Promise((resolve) => setImmediate(resolve));
+    timers.expire(ms);
+  }
+  return finished;
+}
+
 export interface IHost {
   dir: string;
   config: IHostConfig;
@@ -57,6 +95,7 @@ export async function makeHost(
     runtime?: FakeRuntime;
     proxy?: FakeProxy;
     extra?: Record<string, string>;
+    schedule?: Schedule;
   } = {},
 ): Promise<IHost> {
   const dir = options.dir ?? (await tempDir());
@@ -78,6 +117,7 @@ export async function makeHost(
     spool,
     now: () => clock.now,
     backoff: { baseMs: 1_000, maxMs: 8_000 },
+    ...(options.schedule && { schedule: options.schedule }),
   });
   const auditText = async (): Promise<string> => {
     try {

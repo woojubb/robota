@@ -137,6 +137,19 @@ export function describeRuntimePortContract(
       await port.destroy('alpha');
     });
 
+    it('accepts a repeated stop of a unit that is already stopped, keeping its state', async () => {
+      const port = await make();
+      await port.provision(specFor('alpha'));
+      await port.stop('alpha');
+      await port.start(specFor('alpha'), {});
+      const first = (await port.accessCode(specFor('alpha'))).code;
+      await port.stop('alpha');
+      await port.stop('alpha');
+      expect((await port.inspect('alpha')).state).toBe('stopped');
+      expect((await port.accessCode(specFor('alpha'))).code).toBe(first);
+      await port.destroy('alpha');
+    });
+
     it('leaves nothing after destroy and drops the unit from the list', async () => {
       const port = await make();
       await port.provision(specFor('alpha'));

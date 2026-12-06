@@ -569,6 +569,16 @@ describe('lifecycle', () => {
     expect(fake.networkNames()).toHaveLength(1);
   });
 
+  it('accepts a stop when the engine reports the container already stopped, and a repeated stop', async () => {
+    const { fake, runtime } = await started();
+    fake.crash(NAME);
+    await runtime.stop('alpha');
+    expect(fake.requests.some((r) => /^\/containers\/[^/]+\/stop$/u.test(r.path))).toBe(true);
+    expect(fake.containerNames()).toEqual([]);
+    await runtime.stop('alpha');
+    expect(fake.volumeNames()).toHaveLength(1);
+  });
+
   it('starts a stopped unit again with the same address and access code', async () => {
     const { runtime } = await started();
     const code = (await runtime.accessCode(spec('alpha'))).code;

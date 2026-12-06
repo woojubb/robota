@@ -24,6 +24,9 @@
 * {
   box-sizing: border-box;
 }
+[hidden] {
+  display: none !important;
+}
 body {
   margin: 0;
   background: var(--bg);
@@ -106,6 +109,9 @@ button.danger {
 .stack > * {
   display: block;
 }
+.stack > .row {
+  display: flex;
+}
 .stack button {
   margin-top: 10px;
 }
@@ -164,4 +170,58 @@ pre {
 
 select {
   max-width: 420px;
+}
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 20px 16px;
+  background: var(--panel);
+}
+.narrow {
+  max-width: 460px;
+}
+#playground textarea {
+  max-width: 720px;
+}
+details {
+  margin-top: 12px;
+}
+summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.transcript {
+  list-style: none;
+  padding: 0;
+  margin-top: 20px;
+}
+.transcript li {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+}
+.transcript pre {
+  margin: 6px 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.transcript .asked {
+  color: var(--muted);
+}
+.error {
+  color: var(--danger);
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }

@@ -16,6 +16,7 @@ import {
   type IProjectView,
   type IRoute,
   type IRunView,
+  type ISessionView,
   type IUsageView,
   type TErrorCode,
 } from '../contracts/index.js';
@@ -97,6 +98,39 @@ export class PlatformClient {
     return this.call(ROUTES.eventList, {}, undefined, `?after=${after}&limit=${limit}`);
   }
 
+  /** Who the session cookie or token signs in as; in a browser the cookie travels by itself. */
+  session(): Promise<ISessionView> {
+    return this.call(ROUTES.sessionGet);
+  }
+  /** Exchange an operator token for a session cookie (a browser stores it). */
+  openSession(token: string): Promise<ISessionView> {
+    return this.call(ROUTES.sessionOpen, {}, { token });
+  }
+  closeSession(): Promise<ISessionView> {
+    return this.call(ROUTES.sessionClose);
+  }
+
+  /** An operator submits a run on behalf of a project, metered and limited as the project's own. */
+  putProjectRun<TResult = unknown>(
+    projectId: string,
+    runId: string,
+    body: ISubmitRunBody,
+  ): Promise<IRunView<TResult>> {
+    return this.call(ROUTES.projectRunPut, { projectId, runId }, body);
+  }
+  getProjectRun<TResult = unknown>(
+    projectId: string,
+    runId: string,
+    waitSeconds = 0,
+  ): Promise<IRunView<TResult>> {
+    return this.call(
+      ROUTES.projectRunGet,
+      { projectId, runId },
+      undefined,
+      waitSeconds > 0 ? `?wait=${waitSeconds}` : '',
+    );
+  }
+
   usage(): Promise<IUsageView> {
     return this.call(ROUTES.usage);
   }
@@ -117,17 +151,43 @@ export class PlatformClient {
   }
 
   /** Submit a run and wait until it settles, observing the original run on every retry. */
-  async runToCompletion<TResult = unknown>(
+  runToCompletion<TResult = unknown>(
     runId: string,
     body: ISubmitRunBody,
     options: { timeoutMs?: number } = {},
   ): Promise<IRunView<TResult>> {
-    const deadline = Date.now() + (options.timeoutMs ?? 120_000);
-    let run = await this.putRun<TResult>(runId, body);
+    return this.settle(
+      () => this.putRun<TResult>(runId, body),
+      () => this.getRun<TResult>(runId, 20),
+      options.timeoutMs,
+    );
+  }
+
+  /** As `runToCompletion`, for an operator running on behalf of a project. */
+  runInProject<TResult = unknown>(
+    projectId: string,
+    runId: string,
+    body: ISubmitRunBody,
+    options: { timeoutMs?: number } = {},
+  ): Promise<IRunView<TResult>> {
+    return this.settle(
+      () => this.putProjectRun<TResult>(projectId, runId, body),
+      () => this.getProjectRun<TResult>(projectId, runId, 20),
+      options.timeoutMs,
+    );
+  }
+
+  private async settle<TResult>(
+    submit: () => Promise<IRunView<TResult>>,
+    observe: () => Promise<IRunView<TResult>>,
+    timeoutMs = 120_000,
+  ): Promise<IRunView<TResult>> {
+    const deadline = Date.now() + timeoutMs;
+    let run = await submit();
     while (!TERMINAL_RUN_STATUSES.includes(run.status)) {
       if (Date.now() > deadline)
         throw new PlatformApiError('network', 0, 'Timed out waiting for the run');
-      run = await this.getRun<TResult>(runId, 20);
+      run = await observe();
     }
     return run;
   }

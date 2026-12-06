@@ -278,6 +278,7 @@ export class ContainerRuntime implements IRuntimePort {
   }
 
   private async removeContainer(name: string): Promise<void> {
+    // A container the engine already stopped answers the stop with a refusal; the removal decides.
     await optional(
       this.engine.text('POST', `/containers/${name}/stop`, { query: { t: STOP_GRACE_SECONDS } }),
     ).catch(() => undefined);
