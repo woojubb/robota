@@ -2466,6 +2466,16 @@ const onVolume = (account, script) =>
     script,
   );
 
+/** A command as the unit's own user (it owns the state), in a throwaway container with one account's volume. */
+const ownerOnVolume = (account, script) =>
+  helper(
+    `--network none --user 1000:1000 -v ${volumeOf(account)}:/s`,
+    BASE_IMAGE,
+    'sh',
+    '-c',
+    script,
+  );
+
 async function readVolumeFile(account, file) {
   const result = await onVolume(account, `cat /s/${file}`);
   return result.code === 0 ? result.stdout : undefined;
@@ -2904,6 +2914,7 @@ function liveChangeHelpers() {
     unitName,
     containerId,
     onVolume,
+    ownerOnVolume,
     readVolumeFile,
     viaProxy,
     socket,

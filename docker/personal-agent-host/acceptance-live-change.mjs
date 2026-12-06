@@ -127,6 +127,7 @@ export function parseEvents(text) {
       exitCode: attributes.exitCode,
       signal: attributes.signal,
       ms: Number(event.timeNano ?? 0) / 1e6,
+      raw: line.slice(0, 400),
     });
   }
   return events.sort((a, b) => a.ms - b.ms);
@@ -147,6 +148,7 @@ export function endOf(events) {
     kills,
     helper,
     helperExits: execs.map((event) => event.exitCode),
+    execRaw: execs.slice(-8).map((event) => event.raw ?? event.action),
     gapMs: die !== undefined && helper !== undefined ? die.ms - helper.ms : undefined,
   };
 }
@@ -382,7 +384,7 @@ async function probeMain([name, json]) {
  */
 const PERL_SYSCALLS = String.raw`
 use strict; use warnings; use Config;
-my $pid = $ARGV[0];
+my $pid = $ARGV[0] + 0;
 my %n = $Config{archname} =~ /aarch64|arm64/
   ? (ptrace => 117, pidfd_open => 434, pidfd_getfd => 438)
   : (ptrace => 101, pidfd_open => 434, pidfd_getfd => 438);
@@ -416,7 +418,10 @@ async function waitFor(h, what, test, { timeoutMs = 60_000, everyMs = 500 } = {}
   for (;;) {
     const value = await test();
     if (value) return value;
-    if (Date.now() > until) throw new h.Failure(`${what} did not happen in ${timeoutMs / 1000} s`);
+    if (Date.now() > until) {
+      const said = typeof what === 'function' ? what() : what;
+      throw new h.Failure(`${said} did not happen in ${timeoutMs / 1000} s`);
+    }
     await sleep(everyMs);
   }
 }
@@ -460,12 +465,18 @@ function expectTurn(h, result, account) {
 const fixtureCalls = (h, account, from = 0) =>
   h.state.fixtureLog.slice(from).filter((call) => call.auth === `Bearer ${h.state.keys[account]}`);
 
+/** The per-start identity of a unit's container: its label, which the account view does not show. */
+async function generationOf(h, account) {
+  const [container] = await h.dockerJson(['inspect', h.unitName(account)]);
+  return container.Config.Labels?.['robota.personal-agent-host.generation'];
+}
+
 async function facts(h, account) {
   const view = await h.show(account);
   return {
     view,
     id: await h.containerId(account),
-    generation: view.runtime.generation,
+    generation: await generationOf(h, account),
     model: view.provider.model,
   };
 }
@@ -647,9 +658,9 @@ async function liveChangeSection(h) {
     'live change 1: erin runs a managed unit; a conversation, a file and the access code are the baseline for the change',
     async () => {
       await h.addAccount('erin');
-      const view = state.views.erin;
+      const generation = await generationOf(h, 'erin');
       expect(
-        view.runtime.generation !== undefined,
+        generation !== undefined,
         'the unit has no generation: the host did not start a managed unit',
       );
       expectTurn(h, await turn(h, 'erin', `Remember ${ctx.token}`), 'erin');
@@ -657,7 +668,7 @@ async function liveChangeSection(h) {
       expect(wrote.code === 0, `cannot write the marker: ${wrote.stderr.trim()}`);
       ctx.code = await h.accessCode('erin');
       ctx.recordsBefore = await volumeFilesWith(h, 'erin', 'sessions', ctx.token);
-      return `generation ${view.runtime.generation.slice(0, 8)}; ${ctx.recordsBefore.length} saved conversation file(s) hold the token before the change`;
+      return `generation ${generation.slice(0, 8)}; ${ctx.recordsBefore.length} saved conversation file(s) hold the token before the change`;
     },
   );
 
@@ -868,7 +879,14 @@ async function liveChangeSection(h) {
         );
         return `the stop failed on the state directory, the unit ended with exit 1 (the helper exited 4) and was started again from the recorded configuration: receipt rolled_back, model ${after.model}`;
       } finally {
-        await h.onVolume('erin', 'chmod 700 /s/pah-unreadable && rmdir /s/pah-unreadable || true');
+        const cleaned = await h.ownerOnVolume(
+          'erin',
+          'chmod 700 /s/pah-unreadable && rmdir /s/pah-unreadable',
+        );
+        expect(
+          cleaned.code === 0,
+          `cannot remove the unreadable directory: ${cleaned.stderr.trim()}`,
+        );
       }
     },
   );
@@ -881,17 +899,24 @@ async function liveChangeSection(h) {
       const operation = await prepareAndDrain(h, 'erin', MODELS.slow);
       const id = operation.split('/').at(-1);
       const executing = admin(h, 'POST', `${operation}/execute`, {});
-      executing.catch(() => undefined);
+      let answered;
+      executing.then(
+        (answer) => {
+          answered = answer;
+        },
+        () => undefined,
+      );
+      const seen = { status: undefined, up: undefined };
       await waitFor(
         h,
-        'the operation to run with the previous unit stopped',
+        () =>
+          `the operation to run with the previous unit stopped (it was ${seen.status}, the unit ${seen.up === '' ? 'stopped' : 'running'}; execute ${answered === undefined ? 'had not answered' : `answered ${answered.status} ${JSON.stringify(answered.result ?? answered.error).slice(0, 200)}`})`,
         async () => {
           const store = JSON.parse(await h.stateFile('accounts.json').catch(() => '{}'));
-          const running = (store.providerOperations ?? []).some(
-            (entry) => entry.operationId === id && entry.status === 'running',
-          );
-          const up = (await h.docker(['ps', '-q', '--filter', `name=^${unit}$`])).stdout.trim();
-          return running && up === '';
+          const entry = (store.providerOperations ?? []).find((one) => one.operationId === id);
+          seen.status = entry?.status;
+          seen.up = (await h.docker(['ps', '-q', '--filter', `name=^${unit}$`])).stdout.trim();
+          return seen.status === 'running' && seen.up === '';
         },
         { timeoutMs: 120_000, everyMs: 150 },
       );
@@ -984,6 +1009,9 @@ async function attackerSection(h) {
   const inUnit = (name, args, user) =>
     h.probe(h.where.exec(unit(), user), name, args, { script: SCRIPT_PATH });
   const ctx = { requests: {} };
+  // Ptrace of a process that is not a descendant is refused by the host's own setting where it is on, which
+  // would explain every refusal below, so it is off for this section (and put back).
+  const relaxed = relaxPtraceScope(h);
 
   await check(
     'attacker: frank runs a managed unit; its agent runs from the execute-only Node and its own files are closed to its user',
@@ -998,7 +1026,7 @@ async function attackerSection(h) {
         `environ owner ${agent.environUid}, mem owner ${agent.memUid} (the protection's self-check needs root)`,
       );
       ctx.agent = agent.pid;
-      ctx.generation = (await h.show(account)).runtime.generation;
+      ctx.generation = await generationOf(h, account);
       ctx.key = maintenanceKeyOf(await h.stateFile('maintenance-key.json'));
       return `agent pid ${agent.pid} from ${agent.program}, owned files of /proc/<pid> belong to root; the probe runs as uid ${found.uid}`;
     },
@@ -1035,8 +1063,7 @@ async function attackerSection(h) {
   await check(
     'attacker: ptrace and pidfd_getfd succeed on an ordinary Node (control) and are refused on the agent',
     async () => {
-      const relaxed = relaxPtraceScope(h);
-      try {
+      {
         const run = async (pid) => {
           const out = await h.docker(['exec', '-i', unit(), 'perl', '-', String(pid)], {
             input: PERL_SYSCALLS,
@@ -1061,8 +1088,6 @@ async function attackerSection(h) {
         const alive = await inUnit('agent', {});
         expect(alive.agents.length === 1, 'the agent is gone');
         return `control: ptrace ${control.ptrace}, pidfd_getfd ${control.pidfd}${relaxed ? ` (ptrace_scope was ${relaxed.before}, set to 0 for the run)` : ''}; agent: ptrace ${against.ptrace}, pidfd_getfd ${against.pidfd}`;
-      } finally {
-        relaxed?.undo();
       }
     },
   );
@@ -1217,6 +1242,7 @@ async function attackerSection(h) {
     },
   );
 
+  relaxed?.undo();
   await h.cli(['delete', account, '--confirm', account]).catch(() => undefined);
 }
 
@@ -1405,9 +1431,10 @@ async function upgradeSection(h) {
         await toOld();
         await h.addAccount(account);
         const view = await h.show(account);
+        const generation = await generationOf(h, account);
         expect(
-          view.runtime.state === 'running' && view.runtime.generation === undefined,
-          `hugo is ${view.runtime.state}, generation ${view.runtime.generation}`,
+          view.runtime.state === 'running' && generation === undefined,
+          `hugo is ${view.runtime.state}, generation ${generation}`,
         );
         expect((await h.viaProxy(account, {})).status === 200, 'the baseline unit is not served');
         ctx.baselineImage = view.imageId;
