@@ -1,0 +1,528 @@
+/**
+ * What a unit's maintenance channel does with a request, over a real loopback socket with real Ed25519
+ * keys. The controller behind it is a fake that records what it was asked, so a refused request is shown
+ * to have reached nothing. Deadlines run on a clock the test advances.
+ */
+import { connect, createServer } from 'node:net';
+import { networkInterfaces } from 'node:os';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { startMaintenanceChannel } from '../maintenance-channel.js';
+import { ask, ended, GENERATION, hostKey, open } from './maintenance-kit.js';
+import { manualTimers } from './unit-kit.js';
+
+import type { IMaintenanceChannel } from '../maintenance-channel.js';
+import type { IMaintenanceController, TStopOutcome } from '../maintenance-control.js';
+import type { TProtection } from '../maintenance-settings.js';
+
+const OPERATION = '0b9d6f3e-5a21-4c87-8e14-7d3a9c2b6f01';
+const NOW = 1_800_000_000_000;
+
+interface IAnswers {
+  quiesce: 'idle' | 'busy' | 'conflict';
+  resume: 'released' | 'conflict';
+  stop: TStopOutcome;
+}
+
+function fakeController(answers: Partial<IAnswers> = {}) {
+  const calls: string[] = [];
+  const decided: IAnswers = {
+    quiesce: 'idle',
+    resume: 'released',
+    stop: { status: 'stopping' },
+    ...answers,
+  };
+  const controller: IMaintenanceController = {
+    quiesce: async (operationId, leaseMs) => {
+      calls.push(`quiesce ${operationId} ${leaseMs}`);
+      return decided.quiesce;
+    },
+    resume: (operationId) => {
+      calls.push(`resume ${operationId}`);
+      return decided.resume;
+    },
+    stop: async (operationId) => {
+      calls.push(`stop ${operationId}`);
+      return decided.stop;
+    },
+  };
+  return { controller, calls, decided };
+}
+
+const channels: IMaintenanceChannel[] = [];
+const sockets: { destroy(): unknown }[] = [];
+
+afterEach(async () => {
+  for (const socket of sockets.splice(0)) socket.destroy();
+  await Promise.all(channels.splice(0).map((channel) => channel.close()));
+});
+
+async function setup(
+  options: { protection?: () => TProtection; answers?: Partial<IAnswers>; wire?: boolean } = {},
+) {
+  let clock = NOW;
+  const key = hostKey(() => clock);
+  const timers = manualTimers();
+  const exit = vi.fn<(code: number) => void>();
+  const logs: string[] = [];
+  const channel = await startMaintenanceChannel({
+    publicKey: key.publicKey,
+    generation: GENERATION,
+    port: 0,
+    protection: options.protection ?? (() => ({ protected: true })),
+    exit,
+    now: () => clock,
+    timers,
+    log: (line) => logs.push(line),
+  });
+  channels.push(channel);
+  const fake = fakeController(options.answers);
+  if (options.wire !== false) channel.wire(fake.controller);
+  return {
+    channel,
+    key,
+    timers,
+    exit,
+    logs,
+    ...fake,
+    send: (body: string | Buffer) => ask(channel.port, body),
+    setClock: (value: number) => {
+      clock = value;
+    },
+  };
+}
+
+describe('every action and every answer', () => {
+  const quiesce = (status: 'idle' | 'busy' | 'conflict') => ({
+    action: 'quiesce' as const,
+    answers: { quiesce: status },
+    status,
+  });
+  it.each([quiesce('idle'), quiesce('busy'), quiesce('conflict')])(
+    'answers a signed quiesce with $status and hands the controller its operation and lease',
+    async ({ answers, status }) => {
+      const unit = await setup({ answers });
+      const result = await unit.send(
+        unit.key.request({ action: 'quiesce', operationId: OPERATION, leaseMs: 45_000 }),
+      );
+      expect(result.status).toBe(status);
+      expect(result.text).toBe(JSON.stringify({ status }));
+      expect(unit.calls).toEqual([`quiesce ${OPERATION} 45000`]);
+    },
+  );
+
+  it.each(['released', 'conflict'] as const)('answers a signed resume with %s', async (status) => {
+    const unit = await setup({ answers: { resume: status } });
+    const result = await unit.send(unit.key.request({ action: 'resume', operationId: OPERATION }));
+    expect(result.status).toBe(status);
+    expect(unit.calls).toEqual([`resume ${OPERATION}`]);
+  });
+
+  it.each([
+    ['busy', { status: 'busy' }],
+    ['conflict', { status: 'conflict', failure: { step: 'checkpoint', message: 'disk full' } }],
+  ] as const)('answers a signed stop with %s and does not exit', async (status, outcome) => {
+    const unit = await setup({ answers: { stop: outcome as TStopOutcome } });
+    const result = await unit.send(unit.key.request({ action: 'stop', operationId: OPERATION }));
+    expect(result.status).toBe(status);
+    expect(unit.calls).toEqual([`stop ${OPERATION}`]);
+    unit.timers.advance(60_000);
+    expect(unit.exit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the reason of a refused stop in the unit log and out of the answer', async () => {
+    const unit = await setup({
+      answers: {
+        stop: { status: 'conflict', failure: { step: 'checkpoint', message: 'disk full' } },
+      },
+    });
+    const result = await unit.send(unit.key.request({ action: 'stop' }));
+    expect(result.text).not.toContain('disk full');
+    expect(unit.logs.join('\n')).toContain('"checkpoint": disk full');
+  });
+
+  it('accepts a request that expires right now and one that expires at the far edge of the window', async () => {
+    const unit = await setup();
+    expect((await unit.send(unit.key.request({ action: 'resume', expiresAt: NOW }))).status).toBe(
+      'released',
+    );
+    expect(
+      (await unit.send(unit.key.request({ action: 'resume', expiresAt: NOW + 300_000 }))).status,
+    ).toBe('released');
+  });
+
+  it('drops the connection with no answer when the controller itself fails', async () => {
+    const unit = await setup();
+    unit.channel.wire({
+      quiesce: async () => {
+        throw new Error('broken');
+      },
+      resume: () => 'released',
+      stop: async () => ({ status: 'stopping' }),
+    });
+    const result = await unit.send(unit.key.request({ action: 'quiesce' }));
+    expect(result).toEqual({ text: '', status: undefined });
+    expect(unit.logs.join('\n')).toContain('broken');
+  });
+});
+
+describe('a request the unit refuses', () => {
+  async function refused(unit: Awaited<ReturnType<typeof setup>>, body: string | Buffer) {
+    const result = await unit.send(body);
+    expect(result.text).toBe('{"status":"denied"}');
+    expect(unit.calls).toEqual([]);
+  }
+
+  it.each([
+    ['text that is not JSON', 'not json'],
+    ['a JSON array', '[]'],
+    ['an empty body', ''],
+    ['a number', '7'],
+  ])('answers denied to %s', async (_name, body) => {
+    await refused(await setup(), body);
+  });
+
+  it('answers denied to a body that is not valid UTF-8', async () => {
+    await refused(await setup(), Buffer.from([0x7b, 0xff, 0xfe, 0x7d]));
+  });
+
+  it.each([
+    ['a field left out', { accountId: undefined }],
+    ['a field added', { extra: 'x' }],
+    ['another version', { version: 2 }],
+    ['an unknown action', { action: 'restart' }],
+    ['an account id that is not a string', { accountId: 7 }],
+    ['an empty account id', { accountId: '' }],
+    ['a generation that is not a UUID', { generation: 'abc' }],
+    ['an operation id with capitals', { operationId: OPERATION.toUpperCase() }],
+    ['a nonce that is not a UUID', { nonce: 'n' }],
+    ['an expiry that is a string', { expiresAt: String(NOW + 1000) }],
+    ['an expiry that is not whole', { expiresAt: NOW + 0.5 }],
+    ['a lease that is too short', { leaseMs: 999 }],
+    ['a lease that is too long', { leaseMs: 300_001 }],
+    ['a lease that is not whole', { leaseMs: 5000.5 }],
+    ['a signature of the wrong length', { signature: 'abc' }],
+    ['a signature that is not base64url', { signature: `${'+'.repeat(86)}` }],
+  ])('answers denied to a signed quiesce with %s', async (_name, change) => {
+    const unit = await setup();
+    await refused(unit, unit.key.request({ action: 'quiesce' }, { tamper: change }));
+  });
+
+  it('answers denied to a lease on anything but a quiesce', async () => {
+    const unit = await setup();
+    await refused(unit, unit.key.request({ action: 'resume' }, { tamper: { leaseMs: 5000 } }));
+    await refused(unit, unit.key.request({ action: 'stop' }, { tamper: { leaseMs: 5000 } }));
+  });
+
+  it('answers denied to a signature by another key, over another domain, or over changed fields', async () => {
+    const unit = await setup();
+    const other = hostKey(() => NOW);
+    await refused(unit, other.request({ action: 'quiesce' }));
+    await refused(unit, unit.key.request({ action: 'quiesce' }, { domain: '' }));
+    await refused(
+      unit,
+      unit.key.request({ action: 'quiesce' }, { domain: 'robota.something.else.v1\n' }),
+    );
+    // A signed quiesce re-labelled as a stop: the lease is fixed to zero so only the signature is wrong.
+    await refused(
+      unit,
+      unit.key.request({ action: 'quiesce' }, { tamper: { action: 'stop', leaseMs: 0 } }),
+    );
+    await refused(unit, unit.key.request({ action: 'resume' }, { tamper: { accountId: 'other' } }));
+    await refused(
+      unit,
+      unit.key.request({ action: 'resume' }, { tamper: { operationId: OPERATION } }),
+    );
+  });
+
+  it('answers denied to a request made for another start of the unit', async () => {
+    const unit = await setup();
+    await refused(
+      unit,
+      unit.key.request({ action: 'quiesce', generation: '8a4f2c10-9b3d-4e65-8f17-2c6e5d1a0b39' }),
+    );
+  });
+
+  it('does not check the account id, which the unit does not know', async () => {
+    const unit = await setup();
+    expect(
+      (await unit.send(unit.key.request({ action: 'resume', accountId: 'another-account' })))
+        .status,
+    ).toBe('released');
+  });
+
+  it('answers denied to a request that has expired or expires too far ahead', async () => {
+    const unit = await setup();
+    await refused(unit, unit.key.request({ action: 'quiesce', expiresAt: NOW - 1 }));
+    await refused(unit, unit.key.request({ action: 'quiesce', expiresAt: NOW + 300_001 }));
+    // The unit's own clock decides, not the one the request was made on.
+    const late = unit.key.request({ action: 'resume', expiresAt: NOW + 10_000 });
+    unit.setClock(NOW + 10_001);
+    await refused(unit, late);
+  });
+
+  it('answers denied to a request it has seen, and acts on the first once', async () => {
+    const unit = await setup();
+    const body = unit.key.request({ action: 'quiesce', operationId: OPERATION });
+    expect((await unit.send(body)).status).toBe('idle');
+    expect((await unit.send(body)).text).toBe('{"status":"denied"}');
+    expect(unit.calls).toEqual([`quiesce ${OPERATION} 60000`]);
+  });
+
+  it('remembers a nonce until its request could no longer be accepted, within a bound', async () => {
+    const unit = await setup();
+    const sendMany = async (count: number, expiresAt?: number): Promise<string[]> => {
+      const statuses: string[] = [];
+      for (let from = 0; from < count; from += 16) {
+        const batch = Array.from({ length: Math.min(16, count - from) }, () =>
+          unit.send(
+            unit.key.request({ action: 'resume', ...(expiresAt !== undefined && { expiresAt }) }),
+          ),
+        );
+        for (const result of await Promise.all(batch)) statuses.push(result.status ?? 'none');
+      }
+      return statuses;
+    };
+    const first = await sendMany(4_096, NOW + 1_000);
+    expect(new Set(first)).toEqual(new Set(['released']));
+    // The cache is full of requests that could still be accepted: it refuses rather than forget one.
+    expect((await sendMany(1))[0]).toBe('denied');
+    // Once they have expired nothing can replay them, and the room is back.
+    unit.setClock(NOW + 1_001);
+    expect((await sendMany(1))[0]).toBe('released');
+  }, 120_000);
+
+  it('answers denied to a body over 4096 bytes, even when it is a signed request padded out', async () => {
+    const unit = await setup();
+    await refused(unit, `${unit.key.request({ action: 'quiesce' })}${' '.repeat(4_096)}`);
+    await refused(unit, Buffer.alloc(100_000, 0x61));
+  });
+
+  it('accepts a body of exactly 4096 bytes', async () => {
+    const unit = await setup();
+    const body = unit.key.request({ action: 'resume' });
+    const padded = `${body}${' '.repeat(4_096 - Buffer.byteLength(body))}`;
+    expect(Buffer.byteLength(padded)).toBe(4_096);
+    expect((await unit.send(padded)).status).toBe('released');
+  });
+});
+
+describe('connections', () => {
+  it('drops a connection that has not finished its request in 5 seconds, and keeps one that finishes in time', async () => {
+    const unit = await setup();
+    const slow = await open(unit.channel.port);
+    sockets.push(slow);
+    const closed = ended(slow);
+    slow.write(unit.key.request({ action: 'quiesce' }).slice(0, 40));
+    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(1));
+    unit.timers.advance(4_999);
+    expect(slow.destroyed).toBe(false);
+    unit.timers.advance(1);
+    await closed;
+    expect(unit.calls).toEqual([]);
+
+    const prompt = await open(unit.channel.port);
+    sockets.push(prompt);
+    let text = '';
+    prompt.setEncoding('utf8');
+    prompt.on('data', (chunk: string) => (text += chunk));
+    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(1));
+    unit.timers.advance(4_999);
+    prompt.end(unit.key.request({ action: 'quiesce' }));
+    await vi.waitFor(() => expect(text).toBe('{"status":"idle"}'));
+  });
+
+  it('takes at most 32 connections at once and drops the rest, then serves again when room is back', async () => {
+    const unit = await setup();
+    const held = await Promise.all(Array.from({ length: 32 }, () => open(unit.channel.port)));
+    sockets.push(...held);
+    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(32));
+
+    const extra = await open(unit.channel.port);
+    sockets.push(extra);
+    const dropped = await new Promise<string>((resolve) => {
+      let text = '';
+      extra.setEncoding('utf8');
+      extra.on('data', (chunk: string) => (text += chunk));
+      void ended(extra).then(() => resolve(text));
+      extra.end(unit.key.request({ action: 'quiesce' }));
+    });
+    expect(dropped).toBe('');
+    expect(unit.calls).toEqual([]);
+
+    held[0]?.destroy();
+    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(31));
+    expect((await unit.send(unit.key.request({ action: 'quiesce' }))).status).toBe('idle');
+  });
+
+  it('listens on the IPv4 loopback address and on no other, so a wildcard bind cannot be what answers', async () => {
+    const unit = await setup();
+    const outward = Object.values(networkInterfaces())
+      .flat()
+      .find((entry) => entry !== undefined && !entry.internal && entry.family === 'IPv4');
+    // A machine with no other IPv4 address has nothing to show; the others refuse the port.
+    if (outward === undefined) return;
+    const error = await new Promise<NodeJS.ErrnoException>((resolve) => {
+      const socket = connect({ host: outward.address, port: unit.channel.port });
+      sockets.push(socket);
+      socket.once('connect', () => resolve(new Error('reachable')));
+      socket.once('error', resolve);
+    });
+    expect(error.code).toBe('ECONNREFUSED');
+  });
+});
+
+describe('a unit that is not protected, or not wired yet', () => {
+  it('answers unsupported to every request, valid or not, logs why, and reaches the controller never', async () => {
+    const unit = await setup({
+      protection: () => ({ protected: false, reason: '/proc/self/environ is owned by user 1000' }),
+    });
+    for (const action of ['quiesce', 'resume', 'stop'] as const) {
+      expect((await unit.send(unit.key.request({ action }))).status).toBe('unsupported');
+    }
+    expect((await unit.send('not json')).status).toBe('unsupported');
+    expect((await unit.send(hostKey(() => NOW).request({ action: 'stop' }))).status).toBe(
+      'unsupported',
+    );
+    expect(unit.calls).toEqual([]);
+    expect(unit.logs).toHaveLength(1);
+    expect(unit.logs[0]).toContain('/proc/self/environ is owned by user 1000');
+    expect(unit.logs[0]).toContain('unsupported');
+  });
+
+  it('is still bound, so no other process of the user can take the port', async () => {
+    const unit = await setup({ protection: () => ({ protected: false, reason: 'no' }) });
+    const squatter = createServer();
+    await expect(
+      new Promise((resolve, reject) => {
+        squatter.once('error', reject);
+        squatter.listen({ host: '127.0.0.1', port: unit.channel.port }, () => resolve('bound'));
+      }),
+    ).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    squatter.close();
+  });
+
+  it('asks whether it is protected once, as it is bound', async () => {
+    const protection = vi.fn<() => TProtection>(() => ({ protected: true }));
+    const unit = await setup({ protection });
+    await unit.send(unit.key.request({ action: 'resume' }));
+    await unit.send(unit.key.request({ action: 'resume' }));
+    expect(protection).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers busy to a verified request until a controller is wired, then serves it', async () => {
+    const unit = await setup({ wire: false });
+    for (const action of ['quiesce', 'resume', 'stop'] as const) {
+      expect((await unit.send(unit.key.request({ action }))).status).toBe('busy');
+    }
+    // A request that fails a check is refused before any of that.
+    expect((await unit.send('not json')).status).toBe('denied');
+    unit.channel.wire(unit.controller);
+    expect((await unit.send(unit.key.request({ action: 'quiesce' }))).status).toBe('idle');
+  });
+});
+
+describe('after a stop is answered', () => {
+  /**
+   * The unit notices a client that hung up by writing to the connection, on a timer the test drives in
+   * probe-sized steps while the sockets work in real time; far less than the 2 second bound passes.
+   */
+  const untilExit = (unit: Awaited<ReturnType<typeof setup>>) =>
+    vi.waitFor(() => {
+      unit.timers.advance(25);
+      expect(unit.exit).toHaveBeenCalled();
+    });
+
+  /** A client that takes the answer and then does what the test says with the connection. */
+  async function stopAndKeepOpen(unit: Awaited<ReturnType<typeof setup>>) {
+    const client = await open(unit.channel.port);
+    sockets.push(client);
+    let text = '';
+    client.setEncoding('utf8');
+    client.on('data', (chunk: string) => (text += chunk));
+    client.end(unit.key.request({ action: 'stop', operationId: OPERATION }));
+    await vi.waitFor(() => expect(text).toContain('"stopping"'));
+    return { client, text: () => text };
+  }
+
+  it('delivers the answer first and exits with 0 only when the 2 second bound is reached', async () => {
+    const unit = await setup();
+    const { text } = await stopAndKeepOpen(unit);
+    expect(JSON.parse(text())).toEqual({ status: 'stopping' });
+    expect(unit.exit).not.toHaveBeenCalled();
+    unit.timers.advance(1_999);
+    expect(unit.exit).not.toHaveBeenCalled();
+    unit.timers.advance(1);
+    expect(unit.exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('exits as soon as the client has hung up, without waiting for the bound', async () => {
+    const unit = await setup();
+    const { client } = await stopAndKeepOpen(unit);
+    client.destroy();
+    await untilExit(unit);
+    expect(unit.exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('exits as soon as the client resets the connection', async () => {
+    const unit = await setup();
+    const { client } = await stopAndKeepOpen(unit);
+    client.resetAndDestroy();
+    await untilExit(unit);
+    expect(unit.exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('exits even when the client is already gone before the stop finishes', async () => {
+    const unit = await setup();
+    let finish: (outcome: TStopOutcome) => void = () => undefined;
+    let started = false;
+    unit.channel.wire({
+      quiesce: async () => 'idle',
+      resume: () => 'released',
+      stop: () => {
+        started = true;
+        return new Promise<TStopOutcome>((resolve) => (finish = resolve));
+      },
+    });
+    const client = await open(unit.channel.port);
+    sockets.push(client);
+    client.end(unit.key.request({ action: 'stop' }));
+    await vi.waitFor(() => expect(started).toBe(true));
+    client.resetAndDestroy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    finish({ status: 'stopping' });
+    await vi.waitFor(() => expect(unit.exit).toHaveBeenCalledExactlyOnceWith(0));
+  });
+
+  it('exits once, however many connections took a stopping answer', async () => {
+    const unit = await setup();
+    const first = await stopAndKeepOpen(unit);
+    const second = await stopAndKeepOpen(unit);
+    first.client.resetAndDestroy();
+    second.client.resetAndDestroy();
+    await untilExit(unit);
+    unit.timers.advance(10_000);
+    expect(unit.exit).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not exit for a stop that was not answered stopping', async () => {
+    const unit = await setup({ answers: { stop: { status: 'busy' } } });
+    await unit.send(unit.key.request({ action: 'stop' }));
+    unit.timers.advance(10_000);
+    expect(unit.exit).not.toHaveBeenCalled();
+  });
+});
+
+describe('closing the channel', () => {
+  it('stops listening and drops open connections, and can be asked twice', async () => {
+    const unit = await setup();
+    const held = await open(unit.channel.port);
+    const closed = ended(held);
+    await vi.waitFor(() => expect(unit.timers.scheduled).toBe(1));
+    await unit.channel.close();
+    await closed;
+    await unit.channel.close();
+    await expect(open(unit.channel.port)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  });
+});
