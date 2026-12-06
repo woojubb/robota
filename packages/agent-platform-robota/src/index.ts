@@ -22,13 +22,13 @@ import {
   type IAgentRunResult,
 } from './agent-run.js';
 import { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';
-import { RobotaAgentRun } from './robota-agent-run.js';
+import { RobotaAgentRun, type IRobotaAgentRunConfig } from './robota-agent-run.js';
 import { RobotaAgentTurn, type IRobotaAgentTurnConfig } from './robota-executor.js';
 
 export * from './agent-run.js';
 export * from './agent-turn.js';
 export { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';
-export { RobotaAgentRun } from './robota-agent-run.js';
+export { RobotaAgentRun, type IRobotaAgentRunConfig } from './robota-agent-run.js';
 export { RobotaAgentTurn, type IRobotaAgentTurnConfig } from './robota-executor.js';
 
 /** `agent.turn@1` with its Robota executor, ready for a host that also executes. */
@@ -53,7 +53,7 @@ export function runAgentTurn(client: PlatformClient, runId: string, request: IAg
 
 /** `agent.run@1` with its Robota executor, ready for a host that also executes. */
 export function agentRun(
-  options: IAgentRunOptions & { provider: IRobotaAgentTurnConfig },
+  options: IAgentRunOptions & { provider: IRobotaAgentRunConfig },
 ): ICapabilityBinding {
   return defineBinding(createAgentRunCapability(options), new RobotaAgentRun(options.provider));
 }

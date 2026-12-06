@@ -1,10 +1,10 @@
+import type { IMCPHttpEgress } from '@robota-sdk/agent-mcp';
 import {
   readTokenUsageFromMessage,
   type IAIProvider,
   type IToolSchema,
   type TUniversalMessage,
 } from '@robota-sdk/agent-core';
-import { createNodeHttpEgress } from '@robota-sdk/agent-mcp/node';
 import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
 import {
@@ -23,15 +23,24 @@ const DEFAULT_INSTRUCTIONS =
   'You are a helpful agent. Use the tools you are given when they help, and answer plainly when you are done.';
 const DEFAULT_OUTPUT_TOKENS = 1_024;
 
+export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig {
+  /**
+   * The network MCP servers are reached through, judged per destination. A Node host passes
+   * `createNodeHttpEgress` from `@robota-sdk/agent-mcp/node`, which refuses loopback, private and
+   * link-local addresses. Without it, a run that names MCP servers fails instead of connecting.
+   */
+  mcpEgress?: () => IMCPHttpEgress;
+}
+
 /**
  * `agent.run@1` on a Robota provider. The loop keeps the conversation itself as plain JSON, so a run can
  * stop for its caller's tool results and resume on any executor; the credential stays here. The run's
- * MCP servers are connected for each segment through an egress that refuses private destinations.
+ * MCP servers are connected for each segment through the host's egress.
  */
 export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, IAgentRunResult> {
   readonly capability = AGENT_RUN;
 
-  constructor(private readonly config: IRobotaAgentTurnConfig) {}
+  constructor(private readonly config: IRobotaAgentRunConfig) {}
 
   isAvailable(): boolean {
     return (
@@ -58,7 +67,11 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
       });
     if (request.mcpServers.length === 0)
       return runAgentSegment(request, context, modelCall(provider, request), signal);
-    const hosted = await connectMcpServers(request.mcpServers, createNodeHttpEgress(), signal);
+    if (!this.config.mcpEgress)
+      throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
+        reason: 'agent.run/mcp-unsupported',
+      });
+    const hosted = await connectMcpServers(request.mcpServers, this.config.mcpEgress(), signal);
     try {
       return await runAgentSegment(request, context, modelCall(provider, request), signal, hosted);
     } finally {
