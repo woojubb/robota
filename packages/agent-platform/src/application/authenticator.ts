@@ -30,6 +30,8 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const OPERATOR: TPrincipal = { kind: 'operator', subject: 'operator', claims: {} };
 
 export interface IKeyAuthenticatorOptions {
+  /** Whether a session cookie signs a request in; off for a host that serves machines only. */
+  acceptSessions?: boolean;
   /** How long a browser session lasts. */
   sessionSeconds?: number;
   now?: () => number;
@@ -44,6 +46,7 @@ export class KeyAuthenticator implements IAuthenticator, ISessions {
   readonly cookieName = 'platform_session';
   readonly maxAgeSeconds: number;
   private readonly now: () => number;
+  private readonly acceptSessions: boolean;
 
   constructor(
     private readonly directory: Pick<IDirectory, 'resolveKey'>,
@@ -55,9 +58,11 @@ export class KeyAuthenticator implements IAuthenticator, ISessions {
     }
     this.maxAgeSeconds = options.sessionSeconds ?? 12 * 60 * 60;
     this.now = options.now ?? Date.now;
+    this.acceptSessions = options.acceptSessions ?? true;
   }
 
   async open(credential: string): Promise<string | undefined> {
+    if (!this.acceptSessions) return undefined;
     for (const token of this.operatorTokens) {
       if (await secretsEqual(credential, token)) {
         const expires = this.now() + this.maxAgeSeconds * 1000;
@@ -69,7 +74,7 @@ export class KeyAuthenticator implements IAuthenticator, ISessions {
 
   async authenticate(req: Request): Promise<TPrincipal> {
     const secret = bearer(req);
-    if (!secret) return this.fromSession(req);
+    if (!secret) return this.acceptSessions ? this.fromSession(req) : { kind: 'anonymous' };
     for (const token of this.operatorTokens) {
       if (await secretsEqual(secret, token)) return OPERATOR;
     }

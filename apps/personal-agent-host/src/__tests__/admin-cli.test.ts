@@ -1,7 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { EventEmitter } from 'node:events';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { IAccountView, IStatusReport } from '../control-plane.js';
 import { USAGE } from '../cli/client.js';
+import { MaintenanceKey } from '../maintenance.js';
 import { FakeRuntime } from '../runtime/fake.js';
 import type { IUnitSecrets, IUnitSpec, IUnitStatus } from '../runtime/port.js';
 import { cleanTempDirs, KEY } from './harness.js';
@@ -48,6 +51,261 @@ describe('the CLI against a running serve', () => {
     expect(host.runtime.wasStartedWithKey('vera', replacement)).toBe(true);
     expect(await everything(host, [moved.out])).not.toContain(replacement);
     expect((await host.cli(['set-provider', 'vera'])).code).toBe(2);
+  });
+
+  it('waits for a busy unit to settle before it changes the model, asking again every few seconds', async () => {
+    const host = await startHost();
+    expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+    const before = (await host.runtime.inspect('vera')).generation;
+    host.runtime.unitControl('vera').work = 2;
+    const waits: number[] = [];
+    const changed = await host.cli(
+      ['set-provider', 'vera', '--model', 'next', '--json'],
+      '',
+      async (ms) => {
+        waits.push(ms);
+        if (waits.length === 2) host.runtime.unitControl('vera').work = 0;
+      },
+    );
+    expect(changed).toMatchObject({ code: 0, err: '' });
+    expect(waits).toEqual([5_000, 5_000]);
+    expect(JSON.parse(changed.out)).toMatchObject({ provider: { model: 'next' } });
+    expect((await host.runtime.inspect('vera')).generation).not.toBe(before);
+    expect(host.runtime.maintenanceCalls('vera').map((call) => call.answer)).toEqual([
+      'busy',
+      'busy',
+      'idle',
+      'idle',
+      'stopping',
+    ]);
+    // Nothing is left prepared to hold the account.
+    expect((await host.cli(['suspend', 'vera'])).code).toBe(0);
+  });
+
+  it.each([
+    ['--wait', '10', 2],
+    ['--wait', '0', 0],
+  ])(
+    'gives up with exit 7 when the unit is still busy after %s %s, leaving it open and as it was',
+    async (flag, seconds, polls) => {
+      const host = await startHost();
+      expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+      const before = (await host.runtime.inspect('vera')).generation;
+      host.runtime.unitControl('vera').work = 1;
+      const waits: number[] = [];
+      const result = await host.cli(
+        ['set-provider', 'vera', '--model', 'next', flag, seconds],
+        '',
+        async (ms) => {
+          waits.push(ms);
+        },
+      );
+      expect(result.code).toBe(7);
+      expect(result.err).toContain('still had work in flight');
+      expect(waits).toHaveLength(polls);
+      expect(JSON.parse((await host.cli(['show', 'vera', '--json'])).out)).toMatchObject({
+        provider: { model: 'test-model' },
+      });
+      expect(await host.runtime.inspect('vera')).toMatchObject({
+        state: 'running',
+        generation: before,
+      });
+      expect(host.runtime.maintenanceLease('vera')).toBeUndefined();
+      expect(host.runtime.calls).not.toContain('stop:vera');
+      expect((await host.cli(['suspend', 'vera'])).code).toBe(0);
+    },
+  );
+
+  /** A request another operation made, so the unit is held by a lease that is not the CLI's. */
+  async function holdWithAnotherOperation(host: ITestHost): Promise<void> {
+    const generation = (await host.runtime.inspect('vera')).generation ?? '';
+    const rogue = JSON.stringify({
+      version: 1,
+      action: 'quiesce',
+      accountId: 'vera',
+      generation,
+      operationId: '72af66fb-ca01-4fd3-a82e-1ec131fbb20e',
+      nonce: 'n',
+      expiresAt: 0,
+      leaseMs: 120_000,
+      signature: 's',
+    });
+    expect(await host.runtime.sendMaintenance('vera', generation, rogue)).toBe('ok');
+  }
+
+  it('exits 9 when the unit is held by another change, naming the wait, and leaves it as it was', async () => {
+    const host = await startHost();
+    expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+    await holdWithAnotherOperation(host);
+    const result = await host.cli(['set-provider', 'vera', '--model', 'next']);
+    expect(result.code).toBe(9);
+    expect(result.err).toContain('Wait up to two minutes');
+    expect(host.runtime.calls).not.toContain('stop:vera');
+    expect((await host.cli(['suspend', 'vera'])).code).toBe(0);
+  });
+
+  it('exits 9 when the unit rejects the request, naming the key and the clock', async () => {
+    const host = await startHost({
+      runtime: new FakeRuntime({ maintenanceKey: MaintenanceKey.generate().publicKey }),
+    });
+    expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+    const result = await host.cli(['set-provider', 'vera', '--model', 'next']);
+    expect(result.code).toBe(9);
+    expect(result.err).toContain('signing key');
+    expect(host.runtime.calls).not.toContain('stop:vera');
+    expect((await host.cli(['suspend', 'vera'])).code).toBe(0);
+  });
+
+  it.each([
+    ['SIGINT', 130],
+    ['SIGTERM', 143],
+  ] as const)(
+    'cancels the change and exits %s when it is told to stop while it waits for a busy unit',
+    async (signal, code) => {
+      const host = await startHost();
+      expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+      const before = (await host.runtime.inspect('vera')).generation;
+      host.runtime.unitControl('vera').work = 1;
+      const signals = new EventEmitter();
+      let waits = 0;
+      const sleep = async (): Promise<void> => {
+        waits += 1;
+        if (waits === 2) signals.emit(signal);
+      };
+      const result = await runCli(
+        host.env,
+        ['set-provider', 'vera', '--model', 'next'],
+        '',
+        signals,
+        false,
+        sleep,
+      );
+      expect(result.code).toBe(code);
+      expect(result.err).toContain(`Interrupted by ${signal}`);
+      expect(waits).toBe(2);
+      expect(signals.listenerCount('SIGINT') + signals.listenerCount('SIGTERM')).toBe(0);
+      // The prepared change is gone, the unit is open again and was never touched.
+      expect(host.runtime.maintenanceLease('vera')).toBeUndefined();
+      expect(host.runtime.calls).not.toContain('stop:vera');
+      expect(await host.runtime.inspect('vera')).toMatchObject({
+        state: 'running',
+        generation: before,
+      });
+      expect((await host.cli(['suspend', 'vera'])).code).toBe(0);
+    },
+  );
+
+  it('finishes the request in flight before it cancels, when the signal arrives during a drain', async () => {
+    const host = await startHost();
+    expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+    host.runtime.unitControl('vera').work = 1;
+    const signals = new EventEmitter();
+    const original = host.runtime.sendMaintenance.bind(host.runtime);
+    vi.spyOn(host.runtime, 'sendMaintenance').mockImplementation(async (account, gen, request) => {
+      signals.emit('SIGTERM');
+      return original(account, gen, request);
+    });
+    const result = await runCli(
+      host.env,
+      ['set-provider', 'vera', '--model', 'next'],
+      '',
+      signals,
+      false,
+      async () => undefined,
+    );
+    expect(result.code).toBe(143);
+    expect(host.runtime.maintenanceCalls('vera').map((call) => call.answer)).toEqual([
+      'busy',
+      'released',
+    ]);
+    expect((await host.cli(['suspend', 'vera'])).code).toBe(0);
+  });
+
+  it('leaves a change that has started to the host, whatever signal comes after it', async () => {
+    const host = await startHost();
+    expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+    const signals = new EventEmitter();
+    let listening = -1;
+    const verify = host.runtime.verifyProvider.bind(host.runtime);
+    vi.spyOn(host.runtime, 'verifyProvider').mockImplementation(async (spec, secrets) => {
+      listening = signals.listenerCount('SIGINT') + signals.listenerCount('SIGTERM');
+      return verify(spec, secrets);
+    });
+    const result = await runCli(
+      host.env,
+      ['set-provider', 'vera', '--model', 'next', '--json'],
+      '',
+      signals,
+    );
+    expect(result.code).toBe(0);
+    expect(listening).toBe(0);
+    expect(JSON.parse(result.out)).toMatchObject({ provider: { model: 'next' } });
+  });
+
+  it('exits 8 without waiting when the unit cannot take a live change, and leaves it running', async () => {
+    const host = await startHost();
+    expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+    host.runtime.unitControl('vera').supported = false;
+    const waits: number[] = [];
+    const result = await host.cli(['set-provider', 'vera', '--model', 'next'], '', async (ms) => {
+      waits.push(ms);
+    });
+    expect(result.code).toBe(8);
+    expect(result.err).toContain('Upgrade the account to a current image');
+    expect(waits).toEqual([]);
+    expect((await host.runtime.inspect('vera')).state).toBe('running');
+    expect(host.runtime.calls).not.toContain('stop:vera');
+    expect((await host.cli(['suspend', 'vera'])).code).toBe(0);
+  });
+
+  it('refuses a change of more than the model while work is in flight, without waiting', async () => {
+    const host = await startHost();
+    expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+    host.runtime.unitControl('vera').work = 1;
+    const waits: number[] = [];
+    const sleep = async (ms: number): Promise<void> => void waits.push(ms);
+    const move = [
+      'set-provider',
+      'vera',
+      '--provider',
+      'openai',
+      '--model',
+      'new',
+      '--replace-key',
+    ];
+    const result = await host.cli(move, 'fixture-replacement-key\n', sleep);
+    expect(result.code).toBe(7);
+    expect(waits).toEqual([]);
+    expect(host.runtime.maintenanceLease('vera')).toBeUndefined();
+    expect(
+      (await host.cli([...move, '--wait', '5'], 'fixture-replacement-key\n', sleep)).code,
+    ).toBe(2);
+  });
+
+  it.each(['abc', '-1', '1.5', '3601', ''])(
+    'takes only a whole number of seconds from 0 to 3600 for --wait, not "%s"',
+    async (seconds) => {
+      const host = await startHost();
+      expect((await host.cli(ADD, `${KEY}\n`)).code).toBe(0);
+      const result = await host.cli([
+        'set-provider',
+        'vera',
+        '--model',
+        'next',
+        `--wait=${seconds}`,
+      ]);
+      expect(result.code).toBe(2);
+      expect(result.err).toContain('--wait');
+      expect(host.runtime.calls).not.toContain('stop:vera');
+    },
+  );
+
+  it('documents the wait and the two exit codes in the usage text', () => {
+    expect(USAGE).toContain('--wait <seconds>');
+    expect(USAGE).toMatch(/7 the unit still has work in flight/u);
+    expect(USAGE).toMatch(/8 the unit's image cannot take a live change/u);
+    expect(USAGE).toMatch(/9 the unit refused the\s+change/u);
+    expect(USAGE).toMatch(/130 and 143 a change cancelled by SIGINT or SIGTERM/u);
   });
 
   it('runs the whole lifecycle with the key on stdin', async () => {

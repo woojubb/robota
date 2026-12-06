@@ -1,12 +1,16 @@
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { adminPaths } from '../admin/paths.js';
 import { adminDownload, adminRequest, adminUpload, UnreachableError } from '../admin/client.js';
 import { EXIT, exitCodeFor } from '../admin/protocol.js';
+import type { IProviderOperation } from '../accounts/provider-operation.js';
 import type {
   IAccountView,
   IChangeProviderInput,
   IHealthReport,
+  IProviderOperationDrain,
   IRestoreResult,
   IStatusReport,
   IUpgradeResult,
@@ -43,8 +47,13 @@ Commands:
   set-release <id> --release <name@version> --expected-revision <UUID|legacy>
   rollback-release <id> --expected-revision <UUID>
   set-provider <id> --model <name> [--provider <type>] [--base-url <url> | --default-base-url]
-                              Check and change an existing account's provider and model
+                              Check and change an existing account's provider and model. A running
+                              unit first finishes its admitted work. A change of the model alone
+                              waits for that, up to --wait seconds (default 300); any other change
+                              is refused with exit 7 while work is in flight. Interrupting the wait
+                              (SIGINT, SIGTERM) cancels the change and exits 130 or 143.
       [--replace-key]         Read a replacement account key from stdin or a hidden prompt
+      [--wait <seconds>]      How long a model-only change waits for the unit to settle (0 to 3600)
   backup <id> > file          Write a consistent copy of an account's state to stdout (the unit is
                               stopped for a moment). The file holds the access code and connector
                               tokens, not the model key: keep it like a secret.
@@ -60,13 +69,26 @@ Options: --json prints the machine-readable result. The state directory comes fr
 PERSONAL_AGENT_HOST_STATE_DIR.
 
 Exit codes: 0 done, 1 failed, 2 usage, 3 refused, 4 no such account, 5 control plane not reachable,
-6 health found a problem.
+6 health found a problem, 7 the unit still has work in flight (nothing changed; retry later),
+8 the unit's image cannot take a live change (upgrade the account's image), 9 the unit refused the
+change (held by another operation: retry in two minutes; or the request was rejected: see the
+message), 130 and 143 a change cancelled by SIGINT or SIGTERM.
 `;
 
 /** Set by the installed wrapper when the operator's own stdout is a terminal. */
 export const OUTER_STDOUT_TTY = 'PERSONAL_AGENT_HOST_STDOUT_TTY';
 
 class UsageError extends Error {}
+
+/** The conventional exit statuses of a process that was told to stop. */
+const INTERRUPTS = { SIGINT: 130, SIGTERM: 143 } as const;
+type InterruptName = keyof typeof INTERRUPTS;
+
+class Interrupted extends Error {
+  constructor(readonly signal: InterruptName) {
+    super(`Interrupted by ${signal}; the model change was cancelled`);
+  }
+}
 
 const CLIENT_COMMANDS = [
   'add',
@@ -100,6 +122,7 @@ const OPTIONS = {
   'base-url': { type: 'string' },
   'default-base-url': { type: 'boolean' },
   'replace-key': { type: 'boolean' },
+  wait: { type: 'string' },
   backend: { type: 'string' },
   'key-source': { type: 'string' },
   'memory-mb': { type: 'string' },
@@ -130,7 +153,15 @@ const ALLOWED: Record<ClientCommand, readonly string[]> = {
   upgrade: ['json', 'all'],
   'set-release': ['json', 'release', 'expected-revision'],
   'rollback-release': ['json', 'expected-revision'],
-  'set-provider': ['json', 'provider', 'model', 'base-url', 'default-base-url', 'replace-key'],
+  'set-provider': [
+    'json',
+    'provider',
+    'model',
+    'base-url',
+    'default-base-url',
+    'replace-key',
+    'wait',
+  ],
   backup: [],
   restore: ['json', 'from-other-account'],
   list: ['json'],
@@ -183,6 +214,7 @@ function parse(command: ClientCommand, args: string[]) {
     if (parsed.values['base-url'] !== undefined && parsed.values['default-base-url']) {
       throw new UsageError('Use either --base-url or --default-base-url');
     }
+    waitSeconds(parsed.values);
   }
   if (command === 'upgrade' && (parsed.values.all === true) === parsed.positionals.length > 0) {
     throw new UsageError('upgrade needs one account id, or --all');
@@ -255,6 +287,132 @@ async function providerChangeBody(
   };
 }
 
+const DEFAULT_WAIT_SECONDS = 300;
+const MAX_WAIT_SECONDS = 3600;
+const DRAIN_POLL_MS = 5_000;
+
+/** A change the durable model operation can carry: the model alone, on the saved provider and key. */
+function modelOnly(values: Record<string, unknown>, current: IAccountView): boolean {
+  return (
+    current.keySource === 'account' &&
+    values['replace-key'] !== true &&
+    values['base-url'] === undefined &&
+    values['default-base-url'] !== true &&
+    (values.provider === undefined || values.provider === current.provider.type)
+  );
+}
+
+function waitSeconds(values: Record<string, unknown>): number {
+  const raw = values.wait;
+  if (raw === undefined) return DEFAULT_WAIT_SECONDS;
+  if (typeof raw !== 'string' || !/^\d+$/u.test(raw) || Number(raw) > MAX_WAIT_SECONDS) {
+    throw new UsageError(`--wait must be a whole number of seconds from 0 to ${MAX_WAIT_SECONDS}`);
+  }
+  return Number(raw);
+}
+
+/**
+ * Listens for SIGINT and SIGTERM until released. A signal cuts the wait short but does not kill the
+ * process, so the change can be cancelled first; a second one, with the listeners spent, does.
+ */
+function watchInterrupts(io: ICliIo) {
+  const emitter = io.signals ?? process;
+  const stop = new AbortController();
+  let received: InterruptName | undefined;
+  const listeners = (Object.keys(INTERRUPTS) as InterruptName[]).map((name) => {
+    const listener = (): void => {
+      received ??= name;
+      stop.abort();
+    };
+    emitter.once(name, listener);
+    return [name, listener] as const;
+  });
+  return {
+    /** Throws once a signal has arrived. */
+    check(): void {
+      if (received !== undefined) throw new Interrupted(received);
+    },
+    wait:
+      io.sleep ??
+      ((ms: number) => sleep(ms, undefined, { signal: stop.signal }).catch(() => undefined)),
+    release(): void {
+      for (const [name, listener] of listeners) emitter.off(name, listener);
+    },
+  };
+}
+
+/** Asks the unit to settle until it says idle; each call is short, the waiting happens in the unit. */
+async function drainUntilIdle(
+  socket: string,
+  operation: string,
+  seconds: number,
+  interrupts: ReturnType<typeof watchInterrupts>,
+): Promise<void> {
+  const polls = Math.floor((seconds * 1000) / DRAIN_POLL_MS);
+  for (let attempt = 0; ; attempt += 1) {
+    interrupts.check();
+    const { state } = await adminRequest<IProviderOperationDrain>(
+      socket,
+      'POST',
+      `${operation}/drain`,
+      {},
+    );
+    interrupts.check();
+    if (state === 'idle') return;
+    if (attempt >= polls) {
+      throw new HostError(
+        'unit-busy',
+        `The account still had work in flight after ${seconds} seconds. Nothing was changed and it ` +
+          'is open to new work again; retry later or raise --wait',
+      );
+    }
+    await interrupts.wait(DRAIN_POLL_MS);
+  }
+}
+
+/** Prepares, drains and executes a model change, and never leaves a prepared operation behind. */
+async function changeModel(
+  socket: string,
+  current: IAccountView,
+  model: string,
+  seconds: number,
+  io: ICliIo,
+): Promise<IAccountView> {
+  const path = `/v1/accounts/${current.id}`;
+  const operation = `${path}/provider-operations/${randomUUID()}`;
+  const interrupts = watchInterrupts(io);
+  try {
+    await adminRequest(socket, 'PUT', operation, {
+      model,
+      expectedRevision: current.providerRevision,
+      accountCreatedAt: current.createdAt,
+    });
+  } catch (error) {
+    interrupts.release();
+    throw error;
+  }
+  try {
+    await drainUntilIdle(socket, operation, seconds, interrupts);
+    // From here the host runs the change to its end whatever the CLI does, so it cannot be cancelled.
+    interrupts.release();
+    const done = await adminRequest<IProviderOperation>(socket, 'POST', `${operation}/execute`, {});
+    if (done.status !== 'committed') {
+      throw new HostError(
+        'runtime-failed',
+        done.status === 'rolled_back'
+          ? 'The model change failed and was rolled back; the previous model is running'
+          : `The model change did not finish (${done.status})`,
+      );
+    }
+  } catch (error) {
+    interrupts.release();
+    // A prepared operation would hold every other command on the account.
+    await adminRequest(socket, 'POST', `${operation}/cancel`, {}).catch(() => undefined);
+    throw error;
+  }
+  return adminRequest<IAccountView>(socket, 'GET', path);
+}
+
 async function confirmation(values: Record<string, unknown>, id: string, io: ICliIo) {
   if (typeof values.confirm === 'string') return values.confirm;
   if (io.stdin.isTTY === true) {
@@ -305,6 +463,12 @@ async function execute(
       );
     case 'set-provider': {
       const current = await adminRequest<IAccountView>(socket, 'GET', path);
+      if (modelOnly(values, current) && typeof values.model === 'string') {
+        return account(await changeModel(socket, current, values.model, waitSeconds(values), io));
+      }
+      if (values.wait !== undefined) {
+        throw new UsageError('--wait applies only to a change of the model alone');
+      }
       const input = await providerChangeBody(values, current, io);
       return account(await adminRequest(socket, 'PUT', `${path}/provider`, input));
     }
@@ -400,6 +564,10 @@ export async function runClient(
     if (error instanceof UsageError) {
       io.stderr.write(`${error.message}\nRun "personal-agent-host" without arguments for usage.\n`);
       return EXIT.usage;
+    }
+    if (error instanceof Interrupted) {
+      io.stderr.write(`${error.message}\n`);
+      return INTERRUPTS[error.signal];
     }
     io.stderr.write(`${errorMessage(error)}\n`);
     if (error instanceof UnreachableError) return EXIT.unreachable;

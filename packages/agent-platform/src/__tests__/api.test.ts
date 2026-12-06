@@ -335,4 +335,37 @@ describe('browser sign-in and operator runs', () => {
     expect(await code(h.client.getProjectRun('p_missing', 'run-operator-01'))).toBe('not_found');
     await h.close();
   });
+
+  it('offers no sign-in and ignores session cookies on a machines-only host', async () => {
+    const { createStandaloneHost } = await import('../hosts/standalone.js');
+    const shared = { capabilities: [textEchoBinding()], operatorTokens: [OPERATOR] };
+    const browser = createStandaloneHost(shared);
+    const machines = createStandaloneHost({ ...shared, sessions: null, assets: null });
+    const opened = await browser.fetch(
+      new Request('http://console.test/v1/session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token: OPERATOR }),
+      }),
+    );
+    const cookie = (opened.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const ask = (path: string, init: RequestInit = {}) =>
+      machines.fetch(new Request(`http://api.test${path}`, init));
+    expect(await (await ask('/v1/session', { headers: { cookie } })).json()).toEqual({
+      signedIn: false,
+      principal: 'anonymous',
+      signIn: false,
+    });
+    expect((await ask('/v1/projects', { headers: { cookie } })).status).toBe(401);
+    const refused = await ask('/v1/session', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: OPERATOR }),
+    });
+    expect(refused.status).toBe(404);
+    expect(
+      (await ask('/v1/projects', { headers: { authorization: `Bearer ${OPERATOR}` } })).status,
+    ).toBe(200);
+    expect((await ask('/')).status).toBe(404);
+  });
 });
