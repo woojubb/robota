@@ -6,13 +6,16 @@ Robota capabilities for `@robota-sdk/agent-platform`. It is the only hosting uni
 
 ## Contract
 
-- `agent.run@1` hosts an agent: the model reasons, calls tools, reads their results and continues until it answers, and the run returns `{ output, modelCalls }`. The tools are the caller's, declared in the request with a JSON Schema for their arguments. When the agent calls them the run waits for the caller with `{ toolCalls }`, each with an id, a name and parsed arguments; the caller answers with one result per call, and the agent goes on from there. Calls to tools the request did not declare, and arguments that are not a JSON object, are answered by the loop itself as tool errors the model can read, so they never reach the caller.
+- `agent.run@1` hosts an agent: the model reasons, calls tools, reads their results and continues until it answers, and the run returns `{ output, modelCalls }`. It has two kinds of tools, offered to the model together:
+  - **Function tools**, declared in the request with a JSON Schema for their arguments, run on the caller's side. When the agent calls them the run waits for the caller with `{ toolCalls }`, each with an id, a name and parsed arguments; the caller answers with one output per call.
+  - **MCP tools** come from remote MCP servers (Streamable HTTP) the request names, with the headers that carry their credential and optionally the tools allowed. The executor connects to each server for every segment, offers its tools as `<server>__<tool>`, and calls them itself. For a server that requires approval, each call is put to the caller in the same `{ toolCalls }`, marked with its server, and the caller answers with a decision; an approved call is made, a declined one is reported to the model as declined.
+- Calls to tools the run does not offer, and arguments that are not a JSON object, are answered by the loop itself as tool errors the model can read, so they never reach the caller or a server.
 - While it works, an agent run reports each model message, tool call and tool result as a step.
 - An agent run saves its conversation, so a later run that names it as `previousRunId` continues the same conversation; each run has its own bound on model calls, and its last allowed call is made without tools so the agent answers with what it has.
 - `agent.turn@1` runs one model turn over text with no tools, and returns `{ output }`.
 - A request names its input, optional instructions, an optional model and optional bounds. The model must be one the operator offers; without one the operator's default is used, and the normalized request always carries the model, so the run's digest and its execution agree.
 - One unit is one token, summed over every model call of a run. Usage is `reported` when the provider gave token counts and `unknown` otherwise; tokens already spent when a run is cancelled or fails are reported with that run.
-- The provider credential belongs to the executor's configuration and never appears in a request, a result, a step or an error.
+- The provider credential belongs to the executor's configuration and never appears in a request, a result, a step or an error. An MCP server's headers are stored with the run's request and sent only to that server; a server that cannot be reached, or whose address the platform may not reach, fails the run by its name, never by its URL, its address or its headers.
 
 ## Invariants
 
@@ -21,9 +24,10 @@ Robota capabilities for `@robota-sdk/agent-platform`. It is the only hosting uni
 
 ## Non-goals
 
-- No tools run on the platform: an agent's tools run on the caller's side, and the platform never calls out to the caller.
-- No files, connectors or code execution inside a hosted run.
+- The platform never calls the caller's own server: function tools come back to the caller as an action. The only outbound calls are to the MCP servers a request names, through an egress that refuses loopback, private and link-local destinations.
+- No stdio MCP servers, MCP prompts or resources, files or code execution inside a hosted run.
 
 ## Design decisions
 
+- **Two ways to give an agent a tool.** A function tool keeps data and side effects where they live, at the cost of a round trip through the caller; an MCP tool runs without one, for tools the caller is willing to expose at an endpoint. Approval on an MCP server turns the second into the first only for the decision, not for the data.
 - **The loop keeps its own transcript.** The conversation is saved as plain JSON messages rather than as a live session, so a run can stop for its caller's tool results, hold no executor while it waits, and resume on any executor, and a later run can continue it.

@@ -14,8 +14,26 @@ await build({
   platform: 'node',
   target: 'node22',
   logLevel: 'warning',
-  external: ['koffi', 'better-sqlite3', 'ws', 'bufferutil', 'utf-8-validate'],
+  external: ['better-sqlite3', 'ws', 'bufferutil', 'utf-8-validate'],
   plugins: [
+    {
+      // The image ships one file and no native addons. The SDK loads the native FFI library only
+      // inside the file-lock and Windows helpers, which the server never calls, so it resolves to a
+      // stub that refuses if it ever is.
+      name: 'no-native-ffi',
+      setup(builder) {
+        builder.onResolve({ filter: /^koffi$/ }, () => ({
+          path: 'koffi',
+          namespace: 'no-native-ffi',
+        }));
+        builder.onLoad({ filter: /.*/, namespace: 'no-native-ffi' }, () => ({
+          loader: 'js',
+          contents:
+            "const refuse = () => { throw new Error('Native FFI is not available in this server image'); };\n" +
+            'module.exports = { load: refuse, errno: refuse, pointer: refuse, opaque: refuse, struct: refuse, out: refuse, sizeof: refuse, os: { errno: {} } };',
+        }));
+      },
+    },
     {
       name: 'workspace-sdk',
       setup(builder) {

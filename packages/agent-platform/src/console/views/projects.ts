@@ -619,9 +619,12 @@ function answerByHand(
   const calls = (request as { toolCalls?: { id?: unknown }[] } | null)?.toolCalls;
   const template = Array.isArray(calls)
     ? {
+        // A call marked with its server asks for a decision; any other for the tool's output.
         toolResults: calls.map((call) => ({
           toolCallId: typeof call.id === 'string' ? call.id : '',
-          output: '',
+          ...((call as { server?: unknown }).server !== undefined
+            ? { approve: true }
+            : { output: '' }),
         })),
       }
     : {};

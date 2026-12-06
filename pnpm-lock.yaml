@@ -270,6 +270,9 @@ importers:
 
   apps/agent-server:
     dependencies:
+      '@robota-sdk/agent-mcp':
+        specifier: workspace:^
+        version: link:../../packages/agent-mcp
       '@robota-sdk/agent-platform':
         specifier: workspace:^
         version: link:../../packages/agent-platform
@@ -1891,6 +1894,9 @@ importers:
       '@robota-sdk/agent-core':
         specifier: workspace:^
         version: link:../agent-core
+      '@robota-sdk/agent-mcp':
+        specifier: workspace:^
+        version: link:../agent-mcp
       '@robota-sdk/agent-platform':
         specifier: workspace:^
         version: link:../agent-platform

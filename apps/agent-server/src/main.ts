@@ -6,6 +6,7 @@ import {
   createStandaloneHost,
   httpDataLink,
 } from '@robota-sdk/agent-platform';
+import { createNodeHttpEgress } from '@robota-sdk/agent-mcp/node';
 import { createNodeSqliteStorage, serveFetch } from '@robota-sdk/agent-platform/node';
 import {
   agentRun,
@@ -29,7 +30,11 @@ function bindings(config: IServerConfig) {
   if (config.executor === 'fixture') return [fixtureAgentRun(), fixtureAgentTurn()];
   const models = { models: config.models, defaultModel: config.defaultModel };
   return [
-    agentRun({ ...models, provider: config.provider }),
+    // MCP servers are reached only through the Node egress, which refuses private destinations.
+    agentRun({
+      ...models,
+      provider: { ...config.provider, mcpEgress: () => createNodeHttpEgress() },
+    }),
     agentTurn({ ...models, provider: config.provider }),
   ];
 }

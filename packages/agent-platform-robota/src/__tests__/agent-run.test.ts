@@ -40,6 +40,7 @@ describe('agent.run@1 capability', () => {
       input: 'hi',
       model: 'a',
       tools: [],
+      mcpServers: [],
       maxModelCalls: 12,
     });
     expect(
@@ -113,11 +114,15 @@ describe('agent.run@1 capability', () => {
 
 /** A model that follows a script, recording what it was sent. */
 function scripted(replies: IModelReply[]) {
-  const seen: { messages: TLoopMessage[]; tools: boolean }[] = [];
+  const seen: { messages: TLoopMessage[]; tools: boolean; names: string[] }[] = [];
   return {
     seen,
-    call: async (messages: TLoopMessage[], options: { tools: boolean }) => {
-      seen.push({ messages: structuredClone(messages), tools: options.tools });
+    call: async (messages: TLoopMessage[], options: { tools: { name: string }[] }) => {
+      seen.push({
+        messages: structuredClone(messages),
+        tools: options.tools.length > 0,
+        names: options.tools.map((tool) => tool.name),
+      });
       const reply = replies.shift();
       if (!reply) throw new Error('script ran out');
       return reply;
@@ -141,6 +146,7 @@ const request = (over: Partial<IAgentRunRunRequest> = {}): IAgentRunRunRequest =
   input: 'Weather in Seoul?',
   model: 'a',
   tools: [weather],
+  mcpServers: [],
   maxModelCalls: 6,
   ...over,
 });
@@ -323,7 +329,7 @@ describe('the agent loop', () => {
     const model = scripted([
       { content: null, toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }], usage },
     ]);
-    const call = async (messages: TLoopMessage[], options: { tools: boolean }) => {
+    const call = async (messages: TLoopMessage[], options: { tools: { name: string }[] }) => {
       const reply = await model.call(messages, options);
       controller.abort();
       return reply;
