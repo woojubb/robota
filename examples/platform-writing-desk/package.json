@@ -1,0 +1,18 @@
+{
+  "name": "robota-example-platform-writing-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A writing tool deployed as a Cloudflare Worker that runs every request through a Robota platform project",
+  "scripts": {
+    "dev": "npx wrangler@4 dev",
+    "deploy": "npx wrangler@4 deploy",
+    "test": "vitest run",
+    "typecheck": "tsgo --noEmit && tsgo --noEmit -p tsconfig.web.json"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  }
+}
