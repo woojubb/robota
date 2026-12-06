@@ -190,19 +190,23 @@ describe('InteractiveSession.checkpointDurable', () => {
     }
   });
 
-  it('writes the record to disk through the real file store, flush included', async () => {
-    const baseDir = join(await scratch(), 'sessions');
-    const store = createNodeHostSessionStore(baseDir, { sealing: 'plain' });
-    const saveDurable = vi.spyOn(store, 'saveDurable');
-    const session = await idleSession(store);
-    await vi.waitFor(() => expect(session.isExecuting()).toBe(false));
+  // A directory cannot be flushed on Windows, so the real file store has no durable save there.
+  it.skipIf(process.platform === 'win32')(
+    'writes the record to disk through the real file store, flush included',
+    async () => {
+      const baseDir = join(await scratch(), 'sessions');
+      const store = createNodeHostSessionStore(baseDir, { sealing: 'plain' });
+      const saveDurable = vi.spyOn(store, 'saveDurable');
+      const session = await idleSession(store);
+      await vi.waitFor(() => expect(session.isExecuting()).toBe(false));
 
-    session.checkpointDurable();
+      session.checkpointDurable();
 
-    expect(saveDurable).toHaveBeenCalledOnce();
-    const id = session.getSession().getSessionId();
-    expect(await readFile(join(baseDir, `${id}.json`), 'utf8')).toContain('the saved answer');
-  });
+      expect(saveDurable).toHaveBeenCalledOnce();
+      const id = session.getSession().getSessionId();
+      expect(await readFile(join(baseDir, `${id}.json`), 'utf8')).toContain('the saved answer');
+    },
+  );
 });
 
 function checkpointable(id: string, checkpointDurable: () => void = () => undefined) {
