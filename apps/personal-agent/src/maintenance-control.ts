@@ -2,10 +2,11 @@
  * What a managed unit does when its host asks it to quiesce, resume or stop for a live change.
  *
  * Quiescing closes admission under a lease and decides whether the unit is idle. Stopping is only
- * valid inside that lease and happens in a fixed order: the browser is closed, every other process of
- * the unit's user is cleared, every session is checkpointed durably, the state directory is flushed,
- * and idle is decided once more before admission closes for good. A step that fails leaves the unit
- * quiesced under its lease and not stopped. Nothing here exits the process or listens on a channel: the
+ * valid inside that lease and happens in a fixed order: once the unit is idle its ingress is closed,
+ * the browser is closed, every other process of the unit's user is cleared, every session is
+ * checkpointed durably and the state directory is flushed. The unit is then sealed, so that no write
+ * but the stop's own can change what was flushed, and idle is decided once more before admission
+ * closes for good. A step that fails leaves the unit quiesced under its lease and not stopped. Nothing here exits the process or listens on a channel: the
  * caller answers the host and exits after a `stopping` outcome.
  */
 import { clearOtherProcesses, killProcess, procfsProcessTable } from './unit-processes.js';
@@ -16,7 +17,7 @@ import type { TClearOutcome } from './unit-processes.js';
 
 export type TQuiesceAnswer = 'idle' | 'busy' | 'conflict';
 
-export type TStopStep = 'lease' | 'browser' | 'processes' | 'checkpoint' | 'state';
+export type TStopStep = 'lease' | 'ingress' | 'browser' | 'processes' | 'checkpoint' | 'state';
 
 export interface IStopFailure {
   readonly step: TStopStep;
@@ -29,6 +30,8 @@ export type TStopOutcome =
   | { readonly status: 'conflict'; readonly failure: IStopFailure };
 
 export interface IMaintenanceEffects {
+  /** Stops taking clients: the listeners close and open client connections are dropped. */
+  closeIngress(): Promise<void>;
   closeBrowser(): Promise<void>;
   clearProcesses(): Promise<TClearOutcome>;
   /** Saves every live session's record durably, or throws. */
@@ -56,6 +59,11 @@ function failure(step: TStopStep, message: string): TStopOutcome {
 
 /** The steps between the first and the last idle decision; the first one that fails ends the stop. */
 async function runStopSteps(effects: IMaintenanceEffects): Promise<TStopOutcome | undefined> {
+  try {
+    await effects.closeIngress();
+  } catch (error) {
+    return failure('ingress', explain(error));
+  }
   try {
     await effects.closeBrowser();
   } catch (error) {
@@ -101,6 +109,9 @@ export async function stopUnit(
     if (!(await activity.idle())) return { status: 'busy' };
     const failed = await runStopSteps(effects);
     if (failed !== undefined) return failed;
+    // Nothing but the stop's own writes may change the state from here: work that is still in flight
+    // is counted, so the decision below sees it, and a stop that cannot finish lifts the seal.
+    hold.seal();
     if (!(await activity.idle())) return { status: 'busy' };
     hold.complete();
     stopped = true;
@@ -113,6 +124,8 @@ export async function stopUnit(
 export interface IMaintenanceControllerOptions {
   readonly activity: IUnitActivity;
   readonly stateDir: string;
+  /** Closes what takes clients, first thing once the unit is idle; nothing when absent. */
+  readonly closeIngress?: () => Promise<void>;
   readonly closeBrowser: () => Promise<void>;
   readonly checkpointSessions: () => void;
   /** Replace what clears the process table or flushes the state; the real ones when absent. */
@@ -125,6 +138,7 @@ export function createMaintenanceController(
 ): IMaintenanceController {
   const { activity } = options;
   const effects: IMaintenanceEffects = {
+    closeIngress: options.closeIngress ?? (async () => undefined),
     closeBrowser: options.closeBrowser,
     checkpointSessions: options.checkpointSessions,
     clearProcesses:

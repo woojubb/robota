@@ -102,7 +102,7 @@ import { createFileOfferPreferences } from './task-catalog/offers/preferences.js
 import { createOfferService } from './task-catalog/offers/service.js';
 import { createReadinessContextSource } from './task-catalog/readiness-context.js';
 import { createPersonalApi } from './personal-api.js';
-import { UNIT_PAUSED_MESSAGE } from './unit-activity.js';
+import { UNIT_PAUSED_MESSAGE, UNIT_SEALED_MESSAGE } from './unit-activity.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
@@ -312,6 +312,7 @@ export function createPersonalCapabilities(
   const mcp = createMcpConnectorProtocol({
     stateDir: options.stateDir,
     broker: consent,
+    ...(options.activity !== undefined && { activity: options.activity }),
     ...(options.connectorAllowedHosts !== undefined && {
       allowedHosts: options.connectorAllowedHosts,
     }),
@@ -726,15 +727,22 @@ export function createPersonalCapabilities(
     };
   /**
    * A request that changes something holds a permit until it has answered, and is refused while the
-   * unit is paused. Reads are served. Approving or denying an approval settles a turn that was already
-   * admitted and is the only way to end one parked on it, so it is allowed and counted instead.
+   * unit is paused. Reads are served and counted while they answer. Approving or denying an approval
+   * settles a turn that was already admitted and is the only way to end one parked on it, so it is
+   * allowed and counted instead. Once the state is flushed nothing is let in, reads included, since a
+   * read can write (a connector's token is refreshed, a case's settings are created); one still in flight
+   * is counted, so the stop's last look sees it.
    */
   const admitted = (
     request: Parameters<TPersonalApi>[0],
     run: () => ReturnType<TPersonalApi>,
   ): ReturnType<TPersonalApi> => {
     const { activity } = options;
-    if (activity === undefined || READ_ONLY_METHODS.has(request.method)) return run();
+    if (activity === undefined) return run();
+    if (activity.sealed) {
+      return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
+    }
+    if (READ_ONLY_METHODS.has(request.method)) return activity.track(run());
     const settles =
       request.method === 'POST' &&
       request.segments[0] === 'feed' &&

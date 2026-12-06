@@ -170,6 +170,27 @@ describe('a stop', () => {
     expect(activity.open).toBe(true);
   });
 
+  it('seals the unit when told, lifts the seal when it fails and keeps it when it succeeds', () => {
+    const { activity } = testUnit();
+    expect(activity.sealed).toBe(false);
+    activity.quiesce('op-1', 1_000);
+    const failing = activity.beginStop('op-1')!;
+    failing.seal();
+    expect(activity.sealed).toBe(true);
+    failing.abort();
+    expect(activity.sealed).toBe(false);
+    // A hold that has ended seals nothing.
+    failing.seal();
+    expect(activity.sealed).toBe(false);
+
+    const succeeding = activity.beginStop('op-1')!;
+    succeeding.seal();
+    succeeding.complete();
+    expect(activity.sealed).toBe(true);
+    succeeding.abort();
+    expect(activity.sealed).toBe(true);
+  });
+
   it('closes admission for good when it succeeds', () => {
     const { activity, timers } = testUnit();
     activity.quiesce('op-1', 1_000);

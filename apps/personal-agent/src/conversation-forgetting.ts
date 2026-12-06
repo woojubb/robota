@@ -72,8 +72,9 @@ export interface IConversationForgettingOptions {
   /**
    * A busy session's retry is not work a lease may refuse: it is how an owed redaction is paid, so a
    * refused retry would keep the unit from ever being idle. It counts as pending until it has paid.
+   * Once the unit is sealed, the records it reaches are no longer written.
    */
-  readonly activity?: Pick<IUnitActivity, 'count'>;
+  readonly activity?: Pick<IUnitActivity, 'count' | 'sealed'>;
 }
 
 /** How often a busy session is tried again, besides each time one of its turns ends. */
@@ -117,8 +118,8 @@ export function createConversationForgetting(
 ): IConversationForgetting {
   // Records are read and written through stores of this module's own: a session this process runs
   // holds its id through the store it was built from, so a record it holds reads as held here.
-  const chats = createPersonalSessionStore(options.stateDir);
-  const goals = createPersonalGoalSessionStore(options.stateDir);
+  const chats = createPersonalSessionStore(options.stateDir, undefined, options.activity);
+  const goals = createPersonalGoalSessionStore(options.stateDir, undefined, options.activity);
   const exclusive = serialize();
   const acrossAgents = createSharedLock(
     join(realpathSync(options.stateDir), '.forget-reach.lock'),

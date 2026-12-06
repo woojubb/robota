@@ -62,6 +62,11 @@ const NOT_GRANTED = page(
   'Not connected',
   'The service did not grant access. You can close this tab and try again from your personal agent.',
 );
+const STOPPING = page(
+  503,
+  'Not available now',
+  'The agent is stopping. Try again from your personal agent once it is back.',
+);
 const NOT_WAITING = page(
   400,
   'Nothing is waiting for this',
@@ -70,9 +75,12 @@ const NOT_WAITING = page(
 
 /**
  * A sign-in waiting for its redirect counts as pending: the person is at the service, and the redirect
- * is how it finishes, so it is never refused and the unit is not idle until it has ended.
+ * is how it finishes, so it is never refused and the unit is not idle until it has ended. Once the unit
+ * is sealed, a redirect is turned away: finishing a sign-in writes the credential.
  */
-export function createConsentBroker(activity?: Pick<IUnitActivity, 'count'>): IConsentBroker {
+export function createConsentBroker(
+  activity?: Pick<IUnitActivity, 'count' | 'sealed'>,
+): IConsentBroker {
   const pending = new Set<IPending>();
   activity?.count('consent flows', () => pending.size);
   return {
@@ -127,6 +135,7 @@ export function createConsentBroker(activity?: Pick<IUnitActivity, 'count'>): IC
       };
     },
     async land(query) {
+      if (activity?.sealed === true) return STOPPING;
       const state = query.get('state') ?? '';
       const entry = [...pending].find((candidate) => constantTimeEqual(candidate.state, state));
       if (entry === undefined) return NOT_WAITING;

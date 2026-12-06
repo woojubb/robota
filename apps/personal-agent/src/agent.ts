@@ -30,6 +30,7 @@ import { createPersonalGoalSessionStore, createPersonalSessionStore } from './se
 import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robota-sdk/agent-core';
 import type { IAgentRuntime, ISessionActivity, SessionRecipe } from '@robota-sdk/agent-framework';
 import type { IOwedRedactions } from './owed-redactions.js';
+import type { IUnitSeal } from './unit-activity.js';
 
 /**
  * Tools a personal agent withholds from the model entirely: every way to run a host command
@@ -71,6 +72,8 @@ export interface IPersonalAgentOptions {
   readonly owedRedactions?: IOwedRedactions;
   /** The admission every session this agent runs starts its model work through; absent, nothing is gated. */
   readonly sessionActivity?: ISessionActivity;
+  /** Once sealed, the stores of the sessions this agent runs refuse every write. */
+  readonly seal?: IUnitSeal;
 }
 
 export type TPersonalSession = ReturnType<IAgentRuntime['createSession']>;
@@ -132,7 +135,11 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
     host,
     cwd: workspace,
     provider: options.provider,
-    sessionStore: createPersonalSessionStore(options.stateDir, options.owedRedactions),
+    sessionStore: createPersonalSessionStore(
+      options.stateDir,
+      options.owedRedactions,
+      options.seal,
+    ),
     // Naming a chat is the one session command a personal agent offers: the others change its
     // working folder or open other sessions, which its boundaries and menus own.
     commandModules: [createSessionCommandModule({ only: ['rename'] })],
@@ -163,7 +170,11 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
     }),
     commandModules: chatCommands,
   });
-  const goalSessionStore = createPersonalGoalSessionStore(options.stateDir, options.owedRedactions);
+  const goalSessionStore = createPersonalGoalSessionStore(
+    options.stateDir,
+    options.owedRedactions,
+    options.seal,
+  );
   /** Sessions `openSession` made that may still be running; weak, so a finished one is simply gone. */
   const opened = new Set<WeakRef<TPersonalSession>>();
   const liveSessions = (): readonly TPersonalSession[] => {

@@ -28,6 +28,7 @@ import { startLoopbackGuiServer } from '@robota-sdk/agent-local-host';
 
 import { GUI_LABELS, guiHeadHtml, resolveGuiRoot } from './gui-server.js';
 import { createOwedRedactions } from './owed-redactions.js';
+import { assertUnsealed } from './unit-activity.js';
 
 import type { IHeldConversations, ILiveConversation } from './conversation-forgetting.js';
 import type { IUnitActivity } from './unit-activity.js';
@@ -119,7 +120,10 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
   const agent = createPersonalAgent({
     stateDir: options.stateDir,
     owedRedactions: owed,
-    ...(options.activity !== undefined && { sessionActivity: options.activity }),
+    ...(options.activity !== undefined && {
+      sessionActivity: options.activity,
+      seal: options.activity,
+    }),
     provider: options.provider,
     ...(options.model !== undefined && { model: options.model }),
     ...(options.tools !== undefined && { tools: options.tools }),
@@ -221,11 +225,14 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       bindTransports: (slot) => {
         const live = new SessionPool<InteractiveSession>({
           primary: slot.current,
-          build: (resumeSessionId) =>
-            buildRuntimeSession({
+          build: (resumeSessionId) => {
+            // A chat opened or resumed once the stop has flushed the state would write it again.
+            assertUnsealed(options.activity);
+            return buildRuntimeSession({
               ...agent.chatRecipe(),
               ...(resumeSessionId !== undefined && { resumeSessionId }),
-            }),
+            });
+          },
           maxLive: SESSION_POOL_MAX_LIVE,
         });
         pool = live;

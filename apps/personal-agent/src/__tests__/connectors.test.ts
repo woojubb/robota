@@ -2014,6 +2014,40 @@ describe('a service that gives a client you registered a secret', () => {
     expect(stale.body.connector.status.state).not.toBe('connected');
   });
 
+  it('asks the service to refresh nothing once the unit is sealed, and refreshes as before when it is not', async () => {
+    const unit = testUnit();
+    const w = await world(
+      {
+        requiredClientSecret: SECRET,
+        refreshOnlyWhenOfflineRequested: true,
+        accessTokenSeconds: 1,
+      },
+      {},
+      { activity: unit.activity },
+    );
+    const id = await w.add('Notes', 'notes', NOTES_HOST, {
+      clientId: 'registered-client',
+      authorizationParams: { access_type: 'offline' },
+    });
+    await w.consent((await w.connect(id, { clientSecret: SECRET })).authorizationUrl);
+    await w.waitForState(id, 'connected');
+    await new Promise((resolve) => setTimeout(resolve, 1_300));
+
+    // A read that finds the access token lapsed would replace it for good with a refreshed one: a
+    // sealed unit never begins that, since what it wrote could not be flushed.
+    unit.activity.quiesce('op-1', 60_000);
+    const hold = unit.activity.beginStop('op-1')!;
+    hold.seal();
+    await w.harness.capabilities.connectors.view(id, { refresh: true }).catch(() => undefined);
+    expect(w.auth.refreshes()).toBe(0);
+
+    // Before the seal, and once it is lifted, the same read refreshes and the credential is kept.
+    hold.abort();
+    const read = await w.harness.capabilities.connectors.view(id, { refresh: true });
+    expect(read.status.state).toBe('connected');
+    expect(w.auth.refreshes()).toBeGreaterThan(0);
+  });
+
   it('refuses a secret for a connector with no client id, a malformed secret, and sign-in options that break the sign-in', async () => {
     const w = await secretWorld();
     const plain = await w.add('Notes', 'notes', NOTES_HOST);

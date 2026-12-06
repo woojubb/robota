@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createMaintenanceController } from '../maintenance-control.js';
+import { assertUnsealed } from '../unit-activity.js';
 import { testUnit } from './unit-kit.js';
 
 import type { IMaintenanceController } from '../maintenance-control.js';
@@ -12,6 +13,7 @@ import type { TClearOutcome } from '../unit-processes.js';
 
 function setup(
   overrides: {
+    closeIngress?: () => Promise<void>;
     closeBrowser?: () => Promise<void>;
     clearProcesses?: () => Promise<TClearOutcome>;
     checkpointSessions?: () => void;
@@ -23,6 +25,11 @@ function setup(
   const controller: IMaintenanceController = createMaintenanceController({
     activity: unit.activity,
     stateDir: '/unused',
+    closeIngress:
+      overrides.closeIngress ??
+      (async () => {
+        steps.push('ingress');
+      }),
     closeBrowser:
       overrides.closeBrowser ??
       (async () => {
@@ -120,7 +127,7 @@ describe('stop', () => {
     const { controller, steps } = setup();
     await controller.quiesce('op-1', 5_000);
     expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
-    expect(steps).toEqual(['browser', 'processes', 'checkpoint', 'state']);
+    expect(steps).toEqual(['ingress', 'browser', 'processes', 'checkpoint', 'state']);
   });
 
   it('closes admission for good, and a repeated stop gets the same answer without running again', async () => {
@@ -134,7 +141,7 @@ describe('stop', () => {
     timers.advance(60_000);
     expect(activity.enter()).toBeUndefined();
     expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
-    expect(steps).toEqual(['browser', 'processes', 'checkpoint', 'state']);
+    expect(steps).toEqual(['ingress', 'browser', 'processes', 'checkpoint', 'state']);
   });
 
   it('answers busy and touches nothing when work admitted before the lease is still in flight, keeping the lease', async () => {
@@ -147,7 +154,7 @@ describe('stop', () => {
     expect(activity.enter()).toBeUndefined();
     inFlight();
     expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
-    expect(steps).toEqual(['browser', 'processes', 'checkpoint', 'state']);
+    expect(steps).toEqual(['ingress', 'browser', 'processes', 'checkpoint', 'state']);
   });
 
   it('answers busy, with the lease kept and the unit not stopped, when work appears after the steps and before the end', async () => {
@@ -173,6 +180,11 @@ describe('stop', () => {
   });
 
   describe.each([
+    [
+      'ingress',
+      { closeIngress: () => Promise.reject(new Error('the listener would not close')) },
+      /listener would not close/u,
+    ],
     [
       'browser',
       { closeBrowser: () => Promise.reject(new Error('the browser would not close')) },
@@ -231,6 +243,93 @@ describe('stop', () => {
     });
   });
 
+  it('closes the ingress first once the unit is idle, and not at all while it is busy', async () => {
+    const { controller, activity, steps } = setup();
+    const inFlight = activity.enter()!;
+    await controller.quiesce('op-1', 5_000);
+    expect(await controller.stop('op-1')).toEqual({ status: 'busy' });
+    // A unit that is still busy stays reachable: the person's answer to an approval is how it clears.
+    expect(steps).toEqual([]);
+    inFlight();
+    await controller.stop('op-1');
+    expect(steps[0]).toBe('ingress');
+  });
+
+  it('runs nothing after a failure to close the ingress, and tries it again on the next stop', async () => {
+    const closeIngress = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new Error('still open'))
+      .mockResolvedValue(undefined);
+    const { controller, steps, activity } = setup({ closeIngress });
+    await controller.quiesce('op-1', 5_000);
+    expect(await controller.stop('op-1')).toMatchObject({
+      status: 'conflict',
+      failure: { step: 'ingress' },
+    });
+    expect(steps).toEqual([]);
+    expect(activity.sealed).toBe(false);
+    expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
+    expect(closeIngress).toHaveBeenCalledTimes(2);
+  });
+
+  describe('the seal', () => {
+    it('begins once the state is flushed: a write before then is allowed, and every one after is refused', async () => {
+      const unit = testUnit();
+      const during: Record<string, boolean> = {};
+      const { controller, activity } = setup(
+        {
+          checkpointSessions: () => {
+            during['checkpoint'] = activity.sealed;
+          },
+          syncState: async () => {
+            during['flush'] = activity.sealed;
+            // The last look of the decision happens after the seal.
+            unit.duringQuiet(() => {
+              during['lastLook'] = activity.sealed;
+            });
+          },
+        },
+        unit,
+      );
+      await controller.quiesce('op-1', 5_000);
+      expect(() => assertUnsealed(activity)).not.toThrow();
+      expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
+      expect(during).toEqual({ checkpoint: false, flush: false, lastLook: true });
+      expect(() => assertUnsealed(activity)).toThrow(/stopping/u);
+    });
+
+    it('is lifted when the last look finds work, so the unit goes on as it was', async () => {
+      const unit = testUnit();
+      let pending = 0;
+      let flushes = 0;
+      unit.activity.count('read in flight', () => pending);
+      const { controller, activity } = setup(
+        {
+          syncState: async () => {
+            if ((flushes += 1) === 1) unit.duringQuiet(() => (pending = 1));
+          },
+        },
+        unit,
+      );
+      await controller.quiesce('op-1', 5_000);
+      expect(await controller.stop('op-1')).toEqual({ status: 'busy' });
+      expect(activity.sealed).toBe(false);
+      expect(() => assertUnsealed(activity)).not.toThrow();
+      pending = 0;
+      expect(await controller.stop('op-1')).toEqual({ status: 'stopping' });
+      expect(activity.sealed).toBe(true);
+    });
+
+    it('is never begun by a stop that failed before the state was flushed', async () => {
+      const { controller, activity } = setup({
+        syncState: () => Promise.reject(new Error('flush failed')),
+      });
+      await controller.quiesce('op-1', 5_000);
+      await controller.stop('op-1');
+      expect(activity.sealed).toBe(false);
+    });
+  });
+
   it('can be tried again after a failure and then succeeds', async () => {
     const checkpoint = vi
       .fn<() => void>()
@@ -273,7 +372,7 @@ describe('stop', () => {
       release();
       expect(await stopping).toEqual({ status: 'stopping' });
       expect(await joined).toEqual({ status: 'stopping' });
-      expect(harness.steps).toEqual(['processes', 'checkpoint', 'state']);
+      expect(harness.steps).toEqual(['ingress', 'processes', 'checkpoint', 'state']);
       expect(activity.enter()).toBeUndefined();
     });
   });

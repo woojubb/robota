@@ -17,6 +17,18 @@ import type { ISessionActivity } from '@robota-sdk/agent-framework';
 export const UNIT_PAUSED_MESSAGE =
   'The agent is paused for maintenance. Try again once it reopens.';
 
+export const UNIT_SEALED_MESSAGE = 'The agent is stopping and changes nothing more.';
+
+/** What a writer asks before it writes: the unit's state is flushed and sealed once a stop gets that far. */
+export interface IUnitSeal {
+  readonly sealed: boolean;
+}
+
+/** Refuses a write that is not the stop's own once the unit is sealed. */
+export function assertUnsealed(seal: IUnitSeal | undefined): void {
+  if (seal?.sealed === true) throw new Error(UNIT_SEALED_MESSAGE);
+}
+
 /** How long the unit must stay idle between the two looks of an idle decision. */
 const QUIET_MS = 250;
 
@@ -40,9 +52,15 @@ export interface IUnitPermit {
 }
 
 export interface IUnitStopHold {
-  /** The stop succeeded: admission closes for good. */
+  /**
+   * The state is flushed: from here every write that is not the stop's own is refused, so nothing can
+   * change what was flushed. Writers that were already in flight are counted, and the last idle
+   * decision sees them.
+   */
+  seal(): void;
+  /** The stop succeeded: admission closes for good, and the seal stays. */
   complete(): void;
-  /** The stop failed: the lease goes on as before. */
+  /** The stop failed: the lease goes on as before and the seal is lifted. */
   abort(): void;
 }
 
@@ -53,7 +71,7 @@ export interface IUnitActivityStats {
   readonly pending: Readonly<Record<string, number>>;
 }
 
-export interface IUnitActivity extends ISessionActivity {
+export interface IUnitActivity extends ISessionActivity, IUnitSeal {
   /** A permit to hold until the work has settled, or `undefined` while admission is closed. */
   enter(): (() => void) | undefined;
   admit(): IUnitPermit | undefined;
@@ -104,6 +122,7 @@ export function createUnitActivity(options: IUnitActivityOptions = {}): IUnitAct
   let lease: ILease | undefined;
   let stopping = false;
   let stopped = false;
+  let sealed = false;
 
   const open = (): boolean => lease === undefined && !stopped;
   const idleNow = (): boolean =>
@@ -159,6 +178,9 @@ export function createUnitActivity(options: IUnitActivityOptions = {}): IUnitAct
     get open() {
       return open();
     },
+    get sealed() {
+      return sealed;
+    },
     stats: () => ({
       permits,
       doubleReleases,
@@ -194,6 +216,9 @@ export function createUnitActivity(options: IUnitActivityOptions = {}): IUnitAct
       stopping = true;
       let settled = false;
       return {
+        seal() {
+          if (!settled) sealed = true;
+        },
         complete() {
           if (settled) return;
           settled = true;
@@ -206,6 +231,7 @@ export function createUnitActivity(options: IUnitActivityOptions = {}): IUnitAct
           if (settled) return;
           settled = true;
           stopping = false;
+          sealed = false;
           arm(mine.operationId, mine.leaseMs);
         },
       };
