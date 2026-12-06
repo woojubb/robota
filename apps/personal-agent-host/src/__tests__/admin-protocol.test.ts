@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { MaintenanceKey } from '../maintenance.js';
+import { FakeRuntime } from '../runtime/fake.js';
 import { cleanTempDirs, KEY } from './harness.js';
 import { JSON_HEADERS, rawRequest, startHost, stopHosts } from './admin-harness.js';
 
@@ -112,6 +114,93 @@ describe('the admin protocol', () => {
     expect(cancelled.status).toBe(200);
     expect(JSON.parse(cancelled.body)).toMatchObject({ result: { status: 'cancelled' } });
     expect(await send('GET', path)).toEqual(cancelled);
+  });
+
+  it('drains a prepared change over its own route, and says busy and unsupported with typed codes', async () => {
+    const host = await startHost();
+    expect((await putAccount(host.env, 'vera', PROVISION)).status).toBe(200);
+    const operation = '/v1/accounts/vera/provider-operations/72af66fb-ca01-4fd3-a82e-1ec131fbb20e';
+    const send = (method: string, route: string, body?: unknown) =>
+      rawRequest(
+        host.env,
+        method,
+        route,
+        body === undefined ? undefined : JSON.stringify(body),
+        JSON_HEADERS,
+      );
+    const drain = `${operation}/drain`;
+    expect((await send('POST', drain)).status).toBe(404);
+    expect((await send('PUT', operation, { model: 'next', expectedRevision: null })).status).toBe(
+      200,
+    );
+    expect((await send('GET', drain)).status).toBe(405);
+    expect((await send('POST', drain, { wait: 5 })).status).toBe(400);
+    expect((await send('POST', `${operation}/drains`)).status).toBe(404);
+
+    const idle = await send('POST', drain);
+    expect(idle.status).toBe(200);
+    expect(JSON.parse(idle.body)).toEqual({ result: { state: 'idle' } });
+    expect((await send('POST', drain, {})).body).toBe(idle.body);
+    expect(host.runtime.maintenanceLease('vera')?.operationId).toBe(operation.split('/').pop());
+
+    host.runtime.unitControl('vera').work = 1;
+    expect(JSON.parse((await send('POST', drain)).body)).toEqual({ result: { state: 'busy' } });
+    const busy = await send('POST', `${operation}/execute`);
+    expect(busy.status).toBe(409);
+    expect((JSON.parse(busy.body) as IError).error.code).toBe('unit-busy');
+    expect(JSON.parse((await send('GET', operation)).body)).toMatchObject({
+      result: { status: 'prepared' },
+    });
+
+    host.runtime.unitControl('vera').supported = false;
+    const unsupported = await send('POST', drain);
+    expect(unsupported.status).toBe(422);
+    expect((JSON.parse(unsupported.body) as IError).error.code).toBe('unit-unsupported');
+    expect(unsupported.body).not.toMatch(/signature|generation/iu);
+  });
+
+  it('says conflict and denied as typed errors of their own', async () => {
+    const send = (env: NodeJS.ProcessEnv, method: string, route: string, body?: unknown) =>
+      rawRequest(
+        env,
+        method,
+        route,
+        body === undefined ? undefined : JSON.stringify(body),
+        JSON_HEADERS,
+      );
+    const operation = '/v1/accounts/vera/provider-operations/72af66fb-ca01-4fd3-a82e-1ec131fbb20e';
+    const prepare = { model: 'next', expectedRevision: null };
+
+    const held = await startHost();
+    expect((await putAccount(held.env, 'vera', PROVISION)).status).toBe(200);
+    expect((await send(held.env, 'PUT', operation, prepare)).status).toBe(200);
+    const generation = (await held.runtime.inspect('vera')).generation ?? '';
+    const rogue = JSON.stringify({
+      version: 1,
+      action: 'quiesce',
+      accountId: 'vera',
+      generation,
+      operationId: '0c4d7d56-1b2b-4f58-8d88-6a0b3f7a7c11',
+      nonce: 'n',
+      expiresAt: 0,
+      leaseMs: 120_000,
+      signature: 's',
+    });
+    expect(await held.runtime.sendMaintenance('vera', generation, rogue)).toBe('ok');
+    const conflict = await send(held.env, 'POST', `${operation}/drain`);
+    expect(conflict.status).toBe(409);
+    expect((JSON.parse(conflict.body) as IError).error.code).toBe('unit-conflict');
+    await stopHosts();
+
+    const foreign = await startHost({
+      runtime: new FakeRuntime({ maintenanceKey: MaintenanceKey.generate().publicKey }),
+    });
+    expect((await putAccount(foreign.env, 'vera', PROVISION)).status).toBe(200);
+    expect((await send(foreign.env, 'PUT', operation, prepare)).status).toBe(200);
+    const denied = await send(foreign.env, 'POST', `${operation}/drain`);
+    expect(denied.status).toBe(422);
+    expect((JSON.parse(denied.body) as IError).error.code).toBe('unit-denied');
+    expect(denied.body).not.toMatch(/signature"|generation"/iu);
   });
 
   it('records a bound cancellation before prepare and replays it after a restart', async () => {

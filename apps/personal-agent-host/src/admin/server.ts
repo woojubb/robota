@@ -162,7 +162,7 @@ function providerOperationRoute(
   if (
     operationId === undefined ||
     path.length > 2 ||
-    (action !== undefined && action !== 'execute' && action !== 'cancel')
+    (action !== undefined && action !== 'execute' && action !== 'cancel' && action !== 'drain')
   ) {
     throw new RequestError('No such route', 404);
   }
@@ -209,6 +209,15 @@ function providerOperationRoute(
           },
           ACTOR,
         );
+      },
+    };
+  }
+  if (action === 'drain' && method === 'POST') {
+    return {
+      body: true,
+      run: (body) => {
+        noParameters(body);
+        return plane.drainProviderOperation(accountId, operationId, ACTOR);
       },
     };
   }

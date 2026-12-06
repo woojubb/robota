@@ -76,7 +76,8 @@ const ACCESS_CODE_PATH = '/state/server-access-code';
  */
 export class FakeEngine {
   readonly requests: IRecordedRequest[] = [];
-  releaseExecStates: Array<{ Running: boolean; ExitCode: number | null }> = [];
+  /** What each poll of the one canned exec reports, in order; exits 0 once the list is empty. */
+  execStates: Array<{ Running: boolean; ExitCode: number | null }> = [];
   private readonly volumes = new Map<string, IFakeVolume>();
   private readonly networks = new Map<string, IFakeNetwork>();
   private readonly containers = new Map<string, IFakeContainer>();
@@ -300,7 +301,7 @@ export class FakeEngine {
     if (is('POST', /^\/containers\/[^/]+\/exec$/u)) return send(201, { Id: 'release-command' });
     if (method === 'POST' && path === '/exec/release-command/start') return send(200);
     if (method === 'GET' && path === '/exec/release-command/json')
-      return send(200, this.releaseExecStates.shift() ?? { Running: false, ExitCode: 0 });
+      return send(200, this.execStates.shift() ?? { Running: false, ExitCode: 0 });
 
     if (is('GET', /^\/info$/u)) return send(200, { KernelVersion: this.kernelVersion });
 

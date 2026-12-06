@@ -10,7 +10,11 @@ import { runHelper } from '../runtime/container/helper.js';
 import { LABEL_ACCOUNT, LABEL_INSTALL } from '../runtime/container/names.js';
 import { parseHostRoutes } from '../runtime/container/routes.js';
 import type { IRuntimePort, IUnitSpec } from '../runtime/port.js';
-import { describeRuntimePortContract, unitSpecFor } from '../runtime/testing/contract.js';
+import {
+  describeRuntimePortContract,
+  TEST_MAINTENANCE_KEY,
+  unitSpecFor,
+} from '../runtime/testing/contract.js';
 
 /**
  * The contract suite against a real engine. Opt in with PERSONAL_AGENT_HOST_LIVE_ENGINE=1 and name
@@ -51,6 +55,7 @@ function runtime(): ContainerRuntime {
     installId,
     subnetPool: pool,
     guardImage: GUARD_IMAGE,
+    maintenanceKey: TEST_MAINTENANCE_KEY,
     readyTimeoutMs: 120_000,
     ...(VM_RUNTIME ? { vmRuntime: VM_RUNTIME } : {}),
   });
@@ -85,6 +90,7 @@ if (LIVE) {
         installId,
         subnetPool: pool,
         guardImage: IMAGE,
+        maintenanceKey: TEST_MAINTENANCE_KEY,
         readyTimeoutMs: 120_000,
         ...(VM_RUNTIME ? { vmRuntime: VM_RUNTIME } : {}),
       });
@@ -136,6 +142,7 @@ if (LIVE) {
         installId,
         subnetPool: covering,
         guardImage: GUARD_IMAGE,
+        maintenanceKey: TEST_MAINTENANCE_KEY,
       });
       process.stdout.write(
         `host route ${route.cidr} on ${route.iface}; pool ${covering.cidr}; slot ${slot}\n`,

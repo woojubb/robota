@@ -8,7 +8,7 @@ import { ContainerRuntime } from '../runtime/container/backend.js';
 import { EngineClient } from '../runtime/container/engine-client.js';
 import { guardTableName } from '../runtime/container/guard-rules.js';
 import { runHelper } from '../runtime/container/helper.js';
-import { unitSpecFor } from '../runtime/testing/contract.js';
+import { TEST_MAINTENANCE_KEY, unitSpecFor } from '../runtime/testing/contract.js';
 
 /**
  * The guard against real traffic on a real engine: each block is paired with a control that
@@ -95,6 +95,7 @@ describe.skipIf(!LIVE)('the guard on the local engine', () => {
     installId,
     subnetPool: pool,
     guardImage: GUARD_IMAGE,
+    maintenanceKey: TEST_MAINTENANCE_KEY,
   });
   const spec = (account: string, slot: number) =>
     unitSpecFor(account, { installId, subnetSlot: slot });

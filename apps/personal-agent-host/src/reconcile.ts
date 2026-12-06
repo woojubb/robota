@@ -55,7 +55,7 @@ export const STEP_TIMEOUT_MS = {
   routes: 30_000,
 } as const;
 
-const realSchedule: Schedule = (fire, ms) => {
+export const realSchedule: Schedule = (fire, ms) => {
   const timer = setTimeout(fire, ms);
   return () => clearTimeout(timer);
 };
@@ -229,7 +229,8 @@ export class Reconciler {
     const hostBackend = await this.failClosed(report);
     if (hostBackend === undefined) return report;
 
-    const units = new Map((await runtime.list()).map((u) => [u.account, u]));
+    const listed = await this.bounded('list', STEP_TIMEOUT_MS.list, () => runtime.list());
+    const units = new Map(listed.map((u) => [u.account, u]));
     let changed = false;
     const records = store.list();
     for (const account of records) {
@@ -237,7 +238,7 @@ export class Reconciler {
       if (account.state === 'suspended') {
         if (unit?.state === 'running') {
           try {
-            await runtime.stop(account.id);
+            await this.bounded('stop', STEP_TIMEOUT_MS.stop, () => runtime.stop(account.id));
             report.stopped.push(account.id);
             changed = true;
             await this.record(report, 'reconcile-stop', account.id, 'ok', 'account is suspended');
@@ -259,7 +260,7 @@ export class Reconciler {
           unit.releaseRevision !== runtimeReleaseRevision(account))
       ) {
         try {
-          await runtime.stop(account.id);
+          await this.bounded('stop', STEP_TIMEOUT_MS.stop, () => runtime.stop(account.id));
           report.stopped.push(account.id);
           changed = true;
           current = undefined;
