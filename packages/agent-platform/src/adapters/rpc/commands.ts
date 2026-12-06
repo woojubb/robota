@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type {
+  IAccounts,
   IDirectory,
   IRunEvents,
   IRunExecution,
@@ -16,6 +17,7 @@ import { partialLimits } from '../../contracts/schemas.js';
  */
 export interface ICommandTargets {
   directory: IDirectory;
+  accounts: IAccounts;
   intake: IRunIntake;
   execution: IRunExecution;
   recovery: IRunRecovery;
@@ -24,7 +26,13 @@ export interface ICommandTargets {
 export type TFace = keyof ICommandTargets;
 
 /** The faces a gateway needs, and the one an executor needs. */
-export const GATEWAY_FACES: readonly TFace[] = ['directory', 'intake', 'recovery', 'events'];
+export const GATEWAY_FACES: readonly TFace[] = [
+  'directory',
+  'accounts',
+  'intake',
+  'recovery',
+  'events',
+];
 export const EXECUTOR_FACES: readonly TFace[] = ['execution'];
 
 type TOp<F extends TFace> = {
@@ -59,8 +67,9 @@ export const COMMANDS = {
   'directory.createProject': op('directory', 'createProject', {
     name: label,
     limits: partialLimits.optional(),
+    ownerId: id.optional(),
   }),
-  'directory.listProjects': op('directory', 'listProjects'),
+  'directory.listProjects': op('directory', 'listProjects', { ownerId: id.optional() }),
   'directory.getProject': op('directory', 'getProject', { id }),
   'directory.setLimits': op('directory', 'setLimits', { id, limits: partialLimits }),
   'directory.setStatus': op('directory', 'setStatus', {
@@ -71,6 +80,17 @@ export const COMMANDS = {
   'directory.listKeys': op('directory', 'listKeys', { projectId: id }),
   'directory.revokeKey': op('directory', 'revokeKey', { projectId: id, keyId: id }),
   'directory.resolveKey': op('directory', 'resolveKey', { secret: z.string() }),
+  'accounts.signUp': op('accounts', 'signUp', { email: label, password: label }),
+  'accounts.verify': op('accounts', 'verify', { email: label, password: label }),
+  'accounts.get': op('accounts', 'get', { id }),
+  'accounts.list': op('accounts', 'list'),
+  'accounts.setRole': op('accounts', 'setRole', { id, role: z.enum(['member', 'admin']) }),
+  'accounts.changePassword': op('accounts', 'changePassword', {
+    id,
+    current: label,
+    next: label,
+  }),
+  'accounts.signUpOpen': op('accounts', 'signUpOpen'),
   'intake.admit': op('intake', 'admit', {
     input: z
       .object({

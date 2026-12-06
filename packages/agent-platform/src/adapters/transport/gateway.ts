@@ -1,5 +1,6 @@
-import { routeAuthorizer } from '../../application/authenticator.js';
+import { createRouteAuthorizer, isAdmin } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
+import type { IAccountState } from '../../application/services.js';
 import type {
   IAuthenticator,
   IAuthorizer,
@@ -8,7 +9,7 @@ import type {
   TReportError,
 } from '../../application/ports.js';
 import type { RunService } from '../../application/run-service.js';
-import type { IDirectory, IRunEvents, IRunIntake } from '../../application/services.js';
+import type { IAccounts, IDirectory, IRunEvents, IRunIntake } from '../../application/services.js';
 import type { ISweeper } from '../../application/sweeper.js';
 import {
   CONTRACT_VERSION,
@@ -24,8 +25,10 @@ import {
   type TRouteName,
 } from '../../contracts/index.js';
 import {
-  parseOpenSession,
+  parseChangePassword,
   parseCreateProject,
+  parseCredentials,
+  parseSetRole,
   parseIssueKey,
   parseLimits,
   parseSubmitRun,
@@ -35,6 +38,7 @@ import { DomainError } from '../../kernel/errors.js';
 import type { TAssets } from './assets.js';
 import { failure, failureFrom, json, MAX_BODY_BYTES } from './http.js';
 import {
+  accountView,
   capabilityView,
   issuedKeyView,
   keyView,
@@ -50,7 +54,9 @@ export interface IGatewayDeps {
   runs: RunService;
   capabilities: CapabilityRegistry;
   authenticator: IAuthenticator;
-  /** Defaults to each route's required principal, with a project limited to its own project. */
+  /** Accounts that sign up and sign in; without them the account routes are not offered. */
+  accounts?: IAccounts;
+  /** Defaults to each route's required principal, with accounts and keys limited to their projects. */
   authorizer?: IAuthorizer;
   /**
    * Browser sign-in; without it the session routes say sign-in is not offered. The authenticator must
@@ -83,7 +89,7 @@ const PAGE = 25;
 
 /** The public HTTP surface: it parses, authorizes and renders; every rule lives in the services it calls. */
 export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Response> {
-  const authorizer = deps.authorizer ?? routeAuthorizer;
+  const authorizer = deps.authorizer ?? createRouteAuthorizer(deps.directory);
   const basePath = (deps.basePath ?? '').replace(/\/$/, '');
   const maxBodyBytes = deps.maxBodyBytes ?? MAX_BODY_BYTES;
   const body = (ctx: IContext) => readJson(ctx.req, maxBodyBytes);
@@ -140,37 +146,92 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     response.headers.append('set-cookie', setCookie);
     return response;
   };
-  const sessionView = (principal: TPrincipal) => ({
+  const signInOffered = (): boolean => Boolean(deps.sessions?.offered && deps.accounts);
+  const accounts = (): IAccounts => {
+    if (!deps.accounts || !signInOffered())
+      throw new DomainError('not_found', 'Accounts are not offered here');
+    return deps.accounts;
+  };
+  const sessionView = async (principal: TPrincipal) => ({
     signedIn: principal.kind !== 'anonymous',
     principal: principal.kind,
-    signIn: deps.sessions !== undefined,
+    ...(principal.kind === 'account' ? { account: principal.account } : {}),
+    signIn: signInOffered(),
+    signUp: signInOffered() && (await deps.accounts?.signUpOpen()) === true,
   });
+  const signedInAs = async (ctx: IContext, account: IAccountState, status: number) => {
+    const sessions = deps.sessions;
+    if (!sessions) throw new DomainError('not_found', 'Sign-in is not offered here');
+    return withCookie(
+      json(
+        status,
+        await sessionView({
+          kind: 'account',
+          account: accountView(account),
+          admin: account.role === 'admin',
+          subject: `account:${account.id}`,
+          claims: {},
+        }),
+      ),
+      sessionCookie(ctx, await sessions.issue(account), sessions.maxAgeSeconds),
+    );
+  };
+  const signedInAccount = (ctx: IContext) => {
+    if (ctx.principal.kind !== 'account')
+      throw new DomainError('forbidden', 'This route is for a signed-in account');
+    return ctx.principal.account;
+  };
 
   const management: Record<keyof typeof MANAGEMENT_ROUTES, THandler> = {
-    sessionGet: (ctx) => json(200, sessionView(ctx.principal)),
+    sessionGet: async (ctx) => json(200, await sessionView(ctx.principal)),
     sessionOpen: async (ctx) => {
-      if (!deps.sessions) throw new DomainError('not_found', 'Sign-in is not offered here');
-      const value = await deps.sessions.open(parseOpenSession(await body(ctx)).token);
-      if (!value) throw new DomainError('unauthenticated', 'Invalid operator token');
-      return withCookie(
-        json(200, sessionView({ kind: 'operator', subject: 'operator', claims: {} })),
-        sessionCookie(ctx, value, deps.sessions.maxAgeSeconds),
-      );
+      accounts();
+      const { email, password } = parseCredentials(await body(ctx));
+      const opened = await deps.sessions?.open(email, password);
+      if (!opened) throw new DomainError('unauthenticated', 'The email or password is not correct');
+      return signedInAs(ctx, opened.account, 200);
     },
-    sessionClose: (ctx) => {
-      const signedOut = json(200, sessionView({ kind: 'anonymous' }));
+    sessionClose: async (ctx) => {
+      const signedOut = json(200, await sessionView({ kind: 'anonymous' }));
       return deps.sessions ? withCookie(signedOut, sessionCookie(ctx, '', 0)) : signedOut;
     },
+    accountCreate: async (ctx) => {
+      const { email, password } = parseCredentials(await body(ctx));
+      return signedInAs(ctx, await accounts().signUp(email, password), 201);
+    },
+    accountGet: (ctx) => json(200, signedInAccount(ctx)),
+    accountPassword: async (ctx) => {
+      const { current, next } = parseChangePassword(await body(ctx));
+      const changed = await accounts().changePassword(signedInAccount(ctx).id, current, next);
+      // Every other session ended with the change; this browser stays signed in with a fresh one.
+      return signedInAs(ctx, changed, 200);
+    },
+    accountList: async () => json(200, { accounts: (await accounts().list()).map(accountView) }),
+    accountSetRole: async (ctx) =>
+      json(
+        200,
+        accountView(
+          await accounts().setRole(id(ctx, 'accountId'), parseSetRole(await body(ctx)).role),
+        ),
+      ),
     projectList: async (ctx) => {
+      const own = ctx.principal.kind === 'account' && !ctx.principal.admin;
+      const projects = own
+        ? await deps.directory.listProjects(signedInAccount(ctx).id)
+        : await deps.directory.listProjects();
+      // A deployment's authorizer may narrow what an operator sees further.
       const visible = await authorizer.visibleProjects?.(ctx.principal);
-      const projects = (await deps.directory.listProjects()).filter(
-        (p) => !visible || visible.includes(p.id),
-      );
-      return json(200, { projects: projects.map(projectView) });
+      return json(200, {
+        projects: projects.filter((p) => !visible || visible.includes(p.id)).map(projectView),
+      });
     },
     projectCreate: async (ctx) => {
       const input = parseCreateProject(await body(ctx));
-      return json(201, projectView(await deps.directory.createProject(input.name, input.limits)));
+      // A member's project is theirs and takes the member limits; only operators choose limits.
+      const project = isAdmin(ctx.principal)
+        ? await deps.directory.createProject(input.name, input.limits)
+        : await deps.directory.createProject(input.name, undefined, signedInAccount(ctx).id);
+      return json(201, projectView(project));
     },
     projectGet: async (ctx) =>
       json(200, projectView(await deps.directory.getProject(id(ctx, 'projectId')))),

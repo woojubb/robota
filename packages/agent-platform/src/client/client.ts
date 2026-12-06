@@ -7,6 +7,8 @@ import {
   TERMINAL_RUN_STATUSES,
   pathFor,
   type ISubmitRunBody,
+  type IAccountView,
+  type TAccountRole,
   type ICapabilitiesView,
   type IEventPage,
   type IRunPage,
@@ -102,9 +104,26 @@ export class PlatformClient {
   session(): Promise<ISessionView> {
     return this.call(ROUTES.sessionGet);
   }
-  /** Exchange an operator token for a session cookie (a browser stores it). */
-  openSession(token: string): Promise<ISessionView> {
-    return this.call(ROUTES.sessionOpen, {}, { token });
+  /** Sign in with an email and password; a browser keeps the session cookie. */
+  openSession(email: string, password: string): Promise<ISessionView> {
+    return this.call(ROUTES.sessionOpen, {}, { email, password });
+  }
+  /** Create an account and sign in as it. */
+  signUp(email: string, password: string): Promise<ISessionView> {
+    return this.call(ROUTES.accountCreate, {}, { email, password });
+  }
+  account(): Promise<IAccountView> {
+    return this.call(ROUTES.accountGet);
+  }
+  /** Ends every other session of the account; this one continues. */
+  changePassword(current: string, next: string): Promise<ISessionView> {
+    return this.call(ROUTES.accountPassword, {}, { current, next });
+  }
+  async listAccounts(): Promise<IAccountView[]> {
+    return (await this.call<{ accounts: IAccountView[] }>(ROUTES.accountList)).accounts;
+  }
+  setAccountRole(accountId: string, role: TAccountRole): Promise<IAccountView> {
+    return this.call(ROUTES.accountSetRole, { accountId }, { role });
   }
   closeSession(): Promise<ISessionView> {
     return this.call(ROUTES.sessionClose);

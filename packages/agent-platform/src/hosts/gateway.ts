@@ -12,7 +12,13 @@ import type {
   TReportError,
 } from '../application/ports.js';
 import { RunService } from '../application/run-service.js';
-import type { IDirectory, IRunEvents, IRunIntake, IRunRecovery } from '../application/services.js';
+import type {
+  IAccounts,
+  IDirectory,
+  IRunEvents,
+  IRunIntake,
+  IRunRecovery,
+} from '../application/services.js';
 import { createSweeper, type ISweeper } from '../application/sweeper.js';
 import type { TClock } from '../kernel/clock.js';
 import { consoleAssets } from './console.js';
@@ -23,6 +29,8 @@ export interface IGatewayOptions {
   dispatcher: IRunDispatcher;
   /** For the default key authenticator; pass `authenticator` to bring your own sign-in instead. */
   operatorTokens?: readonly string[];
+  /** Signs account sessions for the default authenticator (at least 32 characters); without it no one signs in. */
+  sessionSecret?: string;
   authenticator?: IAuthenticator;
   /**
    * Browser sign-in for a custom authenticator, which must then accept the session cookie it names and
@@ -58,6 +66,7 @@ export function assembleGateway(
     intake: IRunIntake;
     recovery: IRunRecovery;
     events: IRunEvents;
+    accounts?: IAccounts;
   },
   options: IGatewayOptions,
 ): IGatewayHost {
@@ -74,16 +83,18 @@ export function assembleGateway(
     options.assets === undefined
       ? consoleAssets(options.consoleTitle ? { title: options.consoleTitle } : {})
       : (options.assets ?? undefined);
-  // The default authenticator also opens browser sessions; a deployment's own sign-in brings its own.
+  // The default authenticator also signs accounts in; a deployment's own sign-in brings its own.
   const signIn = options.sessions !== null;
   const keys = options.authenticator
     ? undefined
     : new KeyAuthenticator(services.directory, options.operatorTokens ?? [], {
-        acceptSessions: signIn,
+        ...(signIn && services.accounts ? { accounts: services.accounts } : {}),
+        ...(signIn && options.sessionSecret ? { sessionSecret: options.sessionSecret } : {}),
       });
   const authenticator = options.authenticator ?? (keys as KeyAuthenticator);
   const sessions = signIn ? (options.sessions ?? keys) : undefined;
   const fetch = createGateway({
+    ...(services.accounts ? { accounts: services.accounts } : {}),
     ...(sessions ? { sessions } : {}),
     directory: services.directory,
     intake: services.intake,

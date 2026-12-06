@@ -3,6 +3,7 @@ import { PlatformApiError, PlatformClient } from '../client/client.js';
 import {
   TERMINAL_RUN_STATUSES,
   type ICapabilityView,
+  type ISessionView,
   type IKeyView,
   type IProjectView,
   type IRunView,
@@ -34,10 +35,13 @@ const client = new PlatformClient({ baseUrl: location.origin });
 const PLAYGROUND_PROJECT = 'Playground';
 
 const state: {
+  admin: boolean;
+  signUp: boolean;
+  creating: boolean;
   project?: IProjectView;
   projects: IProjectView[];
   capabilities: ICapabilityView[];
-} = { projects: [], capabilities: [] };
+} = { admin: false, signUp: false, creating: false, projects: [], capabilities: [] };
 
 function say(message: string, error = false): void {
   const status = byId('status');
@@ -67,16 +71,37 @@ function runId(): string {
   return `run-${crypto.randomUUID()}`;
 }
 
-function showSignIn(): void {
-  byId('app').hidden = true;
-  byId('sign-out').hidden = true;
-  byId('sign-in-section').hidden = false;
-  byId<HTMLInputElement>('sign-in-token').focus();
+/** Sign-in and sign-up share one form; `creating` switches its wording and password hint. */
+function setSignUpMode(creating: boolean): void {
+  state.creating = creating;
+  byId('sign-in-title').textContent = creating ? 'Create an account' : 'Sign in';
+  byId('sign-in-submit').textContent = creating ? 'Create account' : 'Sign in';
+  byId('sign-up-prompt').textContent = creating ? 'Already have an account?' : 'No account yet?';
+  byId('toggle-sign-up').textContent = creating ? 'Sign in' : 'Create an account';
+  byId<HTMLInputElement>('sign-in-password').autocomplete = creating
+    ? 'new-password'
+    : 'current-password';
 }
 
-async function showApp(): Promise<void> {
+function showSignIn(signUp = state.signUp): void {
+  state.signUp = signUp;
+  byId('app').hidden = true;
+  byId('account-bar').hidden = true;
+  byId('sign-in-section').hidden = false;
+  byId('sign-up-switch').hidden = !signUp;
+  setSignUpMode(false);
+  byId<HTMLInputElement>('sign-in-email').focus();
+}
+
+async function showApp(session: ISessionView): Promise<void> {
+  state.admin = session.principal === 'operator' || session.account?.role === 'admin';
+  byId('account-email').textContent = session.account
+    ? `${session.account.email}${state.admin ? ' · admin' : ''}`
+    : 'operator';
+  for (const node of document.querySelectorAll<HTMLElement>('.admin-only'))
+    node.hidden = !state.admin;
   byId('sign-in-section').hidden = true;
-  byId('sign-out').hidden = false;
+  byId('account-bar').hidden = false;
   byId('app').hidden = false;
   const view = await client.capabilities();
   state.capabilities = view.capabilities;
@@ -406,21 +431,27 @@ function renderKeys(keys: IKeyView[]): void {
 byId<HTMLFormElement>('sign-in').addEventListener('submit', (event) => {
   event.preventDefault();
   void guard(async () => {
-    const input = byId<HTMLInputElement>('sign-in-token');
+    const email = byId<HTMLInputElement>('sign-in-email').value;
+    const password = byId<HTMLInputElement>('sign-in-password');
+    let session: ISessionView;
     try {
-      await client.openSession(input.value);
+      session = state.creating
+        ? await client.signUp(email, password.value)
+        : await client.openSession(email, password.value);
     } catch (error) {
-      if (error instanceof PlatformApiError && error.code === 'unauthenticated') {
-        say('That operator token is not valid.', true);
+      if (error instanceof PlatformApiError && error.code !== 'internal') {
+        say(error.message, true);
         return;
       }
       throw error;
     }
-    input.value = '';
-    say('Signed in');
-    await showApp();
+    password.value = '';
+    say(state.creating ? 'Account created' : 'Signed in');
+    await showApp(session);
   });
 });
+
+byId('toggle-sign-up').addEventListener('click', () => setSignUpMode(!state.creating));
 
 byId('sign-out').addEventListener('click', () => {
   void guard(async () => {
@@ -494,7 +525,7 @@ byId<HTMLFormElement>('new-key').addEventListener('submit', (event) => {
 
 void guard(async () => {
   const session = await client.session();
-  if (session.principal === 'operator') await showApp();
-  else if (session.signIn) showSignIn();
+  if (session.principal === 'account' || session.principal === 'operator') await showApp(session);
+  else if (session.signIn) showSignIn(session.signUp);
   else say('This server offers no browser sign-in.', true);
 });

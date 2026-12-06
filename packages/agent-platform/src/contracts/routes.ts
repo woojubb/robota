@@ -1,5 +1,6 @@
 /** One declaration of every public route: gateways bind handlers to it and clients build URLs from it. */
-export type TRouteAuth = 'none' | 'operator' | 'project';
+/** `account`: a signed-in account, for its own projects when the route names one; operators pass too. */
+export type TRouteAuth = 'none' | 'operator' | 'account' | 'project';
 export interface IRoute {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   /** `:name` segments are parameters. */
@@ -21,24 +22,29 @@ export const SYSTEM_ROUTES = {
   capabilities: route('GET', '/v1/capabilities', 'none'),
 } as const satisfies Record<string, IRoute>;
 
-/** Operating the service: sign-in, projects, keys, limits, usage, runs for a project and the event log. */
+/** The service's own surface: accounts and sign-in, projects and their keys, usage and runs, and operating powers. */
 export const MANAGEMENT_ROUTES = {
   sessionGet: route('GET', '/v1/session', 'none'),
   sessionOpen: route('POST', '/v1/session', 'none'),
   sessionClose: route('DELETE', '/v1/session', 'none'),
-  projectList: route('GET', '/v1/projects', 'operator'),
-  projectCreate: route('POST', '/v1/projects', 'operator'),
-  projectGet: route('GET', '/v1/projects/:projectId', 'operator'),
+  accountCreate: route('POST', '/v1/accounts', 'none'),
+  accountGet: route('GET', '/v1/account', 'account'),
+  accountPassword: route('PUT', '/v1/account/password', 'account'),
+  accountList: route('GET', '/v1/accounts', 'operator'),
+  accountSetRole: route('PUT', '/v1/accounts/:accountId/role', 'operator'),
+  projectList: route('GET', '/v1/projects', 'account'),
+  projectCreate: route('POST', '/v1/projects', 'account'),
+  projectGet: route('GET', '/v1/projects/:projectId', 'account'),
   projectSetLimits: route('PUT', '/v1/projects/:projectId/limits', 'operator'),
   projectSuspend: route('POST', '/v1/projects/:projectId/suspend', 'operator'),
   projectResume: route('POST', '/v1/projects/:projectId/resume', 'operator'),
-  keyIssue: route('POST', '/v1/projects/:projectId/keys', 'operator'),
-  keyList: route('GET', '/v1/projects/:projectId/keys', 'operator'),
-  keyRevoke: route('DELETE', '/v1/projects/:projectId/keys/:keyId', 'operator'),
-  projectUsage: route('GET', '/v1/projects/:projectId/usage', 'operator'),
-  projectRuns: route('GET', '/v1/projects/:projectId/runs', 'operator'),
-  projectRunPut: route('PUT', '/v1/projects/:projectId/runs/:runId', 'operator'),
-  projectRunGet: route('GET', '/v1/projects/:projectId/runs/:runId', 'operator'),
+  keyIssue: route('POST', '/v1/projects/:projectId/keys', 'account'),
+  keyList: route('GET', '/v1/projects/:projectId/keys', 'account'),
+  keyRevoke: route('DELETE', '/v1/projects/:projectId/keys/:keyId', 'account'),
+  projectUsage: route('GET', '/v1/projects/:projectId/usage', 'account'),
+  projectRuns: route('GET', '/v1/projects/:projectId/runs', 'account'),
+  projectRunPut: route('PUT', '/v1/projects/:projectId/runs/:runId', 'account'),
+  projectRunGet: route('GET', '/v1/projects/:projectId/runs/:runId', 'account'),
   eventList: route('GET', '/v1/events', 'operator'),
 } as const satisfies Record<string, IRoute>;
 

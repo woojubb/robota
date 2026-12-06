@@ -46,11 +46,15 @@ export interface IRunError {
   reason?: string;
 }
 
-/** Who a request signs in as, and whether this server offers browser sign-in. */
+/** Who a request signs in as, and what sign-in this server offers. */
 export interface ISessionView {
   signedIn: boolean;
-  principal: 'anonymous' | 'operator' | 'project';
+  principal: 'anonymous' | 'operator' | 'project' | 'account';
+  /** The signed-in account, for an account session. */
+  account?: IAccountView;
+  /** Whether browser sign-in is offered, and whether anyone may sign up. */
   signIn: boolean;
+  signUp: boolean;
 }
 
 /** What a run consumed. `units` is the one number metered; `detail` is the capability's own breakdown. */
@@ -85,6 +89,19 @@ export interface IProjectView {
   name: string;
   status: TProjectStatus;
   limits: ILimits;
+  createdAt: string;
+  /** The account that owns it; absent for a project an operator created for no one. */
+  ownerId?: string;
+}
+
+export type TAccountRole = 'member' | 'admin';
+
+/** An account as callers see it; its password never leaves the data host. */
+export interface IAccountView {
+  id: string;
+  email: string;
+  role: TAccountRole;
+  status: 'active' | 'disabled';
   createdAt: string;
 }
 
