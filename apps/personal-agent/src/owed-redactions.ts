@@ -23,6 +23,8 @@ export interface IOwedRedactions {
   settle(sessionId: string): void;
   /** What a save of this session is cleaned with; absent when nothing is owed. */
   redactorFor(sessionId: string): TTextRedactor | undefined;
+  /** How many sessions still owe a redaction: a debt kept only in memory is lost when the process exits. */
+  pending(): number;
 }
 
 export function createOwedRedactions(): IOwedRedactions {
@@ -37,6 +39,7 @@ export function createOwedRedactions(): IOwedRedactions {
       owed.delete(sessionId);
     },
     redactorFor: (sessionId) => owed.get(sessionId)?.redact,
+    pending: () => owed.size,
   };
 }
 
@@ -53,8 +56,14 @@ export function withOwedRedactions(
     return redact === undefined ? record : (redactSessionRecord(record, redact) ?? record);
   };
   const saveRestoreTransaction = store.saveRestoreTransaction?.bind(store);
+  const saveDurable = store.saveDurable?.bind(store);
   return decorateSessionStore(store, {
     save: (record, options) => store.save(cleaned(record), options),
+    // A view that replaces `save` withholds the durable save unless it offers its own, so a checkpoint
+    // cannot write an uncleaned record around it.
+    ...(saveDurable !== undefined && {
+      saveDurable: (record, options) => saveDurable(cleaned(record), options),
+    }),
     ...(saveRestoreTransaction !== undefined && {
       saveRestoreTransaction: (record, options) => saveRestoreTransaction(cleaned(record), options),
     }),

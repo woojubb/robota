@@ -16,7 +16,7 @@ import {
   createModeCommandModule,
   createSessionCommandModule,
 } from '@robota-sdk/agent-product/command';
-import { createAgentRuntime } from '@robota-sdk/agent-framework';
+import { buildRuntimeSession, createAgentRuntime } from '@robota-sdk/agent-framework';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 import {
@@ -28,7 +28,7 @@ import {
 import { createPersonalGoalSessionStore, createPersonalSessionStore } from './session-stores.js';
 
 import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robota-sdk/agent-core';
-import type { IAgentRuntime, SessionRecipe } from '@robota-sdk/agent-framework';
+import type { IAgentRuntime, ISessionActivity, SessionRecipe } from '@robota-sdk/agent-framework';
 import type { IOwedRedactions } from './owed-redactions.js';
 
 /**
@@ -69,6 +69,8 @@ export interface IPersonalAgentOptions {
   readonly permissionMode?: TPermissionMode;
   /** What a forget still owes the sessions this agent runs, paid on each record they save. */
   readonly owedRedactions?: IOwedRedactions;
+  /** The admission every session this agent runs starts its model work through; absent, nothing is gated. */
+  readonly sessionActivity?: ISessionActivity;
 }
 
 export type TPersonalSession = ReturnType<IAgentRuntime['createSession']>;
@@ -111,6 +113,11 @@ export interface IExtraSessionOptions {
   readonly caseTools?: readonly IToolWithEventService[];
   /** Where its transcript is kept: among the person's chats, or with the goal runs' audit (the default). */
   readonly keepWith?: 'chats' | 'goals';
+  /**
+   * The admission this session starts its work through instead of the agent's: the one of the unit of
+   * work that opened it, which admits the session's starts for as long as that work holds its permit.
+   */
+  readonly activity?: ISessionActivity;
 }
 
 export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAgent {
@@ -129,6 +136,7 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
     // Naming a chat is the one session command a personal agent offers: the others change its
     // working folder or open other sessions, which its boundaries and menus own.
     commandModules: [createSessionCommandModule({ only: ['rename'] })],
+    ...(options.sessionActivity !== undefined && { sessionActivity: options.sessionActivity }),
   });
   const base = {
     ...(options.model !== undefined && { model: options.model }),
@@ -227,7 +235,7 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
         ...extra.scopedTools,
       ];
     }
-    const session = runtime.createSession({
+    const sessionOptions = {
       ...base,
       ...(additionalTools !== undefined && { additionalTools: [...additionalTools] }),
       sessionStore: extra.keepWith === 'chats' ? runtime.sessionStore : goalSessionStore,
@@ -243,7 +251,14 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
       appendSystemPrompt: [options.instructions, extra.instructions]
         .filter((text) => text !== undefined)
         .join('\n\n'),
-    });
+    };
+    const session =
+      extra.activity === undefined
+        ? runtime.createSession(sessionOptions)
+        : buildRuntimeSession({
+            ...runtime.sessionRecipe(sessionOptions),
+            sessionActivity: extra.activity,
+          });
     opened.add(new WeakRef(session));
     return session;
   };

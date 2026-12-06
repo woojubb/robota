@@ -4,10 +4,12 @@
  * the person becomes an approval in the feed, announced on their channels, and the turn waits for it.
  */
 import { describeCall } from './goal-runner.js';
+import { UNIT_PAUSED_MESSAGE } from './unit-activity.js';
 
 import type { GoalBook } from '@robota-sdk/agent-product/personal';
 import type { IExtraSessionOptions, TPersonalSession } from './agent.js';
 import type { IApprovalRegistry } from './approvals.js';
+import type { IUnitActivity, IUnitPermit } from './unit-activity.js';
 
 type TChannelSession = Pick<
   TPersonalSession,
@@ -18,6 +20,11 @@ export interface IChannelTurnsOptions {
   readonly book: GoalBook;
   readonly approvals: IApprovalRegistry;
   readonly openSession: (extra: IExtraSessionOptions) => TChannelSession;
+  /**
+   * Each message holds a permit from its arrival until its reply, through any wait behind earlier
+   * messages and any approval it parks on. While the unit is paused a message is refused, not queued.
+   */
+  readonly activity?: IUnitActivity;
 }
 
 export interface IChannelTurns {
@@ -47,6 +54,8 @@ export function createChannelTurns(options: IChannelTurnsOptions): IChannelTurns
   };
   let stopped = false;
   let stopping: Promise<void> | undefined;
+  /** The permits of the messages in flight, by conversation. */
+  const admitted = new Map<string, Set<IUnitPermit>>();
 
   const sessionFor = (channel: string, conversationId: string): TChannelSession => {
     const key = `${channel}\u0000${conversationId}`;
@@ -57,6 +66,12 @@ export function createChannelTurns(options: IChannelTurnsOptions): IChannelTurns
       instructions: `This conversation arrives through ${channel}. Keep replies short enough for a messenger.`,
       permissionMode: 'acceptEdits',
       keepWith: 'chats',
+      // A message that was admitted runs to its end even if the unit is paused while it waits its turn.
+      ...(options.activity !== undefined && {
+        activity: {
+          enter: () => ((admitted.get(key)?.size ?? 0) > 0 ? () => undefined : undefined),
+        },
+      }),
     });
     const ownPrompts = new Map<string, string>();
     /** Prompts settled before their approval was posted, such as by a shutdown: never offered. */
@@ -133,9 +148,27 @@ export function createChannelTurns(options: IChannelTurnsOptions): IChannelTurns
   return {
     runTurn(key, text) {
       if (stopped) return Promise.reject(new Error('Channel turns are stopping'));
-      const session = sessionFor(key.channel, key.conversationId);
+      const permit = options.activity?.admit();
+      if (options.activity !== undefined && permit === undefined) {
+        return Promise.reject(new Error(UNIT_PAUSED_MESSAGE));
+      }
       const queueKey = `${key.channel}\u0000${key.conversationId}`;
-      const turn = (queues.get(queueKey) ?? Promise.resolve()).then(async () => {
+      const release = (): void => {
+        if (permit === undefined) return;
+        admitted.get(queueKey)?.delete(permit);
+        permit.release();
+      };
+      if (permit !== undefined) {
+        admitted.set(queueKey, (admitted.get(queueKey) ?? new Set()).add(permit));
+      }
+      let session: TChannelSession;
+      try {
+        session = sessionFor(key.channel, key.conversationId);
+      } catch (error) {
+        release();
+        throw error;
+      }
+      const run = (queues.get(queueKey) ?? Promise.resolve()).then(async () => {
         if (stopped) throw new Error('Channel turns are stopping');
         const handle = await session.submit(text);
         const result = await handle.completed;
@@ -143,6 +176,7 @@ export function createChannelTurns(options: IChannelTurnsOptions): IChannelTurns
           return 'The action was refused because its approval could not be shown or recorded.';
         return result.response.trim() === '' ? '(no reply)' : result.response.trim();
       });
+      const turn = permit === undefined ? run : run.finally(release);
       queues.set(
         queueKey,
         turn.catch(() => undefined),

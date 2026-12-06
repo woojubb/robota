@@ -35,6 +35,7 @@ import type {
 } from '@robota-sdk/agent-product/personal';
 import type { IOwedRedactions } from './owed-redactions.js';
 import type { ISideChatBook } from './side-chats.js';
+import type { IUnitActivity } from './unit-activity.js';
 
 /** The part of a running session a forget needs. */
 export interface ILiveConversation {
@@ -68,6 +69,11 @@ export interface IConversationForgetting {
 export interface IConversationForgettingOptions {
   readonly stateDir: string;
   readonly sideChats: ISideChatBook;
+  /**
+   * A busy session's retry is not work a lease may refuse: it is how an owed redaction is paid, so a
+   * refused retry would keep the unit from ever being idle. It counts as pending until it has paid.
+   */
+  readonly activity?: Pick<IUnitActivity, 'count'>;
 }
 
 /** How often a busy session is tried again, besides each time one of its turns ends. */
@@ -120,6 +126,7 @@ export function createConversationForgetting(
   );
   let held: IHeldConversations = { live: () => [], owed: createOwedRedactions() };
   const busy = new Map<string, IBusySession>();
+  options.activity?.count('forgetting retries', () => busy.size);
 
   const settle = (id: string): void => {
     const entry = busy.get(id);

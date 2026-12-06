@@ -17,6 +17,7 @@ import { startScriptedModel } from './scripted-model.js';
 import type { ILocalMode } from '../local-mode.js';
 import type { IPersonalCapabilities } from '../capabilities.js';
 import type { IScriptedModel } from './scripted-model.js';
+import type { IUnitActivity } from '../unit-activity.js';
 
 export interface IHarness {
   readonly stateDir: string;
@@ -98,6 +99,10 @@ export async function startHarness(
     connectorBindingSpecs?: import('../capabilities.js').IPersonalCapabilityOptions['connectorBindingSpecs'];
     /** What the host can start and what each capability lets a run use, instead of the product's own. */
     taskLaunch?: import('../capabilities.js').IPersonalCapabilityOptions['taskLaunch'];
+    /** A managed unit's admission, shared by the capabilities and the local mode as `main` shares it. */
+    activity?: IUnitActivity;
+    /** How often the digest is looked at; 0 (the default) only when a test asks. */
+    deliveryTickMs?: number;
   } = {},
 ): Promise<IHarness> {
   const stateDir = options.stateDir ?? mkdtempSync(join(tmpdir(), 'personal-agent-'));
@@ -125,7 +130,8 @@ export async function startHarness(
     // Goals run when a test asks, never on a timer.
     goalTickMs: 0,
     // So does the digest.
-    deliveryTickMs: 0,
+    deliveryTickMs: options.deliveryTickMs ?? 0,
+    ...(options.activity !== undefined && { activity: options.activity }),
     ...(options.deliveryClock !== undefined && { deliveryClock: options.deliveryClock }),
     ...(options.browserAvailable !== undefined && { browserAvailable: options.browserAvailable }),
     ...(options.connectorBindingSpecs !== undefined && {
@@ -156,6 +162,7 @@ export async function startHarness(
     gui: options.gui ?? false,
     api: capabilities.api,
     landing: capabilities.landing,
+    ...(options.activity !== undefined && { activity: options.activity }),
     ...(options.webRoot !== undefined && { webRoot: options.webRoot }),
     ...(options.server !== undefined && { server: options.server }),
     ...(options.guiPort !== undefined && { guiPort: options.guiPort }),
