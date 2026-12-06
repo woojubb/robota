@@ -32,7 +32,9 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
   links, special files, size and hash are checked in full before anything is replaced, and a failed restore or
   restart puts the previous state back.
 - **The guard fails closed.** No unit starts unless the network guard is verified, and a reconcile that cannot
-  restore it stops every unit. In the vm backend the guard is verified only once a unit started by the configured
+  restore it stops every unit. A unit that cannot be listed or stopped is no route's upstream: every account is
+  served as unavailable until a pass finds the guard verified, and a step that never completes fails alone
+  instead of stalling the pass. In the vm backend the guard is verified only once a unit started by the configured
   runtime has reported a kernel other than the engine host's. A guard removed while units run leaves them unguarded until the next reconcile
   pass: normally within one interval after the previous pass, and longer while a backup, restore or upgrade holds
   the control plane, which health also waits behind.
@@ -125,7 +127,8 @@ Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created
 - **A cleanup that cannot finish keeps the record.** The half-made account stays visible in `provisioning`
   rather than leaving an unrecorded unit behind.
 - **An audit write that fails after its command completed does not fail the command.** The failure is
-  counted and shown in status instead of reporting finished work as failed.
+  counted and shown in status instead of reporting finished work as failed. The entry is not lost: it waits in an
+  owner-only file beside the log and is written, in order, by the next write that succeeds or the next start.
 - **Certificates are issued per listed hostname, not on demand.** Each account is provisioned before it gets a route, so
   every hostname is known when the configuration is generated and no approval endpoint is needed; a wildcard
   certificate stays a later, owner-chosen mode because it needs DNS-provider credentials.

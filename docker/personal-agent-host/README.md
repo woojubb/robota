@@ -466,7 +466,8 @@ Enable it with `systemctl enable --now personal-agent-host-health.timer`.
 - **The audit log** is `audit.log` in the state directory, one JSON line per command with the time, the actor
   (`operator`, `reconcile`, `startup`), the command, the account, the result (`ok`, `refused`, `failed`,
   `recovered`) and the reason; never a key. A request rejected before it became a command is there too, without its
-  body. `sudo tail -n 20 /var/lib/personal-agent-host/audit.log`.
+  body. `sudo tail -n 20 /var/lib/personal-agent-host/audit.log`. An entry the log could not take waits in
+  `audit.log.held` beside it and is written, in order, by the next write that succeeds or the next start.
 
 ### Removing it
 
