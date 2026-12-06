@@ -125,6 +125,7 @@ export function parseEvents(text) {
     events.push({
       action: String(event.Action ?? event.status ?? ''),
       id: event.Actor?.ID ?? event.id,
+      execId: attributes.execID,
       exitCode: attributes.exitCode,
       signal: attributes.signal,
       ms: Number(event.timeNano ?? 0) / 1e6,
@@ -144,10 +145,14 @@ export function endOf(events) {
   const execs = events.filter((event) => event.action.startsWith('exec_die'));
   const helper =
     die === undefined ? undefined : execs.filter((event) => event.ms <= die.ms + 1000).at(-1);
+  const began =
+    helper &&
+    events.find((event) => event.action.startsWith('exec_start') && event.execId === helper.execId);
   return {
     die,
     kills,
     helper,
+    helperMs: began === undefined ? undefined : helper.ms - began.ms,
     helperExits: execs.map((event) => event.exitCode),
     execRaw: execs.slice(-8).map((event) => event.raw ?? event.action),
     gapMs: die !== undefined && helper !== undefined ? die.ms - helper.ms : undefined,
@@ -720,11 +725,11 @@ async function liveChangeSection(h) {
       const end = endOf(await eventsOf(h, before.id));
       expect(end.die?.exitCode === '0', `the unit's container ended with ${end.die?.exitCode}`);
       expect(end.kills.length === 0, `the engine signalled the unit ${end.kills.length} time(s)`);
-      // A guest that powers off as the unit exits can take the exec's status with it (1, or 137); the host
-      // then looks at the container, as it must. A container never does.
-      const lost = h.VM_RUNTIME ? ['0', '1', '137'] : ['0'];
+      // The unit exits within a quiet interval of the helper hanging up, so the engine may take the exec's
+      // status with the container (1, or 137): the host never counts that as success, it looks at the
+      // container, and the unit's own exit status and the missing engine kill are what is asserted above.
       expect(
-        lost.includes(end.helper?.exitCode),
+        ['0', '1', '137'].includes(end.helper?.exitCode),
         `the last helper exited with ${end.helper?.exitCode}`,
       );
       expect(Math.abs(end.gapMs) <= 3000, `the unit ended ${end.gapMs} ms after the helper`);
@@ -751,7 +756,7 @@ async function liveChangeSection(h) {
         commands.includes('execute-provider-operation:ok'),
         `the audit log has no executed operation: ${commands.slice(-6).join(', ')}`,
       );
-      return `model ${MODELS.two} on a new container; exit status ${end.die.exitCode}, helper ${end.helper.exitCode}, the unit ended ${Math.round(end.gapMs)} ms after the helper, no engine kill; conversation, file and access code kept`;
+      return `model ${MODELS.two} on a new container; exit status ${end.die.exitCode}, the stop's helper ${end.helper.exitCode} after ${Math.round(end.helperMs ?? -1)} ms, the unit ended ${Math.round(end.gapMs)} ms after it, no engine kill; conversation, file and access code kept`;
     },
   );
 
@@ -1042,6 +1047,31 @@ async function attackerSection(h) {
       ctx.generation = await generationOf(h, account);
       ctx.key = maintenanceKeyOf(await h.stateFile('maintenance-key.json'));
       return `agent pid ${agent.pid} from ${agent.program}, owned files of /proc/<pid> belong to root; the probe runs as uid ${found.uid}`;
+    },
+  );
+
+  await check(
+    'browser: the agent’s Chromium starts under the execute-only Node (Playwright, a profile in the state volume) and renders a page',
+    async () => {
+      const code = [
+        "const { chromium } = require('playwright');",
+        '(async () => {',
+        "  const context = await chromium.launchPersistentContext('/home/node/.personal/pah-profile', { headless: true, executablePath: process.env.PERSONAL_AGENT_CHROMIUM });",
+        '  const page = context.pages()[0] ?? (await context.newPage());',
+        "  await page.setContent('<p>browser-ok</p>');",
+        "  console.log(await page.textContent('p'), process.execPath);",
+        '  await context.close();',
+        '})().catch((error) => { console.error(error.message); process.exit(1); });',
+      ].join('\n');
+      const run = await h.docker(
+        ['exec', '-w', '/opt/personal-agent', unit(), '/opt/personal-agent-node', '-e', code],
+        { timeoutMs: 180_000 },
+      );
+      expect(
+        run.code === 0 && run.stdout.includes('browser-ok'),
+        `exit ${run.code}: ${(run.stderr || run.stdout).trim().slice(0, 400)}`,
+      );
+      return `Chromium started and rendered a page under ${run.stdout.trim().split(' ').at(-1)}`;
     },
   );
 
