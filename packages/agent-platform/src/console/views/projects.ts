@@ -351,19 +351,30 @@ function sampleOf(capability: ICapabilityView | undefined): Record<string, unkno
 function display(value: unknown): string {
   if (typeof value === 'string') return value;
   if (value !== null && typeof value === 'object') {
+    // A result with a text `output` (the common shape of a model's answer) shows that text.
+    const { output } = value as { output?: unknown };
+    if (typeof output === 'string') return output;
     const values = Object.values(value as Record<string, unknown>);
     if (values.length === 1 && typeof values[0] === 'string') return values[0];
   }
   return JSON.stringify(value, null, 2);
 }
 
-function entry(
+function entry(asked: string, run: IRunView, past: boolean): HTMLLIElement {
+  return el('li', {}, ...entryParts(asked, run, past ? undefined : performance.now()));
+}
+
+/**
+ * A transcript entry: what was asked, the steps so far, and the answer or where the run stands. `started`
+ * measures time as the person waited; without it the run's own timestamps are used.
+ */
+function entryParts(
   asked: string,
   run: IRunView | undefined,
-  past: boolean,
-  started = performance.now(),
+  started?: number,
+  previousRunId?: string,
   error?: string,
-): HTMLLIElement {
+): Node[] {
   const finished = run ? TERMINAL_RUN_STATUSES.includes(run.status) : true;
   const answer = !run
     ? (error ?? 'Failed')
@@ -371,19 +382,43 @@ function entry(
       ? display(run.result)
       : finished
         ? `${run.status}: ${run.error?.message ?? ''}`
-        : `Still ${run.status}`;
-  const elapsed = past
-    ? run?.startedAt && run.finishedAt
-      ? Date.parse(run.finishedAt) - Date.parse(run.startedAt)
-      : undefined
-    : performance.now() - started;
+        : run.status === 'requires_action'
+          ? 'Waiting for an answer'
+          : run.status === 'queued'
+            ? 'Queued…'
+            : 'Working…';
+  const elapsed =
+    started === undefined
+      ? run?.startedAt && run.finishedAt
+        ? Date.parse(run.finishedAt) - Date.parse(run.startedAt)
+        : undefined
+      : performance.now() - started;
   const usage = run?.usage
     ? `${run.usage.units} units${run.usage.status === 'unknown' ? ' (unknown)' : ''}`
     : '';
-  return el(
-    'li',
-    {},
+  const steps = run?.steps ?? [];
+  return [
     el('pre', { class: 'asked' }, asked),
+    previousRunId ? el('p', { class: 'muted' }, `Continues ${previousRunId}`) : null,
+    steps.length > 0
+      ? el(
+          'ol',
+          { class: 'run-steps' },
+          ...steps.map((step) => {
+            const type = (step as { type?: unknown } | null)?.type;
+            return el(
+              'li',
+              { class: typeof type === 'string' ? `step-${type}` : '' },
+              el(
+                'span',
+                { class: 'step-type' },
+                typeof type === 'string' ? type.replace('_', ' ') : 'step',
+              ),
+              el('span', {}, stepText(step)),
+            );
+          }),
+        )
+      : null,
     el(
       'pre',
       { class: !run || (finished && run.status !== 'succeeded') ? 'answer error' : 'answer' },
@@ -396,7 +431,7 @@ function entry(
         .filter(Boolean)
         .join(' · '),
     ),
-  );
+  ].filter((node) => node !== null) as Node[];
 }
 
 function playground(project: IProjectView): HTMLElement {
@@ -417,7 +452,11 @@ function playground(project: IProjectView): HTMLElement {
     el('p', { class: 'muted' }, 'When open, this JSON is sent instead of the fields.'),
   );
   const run = el('button', { type: 'submit' }, 'Run');
+  const carry = el('input', { type: 'checkbox' });
+  const carryRow = el('label', { class: 'check' }, carry, ' Continue from the last run');
   const transcript = el('ol', { class: 'transcript' });
+  /** The last succeeded run per capability, which a capability that continues may start from. */
+  const last = new Map<string, string>();
   const capability = () => state.capabilities.find((c) => c.id === select.value);
   const render = () => {
     const c = capability();
@@ -436,21 +475,25 @@ function playground(project: IProjectView): HTMLElement {
       nodes.push(field('Model', model));
     }
     for (const [key, value] of Object.entries(sample)) {
-      if (typeof value !== 'string') continue;
-      nodes.push(
-        field(
-          key,
-          el('textarea', {
-            name: key,
-            rows: key === 'input' ? 5 : 2,
-            placeholder: value,
-            required: true,
-          }),
-        ),
-      );
+      // Text fields start empty with the example as a hint; structured ones (tools) start as the example.
+      const text = typeof value === 'string';
+      const area = el('textarea', {
+        name: key,
+        rows: key === 'input' ? 5 : text ? 2 : 8,
+        spellcheck: text,
+        ...(text ? { placeholder: value, required: key === 'input' } : {}),
+      });
+      if (!text) {
+        area.value = JSON.stringify(value, null, 2);
+        area.dataset.json = 'true';
+      }
+      nodes.push(field(text ? key : `${key} (JSON)`, area));
     }
     fields.replaceChildren(...nodes);
     json.value = JSON.stringify(sample, null, 2);
+    carryRow.hidden = c?.detail.continues !== true;
+    carry.checked = false;
+    carry.disabled = !last.has(c?.id ?? '');
   };
   select.onchange = render;
   render();
@@ -464,7 +507,8 @@ function playground(project: IProjectView): HTMLElement {
       'div',
       { class: 'row' },
       run,
-      el('span', { class: 'muted' }, 'Ctrl or Cmd + Enter runs. Each run is independent.'),
+      carryRow,
+      el('span', { class: 'muted' }, 'Ctrl or Cmd + Enter runs.'),
     ),
   );
   form.onkeydown = (event) => {
@@ -478,51 +522,136 @@ function playground(project: IProjectView): HTMLElement {
     const c = capability();
     if (!c) return;
     let request: unknown;
-    const values: Record<string, string> = {};
+    const values: Record<string, unknown> = {};
     try {
       if (advanced.open) request = JSON.parse(json.value) as unknown;
       else {
         for (const input of fields.querySelectorAll<HTMLTextAreaElement | HTMLSelectElement>(
           'textarea, select',
-        ))
-          if (input.value.trim() !== '') values[input.name] = input.value;
+        )) {
+          if (input.value.trim() === '') continue;
+          values[input.name] =
+            input.dataset.json === 'true' ? (JSON.parse(input.value) as unknown) : input.value;
+        }
         request = values;
       }
     } catch {
-      say('The JSON request is not valid.', true);
+      say('A JSON field is not valid.', true);
       return;
     }
     const asked = advanced.open
       ? JSON.stringify(request, null, 2)
-      : Object.keys(sampleOf(c))
-          .map((key) => values[key])
-          .filter(Boolean)
-          .join('\n\n') || JSON.stringify(request);
-    const started = performance.now();
-    const pending = el(
-      'li',
-      {},
-      el('pre', { class: 'asked' }, asked),
-      el('pre', { class: 'answer' }, 'Running…'),
-    );
-    transcript.prepend(pending);
+      : typeof values.input === 'string'
+        ? values.input
+        : JSON.stringify(request);
+    const previousRunId = carry.checked ? last.get(c.id) : undefined;
+    const li = el('li', {});
+    transcript.prepend(li);
     run.disabled = true;
     void (async () => {
       try {
-        const result = await client.runInProject(project.id, runId(), {
-          capability: c.id,
-          request,
-        });
-        pending.replaceWith(entry(asked, result, false, started));
-        if (result.status === 'succeeded' && !advanced.open)
-          for (const area of fields.querySelectorAll('textarea')) area.value = '';
+        const done = await live(project, c.id, request, asked, li, previousRunId);
+        if (done?.status === 'succeeded') {
+          last.set(c.id, done.id);
+          carry.disabled = false;
+          if (c.detail.continues === true) carry.checked = true;
+          if (!advanced.open)
+            for (const area of fields.querySelectorAll('textarea'))
+              if (area.dataset.json !== 'true') area.value = '';
+        }
         say('');
-      } catch (error) {
-        pending.replaceWith(entry(asked, undefined, false, started, errorText(error)));
       } finally {
         run.disabled = false;
       }
     })();
   };
   return el('div', {}, form, transcript);
+}
+
+/**
+ * Runs one request and keeps its transcript entry current: each step as it arrives, and, when the run
+ * waits for its caller, a form to answer it by hand. Returns the run once it is finished.
+ */
+async function live(
+  project: IProjectView,
+  capability: string,
+  request: unknown,
+  asked: string,
+  li: HTMLLIElement,
+  previousRunId?: string,
+): Promise<IRunView | undefined> {
+  const id = runId();
+  const started = performance.now();
+  try {
+    let run = await client.putProjectRun(project.id, id, {
+      capability,
+      request,
+      ...(previousRunId ? { previousRunId } : {}),
+    });
+    for (;;) {
+      li.replaceChildren(...entryParts(asked, run, started, previousRunId));
+      if (TERMINAL_RUN_STATUSES.includes(run.status)) return run;
+      if (run.status === 'requires_action' && run.action) {
+        const answer = await answerByHand(li, run.action.request);
+        run = await client.answerProjectRun(project.id, id, { actionId: run.action.id, answer });
+        continue;
+      }
+      run = await client.getProjectRun(project.id, id, 20);
+    }
+  } catch (error) {
+    li.replaceChildren(...entryParts(asked, undefined, started, previousRunId, errorText(error)));
+    return undefined;
+  }
+}
+
+/**
+ * What the run asks, and a box for the answer. A request that lists `toolCalls` (the common shape of an
+ * agent asking for its caller's tools) gets an answer template with one result per call.
+ */
+function answerByHand(li: HTMLLIElement, request: unknown): Promise<unknown> {
+  const calls = (request as { toolCalls?: { id?: unknown }[] } | null)?.toolCalls;
+  const template = Array.isArray(calls)
+    ? {
+        toolResults: calls.map((call) => ({
+          toolCallId: typeof call.id === 'string' ? call.id : '',
+          output: '',
+        })),
+      }
+    : {};
+  const area = el('textarea', { rows: 6, spellcheck: false });
+  area.value = JSON.stringify(template, null, 2);
+  const error = el('p', { class: 'form-error' });
+  const send = el('button', { type: 'submit' }, 'Send answer');
+  const form = el(
+    'form',
+    { class: 'stack action' },
+    el('h3', {}, 'The run is waiting for you'),
+    el('pre', { class: 'code' }, JSON.stringify(request, null, 2)),
+    field('Answer (JSON)', area),
+    error,
+    send,
+  );
+  li.append(form);
+  area.focus();
+  return new Promise((resolve) => {
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      try {
+        const value = JSON.parse(area.value) as unknown;
+        send.disabled = true;
+        resolve(value);
+      } catch {
+        error.textContent = 'The answer is not valid JSON.';
+      }
+    };
+  });
+}
+
+function stepText(step: unknown): string {
+  if (step === null || typeof step !== 'object') return JSON.stringify(step);
+  const { type, text, name, arguments: args, output, ...rest } = step as Record<string, unknown>;
+  if (typeof text === 'string') return text;
+  if (type === 'tool_call') return `${String(name)}(${JSON.stringify(args ?? {})})`;
+  if (type === 'tool_result') return `${String(name)} → ${display(output)}`;
+  return JSON.stringify({ type, ...rest });
 }

@@ -7,7 +7,14 @@ import {
   httpDataLink,
 } from '@robota-sdk/agent-platform';
 import { createNodeSqliteStorage, serveFetch } from '@robota-sdk/agent-platform/node';
-import { agentTurn, agentTurnOffer, fixtureAgentTurn } from '@robota-sdk/agent-platform-robota';
+import {
+  agentRun,
+  agentRunOffer,
+  agentTurn,
+  agentTurnOffer,
+  fixtureAgentRun,
+  fixtureAgentTurn,
+} from '@robota-sdk/agent-platform-robota';
 
 import { readConfig, type IServerConfig } from './config.js';
 
@@ -17,14 +24,14 @@ const report = (error: unknown, context: string): void => {
 
 const CONSOLE_TITLE = 'Robota Platform';
 
-function binding(config: IServerConfig) {
-  return config.executor === 'fixture'
-    ? fixtureAgentTurn()
-    : agentTurn({
-        models: config.models,
-        defaultModel: config.defaultModel,
-        provider: config.provider,
-      });
+/** The agent loop and the single model turn, on the provider or on their deterministic stand-ins. */
+function bindings(config: IServerConfig) {
+  if (config.executor === 'fixture') return [fixtureAgentRun(), fixtureAgentTurn()];
+  const models = { models: config.models, defaultModel: config.defaultModel };
+  return [
+    agentRun({ ...models, provider: config.provider }),
+    agentTurn({ ...models, provider: config.provider }),
+  ];
 }
 
 function compose(config: IServerConfig): (req: Request) => Promise<Response> {
@@ -41,7 +48,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
       return createExecutorHost({
         data: httpDataLink(config.dataUrl, config.dataToken),
         dispatchTokens: config.dispatchTokens,
-        executors: [binding(config).executor],
+        executors: bindings(config).map((binding) => binding.executor),
         report,
       });
     case 'gateway': {
@@ -50,6 +57,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         dispatcher: new HttpDispatcher(config.executorUrl, config.dispatchTokens[0] ?? ''),
         // The executor holds the credential; a run it cannot serve settles as `unavailable`.
         capabilities: [
+          agentRunOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
           agentTurnOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
         ],
         operatorTokens: config.operatorTokens,
@@ -65,7 +73,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
     }
     default: {
       const host = createStandaloneHost({
-        capabilities: [binding(config)],
+        capabilities: bindings(config),
         operatorTokens: config.operatorTokens,
         ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
         accounts: { signUp: config.signUp },
