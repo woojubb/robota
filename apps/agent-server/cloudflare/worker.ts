@@ -17,6 +17,7 @@ export interface IEnv {
   EXECUTOR: DurableObjectNamespace<Executor>;
   /** Comma-separated, for rotation. */
   OPERATOR_TOKENS: string;
+  /** Comma-separated, for rotation: the receiver accepts every value and the sender presents the first. */
   GATEWAY_TOKEN: string;
   EXECUTOR_TOKEN: string;
   DISPATCH_TOKEN: string;
@@ -45,6 +46,8 @@ const list = (value: string | undefined): string[] =>
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
+
+const first = (value: string | undefined): string => list(value)[0] ?? '';
 
 const report = (error: unknown, context: string): void => {
   console.error(`${context} failed:`, error instanceof Error ? error.message : 'unknown error');
@@ -80,7 +83,7 @@ export class Executor extends Container<IEnv> {
     this.envVars = {
       ROBOTA_SERVER_ROLE: 'executor',
       ROBOTA_SERVER_DATA_URL: DATA_URL,
-      ROBOTA_SERVER_DATA_TOKEN: env.EXECUTOR_TOKEN,
+      ROBOTA_SERVER_DATA_TOKEN: first(env.EXECUTOR_TOKEN),
       ROBOTA_SERVER_DISPATCH_TOKENS: env.DISPATCH_TOKEN,
       ROBOTA_SERVER_MODELS: env.MODELS,
       ROBOTA_SERVER_PROVIDER_API_KEY: env.PROVIDER_API_KEY,
@@ -98,10 +101,10 @@ Executor.outboundByHost = {
 function gateway(env: IEnv, ctx: ExecutionContext) {
   const models = list(env.MODELS);
   return createGatewayHost({
-    data: httpDataLink(DATA_URL, env.GATEWAY_TOKEN, fetchThrough(dataObject(env))),
+    data: httpDataLink(DATA_URL, first(env.GATEWAY_TOKEN), fetchThrough(dataObject(env))),
     dispatcher: new HttpDispatcher(
       EXECUTOR_URL,
-      env.DISPATCH_TOKEN,
+      first(env.DISPATCH_TOKEN),
       fetchThrough(getContainer(env.EXECUTOR)),
     ),
     // The executor holds the credential; a run it cannot serve settles as `unavailable`.

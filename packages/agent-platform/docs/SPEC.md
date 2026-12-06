@@ -32,7 +32,7 @@ The kit for running capabilities as a multi-tenant hosted service. A project hol
 - The main entry and the client are platform-neutral: web-standard globals only. Node built-ins appear only behind `./node`; `./cloudflare` is typed against the shape of the runtime's objects and imports none of its libraries. Dependencies point down through hosts, adapters, application, domain, contracts and kernel; a test enforces both.
 - The data host grants each command face separately: a gateway's token opens the directory, intake, recovery and events; an executor's token opens only execution. The data host and the executor's dispatch endpoint must not be reachable from outside the deployment. Every token option takes several values, so tokens rotate without downtime.
 - A store refuses data written by a newer record schema.
-- An executor can only finish a run it holds: a settlement that would reopen a run or report negative or fractional usage is refused by the ledger, and a settlement that fails to arrive is retried, so a success is not lost as an interruption.
+- An executor can only finish a run it holds: a settlement that would reopen a run or report negative or fractional usage is refused by the ledger and then recorded as a failure with unknown usage, and a settlement that fails to arrive is retried, so neither outcome is lost as an interruption.
 - The kit never writes to a console; failures hidden from callers go to the composition's reporter.
 
 ## Non-goals

@@ -1,5 +1,4 @@
 {
-  "$schema": "../../node_modules/wrangler/config-schema.json",
   "name": "robota-agent-server",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-12-01",
@@ -11,13 +10,14 @@
     "@robota-sdk/agent-platform/cloudflare": "../../packages/agent-platform/src/cloudflare/index.ts",
     "@robota-sdk/agent-platform-robota/capability": "../../packages/agent-platform-robota/src/capability.ts",
   },
+  // One executor instance serves every run concurrently.
   "containers": [
     {
       "class_name": "Executor",
       "image": "../../docker/agent-server/Dockerfile",
       "image_build_context": "../..",
       "instance_type": "basic",
-      "max_instances": 2,
+      "max_instances": 1,
     },
   ],
   "durable_objects": {
