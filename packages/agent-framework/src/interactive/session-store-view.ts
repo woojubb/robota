@@ -15,6 +15,7 @@ type TStoreMember = keyof IInteractiveSessionStore;
 const STORE_MEMBERS = {
   supportsClaimDiscard: true,
   save: true,
+  saveDurable: true,
   saveRestoreTransaction: true,
   load: true,
   list: true,
@@ -36,8 +37,8 @@ export type TSessionStoreOverrides = Partial<Omit<IInteractiveSessionStore, 'aut
  * `store`, with the calls `overrides` names replaced and every other member forwarded as the store has
  * it: a method is called on the store itself, the `authorship` member is the store's own, and a member
  * the store does not have is not on the view either. A view replacing `save` must explicitly
- * provide its own restore-commit implementation or that capability is withheld, so the alternate
- * write cannot bypass the view's save policy.
+ * provide its own durable and restore-commit implementations or those capabilities are withheld,
+ * so an alternate write cannot bypass the view's save policy.
  */
 export function decorateSessionStore(
   store: IInteractiveSessionStore,
@@ -46,9 +47,9 @@ export function decorateSessionStore(
   const view: Partial<Record<TStoreMember, unknown>> = {};
   for (const member of Object.keys(STORE_MEMBERS) as TStoreMember[]) {
     if (
-      member === 'saveRestoreTransaction' &&
+      (member === 'saveRestoreTransaction' || member === 'saveDurable') &&
       overrides.save &&
-      !overrides.saveRestoreTransaction
+      !overrides[member]
     ) {
       continue;
     }

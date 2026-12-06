@@ -173,6 +173,7 @@ export type {
 export type {
   TInteractiveSessionOptions,
   ILivePromptTracePort,
+  ISessionActivity,
   IInteractiveSessionShutdownOptions,
   IGenerateSessionNameOptions,
 } from './interactive/index.js';

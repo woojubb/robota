@@ -154,6 +154,19 @@ interface IAcceptedAdmissionSession {
 
 const STOPPING_MESSAGE = 'This runtime is stopping.';
 
+/** What a session offers that the interface every session has does not say: saving its record durably. */
+interface ICheckpointableSession {
+  checkpointDurable(): void;
+}
+
+function checkpointSession(session: IInteractiveSession): void {
+  const { checkpointDurable } = session as Partial<ICheckpointableSession>;
+  if (typeof checkpointDurable !== 'function') {
+    throw new Error('This session cannot checkpoint durably.');
+  }
+  checkpointDurable.call(session);
+}
+
 export class SessionPool<TSession extends IInteractiveSession> {
   private readonly entries = new Set<IEntry<TSession>>();
   private readonly primaryEntry: IEntry<TSession>;
@@ -325,6 +338,34 @@ export class SessionPool<TSession extends IInteractiveSession> {
       return this.lease(entry, true);
     } finally {
       signal.removeEventListener('abort', abort);
+    }
+  }
+
+  /**
+   * Durably checkpoints the record of every live session, the primary included, or throws. It is for
+   * a host that has stopped admitting work: a pool still starting, closing or stopped, a session
+   * awaiting an owner's decision, one that cannot confirm its flush and one that cannot checkpoint at
+   * all leave nothing to rely on. Every session is tried, so one failure does not hide another.
+   */
+  checkpointAll(): void {
+    if (
+      this.drained !== undefined ||
+      this.building.size > 0 ||
+      this.closing.size > 0 ||
+      [...this.entries].some((entry) => entry.exclusive)
+    ) {
+      throw new Error('The session pool is changing and cannot be checkpointed.');
+    }
+    const failures: unknown[] = [];
+    for (const entry of this.entries) {
+      try {
+        checkpointSession(entry.session);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(failures, 'A session checkpoint was not confirmed.');
     }
   }
 
