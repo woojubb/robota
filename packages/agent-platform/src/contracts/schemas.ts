@@ -8,7 +8,8 @@ const limitShape = {
   maxConcurrentRuns: z.number().int().min(1).max(64),
   dailyUnitLimit: z.number().int().min(1).max(1_000_000_000),
 };
-const partialLimits = z.object(limitShape).partial().strict();
+/** A partial set of project limits, as the management API and the data host accept it. */
+export const partialLimits = z.object(limitShape).partial().strict();
 const createProject = z
   .object({ name: z.string().trim().min(1).max(80), limits: partialLimits.optional() })
   .strict();

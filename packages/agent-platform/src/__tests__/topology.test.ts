@@ -175,6 +175,42 @@ describe('split deployment', () => {
     ).toThrow();
   });
 
+  it('refuses malformed command inputs before any rule runs', async () => {
+    const { call } = build();
+    const code = async (response: Response) => [
+      response.status,
+      ((await response.json()) as { error?: { code: string } }).error?.code,
+    ];
+    expect(
+      await code(
+        await call(EXECUTOR_DATA_TOKEN, 'execution.claim', { ref: 'x', owner: 'w', leaseMs: 1 }),
+      ),
+    ).toEqual([422, 'invalid_request']);
+    expect(
+      await code(
+        await call(GATEWAY_TOKEN, 'intake.admit', { input: { projectId: 'p', runId: 7 } }),
+      ),
+    ).toEqual([422, 'invalid_request']);
+    expect(
+      await code(await call(GATEWAY_TOKEN, 'directory.getProject', { id: 'p', extra: true })),
+    ).toEqual([422, 'invalid_request']);
+    expect(
+      await code(
+        await call(GATEWAY_TOKEN, 'intake.watch', { projectId: 'p', runId: 'r', waitMs: '5' }),
+      ),
+    ).toEqual([422, 'invalid_request']);
+    expect(
+      await code(
+        await call(GATEWAY_TOKEN, 'directory.resolveKey', { secret: 'x'.repeat(2_000_000) }),
+      ),
+    ).toEqual([413, 'payload_too_large']);
+    // An unknown id is still answered by the rules, as in a single process.
+    expect(await code(await call(GATEWAY_TOKEN, 'directory.getProject', { id: 'nope' }))).toEqual([
+      422,
+      'not_found',
+    ]);
+  });
+
   it('opens the executor only to a dispatcher token', async () => {
     const { executor } = build();
     const denied = await executor(
