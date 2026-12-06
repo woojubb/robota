@@ -1,12 +1,18 @@
 /**
  * A capability is a named, versioned kind of work. The platform admits, meters and recovers runs of any
- * capability; only the capability knows what its request means and what a unit is.
+ * capability; only the capability knows what its request means and what one unit of usage is.
  */
-export interface ICapability {
+export interface ICapabilityContext {
+  projectId: string;
+}
+
+export interface ICapability<TRequest = unknown> {
   /** `<name>@<version>` */
   readonly id: string;
+  /** What one unit of usage is, such as `token`. */
+  readonly unit: string;
   /** Validate and complete a raw request. Throws a `DomainError` the caller can act on. */
-  normalize(raw: unknown): unknown;
-  /** The public description exposed by the capabilities route. */
+  normalize(raw: unknown, context: ICapabilityContext): TRequest | Promise<TRequest>;
+  /** The public description; include `example`, a valid request, so a generic console can offer it. */
   describe(): Record<string, unknown>;
 }

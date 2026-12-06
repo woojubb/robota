@@ -2,6 +2,7 @@ import { DomainError } from '../kernel/errors.js';
 import type { ICapability } from '../domain/capability.js';
 import {
   ExecutionError,
+  defineBinding,
   type ICapabilityBinding,
   type ICapabilityExecutor,
 } from '../application/ports.js';
@@ -12,8 +13,9 @@ import {
  */
 export const TEXT_ECHO = 'text.echo@1';
 
-export const textEcho: ICapability = {
+export const textEcho: ICapability<{ text: string }> = {
   id: TEXT_ECHO,
+  unit: 'character',
   normalize(raw) {
     const text = (raw as { text?: unknown } | null)?.text;
     if (typeof text !== 'string' || text.length === 0 || text.length > 1000) {
@@ -24,7 +26,7 @@ export const textEcho: ICapability = {
   describe: () => ({ example: { text: 'hello' } }),
 };
 
-export class TextEchoExecutor implements ICapabilityExecutor {
+export class TextEchoExecutor implements ICapabilityExecutor<{ text: string }, { text: string }> {
   readonly capability = TEXT_ECHO;
 
   constructor(
@@ -36,8 +38,7 @@ export class TextEchoExecutor implements ICapabilityExecutor {
     return this.available;
   }
 
-  async execute(request: unknown, signal: AbortSignal) {
-    const { text } = request as { text: string };
+  async execute({ text }: { text: string }, signal: AbortSignal) {
     if (this.delayMs > 0) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, this.delayMs);
@@ -46,12 +47,11 @@ export class TextEchoExecutor implements ICapabilityExecutor {
     }
     if (signal.aborted) {
       throw new ExecutionError('cancelled', 'Stopped', {
-        units: 1,
-        detail: {},
-        status: 'reported',
+        usage: { units: 1, detail: {}, status: 'reported' },
       });
     }
-    if (text === 'fail') throw new ExecutionError('failed', 'Asked to fail');
+    if (text === 'fail')
+      throw new ExecutionError('failed', 'Asked to fail', { reason: 'text.echo/asked' });
     return {
       result: { text },
       usage: {
@@ -64,5 +64,5 @@ export class TextEchoExecutor implements ICapabilityExecutor {
 }
 
 export function textEchoBinding(delayMs = 0, available = true): ICapabilityBinding {
-  return { capability: textEcho, executor: new TextEchoExecutor(delayMs, available) };
+  return defineBinding(textEcho, new TextEchoExecutor(delayMs, available)) as ICapabilityBinding;
 }

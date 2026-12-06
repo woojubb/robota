@@ -2,7 +2,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import type { ICapabilityBinding, IRecordStorage } from '../application/ports.js';
-import { ServerClient } from '../client/client.js';
+import { PlatformClient } from '../client/client.js';
 import { createStandaloneHost } from '../hosts/standalone.js';
 import type { TClock } from '../kernel/clock.js';
 import { serveFetch } from '../node/serve.js';
@@ -11,7 +11,7 @@ import { textEchoBinding } from './toy.js';
 export const OPERATOR = 'operator-token-for-tests';
 
 export interface IHarness {
-  client: ServerClient;
+  client: PlatformClient;
   baseUrl: string;
   host: ReturnType<typeof createStandaloneHost>;
   close(): Promise<void>;
@@ -27,18 +27,18 @@ export async function startHarness(
 ): Promise<IHarness> {
   const host = createStandaloneHost({
     capabilities: options.capabilities ?? [textEchoBinding(20)],
-    operatorToken: OPERATOR,
+    operatorTokens: [OPERATOR],
     ...(options.storage ? { storage: options.storage } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.heartbeatMs ? { heartbeatMs: options.heartbeatMs } : {}),
   });
-  const server: Server = await serveFetch((req) => host.gateway.fetch(req), {
+  const server: Server = await serveFetch((req) => host.fetch(req), {
     port: 0,
     bind: '127.0.0.1',
   });
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    client: new ServerClient({ baseUrl, token: OPERATOR }),
+    client: new PlatformClient({ baseUrl, token: OPERATOR }),
     baseUrl,
     host,
     close: () => new Promise((resolve) => server.close(() => resolve())),

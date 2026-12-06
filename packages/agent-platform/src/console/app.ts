@@ -1,5 +1,5 @@
 /** The web console. It talks to the server only through the typed client, like any other caller. */
-import { ServerApiError, ServerClient } from '../client/client.js';
+import { PlatformApiError, PlatformClient } from '../client/client.js';
 import type { IKeyView, IProjectView } from '../contracts/index.js';
 
 type Child = Node | string;
@@ -24,7 +24,7 @@ function byId<T extends HTMLElement>(id: string): T {
 }
 
 const state: {
-  client?: ServerClient;
+  client?: PlatformClient;
   project?: IProjectView;
   tryKey: Map<string, string>;
   examples: Record<string, string>;
@@ -44,7 +44,9 @@ async function guard(action: () => Promise<void>): Promise<void> {
     await action();
   } catch (error) {
     say(
-      error instanceof ServerApiError ? `${error.code}: ${error.message}` : 'Something went wrong',
+      error instanceof PlatformApiError
+        ? `${error.code}: ${error.message}`
+        : 'Something went wrong',
       true,
     );
   }
@@ -90,7 +92,7 @@ async function loadProjects(): Promise<void> {
 async function openProject(id: string): Promise<void> {
   const client = state.client;
   if (!client) return;
-  const [project, keys, usage, runs] = await Promise.all([
+  const [project, keys, usage, page] = await Promise.all([
     client.getProject(id),
     client.listKeys(id),
     client.projectUsage(id),
@@ -103,14 +105,17 @@ async function openProject(id: string): Promise<void> {
   byId<HTMLInputElement>('limit-concurrent').value = String(project.limits.maxConcurrentRuns);
   byId<HTMLInputElement>('limit-daily').value = String(project.limits.dailyUnitLimit);
   byId('usage').textContent =
-    `Today (${usage.day} UTC): ${usage.units} of ${usage.dailyUnitLimit} units, ${usage.runs} runs`;
+    `Today (${usage.day} UTC), limit ${usage.dailyUnitLimit} units per capability: ` +
+    (Object.entries(usage.capabilities)
+      .map(([id, totals]) => `${id} ${totals.units} units in ${totals.runs} runs`)
+      .join(', ') || 'no runs yet');
   const toggle = byId<HTMLButtonElement>('toggle-status');
   toggle.textContent = project.status === 'active' ? 'Suspend project' : 'Resume project';
   toggle.className = project.status === 'active' ? 'danger' : 'secondary';
   byId<HTMLInputElement>('try-key').value = state.tryKey.get(id) ?? '';
   renderKeys(keys);
   byId('runs').replaceChildren(
-    ...runs.map((run) =>
+    ...page.runs.map((run) =>
       el(
         'tr',
         {},
@@ -163,7 +168,7 @@ byId<HTMLFormElement>('connect').addEventListener('submit', (event) => {
   event.preventDefault();
   void guard(async () => {
     const token = byId<HTMLInputElement>('operator-token').value;
-    state.client = new ServerClient({ baseUrl: location.origin, token });
+    state.client = new PlatformClient({ baseUrl: location.origin, token });
     const capabilities = await state.client.capabilities();
     byId('capabilities').textContent =
       `Contract ${capabilities.contract} · capabilities: ${capabilities.capabilities.map((capability) => capability.id).join(', ')}`;
@@ -180,7 +185,7 @@ byId<HTMLFormElement>('connect').addEventListener('submit', (event) => {
     state.examples = Object.fromEntries(
       capabilities.capabilities.map((capability) => [
         capability.id,
-        JSON.stringify(capability.example ?? {}, null, 2),
+        JSON.stringify(capability.detail.example ?? {}, null, 2),
       ]),
     );
     byId<HTMLTextAreaElement>('try-input').value = state.examples[select.value] ?? '{}';

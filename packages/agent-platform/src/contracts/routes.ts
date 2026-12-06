@@ -1,9 +1,10 @@
-/** One declaration of every route: the gateway binds handlers to it and the client builds URLs from it. */
+/** One declaration of every public route: gateways bind handlers to it and clients build URLs from it. */
 export type TRouteAuth = 'none' | 'operator' | 'project';
 export interface IRoute {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   /** `:name` segments are parameters. */
   pattern: string;
+  /** Which principal may call it; an authorizer may narrow this further. */
   auth: TRouteAuth;
 }
 
@@ -13,11 +14,15 @@ const route = (method: IRoute['method'], pattern: string, auth: TRouteAuth): IRo
   auth,
 });
 
-export const ROUTES = {
+/** Liveness, readiness and discovery. */
+export const SYSTEM_ROUTES = {
   health: route('GET', '/healthz', 'none'),
   ready: route('GET', '/readyz', 'none'),
   capabilities: route('GET', '/v1/capabilities', 'none'),
+} as const satisfies Record<string, IRoute>;
 
+/** Operating the service: projects, keys, limits, usage and the event log. */
+export const MANAGEMENT_ROUTES = {
   projectList: route('GET', '/v1/projects', 'operator'),
   projectCreate: route('POST', '/v1/projects', 'operator'),
   projectGet: route('GET', '/v1/projects/:projectId', 'operator'),
@@ -29,13 +34,18 @@ export const ROUTES = {
   keyRevoke: route('DELETE', '/v1/projects/:projectId/keys/:keyId', 'operator'),
   projectUsage: route('GET', '/v1/projects/:projectId/usage', 'operator'),
   projectRuns: route('GET', '/v1/projects/:projectId/runs', 'operator'),
+  eventList: route('GET', '/v1/events', 'operator'),
+} as const satisfies Record<string, IRoute>;
 
+/** What a project's backend calls with its key. */
+export const RUN_ROUTES = {
   usage: route('GET', '/v1/usage', 'project'),
   runPut: route('PUT', '/v1/runs/:runId', 'project'),
   runGet: route('GET', '/v1/runs/:runId', 'project'),
   runCancel: route('POST', '/v1/runs/:runId/cancel', 'project'),
 } as const satisfies Record<string, IRoute>;
 
+export const ROUTES = { ...SYSTEM_ROUTES, ...MANAGEMENT_ROUTES, ...RUN_ROUTES } as const;
 export type TRouteName = keyof typeof ROUTES;
 
 export function pathFor(route: IRoute, params: Record<string, string> = {}): string {

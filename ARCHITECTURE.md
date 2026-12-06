@@ -163,7 +163,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-telemetry-otel`, `agent-provider`, `agent-transport`,
   `product-config`,
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`,
-  `agent-tools`, `agent-framework`, `agent-product`
+  `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`
 - **Browser (DOM)**: `agent-ui-web`, `agent-gui-web`, `personal-gui-web` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,

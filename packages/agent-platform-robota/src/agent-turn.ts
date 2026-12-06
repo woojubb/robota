@@ -1,4 +1,4 @@
-import { DomainError, type ICapability } from '@robota-sdk/agent-platform';
+import { DomainError, type ICapability, type ICapabilityOffer } from '@robota-sdk/agent-platform';
 import { z } from 'zod';
 
 /** One agent turn over text, on a model the operator offers. A unit is one token. */
@@ -37,12 +37,15 @@ export interface IAgentTurnOptions {
   defaultModel: string;
 }
 
-export function createAgentTurnCapability(options: IAgentTurnOptions): ICapability {
+export function createAgentTurnCapability(
+  options: IAgentTurnOptions,
+): ICapability<IAgentTurnRunRequest> {
   if (!options.models.includes(options.defaultModel)) {
     throw new Error('The default model must be one of the offered models');
   }
   return {
     id: AGENT_TURN,
+    unit: 'token',
     normalize(raw: unknown): IAgentTurnRunRequest {
       const parsed = requestSchema.safeParse(raw);
       if (!parsed.success) {
@@ -66,5 +69,19 @@ export function createAgentTurnCapability(options: IAgentTurnOptions): ICapabili
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       example: { input: 'Say hello in one sentence.' },
     }),
+  };
+}
+
+/**
+ * `agent.turn@1` as a gateway offers it when the executor runs elsewhere: the gateway needs only to know
+ * whether an executor with a credential is configured.
+ */
+export function agentTurnOffer(
+  options: IAgentTurnOptions,
+  isAvailable: () => boolean,
+): ICapabilityOffer {
+  return {
+    capability: createAgentTurnCapability(options) as ICapabilityOffer['capability'],
+    isAvailable,
   };
 }

@@ -1,29 +1,57 @@
-import type { TRouteAuth } from '../contracts/index.js';
 import { DomainError } from '../kernel/errors.js';
 import { secretsEqual } from '../kernel/ids.js';
-import type { IDirectory } from './faces.js';
-import type { IAuthenticator, TPrincipal } from './ports.js';
+import type { IAccess, IAuthenticator, IAuthorizer, TPrincipal } from './ports.js';
+import type { IDirectory } from './services.js';
 
-/** The default authenticator: one operator token, and project keys resolved by the directory. */
+function bearer(req: Request): string | undefined {
+  return /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1];
+}
+
+/** The default authenticator: bearer operator tokens (several, for rotation) and project keys. */
 export class KeyAuthenticator implements IAuthenticator {
   constructor(
     private readonly directory: Pick<IDirectory, 'resolveKey'>,
-    private readonly operatorToken: string,
+    private readonly operatorTokens: readonly string[],
   ) {
-    if (operatorToken.length < 16)
-      throw new Error('The operator token must be at least 16 characters');
+    if (operatorTokens.length === 0 || operatorTokens.some((token) => token.length < 16)) {
+      throw new Error('Operator tokens must be given and at least 16 characters long');
+    }
   }
 
-  async authenticate(authorization: string | null, required: TRouteAuth): Promise<TPrincipal> {
-    if (required === 'none') return { kind: 'anonymous' };
-    const secret = /^Bearer (\S+)$/.exec(authorization ?? '')?.[1];
-    if (required === 'operator') {
-      if (secret && (await secretsEqual(secret, this.operatorToken)))
-        return { kind: 'operator', subject: 'operator' };
-      throw new DomainError('unauthenticated', 'Operator credential required');
+  async authenticate(req: Request): Promise<TPrincipal> {
+    const secret = bearer(req);
+    if (!secret) return { kind: 'anonymous' };
+    for (const token of this.operatorTokens) {
+      if (await secretsEqual(secret, token))
+        return { kind: 'operator', subject: 'operator', claims: {} };
     }
-    const resolved = secret ? await this.directory.resolveKey(secret) : undefined;
-    if (!resolved) throw new DomainError('unauthenticated', 'Invalid API key');
-    return { kind: 'project', ...resolved };
+    const resolved = await this.directory.resolveKey(secret);
+    if (!resolved) throw new DomainError('unauthenticated', 'Invalid credential');
+    return {
+      kind: 'project',
+      project: resolved.project,
+      keyId: resolved.key.id,
+      subject: `key:${resolved.key.id}`,
+      claims: {},
+    };
   }
 }
+
+/** The default authorizer: a route's required principal, and a project only for its own project. */
+export const routeAuthorizer: IAuthorizer = {
+  async authorize(principal: TPrincipal, access: IAccess) {
+    if (access.auth === 'none') return;
+    if (principal.kind === 'anonymous')
+      throw new DomainError('unauthenticated', 'A credential is required');
+    if (access.auth === 'operator' && principal.kind !== 'operator') {
+      throw new DomainError('forbidden', 'This route is for operators');
+    }
+    if (access.auth === 'project') {
+      if (principal.kind !== 'project')
+        throw new DomainError('forbidden', 'This route is for project keys');
+      if (access.projectId !== undefined && access.projectId !== principal.project.id) {
+        throw new DomainError('forbidden', 'Not your project');
+      }
+    }
+  },
+};

@@ -1,95 +1,105 @@
-import { DEFAULT_LIMITS, type ILimits } from '../contracts/index.js';
+import { DEFAULT_LIMITS } from '../contracts/defaults.js';
+import type { ILimits } from '../contracts/index.js';
 import type { IApiKey, IProject } from '../domain/records.js';
 import { systemClock, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newApiKeySecret, newKeyId, newProjectId, sha256Hex } from '../kernel/ids.js';
-import type { IDirectory } from './faces.js';
-import type { IRecordStorage } from './ports.js';
+import type { IDirectoryOptions, IDirectoryRecords, ITransactional } from './ports.js';
+import type { IDirectory } from './services.js';
 
 export class Directory implements IDirectory {
+  private readonly keyPrefix: string;
+  private readonly defaultLimits: ILimits;
+  private readonly newProjectId: () => string;
+
   constructor(
-    private readonly storage: IRecordStorage,
+    private readonly storage: ITransactional<IDirectoryRecords>,
     private readonly clock: TClock = systemClock,
-  ) {}
+    options: IDirectoryOptions = {},
+  ) {
+    this.keyPrefix = options.keyPrefix ?? 'sk_';
+    this.defaultLimits = options.defaultLimits ?? DEFAULT_LIMITS;
+    this.newProjectId = options.newProjectId ?? newProjectId;
+  }
 
   async createProject(name: string, limits?: Partial<ILimits>): Promise<IProject> {
     const project: IProject = {
-      id: newProjectId(),
+      id: this.newProjectId(),
       name,
       status: 'active',
-      limits: { ...DEFAULT_LIMITS, ...limits },
+      limits: { ...this.defaultLimits, ...limits },
       createdAt: this.clock().toISOString(),
     };
-    this.storage.transaction((tx) => tx.putProject(project));
+    await this.storage.transaction((tx) => tx.putProject(project));
     return project;
   }
 
-  async listProjects(): Promise<IProject[]> {
+  listProjects(): Promise<IProject[]> {
     return this.storage.transaction((tx) => tx.listProjects());
   }
 
-  async getProject(id: string): Promise<IProject> {
-    return this.storage.transaction((tx) => requireProject(tx.getProject(id)));
+  getProject(id: string): Promise<IProject> {
+    return this.storage.transaction(async (tx) => requireProject(await tx.getProject(id)));
   }
 
-  async setLimits(id: string, limits: Partial<ILimits>): Promise<IProject> {
-    return this.storage.transaction((tx) => {
-      const project = requireProject(tx.getProject(id));
+  setLimits(id: string, limits: Partial<ILimits>): Promise<IProject> {
+    return this.storage.transaction(async (tx) => {
+      const project = requireProject(await tx.getProject(id));
       const next = { ...project, limits: { ...project.limits, ...limits } };
-      tx.putProject(next);
+      await tx.putProject(next);
       return next;
     });
   }
 
-  async setStatus(id: string, status: IProject['status']): Promise<IProject> {
-    return this.storage.transaction((tx) => {
-      const next = { ...requireProject(tx.getProject(id)), status };
-      tx.putProject(next);
+  setStatus(id: string, status: IProject['status']): Promise<IProject> {
+    return this.storage.transaction(async (tx) => {
+      const next = { ...requireProject(await tx.getProject(id)), status };
+      await tx.putProject(next);
       return next;
     });
   }
 
   async issueKey(projectId: string, label: string): Promise<{ key: IApiKey; secret: string }> {
-    const secret = newApiKeySecret();
+    const secret = newApiKeySecret(this.keyPrefix);
     const key: IApiKey = {
       id: newKeyId(),
       projectId,
       label,
       digest: await sha256Hex(secret),
-      prefix: secret.slice(0, 8),
+      prefix: secret.slice(0, this.keyPrefix.length + 5),
       createdAt: this.clock().toISOString(),
     };
-    this.storage.transaction((tx) => {
-      requireProject(tx.getProject(projectId));
-      tx.putKey(key);
+    await this.storage.transaction(async (tx) => {
+      requireProject(await tx.getProject(projectId));
+      await tx.putKey(key);
     });
     return { key, secret };
   }
 
-  async listKeys(projectId: string): Promise<IApiKey[]> {
-    return this.storage.transaction((tx) => {
-      requireProject(tx.getProject(projectId));
+  listKeys(projectId: string): Promise<IApiKey[]> {
+    return this.storage.transaction(async (tx) => {
+      requireProject(await tx.getProject(projectId));
       return tx.listKeys(projectId);
     });
   }
 
-  async revokeKey(projectId: string, keyId: string): Promise<IApiKey> {
-    return this.storage.transaction((tx) => {
-      const key = tx.getKey(projectId, keyId);
+  revokeKey(projectId: string, keyId: string): Promise<IApiKey> {
+    return this.storage.transaction(async (tx) => {
+      const key = await tx.getKey(projectId, keyId);
       if (!key) throw new DomainError('not_found', 'Key not found');
       if (key.revokedAt !== undefined) return key;
       const revoked = { ...key, revokedAt: this.clock().toISOString() };
-      tx.putKey(revoked);
+      await tx.putKey(revoked);
       return revoked;
     });
   }
 
   async resolveKey(secret: string): Promise<{ project: IProject; key: IApiKey } | undefined> {
     const digest = await sha256Hex(secret);
-    return this.storage.transaction((tx) => {
-      const key = tx.findKeyByDigest(digest);
+    return this.storage.transaction(async (tx) => {
+      const key = await tx.findKeyByDigest(digest);
       if (!key || key.revokedAt !== undefined) return undefined;
-      const project = tx.getProject(key.projectId);
+      const project = await tx.getProject(key.projectId);
       return project ? { project, key } : undefined;
     });
   }

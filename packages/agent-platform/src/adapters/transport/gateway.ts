@@ -1,49 +1,65 @@
+import { routeAuthorizer } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
-import type { IDirectory, IRunIntake, IRunRecovery } from '../../application/faces.js';
 import type {
   IAuthenticator,
-  IRunDispatcher,
+  IAuthorizer,
   TPrincipal,
   TReportError,
 } from '../../application/ports.js';
+import type { RunService } from '../../application/run-service.js';
+import type { IDirectory, IRunEvents, IRunIntake } from '../../application/services.js';
+import type { ISweeper } from '../../application/sweeper.js';
 import {
   CONTRACT_VERSION,
-  KEY_ID_PATTERN,
-  PROJECT_ID_PATTERN,
-  ROUTES,
-  RUN_ID_PATTERN,
-  TERMINAL_RUN_STATUSES,
+  ID_PATTERN,
+  MANAGEMENT_ROUTES,
+  RUN_ROUTES,
+  SYSTEM_ROUTES,
   matchRoute,
   type ICapabilitiesView,
+  type IEventPage,
   type IRoute,
+  type IRunPage,
   type TRouteName,
 } from '../../contracts/index.js';
 import {
-  createProjectBodySchema,
-  issueKeyBodySchema,
-  submitRunBodySchema,
-  updateLimitsBodySchema,
+  parseCreateProject,
+  parseIssueKey,
+  parseLimits,
+  parseSubmitRun,
 } from '../../contracts/schemas.js';
 import { DomainError } from '../../kernel/errors.js';
-import { sha256Hex, stableStringify } from '../../kernel/ids.js';
 import type { TAssets } from './assets.js';
-import { failure, failureFrom, json, readJson } from './http.js';
-import { issuedKeyView, keyView, projectView, runView, usageView } from './views.js';
+import { failure, failureFrom, json, readJson, MAX_BODY_BYTES } from './http.js';
+import {
+  capabilityView,
+  issuedKeyView,
+  keyView,
+  projectView,
+  runView,
+  usageView,
+} from './views.js';
 
 export interface IGatewayDeps {
   directory: IDirectory;
   intake: IRunIntake;
-  recovery: IRunRecovery;
-  dispatcher: IRunDispatcher;
-  authenticator: IAuthenticator;
+  events: IRunEvents;
+  runs: RunService;
   capabilities: CapabilityRegistry;
+  authenticator: IAuthenticator;
+  /** Defaults to each route's required principal, with a project limited to its own project. */
+  authorizer?: IAuthorizer;
+  /** Run traffic triggers a rate-limited recovery sweep, for deployments without a timer. */
+  sweeper?: ISweeper;
   /** Resolves when the data behind the gateway answers; without it readiness equals liveness. */
   ready?: () => Promise<void>;
   assets?: TAssets;
-  /** Receives failures the caller only sees as `internal`. */
   report?: TReportError;
-  /** Minimum time between recovery sweeps that traffic triggers. */
-  sweepEveryMs?: number;
+  /** A prefix the gateway is mounted under, such as `/platform`. */
+  basePath?: string;
+  /** Route groups to serve; both by default. A deployment can expose management on another host. */
+  routes?: { management?: boolean; runs?: boolean };
+  maxBodyBytes?: number;
 }
 
 interface IContext {
@@ -55,183 +71,175 @@ interface IContext {
 type THandler = (ctx: IContext) => Promise<Response> | Response;
 
 const WAIT_MAX_SECONDS = 25;
+const PAGE = 25;
 
-export interface IGateway {
-  fetch(req: Request): Promise<Response>;
-  /** Dispatch lost runs again and settle abandoned ones; called by a timer and, rate-limited, by traffic. */
-  sweep(): Promise<void>;
-}
-
-export function createGateway(deps: IGatewayDeps): IGateway {
-  const sweepEveryMs = deps.sweepEveryMs ?? 30_000;
-  let lastSweep = 0;
-
-  const sweep = async (): Promise<void> => {
-    const { redispatch } = await deps.recovery.recover(50);
-    for (const ref of redispatch) deps.dispatcher.dispatch(ref);
+/** The public HTTP surface: it parses, authorizes and renders; every rule lives in the services it calls. */
+export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Response> {
+  const authorizer = deps.authorizer ?? routeAuthorizer;
+  const maxBodyBytes = deps.maxBodyBytes ?? MAX_BODY_BYTES;
+  const body = (ctx: IContext) => readJson(ctx.req, maxBodyBytes);
+  const id = (ctx: IContext, name: string): string => {
+    const value = ctx.params[name] ?? '';
+    if (!ID_PATTERN.test(value)) throw new DomainError('not_found', 'Not found');
+    return value;
   };
-  const sweepIfDue = (): void => {
-    if (Date.now() - lastSweep < sweepEveryMs) return;
-    lastSweep = Date.now();
-    void sweep().catch((error: unknown) => deps.report?.(error, 'recovery'));
+  const project = (ctx: IContext) => {
+    if (ctx.principal.kind !== 'project')
+      throw new DomainError('forbidden', 'This route is for project keys');
+    return ctx.principal.project;
   };
-
-  const projectId = ({ params }: IContext): string => {
-    const id = params.projectId ?? '';
-    if (!PROJECT_ID_PATTERN.test(id)) throw new DomainError('not_found', 'Project not found');
-    return id;
-  };
-  const runId = ({ params }: IContext): string => {
-    const id = params.runId ?? '';
-    if (!RUN_ID_PATTERN.test(id)) throw new DomainError('invalid_request', 'Invalid run id');
-    return id;
-  };
-  const caller = ({ principal }: IContext) => {
-    if (principal.kind !== 'project') throw new DomainError('unauthenticated', 'API key required');
-    return principal;
+  const number = (url: URL, name: string, fallback: number): number => {
+    const value = Number(url.searchParams.get(name) ?? fallback);
+    return Number.isFinite(value) ? value : fallback;
   };
 
-  const handlers: Record<TRouteName, THandler> = {
+  const system: Record<keyof typeof SYSTEM_ROUTES, THandler> = {
     health: () => json(200, { ok: true }),
     ready: async () => {
       await deps.ready?.();
       return json(200, {
         ok: true,
         capabilities: Object.fromEntries(
-          deps.capabilities.list().map((offer) => [offer.capability.id, offer.isAvailable()]),
+          deps.capabilities.list().map((o) => [o.capability.id, o.isAvailable()]),
         ),
       });
     },
     capabilities: () => {
       const view: ICapabilitiesView = {
         contract: CONTRACT_VERSION,
-        capabilities: deps.capabilities.list().map((offer) => ({
-          ...offer.capability.describe(),
-          id: offer.capability.id,
-          available: offer.isAvailable(),
-        })),
+        capabilities: deps.capabilities.list().map(capabilityView),
       };
       return json(200, view);
     },
+  };
 
+  const management: Record<keyof typeof MANAGEMENT_ROUTES, THandler> = {
     projectList: async () =>
       json(200, { projects: (await deps.directory.listProjects()).map(projectView) }),
-    projectCreate: async ({ req }) => {
-      const body = createProjectBodySchema.safeParse(await readJson(req));
-      if (!body.success)
-        throw new DomainError('invalid_request', body.error.issues[0]?.message ?? 'invalid');
-      return json(
-        201,
-        projectView(await deps.directory.createProject(body.data.name, body.data.limits)),
-      );
+    projectCreate: async (ctx) => {
+      const input = parseCreateProject(await body(ctx));
+      return json(201, projectView(await deps.directory.createProject(input.name, input.limits)));
     },
     projectGet: async (ctx) =>
-      json(200, projectView(await deps.directory.getProject(projectId(ctx)))),
-    projectSetLimits: async (ctx) => {
-      const body = updateLimitsBodySchema.safeParse(await readJson(ctx.req));
-      if (!body.success)
-        throw new DomainError('invalid_request', body.error.issues[0]?.message ?? 'invalid');
-      return json(200, projectView(await deps.directory.setLimits(projectId(ctx), body.data)));
-    },
+      json(200, projectView(await deps.directory.getProject(id(ctx, 'projectId')))),
+    projectSetLimits: async (ctx) =>
+      json(
+        200,
+        projectView(
+          await deps.directory.setLimits(id(ctx, 'projectId'), parseLimits(await body(ctx))),
+        ),
+      ),
     projectSuspend: async (ctx) =>
-      json(200, projectView(await deps.directory.setStatus(projectId(ctx), 'suspended'))),
+      json(200, projectView(await deps.directory.setStatus(id(ctx, 'projectId'), 'suspended'))),
     projectResume: async (ctx) =>
-      json(200, projectView(await deps.directory.setStatus(projectId(ctx), 'active'))),
+      json(200, projectView(await deps.directory.setStatus(id(ctx, 'projectId'), 'active'))),
     keyIssue: async (ctx) => {
-      const body = issueKeyBodySchema.safeParse(await readJson(ctx.req));
-      if (!body.success)
-        throw new DomainError('invalid_request', body.error.issues[0]?.message ?? 'invalid');
-      const { key, secret } = await deps.directory.issueKey(projectId(ctx), body.data.label);
+      const { key, secret } = await deps.directory.issueKey(
+        id(ctx, 'projectId'),
+        parseIssueKey(await body(ctx)).label,
+      );
       return json(201, issuedKeyView(key, secret));
     },
     keyList: async (ctx) =>
-      json(200, { keys: (await deps.directory.listKeys(projectId(ctx))).map(keyView) }),
-    keyRevoke: async (ctx) => {
-      const keyId = ctx.params.keyId ?? '';
-      if (!KEY_ID_PATTERN.test(keyId)) throw new DomainError('not_found', 'Key not found');
-      return json(200, keyView(await deps.directory.revokeKey(projectId(ctx), keyId)));
-    },
+      json(200, { keys: (await deps.directory.listKeys(id(ctx, 'projectId'))).map(keyView) }),
+    keyRevoke: async (ctx) =>
+      json(200, keyView(await deps.directory.revokeKey(id(ctx, 'projectId'), id(ctx, 'keyId')))),
     projectUsage: async (ctx) => {
-      const project = await deps.directory.getProject(projectId(ctx));
-      return json(200, usageView(project, await deps.intake.usage(project.id)));
+      const found = await deps.directory.getProject(id(ctx, 'projectId'));
+      return json(200, usageView(found, await deps.intake.usage(found.id)));
     },
     projectRuns: async (ctx) => {
-      const project = await deps.directory.getProject(projectId(ctx));
-      return json(200, { runs: (await deps.intake.list(project.id, 25)).map(runView) });
+      const found = await deps.directory.getProject(id(ctx, 'projectId'));
+      const before = ctx.url.searchParams.get('before');
+      const page = await deps.intake.list(found.id, {
+        limit: number(ctx.url, 'limit', PAGE),
+        ...(before ? { before } : {}),
+      });
+      const view: IRunPage = {
+        runs: page.runs.map(runView),
+        ...(page.next ? { next: page.next } : {}),
+      };
+      return json(200, view);
     },
+    eventList: async (ctx) => {
+      const page: IEventPage = await deps.events.readEvents(
+        number(ctx.url, 'after', 0),
+        number(ctx.url, 'limit', 100),
+      );
+      return json(200, page);
+    },
+  };
 
+  const runs: Record<keyof typeof RUN_ROUTES, THandler> = {
     usage: async (ctx) => {
-      const { project } = caller(ctx);
-      return json(200, usageView(project, await deps.intake.usage(project.id)));
+      const own = project(ctx);
+      return json(200, usageView(own, await deps.intake.usage(own.id)));
     },
     runPut: async (ctx) => {
-      const { project } = caller(ctx);
-      const id = runId(ctx);
-      const body = submitRunBodySchema.safeParse(await readJson(ctx.req));
-      if (!body.success)
-        throw new DomainError('invalid_request', body.error.issues[0]?.message ?? 'invalid');
-      const capability = deps.capabilities.requireAvailable(body.data.capability);
-      const request = capability.normalize(body.data.request);
-      const { run, created } = await deps.intake.admit({
-        projectId: project.id,
-        runId: id,
-        capability: capability.id,
-        request,
-        requestDigest: await sha256Hex(stableStringify([capability.id, request])),
-      });
-      if (created) deps.dispatcher.dispatch({ projectId: project.id, runId: id });
-      sweepIfDue();
+      deps.sweeper?.sweepIfDue();
+      const { run, created } = await deps.runs.submit(
+        project(ctx),
+        ctx.params.runId ?? '',
+        parseSubmitRun(await body(ctx)),
+      );
       return json(created ? 202 : 200, runView(run));
     },
     runGet: async (ctx) => {
-      const { project } = caller(ctx);
-      const id = runId(ctx);
-      sweepIfDue();
-      const waitSeconds = Math.min(
-        Number(ctx.url.searchParams.get('wait') ?? 0) || 0,
-        WAIT_MAX_SECONDS,
+      deps.sweeper?.sweepIfDue();
+      const wait = Math.min(Math.max(0, number(ctx.url, 'wait', 0)), WAIT_MAX_SECONDS);
+      return json(
+        200,
+        runView(await deps.runs.observe(project(ctx).id, ctx.params.runId ?? '', wait * 1000)),
       );
-      const deadline = Date.now() + waitSeconds * 1000;
-      for (;;) {
-        const run = await deps.intake.get(project.id, id);
-        if (!run) throw new DomainError('not_found', 'Run not found');
-        if (TERMINAL_RUN_STATUSES.includes(run.status) || Date.now() >= deadline)
-          return json(200, runView(run));
-        await new Promise((resolve) => setTimeout(resolve, 500));
-      }
     },
-    runCancel: async (ctx) => {
-      const { project } = caller(ctx);
-      const run = await deps.intake.cancel(project.id, runId(ctx));
-      if (!run) throw new DomainError('not_found', 'Run not found');
-      return json(200, runView(run));
-    },
+    runCancel: async (ctx) =>
+      json(200, runView(await deps.runs.cancel(project(ctx).id, ctx.params.runId ?? ''))),
   };
 
-  const routes = Object.entries(ROUTES) as [TRouteName, IRoute][];
+  const table: [TRouteName, IRoute, THandler][] = [
+    ...entries(SYSTEM_ROUTES, system),
+    ...(deps.routes?.management === false ? [] : entries(MANAGEMENT_ROUTES, management)),
+    ...(deps.routes?.runs === false ? [] : entries(RUN_ROUTES, runs)),
+  ];
+  const basePath = (deps.basePath ?? '').replace(/\/$/, '');
 
-  return {
-    sweep,
-    async fetch(req: Request): Promise<Response> {
-      try {
-        const url = new URL(req.url);
-        if (req.method === 'GET' && deps.assets) {
-          const asset = await deps.assets(url.pathname);
-          if (asset) return asset;
-        }
-        for (const [name, route] of routes) {
-          const params = matchRoute(route, req.method, url.pathname);
-          if (!params) continue;
-          const principal = await deps.authenticator.authenticate(
-            req.headers.get('authorization'),
-            route.auth,
-          );
-          return await handlers[name]({ req, url, params, principal });
-        }
+  return async (req: Request): Promise<Response> => {
+    try {
+      const url = new URL(req.url);
+      if (basePath && !url.pathname.startsWith(basePath))
         return failure('not_found', 'Unknown route');
-      } catch (error) {
-        return failureFrom(error, (cause) => deps.report?.(cause, 'gateway'));
+      const path = url.pathname.slice(basePath.length) || '/';
+      if (req.method === 'GET' && deps.assets) {
+        const asset = await deps.assets(path);
+        if (asset) return asset;
       }
-    },
+      for (const [name, route, handler] of table) {
+        const params = matchRoute(route, req.method, path);
+        if (!params) continue;
+        const principal = await deps.authenticator.authenticate(req);
+        const projectId =
+          params.projectId ?? (principal.kind === 'project' ? principal.project.id : undefined);
+        await authorizer.authorize(principal, {
+          route: name,
+          auth: route.auth,
+          ...(projectId ? { projectId } : {}),
+        });
+        return await handler({ req, url, params, principal });
+      }
+      return failure('not_found', 'Unknown route');
+    } catch (error) {
+      return failureFrom(error, (cause) => deps.report?.(cause, 'gateway'));
+    }
   };
+}
+
+function entries<K extends string>(
+  routes: Record<K, IRoute>,
+  handlers: Record<K, THandler>,
+): [TRouteName, IRoute, THandler][] {
+  return (Object.keys(routes) as K[]).map((name) => [
+    name as unknown as TRouteName,
+    routes[name],
+    handlers[name],
+  ]);
 }

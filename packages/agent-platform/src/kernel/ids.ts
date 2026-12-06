@@ -1,6 +1,4 @@
 /** Ids, digests and constant-time comparison on web-standard crypto only, so every layer runs on any runtime. */
-export const API_KEY_PREFIX = 'rk_';
-
 const ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 const encoder = new TextEncoder();
 
@@ -22,7 +20,7 @@ function base64Url(bytes: Uint8Array): string {
 
 export const newProjectId = (): string => `p_${randomLower(16)}`;
 export const newKeyId = (): string => `k_${randomLower(16)}`;
-export const newApiKeySecret = (): string => API_KEY_PREFIX + base64Url(randomBytes(32));
+export const newApiKeySecret = (prefix: string): string => prefix + base64Url(randomBytes(32));
 
 async function digest(value: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(value)));

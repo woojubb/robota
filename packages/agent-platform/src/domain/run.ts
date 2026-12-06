@@ -3,14 +3,14 @@
  * transition returns the next run, or undefined when it is not allowed from the current state. Nothing
  * here touches storage or time; callers pass the instant.
  */
-import type { IUsage } from '../contracts/index.js';
+import type { IRunError, IUsage } from '../contracts/index.js';
 import { addMs } from '../kernel/clock.js';
 import type { IRun } from './records.js';
 
 export interface ISettlement {
   status: 'succeeded' | 'failed' | 'cancelled';
   result?: unknown;
-  error?: { code: string; message: string };
+  error?: IRunError;
   usage?: IUsage;
 }
 

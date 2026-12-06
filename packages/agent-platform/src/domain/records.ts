@@ -1,12 +1,10 @@
-import type { ILimits, IUsage, TRunStatus } from '../contracts/index.js';
+import type { IProjectView, IRunError, IUsage, TRunStatus } from '../contracts/index.js';
 
-export interface IProject {
-  id: string;
-  name: string;
-  status: 'active' | 'suspended';
-  limits: ILimits;
-  createdAt: string;
-}
+/** The version of the stored record shapes; a store refuses data written by a newer version. */
+export const RECORD_SCHEMA_VERSION = 1;
+
+/** A project is exactly what the contract shows of it. */
+export type IProject = IProjectView;
 
 export interface IApiKey {
   id: string;
@@ -36,12 +34,13 @@ export interface IRun {
   startedAt?: string;
   finishedAt?: string;
   result?: unknown;
-  error?: { code: string; message: string };
+  error?: IRunError;
   usage?: IUsage;
   cancelRequested?: boolean;
   lease?: { owner: string; expiresAt: string };
 }
 
+/** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {
   units: number;
   runs: number;

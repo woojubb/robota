@@ -18,6 +18,17 @@
         "default": "./dist/index.cjs"
       }
     },
+    "./capability": {
+      "source": "./src/capability.ts",
+      "import": {
+        "types": "./dist/capability.d.ts",
+        "default": "./dist/capability.js"
+      },
+      "require": {
+        "types": "./dist/capability.d.cts",
+        "default": "./dist/capability.cjs"
+      }
+    },
     "./package.json": "./package.json"
   },
   "engines": {
@@ -36,6 +47,7 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
+    "@robota-sdk/agent-core": "workspace:^",
     "@robota-sdk/agent-platform": "workspace:^",
     "@robota-sdk/agent-product": "workspace:^",
     "@robota-sdk/agent-provider": "workspace:^",

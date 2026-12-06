@@ -1,3 +1,5 @@
+import type { IRunEvent } from '../contracts/index.js';
+import type { IRun, IRunRef } from '../domain/records.js';
 import {
   claim,
   heartbeat,
@@ -6,14 +8,21 @@ import {
   settle,
   type ISettlement,
 } from '../domain/run.js';
-import { checkAdmission } from '../domain/limits.js';
-import type { IRun, IRunRef } from '../domain/records.js';
 import { addMs, systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
-import type { IDayUsage, IRunExecution, IRunIntake, IRunRecovery } from './faces.js';
-import type { IRecordStorage, IRecordTx } from './ports.js';
+import { projectLimitsPolicy } from './admission.js';
+import type { IAdmissionPolicy, IRunRecords, ITransactional } from './ports.js';
+import type {
+  IAdmitInput,
+  IDayUsage,
+  IRunEvents,
+  IRunExecution,
+  IRunIntake,
+  IRunRecovery,
+} from './services.js';
 
 const MAX_LEASE_MS = 3_600_000;
+const MAX_PAGE = 100;
 
 function guardLease(owner: string, leaseMs: number): void {
   if (typeof owner !== 'string' || owner.length === 0 || owner.length > 128) {
@@ -24,55 +33,52 @@ function guardLease(owner: string, leaseMs: number): void {
   }
 }
 
-export interface ILedgerConfig {
+export interface ILedgerOptions {
+  clock?: TClock;
   /** A queued run older than this was probably never dispatched and is dispatched again. */
-  redispatchAfterMs: number;
+  redispatchAfterMs?: number;
+  admission?: IAdmissionPolicy;
 }
 
 /**
- * The one place that decides admission, claiming, settling and recovery. Storage adapters only
- * persist; every rule runs here, inside one storage transaction per operation.
+ * The one place that decides admission, claiming, settling and recovery, and that records each run's
+ * events. Storage adapters only persist; every rule runs here, inside one transaction per operation.
  */
-export class Ledger implements IRunIntake, IRunExecution, IRunRecovery {
-  constructor(
-    private readonly storage: IRecordStorage,
-    private readonly clock: TClock = systemClock,
-    private readonly config: ILedgerConfig = { redispatchAfterMs: 60_000 },
-  ) {}
+export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEvents {
+  private readonly clock: TClock;
+  private readonly redispatchAfterMs: number;
+  private readonly admission: IAdmissionPolicy;
 
-  async admit(input: {
-    projectId: string;
-    runId: string;
-    capability: string;
-    request: unknown;
-    requestDigest: string;
-  }): Promise<{ run: IRun; created: boolean }> {
+  constructor(
+    private readonly storage: ITransactional<IRunRecords>,
+    options: ILedgerOptions = {},
+  ) {
+    this.clock = options.clock ?? systemClock;
+    this.redispatchAfterMs = options.redispatchAfterMs ?? 60_000;
+    this.admission = options.admission ?? projectLimitsPolicy;
+  }
+
+  async admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }> {
     const now = this.clock().toISOString();
-    return this.storage.transaction((tx) => {
-      const project = tx.getProject(input.projectId);
+    return this.storage.transaction(async (tx) => {
+      const project = await tx.getProject(input.projectId);
       if (!project) throw new DomainError('not_found', 'Project not found');
       if (project.status !== 'active')
         throw new DomainError('project_suspended', 'This project is suspended');
-      const existing = tx.getRun(input.projectId, input.runId);
+      const existing = await tx.getRun(input.projectId, input.runId);
       if (existing) {
         if (existing.requestDigest !== input.requestDigest) {
           throw new DomainError('run_conflict', 'This run id was used with a different request');
         }
         return { run: existing, created: false };
       }
-      const refusal = checkAdmission({
-        activeRuns: tx.countActiveRuns(input.projectId),
-        unitsToday: tx.getDay(input.projectId, utcDay(now)).units,
-        limits: project.limits,
+      const refusal = await this.admission.check({
+        project,
+        capability: input.capability,
+        now,
+        records: tx,
       });
-      if (refusal) {
-        throw new DomainError(
-          'quota_exceeded',
-          refusal === 'concurrency'
-            ? 'Too many runs are active in this project'
-            : 'The daily limit of this project is reached',
-        );
-      }
+      if (refusal !== undefined) throw new DomainError('quota_exceeded', refusal);
       const run: IRun = {
         id: input.runId,
         projectId: input.projectId,
@@ -82,42 +88,59 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery {
         requestDigest: input.requestDigest,
         createdAt: now,
       };
-      tx.putRun(run);
+      await tx.putRun(run);
+      await tx.appendEvent(event('run.admitted', run, now));
       return { run, created: true };
     });
   }
 
-  async get(projectId: string, runId: string): Promise<IRun | undefined> {
+  get(projectId: string, runId: string): Promise<IRun | undefined> {
     return this.storage.transaction((tx) => tx.getRun(projectId, runId));
   }
 
-  async list(projectId: string, limit: number): Promise<IRun[]> {
-    return this.storage.transaction((tx) => tx.listRuns(projectId, limit));
+  async list(projectId: string, options: { limit: number; before?: string }) {
+    const limit = Math.min(Math.max(1, Math.trunc(options.limit)), MAX_PAGE);
+    const runs = await this.storage.transaction((tx) =>
+      tx.listRuns(projectId, {
+        limit: limit + 1,
+        ...(options.before ? { before: options.before } : {}),
+      }),
+    );
+    const page = runs.slice(0, limit);
+    const last = page.at(-1);
+    return runs.length > limit && last ? { runs: page, next: last.createdAt } : { runs: page };
   }
 
-  async cancel(projectId: string, runId: string): Promise<IRun | undefined> {
+  cancel(projectId: string, runId: string): Promise<IRun | undefined> {
     const now = this.clock().toISOString();
-    return this.storage.transaction((tx) => {
-      const run = tx.getRun(projectId, runId);
+    return this.storage.transaction(async (tx) => {
+      const run = await tx.getRun(projectId, runId);
       if (!run) return undefined;
       const next = requestCancel(run, now);
-      if (next !== run) tx.putRun(next);
+      if (next === run) return run;
+      await tx.putRun(next);
+      if (next.status === 'cancelled') await tx.appendEvent(event('run.finished', next, now));
       return next;
     });
   }
 
-  async usage(projectId: string): Promise<IDayUsage> {
+  usage(projectId: string): Promise<IDayUsage> {
     const day = utcDay(this.clock().toISOString());
-    return this.storage.transaction((tx) => ({ day, ...tx.getDay(projectId, day) }));
+    return this.storage.transaction(async (tx) => ({
+      day,
+      capabilities: await tx.listDay(projectId, day),
+    }));
   }
 
   async claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {
     guardLease(owner, leaseMs);
     const now = this.clock().toISOString();
-    return this.storage.transaction((tx) => {
-      const run = tx.getRun(ref.projectId, ref.runId);
+    return this.storage.transaction(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
       const next = run && claim(run, owner, now, leaseMs);
-      if (next) tx.putRun(next);
+      if (!next) return undefined;
+      await tx.putRun(next);
+      await tx.appendEvent(event('run.started', next, now));
       return next;
     });
   }
@@ -125,33 +148,33 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery {
   async heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {
     guardLease(owner, leaseMs);
     const now = this.clock().toISOString();
-    return this.storage.transaction((tx) => {
-      const run = tx.getRun(ref.projectId, ref.runId);
+    return this.storage.transaction(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
       const next = run && heartbeat(run, owner, now, leaseMs);
-      if (next) tx.putRun(next);
+      if (next) await tx.putRun(next);
       return next;
     });
   }
 
-  async settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined> {
+  settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined> {
     const now = this.clock().toISOString();
-    return this.storage.transaction((tx) => {
-      const run = tx.getRun(ref.projectId, ref.runId);
+    return this.storage.transaction(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
       const next = run && settle(run, owner, settlement, now);
-      return next ? this.record(tx, next, now) : undefined;
+      return next ? this.finish(tx, next, now) : undefined;
     });
   }
 
-  async recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number }> {
+  recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number }> {
     const now = this.clock().toISOString();
-    return this.storage.transaction((tx) => {
-      const redispatch = tx.queuedBefore(addMs(now, -this.config.redispatchAfterMs), limit);
+    return this.storage.transaction(async (tx) => {
+      const redispatch = await tx.queuedBefore(addMs(now, -this.redispatchAfterMs), limit);
       let interrupted = 0;
-      for (const ref of tx.leaseExpiredBefore(now, limit)) {
-        const run = tx.getRun(ref.projectId, ref.runId);
+      for (const ref of await tx.leaseExpiredBefore(now, limit)) {
+        const run = await tx.getRun(ref.projectId, ref.runId);
         const next = run && interrupt(run, now);
         if (next) {
-          this.record(tx, next, now);
+          await this.finish(tx, next, now);
           interrupted += 1;
         }
       }
@@ -159,15 +182,38 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery {
     });
   }
 
-  /** Persist a settled run and add what it consumed to its project's day counter. */
-  private record(tx: IRecordTx, run: IRun, now: string): IRun {
-    tx.putRun(run);
+  async readEvents(after: number, limit: number) {
+    const events = await this.storage.transaction((tx) =>
+      tx.readEvents(
+        Math.max(0, Math.trunc(after)),
+        Math.min(Math.max(1, Math.trunc(limit)), MAX_PAGE),
+      ),
+    );
+    return { events, next: events.at(-1)?.seq ?? after };
+  }
+
+  /** Persist a finished run, add its usage to its capability's day counter, and log it: all at once. */
+  private async finish(tx: IRunRecords, run: IRun, now: string): Promise<IRun> {
+    await tx.putRun(run);
     const day = utcDay(now);
-    const totals = tx.getDay(run.projectId, day);
-    tx.putDay(run.projectId, day, {
+    const totals = await tx.getDay(run.projectId, day, run.capability);
+    await tx.putDay(run.projectId, day, run.capability, {
       units: totals.units + (run.usage?.units ?? 0),
       runs: totals.runs + 1,
     });
+    await tx.appendEvent(event('run.finished', run, now));
     return run;
   }
+}
+
+function event(type: IRunEvent['type'], run: IRun, at: string): Omit<IRunEvent, 'seq'> {
+  return {
+    at,
+    type,
+    projectId: run.projectId,
+    runId: run.id,
+    capability: run.capability,
+    status: run.status,
+    ...(type === 'run.finished' && run.usage ? { usage: run.usage } : {}),
+  };
 }

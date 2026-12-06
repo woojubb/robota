@@ -52,6 +52,6 @@ describe('run worker', () => {
     await new RunWorker(ledger, [], { owner: 'w', leaseMs: 45_000, heartbeatMs: 1_000 }).runOnce(
       ref,
     );
-    expect((await ledger.get(project.id, ref.runId))?.error?.code).toBe('capability_unavailable');
+    expect((await ledger.get(project.id, ref.runId))?.error?.code).toBe('unavailable');
   });
 });

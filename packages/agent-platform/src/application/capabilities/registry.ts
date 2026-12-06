@@ -7,10 +7,14 @@ export class CapabilityRegistry {
   private readonly byId = new Map<string, ICapabilityOffer>();
 
   constructor(offers: ICapabilityOffer[]) {
-    for (const offer of offers) this.byId.set(offer.capability.id, offer);
+    for (const offer of offers) {
+      if (this.byId.has(offer.capability.id))
+        throw new Error(`Capability ${offer.capability.id} is offered twice`);
+      this.byId.set(offer.capability.id, offer);
+    }
   }
 
-  /** The capability behind an id that can run now; an unknown id and an unavailable one are distinct refusals. */
+  /** The capability behind an id if it can run now; an unknown id and an unavailable one are distinct refusals. */
   requireAvailable(id: string): ICapability {
     const offer = this.byId.get(id);
     if (!offer) throw new DomainError('invalid_request', `Unknown capability ${id}`);

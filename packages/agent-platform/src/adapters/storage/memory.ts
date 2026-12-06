@@ -1,79 +1,89 @@
+import type { IRunEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import type { IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../../domain/records.js';
 import { isActive } from '../../domain/run.js';
+import { createSerialQueue } from '../../kernel/serial.js';
 
 interface IState {
   projects: Map<string, IProject>;
   keys: Map<string, IApiKey>;
   runs: Map<string, IRun>;
   days: Map<string, IDayTotals>;
+  events: IRunEvent[];
 }
 
-/** Tests and local runs. A throw inside a transaction restores the state it started from. */
+/** Tests and trials. Transactions run one at a time; a throw undoes the writes, newest first. */
 export class MemoryStorage implements IRecordStorage {
   private readonly state: IState = {
     projects: new Map(),
     keys: new Map(),
     runs: new Map(),
     days: new Map(),
+    events: [],
   };
+  private readonly serial = createSerialQueue();
 
-  /** A throw inside a transaction undoes its writes, newest first. */
-  transaction<T>(fn: (tx: IRecordTx) => T): T {
-    const undo: (() => void)[] = [];
-    try {
-      return fn(this.tx(undo));
-    } catch (error) {
-      for (const revert of undo.reverse()) revert();
-      throw error;
-    }
+  transaction<T>(fn: (tx: IRecordTx) => Promise<T>): Promise<T> {
+    return this.serial(async () => {
+      const undo: (() => void)[] = [];
+      try {
+        return await fn(this.tx(undo));
+      } catch (error) {
+        for (const revert of undo.reverse()) revert();
+        throw error;
+      }
+    });
   }
 
   private tx(undo: (() => void)[]): IRecordTx {
-    const { projects, keys, runs, days } = this.state;
-    const runKey = (projectId: string, id: string): string => `${projectId}/${id}`;
-    const write = <V>(map: Map<string, V>, key: string, value: V): void => {
-      const had = map.has(key);
-      const previous = map.get(key);
-      undo.push(() => (had ? map.set(key, previous as V) : map.delete(key)));
-      map.set(key, clone(value));
+    const { projects, keys, runs, days, events } = this.state;
+    const key = (...parts: string[]): string => parts.join('/');
+    const write = <V>(map: Map<string, V>, at: string, value: V): void => {
+      const had = map.has(at);
+      const previous = map.get(at);
+      undo.push(() => (had ? map.set(at, previous as V) : map.delete(at)));
+      map.set(at, clone(value));
     };
     const refs = (matching: IRun[], limit: number): IRunRef[] =>
       matching.slice(0, limit).map((run) => ({ projectId: run.projectId, runId: run.id }));
+    const all = (): IRun[] => [...runs.values()];
     return {
-      getProject: (id) => clone(projects.get(id)),
-      putProject: (project) => write(projects, project.id, project),
-      listProjects: () => [...projects.values()].sort(byCreated).map(clone),
-
-      getKey: (projectId, id) => clone(keys.get(runKey(projectId, id))),
-      putKey: (key) => write(keys, runKey(key.projectId, key.id), key),
-      findKeyByDigest: (digest) => clone([...keys.values()].find((key) => key.digest === digest)),
-      listKeys: (projectId) =>
+      getProject: async (id) => clone(projects.get(id)),
+      putProject: async (project) => write(projects, project.id, project),
+      listProjects: async () => [...projects.values()].sort(byCreated).map(clone),
+      getKey: async (projectId, id) => clone(keys.get(key(projectId, id))),
+      putKey: async (apiKey) => write(keys, key(apiKey.projectId, apiKey.id), apiKey),
+      findKeyByDigest: async (digest) =>
+        clone([...keys.values()].find((apiKey) => apiKey.digest === digest)),
+      listKeys: async (projectId) =>
         [...keys.values()]
-          .filter((key) => key.projectId === projectId)
+          .filter((apiKey) => apiKey.projectId === projectId)
           .sort(byCreated)
           .map(clone),
 
-      getRun: (projectId, id) => clone(runs.get(runKey(projectId, id))),
-      putRun: (run) => write(runs, runKey(run.projectId, run.id), run),
-      listRuns: (projectId, limit) =>
-        [...runs.values()]
-          .filter((run) => run.projectId === projectId)
+      getRun: async (projectId, id) => clone(runs.get(key(projectId, id))),
+      putRun: async (run) => write(runs, key(run.projectId, run.id), run),
+      listRuns: async (projectId, { limit, before }) =>
+        all()
+          .filter(
+            (run) =>
+              run.projectId === projectId && (before === undefined || run.createdAt < before),
+          )
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
           .slice(0, limit)
           .map(clone),
-      countActiveRuns: (projectId) =>
-        [...runs.values()].filter((run) => run.projectId === projectId && isActive(run)).length,
-      queuedBefore: (iso, limit) =>
+      countActiveRuns: async (projectId) =>
+        all().filter((run) => run.projectId === projectId && isActive(run)).length,
+      queuedBefore: async (iso, limit) =>
         refs(
-          [...runs.values()]
+          all()
             .filter((run) => run.status === 'queued' && run.createdAt < iso)
             .sort(byCreated),
           limit,
         ),
-      leaseExpiredBefore: (iso, limit) =>
+      leaseExpiredBefore: async (iso, limit) =>
         refs(
-          [...runs.values()]
+          all()
             .filter(
               (run) =>
                 run.status === 'running' && run.lease !== undefined && run.lease.expiresAt < iso,
@@ -81,11 +91,28 @@ export class MemoryStorage implements IRecordStorage {
             .sort(byCreated),
           limit,
         ),
-
-      getDay: (projectId, day) => ({
-        ...(days.get(runKey(projectId, day)) ?? { units: 0, runs: 0 }),
+      getDay: async (projectId, day, capability) => ({
+        ...(days.get(key(projectId, day, capability)) ?? { units: 0, runs: 0 }),
       }),
-      putDay: (projectId, day, totals) => write(days, runKey(projectId, day), totals),
+      putDay: async (projectId, day, capability, totals) =>
+        write(days, key(projectId, day, capability), totals),
+      listDay: async (projectId, day) => {
+        const prefix = key(projectId, day) + '/';
+        return Object.fromEntries(
+          [...days.entries()]
+            .filter(([at]) => at.startsWith(prefix))
+            .map(([at, totals]) => [at.slice(prefix.length), { ...totals }]),
+        );
+      },
+      appendEvent: async (event) => {
+        events.push({ ...clone(event), seq: events.length + 1 });
+        undo.push(() => void events.pop());
+      },
+      readEvents: async (after, limit) =>
+        events
+          .filter((event) => event.seq > after)
+          .slice(0, limit)
+          .map(clone),
     };
   }
 }

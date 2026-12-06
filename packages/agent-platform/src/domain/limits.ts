@@ -2,7 +2,7 @@ import type { ILimits } from '../contracts/index.js';
 
 export type TRefusal = 'concurrency' | 'daily_units';
 
-/** Whether one more run fits the project's limits, given what it already has active and spent today. */
+/** The default admission rule: active runs across the project, units per capability per day. */
 export function checkAdmission(input: {
   activeRuns: number;
   unitsToday: number;

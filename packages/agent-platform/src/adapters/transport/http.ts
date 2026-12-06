@@ -10,6 +10,7 @@ const STATUS: Record<TErrorCode, number> = {
   quota_exceeded: 429,
   project_suspended: 403,
   capability_unavailable: 503,
+  unsupported_command: 400,
   payload_too_large: 413,
   internal: 500,
 };
@@ -38,8 +39,8 @@ export function failureFrom(error: unknown, report?: (error: unknown) => void): 
   return failure('internal', 'The server could not complete the request');
 }
 
-export async function readJson(req: Request): Promise<unknown> {
-  if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) {
+export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
+  if (Number(req.headers.get('content-length') ?? 0) > maxBytes) {
     throw new DomainError('payload_too_large', 'Request body too large');
   }
   const text = await req.text();

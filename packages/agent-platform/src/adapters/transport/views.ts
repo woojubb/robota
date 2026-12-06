@@ -1,4 +1,7 @@
+import type { IDayUsage } from '../../application/services.js';
+import type { ICapabilityOffer } from '../../application/ports.js';
 import type {
+  ICapabilityView,
   IIssuedKey,
   IKeyView,
   IProjectView,
@@ -6,15 +9,8 @@ import type {
   IUsageView,
 } from '../../contracts/index.js';
 import type { IApiKey, IProject, IRun } from '../../domain/records.js';
-import type { IDayUsage } from '../../application/faces.js';
 
-export const projectView = (project: IProject): IProjectView => ({
-  id: project.id,
-  name: project.name,
-  status: project.status,
-  limits: project.limits,
-  createdAt: project.createdAt,
-});
+export const projectView = (project: IProject): IProjectView => ({ ...project });
 
 export const keyView = (key: IApiKey): IKeyView => ({
   id: key.id,
@@ -46,7 +42,13 @@ export const runView = (run: IRun): IRunView => ({
 export const usageView = (project: IProject, usage: IDayUsage): IUsageView => ({
   projectId: project.id,
   day: usage.day,
-  units: usage.units,
-  runs: usage.runs,
   dailyUnitLimit: project.limits.dailyUnitLimit,
+  capabilities: usage.capabilities,
+});
+
+export const capabilityView = (offer: ICapabilityOffer): ICapabilityView => ({
+  id: offer.capability.id,
+  unit: offer.capability.unit,
+  available: offer.isAvailable(),
+  detail: offer.capability.describe(),
 });

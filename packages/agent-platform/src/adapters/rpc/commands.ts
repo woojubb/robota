@@ -1,49 +1,77 @@
 import type {
   IDirectory,
+  IRunEvents,
   IRunExecution,
   IRunIntake,
   IRunRecovery,
-} from '../../application/faces.js';
+} from '../../application/services.js';
 
 /**
- * The commands a data host serves. A host that owns the data runs the rules next to it and exposes
- * these, never raw storage, so every caller gets the same atomic behavior.
+ * The command protocol between the hosts of a split deployment. A data host runs the rules next to the
+ * data and serves these, never raw storage. Each face is granted separately, so an executor, the most
+ * exposed host, can claim and settle runs but cannot touch projects or keys.
  */
 export interface ICommandTargets {
   directory: IDirectory;
-  ledger: IRunIntake & IRunExecution & IRunRecovery;
+  intake: IRunIntake;
+  execution: IRunExecution;
+  recovery: IRunRecovery;
+  events: IRunEvents;
 }
-export type TCommandTarget = keyof ICommandTargets;
+export type TFace = keyof ICommandTargets;
 
-export const COMMAND_METHODS = {
-  directory: [
-    'createProject',
-    'listProjects',
-    'getProject',
-    'setLimits',
-    'setStatus',
-    'issueKey',
-    'listKeys',
-    'revokeKey',
-    'resolveKey',
-  ],
-  ledger: ['admit', 'get', 'list', 'cancel', 'usage', 'claim', 'heartbeat', 'settle', 'recover'],
-} as const satisfies { [K in TCommandTarget]: readonly (keyof ICommandTargets[K])[] };
+/** The faces a gateway needs, and the one an executor needs. */
+export const GATEWAY_FACES: readonly TFace[] = ['directory', 'intake', 'recovery', 'events'];
+export const EXECUTOR_FACES: readonly TFace[] = ['execution'];
 
-export interface ICommandCall {
-  target: TCommandTarget;
-  method: string;
-  args: unknown[];
+type TOp<F extends TFace> = {
+  face: F;
+  method: keyof ICommandTargets[F] & string;
+  args: readonly string[];
+};
+const op = <F extends TFace>(
+  face: F,
+  method: keyof ICommandTargets[F] & string,
+  args: readonly string[],
+): TOp<F> => ({
+  face,
+  method,
+  args,
+});
+
+/** Every operation by name, with the names its arguments travel under. */
+export const COMMANDS = {
+  'directory.createProject': op('directory', 'createProject', ['name', 'limits']),
+  'directory.listProjects': op('directory', 'listProjects', []),
+  'directory.getProject': op('directory', 'getProject', ['id']),
+  'directory.setLimits': op('directory', 'setLimits', ['id', 'limits']),
+  'directory.setStatus': op('directory', 'setStatus', ['id', 'status']),
+  'directory.issueKey': op('directory', 'issueKey', ['projectId', 'label']),
+  'directory.listKeys': op('directory', 'listKeys', ['projectId']),
+  'directory.revokeKey': op('directory', 'revokeKey', ['projectId', 'keyId']),
+  'directory.resolveKey': op('directory', 'resolveKey', ['secret']),
+  'intake.admit': op('intake', 'admit', ['input']),
+  'intake.get': op('intake', 'get', ['projectId', 'runId']),
+  'intake.list': op('intake', 'list', ['projectId', 'options']),
+  'intake.cancel': op('intake', 'cancel', ['projectId', 'runId']),
+  'intake.usage': op('intake', 'usage', ['projectId']),
+  'execution.claim': op('execution', 'claim', ['ref', 'owner', 'leaseMs']),
+  'execution.heartbeat': op('execution', 'heartbeat', ['ref', 'owner', 'leaseMs']),
+  'execution.settle': op('execution', 'settle', ['ref', 'owner', 'settlement']),
+  'recovery.recover': op('recovery', 'recover', ['limit']),
+  'events.readEvents': op('events', 'readEvents', ['after', 'limit']),
+} as const satisfies Record<string, { [F in TFace]: TOp<F> }[TFace]>;
+export type TCommandName = keyof typeof COMMANDS;
+
+export interface ICommandRequest {
+  /** The protocol version; a host refuses one it does not speak. */
+  v: number;
+  op: string;
+  input: Record<string, unknown>;
 }
 
-/** Execute one call against the real objects. Unknown targets and methods are refused. */
-export async function serveCommand(targets: ICommandTargets, call: ICommandCall): Promise<unknown> {
-  const allowed: readonly string[] | undefined = COMMAND_METHODS[call.target];
-  if (!allowed?.includes(call.method)) throw new Error('Unknown command');
-  const object = targets[call.target] as unknown as Record<
-    string,
-    (...args: unknown[]) => Promise<unknown>
-  >;
-  const result = await object[call.method]?.(...call.args);
-  return result === undefined ? null : result;
+/** A token (several, for rotation) and the faces it opens. */
+export interface ICommandGrant {
+  tokens: readonly string[];
+  faces: readonly TFace[];
 }

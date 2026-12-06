@@ -8,6 +8,8 @@ import {
   pathFor,
   type ISubmitRunBody,
   type ICapabilitiesView,
+  type IEventPage,
+  type IRunPage,
   type IIssuedKey,
   type IKeyView,
   type ILimits,
@@ -18,33 +20,33 @@ import {
   type TErrorCode,
 } from '../contracts/index.js';
 
-export class ServerApiError extends Error {
+export class PlatformApiError extends Error {
   constructor(
     readonly code: TErrorCode | 'network',
     readonly status: number,
     message: string,
   ) {
     super(message);
-    this.name = 'ServerApiError';
+    this.name = 'PlatformApiError';
   }
 }
 
-export interface IServerClientOptions {
+export interface IPlatformClientOptions {
   baseUrl: string;
-  /** An operator token for management calls, or a project API key for run calls. */
+  /** An operator credential for management calls, or a project API key for run calls. */
   token?: string;
   fetch?: typeof fetch;
 }
 
-export class ServerClient {
+export class PlatformClient {
   private readonly doFetch: typeof fetch;
 
-  constructor(private readonly options: IServerClientOptions) {
+  constructor(private readonly options: IPlatformClientOptions) {
     this.doFetch = options.fetch ?? ((input, init) => fetch(input, init));
   }
 
-  withToken(token: string): ServerClient {
-    return new ServerClient({ ...this.options, token });
+  withToken(token: string): PlatformClient {
+    return new PlatformClient({ ...this.options, token });
   }
 
   capabilities(): Promise<ICapabilitiesView> {
@@ -81,8 +83,18 @@ export class ServerClient {
   projectUsage(projectId: string): Promise<IUsageView> {
     return this.call(ROUTES.projectUsage, { projectId });
   }
-  async listRuns(projectId: string): Promise<IRunView[]> {
-    return (await this.call<{ runs: IRunView[] }>(ROUTES.projectRuns, { projectId })).runs;
+  listRuns(
+    projectId: string,
+    options: { before?: string; limit?: number } = {},
+  ): Promise<IRunPage> {
+    const query = new URLSearchParams();
+    if (options.before) query.set('before', options.before);
+    if (options.limit) query.set('limit', String(options.limit));
+    return this.call(ROUTES.projectRuns, { projectId }, undefined, query.size ? `?${query}` : '');
+  }
+  /** Read the run event log in order; pass the returned `next` as `after` to continue. */
+  events(after = 0, limit = 100): Promise<IEventPage> {
+    return this.call(ROUTES.eventList, {}, undefined, `?after=${after}&limit=${limit}`);
   }
 
   usage(): Promise<IUsageView> {
@@ -114,7 +126,7 @@ export class ServerClient {
     let run = await this.putRun<TResult>(runId, body);
     while (!TERMINAL_RUN_STATUSES.includes(run.status)) {
       if (Date.now() > deadline)
-        throw new ServerApiError('network', 0, 'Timed out waiting for the run');
+        throw new PlatformApiError('network', 0, 'Timed out waiting for the run');
       run = await this.getRun<TResult>(runId, 20);
     }
     return run;
@@ -137,7 +149,7 @@ export class ServerClient {
         ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
       });
     } catch {
-      throw new ServerApiError('network', 0, 'Could not reach the server');
+      throw new PlatformApiError('network', 0, 'Could not reach the server');
     }
     const text = await response.text();
     let parsed: unknown;
@@ -149,7 +161,7 @@ export class ServerClient {
     if (!response.ok) {
       const error = (parsed as { error?: { code?: TErrorCode; message?: string } } | undefined)
         ?.error;
-      throw new ServerApiError(
+      throw new PlatformApiError(
         error?.code ?? 'internal',
         response.status,
         error?.message ?? 'Request failed',

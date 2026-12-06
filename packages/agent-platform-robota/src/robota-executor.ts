@@ -1,3 +1,4 @@
+import type { IAIProvider } from '@robota-sdk/agent-core';
 import { assembleProduct } from '@robota-sdk/agent-product';
 import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
@@ -10,6 +11,11 @@ export interface IRobotaAgentTurnConfig {
   baseURL?: string;
   apiKey?: string;
   timeoutMs?: number;
+  /**
+   * Bring any Robota provider instead of the OpenAI-compatible default; it receives the run's model.
+   * With it, `apiKey` and `baseURL` are not used and availability is the factory's own business.
+   */
+  createProvider?: (model: string) => IAIProvider;
 }
 
 const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer directly and briefly.';
@@ -17,13 +23,19 @@ const MAX_TURNS = 4;
 const DEFAULT_OUTPUT_TOKENS = 1024;
 
 /** One agent turn on a Robota session with no local tools: the credential stays here, the caller supplies text. */
-export class RobotaAgentTurn implements ICapabilityExecutor {
+export class RobotaAgentTurn implements ICapabilityExecutor<
+  IAgentTurnRunRequest,
+  IAgentTurnResult
+> {
   readonly capability = AGENT_TURN;
 
   constructor(private readonly config: IRobotaAgentTurnConfig) {}
 
   isAvailable(): boolean {
-    return typeof this.config.apiKey === 'string' && this.config.apiKey.length > 0;
+    return (
+      this.config.createProvider !== undefined ||
+      (typeof this.config.apiKey === 'string' && this.config.apiKey.length > 0)
+    );
   }
 
   async execute(
@@ -33,13 +45,15 @@ export class RobotaAgentTurn implements ICapabilityExecutor {
     const request = raw as IAgentTurnRunRequest;
     if (!this.isAvailable())
       throw new ExecutionError('unavailable', 'No provider credential is configured');
-    const provider = new OpenAIProvider({
-      apiKey: this.config.apiKey,
-      defaultModel: request.model,
-      ...(this.config.baseURL !== undefined ? { baseURL: this.config.baseURL } : {}),
-      apiSurface: 'chat-completions',
-      timeout: this.config.timeoutMs ?? 120_000,
-    });
+    const provider =
+      this.config.createProvider?.(request.model) ??
+      new OpenAIProvider({
+        apiKey: this.config.apiKey,
+        defaultModel: request.model,
+        ...(this.config.baseURL !== undefined ? { baseURL: this.config.baseURL } : {}),
+        apiSurface: 'chat-completions',
+        timeout: this.config.timeoutMs ?? 120_000,
+      });
     const product = assembleProduct({
       id: 'hosted-run',
       providerDefinitions: [],
@@ -83,9 +97,10 @@ export class RobotaAgentTurn implements ICapabilityExecutor {
     try {
       await session.whenInitialized();
       const result = await (await session.submit(request.input)).completed;
-      if (signal.aborted) throw new ExecutionError('cancelled', 'The run was cancelled', spent());
+      if (signal.aborted)
+        throw new ExecutionError('cancelled', 'The run was cancelled', { usage: spent() });
       if (failed || result.interrupted) {
-        throw new ExecutionError('failed', 'The agent run did not complete', spent());
+        throw new ExecutionError('failed', 'The agent run did not complete', { usage: spent() });
       }
       return { result: { output: result.response }, usage: spent() };
     } finally {

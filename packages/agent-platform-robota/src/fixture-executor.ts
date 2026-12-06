@@ -1,9 +1,12 @@
 import { ExecutionError, type ICapabilityExecutor } from '@robota-sdk/agent-platform';
 
-import { AGENT_TURN, type IAgentTurnRequest, type IAgentTurnResult } from './agent-turn.js';
+import { AGENT_TURN, type IAgentTurnResult, type IAgentTurnRunRequest } from './agent-turn.js';
 
 /** A deterministic agent turn for local runs and tests: it echoes the input and reports estimated tokens. */
-export class FixtureAgentTurn implements ICapabilityExecutor {
+export class FixtureAgentTurn implements ICapabilityExecutor<
+  IAgentTurnRunRequest,
+  IAgentTurnResult
+> {
   readonly capability = AGENT_TURN;
 
   constructor(private readonly delayMs = 0) {}
@@ -12,8 +15,7 @@ export class FixtureAgentTurn implements ICapabilityExecutor {
     return true;
   }
 
-  async execute(request: unknown, signal: AbortSignal) {
-    const { input } = request as IAgentTurnRequest;
+  async execute({ input }: IAgentTurnRunRequest, signal: AbortSignal) {
     const output = `echo: ${input}`;
     const promptTokens = Math.ceil(input.length / 4);
     const completionTokens = Math.ceil(output.length / 4);
@@ -21,9 +23,7 @@ export class FixtureAgentTurn implements ICapabilityExecutor {
     if (signal.aborted) {
       // The prompt was already sent when the stop arrived, so its tokens are spent.
       throw new ExecutionError('cancelled', 'The run was cancelled', {
-        units: promptTokens,
-        detail: { promptTokens },
-        status: 'reported',
+        usage: { units: promptTokens, detail: { promptTokens }, status: 'reported' },
       });
     }
     if (input.includes('[fixture:fail]')) {

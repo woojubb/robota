@@ -1,8 +1,11 @@
-import type { ILimits } from '../contracts/index.js';
-import type { IApiKey, IProject, IRun, IRunRef } from '../domain/records.js';
+/**
+ * Driving interfaces: what hosts call. A data host serves them as commands, so the same interface is
+ * implemented by the local objects and by their remote clients.
+ */
+import type { IEventPage, ILimits } from '../contracts/index.js';
+import type { IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../domain/records.js';
 import type { ISettlement } from '../domain/run.js';
 
-/** Projects and keys. */
 export interface IDirectory {
   createProject(name: string, limits?: Partial<ILimits>): Promise<IProject>;
   listProjects(): Promise<IProject[]>;
@@ -18,26 +21,30 @@ export interface IDirectory {
 
 export interface IDayUsage {
   day: string;
-  units: number;
-  runs: number;
+  capabilities: Record<string, IDayTotals>;
 }
 
-/** What a gateway needs from the ledger: admit and observe runs. */
+export interface IAdmitInput {
+  projectId: string;
+  runId: string;
+  capability: string;
+  request: unknown;
+  requestDigest: string;
+}
+
+/** Admitting and observing runs. */
 export interface IRunIntake {
-  admit(input: {
-    projectId: string;
-    runId: string;
-    capability: string;
-    request: unknown;
-    requestDigest: string;
-  }): Promise<{ run: IRun; created: boolean }>;
+  admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }>;
   get(projectId: string, runId: string): Promise<IRun | undefined>;
-  list(projectId: string, limit: number): Promise<IRun[]>;
+  list(
+    projectId: string,
+    options: { limit: number; before?: string },
+  ): Promise<{ runs: IRun[]; next?: string }>;
   cancel(projectId: string, runId: string): Promise<IRun | undefined>;
   usage(projectId: string): Promise<IDayUsage>;
 }
 
-/** What an executor needs from the ledger: claim a run, keep it, finish it. */
+/** What an executor needs: claim a run, keep it, finish it. */
 export interface IRunExecution {
   claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
   heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
@@ -47,4 +54,9 @@ export interface IRunExecution {
 /** What a sweeper needs: lost queued runs to dispatch again, and abandoned runs already settled. */
 export interface IRunRecovery {
   recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number }>;
+}
+
+/** The run event log, read in order: the export point for billing and analytics. */
+export interface IRunEvents {
+  readEvents(after: number, limit: number): Promise<IEventPage>;
 }

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ServerApiError, ServerClient } from '../client/client.js';
+import { PlatformApiError, PlatformClient } from '../client/client.js';
 import { startHarness, type IHarness } from './helpers.js';
 import { TEXT_ECHO, textEchoBinding } from './toy.js';
 
@@ -10,7 +10,7 @@ async function code(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;
   } catch (error) {
-    if (error instanceof ServerApiError) return error.code;
+    if (error instanceof PlatformApiError) return error.code;
     throw error;
   }
   return 'ok';
@@ -28,13 +28,17 @@ describe('gateway over the public contract', () => {
     const key = await h.client.issueKey(project.id, 'backend');
     return { project, runner: h.client.withToken(key.secret), key };
   }
-  const anonymous = (): ServerClient => new ServerClient({ baseUrl: h.baseUrl });
+  const anonymous = (): PlatformClient => new PlatformClient({ baseUrl: h.baseUrl });
 
   it('describes its capabilities without credentials', async () => {
     const view = await anonymous().capabilities();
     expect(view.contract).toBe('v1');
     expect(view.capabilities.map((c) => c.id)).toEqual([TEXT_ECHO]);
-    expect(view.capabilities[0]).toMatchObject({ available: true, example: { text: 'hello' } });
+    expect(view.capabilities[0]).toMatchObject({
+      unit: 'character',
+      available: true,
+      detail: { example: { text: 'hello' } },
+    });
   });
 
   it('runs a capability and records usage in units', async () => {
@@ -45,9 +49,8 @@ describe('gateway over the public contract', () => {
     expect(run.usage?.status).toBe('reported');
     expect(run.usage).toEqual({ units: 5, detail: { characters: 5 }, status: 'reported' });
     const usage = await h.client.projectUsage(project.id);
-    expect(usage.runs).toBe(1);
-    expect(usage.units).toBeGreaterThan(0);
-    expect((await h.client.listRuns(project.id))[0]?.capability).toBe(TEXT_ECHO);
+    expect(usage.capabilities[TEXT_ECHO]).toEqual({ units: 5, runs: 1 });
+    expect((await h.client.listRuns(project.id)).runs[0]?.capability).toBe(TEXT_ECHO);
   });
 
   it('returns the original run for an idempotent retry and refuses a changed request', async () => {
@@ -68,8 +71,8 @@ describe('gateway over the public contract', () => {
   it('refuses unauthenticated, wrong-credential and revoked callers', async () => {
     const { project, runner, key } = await projectWithKey();
     expect(await code(anonymous().listProjects())).toBe('unauthenticated');
-    expect(await code(runner.listProjects())).toBe('unauthenticated');
-    expect(await code(h.client.putRun('run-00000004', echo('x')))).toBe('unauthenticated');
+    expect(await code(runner.listProjects())).toBe('forbidden');
+    expect(await code(h.client.putRun('run-00000004', echo('x')))).toBe('forbidden');
     await h.client.revokeKey(project.id, key.id);
     expect(await code(runner.putRun('run-00000004', echo('x')))).toBe('unauthenticated');
   });
@@ -102,7 +105,7 @@ describe('gateway over the public contract', () => {
     const { runner } = await projectWithKey();
     const run = await runner.runToCompletion('run-0000000d', echo('fail'));
     expect(run.status).toBe('failed');
-    expect(run.error?.code).toBe('failed');
+    expect(run.error).toMatchObject({ code: 'failed', reason: 'text.echo/asked' });
     expect(run.usage?.status).toBe('unknown');
   });
 
@@ -130,7 +133,9 @@ describe('cancellation', () => {
     expect(settled.result).toBeUndefined();
     // What the stopped run had already spent stays metered, so cancelling cannot dodge the daily limit.
     expect(settled.usage?.units).toBeGreaterThan(0);
-    expect((await h.client.projectUsage(project.id)).units).toBe(settled.usage?.units);
+    expect((await h.client.projectUsage(project.id)).capabilities[TEXT_ECHO]?.units).toBe(
+      settled.usage?.units,
+    );
     await h.close();
   });
 });
@@ -169,7 +174,7 @@ describe('admission under concurrency and recovery through the gateway', () => {
       45_000,
     );
     now = new Date(now.getTime() + 120_000);
-    await h.host.gateway.sweep();
+    await h.host.sweep();
     const swept = await runner.getRun('run-abandoned2');
     expect(swept.status).toBe('failed');
     expect(swept.error?.code).toBe('interrupted');

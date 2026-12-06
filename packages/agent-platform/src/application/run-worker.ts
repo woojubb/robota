@@ -1,13 +1,15 @@
-import { UNKNOWN_USAGE } from '../domain/run.js';
+import type { IRunError } from '../contracts/index.js';
 import type { IRunRef } from '../domain/records.js';
-import type { IRunExecution } from './faces.js';
-import { ExecutionError, type ICapabilityExecutor } from './ports.js';
+import { UNKNOWN_USAGE } from '../domain/run.js';
+import { ExecutionError, type ICapabilityExecutor, type TReportError } from './ports.js';
+import type { IRunExecution } from './services.js';
 
 export interface IRunWorkerConfig {
   owner: string;
   /** How long a claim lasts without a heartbeat; an executor that stops beating loses its run. */
   leaseMs: number;
   heartbeatMs: number;
+  report?: TReportError;
 }
 
 /**
@@ -15,21 +17,25 @@ export interface IRunWorkerConfig {
  * carries cancellation, because a cancel request is only visible on the run record.
  */
 export class RunWorker {
+  private readonly executors = new Map<string, ICapabilityExecutor>();
+
   constructor(
     private readonly execution: IRunExecution,
-    private readonly executors: ICapabilityExecutor[],
+    executors: readonly ICapabilityExecutor[],
     private readonly config: IRunWorkerConfig,
-  ) {}
+  ) {
+    for (const executor of executors) this.executors.set(executor.capability, executor);
+  }
 
   async runOnce(ref: IRunRef): Promise<void> {
     const { owner, leaseMs, heartbeatMs } = this.config;
     const run = await this.execution.claim(ref, owner, leaseMs);
     if (!run) return;
-    const executor = this.executors.find((candidate) => candidate.capability === run.capability);
+    const executor = this.executors.get(run.capability);
     if (!executor) {
       await this.execution.settle(ref, owner, {
         status: 'failed',
-        error: { code: 'capability_unavailable', message: 'No executor serves this capability' },
+        error: { code: 'unavailable', message: 'No executor here serves this capability' },
       });
       return;
     }
@@ -48,7 +54,7 @@ export class RunWorker {
             controller.abort();
           }
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => this.config.report?.(error, 'heartbeat'));
     }, heartbeatMs);
     try {
       const outcome = await executor.execute(run.request, controller.signal);
@@ -69,7 +75,13 @@ export class RunWorker {
   }
 }
 
-function describe(error: unknown): { code: string; message: string } {
-  if (error instanceof ExecutionError) return { code: error.code, message: error.message };
+function describe(error: unknown): IRunError {
+  if (error instanceof ExecutionError) {
+    return {
+      code: error.code === 'unavailable' ? 'unavailable' : 'failed',
+      message: error.message,
+      ...(error.reason ? { reason: error.reason } : {}),
+    };
+  }
   return { code: 'failed', message: 'The run failed' };
 }
