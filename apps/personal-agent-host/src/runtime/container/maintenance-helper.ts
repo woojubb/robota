@@ -1,0 +1,56 @@
+/** The channel a managed unit listens on: the loopback address and port the contract fixes. */
+export const MAINTENANCE_PORT = 7362;
+/** The helper gives up by itself before the host's own bound on the whole exec. */
+const HELPER_TIMEOUT_MS = 8_000;
+/** A unit's answer is one short JSON object. */
+const ANSWER_LIMIT = 4_096;
+
+/**
+ * The program the engine runs inside a unit to deliver one signed request. It reads the request
+ * from its environment (never its arguments), sends it to the literal loopback address, closes its
+ * side of the connection, and exits with the one status the host trusts: 0 for the answer the
+ * action hoped for (`idle`, `released`, `stopping`), 2 for `busy`, 3 when the unit turned the
+ * request down (`conflict`, `unsupported`, `denied`), and 1 for everything else, which includes a
+ * unit that never answers or hangs up first. After `stopping` it exits only once its connection is
+ * closed, so the unit may wait for that before it exits.
+ */
+export function maintenanceHelperScript(port: number, timeoutMs: number): string {
+  return `
+const net = require('node:net');
+const expected = {
+  quiesce: { idle: 0, busy: 2 },
+  resume: { released: 0 },
+  stop: { stopping: 0, busy: 2 },
+};
+const turnedDown = ['conflict', 'unsupported', 'denied'];
+const request = process.env.PERSONAL_AGENT_MAINTENANCE_REQUEST;
+let action;
+try { action = JSON.parse(request).action; } catch (error) { process.exit(1); }
+if (!Object.prototype.hasOwnProperty.call(expected, action)) process.exit(1);
+setTimeout(() => process.exit(1), ${timeoutMs});
+const socket = net.connect({ host: '127.0.0.1', port: ${port} });
+let answer = '';
+let done = false;
+const finish = (code) => {
+  if (done) return;
+  done = true;
+  socket.once('close', () => process.exit(code));
+  setTimeout(() => process.exit(code), 1000);
+  socket.destroy();
+};
+socket.on('connect', () => socket.end(request));
+socket.on('error', () => finish(1));
+socket.on('end', () => finish(1));
+socket.on('data', (chunk) => {
+  answer += chunk.toString('utf8');
+  if (answer.length > ${ANSWER_LIMIT}) return finish(1);
+  let status;
+  try { status = JSON.parse(answer).status; } catch (error) { return; }
+  if (turnedDown.includes(status)) return finish(3);
+  const known = expected[action];
+  finish(typeof status === 'string' && Object.prototype.hasOwnProperty.call(known, status) ? known[status] : 1);
+});
+`;
+}
+
+export const MAINTENANCE_HELPER = maintenanceHelperScript(MAINTENANCE_PORT, HELPER_TIMEOUT_MS);

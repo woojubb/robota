@@ -7,6 +7,7 @@ import { SecretStore } from '../accounts/secret-store.js';
 import { AuditLog, type IAuditEntry } from '../audit.js';
 import { type IHostConfig, loadConfig } from '../config.js';
 import { ControlPlane, type IAddAccountInput } from '../control-plane.js';
+import { MaintenanceKey } from '../maintenance.js';
 import type { Schedule } from '../reconcile.js';
 import { FakeProxy } from '../proxy/fake.js';
 import { FakeRuntime } from '../runtime/fake.js';
@@ -103,9 +104,13 @@ export async function makeHost(
   const store = await AccountStore.open(dir);
   const secrets = await SecretStore.open(dir);
   const audit = await AuditLog.open(join(dir, 'audit.log'));
-  const runtime = options.runtime ?? new FakeRuntime();
-  const proxy = options.proxy ?? new FakeProxy();
+  // The key is the state directory's, so a host reopened on it signs as the first one did.
+  const maintenanceKey = await MaintenanceKey.open(dir);
   const clock = { now: Date.UTC(2026, 0, 1) };
+  const runtime =
+    options.runtime ??
+    new FakeRuntime({ maintenanceKey: maintenanceKey.publicKey, now: () => clock.now });
+  const proxy = options.proxy ?? new FakeProxy();
   const spool = await Spool.open(dir);
   const plane = new ControlPlane({
     config,
@@ -115,6 +120,7 @@ export async function makeHost(
     runtime,
     proxy,
     spool,
+    maintenanceKey,
     now: () => clock.now,
     backoff: { baseMs: 1_000, maxMs: 8_000 },
     ...(options.schedule && { schedule: options.schedule }),

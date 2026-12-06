@@ -68,7 +68,19 @@ export interface IUnitStatus {
   providerRevision?: string;
   /** Whether the unit was started with a model key; never the key. */
   keyConfigured: boolean;
+  /**
+   * The per-start identity (a lowercase UUID) of the container that exists for the unit, running or
+   * exited. Absent when no container exists and for units that take no maintenance requests.
+   */
+  generation?: string;
 }
+
+/**
+ * How a unit answered a maintenance request, read from nothing but the exit status of the helper
+ * the runtime ran inside it: `ok` (done, idle or released), `busy`, `refused` (the unit turned the
+ * request down) or `unknown` (no word from the unit at all).
+ */
+export type MaintenanceOutcome = 'ok' | 'busy' | 'refused' | 'unknown';
 
 export type GuardState = 'verified' | 'unverified';
 
@@ -124,6 +136,17 @@ export interface IRuntimePort {
   /** Fence or reopen new submissions on the exact running basic unit. */
   releaseFence(spec: IUnitSpec, operationId: string, action: 'drain' | 'resume'): Promise<void>;
   verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void>;
+  /**
+   * Hands a request the control plane has already signed to the unit's running container named by
+   * `generation`, and reports how the unit answered. Only the unit's own answer counts: anything
+   * short of one, including a container that is gone or another one, is `unknown`. Throws only when
+   * nothing was sent.
+   */
+  sendMaintenance(
+    account: string,
+    generation: string,
+    request: string,
+  ): Promise<MaintenanceOutcome>;
   /** Stops a unit and keeps its state. */
   stop(account: string): Promise<void>;
   /** Removes everything of the unit and verifies nothing remains. An absent unit is fine. */

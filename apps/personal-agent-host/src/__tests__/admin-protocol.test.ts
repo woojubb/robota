@@ -114,6 +114,49 @@ describe('the admin protocol', () => {
     expect(await send('GET', path)).toEqual(cancelled);
   });
 
+  it('drains a prepared change over its own route, and says busy and unsupported with typed codes', async () => {
+    const host = await startHost();
+    expect((await putAccount(host.env, 'vera', PROVISION)).status).toBe(200);
+    const operation = '/v1/accounts/vera/provider-operations/72af66fb-ca01-4fd3-a82e-1ec131fbb20e';
+    const send = (method: string, route: string, body?: unknown) =>
+      rawRequest(
+        host.env,
+        method,
+        route,
+        body === undefined ? undefined : JSON.stringify(body),
+        JSON_HEADERS,
+      );
+    const drain = `${operation}/drain`;
+    expect((await send('POST', drain)).status).toBe(404);
+    expect((await send('PUT', operation, { model: 'next', expectedRevision: null })).status).toBe(
+      200,
+    );
+    expect((await send('GET', drain)).status).toBe(405);
+    expect((await send('POST', drain, { wait: 5 })).status).toBe(400);
+    expect((await send('POST', `${operation}/drains`)).status).toBe(404);
+
+    const idle = await send('POST', drain);
+    expect(idle.status).toBe(200);
+    expect(JSON.parse(idle.body)).toEqual({ result: { state: 'idle' } });
+    expect((await send('POST', drain, {})).body).toBe(idle.body);
+    expect(host.runtime.maintenanceLease('vera')?.operationId).toBe(operation.split('/').pop());
+
+    host.runtime.unitControl('vera').work = 1;
+    expect(JSON.parse((await send('POST', drain)).body)).toEqual({ result: { state: 'busy' } });
+    const busy = await send('POST', `${operation}/execute`);
+    expect(busy.status).toBe(409);
+    expect((JSON.parse(busy.body) as IError).error.code).toBe('unit-busy');
+    expect(JSON.parse((await send('GET', operation)).body)).toMatchObject({
+      result: { status: 'prepared' },
+    });
+
+    host.runtime.unitControl('vera').supported = false;
+    const unsupported = await send('POST', drain);
+    expect(unsupported.status).toBe(422);
+    expect((JSON.parse(unsupported.body) as IError).error.code).toBe('unit-unsupported');
+    expect(unsupported.body).not.toMatch(/signature|generation/iu);
+  });
+
   it('records a bound cancellation before prepare and replays it after a restart', async () => {
     const host = await startHost();
     const account = await putAccount(host.env, 'vera', PROVISION);

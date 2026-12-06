@@ -56,9 +56,16 @@ import {
 import type { AuditLog } from './audit.js';
 import { ALLOW_CONTAINER_SETTING, type IHostConfig, publicOrigin } from './config.js';
 import { errorMessage, HostError, REFUSAL_CODES, scrub } from './errors.js';
+import type { MaintenanceKey } from './maintenance.js';
 import { loadPublishedRelease } from './project-api/recipes.js';
 import type { IProxyPort, ProxySite } from './proxy/port.js';
-import { type IBackoff, Reconciler, type IReconcileReport, type Schedule } from './reconcile.js';
+import {
+  type IBackoff,
+  Reconciler,
+  type IReconcileReport,
+  realSchedule,
+  type Schedule,
+} from './reconcile.js';
 import type {
   GuardState,
   IProviderInfo,
@@ -70,6 +77,7 @@ import type {
   RuntimeBackend,
 } from './runtime/port.js';
 import { RuntimePortError } from './runtime/port.js';
+import { UNIT_BUSY_MESSAGE, UnitMaintenance } from './unit-maintenance.js';
 import { runtimeReleaseRevision, unitSpecOf } from './unit-spec.js';
 
 export interface IControlPlaneDeps {
@@ -80,9 +88,11 @@ export interface IControlPlaneDeps {
   runtime: IRuntimePort;
   proxy: IProxyPort;
   spool: Spool;
+  /** Signs the maintenance requests a live change sends to a unit; the runtime never holds it. */
+  maintenanceKey: MaintenanceKey;
   now?: () => number;
   backoff?: IBackoff;
-  /** Replaces the timer that bounds the fail-closed steps; for tests. */
+  /** Replaces the timer that bounds the fail-closed steps and spaces the wait for an exit; for tests. */
   schedule?: Schedule;
 }
 
@@ -108,6 +118,11 @@ export interface ICancelProviderOperationInput extends IPrepareProviderOperation
 
 export interface IExecuteProviderOperationInput {
   probeApiKey?: string;
+}
+
+/** What a drain found: the unit has nothing in flight, or still has work to settle. */
+export interface IProviderOperationDrain {
+  state: 'idle' | 'busy';
 }
 
 export interface IProjectAttestation extends IConfirmedCredential {
@@ -230,6 +245,12 @@ function isoOf(ms: number): string {
   return new Date(ms).toISOString();
 }
 
+/** A unit's status for an account view: the container's generation is the control plane's business. */
+function shown(unit: IUnitStatus): IUnitStatus {
+  const { generation: _generation, ...rest } = unit;
+  return rest;
+}
+
 function names(ids: readonly string[]): string {
   return ids.length === 0 ? 'none' : ids.join(', ');
 }
@@ -250,8 +271,18 @@ export class ControlPlane {
   private lastAuditFailure: string | null = null;
   private readonly reconciler: Reconciler;
   private readonly creations: ProjectCreations;
+  private readonly maintenance: UnitMaintenance;
 
   constructor(private readonly deps: IControlPlaneDeps) {
+    this.maintenance = new UnitMaintenance({
+      runtime: deps.runtime,
+      key: deps.maintenanceKey,
+      now: deps.now ?? Date.now,
+      sleep: (ms) =>
+        new Promise<void>((resolve) => {
+          (deps.schedule ?? realSchedule)(resolve, ms);
+        }),
+    });
     this.creations = new ProjectCreations({
       store: deps.store,
       runtime: deps.runtime,
@@ -1277,17 +1308,35 @@ export class ControlPlane {
           );
         }
       }
-      const running: IProviderOperation = {
-        ...operation,
-        status: 'running',
-        updatedAt: this.timestamp(Date.parse(operation.updatedAt)),
-      };
-      await this.deps.store.putProviderOperation(running);
       try {
-        return await this.runProviderOperation(running, record, modelKey, probeKey);
+        return await this.runProviderOperation(operation, record, modelKey, probeKey);
       } finally {
         await this.pruneProviderKeys(actor);
       }
+    });
+  }
+
+  /**
+   * Closes the unit to new work for another lease and says whether nothing is in flight. Repeating
+   * it renews the lease, so a caller polls until the answer is idle and then executes.
+   */
+  async drainProviderOperation(
+    id: string,
+    operationId: string,
+    actor = DEFAULT_ACTOR,
+  ): Promise<IProviderOperationDrain> {
+    return this.command('drain-provider-operation', id, actor, async () => {
+      const operation = this.requireProviderOperation(id, operationId);
+      if (isTerminalProviderOperationStatus(operation.status)) {
+        throw new HostError('conflict', 'The provider operation has already finished');
+      }
+      if (operation.status !== 'prepared') {
+        throw new HostError('busy', 'The provider operation has already started');
+      }
+      const record = this.providerOperationAccount(operation);
+      // The same model commits without touching the unit, so there is nothing to wait for.
+      if (operation.provider.model === record.provider.model) return { state: 'idle' };
+      return { state: (await this.maintenance.drain(record.id, operationId)).state };
     });
   }
 
@@ -1345,12 +1394,14 @@ export class ControlPlane {
         updatedAt: this.timestamp(Date.parse(operation.updatedAt)),
       };
       await this.deps.store.putProviderOperation(cancelled);
+      // A drain may have closed the unit to new work; reopen it now rather than when the lease ends.
+      await this.maintenance.resume(operation.accountId, operationId);
       return cancelled;
     });
   }
 
   private async runProviderOperation(
-    operation: IProviderOperation,
+    prepared: IProviderOperation,
     previous: IAccountRecord,
     modelKey: string,
     probeKey: string,
@@ -1358,16 +1409,31 @@ export class ControlPlane {
     const { config, runtime, secrets, store } = this.deps;
     const candidate: IAccountRecord = {
       ...previous,
-      provider: operation.provider,
-      providerRevision: operation.candidateRevision,
+      provider: prepared.provider,
+      providerRevision: prepared.candidateRevision,
     };
+    let operation = prepared;
     let reason: TProviderOperationReason = 'runtime_failed';
     let committed: IProviderOperation;
     try {
-      await this.applyRoutes();
-      await this.stopUnit(previous.id);
+      await this.drainAndStop(previous, prepared.operationId, async () => {
+        const running: IProviderOperation = {
+          ...prepared,
+          status: 'running',
+          updatedAt: this.timestamp(Date.parse(prepared.updatedAt)),
+        };
+        await store.putProviderOperation(running);
+        operation = running;
+        await this.applyRoutes();
+      });
+    } catch (error) {
+      // Until the unit was proven idle and the operation marked, nothing was written or stopped.
+      if (operation === prepared) throw error;
+      return this.rollbackProviderOperation(operation, reason);
+    }
+    try {
       await this.requireGuard(previous);
-      await secrets.writeAccountKey(previous.id, modelKey, operation.candidateRevision);
+      await secrets.writeAccountKey(previous.id, modelKey, prepared.candidateRevision);
       const spec = unitSpecOf(candidate, config, store.installId);
       await runtime.provision(spec);
       reason = 'verification_failed';
@@ -1484,8 +1550,12 @@ export class ControlPlane {
     const { id, state } = previous;
     const { runtime, config, store } = this.deps;
     let committed: IAccountRecord | undefined;
+    let stopping = false;
+    const operationId = randomUUID();
     try {
-      await this.stopUnit(id);
+      await this.drainAndStop(previous, operationId, async () => {
+        stopping = true;
+      });
       await this.applyRoutes();
       const spec = unitSpecOf(candidate, config, store.installId);
       await runtime.provision(spec);
@@ -1495,14 +1565,23 @@ export class ControlPlane {
       committed = verified;
       if (state === 'active') await runtime.start(spec, credentials.candidate);
     } catch (error) {
+      // A unit that was never proven idle was not touched: its refusal stands as it is, and
+      // nobody will renew this attempt's lease, so the unit is reopened now.
+      if (!stopping) {
+        await this.maintenance.resume(id, operationId);
+        throw error;
+      }
       const reason = errorMessage(error);
       try {
         if (committed !== undefined) await store.put(previous);
-        await this.stopUnit(id);
-        if (state === 'active') {
-          const old = unitSpecOf(previous, config, store.installId);
-          await runtime.provision(old);
-          await runtime.start(old, credentials.previous);
+        // A unit still running as recorded (it would not stop) is left alone.
+        if (!(await this.providerUnitMatches(previous))) {
+          await this.stopUnit(id);
+          if (state === 'active') {
+            const old = unitSpecOf(previous, config, store.installId);
+            await runtime.provision(old);
+            await runtime.start(old, credentials.previous);
+          }
         }
       } catch (rollback) {
         throw new HostError(
@@ -1512,6 +1591,7 @@ export class ControlPlane {
       } finally {
         await this.applyRoutes().catch(() => undefined);
       }
+      if (error instanceof HostError && error.code.startsWith('unit-')) throw error;
       const outcome =
         state === 'active'
           ? 'the previous provider is running again'
@@ -1957,6 +2037,31 @@ export class ControlPlane {
   }
 
   /**
+   * How a provider change stops a unit. The unit must first prove, under a renewed lease, that no
+   * admitted work is in flight; a unit that is busy, refuses, or does not answer is not touched.
+   * `committed` then records the point of no return (the caller's durable mark). The unit stops
+   * itself, and the container is then removed, which stops it by the engine only if it is still
+   * running after its grace period. A failure on the way reopens the unit.
+   */
+  private async drainAndStop(
+    record: IAccountRecord,
+    operationId: string,
+    committed: () => Promise<void>,
+  ): Promise<void> {
+    const drained = await this.maintenance.drain(record.id, operationId);
+    if (drained.state === 'busy') throw new HostError('unit-busy', UNIT_BUSY_MESSAGE);
+    const { generation } = drained;
+    try {
+      await committed();
+      if (generation !== undefined) await this.maintenance.stop(record.id, generation, operationId);
+    } catch (error) {
+      await this.maintenance.resume(record.id, operationId, generation);
+      throw error;
+    }
+    await this.stopUnit(record.id);
+  }
+
+  /**
    * Runs `work` with the account's unit stopped, then starts it again from the recorded image if it
    * was meant to run (guard first, health checked). A suspended account stays suspended. If the
    * unit cannot be started again and `putBack` is given (the work replaced state), the previous
@@ -2378,10 +2483,10 @@ export class ControlPlane {
   }
 
   private async view(record: IAccountRecord, unit?: IUnitStatus): Promise<IAccountView> {
-    let runtime: IAccountView['runtime'] = unit ?? { state: 'unknown' };
+    let runtime: IAccountView['runtime'] = unit ? shown(unit) : { state: 'unknown' };
     if (!unit) {
       try {
-        runtime = await this.deps.runtime.inspect(record.id);
+        runtime = shown(await this.deps.runtime.inspect(record.id));
       } catch {
         runtime = { state: 'unknown' };
       }

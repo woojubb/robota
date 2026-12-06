@@ -13,6 +13,7 @@ import { AuditLog } from './audit.js';
 import { ALLOW_CONTAINER_SETTING, type IHostConfig, loadConfig } from './config.js';
 import { ControlPlane } from './control-plane.js';
 import { errorMessage, HostError } from './errors.js';
+import { MaintenanceKey } from './maintenance.js';
 import { CaddyProxy, unixSocketTransport } from './proxy/caddy.js';
 import { FakeProxy } from './proxy/fake.js';
 import { RECONCILE_AUDIT_WRITE_FAILURE } from './reconcile.js';
@@ -98,6 +99,7 @@ function chooseBackend(
   installId: string,
   options: IServeOptions,
   log: (line: string) => void,
+  maintenanceKey: string,
 ): { runtime: IRuntimePort; proxy: IProxyPort } {
   if (options.runtime) {
     return { runtime: options.runtime, proxy: chooseProxy(config, options, log) };
@@ -118,6 +120,7 @@ function chooseBackend(
           subnetPool: config.subnetPool,
           guardImage: config.guardImage,
           ...(config.dnsServers ? { resolvers: config.dnsServers } : {}),
+          maintenanceKey,
           vmRuntime: config.vmRuntime,
         }),
         proxy: chooseProxy(config, options, log),
@@ -135,6 +138,7 @@ function chooseBackend(
           subnetPool: config.subnetPool,
           guardImage: config.guardImage,
           ...(config.dnsServers ? { resolvers: config.dnsServers } : {}),
+          maintenanceKey,
         }),
         proxy: chooseProxy(config, options, log),
       };
@@ -150,7 +154,7 @@ function chooseBackend(
   log(
     `WARNING: ${FAKE_RUNTIME_SETTING} is set; units are in-memory fakes and nothing is isolated or proxied`,
   );
-  return { runtime: new FakeRuntime(), proxy: chooseProxy(config, options, log) };
+  return { runtime: new FakeRuntime({ maintenanceKey }), proxy: chooseProxy(config, options, log) };
 }
 
 /**
@@ -209,12 +213,29 @@ export async function startServe(
     // Pin even unused templates before either API admits requests against this catalog.
     for (const release of config.releaseCatalog ?? [])
       await pinDefinition(config.stateDir, release);
-    const { runtime, proxy } = chooseBackend(env, config, store.installId, options, log);
+    const maintenanceKey = await MaintenanceKey.open(config.stateDir);
+    const { runtime, proxy } = chooseBackend(
+      env,
+      config,
+      store.installId,
+      options,
+      log,
+      maintenanceKey.publicKey,
+    );
     const secrets = await SecretStore.open(config.stateDir);
     audit = await AuditLog.open(join(config.stateDir, 'audit.log'));
     const spool = await Spool.open(config.stateDir);
     await spool.clear();
-    plane = new ControlPlane({ config, store, secrets, audit, runtime, proxy, spool });
+    plane = new ControlPlane({
+      config,
+      store,
+      secrets,
+      audit,
+      runtime,
+      proxy,
+      spool,
+      maintenanceKey,
+    });
     const policy = env[PROJECTS_SETTING];
     if (policy) {
       const projects = await readProjects(policy);

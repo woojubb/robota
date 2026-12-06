@@ -15,16 +15,21 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
   logic.
 - **A unit's address comes from the port, never from localhost.** Routes are built from the endpoints the
   runtime reports, so no code path may assume the unit and the control plane share a machine.
-- **The store is owner-only.** The state directory, the account file, each secret file and the audit log are
-  readable by their owner alone. Writes are atomic; a store that is malformed or too open is refused, never
+- **The store is owner-only.** The state directory, the account file, each secret file, the maintenance key and
+  the audit log are readable by their owner alone. Writes are atomic; a store that is malformed or too open is refused, never
   repaired by starting empty.
 - **Secrets are never output.** A model key enters through the owner-only socket, is held in a file of its
   own and is read only to start that account's unit. It appears in no result, audit line, error message,
-  proxy configuration or unit description, including text an underlying runtime returns.
+  proxy configuration or unit description, including text an underlying runtime returns. The maintenance
+  signing key and a signed request are held to the same rule.
 - **Each agent runs its recorded release.** A release fixes its image and recipe. Independent upgrades and rollback
   preserve the instance's volume and stay within its workload and state schema. A healthy candidate is committed
   only after the previous workload has drained or entered operator maintenance. Legacy personal accounts keep
   their recorded images and support in-place adoption without replacing a live unit.
+- **A live model change stops a unit only after the unit proved itself idle, and the unit stops itself.** The
+  unit closes admission and settles every admitted piece of work, and the host acts on the volume only once the
+  unit's container has exited. A unit that is busy, refuses or gives no answer is left running as it was; the
+  host's own stop is only the fallback for a unit that proved idle and then did not exit.
 - **A backup is a consistent copy that never holds a key, and a restore changes nothing until the whole archive
   is proven.** Only a stopped unit gives a consistent copy, so the unit is stopped for it and started again from
   its recorded image. The archive is the account's state plus a manifest with a content hash; restore targets an
@@ -33,8 +38,8 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
   restart puts the previous state back.
 - **The guard fails closed.** No unit starts unless the network guard is verified, and a reconcile that cannot
   restore it stops every unit. A unit that cannot be listed or stopped is no route's upstream: every account is
-  served as unavailable until a pass finds the guard verified, and a step that never completes fails alone
-  instead of stalling the pass. In the vm backend the guard is verified only once a unit started by the configured
+  served as unavailable until a pass finds the guard verified. In every pass a list or stop that never
+  completes fails alone instead of stalling it. In the vm backend the guard is verified only once a unit started by the configured
   runtime has reported a kernel other than the engine host's. A guard removed while units run leaves them unguarded until the next reconcile
   pass: normally within one interval after the previous pass, and longer while a backup, restore or upgrade holds
   the control plane, which health also waits behind.
@@ -57,8 +62,9 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
 - **One operation at a time, every command audited.** Refusals and failures are recorded with their reason,
   and so is a request rejected before it became a command (without its body). Request bodies are strict: an
   unknown field is an error, never ignored.
-- **A script can rely on the exit code.** Done, failed, usage, refused, no such account, unreachable and an
-  unhealthy host each have their own code, and every refusal carries a typed error code.
+- **A script can rely on the exit code.** Done, failed, usage, refused, no such account, unreachable, an
+  unhealthy host, a unit with work still in flight and a unit that cannot take a live change each have their
+  own code, and every refusal carries a typed error code.
 - **Health is one answer a monitor can act on.** It is true only when the guard is verified, the routes are
   current and every active account's unit is running, healthy and on its recorded image, and otherwise names each
   problem. It reads live state and repairs nothing, the guard included, and so does status: they verify the guard without reapplying it, so a guard that went missing is reported until it is restored. Only the reconcile loop and the guard-first step of a start reapply the guard, and status says what the loop did.
@@ -83,6 +89,11 @@ Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created
 ## Design decisions
 
 - **Only the control plane starts units.** Units carry no restart policy, so the guard always precedes them.
+- **The host signs, the unit only verifies.** A maintenance request is signed with a key that never leaves the
+  control plane; a unit is given the public half and a generation of its own at every start, so only this host
+  can close or stop it, and a request holds for one container, one account and one short moment. The runtime
+  carries the request and never holds the key, and a unit that answers nothing is `unknown` to the host, never
+  success, because only the exit status of a helper run as an unrelated user is believed from inside it.
 - **The control plane holds each key and hands it over only at start.** A suspended account's key then exists
   only in the store; there is no encryption at rest, because its key would sit beside the file. Root on the
   runtime host can see a running unit's key, and the guide says so.

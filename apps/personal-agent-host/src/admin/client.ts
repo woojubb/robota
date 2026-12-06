@@ -23,6 +23,8 @@ const CODES: ReadonlySet<string> = new Set<HostErrorCode>([
   'conflict',
   'confirmation-required',
   'busy',
+  'unit-busy',
+  'unit-unsupported',
   'guard-unverified',
   'runtime-failed',
   'store-corrupt',

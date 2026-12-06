@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 
 import { encodeEntry, readTar, TAR_TRAILER } from '../archive/tar.js';
 import {
@@ -10,11 +10,18 @@ import {
   type IUnitSecrets,
   type IUnitSpec,
   type IUnitStatus,
+  type MaintenanceOutcome,
   RuntimePortError,
   type RuntimeBackend,
   type StateArchive,
   type UnitRunState,
 } from './port.js';
+import {
+  defaultUnitControl,
+  FakeUnitChannel,
+  type IFakeMaintenanceCall,
+  type IFakeUnitControl,
+} from './fake-unit.js';
 
 export type FakeStep =
   | 'describe'
@@ -23,6 +30,7 @@ export type FakeStep =
   | 'provision'
   | 'start'
   | 'verifyProvider'
+  | 'maintenance'
   | 'stop'
   | 'destroy'
   | 'inspect'
@@ -48,6 +56,9 @@ interface IFakeUnit {
   startedWithKey?: string;
   startedWithToken?: string;
   process?: { containerId: string; startedAt: string };
+  /** The container's per-start identity and the unit's end of the maintenance channel. */
+  generation?: string;
+  channel?: FakeUnitChannel;
 }
 
 /**
@@ -61,9 +72,21 @@ export class FakeRuntime implements IRuntimePort {
   private readonly imageGenerations = new Map<string, number>();
   private guardState: GuardState = 'verified';
   private readonly sick = new Set<string>();
+  private readonly controls = new Map<string, IFakeUnitControl>();
+  private readonly maintenanceLog = new Map<string, IFakeMaintenanceCall[]>();
   private nextHost = FIRST_HOST;
 
-  constructor(private readonly options: { backend?: RuntimeBackend } = {}) {}
+  /**
+   * With `maintenanceKey` (the host's public key) a unit verifies every request the way a real one
+   * does; without it a unit only reads them. `now` is the clock leases and expiry are read from.
+   */
+  constructor(
+    private readonly options: {
+      backend?: RuntimeBackend;
+      maintenanceKey?: string;
+      now?: () => number;
+    } = {},
+  ) {}
   /** Every call as `step:account`, in order. */
   readonly calls: string[] = [];
 
@@ -116,6 +139,26 @@ export class FakeRuntime implements IRuntimePort {
     return this.units.get(account)?.startedWithKey === key;
   }
 
+  /** What the unit of an account does with maintenance requests; changes apply at once. */
+  unitControl(account: string): IFakeUnitControl {
+    let control = this.controls.get(account);
+    if (!control) {
+      control = defaultUnitControl();
+      this.controls.set(account, control);
+    }
+    return control;
+  }
+
+  /** The maintenance requests the account's units have accepted, with their answers, in order. */
+  maintenanceCalls(account: string): IFakeMaintenanceCall[] {
+    return [...(this.maintenanceLog.get(account) ?? [])];
+  }
+
+  /** The lease the account's running unit holds, if any. */
+  maintenanceLease(account: string): { operationId: string; expiresAt: number } | undefined {
+    return this.units.get(account)?.channel?.currentLease();
+  }
+
   private enter(step: FakeStep, account = ''): void {
     this.calls.push(`${step}:${account}`);
     const queue = this.failures.get(step);
@@ -137,6 +180,7 @@ export class FakeRuntime implements IRuntimePort {
       healthy: unit.state === 'running' && !this.sick.has(account),
       endpoints,
       imageId: unit.spec.image,
+      ...(unit.generation && { generation: unit.generation }),
       ...(unit.spec.releaseRevision && { releaseRevision: unit.spec.releaseRevision }),
       ...(unit.spec.providerRevision !== undefined && {
         providerRevision: unit.spec.providerRevision,
@@ -195,6 +239,18 @@ export class FakeRuntime implements IRuntimePort {
       containerId: randomBytes(32).toString('hex'),
       startedAt: new Date().toISOString(),
     };
+    if (spec.release?.contract === 'basic-v1') {
+      delete unit.generation;
+      delete unit.channel;
+    } else {
+      unit.generation = randomUUID();
+      unit.channel = new FakeUnitChannel(spec.account, unit.generation, {
+        ...(this.options.maintenanceKey !== undefined && {
+          publicKey: this.options.maintenanceKey,
+        }),
+        now: this.options.now ?? Date.now,
+      });
+    }
     if (!unit.files.has(ACCESS_CODE_FILE)) {
       unit.files.set(ACCESS_CODE_FILE, Buffer.from(randomBytes(12).toString('base64url')));
     }
@@ -234,11 +290,29 @@ export class FakeRuntime implements IRuntimePort {
     }
   }
 
+  async sendMaintenance(
+    account: string,
+    generation: string,
+    request: string,
+  ): Promise<MaintenanceOutcome> {
+    this.enter('maintenance', account);
+    const unit = this.unit(account);
+    if (unit.state !== 'running' || unit.generation !== generation || !unit.channel) {
+      return 'unknown';
+    }
+    const { outcome, exits, call } = unit.channel.handle(request, this.unitControl(account));
+    if (call) this.maintenanceLog.set(account, [...this.maintenanceCalls(account), call]);
+    if (exits) unit.state = 'exited';
+    return outcome;
+  }
+
   async stop(account: string): Promise<void> {
     this.enter('stop', account);
     const unit = this.unit(account);
     if (unit.state === 'running' || unit.state === 'exited') unit.state = 'stopped';
     unit.startedWithKey = undefined;
+    delete unit.generation;
+    delete unit.channel;
   }
 
   async destroy(account: string): Promise<void> {

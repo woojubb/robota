@@ -35,7 +35,11 @@ export interface ITestHost {
   socket: string;
   /** Appends to everything a client or the socket ever showed, for key-absence checks. */
   seen: string[];
-  cli(args: string[], stdin?: string | Buffer | Readable): Promise<ICliResult>;
+  cli(
+    args: string[],
+    stdin?: string | Buffer | Readable,
+    sleep?: ICliIo['sleep'],
+  ): Promise<ICliResult>;
   audit(): Promise<string>;
 }
 
@@ -63,6 +67,7 @@ export async function runCli(
   stdin: string | Buffer | Readable = '',
   signals?: ICliIo['signals'],
   stdoutIsTty = false,
+  sleep?: ICliIo['sleep'],
 ): Promise<ICliResult> {
   const written: Buffer[] = [];
   let err = '';
@@ -78,6 +83,7 @@ export async function runCli(
     },
     stderr: { write: (text) => (err += text) },
     ...(signals ? { signals } : {}),
+    ...(sleep ? { sleep } : {}),
   };
   const code = await main(args, env, io);
   const bytes = Buffer.concat(written);
@@ -109,8 +115,8 @@ export async function startHost(
     host,
     socket: host.socket,
     seen,
-    async cli(args, stdin) {
-      const result = await runCli(env, args, stdin);
+    async cli(args, stdin, sleep) {
+      const result = await runCli(env, args, stdin, undefined, false, sleep);
       seen.push(result.out, result.err);
       return result;
     },

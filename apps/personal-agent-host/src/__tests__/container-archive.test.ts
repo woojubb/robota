@@ -5,7 +5,7 @@ import { parseSubnetPool } from '../config.js';
 import { ContainerRuntime } from '../runtime/container/backend.js';
 import { EngineClient } from '../runtime/container/engine-client.js';
 import type { IUnitSpec } from '../runtime/port.js';
-import { TEST_IMAGE_ID, unitSpecFor } from '../runtime/testing/contract.js';
+import { TEST_IMAGE_ID, TEST_MAINTENANCE_KEY, unitSpecFor } from '../runtime/testing/contract.js';
 import { FakeEngine } from './fake-engine.js';
 import { cleanTempDirs } from './harness.js';
 
@@ -36,6 +36,7 @@ async function stoppedWithState(): Promise<{ fake: FakeEngine; runtime: Containe
     installId: INSTALL,
     subnetPool: POOL as Exclude<typeof POOL, string>,
     guardImage: 'guard:test',
+    maintenanceKey: TEST_MAINTENANCE_KEY,
     readyTimeoutMs: 500,
     pollMs: 5,
   });

@@ -7,6 +7,8 @@ export const LABEL_SLOT = 'robota.personal-agent-host.slot';
 export const LABEL_KIND = 'robota.personal-agent-host.kind';
 export const LABEL_RELEASE_REVISION = 'ai.robota.release-revision';
 export const LABEL_PROVIDER_REVISION = 'robota.personal-agent-host.provider-revision';
+/** The per-start identity of a personal unit's container, also in its environment. */
+export const LABEL_GENERATION = 'robota.personal-agent-host.generation';
 
 /**
  * An image built by `docker compose` carries that project's labels, and a container made from it
@@ -31,6 +33,11 @@ export const ACCESS_CODE_FILE = 'server-access-code';
 export const INGRESS_VARIABLE = 'PERSONAL_AGENT_INGRESS_ADDR';
 /** The variable whose name the agent is told holds the model key. */
 export const API_KEY_VARIABLE = 'PERSONAL_AGENT_MODEL_API_KEY';
+/** The host's public maintenance key and the container's generation; both reach the unit only here. */
+export const MAINTENANCE_KEY_VARIABLE = 'PERSONAL_AGENT_MAINTENANCE_KEY';
+export const GENERATION_VARIABLE = 'PERSONAL_AGENT_GENERATION';
+/** Where the helper finds the signed request: its environment, never its arguments. */
+export const MAINTENANCE_REQUEST_VARIABLE = 'PERSONAL_AGENT_MAINTENANCE_REQUEST';
 
 const SLOT_SIZE = 8;
 const BRIDGE_SLOT_DIGITS = 3;

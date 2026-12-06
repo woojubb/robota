@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { encodeEntry, readTar, TAR_TRAILER } from '../../archive/tar.js';
+import { MaintenanceKey } from '../../maintenance.js';
 import { type IRuntimePort, type IUnitSpec, RuntimePortError, type StateArchive } from '../port.js';
 
 /** A unit image as the engine names it: an id, never a tag. */
 export const TEST_IMAGE_ID = `sha256:${'1'.repeat(64)}`;
 const CONTRACT_KEY = 'contract-model-key-7f3a91c2';
+/** A host public maintenance key for a backend under test. */
+export const TEST_MAINTENANCE_KEY = MaintenanceKey.generate().publicKey;
 
 export function unitSpecFor(account: string, overrides: Partial<IUnitSpec> = {}): IUnitSpec {
   return {
@@ -61,6 +64,8 @@ async function filesOf(archive: StateArchive): Promise<Record<string, string>> {
   return out;
 }
 
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
+const OTHER_GENERATION = '00000000-0000-4000-8000-000000000000';
 const LOOPBACK = /^(?:127\.|0\.0\.0\.0$|localhost$|::1$|\[::1\]$)/u;
 
 async function code(promise: Promise<unknown>): Promise<string | undefined> {
@@ -193,6 +198,39 @@ export function describeRuntimePortContract(
       await port.provision(specFor('alpha'));
       await port.destroy('alpha');
       await expect(port.destroy('alpha')).resolves.toBeUndefined();
+    });
+
+    it('gives each start of a personal unit a generation of its own, and none to a stopped one', async () => {
+      const port = await make();
+      await port.provision(specFor('alpha'));
+      await port.start(specFor('alpha'), {});
+      const first = (await port.inspect('alpha')).generation;
+      expect(first).toMatch(UUID);
+      expect((await port.list())[0]?.generation).toBe(first);
+      await port.stop('alpha');
+      expect((await port.inspect('alpha')).generation).toBeUndefined();
+      await port.start(specFor('alpha'), {});
+      const second = (await port.inspect('alpha')).generation;
+      expect(second).toMatch(UUID);
+      expect(second).not.toBe(first);
+      await port.destroy('alpha');
+    });
+
+    it('answers a maintenance request with one plain outcome, and only for the container it names', async () => {
+      const port = await make();
+      await port.provision(specFor('alpha'));
+      await port.start(specFor('alpha'), {});
+      const generation = (await port.inspect('alpha')).generation ?? '';
+      const outcome = await port.sendMaintenance('alpha', generation, 'request');
+      expect(['ok', 'busy', 'refused', 'unknown']).toContain(outcome);
+      expect(JSON.parse(JSON.stringify(outcome))).toEqual(outcome);
+      expect(await port.sendMaintenance('alpha', OTHER_GENERATION, 'request')).toBe('unknown');
+      await port.stop('alpha');
+      expect(await port.sendMaintenance('alpha', generation, 'request')).toBe('unknown');
+      expect(await code(port.sendMaintenance('nobody', generation, 'request'))).toBe(
+        'unknown-account',
+      );
+      await port.destroy('alpha');
     });
 
     it('answers an unknown account with a typed error', async () => {

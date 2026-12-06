@@ -16,6 +16,8 @@ export interface ICliIo {
   stderr: { write(text: string): unknown };
   /** Where `serve` listens for SIGTERM and SIGINT; the process itself unless a test supplies one. */
   signals?: Pick<NodeJS.EventEmitter, 'once'>;
+  /** Waits between polls of a drain; a test supplies one that does not sleep. */
+  sleep?(ms: number): Promise<unknown>;
 }
 
 export function processIo(): ICliIo {

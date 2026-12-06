@@ -149,6 +149,7 @@ active account, use its `runtime` to check availability before handing off the U
 | `GET /v1/accounts/<id>`                                                  | Read the current state, URL, account creation time and provider revision. A missing account returns `404`.        |
 | `PUT /v1/accounts/<id>/provider`                                         | Change the existing space's provider or model. See [Changing a provider or model](#changing-a-provider-or-model). |
 | `PUT` or `GET /v1/accounts/<id>/provider-operations/<uuid>`              | Prepare or read a durable model change. See [Durable model changes](#durable-model-changes).                      |
+| `POST /v1/accounts/<id>/provider-operations/<uuid>/drain`                | Close the unit to new work and learn whether it is idle; repeat until `idle`, then execute.                       |
 | `POST /v1/accounts/<id>/provider-operations/<uuid>/execute` or `/cancel` | Execute or cancel a durable model change. Bound cancellation can record the outcome before preparation arrives.   |
 | `POST /v1/accounts/<id>/access-code`                                     | Get `result.code` for the authenticated owner. Keep the code out of URLs and logs.                                |
 | `POST /v1/accounts/<id>/suspend` or `/resume`                            | Stop a unit while retaining its volume, or bring it back.                                                         |
@@ -263,9 +264,17 @@ dangling images does not take an account's image away.
 
 ### Changing a provider or model
 
-Install the current host and upgrade the target account's unit image first. The host runs a streaming
-inference check in a disposable container on the account network. The check uses a fixed prompt and
-has no access to the live account volume. For a suspended account already on the new unit image, the
+Install the current host and upgrade the target account's unit image first. The change is live: the host
+does not stop a running unit under its conversations. It asks the unit to close to new work and to finish what
+it has already admitted (model turns of every origin, requests that change state, connector syncs and consent
+flows), and only a unit that proves itself idle stops itself. A unit with work in flight is left running and
+untouched, so a change that cannot start costs nothing. A turn waiting for its owner's approval keeps the unit
+busy until the owner or an operator resolves it. A unit takes part only if its image is current and the host
+that started it is this version: after installing this host, run `upgrade` on each account (or suspend and
+resume it) before its first live change; the same goes for a unit started under another signing key, which is
+what a restore of the host state from before `maintenance-key.json` existed leaves behind. Once the unit has stopped, the host runs a streaming inference check
+in a disposable container on the account network. The check uses a fixed prompt and has no access to the live
+account volume. For a suspended account already on the new unit image, the
 host tests the candidate without starting its agent and leaves the account suspended. To upgrade a
 suspended account's older image, resume it during a maintenance window, upgrade it, then suspend it.
 
@@ -275,10 +284,12 @@ sudo personal-agent-host set-provider alice --provider openai --model <model> \
   --base-url https://model.example.com/v1 --replace-key
 ```
 
-Changing just the model keeps the saved provider, endpoint and key. Use `--default-base-url` to clear
-a custom endpoint. When changing the provider type or endpoint of a keyed account, supply a new
-account key on stdin or at the hidden prompt. The host keeps the old key bound to the old endpoint.
-Use HTTPS when carrying credentials to a remote endpoint.
+Changing just the model keeps the saved provider, endpoint and key, and waits for the unit to settle:
+`--wait <seconds>` (default 300, `0` to try once) bounds that wait, and the command asks the unit again every
+five seconds while it is busy. A change of anything else (the provider type, the endpoint or a replacement
+key) asks once. Use `--default-base-url` to clear a custom endpoint. When changing the provider type or
+endpoint of a keyed account, supply a new account key on stdin or at the hidden prompt. The host keeps the
+old key bound to the old endpoint. Use HTTPS when carrying credentials to a remote endpoint.
 
 Automation first reads `GET /v1/accounts/<id>`, then sends a JSON `PUT` to
 `/v1/accounts/<id>/provider` on the same operator socket. Send the returned `providerRevision` as
@@ -308,7 +319,12 @@ fresh grant if the change still needs to run. Without `probeApiKey`, the probe u
 normal model configuration and credentials.
 
 The API returns `200` with the recorded account when the inference check and commit finish, and the
-unit is healthy if the account is active.
+unit is healthy if the account is active. Two refusals say that the unit was not touched. `409` with
+`error.code` `unit-busy` (CLI exit 7): the unit still had work in flight, so nothing changed and it is open to
+new work again; retry when it has settled. `422` with `unit-unsupported` (CLI exit 8): the unit would not take a
+live change. Its image or the host that started it predates live changes, or an earlier change that was
+interrupted still holds it for up to two minutes. Upgrade the account (or suspend and resume it), wait out two
+minutes if a change was interrupted, and retry. The host never falls back to stopping such a unit.
 An exact retry that already matches the stored configuration returns the current revision. A different
 request with a stale revision returns `409`; reread the account before deciding what to do. Any route
 reload failure after commit is repaired by reconciliation. Use `GET` and host `health` to confirm
@@ -341,9 +357,16 @@ provider revision.
 | Request under `/v1/accounts/<id>/provider-operations/<uuid>`                                                | Behavior                                                                                                                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PUT` with `{"model":"target-model","expectedRevision":null,"accountCreatedAt":"2026-01-01T00:00:00.000Z"}` | Reserve that exact model for the account lifetime and provider revision. Repeating the same intent returns the stored operation. Existing callers may omit `accountCreatedAt`.                                                     |
+| `POST …/drain` with no body                                                                                 | Close the unit to new work for two minutes and answer `idle` or `busy`. Repeating it renews the two minutes. Poll every few seconds until `idle`; each call is short because the waiting happens in the unit.                      |
 | `POST …/execute` with optional `{"probeApiKey":"…"}`                                                        | Execute the reserved operation. Supply a one-use credential when the existing OpenAI-compatible HTTPS relay requires it. The credential goes only to the isolated inference check.                                                 |
 | `GET`                                                                                                       | Read that operation's persisted state, including after a host restart.                                                                                                                                                             |
 | `POST …/cancel` with the same `model`, `expectedRevision` and `accountCreatedAt`                            | Cancel a prepared operation or record cancellation before prepare arrives. Omitting the body or sending `{}` uses the existing behavior and requires an operation to be present. An object with any fields must include all three. |
+
+Drain, then execute. Execute proves the unit idle again before it writes anything, so a unit that has work in
+flight answers `409` with `unit-busy` and the operation stays `prepared`; drain again, or cancel it to reopen the
+unit now. A unit that cannot take a live change answers `422` with `unit-unsupported` (see
+[Changing a provider or model](#changing-a-provider-or-model)). If the unit answers busy to the final stop,
+execute returns a `rolled_back` receipt and the unit is open again.
 
 When a bound cancel arrives first, the host checks the current account lifetime and provider revision,
 then records `cancelled` in one durable write. A late prepare with the same intent and a late execute

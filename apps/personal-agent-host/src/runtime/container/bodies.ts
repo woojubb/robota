@@ -5,12 +5,15 @@ import {
   GUI_PORT,
   INGRESS_VARIABLE,
   DETACH_FROM_COMPOSE,
+  GENERATION_VARIABLE,
   LABEL_ACCOUNT,
+  LABEL_GENERATION,
   LABEL_INSTALL,
   LABEL_KIND,
   LABEL_PROVIDER_REVISION,
   LABEL_RELEASE_REVISION,
   LABEL_SLOT,
+  MAINTENANCE_KEY_VARIABLE,
   objectName,
   STATE_PATH,
   volumeName,
@@ -91,7 +94,18 @@ function providerEnvironment(spec: IUnitSpec, secrets: IUnitSecrets): string[] {
   return env;
 }
 
-export function unitEnvironment(spec: IUnitSpec, secrets: IUnitSecrets, address: string): string[] {
+/** What lets a personal unit take maintenance requests: the host's public key and this container's generation. */
+export interface IMaintenanceIdentity {
+  publicKey: string;
+  generation: string;
+}
+
+export function unitEnvironment(
+  spec: IUnitSpec,
+  secrets: IUnitSecrets,
+  address: string,
+  maintenance?: IMaintenanceIdentity,
+): string[] {
   if (spec.release?.contract === 'basic-v1') {
     return [
       'ROBOTA_AGENT_BIND=' + address,
@@ -109,6 +123,12 @@ export function unitEnvironment(spec: IUnitSpec, secrets: IUnitSecrets, address:
     `PERSONAL_AGENT_PUBLIC_URL=${spec.publicOrigin}`,
     `${INGRESS_VARIABLE}=${address}`,
     ...providerEnvironment(spec, secrets),
+    ...(maintenance
+      ? [
+          `${MAINTENANCE_KEY_VARIABLE}=${maintenance.publicKey}`,
+          `${GENERATION_VARIABLE}=${maintenance.generation}`,
+        ]
+      : []),
   ];
 }
 
@@ -130,6 +150,7 @@ export function unitContainerBody(
   network: IAccountNetwork,
   vm?: IVmUnit,
   probe = false,
+  maintenance?: IMaintenanceIdentity,
 ): EngineBody {
   const net = objectName(spec.installId, spec.account);
   // The tmpfs shadows the image's declared VOLUME. No account storage is available in a probe.
@@ -147,13 +168,16 @@ export function unitContainerBody(
   return {
     Image: spec.image,
     Hostname: spec.account,
-    Env: probe ? providerEnvironment(spec, secrets) : unitEnvironment(spec, secrets, network.unit),
+    Env: probe
+      ? providerEnvironment(spec, secrets)
+      : unitEnvironment(spec, secrets, network.unit, maintenance),
     ...(probe && { Entrypoint: ['tini', '--', 'personal-agent', 'check-provider'], Cmd: [] }),
     Labels: {
       ...unitLabels(spec, probe ? 'provider-probe' : 'unit'),
       ...DETACH_FROM_COMPOSE,
       [LABEL_PROVIDER_REVISION]: spec.providerRevision ?? '',
       ...(spec.releaseRevision && { [LABEL_RELEASE_REVISION]: spec.releaseRevision }),
+      ...(!probe && !basic && maintenance && { [LABEL_GENERATION]: maintenance.generation }),
     },
     Healthcheck: probe
       ? { Test: ['NONE'] }

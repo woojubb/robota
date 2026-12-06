@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 
 import { credentialsEqual } from '../../accounts/secret-store.js';
@@ -12,6 +13,7 @@ import {
   type IUnitSecrets,
   type IUnitSpec,
   type IUnitStatus,
+  type MaintenanceOutcome,
   RuntimePortError,
   type StateArchive,
   type UnitRunState,
@@ -22,6 +24,7 @@ import { type EngineClient, isNotFound } from './engine-client.js';
 import { NetworkGuard, type IGuardResult } from './guard.js';
 import { validResolver } from './guard-rules.js';
 import { runHelper } from './helper.js';
+import { MAINTENANCE_HELPER } from './maintenance-helper.js';
 import { conflictingRoute, parseHostRoutes } from './routes.js';
 import {
   ACCESS_CODE_FILE,
@@ -30,11 +33,13 @@ import {
   cidrsOverlap,
   GUI_PORT,
   LABEL_ACCOUNT,
+  LABEL_GENERATION,
   LABEL_INSTALL,
   LABEL_KIND,
   LABEL_PROVIDER_REVISION,
   LABEL_RELEASE_REVISION,
   LABEL_SLOT,
+  MAINTENANCE_REQUEST_VARIABLE,
   objectName,
   providerProbeName,
   RESOLVER_FILE,
@@ -51,6 +56,10 @@ const DEFAULT_HELPER_MS = 60_000;
 const DEFAULT_POLL_MS = 500;
 const VERIFY_PROVIDER_MS = 25_000;
 const STOP_GRACE_SECONDS = '10';
+/** Create, start and poll of one maintenance exec together; the helper itself gives up sooner. */
+const MAINTENANCE_EXEC_MS = 10_000;
+/** The helper's user: unrelated to the agent's, with no capability, so the agent cannot signal or read it. */
+const MAINTENANCE_USER = '65534';
 const READ_MOUNT = '/state';
 const ACCESS_CODE = /^[A-Za-z0-9_-]{32,}$/u;
 
@@ -93,6 +102,8 @@ export interface IContainerRuntimeOptions {
   guardImage: string;
   /** Resolvers the guard allows DNS to; discovered from the engine host when absent. */
   resolvers?: readonly string[];
+  /** The host's public maintenance key (base64 of the DER SubjectPublicKeyInfo) handed to every personal unit. */
+  maintenanceKey: string;
   /**
    * The name of a hardware-virtualized OCI runtime installed on the engine (for example
    * `io.containerd.kata.v2`). When set, this is the vm backend: every unit is created under that
@@ -104,6 +115,8 @@ export interface IContainerRuntimeOptions {
   readyTimeoutMs?: number;
   helperTimeoutMs?: number;
   pollMs?: number;
+  /** The bound on one maintenance exec, create to exit; for tests that cannot wait ten seconds. */
+  maintenanceMs?: number;
 }
 
 interface IEngineContainer {
@@ -149,6 +162,14 @@ async function optional<T>(promise: Promise<T>): Promise<T | undefined> {
     if (isNotFound(error)) return undefined;
     throw error;
   }
+}
+
+/** The helper's exit status is the only evidence of how a unit answered; anything unlisted is unknown. */
+function outcomeOfExit(exitCode: number | null): MaintenanceOutcome {
+  if (exitCode === 0) return 'ok';
+  if (exitCode === 2) return 'busy';
+  if (exitCode === 3) return 'refused';
+  return 'unknown';
 }
 
 function runState(status: string): UnitRunState {
@@ -250,9 +271,11 @@ export class ContainerRuntime implements IRuntimePort {
     );
     const releaseRevision = container?.Config.Labels?.[LABEL_RELEASE_REVISION];
     const providerRevision = container?.Config.Labels?.[LABEL_PROVIDER_REVISION] || undefined;
+    const generation = container?.Config.Labels?.[LABEL_GENERATION];
     return {
       account,
       ...(releaseRevision && { releaseRevision }),
+      ...(generation && { generation }),
       state: container ? runState(container.State.Status) : 'stopped',
       healthy:
         container?.State.Running === true &&
@@ -551,9 +574,14 @@ export class ContainerRuntime implements IRuntimePort {
       const vmRuntime = this.options.vmRuntime;
       const vm = vmRuntime === undefined ? undefined : await this.prepareVmUnit(vmRuntime);
       if (found.container) await this.removeContainer(name);
+      // Every creation is a new generation; a unit of the basic contract takes no maintenance requests.
+      const maintenance =
+        spec.release?.contract === 'basic-v1'
+          ? undefined
+          : { publicKey: this.options.maintenanceKey, generation: randomUUID() };
       await this.engine.json('POST', '/containers/create', {
         query: { name },
-        body: unitContainerBody(spec, secrets, address, vm),
+        body: unitContainerBody(spec, secrets, address, vm, false, maintenance),
       });
       try {
         await this.engine.text('POST', `/containers/${name}/start`);
@@ -714,6 +742,58 @@ export class ContainerRuntime implements IRuntimePort {
       await sleep(50);
     } while (Date.now() < deadline);
     throw new RuntimePortError('failed', 'The guest release fence did not finish in time');
+  }
+
+  async sendMaintenance(
+    account: string,
+    generation: string,
+    request: string,
+  ): Promise<MaintenanceOutcome> {
+    const found = await this.attempt(() => this.resources(account));
+    if (!found.container && !found.volume && !found.network) {
+      throw new RuntimePortError('unknown-account', `No unit for account ${account}`);
+    }
+    const container = found.container;
+    if (!container?.State.Running || container.Config.Labels?.[LABEL_GENERATION] !== generation) {
+      return 'unknown';
+    }
+    // From here the request may have reached the unit, so nothing but its own answer is believed.
+    const deadline = Date.now() + (this.options.maintenanceMs ?? MAINTENANCE_EXEC_MS);
+    const remaining = (): number => Math.max(1, deadline - Date.now());
+    try {
+      const exec = await this.engine.json<{ Id: string }>(
+        'POST',
+        `/containers/${container.Id}/exec`,
+        {
+          timeoutMs: remaining(),
+          body: {
+            Cmd: ['node', '-e', MAINTENANCE_HELPER],
+            User: MAINTENANCE_USER,
+            Env: [`${MAINTENANCE_REQUEST_VARIABLE}=${request}`],
+            AttachStdout: false,
+            AttachStderr: false,
+          },
+        },
+      );
+      await this.engine.text('POST', `/exec/${exec.Id}/start`, {
+        body: { Detach: true, Tty: false },
+        timeoutMs: remaining(),
+      });
+      do {
+        const result = await this.engine.json<{ Running: boolean; ExitCode: number | null }>(
+          'GET',
+          `/exec/${exec.Id}/json`,
+          { timeoutMs: remaining() },
+        );
+        if (!result.Running && Number.isInteger(result.ExitCode)) {
+          return outcomeOfExit(result.ExitCode);
+        }
+        await sleep(50);
+      } while (Date.now() < deadline);
+    } catch {
+      // The engine's words can carry the request; the outcome is all that is reported.
+    }
+    return 'unknown';
   }
 
   async verifyProvider(spec: IUnitSpec, secrets: IUnitSecrets): Promise<void> {

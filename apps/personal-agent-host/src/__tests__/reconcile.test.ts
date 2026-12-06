@@ -304,6 +304,53 @@ describe('reconcile', () => {
     ]);
   });
 
+  it('does not stall a pass whose guard is verified when a stop never completes', async () => {
+    const timers = manualTimers();
+    const host = await makeHost({ schedule: timers.schedule });
+    await host.plane.add(addInput('alice'));
+    await host.plane.add(addInput('bob'));
+    await host.plane.suspend('alice');
+    await host.plane.suspend('bob');
+    // Both units run although both accounts are suspended, so the pass must stop them.
+    for (const account of ['alice', 'bob']) {
+      const record = host.store.get(account);
+      if (!record) throw new Error('no record');
+      await host.runtime.start(
+        unitSpecFor(account, { installId: host.store.installId, subnetSlot: record.subnetSlot }),
+        {},
+      );
+    }
+    const stop = host.runtime.stop.bind(host.runtime);
+    host.runtime.stop = (account) =>
+      account === 'alice' ? new Promise<void>(() => undefined) : stop(account);
+
+    const report = await expireUntilDone(host.plane.reconcile(), timers, STEP_TIMEOUT_MS.stop);
+    expect(report.guard).toBe('verified');
+    expect(report.stopped).toEqual(['bob']);
+    expect(report.failed).toEqual([
+      { account: 'alice', reason: `stop timed out after ${STEP_TIMEOUT_MS.stop} ms` },
+    ]);
+    expect((await host.runtime.inspect('bob')).state).toBe('stopped');
+    // The control plane's lock is free again.
+    expect((await host.plane.show('bob')).state).toBe('suspended');
+  });
+
+  it('does not stall a pass whose guard is verified when listing never completes', async () => {
+    const timers = manualTimers();
+    const host = await makeHost({ schedule: timers.schedule });
+    await host.plane.add(addInput('alice'));
+    host.runtime.list = () => new Promise(() => undefined);
+
+    const outcome = host.plane.reconcile().then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(await expireUntilDone(outcome, timers, STEP_TIMEOUT_MS.list)).toMatchObject({
+      message: `list timed out after ${STEP_TIMEOUT_MS.list} ms`,
+    });
+    expect((await host.plane.show('alice')).state).toBe('active');
+  });
+
   it('goes on when listing never completes', async () => {
     const timers = manualTimers();
     const host = await makeHost({ schedule: timers.schedule });

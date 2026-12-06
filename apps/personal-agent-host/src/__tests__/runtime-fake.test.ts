@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
+import { MaintenanceKey, type MaintenanceAction } from '../maintenance.js';
 import { FakeRuntime } from '../runtime/fake.js';
 import { RuntimePortError } from '../runtime/port.js';
 import { describeRuntimePortContract, unitSpecFor } from '../runtime/testing/contract.js';
@@ -71,5 +74,171 @@ describe('fake runtime specifics', () => {
     await expect(runtime.accessCode(unitSpecFor('a'))).rejects.toMatchObject({
       code: 'no-access-code',
     });
+  });
+});
+
+describe('the fake unit answers a maintenance request as a real unit does', () => {
+  const key = MaintenanceKey.generate();
+  const OP = randomUUID();
+
+  async function unit(options: { verifying?: boolean } = {}) {
+    const clock = { now: Date.UTC(2026, 0, 1) };
+    const runtime = new FakeRuntime({
+      ...(options.verifying !== false && { maintenanceKey: key.publicKey }),
+      now: () => clock.now,
+    });
+    await runtime.provision(unitSpecFor('a'));
+    await runtime.start(unitSpecFor('a'), {});
+    const generation = (await runtime.inspect('a')).generation ?? '';
+    const request = (action: MaintenanceAction, operationId = OP, signer = key) =>
+      signer.request({
+        action,
+        accountId: 'a',
+        generation,
+        operationId,
+        ...(action === 'quiesce' && { leaseMs: 120_000 }),
+        now: clock.now,
+      });
+    const send = (action: MaintenanceAction, operationId = OP) =>
+      runtime.sendMaintenance('a', generation, request(action, operationId));
+    return { runtime, clock, generation, request, send };
+  }
+
+  it('closes admission on a quiesce, renews it on the same operation, and refuses another operation', async () => {
+    const { runtime, clock, send } = await unit();
+    expect(await send('quiesce')).toBe('ok');
+    const first = runtime.maintenanceLease('a');
+    expect(first).toEqual({ operationId: OP, expiresAt: clock.now + 120_000 });
+    clock.now += 30_000;
+    expect(await send('quiesce')).toBe('ok');
+    expect(runtime.maintenanceLease('a')?.expiresAt).toBe(clock.now + 120_000);
+    expect(await send('quiesce', randomUUID())).toBe('refused');
+    expect(runtime.maintenanceCalls('a').map((call) => call.answer)).toEqual([
+      'idle',
+      'idle',
+      'conflict',
+    ]);
+  });
+
+  it('is busy while work is admitted, keeping the lease, and idle once it settles', async () => {
+    const { runtime, send } = await unit();
+    runtime.unitControl('a').work = 2;
+    expect(await send('quiesce')).toBe('busy');
+    expect(runtime.maintenanceLease('a')?.operationId).toBe(OP);
+    expect(await send('stop')).toBe('busy');
+    expect((await runtime.inspect('a')).state).toBe('running');
+    runtime.unitControl('a').work = 0;
+    expect(await send('quiesce')).toBe('ok');
+  });
+
+  it('reopens by itself when the lease lapses, and on a resume, which ends the operation for good', async () => {
+    const { runtime, clock, send } = await unit();
+    expect(await send('quiesce')).toBe('ok');
+    clock.now += 120_001;
+    expect(runtime.maintenanceLease('a')).toBeUndefined();
+    const other = randomUUID();
+    expect(await send('quiesce', other)).toBe('ok');
+    expect(await send('resume', other)).toBe('ok');
+    expect(runtime.maintenanceLease('a')).toBeUndefined();
+    expect(await send('resume', randomUUID())).toBe('ok');
+    expect(await send('quiesce', other)).toBe('refused');
+  });
+
+  it('stops only inside the lease of the same operation, and then exits', async () => {
+    const { runtime, send } = await unit();
+    expect(await send('stop')).toBe('refused');
+    expect(await send('quiesce')).toBe('ok');
+    expect(await send('stop', randomUUID())).toBe('refused');
+    expect(await send('stop')).toBe('ok');
+    expect((await runtime.inspect('a')).state).toBe('exited');
+    expect(await send('stop')).toBe('unknown');
+  });
+
+  it('can stay up after it answers stopping, or lose an answer after acting on the request', async () => {
+    const lingering = await unit();
+    lingering.runtime.unitControl('a').afterStop = 'lingers';
+    await lingering.send('quiesce');
+    expect(await lingering.send('stop')).toBe('ok');
+    expect((await lingering.runtime.inspect('a')).state).toBe('running');
+
+    const lossy = await unit();
+    lossy.runtime.unitControl('a').loseAnswersTo = ['stop'];
+    await lossy.send('quiesce');
+    expect(await lossy.send('stop')).toBe('unknown');
+    expect((await lossy.runtime.inspect('a')).state).toBe('exited');
+  });
+
+  it('turns every request down when its image does not support maintenance', async () => {
+    const { runtime, send } = await unit();
+    runtime.unitControl('a').supported = false;
+    for (const action of ['quiesce', 'resume', 'stop'] as const) {
+      expect(await send(action)).toBe('refused');
+    }
+    expect(runtime.maintenanceCalls('a')).toEqual([]);
+  });
+
+  it('denies a forged, replayed, expired, misaddressed or malformed request and changes nothing', async () => {
+    const { runtime, clock, generation, request, send } = await unit();
+    const forged = request('quiesce', OP, MaintenanceKey.generate());
+    expect(await runtime.sendMaintenance('a', generation, forged)).toBe('refused');
+    const good = request('quiesce');
+    expect(await runtime.sendMaintenance('a', generation, good)).toBe('ok');
+    expect(await runtime.sendMaintenance('a', generation, good)).toBe('refused');
+    const tampered = JSON.stringify({ ...JSON.parse(request('quiesce')), leaseMs: 300_000 });
+    expect(await runtime.sendMaintenance('a', generation, tampered)).toBe('refused');
+    const stale = request('quiesce');
+    clock.now += 61_000;
+    expect(await runtime.sendMaintenance('a', generation, stale)).toBe('refused');
+    const elsewhere = key.request({
+      action: 'quiesce',
+      accountId: 'b',
+      generation,
+      operationId: OP,
+      leaseMs: 120_000,
+      now: clock.now,
+    });
+    expect(await runtime.sendMaintenance('a', generation, elsewhere)).toBe('refused');
+    const reborn = key.request({
+      action: 'quiesce',
+      accountId: 'a',
+      generation: randomUUID(),
+      operationId: OP,
+      leaseMs: 120_000,
+      now: clock.now,
+    });
+    expect(await runtime.sendMaintenance('a', generation, reborn)).toBe('refused');
+    for (const text of [
+      '',
+      'not json',
+      '[]',
+      '{}',
+      JSON.stringify({ ...JSON.parse(good), extra: 1 }),
+    ]) {
+      expect(await runtime.sendMaintenance('a', generation, text)).toBe('refused');
+    }
+    expect(runtime.maintenanceCalls('a')).toHaveLength(1);
+    expect(await send('quiesce')).toBe('ok');
+  });
+
+  it('reads a request it was given no key to verify, and still refuses a malformed one', async () => {
+    const { runtime, generation, request } = await unit({ verifying: false });
+    expect(await runtime.sendMaintenance('a', generation, request('quiesce'))).toBe('ok');
+    expect(await runtime.sendMaintenance('a', generation, 'nonsense')).toBe('refused');
+  });
+
+  it('gives a unit of the basic contract no generation and no channel', async () => {
+    const runtime = new FakeRuntime();
+    const basic = unitSpecFor('b', {
+      release: {
+        id: 'basic@1',
+        contract: 'basic-v1',
+        stateSchema: 'basic-v1',
+        imageId: unitSpecFor('b').image,
+      },
+    });
+    await runtime.provision(basic);
+    await runtime.start(basic, { agentToken: 't' });
+    expect((await runtime.inspect('b')).generation).toBeUndefined();
+    expect(await runtime.sendMaintenance('b', randomUUID(), 'request')).toBe('unknown');
   });
 });

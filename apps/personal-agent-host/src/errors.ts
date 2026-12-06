@@ -8,6 +8,10 @@ export type HostErrorCode =
   | 'conflict'
   | 'confirmation-required'
   | 'busy'
+  /** The unit still has admitted work; retry once it has settled. */
+  | 'unit-busy'
+  /** The unit would not take a live change: its image or start predates it. */
+  | 'unit-unsupported'
   | 'guard-unverified'
   | 'runtime-failed'
   | 'store-corrupt'
@@ -22,6 +26,8 @@ export const REFUSAL_CODES: ReadonlySet<HostErrorCode> = new Set<HostErrorCode>(
   'conflict',
   'confirmation-required',
   'busy',
+  'unit-busy',
+  'unit-unsupported',
   'guard-unverified',
 ]);
 

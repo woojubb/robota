@@ -4,10 +4,12 @@ import { parseSubnetPool } from '../config.js';
 import { ContainerRuntime } from '../runtime/container/backend.js';
 import { EngineClient } from '../runtime/container/engine-client.js';
 import { parseResolvers } from '../runtime/container/guard.js';
+import { MAINTENANCE_HELPER } from '../runtime/container/maintenance-helper.js';
 import { RuntimePortError, type IUnitSpec } from '../runtime/port.js';
 import {
   describeRuntimePortContract,
   TEST_IMAGE_ID,
+  TEST_MAINTENANCE_KEY,
   unitSpecFor,
 } from '../runtime/testing/contract.js';
 import { FakeEngine } from './fake-engine.js';
@@ -17,6 +19,7 @@ const INSTALL = 'abcdef01';
 const OLD_ID = `sha256:${'2'.repeat(64)}`;
 const KEY = 'sk-unit-secret-4c9e1d7a02';
 const SLOTS: Record<string, number> = { alpha: 0, beta: 1, nobody: 2, gamma: 3 };
+const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const POOL = parseSubnetPool('10.200.0.0/16');
 if (typeof POOL === 'string') throw new Error(POOL);
 
@@ -39,6 +42,7 @@ function runtimeOn(
     installId: INSTALL,
     subnetPool: POOL as Exclude<typeof POOL, string>,
     guardImage: 'guard:test',
+    maintenanceKey: TEST_MAINTENANCE_KEY,
     readyTimeoutMs: 500,
     pollMs: 5,
     ...extra,
@@ -87,7 +91,7 @@ it('waits for detached guest execution to exit before distinguishing busy from d
   });
   await runtime.provision(unit);
   await runtime.start(unit, { agentToken: 'synthetic-private-agent-key' });
-  fake.releaseExecStates = [
+  fake.execStates = [
     { Running: true, ExitCode: 0 },
     { Running: false, ExitCode: 2 },
   ];
@@ -98,7 +102,7 @@ it('waits for detached guest execution to exit before distinguishing busy from d
   expect(fake.requests.find((r) => r.path === '/exec/release-command/start')?.body).toMatchObject({
     Detach: true,
   });
-  fake.releaseExecStates = [
+  fake.execStates = [
     { Running: true, ExitCode: 0 },
     { Running: false, ExitCode: 0 },
   ];
@@ -267,6 +271,7 @@ describe('the unit as the engine is asked to build it', () => {
     expect(fake.volumeNames()).toEqual([`${NAME}-state`]);
     expect(fake.container(NAME)?.Labels).toEqual({
       ...labels,
+      'robota.personal-agent-host.generation': expect.stringMatching(UUID),
       'robota.personal-agent-host.provider-revision': '',
       'com.docker.compose.project': '',
       'com.docker.compose.service': '',
@@ -297,6 +302,7 @@ describe('the unit as the engine is asked to build it', () => {
       state: 'running',
       healthy: true,
       endpoints: { host: '10.200.0.2', guiPort: 7360, wsPort: 7361 },
+      generation: expect.stringMatching(UUID),
       imageId: TEST_IMAGE_ID,
       keyConfigured: true,
     });
@@ -715,6 +721,7 @@ describe('lifecycle', () => {
       installId: INSTALL,
       subnetPool: POOL as Exclude<typeof POOL, string>,
       guardImage: 'guard:test',
+      maintenanceKey: TEST_MAINTENANCE_KEY,
     });
     await expect(runtime.list()).rejects.toMatchObject({ code: 'failed' });
     expect((await runtime.describe()).guard.state).toBe('unverified');
@@ -1311,5 +1318,179 @@ describe('the vm backend', () => {
     expect((await runtime.describe()).backend).toBe('container');
     expect(fake.resolverWrites).toEqual([]);
     expect(fake.osreleaseReads).toBe(0);
+  });
+});
+
+describe.each([
+  ['container backend', {}],
+  ['vm backend', { vmRuntime: VM }],
+] as const)('maintenance on the %s', (_name, extra) => {
+  const BASIC = {
+    id: 'basic@1',
+    contract: 'basic-v1',
+    stateSchema: 'basic-v1',
+    imageId: TEST_IMAGE_ID,
+  } as const;
+
+  async function running(
+    options: Partial<ConstructorParameters<typeof ContainerRuntime>[0]> = {},
+  ): Promise<{ fake: FakeEngine; runtime: ContainerRuntime; generation: string }> {
+    const fake = await newEngine();
+    if ('vmRuntime' in extra) fake.vmRuntimeName = VM;
+    const runtime = runtimeOn(fake, { ...extra, ...options });
+    await runtime.provision(spec('alpha'));
+    await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    const { generation } = await runtime.inspect('alpha');
+    if (generation === undefined) throw new Error('the unit has no generation');
+    return { fake, runtime, generation };
+  }
+
+  const execCreates = (fake: FakeEngine) =>
+    fake.requests.filter((r) => r.method === 'POST' && /\/exec$/u.test(r.path));
+
+  it('gives a personal unit the host key and a fresh generation as environment and as a label', async () => {
+    const { fake, runtime, generation } = await running();
+    const body = fake.container(NAME) as Record<string, any>;
+    expect(generation).toMatch(UUID);
+    expect(body.Env).toEqual(
+      expect.arrayContaining([
+        `PERSONAL_AGENT_MAINTENANCE_KEY=${TEST_MAINTENANCE_KEY}`,
+        `PERSONAL_AGENT_GENERATION=${generation}`,
+      ]),
+    );
+    expect(body.Labels['robota.personal-agent-host.generation']).toBe(generation);
+    expect((await runtime.list())[0]?.generation).toBe(generation);
+    // Every creation is a new generation, so a restart can never inherit the last one.
+    await runtime.stop('alpha');
+    expect((await runtime.inspect('alpha')).generation).toBeUndefined();
+    await runtime.start(spec('alpha'), { modelApiKey: KEY });
+    expect((await runtime.inspect('alpha')).generation).toMatch(UUID);
+    expect((await runtime.inspect('alpha')).generation).not.toBe(generation);
+  });
+
+  it('hands the engine only the public half of the host key', async () => {
+    const { fake } = await running();
+    expect(fake.recordedBodies()).toContain(TEST_MAINTENANCE_KEY);
+    expect(fake.recordedBodies()).not.toMatch(/PRIVATE|pkcs8/iu);
+  });
+
+  it('gives a unit of the basic contract neither, exactly as before', async () => {
+    const fake = await newEngine();
+    if ('vmRuntime' in extra) fake.vmRuntimeName = VM;
+    const runtime = runtimeOn(fake, extra);
+    const basic = spec('alpha', { release: BASIC, releaseRevision: 'first' });
+    await runtime.provision(basic);
+    await runtime.start(basic, { agentToken: 'synthetic-agent-credential' });
+    const body = fake.container(NAME) as Record<string, any>;
+    expect(JSON.stringify(body.Env)).not.toMatch(/MAINTENANCE|GENERATION/u);
+    expect(Object.keys(body.Labels).join()).not.toContain('generation');
+    expect((await runtime.inspect('alpha')).generation).toBeUndefined();
+  });
+
+  it('gives a provider check neither: it runs no agent and takes no request', async () => {
+    const { fake, runtime } = await running();
+    await runtime.stop('alpha');
+    await runtime.verifyProvider(
+      spec('alpha', { providerRevision: 'ea6b8ca2-6ae3-4a38-a29e-fddd172989bf' }),
+      { modelApiKey: KEY },
+    );
+    const probe = fake.requests.find((r) => r.query.name === `${NAME}_provider_probe`);
+    expect(JSON.stringify(probe?.body)).not.toMatch(/MAINTENANCE|GENERATION|generation/u);
+  });
+
+  it('runs the helper as the unrelated user with the request in its environment and nowhere else', async () => {
+    const { fake, runtime, generation } = await running();
+    const from = fake.requests.length;
+    const request = '{"signed":"request-marker-4d1f"}';
+    expect(await runtime.sendMaintenance('alpha', generation, request)).toBe('ok');
+    const calls = fake.requests.slice(from);
+    const [exec] = execCreates(fake);
+    expect(exec?.body).toEqual({
+      Cmd: ['node', '-e', MAINTENANCE_HELPER],
+      User: '65534',
+      Env: [`PERSONAL_AGENT_MAINTENANCE_REQUEST=${request}`],
+      AttachStdout: false,
+      AttachStderr: false,
+    });
+    // Not in the arguments, the path, the query or any other call: only the exec's own environment.
+    const elsewhere = calls
+      .filter((r) => r !== exec)
+      .map((r) => JSON.stringify([r.path, r.query, r.body]))
+      .join('\n');
+    expect(elsewhere).not.toContain('request-marker-4d1f');
+    expect(JSON.stringify(exec?.body?.Cmd)).not.toContain('request-marker-4d1f');
+    expect(
+      calls.find((r) => r.path.endsWith('/start') && r.path.startsWith('/exec'))?.body,
+    ).toEqual({
+      Detach: true,
+      Tty: false,
+    });
+  });
+
+  it.each([
+    [0, 'ok'],
+    [2, 'busy'],
+    [3, 'refused'],
+    [1, 'unknown'],
+    [4, 'unknown'],
+    [137, 'unknown'],
+    [255, 'unknown'],
+  ] as const)('reads helper exit status %i as %s and nothing else', async (exitCode, outcome) => {
+    const { fake, runtime, generation } = await running();
+    fake.execStates = [{ Running: false, ExitCode: exitCode }];
+    expect(await runtime.sendMaintenance('alpha', generation, 'request')).toBe(outcome);
+  });
+
+  it('waits for the helper to finish, and gives up with unknown at its bound', async () => {
+    const { fake, runtime, generation } = await running();
+    fake.execStates = [
+      { Running: true, ExitCode: null },
+      { Running: true, ExitCode: 0 },
+      { Running: false, ExitCode: 2 },
+    ];
+    expect(await runtime.sendMaintenance('alpha', generation, 'request')).toBe('busy');
+
+    const bounded = await running({ maintenanceMs: 300 });
+    const polls = Array.from({ length: 10_000 }, () => ({ Running: true, ExitCode: null }));
+    bounded.fake.execStates = polls;
+    const started = Date.now();
+    expect(await bounded.runtime.sendMaintenance('alpha', bounded.generation, 'request')).toBe(
+      'unknown',
+    );
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+
+  it('is unknown, never an error, when the engine fails the exec or the poll', async () => {
+    const { fake, runtime, generation } = await running();
+    fake.failNext(
+      new RegExp(`POST /containers/${NAME}/exec$`, 'u'),
+      409,
+      'container is not running',
+    );
+    expect(await runtime.sendMaintenance('alpha', generation, 'request')).toBe('unknown');
+    fake.failNext(/GET \/exec\/.*\/json$/u, 500, 'engine broke');
+    expect(await runtime.sendMaintenance('alpha', generation, 'request')).toBe('unknown');
+  });
+
+  it('sends nothing to another generation, a stopped container or a missing unit', async () => {
+    const { fake, runtime, generation } = await running();
+    const other = '00000000-0000-4000-8000-000000000000';
+    expect(await runtime.sendMaintenance('alpha', other, 'request')).toBe('unknown');
+    expect(execCreates(fake)).toHaveLength(0);
+    await runtime.stop('alpha');
+    expect(await runtime.sendMaintenance('alpha', generation, 'request')).toBe('unknown');
+    expect(execCreates(fake)).toHaveLength(0);
+    await expect(runtime.sendMaintenance('nobody', generation, 'request')).rejects.toMatchObject({
+      code: 'unknown-account',
+    });
+  });
+
+  it('never repeats the request in an error', async () => {
+    const { runtime, generation } = await running();
+    const request = 'request-marker-91ce';
+    const failure = await runtime
+      .sendMaintenance('nobody', generation, request)
+      .catch((error: unknown) => error);
+    expect(String(failure)).not.toContain(request);
   });
 });
