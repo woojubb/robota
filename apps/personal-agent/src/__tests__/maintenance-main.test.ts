@@ -4,7 +4,7 @@
  * serves it once the agent runs. The state directory's `.env` can neither switch this on or off nor
  * change what it is told, and a start that is not managed binds nothing.
  */
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, saveConfig, ensureStateDir } from '../config.js';
 import { main } from '../main.js';
 import { startMaintenanceChannel } from '../maintenance-channel.js';
-import { ask, GENERATION, hostKey } from './maintenance-kit.js';
+import { ask, GENERATION, hostKey, open } from './maintenance-kit.js';
 import { startScriptedModel } from './scripted-model.js';
 
 import type { IMaintenanceChannel } from '../maintenance-channel.js';
@@ -42,6 +42,16 @@ vi.mock('../local-mode.js', async (importOriginal) => {
       built.order.push('local mode');
       return actual.startLocalMode(...args);
     },
+  };
+});
+
+// The process table is the machine's, and a real clearing would kill every other process of the test's own
+// user; the stop here is shown to reach the other steps, not that one.
+vi.mock('../unit-processes.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../unit-processes.js')>();
+  return {
+    ...actual,
+    clearOtherProcesses: async () => ({ status: 'cleared' as const, killed: 0 }),
   };
 });
 
@@ -243,6 +253,49 @@ describe('a managed start', () => {
       }),
     ).toBe(0);
     expect(binder.seen).toEqual([]);
+  });
+});
+
+/** The code a new connection to the port fails with, or `connected` while something answers. */
+function reach(port: number): Promise<string> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: '127.0.0.1', port });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolve('connected');
+    });
+    socket.once('error', (error: NodeJS.ErrnoException) => resolve(error.code ?? 'error'));
+  });
+}
+
+describe('a stop that reaches the running agent', () => {
+  it('closes what takes clients once the unit is idle, answers stopping, and exits when the host has hung up', async () => {
+    const binder = recordingBinder();
+    const exited = main(startArguments(), managedEnvironment(), { bindMaintenance: binder.bind });
+    await started();
+    const httpPort = Number(new URL(/HTTP API at (\S+)/u.exec(output.join(''))![1]!).port);
+    const port = binder.port()!;
+    const operationId = '5d2c7f91-3e4a-4b68-8c15-9a0e6d3b7f24';
+    expect(await reach(httpPort)).toBe('connected');
+
+    // Not inside a lease of its own operation: refused, and nothing was closed.
+    expect((await ask(port, key.request({ action: 'stop', operationId }))).status).toBe('conflict');
+    expect(await reach(httpPort)).toBe('connected');
+
+    expect(await untilIdle(port, operationId)).toBe('idle');
+    const client = await open(port);
+    let answer = '';
+    client.setEncoding('utf8');
+    client.on('data', (chunk: string) => (answer += chunk));
+    client.end(key.request({ action: 'stop', operationId }));
+    await vi.waitFor(() => expect(answer).toContain('"stopping"'));
+    expect(await reach(httpPort)).toBe('ECONNREFUSED');
+    expect(binder.exit).not.toHaveBeenCalled();
+    client.destroy();
+    await vi.waitFor(() => expect(binder.exit).toHaveBeenCalledExactlyOnceWith(0));
+
+    process.emit('SIGINT');
+    expect(await exited).toBe(0);
   });
 });
 

@@ -292,6 +292,7 @@ async function runAgent(options: IRunAgentOptions): Promise<number> {
       createMaintenanceController({
         activity,
         stateDir,
+        closeIngress: () => local.closeIngress(),
         closeBrowser: () => capabilities.browser.close(),
         checkpointSessions: () => local.checkpoint(),
       }),
