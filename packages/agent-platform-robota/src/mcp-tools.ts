@@ -61,12 +61,12 @@ export async function connectMcpServers(
         ...(server.headers ? { headers: server.headers } : {}),
       });
       if (!admission.ok) {
+        // The egress names the host and what it resolved to; on the executor's network that would let
+        // a caller map internal names, so only the server's own name goes back.
         throw new ExecutionError(
           'failed',
-          `MCP server "${server.name}" was refused: ${admission.message}`,
-          {
-            reason: 'agent.run/mcp-refused',
-          },
+          `MCP server "${server.name}" is not a destination this platform may reach`,
+          { reason: 'agent.run/mcp-refused' },
         );
       }
       let session: IMCPSession;
@@ -79,6 +79,7 @@ export async function connectMcpServers(
           signal,
         });
       } catch {
+        if (signal.aborted) throw new ExecutionError('cancelled', 'The run was cancelled');
         throw new ExecutionError('failed', `Could not connect to MCP server "${server.name}"`, {
           reason: 'agent.run/mcp-unavailable',
         });
@@ -87,6 +88,7 @@ export async function connectMcpServers(
       const discovery = await session
         .discover({ maxPages: 4, perRequestTimeoutMs: TIMEOUTS.perCallMs, signal })
         .catch(() => {
+          if (signal.aborted) throw new ExecutionError('cancelled', 'The run was cancelled');
           throw new ExecutionError(
             'failed',
             `Could not list the tools of MCP server "${server.name}"`,

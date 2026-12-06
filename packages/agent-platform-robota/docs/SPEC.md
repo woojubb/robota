@@ -15,7 +15,7 @@ Robota capabilities for `@robota-sdk/agent-platform`. It is the only hosting uni
 - `agent.turn@1` runs one model turn over text with no tools, and returns `{ output }`.
 - A request names its input, optional instructions, an optional model and optional bounds. The model must be one the operator offers; without one the operator's default is used, and the normalized request always carries the model, so the run's digest and its execution agree.
 - One unit is one token, summed over every model call of a run. Usage is `reported` when the provider gave token counts and `unknown` otherwise; tokens already spent when a run is cancelled or fails are reported with that run.
-- The provider credential belongs to the executor's configuration and never appears in a request, a result, a step or an error. An MCP server's headers are stored with the run's request and sent only to that server; a server that cannot be reached fails the run by its name, never by its URL or headers.
+- The provider credential belongs to the executor's configuration and never appears in a request, a result, a step or an error. An MCP server's headers are stored with the run's request and sent only to that server; a server that cannot be reached, or whose address the platform may not reach, fails the run by its name, never by its URL, its address or its headers.
 
 ## Invariants
 

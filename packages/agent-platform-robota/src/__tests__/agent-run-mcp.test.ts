@@ -205,14 +205,22 @@ describe('connecting to MCP servers', () => {
       expect(String((failure as Error).message)).not.toContain('secret-path');
     }
     const refusing = {
-      admit: async () => ({ reason: 'private', message: 'Destination is private.' }),
+      admit: async () => ({
+        reason: 'private',
+        message: 'Destination "db.internal" resolves to 10.0.3.4, a private address.',
+      }),
       open: () => {
         throw new Error('never opened');
       },
     };
-    await expect(
-      connectMcpServers([{ name: 'shop', url: 'https://10.0.0.1/mcp' }], refusing, signal),
-    ).rejects.toMatchObject({ reason: 'agent.run/mcp-refused' });
+    const refused = await connectMcpServers(
+      [{ name: 'shop', url: 'https://db.internal/mcp' }],
+      refusing,
+      signal,
+    ).catch((error: unknown) => error);
+    expect(refused).toMatchObject({ reason: 'agent.run/mcp-refused' });
+    expect(String((refused as Error).message)).not.toMatch(/db\.internal|10\.0\.3\.4/);
+    expect(String((refused as Error).message)).toContain('"shop"');
   });
 });
 
@@ -298,6 +306,46 @@ describe('the agent loop with MCP tools', () => {
       },
       { type: 'tool_result', id: 'c1', name: 'shop__lookup', output: 'found mugs', server: 'shop' },
       { type: 'message', text: 'Here are mugs.' },
+    ]);
+  });
+
+  it('keeps an MCP result it already has across a wait, in the order the model called', async () => {
+    const hosted = hostedTools(false);
+    const model = scripted([
+      {
+        content: null,
+        toolCalls: [
+          { id: 'c1', name: 'mine', arguments: '{}' },
+          { id: 'c2', name: 'shop__lookup', arguments: '{"q":"bowls"}' },
+        ],
+        usage,
+      },
+      { content: 'Done.', toolCalls: [], usage },
+    ]);
+    const asked = await runAgentSegment(request(), context().context, model.call, signal, hosted);
+    if (!('action' in asked)) throw new Error('expected an action');
+    expect(asked.action).toEqual({ toolCalls: [{ id: 'c1', name: 'mine', arguments: {} }] });
+    expect(hosted.calls).toEqual(['shop__lookup:{"q":"bowls"}']);
+    const fresh = hostedTools(false);
+    await runAgentSegment(
+      request(),
+      context({
+        state: JSON.parse(JSON.stringify(asked.state)),
+        answer: { toolResults: [{ toolCallId: 'c1', output: 'mine says hi' }] },
+      }).context,
+      model.call,
+      signal,
+      fresh,
+    );
+    expect(fresh.calls).toEqual([]);
+    const tools = model.seen[1]?.filter((message) => message.role === 'tool');
+    expect(
+      tools?.map((message) =>
+        message.role === 'tool' ? [message.toolCallId, message.content] : [],
+      ),
+    ).toEqual([
+      ['c1', 'mine says hi'],
+      ['c2', 'found bowls'],
     ]);
   });
 
