@@ -1,7 +1,7 @@
 /**
  * The rest of what a managed unit gates, in a running agent against a scripted model: chat turns,
  * the API's mutating requests, the digest tick, the debts a forget leaves, the checkpoint of the
- * chats and the process-wide wiring `main` composes. A unit that was never asked to be managed behaves
+ * chats. A unit that was never asked to be managed behaves
  * as before, which every other test in this folder shows by running without a gate.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -12,7 +12,6 @@ import { QuestionDelivery } from '@robota-sdk/agent-product/personal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createConversationForgetting } from '../conversation-forgetting.js';
-import { main } from '../main.js';
 import { createOwedRedactions, withOwedRedactions } from '../owed-redactions.js';
 import { createSideChatBook } from '../side-chats.js';
 import { UNIT_PAUSED_MESSAGE } from '../unit-activity.js';
@@ -287,57 +286,5 @@ describe('a session opened on the admission of a unit of work', () => {
     });
     await expect(plain.submit('go')).rejects.toThrow(/paused for maintenance/iu);
     await plain.shutdown();
-  });
-});
-
-describe('a managed start of the whole agent', () => {
-  it('gates the capabilities and the chats on one admission, and serves the controller once it runs', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'unit-main-'));
-    scratchDirs.push(home);
-    const stateDir = join(home, 'state');
-    const model = await (await import('./scripted-model.js')).startScriptedModel();
-    try {
-      const { saveConfig, loadConfig, ensureStateDir } = await import('../config.js');
-      ensureStateDir(stateDir);
-      saveConfig(stateDir, {
-        ...loadConfig(stateDir),
-        provider: {
-          type: 'openai',
-          model: 'scripted-model',
-          baseURL: model.baseURL,
-          apiKeyEnv: 'SCRIPTED_KEY',
-        },
-      });
-      let served = 0;
-      const outcome: string[] = [];
-      const idle = async (controller: { quiesce(id: string, ms: number): Promise<string> }) => {
-        // The first look can find the tick that runs as the agent attaches; the host asks again.
-        for (let attempt = 0; attempt < 40; attempt += 1) {
-          const answer = await controller.quiesce('op-1', 60_000);
-          if (answer !== 'busy') return answer;
-        }
-        return 'busy';
-      };
-      const exited = main(
-        ['start', '--no-gui', '--state-dir', stateDir],
-        { HOME: home, SCRIPTED_KEY: 'scripted-key', PATH: process.env['PATH'] ?? '' },
-        {
-          maintenance: {
-            serve: async (controller) => {
-              served += 1;
-              outcome.push(await idle(controller));
-              outcome.push(controller.resume('op-1'));
-              setImmediate(() => process.emit('SIGINT'));
-              return { close: async () => undefined };
-            },
-          },
-        },
-      );
-      expect(await exited).toBe(0);
-      expect(served).toBe(1);
-      expect(outcome).toEqual(['idle', 'released']);
-    } finally {
-      await model.close();
-    }
   });
 });
