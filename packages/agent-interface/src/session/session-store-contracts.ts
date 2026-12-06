@@ -261,6 +261,12 @@ export interface IInteractiveSessionStore {
   readonly supportsClaimDiscard?: true;
   save(session: IInteractiveSessionRecord, options?: ISessionSaveOptions): void;
   /**
+   * Optional save that returns only once the record and the place it lives in are flushed to
+   * durable storage, and throws when that cannot be confirmed. A throw after the replacement can
+   * leave the new record visible but unconfirmed. Stores that cannot flush must omit it.
+   */
+  saveDurable?(session: IInteractiveSessionRecord, options?: ISessionSaveOptions): void;
+  /**
    * Optional claimed restore commit: a successful return means the complete candidate was saved.
    * An unknown outcome means either the prior record or the complete candidate may be present;
    * neither may be overwritten by an assumed rollback. This operation must be synchronous,

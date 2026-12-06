@@ -1,11 +1,13 @@
 import { acceptSubmission } from './interactive-session-accept-submission.js';
 import { MAX_PENDING_QUEUE_DEPTH } from './interactive-session-pending-queue.js';
+import { SESSION_PAUSED_MESSAGE, createTurnPermit } from './session-activity.js';
 
 import type {
   IQueuedInput,
   ITurnOptions,
   SessionExecutionController,
 } from './interactive-session-execution-controller.js';
+import type { ISessionActivity, ITurnPermit } from './session-activity.js';
 import type { ISubmitOptions, ITurnHandle, TDriverId } from '@robota-sdk/agent-interface/session';
 
 export interface INewTurnSubmissionDeps {
@@ -15,6 +17,8 @@ export interface INewTurnSubmissionDeps {
   readonly executeAcceptedTurn: (entry: IQueuedInput) => Promise<void>;
   readonly emitDropped: (driverId: TDriverId, maxDepth: number) => void;
   readonly isWakeStopped: (wakeTaskId: string) => boolean;
+  /** Absent, the turn is not gated. */
+  readonly sessionActivity?: ISessionActivity | undefined;
   /** See `ISubmitOptions.onAccepted`. */
   readonly onAccepted?: ((handle: ITurnHandle) => void) | undefined;
 }
@@ -47,7 +51,21 @@ export function publicTurnOptions(options: ISubmitOptions): ITurnOptions {
   };
 }
 
-/** Accept and either execute or queue one NEW turn. Queued resumption never re-enters this path. */
+/** The permit a new turn holds, or a refusal when the host is closed to new work. */
+function enterTurnPermit(activity: ISessionActivity | undefined): ITurnPermit | undefined {
+  if (activity === undefined) return undefined;
+  const leave = activity.enter();
+  if (leave === undefined) throw new Error(SESSION_PAUSED_MESSAGE);
+  return createTurnPermit(leave);
+}
+
+/**
+ * Accept and either execute or queue one NEW turn. Queued resumption never re-enters this path.
+ *
+ * With a host admission the turn holds a permit from here until its execution has fully settled,
+ * through any time it spends queued. A turn that never executes (refused, dropped, cancelled or
+ * failed before it began) frees it when its handle settles; one that began frees it itself.
+ */
 export async function submitNewTurn(
   input: string,
   displayInput: string | undefined,
@@ -55,6 +73,7 @@ export async function submitNewTurn(
   options: ITurnOptions,
   deps: INewTurnSubmissionDeps,
 ): Promise<ITurnHandle> {
+  const permit = enterTurnPermit(deps.sessionActivity);
   // Reserve admission before initialization yields, so a direct call cannot overtake this turn.
   deps.execCtrl.executionClaim.beginSubmission();
   try {
@@ -65,7 +84,14 @@ export async function submitNewTurn(
       throw new StoppedWakeSubmissionError(options.wakeTaskId);
     }
     const { driverId, turnId, completed, resolvedOptions, queueBehindRunningTurn } =
-      acceptSubmission(options, deps.execCtrl);
+      acceptSubmission(
+        permit === undefined ? options : { ...options, activityPermit: permit },
+        deps.execCtrl,
+      );
+    if (permit !== undefined) {
+      const freeUnlessBegun = (): void => permit.releaseUnlessBegun();
+      void completed.then(freeUnlessBegun, freeUnlessBegun);
+    }
     // Before either branch: an idle submission returns only after its turn, and a caller that
     // answers on acceptance must not be held for the whole turn.
     try {
@@ -100,6 +126,9 @@ export async function submitNewTurn(
       turnId,
     });
     return { turnId, completed };
+  } catch (error) {
+    permit?.releaseUnlessBegun();
+    throw error;
   } finally {
     deps.execCtrl.executionClaim.endSubmission();
   }

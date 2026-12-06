@@ -71,6 +71,9 @@ function lockedRefusal(
  * Ordinary turn snapshots are best-effort. Callers that acknowledge durable work can request
  * strict writes so a failed or unreadable store never appears to have accepted that work.
  *
+ * A `durable` save returns only once the store has flushed the record, or throws; it is used with
+ * `strict`, so an unconfirmed write is never taken for a saved one.
+ *
  * Best-effort is not silent for a sealed session the store will not replace — a locked record the
  * store does not hold, or a save it refused: `refusals` hears of it, so the person learns their
  * turns are not being saved instead of finding out at the next resume, and of the next save that
@@ -108,6 +111,7 @@ export function persistSession(
   sessionLoops?: readonly ISessionLoopState[],
   refusals?: ISaveRefusalReporter,
   restoreTransaction = false,
+  durable = false,
 ): void {
   try {
     const sessionId = session.getSessionId();
@@ -145,9 +149,14 @@ export function persistSession(
     if (restoreTransaction && !sessionStore.saveRestoreTransaction) {
       throw new Error('Restoring schedules requires an atomic session store.');
     }
-    const acknowledgment: unknown = restoreTransaction
-      ? sessionStore.saveRestoreTransaction?.(record)
-      : sessionStore.save(record);
+    if (durable && !sessionStore.saveDurable) {
+      throw new Error('This session store cannot confirm a durable save.');
+    }
+    const acknowledgment: unknown = durable
+      ? sessionStore.saveDurable?.(record)
+      : restoreTransaction
+        ? sessionStore.saveRestoreTransaction?.(record)
+        : sessionStore.save(record);
     if (
       acknowledgment !== null &&
       (typeof acknowledgment === 'object' || typeof acknowledgment === 'function') &&

@@ -8,6 +8,7 @@
 
 import type { TPromptHistoryRecorder } from './interactive-session-prompt-history.js';
 import type { ILivePromptTracePort } from './interactive-session-live-prompt-trace.js';
+import type { ITurnPermit } from './session-activity.js';
 import type { IExecutionResult } from './types.js';
 import type { IFrameworkHost } from '../host/framework-host.js';
 import type { IMemoryEvent } from '../memory/automatic-memory-types.js';
@@ -93,6 +94,8 @@ export interface ICompletedToolExecution {
 /** Options threaded through submit/executePrompt for non-user turns. */
 export interface ITurnOptions extends ISubmitOptions {
   turnSource?: TTurnSource;
+  /** The host admission this turn holds until its execution has fully settled. */
+  activityPermit?: ITurnPermit;
   /** Host-owned preparation runs only after this accepted turn owns foreground execution. */
   preparePrompt?: () => Promise<string>;
   /** When set, the in-flight wake for this background task id is cleared on turn completion. */

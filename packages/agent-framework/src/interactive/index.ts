@@ -44,6 +44,7 @@ export {
 export type { TSessionAuthorshipRefusal } from './session-authorship-gate.js';
 export type { IGenerateSessionNameOptions } from './session-naming.js';
 export type { ILivePromptTracePort } from './interactive-session-live-prompt-trace.js';
+export type { ISessionActivity } from './session-activity.js';
 export type {
   TInteractiveSessionOptions,
   IInteractiveSessionShutdownOptions,
