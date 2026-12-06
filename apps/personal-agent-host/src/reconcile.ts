@@ -27,20 +27,38 @@ export interface IReconcileReport {
   backedOff: string[];
 }
 
+/** Runs `fire` after `ms` and returns the call that cancels it; tests replace it so none waits. */
+export type Schedule = (fire: () => void, ms: number) => () => void;
+
 export interface IReconcilerDeps {
   config: IHostConfig;
   store: AccountStore;
   secrets: SecretStore;
   runtime: IRuntimePort;
   audit: AuditLog;
-  applyRoutes(): Promise<void>;
-  /** Whether the last route apply succeeded; a pass that finds it did not applies them again. */
+  /** With `withhold`, every account is served as unavailable whatever the runtime reports. */
+  applyRoutes(withhold: boolean): Promise<void>;
+  /** Whether the routes are what a verified pass would build; a pass that finds they are not applies them again. */
   routesCurrent(): boolean;
   now(): number;
   backoff: IBackoff;
+  schedule?: Schedule;
 }
 
 const ACTOR = 'reconcile';
+
+/** How long a step that must not stall the pass may take before it counts as failed. */
+export const STEP_TIMEOUT_MS = {
+  list: 30_000,
+  stop: 60_000,
+  audit: 10_000,
+  routes: 30_000,
+} as const;
+
+const realSchedule: Schedule = (fire, ms) => {
+  const timer = setTimeout(fire, ms);
+  return () => clearTimeout(timer);
+};
 
 export const RECONCILE_AUDIT_WRITE_FAILURE = 'audit: write failed';
 
@@ -85,6 +103,17 @@ export class Reconciler {
     };
   }
 
+  /** The task's result, or a failure once it has run for `ms`; a task that never ends is left behind. */
+  private bounded<T>(step: string, ms: number, task: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const cancel = (this.deps.schedule ?? realSchedule)(
+        () => reject(new Error(`${step} timed out after ${ms} ms`)),
+        ms,
+      );
+      Promise.resolve().then(task).then(resolve, reject).finally(cancel);
+    });
+  }
+
   private async record(
     report: IReconcileReport,
     command: string,
@@ -93,7 +122,9 @@ export class Reconciler {
     reason: string | null,
   ): Promise<boolean> {
     try {
-      await this.deps.audit.append({ actor: ACTOR, command, account, result, reason });
+      await this.bounded('audit write', STEP_TIMEOUT_MS.audit, () =>
+        this.deps.audit.append({ actor: ACTOR, command, account, result, reason }),
+      );
       return true;
     } catch {
       // Auditing follows the action; failure to record it must not alter its result or stop the pass.
@@ -123,17 +154,22 @@ export class Reconciler {
     await this.deps.runtime.releaseImage(imageId).catch(() => undefined);
   }
 
-  private async stopEverything(report: IReconcileReport): Promise<void> {
+  /** Stops every running unit; false when the units could not be listed or one would not stop. */
+  private async stopEverything(report: IReconcileReport): Promise<boolean> {
+    let stoppedAll = true;
     let units: IUnitStatus[] = [];
     try {
-      units = await this.deps.runtime.list();
+      units = await this.bounded('list', STEP_TIMEOUT_MS.list, () => this.deps.runtime.list());
     } catch (error) {
+      stoppedAll = false;
       report.failed.push({ account: '*', reason: errorMessage(error) });
     }
     for (const unit of units) {
       if (unit.state !== 'running') continue;
       try {
-        await this.deps.runtime.stop(unit.account);
+        await this.bounded('stop', STEP_TIMEOUT_MS.stop, () =>
+          this.deps.runtime.stop(unit.account),
+        );
         report.stopped.push(unit.account);
         await this.record(
           report,
@@ -143,11 +179,13 @@ export class Reconciler {
           'network guard not verified',
         );
       } catch (error) {
+        stoppedAll = false;
         const reason = errorMessage(error);
         report.failed.push({ account: unit.account, reason });
         await this.record(report, 'reconcile-stop', unit.account, 'failed', reason);
       }
     }
+    return stoppedAll;
   }
 
   /** Stops every unit when the guard cannot be verified; returns the verified backend otherwise. */
@@ -155,7 +193,7 @@ export class Reconciler {
     const hostBackend = await this.verifiedBackend();
     if (hostBackend !== undefined) return hostBackend;
     report.guard = 'unverified';
-    await this.stopEverything(report);
+    const stoppedAll = await this.stopEverything(report);
     await this.record(
       report,
       'reconcile',
@@ -164,7 +202,8 @@ export class Reconciler {
       'network guard not verified; attempted to stop units',
     );
     try {
-      await this.deps.applyRoutes();
+      // A unit that may still run is no upstream: nothing is served from the runtime's word alone.
+      await this.bounded('apply', STEP_TIMEOUT_MS.routes, () => this.deps.applyRoutes(!stoppedAll));
     } catch (error) {
       const reason = errorMessage(error);
       report.failed.push({ account: '*', reason: `routes: ${reason}` });
@@ -297,7 +336,7 @@ export class Reconciler {
 
     if (changed || !this.deps.routesCurrent()) {
       try {
-        await this.deps.applyRoutes();
+        await this.deps.applyRoutes(false);
       } catch (error) {
         const reason = errorMessage(error);
         report.failed.push({ account: '*', reason: `routes: ${reason}` });

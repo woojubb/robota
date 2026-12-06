@@ -58,7 +58,7 @@ import { ALLOW_CONTAINER_SETTING, type IHostConfig, publicOrigin } from './confi
 import { errorMessage, HostError, REFUSAL_CODES, scrub } from './errors.js';
 import { loadPublishedRelease } from './project-api/recipes.js';
 import type { IProxyPort, ProxySite } from './proxy/port.js';
-import { type IBackoff, Reconciler, type IReconcileReport } from './reconcile.js';
+import { type IBackoff, Reconciler, type IReconcileReport, type Schedule } from './reconcile.js';
 import type {
   GuardState,
   IProviderInfo,
@@ -82,6 +82,8 @@ export interface IControlPlaneDeps {
   spool: Spool;
   now?: () => number;
   backoff?: IBackoff;
+  /** Replaces the timer that bounds the fail-closed steps; for tests. */
+  schedule?: Schedule;
 }
 
 export type { IAddAccountInput } from './accounts/types.js';
@@ -242,6 +244,8 @@ export class ControlPlane {
   private known: string[] = [];
   private routesHash: string | null = null;
   private routesFailed = false;
+  /** Set while a unit may still run after a failed stop: every account is then served as unavailable. */
+  private routesWithheld = false;
   private auditFailures = 0;
   private lastAuditFailure: string | null = null;
   private readonly reconciler: Reconciler;
@@ -262,10 +266,14 @@ export class ControlPlane {
       secrets: deps.secrets,
       runtime: deps.runtime,
       audit: deps.audit,
-      applyRoutes: () => this.applyRoutes(),
-      routesCurrent: () => this.routesHash !== null && !this.routesFailed,
+      applyRoutes: (withhold) => {
+        this.routesWithheld = withhold;
+        return this.applyRoutes();
+      },
+      routesCurrent: () => this.routesHash !== null && !this.routesFailed && !this.routesWithheld,
       now: deps.now ?? Date.now,
       backoff: deps.backoff ?? DEFAULT_BACKOFF,
+      ...(deps.schedule && { schedule: deps.schedule }),
     });
   }
 
@@ -442,7 +450,8 @@ export class ControlPlane {
         )
         .map((operation) => [operation.accountId, operation.accountCreatedAt]),
     );
-    const units = new Map((await this.deps.runtime.list()).map((u) => [u.account, u]));
+    const listed: IUnitStatus[] = this.routesWithheld ? [] : await this.deps.runtime.list();
+    const units = new Map(listed.map((u) => [u.account, u]));
     const sites: ProxySite[] = [];
     for (const record of records) {
       if (record.state === 'provisioning' || record.state === 'deleting') continue;
@@ -2295,13 +2304,15 @@ export class ControlPlane {
           message: `the network guard cannot be checked (${errorMessage(error)})`,
         });
       }
-      if (this.routesHash === null || this.routesFailed) {
+      if (this.routesHash === null || this.routesFailed || this.routesWithheld) {
         problems.push({
           kind: 'routes',
           account: null,
-          message: this.routesFailed
-            ? 'the proxy routes are not current: the last apply failed'
-            : 'the proxy routes have not been applied yet',
+          message: this.routesWithheld
+            ? 'the proxy routes withhold every account until a reconcile pass finds the guard verified'
+            : this.routesFailed
+              ? 'the proxy routes are not current: the last apply failed'
+              : 'the proxy routes have not been applied yet',
         });
       }
       const active = this.deps.store.list().filter((r) => r.state === 'active');
