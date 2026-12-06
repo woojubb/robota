@@ -62,7 +62,7 @@ async function loadProjects(): Promise<void> {
         el('td', {}, project.name),
         el('td', {}, project.status),
         el('td', {}, String(project.limits.maxConcurrentRuns)),
-        el('td', {}, String(project.limits.dailyTokenLimit)),
+        el('td', {}, String(project.limits.dailyUnitLimit)),
         el(
           'td',
           {},
@@ -95,9 +95,9 @@ async function openProject(id: string): Promise<void> {
   byId('detail-title').textContent = project.name;
   byId('detail-meta').textContent = `${project.id} · ${project.status}`;
   byId<HTMLInputElement>('limit-concurrent').value = String(project.limits.maxConcurrentRuns);
-  byId<HTMLInputElement>('limit-daily').value = String(project.limits.dailyTokenLimit);
+  byId<HTMLInputElement>('limit-daily').value = String(project.limits.dailyUnitLimit);
   byId('usage').textContent =
-    `Today (${usage.day} UTC): ${usage.promptTokens + usage.completionTokens} of ${usage.dailyTokenLimit} tokens, ${usage.runs} runs`;
+    `Today (${usage.day} UTC): ${usage.units} of ${usage.dailyUnitLimit} units, ${usage.runs} runs`;
   const toggle = byId<HTMLButtonElement>('toggle-status');
   toggle.textContent = project.status === 'active' ? 'Suspend project' : 'Resume project';
   toggle.className = project.status === 'active' ? 'danger' : 'secondary';
@@ -110,12 +110,12 @@ async function openProject(id: string): Promise<void> {
         {},
         el('td', {}, run.id),
         el('td', {}, run.status),
-        el('td', {}, run.model),
+        el('td', {}, run.capability),
         el(
           'td',
           {},
           run.usage
-            ? `${run.usage.promptTokens + run.usage.completionTokens}${run.usage.status === 'unknown' ? ' (unknown)' : ''}`
+            ? `${run.usage.units}${run.usage.status === 'unknown' ? ' (unknown)' : ''}`
             : '',
         ),
         el('td', {}, new Date(run.createdAt).toLocaleString()),
@@ -160,7 +160,7 @@ byId<HTMLFormElement>('connect').addEventListener('submit', (event) => {
     state.client = new ServerClient({ baseUrl: location.origin, token });
     const capabilities = await state.client.capabilities();
     byId('capabilities').textContent =
-      `Contract ${capabilities.contract} · models: ${capabilities.models.join(', ')}`;
+      `Contract ${capabilities.contract} · capabilities: ${capabilities.capabilities.map((capability) => capability.id).join(', ')}`;
     await loadProjects();
     byId<HTMLInputElement>('operator-token').value = '';
     say('Connected');
@@ -185,7 +185,7 @@ byId<HTMLFormElement>('limits').addEventListener('submit', (event) => {
     if (!state.project || !state.client) return;
     await state.client.updateLimits(state.project.id, {
       maxConcurrentRuns: Number(byId<HTMLInputElement>('limit-concurrent').value),
-      dailyTokenLimit: Number(byId<HTMLInputElement>('limit-daily').value),
+      dailyUnitLimit: Number(byId<HTMLInputElement>('limit-daily').value),
     });
     await Promise.all([loadProjects(), openProject(state.project.id)]);
     say('Limits saved');
@@ -228,7 +228,7 @@ byId<HTMLFormElement>('try').addEventListener('submit', (event) => {
     });
     output.textContent =
       run.status === 'succeeded'
-        ? (run.output ?? '')
+        ? ((run.result as { output?: string } | undefined)?.output ?? '')
         : `${run.status}: ${run.error?.message ?? ''}`;
     await openProject(state.project.id);
   });

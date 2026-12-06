@@ -1,94 +1,66 @@
 /**
- * The versioned HTTP contract of the hosted server. Every layer above shares these schemas, and a
- * client needs nothing else: routes, bodies, limits and error codes are all declared here.
+ * The versioned wire contract. The gateway, the client and the console share it, and a caller needs
+ * nothing else: routes, bodies, limits and error codes are all declared here.
  */
-import { z } from 'zod';
+import { ERROR_CODES, type TErrorCode } from '../kernel/errors.js';
 
+export { ERROR_CODES, type TErrorCode };
 export const CONTRACT_VERSION = 'v1';
 
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 export const PROJECT_ID_PATTERN = /^p_[a-z0-9]{12,32}$/;
 export const KEY_ID_PATTERN = /^k_[a-z0-9]{12,32}$/;
-export const API_KEY_PREFIX = 'rk_';
 
+export interface IErrorBody {
+  error: { code: TErrorCode; message: string };
+}
+
+// Limits: what a project may spend. A "unit" is whatever its capability meters (tokens for agent.turn).
+export interface ILimits {
+  maxConcurrentRuns: number;
+  dailyUnitLimit: number;
+}
+export const DEFAULT_LIMITS: ILimits = { maxConcurrentRuns: 2, dailyUnitLimit: 200_000 };
+
+// Capability agent.turn@1: one agent turn over text.
+export const AGENT_TURN = 'agent.turn@1';
 export const MAX_INPUT_CHARS = 32_768;
 export const MAX_INSTRUCTIONS_CHARS = 8_192;
 export const MAX_OUTPUT_TOKENS = 4_096;
 
-export const ERROR_CODES = [
-  'invalid_request',
-  'unauthenticated',
-  'forbidden',
-  'not_found',
-  'run_conflict',
-  'quota_exceeded',
-  'project_suspended',
-  'model_not_allowed',
-  'provider_unavailable',
-  'payload_too_large',
-  'internal',
-] as const;
-export type TErrorCode = (typeof ERROR_CODES)[number];
-
-export const errorBodySchema = z.object({
-  error: z.object({ code: z.enum(ERROR_CODES), message: z.string() }),
-});
-export type IErrorBody = z.infer<typeof errorBodySchema>;
-
-export const limitsSchema = z
-  .object({
-    maxConcurrentRuns: z.number().int().min(1).max(64),
-    dailyTokenLimit: z.number().int().min(1).max(1_000_000_000),
-  })
-  .strict();
-export type ILimits = z.infer<typeof limitsSchema>;
-
-export const DEFAULT_LIMITS: ILimits = { maxConcurrentRuns: 2, dailyTokenLimit: 200_000 };
-
-export const createProjectBodySchema = z
-  .object({
-    name: z.string().trim().min(1).max(80),
-    limits: limitsSchema.partial().optional(),
-  })
-  .strict();
-export type ICreateProjectBody = z.infer<typeof createProjectBodySchema>;
-
-export const updateLimitsBodySchema = limitsSchema.partial().strict();
-
-export const issueKeyBodySchema = z.object({ label: z.string().trim().min(1).max(80) }).strict();
-
-export const createRunBodySchema = z
-  .object({
-    input: z.string().min(1).max(MAX_INPUT_CHARS),
-    instructions: z.string().min(1).max(MAX_INSTRUCTIONS_CHARS).optional(),
-    model: z.string().min(1).max(120).optional(),
-    maxOutputTokens: z.number().int().min(1).max(MAX_OUTPUT_TOKENS).optional(),
-  })
-  .strict();
-export type ICreateRunBody = z.infer<typeof createRunBodySchema>;
+export interface IAgentTurnRequest {
+  input: string;
+  instructions?: string;
+  model?: string;
+  maxOutputTokens?: number;
+}
+export interface IAgentTurnResult {
+  output: string;
+}
 
 export const RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
 export type TRunStatus = (typeof RUN_STATUSES)[number];
 export const TERMINAL_RUN_STATUSES: readonly TRunStatus[] = ['succeeded', 'failed', 'cancelled'];
 
-/** Token counts are `reported` when the provider gave them and `unknown` when it did not. */
-export interface IRunUsage {
-  promptTokens: number;
-  completionTokens: number;
+/** What a run consumed. `units` is the one number the platform meters; `detail` is the capability's own breakdown. */
+export interface IUsage {
+  units: number;
+  detail: Record<string, number>;
+  /** `reported` when the provider gave the numbers, `unknown` when it did not. */
   status: 'reported' | 'unknown';
 }
 
-export interface IRunView {
+export interface IRunView<TResult = unknown> {
   id: string;
   projectId: string;
+  capability: string;
   status: TRunStatus;
-  model: string;
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
-  output?: string;
+  result?: TResult;
   error?: { code: string; message: string };
-  usage?: IRunUsage;
+  usage?: IUsage;
 }
 
 export interface IProjectView {
@@ -116,33 +88,19 @@ export interface IIssuedKey extends IKeyView {
 export interface IUsageView {
   projectId: string;
   day: string;
-  promptTokens: number;
-  completionTokens: number;
+  units: number;
   runs: number;
-  dailyTokenLimit: number;
+  dailyUnitLimit: number;
 }
 
-export interface ICapabilities {
+export interface ICapabilityView {
+  id: string;
+  [detail: string]: unknown;
+}
+
+export interface ICapabilitiesView {
   contract: typeof CONTRACT_VERSION;
-  models: string[];
-  defaultModel: string;
-  maxInputChars: number;
-  maxInstructionsChars: number;
-  maxOutputTokens: number;
+  capabilities: ICapabilityView[];
 }
 
-export const ROUTES = {
-  health: '/healthz',
-  ready: '/readyz',
-  capabilities: '/v1/capabilities',
-  projects: '/v1/projects',
-  project: (id: string) => `/v1/projects/${id}`,
-  projectLimits: (id: string) => `/v1/projects/${id}/limits`,
-  projectKeys: (id: string) => `/v1/projects/${id}/keys`,
-  projectKey: (id: string, keyId: string) => `/v1/projects/${id}/keys/${keyId}`,
-  projectUsage: (id: string) => `/v1/projects/${id}/usage`,
-  projectRuns: (id: string) => `/v1/projects/${id}/runs`,
-  usage: '/v1/usage',
-  run: (id: string) => `/v1/runs/${id}`,
-  runCancel: (id: string) => `/v1/runs/${id}/cancel`,
-} as const;
+export * from './routes.js';

@@ -1,59 +1,55 @@
-import { createServer, type Server } from 'node:http';
+import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { createApiHandler } from '../api/server.js';
+import { FixtureAgentTurn } from '../adapters/execution/fixture.js';
+import { MemoryStorage } from '../adapters/storage/memory.js';
+import { serveFetch } from '../adapters/transport/node.js';
+import type { ICapabilityExecutor, IRecordStorage } from '../application/ports.js';
 import { ServerClient } from '../client/client.js';
-import { FixtureExecutor } from '../execution/fixture-executor.js';
-import type { IRunExecutor } from '../execution/types.js';
-import { Platform } from '../platform/platform.js';
-import type { IPlatformStore } from '../platform/store.js';
-import { MemoryStore } from '../store/memory.js';
-import { InProcessDispatcher } from '../worker/dispatch.js';
-import { RunWorker } from '../worker/worker.js';
+import { createLocalHost } from '../hosts/local.js';
+import type { TClock } from '../kernel/clock.js';
 
 export const OPERATOR = 'operator-token-for-tests';
 
 export interface IHarness {
   client: ServerClient;
-  store: IPlatformStore;
-  worker: RunWorker;
-  platform: Platform;
+  baseUrl: string;
+  host: ReturnType<typeof createLocalHost>;
   close(): Promise<void>;
 }
 
 export async function startHarness(
-  options: { executor?: IRunExecutor; store?: IPlatformStore; now?: () => Date } = {},
+  options: {
+    executors?: ICapabilityExecutor[];
+    storage?: IRecordStorage;
+    clock?: TClock;
+    heartbeatMs?: number;
+    leaseMs?: number;
+  } = {},
 ): Promise<IHarness> {
-  const store = options.store ?? new MemoryStore();
-  const executor = options.executor ?? new FixtureExecutor();
-  const platform = new Platform(store, {
-    models: ['fixture-echo'],
-    defaultModel: 'fixture-echo',
-    ...(options.now ? { now: options.now } : {}),
+  const host = createLocalHost({
+    config: {
+      operatorToken: OPERATOR,
+      models: ['fixture-echo'],
+      defaultModel: 'fixture-echo',
+      leaseMs: options.leaseMs ?? 45_000,
+      heartbeatMs: options.heartbeatMs ?? 15_000,
+      executor: 'fixture',
+      provider: {},
+    },
+    storage: options.storage ?? new MemoryStorage(),
+    executors: options.executors ?? [new FixtureAgentTurn(20)],
+    ...(options.clock ? { clock: options.clock } : {}),
   });
-  const worker = new RunWorker(store, executor, {
-    owner: 'test-worker',
-    leaseMs: 60_000,
-    redispatchAfterMs: 1_000,
-    ...(options.now ? { now: options.now } : {}),
+  const server: Server = await serveFetch((req) => host.gateway.fetch(req), {
+    port: 0,
+    bind: '127.0.0.1',
   });
-  const dispatcher = new InProcessDispatcher(worker);
-  const handler = createApiHandler({
-    platform,
-    executor,
-    dispatcher,
-    worker,
-    operatorToken: OPERATOR,
-    sweepEveryMs: 3_600_000,
-  });
-  const server: Server = createServer((req, res) => void handler(req, res));
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
+  const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
-    client: new ServerClient({ baseUrl: `http://127.0.0.1:${port}`, token: OPERATOR }),
-    store,
-    worker,
-    platform,
+    client: new ServerClient({ baseUrl, token: OPERATOR }),
+    baseUrl,
+    host,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }

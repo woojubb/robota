@@ -1,16 +1,20 @@
 /**
- * A thin client over the public HTTP contract. It depends on the contract only, so the web console
- * and any other caller reach the server the same way.
+ * A thin client over the public HTTP contract. It depends on the contract only, so the web console and
+ * any other caller reach the server the same way.
  */
 import {
+  AGENT_TURN,
   ROUTES,
   TERMINAL_RUN_STATUSES,
-  type ICapabilities,
-  type ICreateRunBody,
+  pathFor,
+  type IAgentTurnRequest,
+  type IAgentTurnResult,
+  type ICapabilitiesView,
   type IIssuedKey,
   type IKeyView,
   type ILimits,
   type IProjectView,
+  type IRoute,
   type IRunView,
   type IUsageView,
   type TErrorCode,
@@ -34,6 +38,8 @@ export interface IServerClientOptions {
   fetch?: typeof fetch;
 }
 
+export type TAgentTurnRun = IRunView<IAgentTurnResult>;
+
 export class ServerClient {
   private readonly doFetch: typeof fetch;
 
@@ -45,65 +51,69 @@ export class ServerClient {
     return new ServerClient({ ...this.options, token });
   }
 
-  capabilities(): Promise<ICapabilities> {
-    return this.call('GET', ROUTES.capabilities);
+  capabilities(): Promise<ICapabilitiesView> {
+    return this.call(ROUTES.capabilities);
   }
 
   async listProjects(): Promise<IProjectView[]> {
-    return (await this.call<{ projects: IProjectView[] }>('GET', ROUTES.projects)).projects;
+    return (await this.call<{ projects: IProjectView[] }>(ROUTES.projectList)).projects;
   }
   createProject(name: string, limits?: Partial<ILimits>): Promise<IProjectView> {
-    return this.call('POST', ROUTES.projects, { name, ...(limits ? { limits } : {}) });
+    return this.call(ROUTES.projectCreate, {}, { name, ...(limits ? { limits } : {}) });
   }
-  getProject(id: string): Promise<IProjectView> {
-    return this.call('GET', ROUTES.project(id));
+  getProject(projectId: string): Promise<IProjectView> {
+    return this.call(ROUTES.projectGet, { projectId });
   }
-  updateLimits(id: string, limits: Partial<ILimits>): Promise<IProjectView> {
-    return this.call('PUT', ROUTES.projectLimits(id), limits);
+  updateLimits(projectId: string, limits: Partial<ILimits>): Promise<IProjectView> {
+    return this.call(ROUTES.projectSetLimits, { projectId }, limits);
   }
-  suspendProject(id: string): Promise<IProjectView> {
-    return this.call('POST', `${ROUTES.project(id)}/suspend`);
+  suspendProject(projectId: string): Promise<IProjectView> {
+    return this.call(ROUTES.projectSuspend, { projectId });
   }
-  resumeProject(id: string): Promise<IProjectView> {
-    return this.call('POST', `${ROUTES.project(id)}/resume`);
+  resumeProject(projectId: string): Promise<IProjectView> {
+    return this.call(ROUTES.projectResume, { projectId });
   }
   issueKey(projectId: string, label: string): Promise<IIssuedKey> {
-    return this.call('POST', ROUTES.projectKeys(projectId), { label });
+    return this.call(ROUTES.keyIssue, { projectId }, { label });
   }
   async listKeys(projectId: string): Promise<IKeyView[]> {
-    return (await this.call<{ keys: IKeyView[] }>('GET', ROUTES.projectKeys(projectId))).keys;
+    return (await this.call<{ keys: IKeyView[] }>(ROUTES.keyList, { projectId })).keys;
   }
   revokeKey(projectId: string, keyId: string): Promise<IKeyView> {
-    return this.call('DELETE', ROUTES.projectKey(projectId, keyId));
+    return this.call(ROUTES.keyRevoke, { projectId, keyId });
   }
   projectUsage(projectId: string): Promise<IUsageView> {
-    return this.call('GET', ROUTES.projectUsage(projectId));
+    return this.call(ROUTES.projectUsage, { projectId });
   }
   async listRuns(projectId: string): Promise<IRunView[]> {
-    return (await this.call<{ runs: IRunView[] }>('GET', ROUTES.projectRuns(projectId))).runs;
+    return (await this.call<{ runs: IRunView[] }>(ROUTES.projectRuns, { projectId })).runs;
   }
 
   usage(): Promise<IUsageView> {
-    return this.call('GET', ROUTES.usage);
+    return this.call(ROUTES.usage);
   }
   /** Idempotent: repeating the call with the same id and body returns the original run. */
-  putRun(runId: string, body: ICreateRunBody): Promise<IRunView> {
-    return this.call('PUT', ROUTES.run(runId), body);
+  putRun(runId: string, body: IAgentTurnRequest): Promise<TAgentTurnRun> {
+    return this.call(ROUTES.runPut, { runId }, body);
   }
-  getRun(runId: string, waitSeconds = 0): Promise<IRunView> {
-    const query = waitSeconds > 0 ? `?wait=${waitSeconds}` : '';
-    return this.call('GET', ROUTES.run(runId) + query);
+  getRun(runId: string, waitSeconds = 0): Promise<TAgentTurnRun> {
+    return this.call(
+      ROUTES.runGet,
+      { runId },
+      undefined,
+      waitSeconds > 0 ? `?wait=${waitSeconds}` : '',
+    );
   }
-  cancelRun(runId: string): Promise<IRunView> {
-    return this.call('POST', ROUTES.runCancel(runId));
+  cancelRun(runId: string): Promise<TAgentTurnRun> {
+    return this.call(ROUTES.runCancel, { runId });
   }
 
   /** Submit a run and wait until it settles, observing the original run on every retry. */
   async runToCompletion(
     runId: string,
-    body: ICreateRunBody,
+    body: IAgentTurnRequest,
     options: { timeoutMs?: number } = {},
-  ): Promise<IRunView> {
+  ): Promise<TAgentTurnRun> {
     const deadline = Date.now() + (options.timeoutMs ?? 120_000);
     let run = await this.putRun(runId, body);
     while (!TERMINAL_RUN_STATUSES.includes(run.status)) {
@@ -114,11 +124,16 @@ export class ServerClient {
     return run;
   }
 
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async call<T>(
+    route: IRoute,
+    params: Record<string, string> = {},
+    body?: unknown,
+    query = '',
+  ): Promise<T> {
     let response: Response;
     try {
-      response = await this.doFetch(new URL(path, this.options.baseUrl), {
-        method,
+      response = await this.doFetch(new URL(pathFor(route, params) + query, this.options.baseUrl), {
+        method: route.method,
         headers: {
           ...(this.options.token ? { authorization: `Bearer ${this.options.token}` } : {}),
           ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
@@ -147,3 +162,5 @@ export class ServerClient {
     return parsed as T;
   }
 }
+
+export { AGENT_TURN };
