@@ -15,7 +15,7 @@ const report = (error: unknown, context: string): void => {
   console.error(`${context} failed:`, error instanceof Error ? error.message : 'unknown error');
 };
 
-const CONSOLE_TITLE = 'Robota server console';
+const CONSOLE_TITLE = 'Robota Platform';
 
 function binding(config: IServerConfig) {
   return config.executor === 'fixture'
