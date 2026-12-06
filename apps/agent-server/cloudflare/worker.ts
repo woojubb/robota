@@ -49,7 +49,7 @@ function roleOf(request: Request, env: IEnv): TRole | undefined {
 const DATA_HOST = 'platform-data.internal';
 const DATA_URL = `http://${DATA_HOST}/`;
 const EXECUTOR_URL = 'http://executor.internal/';
-const CONSOLE_TITLE = 'Robota server console';
+const CONSOLE_TITLE = 'Robota Platform';
 
 /** Without these the gateway refuses to serve rather than run half-configured. */
 const REQUIRED = [
@@ -132,6 +132,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     operatorTokens: list(env.OPERATOR_TOKENS),
     ...(env.SESSION_SECRET ? { sessionSecret: env.SESSION_SECRET } : {}),
     consoleTitle: CONSOLE_TITLE,
+    ...(env.API_HOST ? { consoleApiUrl: `https://${env.API_HOST}` } : {}),
     // Machines get no console and no sign-in; people get no key-based run API.
     ...(role === 'api' ? { sessions: null, assets: null } : {}),
     ...(role === 'console' ? { routes: { runs: false } } : {}),

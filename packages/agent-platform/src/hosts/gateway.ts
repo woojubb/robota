@@ -43,6 +43,8 @@ export interface IGatewayOptions {
   /** The embedded console by default; `null` serves none. */
   assets?: TAssets | null;
   consoleTitle?: string;
+  /** Where the console's guides tell machines to call, when the API answers on another host. */
+  consoleApiUrl?: string;
   basePath?: string;
   routes?: { management?: boolean; runs?: boolean };
   maxBodyBytes?: number;
@@ -81,7 +83,10 @@ export function assembleGateway(
   });
   const assets =
     options.assets === undefined
-      ? consoleAssets(options.consoleTitle ? { title: options.consoleTitle } : {})
+      ? consoleAssets({
+          ...(options.consoleTitle ? { title: options.consoleTitle } : {}),
+          ...(options.consoleApiUrl ? { apiUrl: options.consoleApiUrl } : {}),
+        })
       : (options.assets ?? undefined);
   // The default authenticator also signs accounts in; a deployment's own sign-in brings its own.
   const signIn = options.sessions !== null;
