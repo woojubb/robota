@@ -24,9 +24,12 @@ import {
   providerFromLaunchEnvironment,
 } from './provider.js';
 import { createPersonalCapabilities } from './capabilities.js';
+import { createMaintenanceController } from './maintenance-control.js';
+import { createUnitActivity } from './unit-activity.js';
 import { registryUrlFrom } from './connectors/catalog.js';
 import { clientMetadataUrlFrom } from './connectors/client-metadata-url.js';
 import { ensureEnvFile, openInEditor, withEnvFile } from './env-file.js';
+import type { IMaintenanceController } from './maintenance-control.js';
 import {
   DEFAULT_GUI_PORT,
   DEFAULT_WS_PORT,
@@ -45,9 +48,23 @@ const USAGE = `Usage:
   personal-agent access-code   print the published agent's access code
 Options for every command: --state-dir <dir>`;
 
+/**
+ * What makes a unit managed: a host that can ask it to quiesce, resume and stop for a live change.
+ * Without it nothing is gated and nothing is served, exactly as before.
+ */
+export interface IMaintenanceHost {
+  /** Serves the controller to the managing host once the agent runs; `close` ends that. */
+  serve(controller: IMaintenanceController): Promise<{ close(): Promise<void> }>;
+}
+
+export interface IMainOptions {
+  readonly maintenance?: IMaintenanceHost;
+}
+
 export async function main(
   argv: readonly string[],
   environment: NodeJS.ProcessEnv,
+  mainOptions: IMainOptions = {},
 ): Promise<number> {
   const { values, positionals } = parseArgs({
     args: [...argv],
@@ -187,9 +204,11 @@ export async function main(
   const clientMetadataUrl = clientMetadataUrlFrom(merged);
   // Where the add form looks for services to suggest: the public registry unless the owner changes or turns it off.
   const registryUrl = registryUrlFrom(merged);
+  const activity = mainOptions.maintenance === undefined ? undefined : createUnitActivity();
   const capabilities = createPersonalCapabilities({
     stateDir,
     environment: merged,
+    ...(activity !== undefined && { activity }),
     providerAuthority: { managed: managedProvider !== undefined, active: profile },
     ...(connectorHosts.length > 0 && { connectorAllowedHosts: connectorHosts }),
     ...(clientMetadataUrl !== undefined && { connectorClientMetadataUrl: clientMetadataUrl }),
@@ -211,6 +230,7 @@ export async function main(
     gui: values['no-gui'] !== true,
     api: capabilities.api,
     landing: capabilities.landing,
+    ...(activity !== undefined && { activity }),
     ...(server !== undefined && { server }),
     ...(server === undefined &&
       values['gui-port'] !== undefined && {
@@ -237,10 +257,22 @@ export async function main(
     );
   }
   process.stdout.write(`HTTP API at ${local.httpUrl} (bearer printed once): ${local.httpToken}\n`);
+  const maintenance =
+    activity === undefined
+      ? undefined
+      : await mainOptions.maintenance?.serve(
+          createMaintenanceController({
+            activity,
+            stateDir,
+            closeBrowser: () => capabilities.browser.close(),
+            checkpointSessions: () => local.checkpoint(),
+          }),
+        );
   await new Promise<void>((resolve) => {
     process.once('SIGINT', resolve);
     process.once('SIGTERM', resolve);
   });
+  await maintenance?.close();
   await capabilities.dispose();
   await local.stop();
   serving.close?.();

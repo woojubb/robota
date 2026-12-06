@@ -17,6 +17,7 @@ import type {
   IMCPOAuthCallbackServer,
   IMCPOAuthPastedRedirect,
 } from '@robota-sdk/agent-mcp';
+import type { IUnitActivity } from '../unit-activity.js';
 
 /** The path, on the page's own origin, a sign-in returns to. */
 export const CONSENT_CALLBACK_PATH = '/connector-callback';
@@ -61,14 +62,27 @@ const NOT_GRANTED = page(
   'Not connected',
   'The service did not grant access. You can close this tab and try again from your personal agent.',
 );
+const STOPPING = page(
+  503,
+  'Not available now',
+  'The agent is stopping. Try again from your personal agent once it is back.',
+);
 const NOT_WAITING = page(
   400,
   'Nothing is waiting for this',
   'This sign-in is not waiting, or it already finished. Start it again from your personal agent.',
 );
 
-export function createConsentBroker(): IConsentBroker {
+/**
+ * A sign-in waiting for its redirect counts as pending: the person is at the service, and the redirect
+ * is how it finishes, so it is never refused and the unit is not idle until it has ended. Once the unit
+ * is sealed, a redirect is turned away: finishing a sign-in writes the credential.
+ */
+export function createConsentBroker(
+  activity?: Pick<IUnitActivity, 'count' | 'sealed'>,
+): IConsentBroker {
   const pending = new Set<IPending>();
+  activity?.count('consent flows', () => pending.size);
   return {
     listenerFor(origin) {
       return {
@@ -121,6 +135,7 @@ export function createConsentBroker(): IConsentBroker {
       };
     },
     async land(query) {
+      if (activity?.sealed === true) return STOPPING;
       const state = query.get('state') ?? '';
       const entry = [...pending].find((candidate) => constantTimeEqual(candidate.state, state));
       if (entry === undefined) return NOT_WAITING;

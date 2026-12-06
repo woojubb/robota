@@ -24,6 +24,7 @@ import type { GoalBook, IFeedItem, IGoal, IGoalRun } from '@robota-sdk/agent-pro
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { IExtraSessionOptions, TPersonalSession } from './agent.js';
 import type { IApprovalRegistry } from './approvals.js';
+import type { IUnitActivity, IUnitPermit } from './unit-activity.js';
 
 export type TRunSession = Pick<
   TPersonalSession,
@@ -94,6 +95,12 @@ export interface IGoalRunnerOptions {
   readonly mayStart?: (goal: IGoal) => boolean | Promise<boolean>;
   /** A run that went well and is not worth the person's attention: kept in the goal's history only. */
   readonly quiet?: (goal: IGoal) => Promise<boolean>;
+  /**
+   * The unit's admission. A tick holds a permit while it works, and a run holds its own from before it
+   * is recorded as started until its session has shut down, with its session admitted on that permit.
+   * While the unit is paused a tick starts nothing and consumes nothing: what is due stays due.
+   */
+  readonly activity?: IUnitActivity;
 }
 
 export interface IGoalRunner {
@@ -198,6 +205,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
     goal: IGoal,
     initialRun: IGoalRun,
     control: { cancelled: boolean },
+    permit?: IUnitPermit,
   ): Promise<void> => {
     let run: IGoalRun = initialRun;
     // Writes to the run and the feed happen in order, whatever order the session's events arrive in.
@@ -242,6 +250,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       ...(shape?.caseAction !== undefined && { caseAction: shape.caseAction.tool }),
       ...(shape?.caseTools !== undefined && { caseTools: shape.caseTools }),
       ...(shape?.scopedTools !== undefined && { scopedTools: shape.scopedTools }),
+      ...(permit !== undefined && { activity: permit.activity }),
     });
     sessions.set(session, goal.id);
     if (stopped || control.cancelled) {
@@ -467,6 +476,9 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       if (activity.cancelled.has(goal.id)) continue;
       if (owns(goal.id)) continue;
       if (options.mayStart !== undefined && !(await options.mayStart(goal))) continue;
+      // Admitted before anything is recorded: a goal the unit is paused for stays due, untouched.
+      const permit = options.activity?.admit();
+      if (options.activity !== undefined && permit === undefined) break;
       let finish!: () => void;
       const completed = new Promise<void>((resolve) => {
         finish = resolve;
@@ -484,6 +496,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       } catch (error) {
         claiming.delete(goal.id);
         claim.finish();
+        permit?.release();
         if (error instanceof GoalRefusedError) continue;
         throw error;
       }
@@ -493,13 +506,14 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
         } finally {
           claiming.delete(goal.id);
           claim.finish();
+          permit?.release();
         }
         continue;
       }
       started += 1;
       const control = { cancelled: false };
       controls.set(goal.id, control);
-      const task = runGoal(goal, run, control)
+      const task = runGoal(goal, run, control, permit)
         .catch(async (error: unknown) => {
           await book.post({
             kind: 'notice',
@@ -513,12 +527,24 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
         .finally(() => {
           running.delete(goal.id);
           controls.delete(goal.id);
+          permit?.release();
         });
       running.set(goal.id, task);
       claiming.delete(goal.id);
       claim.finish();
     }
     return started;
+  };
+
+  /** One tick under a permit of its own; paused, it is a tick that found nothing to start. */
+  const admittedTick = async (work: () => Promise<number>): Promise<number> => {
+    const leave = options.activity?.enter();
+    if (options.activity !== undefined && leave === undefined) return 0;
+    try {
+      return await work();
+    } finally {
+      leave?.();
+    }
   };
 
   const runDue = (): Promise<number> => {
@@ -528,7 +554,7 @@ export function createGoalRunner(options: IGoalRunnerOptions): IGoalRunner {
       done: Promise.resolve(0),
     };
     scheduling.add(activity);
-    const task = runDueWork(activity);
+    const task = admittedTick(() => runDueWork(activity));
     activity.done = task;
     void task.then(
       () => scheduling.delete(activity),

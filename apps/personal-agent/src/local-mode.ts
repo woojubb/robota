@@ -28,8 +28,10 @@ import { startLoopbackGuiServer } from '@robota-sdk/agent-local-host';
 
 import { GUI_LABELS, guiHeadHtml, resolveGuiRoot } from './gui-server.js';
 import { createOwedRedactions } from './owed-redactions.js';
+import { assertUnsealed } from './unit-activity.js';
 
 import type { IHeldConversations, ILiveConversation } from './conversation-forgetting.js';
+import type { IUnitActivity } from './unit-activity.js';
 
 import type { IAIProvider, IToolWithEventService, TPermissionMode } from '@robota-sdk/agent-core';
 import type { Server } from 'node:http';
@@ -72,6 +74,11 @@ export interface ILocalModeOptions {
    * loopback; the proxy forwards the public host to the GUI port, and `/ws/` to the WebSocket port.
    */
   readonly server?: IServerExposure;
+  /**
+   * The unit's admission: it is the `sessionActivity` of every session this agent runs, and a debt a
+   * forget still owes counts as pending on it. Absent, nothing is gated.
+   */
+  readonly activity?: IUnitActivity;
 }
 
 export interface IServerExposure {
@@ -101,14 +108,22 @@ export interface ILocalMode {
   readonly gui?: ILoopbackGuiServer;
   /** The sessions this process runs and what their saves owe a forget: what the library's forget reaches. */
   readonly conversations: IHeldConversations;
+  /** Saves every live chat's record durably, or throws; for a host that has stopped admitting work. */
+  checkpoint(): void;
   stop(): Promise<void>;
 }
 
 export async function startLocalMode(options: ILocalModeOptions): Promise<ILocalMode> {
   const owed = createOwedRedactions();
+  // A debt is held in memory only: a process that exits with one would bring the forgotten text back.
+  options.activity?.count('owed redactions', () => owed.pending());
   const agent = createPersonalAgent({
     stateDir: options.stateDir,
     owedRedactions: owed,
+    ...(options.activity !== undefined && {
+      sessionActivity: options.activity,
+      seal: options.activity,
+    }),
     provider: options.provider,
     ...(options.model !== undefined && { model: options.model }),
     ...(options.tools !== undefined && { tools: options.tools }),
@@ -210,11 +225,14 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       bindTransports: (slot) => {
         const live = new SessionPool<InteractiveSession>({
           primary: slot.current,
-          build: (resumeSessionId) =>
-            buildRuntimeSession({
+          build: (resumeSessionId) => {
+            // A chat opened or resumed once the stop has flushed the state would write it again.
+            assertUnsealed(options.activity);
+            return buildRuntimeSession({
               ...agent.chatRecipe(),
               ...(resumeSessionId !== undefined && { resumeSessionId }),
-            }),
+            });
+          },
           maxLive: SESSION_POOL_MAX_LIVE,
         });
         pool = live;
@@ -294,6 +312,10 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
         for (const entry of pool?.listLive() ?? []) sessions.add(entry.session);
         return [...sessions];
       },
+    },
+    checkpoint() {
+      if (pool === undefined) throw new Error('The agent keeps no session pool to checkpoint');
+      pool.checkpointAll();
     },
     async stop() {
       if (stopped) return;

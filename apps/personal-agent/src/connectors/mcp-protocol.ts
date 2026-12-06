@@ -35,6 +35,8 @@ import {
 
 import { ConnectorRefusedError } from '@robota-sdk/agent-product/personal';
 
+import { assertUnsealed } from '../unit-activity.js';
+
 import type {
   IMCPBoundAuthenticator,
   IMCPClientAuthenticator,
@@ -58,12 +60,18 @@ import type {
   TRevocation,
 } from '@robota-sdk/agent-product/personal';
 import type { IConsentBroker } from './consent.js';
+import type { IUnitActivity } from '../unit-activity.js';
 import type { ITokenStore } from './token-store.js';
 import { createFileTokenStore } from './token-store.js';
 
 export interface IMcpConnectorProtocolOptions {
   readonly stateDir: string;
   readonly broker: IConsentBroker;
+  /**
+   * Once sealed, no credential is refreshed: a refresh that began before it is counted, so the stop's
+   * last look sees it, and one that has not begun is refused before it asks the service for anything.
+   */
+  readonly activity?: Pick<IUnitActivity, 'sealed' | 'track'>;
   /** Exact hostnames that may be reached although they are loopback or private; the owner names them. */
   readonly allowedHosts?: readonly string[];
   /** The `https` address of a client metadata document that names this agent, used instead of a registration where the service takes one. */
@@ -182,7 +190,22 @@ export function createMcpConnectorProtocol(
   const directory = join(options.stateDir, DIRECTORY);
   const store = createFileOAuthCredentialStore(directory);
   const tokens: ITokenStore = createFileTokenStore(join(options.stateDir, TOKEN_DIRECTORY));
-  const lock = createFileOAuthRefreshLock(directory);
+  const refreshLock = createFileOAuthRefreshLock(directory);
+  const { activity } = options;
+  /**
+   * A refresh asks the service for a new token, which replaces the old one for good: it is never
+   * begun once the state is sealed, since the credential it wrote could not be flushed, and never
+   * cut short either, since a token the service replaced and the agent did not keep is lost.
+   */
+  const lock: typeof refreshLock =
+    activity === undefined
+      ? refreshLock
+      : {
+          withLock: (key, critical, signal) => {
+            assertUnsealed(activity);
+            return refreshLock.withLock(key, () => activity.track(critical()), signal);
+          },
+        };
   const policy =
     options.allowedHosts === undefined ? undefined : { allowedHosts: options.allowedHosts };
   const carrier = {

@@ -102,6 +102,7 @@ import { createFileOfferPreferences } from './task-catalog/offers/preferences.js
 import { createOfferService } from './task-catalog/offers/service.js';
 import { createReadinessContextSource } from './task-catalog/readiness-context.js';
 import { createPersonalApi } from './personal-api.js';
+import { UNIT_PAUSED_MESSAGE, UNIT_SEALED_MESSAGE } from './unit-activity.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
@@ -116,6 +117,7 @@ import type { IVerifiedConnectorBindingSpec } from './task-catalog/binding-provi
 import type { ITaskCatalog } from './task-catalog/catalog.js';
 import type { ILaunchCoordinator } from './task-catalog/launch/coordinator.js';
 import type { IOfferService } from './task-catalog/offers/service.js';
+import type { IUnitActivity } from './unit-activity.js';
 
 export interface IPersonalCapabilities {
   readonly tools: readonly IToolWithEventService[];
@@ -214,7 +216,16 @@ export interface IPersonalCapabilityOptions {
     readonly fetch?: typeof globalThis.fetch;
     readonly lookup?: TEgressLookup;
   };
+  /**
+   * The unit's admission: every producer of work here (ticks, runs, channel messages, mutating API
+   * requests) holds a permit while it works and leaves its intent untouched while the unit is paused.
+   * Absent, nothing is gated.
+   */
+  readonly activity?: IUnitActivity;
 }
+
+/** Methods that change nothing: served while the unit is paused. */
+const READ_ONLY_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 const DEFAULT_GOAL_TICK_MS = 30_000;
 const DEFAULT_DELIVERY_TICK_MS = 60_000;
@@ -233,7 +244,11 @@ export function createPersonalCapabilities(
 ): IPersonalCapabilities {
   const sideChats = createSideChatBook(join(options.stateDir, 'side-chats'));
   // What the library forgets is also removed from the saved conversations that copied it.
-  const forgetting = createConversationForgetting({ stateDir: options.stateDir, sideChats });
+  const forgetting = createConversationForgetting({
+    stateDir: options.stateDir,
+    sideChats,
+    ...(options.activity !== undefined && { activity: options.activity }),
+  });
   const wiki = new KnowledgeWiki({
     store: createFileKnowledgeStore(join(options.stateDir, 'wiki')),
     reach: forgetting.reach,
@@ -293,10 +308,11 @@ export function createPersonalCapabilities(
         }),
     },
   });
-  const consent = createConsentBroker();
+  const consent = createConsentBroker(options.activity);
   const mcp = createMcpConnectorProtocol({
     stateDir: options.stateDir,
     broker: consent,
+    ...(options.activity !== undefined && { activity: options.activity }),
     ...(options.connectorAllowedHosts !== undefined && {
       allowedHosts: options.connectorAllowedHosts,
     }),
@@ -391,8 +407,10 @@ export function createPersonalCapabilities(
       if (channelTurns === undefined) throw new Error('The agent is not running yet');
       return channelTurns.runTurn(key, text);
     },
+    // An answer settles work that was admitted: allowed while the unit is paused, counted while it runs.
     answerApproval: async (approvalId, approve) => {
-      await approvals.answer(approvalId, approve);
+      const answering = approvals.answer(approvalId, approve);
+      await (options.activity?.track(answering) ?? answering);
     },
   });
   // Every approval, whatever raised it, is announced on the person's channels as well as the feed.
@@ -539,7 +557,9 @@ export function createPersonalCapabilities(
     }),
     // Not waited for, and it cannot fail the ask: the question is in the feed already.
     onAsked: (event) => {
-      void reactions.asked(event).catch(() => undefined);
+      // A write in flight keeps the unit from being idle even after the question that caused it is asked.
+      const recording = reactions.asked(event).catch(() => undefined);
+      options.activity?.track(recording);
       return delivery.onAsked(event);
     },
   });
@@ -673,6 +693,7 @@ export function createPersonalCapabilities(
   let attached = false;
   const pendingWork = new Set<Promise<unknown>>();
   const track = <T>(task: Promise<T>): Promise<T> => {
+    options.activity?.track(task);
     pendingWork.add(task);
     void task.then(
       () => pendingWork.delete(task),
@@ -701,9 +722,38 @@ export function createPersonalCapabilities(
         request.segments[1] === 'forget';
       if ((isCaseAnswer || isStart || isForget) && !attached)
         return Promise.resolve({ status: 503, body: { error: 'The agent is still starting' } });
-      const task = api(request);
+      const task = admitted(request, () => api(request));
       return isCaseAnswer || isStart ? track(task) : task;
     };
+  /**
+   * A request that changes something holds a permit until it has answered, and is refused while the
+   * unit is paused. Reads are served and counted while they answer. Approving or denying an approval
+   * settles a turn that was already admitted and is the only way to end one parked on it, so it is
+   * allowed and counted instead. Once the state is flushed nothing is let in, reads included, since a
+   * read can write (a connector's token is refreshed, a case's settings are created); one still in flight
+   * is counted, so the stop's last look sees it.
+   */
+  const admitted = (
+    request: Parameters<TPersonalApi>[0],
+    run: () => ReturnType<TPersonalApi>,
+  ): ReturnType<TPersonalApi> => {
+    const { activity } = options;
+    if (activity === undefined) return run();
+    if (activity.sealed) {
+      return Promise.resolve({ status: 503, body: { error: UNIT_SEALED_MESSAGE } });
+    }
+    if (READ_ONLY_METHODS.has(request.method)) return activity.track(run());
+    const settles =
+      request.method === 'POST' &&
+      request.segments[0] === 'feed' &&
+      (request.segments[2] === 'approve' || request.segments[2] === 'deny');
+    if (settles) return activity.track(run());
+    const leave = activity.enter();
+    if (leave === undefined) {
+      return Promise.resolve({ status: 503, body: { error: UNIT_PAUSED_MESSAGE } });
+    }
+    return run().finally(leave);
+  };
   const cleanStoppedOwners = async (): Promise<void> => {
     await caseWrites.exclusive(async () => {
       const owners = presence.stoppedOwners();
@@ -725,7 +775,7 @@ export function createPersonalCapabilities(
       }
     });
   };
-  return {
+  const capabilities: IPersonalCapabilities = {
     tools: [
       ...createWikiTools(wiki),
       ...createBrowserTools(browser),
@@ -829,6 +879,7 @@ export function createPersonalCapabilities(
           provision,
           sync: connectorSync,
           wiki,
+          ...(options.activity !== undefined && { activity: options.activity }),
           origins: () => guiOrigins,
           catalog: createConnectorCatalog({
             stateDir: options.stateDir,
@@ -855,11 +906,13 @@ export function createPersonalCapabilities(
         book: goals,
         approvals,
         openSession: (extra) => agent.openSession(extra),
+        ...(options.activity !== undefined && { activity: options.activity }),
       });
       runner = createGoalRunner({
         book: goals,
         approvals,
         ownerId: presence.id,
+        ...(options.activity !== undefined && { activity: options.activity }),
         mayStart: (goal) => {
           if (goal.launch !== undefined) return launches.mayStart(goal);
           if (goal.activeCaseRun !== undefined) return false;
@@ -966,8 +1019,10 @@ export function createPersonalCapabilities(
       const deliveryTickMs = options.deliveryTickMs ?? DEFAULT_DELIVERY_TICK_MS;
       if (deliveryTickMs > 0) {
         const tick = (): void => {
-          void delivery.tick().catch(() => undefined);
-          void reactions.reconcile().catch(() => undefined);
+          // Paused, the tick does nothing and the digest stays due for the next one.
+          const leave = options.activity?.enter();
+          if (options.activity !== undefined && leave === undefined) return;
+          void Promise.allSettled([delivery.tick(), reactions.reconcile()]).finally(leave);
         };
         tick();
         deliveryTimer = setInterval(tick, deliveryTickMs);
@@ -996,5 +1051,12 @@ export function createPersonalCapabilities(
       presence.close(true);
       await cleanStoppedOwners().catch(() => undefined);
     },
+  };
+  const { activity } = options;
+  if (activity === undefined) return capabilities;
+  // Attaching recovers and starts work: a unit that is paused meanwhile is not idle until it is done.
+  return {
+    ...capabilities,
+    attach: (agent, attachOptions) => activity.track(capabilities.attach(agent, attachOptions)),
   };
 }
