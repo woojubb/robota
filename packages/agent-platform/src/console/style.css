@@ -528,3 +528,41 @@ pre {
 .check input {
   width: auto;
 }
+.connection-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.connection-head h3 {
+  margin: 0;
+}
+.connection-form small {
+  display: block;
+  margin-top: 4px;
+}
+.secret-row input {
+  flex: 1;
+}
+.tool-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+.tool-list li {
+  margin: 4px 0;
+}
+.connections-pick {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.connections-pick legend {
+  color: var(--muted);
+  padding: 0 4px;
+}
+.test-result {
+  margin: 12px 0;
+}

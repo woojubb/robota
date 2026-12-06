@@ -1,3 +1,4 @@
+import type { IConnectionKind } from '../domain/capability.js';
 import type { TAssets } from '../adapters/transport/assets.js';
 import { createGateway } from '../adapters/transport/gateway.js';
 import { KeyAuthenticator } from '../application/authenticator.js';
@@ -26,6 +27,8 @@ import { consoleAssets } from './console.js';
 /** What every gateway composition shares. */
 export interface IGatewayOptions {
   capabilities: ICapabilityOffer[];
+  /** The kinds of connection projects may define, such as MCP servers; none when absent. */
+  connectionKinds?: readonly IConnectionKind[];
   dispatcher: IRunDispatcher;
   /** For the default key authenticator; pass `authenticator` to bring your own sign-in instead. */
   operatorTokens?: readonly string[];
@@ -106,12 +109,18 @@ export function assembleGateway(
     events: services.events,
     runs: new RunService({
       intake: services.intake,
+      connections: async (projectId) =>
+        (await services.directory.listConnections(projectId)).map(({ name, kind }) => ({
+          name,
+          kind,
+        })),
       capabilities,
       dispatcher: options.dispatcher,
       ...(options.defer ? { defer: options.defer } : {}),
       ...(report ? { report } : {}),
     }),
     capabilities,
+    ...(options.connectionKinds ? { connectionKinds: options.connectionKinds } : {}),
     authenticator,
     ...(options.authorizer ? { authorizer: options.authorizer } : {}),
     ...(options.sweepOnTraffic === false ? {} : { sweeper }),

@@ -3,6 +3,7 @@ import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import type {
   IAccount,
   IApiKey,
+  IConnection,
   IDayTotals,
   IProject,
   IRun,
@@ -15,6 +16,7 @@ interface IState {
   accounts: Map<string, IAccount>;
   projects: Map<string, IProject>;
   keys: Map<string, IApiKey>;
+  connections: Map<string, IConnection>;
   runs: Map<string, IRun>;
   days: Map<string, IDayTotals>;
   events: IRunEvent[];
@@ -26,6 +28,7 @@ export class MemoryStorage implements IRecordStorage {
     accounts: new Map(),
     projects: new Map(),
     keys: new Map(),
+    connections: new Map(),
     runs: new Map(),
     days: new Map(),
     events: [],
@@ -45,7 +48,7 @@ export class MemoryStorage implements IRecordStorage {
   }
 
   private tx(undo: (() => void)[]): IRecordTx {
-    const { accounts, projects, keys, runs, days, events } = this.state;
+    const { accounts, projects, keys, connections, runs, days, events } = this.state;
     const key = (...parts: string[]): string => parts.join('/');
     const write = <V>(map: Map<string, V>, at: string, value: V): void => {
       const had = map.has(at);
@@ -78,6 +81,22 @@ export class MemoryStorage implements IRecordStorage {
         [...keys.values()]
           .filter((apiKey) => apiKey.projectId === projectId)
           .sort(byCreated)
+          .map(clone),
+
+      getConnection: async (projectId, name) => clone(connections.get(key(projectId, name))),
+      putConnection: async (connection) =>
+        write(connections, key(connection.projectId, connection.name), connection),
+      deleteConnection: async (projectId, name) => {
+        const at = key(projectId, name);
+        const previous = connections.get(at);
+        if (previous === undefined) return;
+        undo.push(() => connections.set(at, previous));
+        connections.delete(at);
+      },
+      listConnections: async (projectId) =>
+        [...connections.values()]
+          .filter((connection) => connection.projectId === projectId)
+          .sort((a, b) => a.name.localeCompare(b.name))
           .map(clone),
 
       getRun: async (projectId, id) => clone(runs.get(key(projectId, id))),

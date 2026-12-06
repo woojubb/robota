@@ -1,12 +1,17 @@
-/** A signed-in account's projects: the list, and each project's overview, playground, keys and quick start. */
+/**
+ * A signed-in account's projects: the list, and each project's overview, playground, connections, keys
+ * and quick start.
+ */
 import {
   TERMINAL_RUN_STATUSES,
   type ICapabilityView,
+  type IConnectionView,
   type IProjectView,
   type IRunView,
 } from '../../contracts/index.js';
 import { copyable, el, field, formatDate, link } from '../dom.js';
 import { client, errorText, guard, isAdmin, navigate, say, state } from '../state.js';
+import { connectionKindsOf, connections } from './connections.js';
 import { quickstart } from './public.js';
 
 const runId = (): string => `run-${crypto.randomUUID()}`;
@@ -67,10 +72,11 @@ export async function projectList(): Promise<HTMLElement> {
   );
 }
 
-type TTab = 'overview' | 'playground' | 'keys' | 'quickstart';
+type TTab = 'overview' | 'playground' | 'connections' | 'keys' | 'quickstart';
 const TABS: [TTab, string][] = [
   ['overview', 'Overview'],
   ['playground', 'Playground'],
+  ['connections', 'Connections'],
   ['keys', 'API keys'],
   ['quickstart', 'Quick start'],
 ];
@@ -79,17 +85,22 @@ export async function projectPage(id: string, tab: TTab): Promise<HTMLElement> {
   const project = await client.getProject(id);
   const body =
     tab === 'playground'
-      ? playground(project)
-      : tab === 'keys'
-        ? await keys(project)
-        : tab === 'quickstart'
-          ? el(
-              'div',
-              {},
-              el('p', {}, 'Issue a key under API keys, then call the API from your backend:'),
-              copyable(quickstart()),
-            )
-          : await overview(project);
+      ? playground(
+          project,
+          state.connectionKinds.length > 0 ? await client.listConnections(project.id) : [],
+        )
+      : tab === 'connections'
+        ? await connections(project)
+        : tab === 'keys'
+          ? await keys(project)
+          : tab === 'quickstart'
+            ? el(
+                'div',
+                {},
+                el('p', {}, 'Issue a key under API keys, then call the API from your backend:'),
+                copyable(quickstart()),
+              )
+            : await overview(project);
   return el(
     'div',
     {},
@@ -434,7 +445,7 @@ function entryParts(
   ].filter((node) => node !== null) as Node[];
 }
 
-function playground(project: IProjectView): HTMLElement {
+function playground(project: IProjectView, defined: IConnectionView[]): HTMLElement {
   const select = el(
     'select',
     {},
@@ -489,6 +500,46 @@ function playground(project: IProjectView): HTMLElement {
       }
       nodes.push(field(text ? key : `${key} (JSON)`, area));
     }
+    // A capability that names connections of some kind gets a choice of the project's own.
+    const kinds = connectionKindsOf(c);
+    const usable = defined.filter((connection) => kinds.includes(connection.kind));
+    if (kinds.length > 0 && !('connection' in sample)) {
+      nodes.push(
+        el(
+          'fieldset',
+          { class: 'connections-pick' },
+          el('legend', {}, 'Connections'),
+          ...(usable.length > 0
+            ? usable.map((connection) =>
+                el(
+                  'label',
+                  { class: 'check' },
+                  el('input', { type: 'checkbox', name: 'connections', value: connection.name }),
+                  ` ${connection.name}`,
+                ),
+              )
+            : [
+                el(
+                  'p',
+                  { class: 'muted' },
+                  'No connections yet. ',
+                  link(`#/projects/${project.id}/connections`, 'Add one', 'text-link'),
+                  ' and its tools can be used here.',
+                ),
+              ]),
+        ),
+      );
+    } else if ('connection' in sample && usable.length > 0) {
+      const pick = el(
+        'select',
+        { name: 'connection' },
+        ...usable.map((connection) => el('option', { value: connection.name }, connection.name)),
+      );
+      const at = nodes.findIndex(
+        (node) => node instanceof HTMLLabelElement && node.querySelector('[name="connection"]'),
+      );
+      if (at >= 0) nodes.splice(at, 1, field('connection', pick));
+    }
     fields.replaceChildren(...nodes);
     json.value = JSON.stringify(sample, null, 2);
     carryRow.hidden = c?.detail.continues !== true;
@@ -533,6 +584,10 @@ function playground(project: IProjectView): HTMLElement {
           values[input.name] =
             input.dataset.json === 'true' ? (JSON.parse(input.value) as unknown) : input.value;
         }
+        const picked = [
+          ...fields.querySelectorAll<HTMLInputElement>('input[name="connections"]:checked'),
+        ].map((box) => box.value);
+        if (picked.length > 0) values.connections = picked;
         request = values;
       }
     } catch {

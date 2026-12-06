@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import type { ICapabilityBinding, IRecordStorage } from '../application/ports.js';
+import type { IConnectionKind } from '../domain/capability.js';
 import { PlatformClient } from '../client/client.js';
 import { createStandaloneHost } from '../hosts/standalone.js';
 import type { TClock } from '../kernel/clock.js';
@@ -21,6 +22,7 @@ export interface IHarness {
 export async function startHarness(
   options: {
     capabilities?: ICapabilityBinding[];
+    connectionKinds?: IConnectionKind[];
     storage?: IRecordStorage;
     clock?: TClock;
     heartbeatMs?: number;
@@ -29,6 +31,7 @@ export async function startHarness(
 ): Promise<IHarness> {
   const host = createStandaloneHost({
     capabilities: options.capabilities ?? [textEchoBinding(20)],
+    ...(options.connectionKinds ? { connectionKinds: options.connectionKinds } : {}),
     operatorTokens: [OPERATOR],
     sessionSecret: SESSION_SECRET,
     ...(options.signUp === false ? { accounts: { signUp: false } } : {}),

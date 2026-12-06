@@ -1,11 +1,19 @@
 import { DomainError, type ICapability, type ICapabilityOffer } from '@robota-sdk/agent-platform';
 import { z } from 'zod';
 
+import {
+  MCP_CONNECTION_KIND,
+  checkMcpConnections,
+  checkMcpHeaders,
+  isHttpsUrl,
+} from './mcp-connection.js';
+
 /**
  * An agent run: the model reasons, calls tools, reads their results and goes on until it answers. Two
  * kinds of tools: the caller's own functions, which the run waits (`requires_action`) for the caller's
  * server to run and answer, and the tools of remote MCP servers the caller names, which the executor
- * calls itself (or, for a server that requires approval, after the caller approves each call).
+ * calls itself (or, for a server that requires approval, after the caller approves each call). An MCP
+ * server is either one of the project's `mcp` connections, named in `connections`, or given inline.
  * A unit is one token, summed over every model call of the run.
  */
 export const AGENT_RUN = 'agent.run@1';
@@ -18,7 +26,6 @@ export const MAX_MODEL_CALLS = 24;
 export const DEFAULT_MODEL_CALLS = 12;
 export const MAX_RUN_OUTPUT_TOKENS = 4_096;
 export const MAX_MCP_SERVERS = 5;
-export const MAX_MCP_HEADERS = 8;
 
 export interface IAgentTool {
   name: string;
@@ -46,6 +53,8 @@ export interface IAgentRunRequest {
   instructions?: string;
   tools?: IAgentTool[];
   mcpServers?: IAgentMcpServer[];
+  /** The project's `mcp` connections this run may use, by name; their credentials stay in the project. */
+  connections?: string[];
   model?: string;
   /** The most model calls this run may make; each answer to a tool call costs one more. */
   maxModelCalls?: number;
@@ -58,6 +67,7 @@ export interface IAgentRunRunRequest extends IAgentRunRequest {
   model: string;
   tools: IAgentTool[];
   mcpServers: IAgentMcpServer[];
+  connections: string[];
   maxModelCalls: number;
 }
 
@@ -120,28 +130,16 @@ export interface IAgentRunResult {
 }
 
 const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
-const SERVER_NAME = /^[a-z][a-z0-9-]{0,23}$/;
-const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
+const SERVER_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+const serverName = z
+  .string()
+  .regex(SERVER_NAME, 'a lowercase letter, then lowercase letters, digits or -, at most 32');
 
 const mcpServerSchema = z
   .object({
-    name: z
-      .string()
-      .regex(SERVER_NAME, 'a lowercase letter, then lowercase letters, digits or -, at most 24'),
-    url: z
-      .string()
-      .max(2_048)
-      .refine(
-        (value) => URL.canParse(value) && new URL(value).protocol === 'https:',
-        'an https URL',
-      ),
-    headers: z
-      .record(z.string().regex(HEADER_NAME, 'a header name'), z.string().max(4_096))
-      .refine(
-        (headers) => Object.keys(headers).length <= MAX_MCP_HEADERS,
-        `at most ${MAX_MCP_HEADERS} headers`,
-      )
-      .optional(),
+    name: serverName,
+    url: z.string().refine(isHttpsUrl, 'an https URL'),
+    headers: z.record(z.string(), z.string()).optional(),
     allowedTools: z.array(z.string().min(1).max(128)).min(1).max(128).optional(),
     requireApproval: z.enum(['always', 'never']).optional(),
   })
@@ -183,6 +181,11 @@ const requestSchema: z.ZodType<IAgentRunRequest> = z
         (servers) => new Set(servers.map((server) => server.name)).size === servers.length,
         'server names must be unique',
       )
+      .optional(),
+    connections: z
+      .array(serverName)
+      .max(MAX_MCP_SERVERS)
+      .refine((names) => new Set(names).size === names.length, 'connection names must be unique')
       .optional(),
     model: z.string().min(1).max(120).optional(),
     maxModelCalls: z.number().int().min(1).max(MAX_MODEL_CALLS).optional(),
@@ -247,9 +250,24 @@ export function createAgentRunCapability(
   return {
     id: AGENT_RUN,
     unit: 'token',
-    normalize(raw: unknown): IAgentRunRunRequest {
+    normalize(raw: unknown, context): IAgentRunRunRequest {
       const parsed = requestSchema.safeParse(raw);
       if (!parsed.success) refuse(parsed.error.issues[0], '');
+      const mcpServers = parsed.data.mcpServers ?? [];
+      const connections = parsed.data.connections ?? [];
+      mcpServers.forEach(
+        (server, index) =>
+          server.headers && checkMcpHeaders(server.headers, `mcpServers.${index}.headers`),
+      );
+      if (mcpServers.length + connections.length > MAX_MCP_SERVERS)
+        throw new DomainError('invalid_request', `at most ${MAX_MCP_SERVERS} MCP servers in all`);
+      const clash = connections.find((name) => mcpServers.some((server) => server.name === name));
+      if (clash)
+        throw new DomainError(
+          'invalid_request',
+          `connections: "${clash}" is also an inline server`,
+        );
+      checkMcpConnections(connections, context, 'connections');
       const model = parsed.data.model ?? options.defaultModel;
       if (!options.models.includes(model)) {
         throw new DomainError('invalid_request', `model: ${model} is not offered`);
@@ -258,7 +276,8 @@ export function createAgentRunCapability(
         ...parsed.data,
         model,
         tools: parsed.data.tools ?? [],
-        mcpServers: parsed.data.mcpServers ?? [],
+        mcpServers,
+        connections,
         maxModelCalls: parsed.data.maxModelCalls ?? DEFAULT_MODEL_CALLS,
       };
     },
@@ -296,6 +315,7 @@ export function createAgentRunCapability(
       maxInstructionsChars: MAX_RUN_INSTRUCTIONS_CHARS,
       maxTools: MAX_TOOLS,
       maxMcpServers: MAX_MCP_SERVERS,
+      connectionKinds: [MCP_CONNECTION_KIND],
       maxModelCalls: MAX_MODEL_CALLS,
       maxOutputTokens: MAX_RUN_OUTPUT_TOKENS,
       continues: true,
