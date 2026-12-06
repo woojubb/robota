@@ -228,9 +228,9 @@ ACCEPTANCE_ONLY=live-change node docker/personal-agent-host/acceptance.mjs   # t
 The live model change has two sections of its own, in `acceptance-live-change.mjs` (`ACCEPTANCE_ONLY=live-change` and
 `ACCEPTANCE_ONLY=upgrade` run one alone after the same install; its header lists the scenarios). `live-change` holds the
 idle, busy, failed-candidate and killed-host runs, a same-user attacker inside the real unit and a unit started from
-an ordinary Node; `upgrade` builds the host and unit images of the previous release from its commit
-(`ACCEPTANCE_BASELINE_COMMIT`, which needs that commit in the checkout) and moves an account from that host to the
-current one and back. On the container backend with root, the attacker section sets `kernel.yama.ptrace_scope` to 0
+an ordinary Node; `upgrade` builds the host and unit images of the host build just before the drain work from its
+commit (named in the script, and overridden with `ACCEPTANCE_BASELINE_COMMIT`; either needs that commit in the
+checkout) and moves an account from that host to the current one and back. On the container backend with root, the attacker section sets `kernel.yama.ptrace_scope` to 0
 for its run and puts it back, because the control for ptrace must be allowed before a refusal of the agent counts.
 
 It needs a Linux engine (a desktop's Linux VM does), API 1.41 or newer, cgroup v2, `nf_tables`, outbound internet for

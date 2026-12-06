@@ -52,6 +52,7 @@ interface IScript {
     helperExits: Array<string | undefined>;
     gapMs?: number;
   };
+  lastStamp(text: string): number | undefined;
   survivalOf(looks: Array<Record<string, unknown>>): {
     looks: number;
     aliveLooks: number;
@@ -203,6 +204,31 @@ describe('reading the engine’s events of a unit', () => {
       goneBeforeEndMs: 400,
     });
     expect(script.survivalOf(looks.slice(0, 3)).goneBeforeEndMs).toBeUndefined();
+  });
+});
+
+describe('the survivor’s last write', () => {
+  it('is the time on the last whole line of its log, whatever follows it', () => {
+    expect(script.lastStamp('1800000000100 41\n1800000000105 42\n526\n')).toBe(1_800_000_000_105);
+    expect(script.lastStamp('1800000000105 42')).toBe(1_800_000_000_105);
+    expect(script.lastStamp('')).toBeUndefined();
+    expect(script.lastStamp('tail: cannot open\n526\n')).toBeUndefined();
+  });
+});
+
+describe('the section selection', () => {
+  const run = (only: string) =>
+    spawnSync('node', [FIXTURE_SCRIPT], {
+      env: { ...process.env, ACCEPTANCE_ONLY: only },
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+
+  it('stops a misspelt section before anything is installed, instead of running none and passing', () => {
+    const result = run('upgrad');
+    expect(result.status).toBe(2);
+    expect(result.stderr).toMatch(/ACCEPTANCE_ONLY must be empty, live-change or upgrade/u);
+    expect(result.stdout).not.toMatch(/Install/u);
   });
 });
 

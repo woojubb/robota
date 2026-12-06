@@ -2762,6 +2762,16 @@ async function teardown() {
       );
     }
   }
+  // What a section changed on the engine host goes back, also when the install stays up.
+  for (const undo of state.undo.splice(0).reverse()) {
+    try {
+      await undo();
+    } catch (error) {
+      process.stdout.write(
+        `  could not undo a host change: ${String(error.message ?? error).slice(0, 200)}\n`,
+      );
+    }
+  }
   if (state.keep) {
     process.stdout.write(
       `\n== --keep: the install stays up (state ${STATE_PATH}, install id ${state.installId}); remove it with the guide's removal steps\n`,
@@ -2779,8 +2789,6 @@ async function teardown() {
     }
   };
   for (const child of state.children) child.kill('SIGTERM');
-  for (const undo of state.undo.splice(0).reverse())
-    await step('undo a host change', async () => undo());
   state.macListener?.close();
   for (const name of state.containers)
     await step(`remove ${name}`, () => docker(['rm', '-f', name]));
@@ -2933,6 +2941,12 @@ function liveChangeHelpers() {
 // ---- main -------------------------------------------------------------------------------------
 
 async function main() {
+  // A misspelt section would run none and pass, so it stops the run before the install.
+  if (!['', 'live-change', 'upgrade'].includes(ONLY)) {
+    process.stderr.write(`ACCEPTANCE_ONLY must be empty, live-change or upgrade, not "${ONLY}"\n`);
+    process.exitCode = 2;
+    return;
+  }
   const started = Date.now();
   const onSignal = () => {
     process.stdout.write('\ninterrupted: tearing down\n');

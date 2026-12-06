@@ -34,7 +34,7 @@
 //     ends the unit (exit 1, the helper exits 4) and the host restarts it from the recorded configuration.
 //  5. Host crash: the host is killed after `running` was recorded, with the previous unit stopped and
 //     the candidate not started; restarted, it converges to `rolled_back` with the previous unit running.
-//  6. Upgrade from the host build that predates the drain work (ACCEPTANCE_BASELINE_COMMIT): the new host
+//  6. Upgrade from the host build just before the drain work (ACCEPTANCE_BASELINE_COMMIT): the new host
 //     reads the old store and adopts the old unit, refuses a live change on it (no generation), an
 //     upgrade makes it work; the old host build reads what the new host wrote and the unit it started,
 //     and a unit it started on the current image is made ready by suspend and resume.
@@ -187,6 +187,15 @@ export function survivalOf(looks) {
     goneBeforeEndMs:
       firstGone !== undefined && last !== undefined ? last.t - firstGone.t : undefined,
   };
+}
+
+/** The time of the last write in the survivor's log (its lines are `<epoch ms> <count>`), or undefined. */
+export function lastStamp(text) {
+  const line = text
+    .split('\n')
+    .filter((one) => /^\d+ \d+$/u.test(one.trim()))
+    .at(-1);
+  return line === undefined ? undefined : Number(line.trim().split(' ')[0]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1108,8 +1117,8 @@ async function attackerSection(h) {
       });
       for (const part of ['environ', 'maps', 'mem']) {
         expect(
-          !against[part].ok,
-          `the agent's ${part} was readable (found ${JSON.stringify(against[part].found)})`,
+          !against[part].ok && against[part].code === 'EACCES',
+          `the agent's ${part}: ${JSON.stringify(against[part])}, not EACCES`,
         );
       }
       ctx.victim = victim.pid;
@@ -1294,6 +1303,7 @@ async function attackerSection(h) {
         () => watch.lines.some((line) => line.survivor === 'alive'),
         { timeoutMs: 20_000, everyMs: 100 },
       );
+      const before = await facts(h, account);
       const result = await h.cliLong(['set-provider', account, '--model', MODELS.two, '--json']);
       expect(
         result.code === 0,
@@ -1310,8 +1320,26 @@ async function attackerSection(h) {
         seen.goneBeforeEndMs >= 200,
         `the survivor was gone only ${Math.round(seen.goneBeforeEndMs)} ms before the unit ended: it was not cleared before the checkpoint`,
       );
-      const written = await h.onVolume(account, 'wc -l < /s/pah-survivor.log');
-      return `alive for ${seen.aliveLooks} looks, ${written.stdout.trim()} lines written; gone ${Math.round(seen.goneBeforeEndMs)} ms before the unit's last look (the unit waits at least one quiet interval of 250 ms after clearing, so only a cleared process is gone this early)`;
+      // The plan's claim itself: the loop's last write precedes the unit's checkpoint. The checkpoint, the
+      // flush and the last idle look (a quiet interval of 250 ms) all come after the clearing and before
+      // the unit exits, so a last write earlier than the unit's end by that much precedes them.
+      const end = endOf(await eventsOf(h, before.id));
+      expect(end.die !== undefined, 'the end of the unit was not seen');
+      const log = await h.onVolume(
+        account,
+        'tail -n 1 /s/pah-survivor.log; wc -l < /s/pah-survivor.log',
+      );
+      const last = lastStamp(log.stdout);
+      expect(
+        last !== undefined,
+        `the survivor's log has no last write: ${log.stdout.slice(0, 100)}`,
+      );
+      expect(
+        last < end.die.ms - 200,
+        `the survivor wrote ${Math.round(end.die.ms - last)} ms before the unit ended, not 200 ms or more`,
+      );
+      const lines = log.stdout.trim().split('\n').at(-1);
+      return `alive for ${seen.aliveLooks} looks, ${lines} lines written; its last write was ${Math.round(end.die.ms - last)} ms before the unit ended and it was gone ${Math.round(seen.goneBeforeEndMs)} ms before the unit's last look (the unit waits at least one quiet interval of 250 ms after clearing, so only a cleared process is gone this early)`;
     },
   );
 
@@ -1389,7 +1417,8 @@ async function unprotectedSection(h) {
 
 // ---- scenario 6 -----------------------------------------------------------------------------------
 
-const BASELINE_COMMIT = '9a7104d4362f2c85ab8f3c964fee65b1e2077116';
+/** The host just before the drain work: the state an operator upgrades from. */
+const BASELINE_COMMIT = '0a7d55441f952f40345211e8c0045a2f2f2acfb5';
 
 async function git(h, args) {
   return h.run('git', ['-c', 'safe.directory=*', '-C', h.state.repoRoot, ...args], {
@@ -1399,7 +1428,7 @@ async function git(h, args) {
 
 /** Builds the host and unit images of the baseline commit from its sources, under tags of this run. */
 async function buildBaseline(h) {
-  const commit = process.env.ACCEPTANCE_BASELINE_COMMIT ?? BASELINE_COMMIT;
+  const commit = process.env.ACCEPTANCE_BASELINE_COMMIT || BASELINE_COMMIT;
   if ((await git(h, ['cat-file', '-e', `${commit}^{commit}`])).code !== 0) {
     await git(h, ['fetch', '--depth', '1', 'origin', commit]);
   }
