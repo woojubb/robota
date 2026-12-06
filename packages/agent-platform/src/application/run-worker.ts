@@ -17,11 +17,11 @@ export interface IRunWorkerConfig {
  * carries cancellation, because a cancel request is only visible on the run record.
  */
 export class RunWorker {
-  private readonly executors = new Map<string, ICapabilityExecutor>();
+  private readonly executors = new Map<string, ICapabilityExecutor<never, unknown>>();
 
   constructor(
     private readonly execution: IRunExecution,
-    executors: readonly ICapabilityExecutor[],
+    executors: readonly ICapabilityExecutor<never, unknown>[],
     private readonly config: IRunWorkerConfig,
   ) {
     for (const executor of executors) this.executors.set(executor.capability, executor);
@@ -57,7 +57,8 @@ export class RunWorker {
         .catch((error: unknown) => this.config.report?.(error, 'heartbeat'));
     }, heartbeatMs);
     try {
-      const outcome = await executor.execute(run.request, controller.signal);
+      // The request was normalized by this run's own capability, so it is the type its executor takes.
+      const outcome = await executor.execute(run.request as never, controller.signal);
       if (lost) return;
       await this.execution.settle(ref, owner, { status: 'succeeded', ...outcome });
     } catch (error) {

@@ -24,10 +24,7 @@ export { RobotaAgentTurn, type IRobotaAgentTurnConfig } from './robota-executor.
 export function agentTurn(
   options: IAgentTurnOptions & { provider: IRobotaAgentTurnConfig },
 ): ICapabilityBinding {
-  return defineBinding(
-    createAgentTurnCapability(options),
-    new RobotaAgentTurn(options.provider),
-  ) as ICapabilityBinding;
+  return defineBinding(createAgentTurnCapability(options), new RobotaAgentTurn(options.provider));
 }
 
 /** `agent.turn@1` answered by the deterministic stand-in: no provider, no cost. */
@@ -35,7 +32,7 @@ export function fixtureAgentTurn(delayMs = 0): ICapabilityBinding {
   return defineBinding(
     createAgentTurnCapability({ models: ['fixture-echo'], defaultModel: 'fixture-echo' }),
     new FixtureAgentTurn(delayMs),
-  ) as ICapabilityBinding;
+  );
 }
 
 /** Run one agent turn through the public client and wait for it, typed. */

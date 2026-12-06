@@ -100,15 +100,13 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
 
   async list(projectId: string, options: { limit: number; before?: string }) {
     const limit = Math.min(Math.max(1, Math.trunc(options.limit)), MAX_PAGE);
+    const before = options.before ? decodeCursor(options.before) : undefined;
     const runs = await this.storage.transaction((tx) =>
-      tx.listRuns(projectId, {
-        limit: limit + 1,
-        ...(options.before ? { before: options.before } : {}),
-      }),
+      tx.listRuns(projectId, { limit: limit + 1, ...(before ? { before } : {}) }),
     );
     const page = runs.slice(0, limit);
     const last = page.at(-1);
-    return runs.length > limit && last ? { runs: page, next: last.createdAt } : { runs: page };
+    return runs.length > limit && last ? { runs: page, next: encodeCursor(last) } : { runs: page };
   }
 
   cancel(projectId: string, runId: string): Promise<IRun | undefined> {
@@ -204,6 +202,16 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     await tx.appendEvent(event('run.finished', run, now));
     return run;
   }
+}
+
+// A run cursor is its position in the listing order; run ids cannot contain `~`.
+function encodeCursor(run: IRun): string {
+  return `${run.createdAt}~${run.id}`;
+}
+function decodeCursor(cursor: string): { createdAt: string; id: string } {
+  const at = cursor.lastIndexOf('~');
+  if (at <= 0) throw new DomainError('invalid_request', 'Invalid cursor');
+  return { createdAt: cursor.slice(0, at), id: cursor.slice(at + 1) };
 }
 
 function event(type: IRunEvent['type'], run: IRun, at: string): Omit<IRunEvent, 'seq'> {

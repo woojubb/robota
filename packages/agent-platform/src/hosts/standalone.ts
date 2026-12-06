@@ -3,6 +3,7 @@ import { MemoryStorage } from '../adapters/storage/memory.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import {
+  assertBinding,
   offerOf,
   type IAdmissionPolicy,
   type ICapabilityBinding,
@@ -30,6 +31,7 @@ export interface IStandaloneHostOptions extends Omit<
 export function createStandaloneHost(
   options: IStandaloneHostOptions,
 ): IGatewayHost & { directory: Directory; ledger: Ledger } {
+  options.capabilities.forEach(assertBinding);
   const storage = options.storage ?? new MemoryStorage();
   const directory = new Directory(storage, options.clock, options.directory);
   const ledger = new Ledger(storage, {

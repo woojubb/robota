@@ -32,6 +32,7 @@ export { Directory } from './application/directory.js';
 export { Ledger, type ILedgerOptions } from './application/ledger.js';
 export {
   ExecutionError,
+  assertBinding,
   defineBinding,
   offerOf,
   type IAccess,

@@ -181,3 +181,41 @@ describe('admission under concurrency and recovery through the gateway', () => {
     await h.close();
   });
 });
+
+describe('deployment-specific access', () => {
+  it('lets an authorizer scope what an operator sees in listings', async () => {
+    const { createStandaloneHost } = await import('../hosts/standalone.js');
+    const { routeAuthorizer } = await import('../application/authenticator.js');
+    let allowed: string[] = [];
+    const host = createStandaloneHost({
+      capabilities: [textEchoBinding()],
+      operatorTokens: ['operator-token-for-tests'],
+      authorizer: { authorize: routeAuthorizer.authorize, visibleProjects: async () => allowed },
+    });
+    const call = (path: string) =>
+      host.fetch(
+        new Request(`http://platform.test${path}`, {
+          headers: { authorization: 'Bearer operator-token-for-tests' },
+        }),
+      );
+    const a = await host.directory.createProject('a');
+    await host.directory.createProject('b');
+    allowed = [a.id];
+    const listed = (await (await call('/v1/projects')).json()) as { projects: { id: string }[] };
+    expect(listed.projects.map((p) => p.id)).toEqual([a.id]);
+  });
+
+  it('refuses an oversized body instead of truncating it', async () => {
+    const h = await startHarness();
+    const response = await fetch(`${h.baseUrl}/v1/projects`, {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer operator-token-for-tests',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ name: 'x'.repeat(200_000) }),
+    });
+    expect(response.status).toBe(413);
+    await h.close();
+  });
+});

@@ -7,8 +7,9 @@ import type { ICapability } from '../domain/capability.js';
 import type { IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../domain/records.js';
 
 // Storage. A transaction is serializable: its reads and writes are isolated from every other
-// transaction, and a throw rolls it back. Directory and run records are separate ports so a deployment
-// can keep identities in one store and runs in another.
+// transaction, and a throw rolls it back. Directory and run records are separate ports, one per concern.
+// A run store also answers `getProject`, because admission reads the project in the run's transaction;
+// a deployment that keeps identities elsewhere keeps a projection of projects next to its runs.
 
 export interface IDirectoryRecords {
   getProject(id: string): Promise<IProject | undefined>;
@@ -25,8 +26,11 @@ export interface IRunRecords {
   getProject(id: string): Promise<IProject | undefined>;
   getRun(projectId: string, runId: string): Promise<IRun | undefined>;
   putRun(run: IRun): Promise<void>;
-  /** Newest first; `before` is an exclusive `createdAt` bound. */
-  listRuns(projectId: string, options: { limit: number; before?: string }): Promise<IRun[]>;
+  /** Newest first by `createdAt`, then by id; `before` is an exclusive bound on that order. */
+  listRuns(
+    projectId: string,
+    options: { limit: number; before?: { createdAt: string; id: string } },
+  ): Promise<IRun[]>;
   countActiveRuns(projectId: string): Promise<number>;
   /** Queued runs created before `iso`, oldest first. */
   queuedBefore(iso: string, limit: number): Promise<IRunRef[]>;
@@ -35,7 +39,12 @@ export interface IRunRecords {
   getDay(projectId: string, day: string, capability: string): Promise<IDayTotals>;
   putDay(projectId: string, day: string, capability: string, totals: IDayTotals): Promise<void>;
   listDay(projectId: string, day: string): Promise<Record<string, IDayTotals>>;
-  /** Append to the run event log; the store assigns increasing sequence numbers. */
+  /**
+   * Append to the run event log. Sequence numbers must become visible in commit order: a reader that saw
+   * `n` never later sees a smaller one, or a billing export reading by `after` would skip events. A
+   * single-writer store meets this as is; a concurrent database takes the number from a counter row
+   * updated inside the transaction, which orders the writers that append.
+   */
   appendEvent(event: Omit<IRunEvent, 'seq'>): Promise<void>;
   readEvents(after: number, limit: number): Promise<IRunEvent[]>;
 }
@@ -59,7 +68,11 @@ export interface IAdmissionInput {
 }
 
 export interface IAdmissionPolicy {
-  /** Undefined admits the run; a string refuses it with that message. */
+  /**
+   * Undefined admits the run; a string refuses it with that message. It runs inside the admission
+   * transaction, so it should read from `records` and keep slow external calls out: a single-writer
+   * store holds every other transaction while it waits.
+   */
   check(input: IAdmissionInput): Promise<string | undefined>;
 }
 
@@ -106,10 +119,13 @@ export interface ICapabilityExecutor<TRequest = unknown, TResult = unknown> {
   execute(request: TRequest, signal: AbortSignal): Promise<{ result: TResult; usage: IUsage }>;
 }
 
-/** A capability with the executor that runs it, for a host that does both. */
-export interface ICapabilityBinding<TRequest = unknown, TResult = unknown> {
-  capability: ICapability<TRequest>;
-  executor: ICapabilityExecutor<TRequest, TResult>;
+/**
+ * A capability with the executor that runs it, for a host that does both. Its request type is erased so
+ * a host can hold bindings of different capabilities; `defineBinding` checks that the two halves match.
+ */
+export interface ICapabilityBinding {
+  capability: ICapability;
+  executor: ICapabilityExecutor<never, unknown>;
 }
 
 /** A capability as a gateway offers it: it may not hold the executor, only know whether it can run. */
@@ -122,11 +138,18 @@ export interface ICapabilityOffer {
 export function defineBinding<TRequest, TResult>(
   capability: ICapability<TRequest>,
   executor: ICapabilityExecutor<TRequest, TResult>,
-): ICapabilityBinding<TRequest, TResult> {
-  if (capability.id !== executor.capability) {
-    throw new Error(`Executor for ${executor.capability} cannot serve ${capability.id}`);
+): ICapabilityBinding {
+  return assertBinding({ capability, executor });
+}
+
+/** Refuse a binding whose executor serves another capability than the one it is paired with. */
+export function assertBinding(binding: ICapabilityBinding): ICapabilityBinding {
+  if (binding.capability.id !== binding.executor.capability) {
+    throw new Error(
+      `Executor for ${binding.executor.capability} cannot serve ${binding.capability.id}`,
+    );
   }
-  return { capability, executor };
+  return binding;
 }
 
 export function offerOf(binding: ICapabilityBinding): ICapabilityOffer {
@@ -165,6 +188,11 @@ export interface IAccess {
 /** Decides whether a principal may make a call; throws `unauthenticated` or `forbidden` when not. */
 export interface IAuthorizer {
   authorize(principal: TPrincipal, access: IAccess): Promise<void>;
+  /**
+   * The projects a principal may see in listings (projects, events). Undefined means all; a deployment
+   * with operators scoped to their own projects narrows it.
+   */
+  visibleProjects?(principal: TPrincipal): Promise<readonly string[] | undefined>;
 }
 
 // Observability.

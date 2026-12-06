@@ -36,6 +36,7 @@ export interface IAdmitInput {
 export interface IRunIntake {
   admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }>;
   get(projectId: string, runId: string): Promise<IRun | undefined>;
+  /** `before` and `next` are opaque cursors. */
   list(
     projectId: string,
     options: { limit: number; before?: string },

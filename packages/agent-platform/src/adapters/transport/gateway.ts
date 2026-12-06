@@ -114,8 +114,13 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   };
 
   const management: Record<keyof typeof MANAGEMENT_ROUTES, THandler> = {
-    projectList: async () =>
-      json(200, { projects: (await deps.directory.listProjects()).map(projectView) }),
+    projectList: async (ctx) => {
+      const visible = await authorizer.visibleProjects?.(ctx.principal);
+      const projects = (await deps.directory.listProjects()).filter(
+        (p) => !visible || visible.includes(p.id),
+      );
+      return json(200, { projects: projects.map(projectView) });
+    },
     projectCreate: async (ctx) => {
       const input = parseCreateProject(await body(ctx));
       return json(201, projectView(await deps.directory.createProject(input.name, input.limits)));
@@ -166,7 +171,14 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         number(ctx.url, 'after', 0),
         number(ctx.url, 'limit', 100),
       );
-      return json(200, page);
+      const visible = await authorizer.visibleProjects?.(ctx.principal);
+      // `next` still advances past events this principal does not see, so its export never stalls.
+      return json(
+        200,
+        visible
+          ? { ...page, events: page.events.filter((e) => visible.includes(e.projectId)) }
+          : page,
+      );
     },
   };
 

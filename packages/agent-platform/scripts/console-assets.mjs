@@ -19,7 +19,8 @@ export async function renderConsoleModule() {
     legalComments: 'none',
     logLevel: 'warning',
   });
-  const read = (file) => readFileSync(`${root}src/console/${file}`, 'utf8');
+  // A Windows checkout may carry CRLF line ends; the embedded files are the same on every platform.
+  const read = (file) => readFileSync(`${root}src/console/${file}`, 'utf8').replace(/\r\n/g, '\n');
   const html = { type: 'text/html; charset=utf-8', body: read('index.html') };
   const files = {
     '/': html,

@@ -39,10 +39,9 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
   }
 
   async execute(
-    raw: unknown,
+    request: IAgentTurnRunRequest,
     signal: AbortSignal,
   ): Promise<{ result: IAgentTurnResult; usage: IUsage }> {
-    const request = raw as IAgentTurnRunRequest;
     if (!this.isAvailable())
       throw new ExecutionError('unavailable', 'No provider credential is configured');
     const provider =

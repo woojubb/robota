@@ -200,3 +200,30 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     expect((await storage.transaction((tx) => tx.getDay('p', '2026-12-06', 'c@1'))).units).toBe(3);
   });
 });
+
+describe.each(STORAGES)('run listing cursor over %s storage', (_name, make) => {
+  it('never skips runs created in the same millisecond across a page boundary', async () => {
+    const storage = make();
+    const clock = () => new Date('2026-12-06T10:00:00.000Z');
+    const directory = new Directory(storage, clock);
+    const ledger = new Ledger(storage, { clock });
+    const project = await directory.createProject('same-instant', { maxConcurrentRuns: 10 });
+    const ids = ['run-same0001', 'run-same0002', 'run-same0003', 'run-same0004', 'run-same0005'];
+    for (const id of ids)
+      await ledger.admit({
+        projectId: project.id,
+        runId: id,
+        capability: 'c@1',
+        request: {},
+        requestDigest: id,
+      });
+    const seen: string[] = [];
+    let before: string | undefined;
+    do {
+      const page = await ledger.list(project.id, { limit: 2, ...(before ? { before } : {}) });
+      seen.push(...page.runs.map((r) => r.id));
+      before = page.next;
+    } while (before);
+    expect(seen.sort()).toEqual(ids);
+  });
+});

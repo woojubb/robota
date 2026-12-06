@@ -106,14 +106,16 @@ export class SqliteStorage implements IRecordStorage {
         many<IRun>(
           before === undefined
             ? sql.all(
-                'SELECT body FROM runs WHERE project_id = ? ORDER BY created_at DESC LIMIT ?',
+                'SELECT body FROM runs WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
                 projectId,
                 limit,
               )
             : sql.all(
-                'SELECT body FROM runs WHERE project_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?',
+                'SELECT body FROM runs WHERE project_id = ? AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?',
                 projectId,
-                before,
+                before.createdAt,
+                before.createdAt,
+                before.id,
                 limit,
               ),
         ),

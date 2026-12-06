@@ -7,7 +7,7 @@ import { generatedPath, renderConsoleModule } from '../../scripts/console-assets
 
 describe('embedded console', () => {
   it('matches a fresh build of the console sources (run `pnpm run console` after editing them)', async () => {
-    expect(readFileSync(generatedPath as string, 'utf8')).toBe(
+    expect(readFileSync(generatedPath as string, 'utf8').replace(/\r\n/g, '\n')).toBe(
       await (renderConsoleModule as () => Promise<string>)(),
     );
   });

@@ -39,7 +39,7 @@ describe('layer direction', () => {
     it(`${layer} imports only ${allowed.join(', ') || 'itself'}`, () => {
       for (const file of files(join(SRC, layer))) {
         for (const target of importsOf(file)) {
-          const name = relative(SRC, target).split('/')[0] ?? '';
+          const name = relative(SRC, target).split(/[\\/]/)[0] ?? '';
           if (name === layer) continue;
           expect(allowed, `${relative(SRC, file)} imports ${name}`).toContain(name);
         }
@@ -49,11 +49,11 @@ describe('layer direction', () => {
 
   it('keeps each adapter family independent of the others', () => {
     for (const file of files(join(SRC, 'adapters'))) {
-      const family = relative(join(SRC, 'adapters'), file).split('/')[0];
+      const family = relative(join(SRC, 'adapters'), file).split(/[\\/]/)[0];
       for (const target of importsOf(file)) {
         const rel = relative(join(SRC, 'adapters'), target);
         if (rel.startsWith('..')) continue;
-        expect(rel.split('/')[0], `${relative(SRC, file)} reaches another adapter family`).toBe(
+        expect(rel.split(/[\\/]/)[0], `${relative(SRC, file)} reaches another adapter family`).toBe(
           family,
         );
       }

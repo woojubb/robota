@@ -67,9 +67,9 @@ export class MemoryStorage implements IRecordStorage {
         all()
           .filter(
             (run) =>
-              run.projectId === projectId && (before === undefined || run.createdAt < before),
+              run.projectId === projectId && (before === undefined || newerFirst(run, before) > 0),
           )
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .sort((a, b) => newerFirst(a, b))
           .slice(0, limit)
           .map(clone),
       countActiveRuns: async (projectId) =>
@@ -117,6 +117,13 @@ export class MemoryStorage implements IRecordStorage {
   }
 }
 
+/** Listing order: newest `createdAt` first, then the larger id. Positive when `a` comes after `b`. */
+function newerFirst(
+  a: { createdAt: string; id: string },
+  b: { createdAt: string; id: string },
+): number {
+  return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+}
 const byCreated = (a: { createdAt: string }, b: { createdAt: string }): number =>
   a.createdAt.localeCompare(b.createdAt);
 function clone<T>(value: T): T {
