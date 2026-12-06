@@ -30,6 +30,13 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends chromium tini ca-certificates fonts-noto-cjk \
   && rm -rf /var/lib/apt/lists/*
 
+# The agent and the ingress forwarder run from a copy of Node that their user can execute but not read.
+# The kernel starts a program it may not read as non-dumpable, so another process of the same user (the
+# browser, a page it renders) can neither read the agent's memory or environment nor attach to it with
+# ptrace or take its descriptors with pidfd_getfd. The ordinary Node stays for the health check, the
+# host's one-off commands and what the agent runs on the person's behalf.
+RUN install -m 0111 -o root -g root /usr/local/bin/node /opt/personal-agent-node
+
 # Installed root-owned, so the agent (running as `node`) cannot modify its own program.
 COPY --from=build --chown=root:root /out /opt/personal-agent
 RUN chmod -R a-w /opt/personal-agent \
@@ -52,18 +59,27 @@ RUN mkdir -p /home/node/.personal && chown node:node /home/node/.personal && chm
 
 # Configures the provider from the environment on every start (the key itself is only ever read
 # from the variable PERSONAL_AGENT_API_KEY_ENV names), then runs the agent in the foreground,
-# published through the host's reverse proxy when PERSONAL_AGENT_PUBLIC_URL is set.
+# published through the host's reverse proxy when PERSONAL_AGENT_PUBLIC_URL is set. Every start of the
+# agent and of the forwarder names the execute-only Node: the program's own `#!/usr/bin/env node` line
+# would find the ordinary one.
 COPY --chmod=0755 <<'EOF' /usr/local/bin/personal-agent-entrypoint
 #!/bin/sh
 set -eu
 # Preserve host-supplied Node settings while preventing SIGUSR1 from enabling the inspector.
 NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--disable-sigusr1"
 export NODE_OPTIONS
+agent_node=/opt/personal-agent-node
+agent_program=/opt/personal-agent/bin/personal-agent.mjs
 bridge_ingress="${PERSONAL_AGENT_BRIDGE_INGRESS-false}"
 case "$bridge_ingress" in
   true)
     if [ -z "${PERSONAL_AGENT_PUBLIC_URL:-}" ] || [ -n "${PERSONAL_AGENT_INGRESS_ADDR:-}" ]; then
       echo 'PERSONAL_AGENT_BRIDGE_INGRESS=true requires PERSONAL_AGENT_PUBLIC_URL and cannot be combined with PERSONAL_AGENT_INGRESS_ADDR' >&2
+      exit 2
+    fi
+    # The bridge forwards the container's own port 7362, which a managed unit's maintenance channel uses.
+    if [ -n "${PERSONAL_AGENT_MAINTENANCE_KEY+x}" ]; then
+      echo 'PERSONAL_AGENT_BRIDGE_INGRESS=true cannot be combined with PERSONAL_AGENT_MAINTENANCE_KEY' >&2
       exit 2
     fi
     ;;
@@ -75,13 +91,13 @@ case "$bridge_ingress" in
 esac
 # The bridge has dynamically assigned addresses. Forward two separate ingress ports and keep
 # their listeners and the agent under one process so a bind failure stops the container.
-if [ "$bridge_ingress" = true ]; then exec node /opt/personal-agent-ingress.mjs --bridge; fi
+if [ "$bridge_ingress" = true ]; then exec "$agent_node" /opt/personal-agent-ingress.mjs --bridge; fi
 # A host that runs this unit on a network of its own sets PERSONAL_AGENT_INGRESS_ADDR to the unit's
 # address; the forwarder then relays that address's ports to the agent's loopback ones.
-if [ -n "${PERSONAL_AGENT_INGRESS_ADDR:-}" ]; then node /opt/personal-agent-ingress.mjs & fi
+if [ -n "${PERSONAL_AGENT_INGRESS_ADDR:-}" ]; then "$agent_node" /opt/personal-agent-ingress.mjs & fi
 # Published through a TLS reverse proxy on the host when a public URL is given.
-if [ -n "${PERSONAL_AGENT_PUBLIC_URL:-}" ]; then exec personal-agent start --server; fi
-exec personal-agent start
+if [ -n "${PERSONAL_AGENT_PUBLIC_URL:-}" ]; then exec "$agent_node" "$agent_program" start --server; fi
+exec "$agent_node" "$agent_program" start
 EOF
 
 USER node
