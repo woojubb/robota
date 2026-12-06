@@ -15,6 +15,9 @@ import {
   agentTurnOffer,
   fixtureAgentRun,
   fixtureAgentTurn,
+  mcpConnectionKind,
+  mcpTools,
+  mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota';
 
 import { readConfig, type IServerConfig } from './config.js';
@@ -25,17 +28,24 @@ const report = (error: unknown, context: string): void => {
 
 const CONSOLE_TITLE = 'Robota Platform';
 
-/** The agent loop and the single model turn, on the provider or on their deterministic stand-ins. */
+/** Projects define MCP servers once and their agent runs name them. */
+const CONNECTION_KINDS = [mcpConnectionKind];
+
+// MCP servers are reached only through the Node egress, which refuses private destinations.
+const mcpEgress = () => createNodeHttpEgress();
+
+/**
+ * The agent loop, the single model turn and the MCP tool listing; the first two on the provider or on
+ * their deterministic stand-ins.
+ */
 function bindings(config: IServerConfig) {
-  if (config.executor === 'fixture') return [fixtureAgentRun(), fixtureAgentTurn()];
+  if (config.executor === 'fixture')
+    return [fixtureAgentRun(), fixtureAgentTurn(), mcpTools(mcpEgress)];
   const models = { models: config.models, defaultModel: config.defaultModel };
   return [
-    // MCP servers are reached only through the Node egress, which refuses private destinations.
-    agentRun({
-      ...models,
-      provider: { ...config.provider, mcpEgress: () => createNodeHttpEgress() },
-    }),
+    agentRun({ ...models, provider: { ...config.provider, mcpEgress } }),
     agentTurn({ ...models, provider: config.provider }),
+    mcpTools(mcpEgress),
   ];
 }
 
@@ -64,7 +74,9 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         capabilities: [
           agentRunOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
           agentTurnOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
+          mcpToolsOffer(() => true),
         ],
+        connectionKinds: CONNECTION_KINDS,
         operatorTokens: config.operatorTokens,
         ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
         consoleTitle: CONSOLE_TITLE,
@@ -79,6 +91,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
     default: {
       const host = createStandaloneHost({
         capabilities: bindings(config),
+        connectionKinds: CONNECTION_KINDS,
         operatorTokens: config.operatorTokens,
         ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
         accounts: { signUp: config.signUp },

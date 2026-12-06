@@ -1,5 +1,5 @@
 import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
-import type { IRun, IRunRef } from '../domain/records.js';
+import type { IConnection, IRun, IRunRef } from '../domain/records.js';
 import {
   answer,
   claim,
@@ -248,6 +248,15 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         return next;
       }),
     );
+  }
+
+  connection(ref: IRunRef, owner: string, name: string): Promise<IConnection | undefined> {
+    return this.storage.transaction(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
+      // Only the executor holding the run reads its project's secrets, and only while it holds it.
+      if (run?.status !== 'running' || run.lease?.owner !== owner) return undefined;
+      return tx.getConnection(run.projectId, name);
+    });
   }
 
   async heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {

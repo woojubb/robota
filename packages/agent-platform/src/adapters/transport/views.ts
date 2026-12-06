@@ -3,13 +3,14 @@ import type { ICapabilityOffer } from '../../application/ports.js';
 import type {
   IAccountView,
   ICapabilityView,
+  IConnectionView,
   IIssuedKey,
   IKeyView,
   IProjectView,
   IRunView,
   IUsageView,
 } from '../../contracts/index.js';
-import type { IApiKey, IProject, IRun } from '../../domain/records.js';
+import type { IApiKey, IConnection, IProject, IRun } from '../../domain/records.js';
 
 export const projectView = (project: IProject): IProjectView => ({ ...project });
 
@@ -65,4 +66,14 @@ export const capabilityView = (offer: ICapabilityOffer): ICapabilityView => ({
   unit: offer.capability.unit,
   available: offer.isAvailable(),
   detail: offer.capability.describe(),
+});
+
+/** A connection without its secrets: only their names leave the data host's callers. */
+export const connectionView = (connection: IConnection): IConnectionView => ({
+  name: connection.name,
+  kind: connection.kind,
+  config: connection.config,
+  secretNames: Object.keys(connection.secrets).sort(),
+  createdAt: connection.createdAt,
+  updatedAt: connection.updatedAt,
 });

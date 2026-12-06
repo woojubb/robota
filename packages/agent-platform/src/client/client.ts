@@ -7,6 +7,8 @@ import {
   TERMINAL_RUN_STATUSES,
   pathFor,
   type IAnswerRunBody,
+  type IConnectionView,
+  type IPutConnectionBody,
   type ISubmitRunBody,
   type IAccountView,
   type TAccountRole,
@@ -83,6 +85,17 @@ export class PlatformClient {
   }
   revokeKey(projectId: string, keyId: string): Promise<IKeyView> {
     return this.call(ROUTES.keyRevoke, { projectId, keyId });
+  }
+  async listConnections(projectId: string): Promise<IConnectionView[]> {
+    return (await this.call<{ connections: IConnectionView[] }>(ROUTES.connectionList, { projectId }))
+      .connections;
+  }
+  /** Create or replace a connection; without `secrets`, the stored ones are kept. */
+  putConnection(projectId: string, name: string, body: IPutConnectionBody): Promise<IConnectionView> {
+    return this.call(ROUTES.connectionPut, { projectId, name }, body);
+  }
+  async deleteConnection(projectId: string, name: string): Promise<void> {
+    await this.call(ROUTES.connectionDelete, { projectId, name });
   }
   projectUsage(projectId: string): Promise<IUsageView> {
     return this.call(ROUTES.projectUsage, { projectId });

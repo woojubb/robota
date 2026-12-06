@@ -25,7 +25,7 @@ import {
   type IAgentRunRunRequest,
 } from '../index.js';
 
-const CTX = { projectId: 'p_test' };
+const CTX = { projectId: 'p_test', connections: [] };
 const weather = {
   name: 'get_weather',
   description: 'Weather for a city',
@@ -41,6 +41,7 @@ describe('agent.run@1 capability', () => {
       model: 'a',
       tools: [],
       mcpServers: [],
+      connections: [],
       maxModelCalls: 12,
     });
     expect(
@@ -135,6 +136,7 @@ function context(overrides: Partial<IExecutionContext> = {}) {
   return {
     steps,
     context: {
+      connection: async () => undefined,
       report: async (batch: unknown[]) => (steps.push(...batch), true),
       ...overrides,
     } satisfies IExecutionContext,
@@ -147,6 +149,7 @@ const request = (over: Partial<IAgentRunRunRequest> = {}): IAgentRunRunRequest =
   model: 'a',
   tools: [weather],
   mcpServers: [],
+  connections: [],
   maxModelCalls: 6,
   ...over,
 });

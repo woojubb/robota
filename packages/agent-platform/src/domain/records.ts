@@ -66,6 +66,17 @@ export interface IRun {
   previousRunId?: string;
 }
 
+/** A project's connection as stored: the view's fields with the secrets themselves. */
+export interface IConnection {
+  projectId: string;
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  secrets: Record<string, string>;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {
   units: number;

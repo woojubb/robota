@@ -1,3 +1,4 @@
 /** The capabilities without their executors: no SDK, for a gateway that only offers them. */
 export * from './agent-run.js';
 export * from './agent-turn.js';
+export * from './mcp-connection.js';

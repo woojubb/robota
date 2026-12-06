@@ -1,9 +1,13 @@
+import type { IConnectionKindView } from '../contracts/index.js';
+
 /**
  * A capability is a named, versioned kind of work. The platform admits, meters and recovers runs of any
  * capability; only the capability knows what its request means and what one unit of usage is.
  */
 export interface ICapabilityContext {
   projectId: string;
+  /** The project's connections by name and kind, so a request naming one that is missing is refused. */
+  connections: readonly { name: string; kind: string }[];
 }
 
 export interface ICapability<TRequest = unknown> {
@@ -20,4 +24,18 @@ export interface ICapability<TRequest = unknown> {
    * capability without it never waits for its caller, and answers to its runs are refused.
    */
   normalizeAnswer?(raw: unknown, actionRequest: unknown): unknown;
+}
+
+/**
+ * A kind of connection a project can define, such as an MCP server. The kit stores connections of any
+ * kind; the kind decides what a valid one is. `normalize` validates and completes the public config and
+ * the secrets (which it receives only when the caller sent them) and throws a `DomainError` otherwise.
+ */
+export interface IConnectionKind {
+  readonly kind: string;
+  describe(): Omit<IConnectionKindView, 'kind'>;
+  normalize(
+    config: Record<string, unknown>,
+    secrets: Record<string, string> | undefined,
+  ): { config: Record<string, unknown>; secrets?: Record<string, string> };
 }

@@ -6,7 +6,7 @@ import { runAgentSegment, type IModelReply, type TLoopMessage } from '../agent-l
 import { createAgentRunCapability, type IAgentRunRunRequest } from '../agent-run.js';
 import { connectMcpServers, type IHostedTools } from '../mcp-tools.js';
 
-const CTX = { projectId: 'p_test' };
+const CTX = { projectId: 'p_test', connections: [] };
 const usage = { promptTokens: 10, completionTokens: 5 };
 const signal = new AbortController().signal;
 
@@ -267,7 +267,11 @@ function context(overrides: Partial<IExecutionContext> = {}) {
   const steps: unknown[] = [];
   return {
     steps,
-    context: { report: async (batch: unknown[]) => (steps.push(...batch), true), ...overrides },
+    context: {
+      connection: async () => undefined,
+      report: async (batch: unknown[]) => (steps.push(...batch), true),
+      ...overrides,
+    },
   };
 }
 
@@ -276,6 +280,7 @@ const request = (over: Partial<IAgentRunRunRequest> = {}): IAgentRunRunRequest =
   model: 'a',
   tools: [{ name: 'mine', description: 'Mine', parameters: { type: 'object' } }],
   mcpServers: [{ name: 'shop', url: 'https://mcp.example/mcp' }],
+  connections: [],
   maxModelCalls: 6,
   ...over,
 });
