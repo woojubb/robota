@@ -72,6 +72,16 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     expect((await watching)?.status).toBe('cancelled');
   });
 
+  it('wakes a watch when recovery settles an abandoned run', async () => {
+    const { ledger, project, admit, advance } = await setup();
+    await admit('run-watch-003');
+    await ledger.claim({ projectId: project.id, runId: 'run-watch-003' }, 'gone', 1_000);
+    const watching = ledger.watch(project.id, 'run-watch-003', 20_000);
+    advance(5_000);
+    setTimeout(() => void ledger.recover(10), 20);
+    expect(await watching).toMatchObject({ status: 'failed', error: { code: 'interrupted' } });
+  });
+
   it('issues keys with the configured prefix, resolves them and forgets revoked ones', async () => {
     const { directory, project } = await setup();
     const { key, secret } = await directory.issueKey(project.id, 'k');

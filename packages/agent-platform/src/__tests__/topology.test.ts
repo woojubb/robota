@@ -204,7 +204,19 @@ describe('split deployment', () => {
         await call(GATEWAY_TOKEN, 'directory.resolveKey', { secret: 'x'.repeat(2_000_000) }),
       ),
     ).toEqual([413, 'payload_too_large']);
-    // An unknown id is still answered by the rules, as in a single process.
+    // Values are left to the rules, as in a single process: an unknown or oversized id or secret is not found.
+    expect(
+      await code(
+        await call(GATEWAY_TOKEN, 'intake.watch', {
+          projectId: 'p',
+          runId: 'r'.repeat(300),
+          waitMs: 0,
+        }),
+      ),
+    ).toEqual([200, undefined]);
+    expect(
+      await code(await call(GATEWAY_TOKEN, 'directory.resolveKey', { secret: 's'.repeat(2_000) })),
+    ).toEqual([200, undefined]);
     expect(await code(await call(GATEWAY_TOKEN, 'directory.getProject', { id: 'nope' }))).toEqual([
       422,
       'not_found',

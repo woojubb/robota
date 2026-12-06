@@ -118,7 +118,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       await Promise.race([woken, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
       return await this.get(projectId, runId);
     } finally {
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
       listeners.delete(wake);
       if (listeners.size === 0) this.watchers.delete(key);
     }

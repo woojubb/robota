@@ -41,13 +41,14 @@ const op = <F extends TFace>(
   shape: z.ZodRawShape = {},
 ): TOp<F> => ({ face, method, args: Object.keys(shape), input: z.object(shape).strict() });
 
-// Types and size bounds only: ranges and policy stay in the rules, so a split deployment answers a bad
-// argument exactly as a single process does (an unknown id is `not_found`, a page size is clamped).
-const id = z.string().max(128);
+// Types only: values, ranges and sizes stay with the rules and the body cap, so a split deployment
+// answers a bad argument exactly as a single process does (an unknown id or secret is not found, a page
+// size is clamped).
+const id = z.string();
 const runId = id;
-const label = z.string().max(256);
+const label = z.string();
 const ref = z.object({ projectId: id, runId }).strict();
-const owner = z.string().max(256);
+const owner = z.string();
 const ms = z.number();
 const count = z.number();
 // The settlement's shape is a ledger rule (`isValidSettlement`), so it is checked there once.
@@ -69,15 +70,15 @@ export const COMMANDS = {
   'directory.issueKey': op('directory', 'issueKey', { projectId: id, label }),
   'directory.listKeys': op('directory', 'listKeys', { projectId: id }),
   'directory.revokeKey': op('directory', 'revokeKey', { projectId: id, keyId: id }),
-  'directory.resolveKey': op('directory', 'resolveKey', { secret: z.string().max(512) }),
+  'directory.resolveKey': op('directory', 'resolveKey', { secret: z.string() }),
   'intake.admit': op('intake', 'admit', {
     input: z
       .object({
         projectId: id,
         runId,
-        capability: z.string().max(256),
+        capability: z.string(),
         request: z.unknown(),
-        requestDigest: z.string().max(256),
+        requestDigest: z.string(),
       })
       .strict(),
   }),
@@ -85,7 +86,7 @@ export const COMMANDS = {
   'intake.watch': op('intake', 'watch', { projectId: id, runId, waitMs: ms }),
   'intake.list': op('intake', 'list', {
     projectId: id,
-    options: z.object({ limit: count, before: z.string().max(256).optional() }).strict(),
+    options: z.object({ limit: count, before: z.string().optional() }).strict(),
   }),
   'intake.cancel': op('intake', 'cancel', { projectId: id, runId }),
   'intake.usage': op('intake', 'usage', { projectId: id }),
