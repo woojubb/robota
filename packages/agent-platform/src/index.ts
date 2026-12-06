@@ -49,6 +49,7 @@ export {
   type ICapabilityBinding,
   type ICapabilityExecutor,
   type ICapabilityOffer,
+  type IExecutionContext,
   type IDirectoryOptions,
   type IDirectoryRecords,
   type IRecordStorage,
@@ -58,6 +59,7 @@ export {
   type ITransactional,
   type TDefer,
   type TExecutionFailure,
+  type TExecutionOutcome,
   type TPrincipal,
   type TReportError,
 } from './application/ports.js';

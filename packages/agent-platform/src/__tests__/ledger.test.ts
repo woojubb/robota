@@ -349,6 +349,18 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
       expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 100, runs: 1 });
     });
 
+    it('counts a run cancelled while queued again after an answer', async () => {
+      const { ledger, project, ref, run } = await waiting();
+      await ledger.answer(project.id, ref.runId, run?.action?.id ?? '', {});
+      const cancelled = await ledger.cancel(project.id, ref.runId);
+      expect(cancelled).toMatchObject({ status: 'cancelled', usage: { units: 100 } });
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 100, runs: 1 });
+      expect((await ledger.readEvents(0, 100)).events.at(-1)).toMatchObject({
+        type: 'run.finished',
+        usage: { units: 100 },
+      });
+    });
+
     it('cancels a waiting run at once', async () => {
       const { ledger, project, ref } = await waiting();
       const cancelled = await ledger.cancel(project.id, ref.runId);

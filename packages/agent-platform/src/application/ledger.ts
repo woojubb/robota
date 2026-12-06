@@ -166,8 +166,10 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         if (!run) return undefined;
         const next = requestCancel(run, now);
         if (next === run) return run;
-        // A waiting run already ran segments, so it ends as a run; a queued one never started.
-        if (run.status === 'requires_action') return this.finish(tx, next, now, 0);
+        // A run that already ran a segment (waiting, or queued again after an answer) ends as a run;
+        // one that never started is not counted.
+        if (run.status === 'requires_action' || run.startedAt !== undefined)
+          return this.finish(tx, next, now, 0);
         await tx.putRun(next);
         if (next.status === 'cancelled') await tx.appendEvent(event('run.finished', next, now));
         return next;
