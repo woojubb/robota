@@ -147,10 +147,15 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     return response;
   };
   const signInOffered = (): boolean => Boolean(deps.sessions?.offered && deps.accounts);
+  /** Accounts for operating on them (list, roles), wherever an operator calls from. */
   const accounts = (): IAccounts => {
-    if (!deps.accounts || !signInOffered())
-      throw new DomainError('not_found', 'Accounts are not offered here');
+    if (!deps.accounts) throw new DomainError('not_found', 'Accounts are not offered here');
     return deps.accounts;
+  };
+  /** Accounts for signing up and in, only where browser sign-in is offered. */
+  const signInAccounts = (): IAccounts => {
+    if (!signInOffered()) throw new DomainError('not_found', 'Sign-in is not offered here');
+    return accounts();
   };
   const sessionView = async (principal: TPrincipal) => ({
     signedIn: principal.kind !== 'anonymous',
@@ -185,7 +190,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const management: Record<keyof typeof MANAGEMENT_ROUTES, THandler> = {
     sessionGet: async (ctx) => json(200, await sessionView(ctx.principal)),
     sessionOpen: async (ctx) => {
-      accounts();
+      signInAccounts();
       const { email, password } = parseCredentials(await body(ctx));
       const opened = await deps.sessions?.open(email, password);
       if (!opened) throw new DomainError('unauthenticated', 'The email or password is not correct');
@@ -197,12 +202,12 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     accountCreate: async (ctx) => {
       const { email, password } = parseCredentials(await body(ctx));
-      return signedInAs(ctx, await accounts().signUp(email, password), 201);
+      return signedInAs(ctx, await signInAccounts().signUp(email, password), 201);
     },
     accountGet: (ctx) => json(200, signedInAccount(ctx)),
     accountPassword: async (ctx) => {
       const { current, next } = parseChangePassword(await body(ctx));
-      const changed = await accounts().changePassword(signedInAccount(ctx).id, current, next);
+      const changed = await signInAccounts().changePassword(signedInAccount(ctx).id, current, next);
       // Every other session ended with the change; this browser stays signed in with a fresh one.
       return signedInAs(ctx, changed, 200);
     },

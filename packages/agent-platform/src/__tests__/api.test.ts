@@ -445,6 +445,11 @@ describe('accounts, sign-in and ownership', () => {
     expect(
       (await ask('/v1/projects', { headers: { authorization: `Bearer ${OPERATOR}` } })).status,
     ).toBe(200);
+    // Operating on accounts is the operator's, on any host; signing in is only where it is offered.
+    const listed = await ask('/v1/accounts', { headers: { authorization: `Bearer ${OPERATOR}` } });
+    expect(((await listed.json()) as { accounts: { email: string }[] }).accounts[0]?.email).toBe(
+      'ada@example.com',
+    );
     expect((await ask('/')).status).toBe(404);
   });
 });
