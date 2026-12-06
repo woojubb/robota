@@ -2,6 +2,7 @@ import type { IRunEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import {
   RECORD_SCHEMA_VERSION,
+  type IAccount,
   type IApiKey,
   type IDayTotals,
   type IProject,
@@ -32,6 +33,7 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS runs_status ON runs (status)',
   'CREATE TABLE IF NOT EXISTS usage_days (project_id TEXT NOT NULL, day TEXT NOT NULL, capability TEXT NOT NULL, units INTEGER NOT NULL, runs INTEGER NOT NULL, PRIMARY KEY (project_id, day, capability))',
   'CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, body TEXT NOT NULL)',
 ];
 
 export class SqliteStorage implements IRecordStorage {
@@ -70,6 +72,27 @@ export class SqliteStorage implements IRecordStorage {
         ),
       listProjects: async () =>
         many<IProject>(sql.all('SELECT body FROM projects ORDER BY created_at')),
+      listProjectsByOwner: async (ownerId) =>
+        many<IProject>(
+          sql.all(
+            "SELECT body FROM projects WHERE json_extract(body, '$.ownerId') = ? ORDER BY created_at",
+            ownerId,
+          ),
+        ),
+      getAccount: async (id) =>
+        one<IAccount>(sql.all('SELECT body FROM accounts WHERE id = ?', id)),
+      findAccountByEmail: async (email) =>
+        one<IAccount>(sql.all('SELECT body FROM accounts WHERE email = ?', email)),
+      putAccount: async (account) =>
+        sql.run(
+          'INSERT INTO accounts (id, email, created_at, body) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET email = excluded.email, body = excluded.body',
+          account.id,
+          account.email,
+          account.createdAt,
+          JSON.stringify(account),
+        ),
+      listAccounts: async () =>
+        many<IAccount>(sql.all('SELECT body FROM accounts ORDER BY created_at')),
       getKey: async (projectId, id) =>
         one<IApiKey>(
           sql.all('SELECT body FROM keys WHERE project_id = ? AND id = ?', projectId, id),

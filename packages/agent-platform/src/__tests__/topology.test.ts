@@ -127,6 +127,30 @@ describe('split deployment', () => {
     expect(gatewayOps).toEqual(['directory.resolveKey', 'intake.watch']);
   });
 
+  it('serves accounts across the data host without letting a password hash out', async () => {
+    const { call } = build();
+    const signedUp = await call(GATEWAY_TOKEN, 'accounts.signUp', {
+      email: 'ada@example.com',
+      password: 'correct horse battery',
+    });
+    const account = ((await signedUp.json()) as { result: { id: string } }).result;
+    for (const reply of [
+      JSON.stringify(account),
+      await (await call(GATEWAY_TOKEN, 'accounts.get', { id: account.id })).text(),
+      await (await call(GATEWAY_TOKEN, 'accounts.list')).text(),
+      await (
+        await call(GATEWAY_TOKEN, 'accounts.verify', {
+          email: 'ada@example.com',
+          password: 'correct horse battery',
+        })
+      ).text(),
+    ]) {
+      expect(reply).toContain('ada@example.com');
+      expect(reply).not.toMatch(/"password"|"hash"|"salt"/);
+    }
+    expect((await call(EXECUTOR_DATA_TOKEN, 'accounts.get', { id: account.id })).status).toBe(403);
+  });
+
   it('keeps domain errors recognizable across the command boundary', async () => {
     const { client } = build();
     const code = await client

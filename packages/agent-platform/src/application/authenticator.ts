@@ -1,7 +1,7 @@
 import { DomainError } from '../kernel/errors.js';
 import { hmacSign, secretsEqual } from '../kernel/ids.js';
 import type { IAccess, IAuthenticator, IAuthorizer, ISessions, TPrincipal } from './ports.js';
-import type { IDirectory } from './services.js';
+import type { IAccounts, IAccountState, IDirectory } from './services.js';
 
 function bearer(req: Request): string | undefined {
   return /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1];
@@ -30,23 +30,37 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const OPERATOR: TPrincipal = { kind: 'operator', subject: 'operator', claims: {} };
 
 export interface IKeyAuthenticatorOptions {
-  /** Whether a session cookie signs a request in; off for a host that serves machines only. */
-  acceptSessions?: boolean;
+  /** Accounts that sign in with a password; with a session secret they enable browser sign-in. */
+  accounts?: Pick<IAccounts, 'verify' | 'get'>;
+  /** Signs browser sessions (at least 32 characters); without it no sign-in is offered. */
+  sessionSecret?: string;
   /** How long a browser session lasts. */
   sessionSeconds?: number;
   now?: () => number;
 }
 
+function accountPrincipal(account: IAccountState): TPrincipal {
+  const { sessionVersion: _version, ...view } = account;
+  return {
+    kind: 'account',
+    account: view,
+    admin: account.role === 'admin',
+    subject: `account:${account.id}`,
+    claims: {},
+  };
+}
+
 /**
  * The default authenticator: bearer operator tokens (several, for rotation), project keys, and browser
- * sessions opened with an operator token. A session is its expiry signed with an operator token, so it
- * needs no storage and rotating the token ends it.
+ * sessions of accounts. A session names its account and the account's session version and is signed
+ * with the deployment's secret, so it needs no storage and a password change ends it.
  */
 export class KeyAuthenticator implements IAuthenticator, ISessions {
   readonly cookieName = 'platform_session';
   readonly maxAgeSeconds: number;
   private readonly now: () => number;
-  private readonly acceptSessions: boolean;
+  private readonly accounts: Pick<IAccounts, 'verify' | 'get'> | undefined;
+  private readonly sessionSecret: string | undefined;
 
   constructor(
     private readonly directory: Pick<IDirectory, 'resolveKey'>,
@@ -56,25 +70,35 @@ export class KeyAuthenticator implements IAuthenticator, ISessions {
     if (operatorTokens.length === 0 || operatorTokens.some((token) => token.length < 16)) {
       throw new Error('Operator tokens must be given and at least 16 characters long');
     }
+    if (options.sessionSecret !== undefined && options.sessionSecret.length < 32) {
+      throw new Error('A session secret must be at least 32 characters long');
+    }
     this.maxAgeSeconds = options.sessionSeconds ?? 12 * 60 * 60;
     this.now = options.now ?? Date.now;
-    this.acceptSessions = options.acceptSessions ?? true;
+    this.accounts = options.accounts;
+    this.sessionSecret = options.accounts ? options.sessionSecret : undefined;
   }
 
-  async open(credential: string): Promise<string | undefined> {
-    if (!this.acceptSessions) return undefined;
-    for (const token of this.operatorTokens) {
-      if (await secretsEqual(credential, token)) {
-        const expires = this.now() + this.maxAgeSeconds * 1000;
-        return `${expires}.${await hmacSign(token, `operator-session.${expires}`)}`;
-      }
-    }
-    return undefined;
+  /** Whether browser sign-in is offered: accounts and a session secret are both configured. */
+  get offered(): boolean {
+    return this.sessionSecret !== undefined;
+  }
+
+  async open(email: string, password: string) {
+    if (!this.offered || !this.accounts) return undefined;
+    const account = await this.accounts.verify(email, password);
+    return account ? { value: await this.issue(account), account } : undefined;
+  }
+
+  async issue(account: IAccountState): Promise<string> {
+    const expires = this.now() + this.maxAgeSeconds * 1000;
+    const claim = `${account.id}.${account.sessionVersion}.${expires}`;
+    return `${claim}.${await hmacSign(this.sessionSecret ?? '', `account-session.${claim}`)}`;
   }
 
   async authenticate(req: Request): Promise<TPrincipal> {
     const secret = bearer(req);
-    if (!secret) return this.acceptSessions ? this.fromSession(req) : { kind: 'anonymous' };
+    if (!secret) return this.fromSession(req);
     for (const token of this.operatorTokens) {
       if (await secretsEqual(secret, token)) return OPERATOR;
     }
@@ -91,40 +115,71 @@ export class KeyAuthenticator implements IAuthenticator, ISessions {
 
   private async fromSession(req: Request): Promise<TPrincipal> {
     const value = cookie(req, this.cookieName);
-    if (!value) return { kind: 'anonymous' };
-    const [expires = '', signature = ''] = value.split('.');
-    let valid = false;
-    if (/^\d+$/.test(expires) && Number(expires) > this.now()) {
-      for (const token of this.operatorTokens) {
-        if (await secretsEqual(signature, await hmacSign(token, `operator-session.${expires}`)))
-          valid = true;
-      }
+    if (!value || !this.offered || !this.accounts) return { kind: 'anonymous' };
+    const [id = '', version = '', expires = '', signature = ''] = value.split('.');
+    const claim = `${id}.${version}.${expires}`;
+    const signed =
+      /^\d+$/.test(expires) &&
+      Number(expires) > this.now() &&
+      (await secretsEqual(
+        signature,
+        await hmacSign(this.sessionSecret ?? '', `account-session.${claim}`),
+      ));
+    // An expired, foreign or outdated session is no session: the caller is asked to sign in again.
+    if (!signed) return { kind: 'anonymous' };
+    const account = await this.accounts.get(id);
+    if (!account || account.status !== 'active' || String(account.sessionVersion) !== version) {
+      return { kind: 'anonymous' };
     }
-    // An expired or foreign session is no session: the caller is asked to sign in again.
-    if (!valid) return { kind: 'anonymous' };
     // A cookie travels with any request the browser makes, so a state change must come from this origin.
     if (!SAFE_METHODS.has(req.method) && !sameOrigin(req)) {
       throw new DomainError('forbidden', 'A session can change state only from its own origin');
     }
-    return OPERATOR;
+    return accountPrincipal(account);
   }
 }
 
-/** The default authorizer: a route's required principal, and a project only for its own project. */
-export const routeAuthorizer: IAuthorizer = {
-  async authorize(principal: TPrincipal, access: IAccess) {
-    if (access.auth === 'none') return;
-    if (principal.kind === 'anonymous')
-      throw new DomainError('unauthenticated', 'A credential is required');
-    if (access.auth === 'operator' && principal.kind !== 'operator') {
-      throw new DomainError('forbidden', 'This route is for operators');
-    }
-    if (access.auth === 'project') {
+/** Operators and admin accounts hold every operating power. */
+export const isAdmin = (principal: TPrincipal): boolean =>
+  principal.kind === 'operator' || (principal.kind === 'account' && principal.admin);
+
+/**
+ * The default authorizer. A route names the least principal it needs: an operator (or admin account), a
+ * signed-in account for its own projects, or a project key for its own project. Another account's
+ * project is answered as not found, so its existence does not leak.
+ */
+export function createRouteAuthorizer(
+  directory: Pick<IDirectory, 'getProject' | 'listProjects'>,
+): IAuthorizer {
+  return {
+    async authorize(principal: TPrincipal, access: IAccess) {
+      if (access.auth === 'none') return;
+      if (principal.kind === 'anonymous')
+        throw new DomainError('unauthenticated', 'A credential is required');
+      if (access.auth === 'operator') {
+        if (!isAdmin(principal)) throw new DomainError('forbidden', 'This route is for operators');
+        return;
+      }
+      if (access.auth === 'account') {
+        if (isAdmin(principal)) return;
+        if (principal.kind !== 'account')
+          throw new DomainError('forbidden', 'This route is for signed-in accounts');
+        if (access.projectId !== undefined) {
+          const project = await directory.getProject(access.projectId);
+          if (project.ownerId !== principal.account.id)
+            throw new DomainError('not_found', 'Project not found');
+        }
+        return;
+      }
       if (principal.kind !== 'project')
         throw new DomainError('forbidden', 'This route is for project keys');
       if (access.projectId !== undefined && access.projectId !== principal.project.id) {
         throw new DomainError('forbidden', 'Not your project');
       }
-    }
-  },
-};
+    },
+    async visibleProjects(principal: TPrincipal) {
+      if (principal.kind !== 'account' || principal.admin) return undefined;
+      return (await directory.listProjects(principal.account.id)).map((project) => project.id);
+    },
+  };
+}

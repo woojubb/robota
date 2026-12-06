@@ -1,10 +1,18 @@
 import type { IRunEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
-import type { IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../../domain/records.js';
+import type {
+  IAccount,
+  IApiKey,
+  IDayTotals,
+  IProject,
+  IRun,
+  IRunRef,
+} from '../../domain/records.js';
 import { isActive } from '../../domain/run.js';
 import { createSerialQueue } from '../../kernel/serial.js';
 
 interface IState {
+  accounts: Map<string, IAccount>;
   projects: Map<string, IProject>;
   keys: Map<string, IApiKey>;
   runs: Map<string, IRun>;
@@ -15,6 +23,7 @@ interface IState {
 /** Tests and trials. Transactions run one at a time; a throw undoes the writes, newest first. */
 export class MemoryStorage implements IRecordStorage {
   private readonly state: IState = {
+    accounts: new Map(),
     projects: new Map(),
     keys: new Map(),
     runs: new Map(),
@@ -36,7 +45,7 @@ export class MemoryStorage implements IRecordStorage {
   }
 
   private tx(undo: (() => void)[]): IRecordTx {
-    const { projects, keys, runs, days, events } = this.state;
+    const { accounts, projects, keys, runs, days, events } = this.state;
     const key = (...parts: string[]): string => parts.join('/');
     const write = <V>(map: Map<string, V>, at: string, value: V): void => {
       const had = map.has(at);
@@ -51,6 +60,16 @@ export class MemoryStorage implements IRecordStorage {
       getProject: async (id) => clone(projects.get(id)),
       putProject: async (project) => write(projects, project.id, project),
       listProjects: async () => [...projects.values()].sort(byCreated).map(clone),
+      listProjectsByOwner: async (ownerId) =>
+        [...projects.values()]
+          .filter((project) => project.ownerId === ownerId)
+          .sort(byCreated)
+          .map(clone),
+      getAccount: async (id) => clone(accounts.get(id)),
+      findAccountByEmail: async (email) =>
+        clone([...accounts.values()].find((account) => account.email === email)),
+      putAccount: async (account) => write(accounts, account.id, account),
+      listAccounts: async () => [...accounts.values()].sort(byCreated).map(clone),
       getKey: async (projectId, id) => clone(keys.get(key(projectId, id))),
       putKey: async (apiKey) => write(keys, key(apiKey.projectId, apiKey.id), apiKey),
       findKeyByDigest: async (digest) =>

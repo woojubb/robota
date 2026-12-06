@@ -14,7 +14,13 @@ const createProject = z
   .object({ name: z.string().trim().min(1).max(80), limits: partialLimits.optional() })
   .strict();
 const issueKey = z.object({ label: z.string().trim().min(1).max(80) }).strict();
-const openSession = z.object({ token: z.string().min(1).max(1_024) }).strict();
+const credentials = z
+  .object({ email: z.string().trim().min(3).max(254), password: z.string().min(1).max(256) })
+  .strict();
+const changePassword = z
+  .object({ current: z.string().min(1).max(256), next: z.string().min(1).max(256) })
+  .strict();
+const setRole = z.object({ role: z.enum(['member', 'admin']) }).strict();
 const submitRun = z
   .object({ capability: z.string().min(1).max(80), request: z.unknown() })
   .strict();
@@ -35,4 +41,8 @@ export const parseLimits = (value: unknown): Partial<ILimits> => parse(partialLi
 export const parseIssueKey = (value: unknown): { label: string } => parse(issueKey, value);
 export const parseSubmitRun = (value: unknown): ISubmitRunBody =>
   parse(submitRun, value) as ISubmitRunBody;
-export const parseOpenSession = (value: unknown): { token: string } => parse(openSession, value);
+export const parseCredentials = (value: unknown): { email: string; password: string } =>
+  parse(credentials, value);
+export const parseChangePassword = (value: unknown): { current: string; next: string } =>
+  parse(changePassword, value);
+export const parseSetRole = (value: unknown): { role: 'member' | 'admin' } => parse(setRole, value);

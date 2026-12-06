@@ -1,10 +1,23 @@
-import type { IProjectView, IRunError, IUsage, TRunStatus } from '../contracts/index.js';
+import type {
+  IAccountView,
+  IProjectView,
+  IRunError,
+  IUsage,
+  TRunStatus,
+} from '../contracts/index.js';
 
 /** The version of the stored record shapes; a store refuses data written by a newer version. */
 export const RECORD_SCHEMA_VERSION = 1;
 
 /** A project is exactly what the contract shows of it. */
 export type IProject = IProjectView;
+
+/** An account as stored: the view plus its password hash and the version that ends its sessions. */
+export interface IAccount extends IAccountView {
+  password: { hash: string; salt: string; iterations: number };
+  /** Raised to end every session at once (a password change). */
+  sessionVersion: number;
+}
 
 export interface IApiKey {
   id: string;
