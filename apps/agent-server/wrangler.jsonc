@@ -3,6 +3,8 @@
   "name": "robota-agent-server",
   "main": "cloudflare/worker.ts",
   "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
   // Bundle the workspace packages from source, as the rest of the repository consumes them.
   "alias": {
     "@robota-sdk/agent-platform": "../../packages/agent-platform/src/index.ts",

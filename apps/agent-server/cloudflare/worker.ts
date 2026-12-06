@@ -75,10 +75,6 @@ export class Executor extends Container<IEnv> {
   override defaultPort = 8080;
   override sleepAfter = '10m';
 
-  static override outboundByHost = {
-    [DATA_HOST]: (request: Request, env: IEnv) => dataObject(env).fetch(request),
-  };
-
   constructor(ctx: ConstructorParameters<typeof Container<IEnv>>[0], env: IEnv) {
     super(ctx, env);
     this.envVars = {
@@ -92,6 +88,12 @@ export class Executor extends Container<IEnv> {
     };
   }
 }
+
+// Assigned, not declared as a static field: the base class registers handlers through a static setter,
+// which a class field would shadow, leaving the container's requests to the data host unrouted.
+Executor.outboundByHost = {
+  [DATA_HOST]: (request: Request, env: IEnv) => dataObject(env).fetch(request),
+};
 
 function gateway(env: IEnv, ctx: ExecutionContext) {
   const models = list(env.MODELS);
