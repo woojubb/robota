@@ -418,7 +418,10 @@ export function createPlaywrightBrowser(
       try {
         await context.route('**/*', async (route) => gate(route, startedIn));
         await context.routeWebSocket('**/*', async (socket) => {
-          await socket.close({ code: 1008, reason: 'WebSockets are not available in this browser' });
+          await socket.close({
+            code: 1008,
+            reason: 'WebSockets are not available in this browser',
+          });
         });
         page = context.pages()[0] ?? (await context.newPage());
       } catch (error) {
@@ -601,24 +604,36 @@ export function createPlaywrightBrowser(
       const reason = await refusal(url);
       check();
       if (reason !== undefined) throw new BrowserNavigationRefusedError(url, reason);
-      const result = await act(async (current) => {
-        await navigate(current, url);
-      }, false, check);
+      const result = await act(
+        async (current) => {
+          await navigate(current, url);
+        },
+        false,
+        check,
+      );
       return result.view;
     },
     view: () => view(check),
     async click(mark) {
-      return act(async (current) => {
-        await markLocator(current, mark).click({ timeout: 5_000 });
-      }, true, check);
+      return act(
+        async (current) => {
+          await markLocator(current, mark).click({ timeout: 5_000 });
+        },
+        true,
+        check,
+      );
     },
     async type(mark, text, pressEnter) {
-      return act(async (current) => {
-        const locator = markLocator(current, mark);
-        await locator.fill(text, { timeout: 5_000 });
-        check();
-        if (pressEnter === true) await locator.press('Enter', { timeout: 5_000 });
-      }, true, check);
+      return act(
+        async (current) => {
+          const locator = markLocator(current, mark);
+          await locator.fill(text, { timeout: 5_000 });
+          check();
+          if (pressEnter === true) await locator.press('Enter', { timeout: 5_000 });
+        },
+        true,
+        check,
+      );
     },
     async submitHeld(id, expected) {
       const entry = held.get(id);
@@ -650,9 +665,13 @@ export function createPlaywrightBrowser(
       // held request, so the person sees the site's real answer.
       approvedNavigation = { entry, generation };
       try {
-        return await act(async (current) => {
-          await navigate(current, entry.submission.url);
-        }, false, check);
+        return await act(
+          async (current) => {
+            await navigate(current, entry.submission.url);
+          },
+          false,
+          check,
+        );
       } finally {
         approvedNavigation = undefined;
       }
@@ -716,9 +735,13 @@ export function createPlaywrightBrowser(
     open: (url) => operation((check) => port(check).open(url)),
     view: () => operation((check) => port(check).view()),
     click: (mark) => operation((check) => port(check).click(mark)),
-    type: (mark, text, pressEnter) => operation((check) => port(check).type(mark, text, pressEnter)),
+    type: (mark, text, pressEnter) =>
+      operation((check) => port(check).type(mark, text, pressEnter)),
     submitHeld: (id, expected) => operation((check) => port(check).submitHeld(id, expected)),
-    snapshot: () => operation(async (check) => port(check).snapshot?.()),
+    // Watching never launches the browser or waits behind an action. While a stop is pending or
+    // after a close failed there is no page to show, which the watch panel reads as "no page".
+    snapshot: async () =>
+      closing !== undefined || closeFailed ? undefined : port(() => {}).snapshot?.(),
     close: () => port(() => {}).close(),
   };
 }

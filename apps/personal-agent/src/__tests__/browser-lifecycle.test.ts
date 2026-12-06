@@ -165,17 +165,20 @@ describe('browser lifecycle', () => {
       abort,
     } as unknown as Route;
     let pendingRoute: Promise<void> | undefined;
-    vi.mocked(first.page.locator).mockImplementation((selector) => ({
-      click: selector.includes('"1"')
-        ? async () => {
-            pendingRoute = handler?.(route);
-            await resolving.promise;
-          }
-        : async () => {
-            secondStarted.resolve();
-            await finishSecond.promise;
-          },
-    }) as ReturnType<Page['locator']>);
+    vi.mocked(first.page.locator).mockImplementation(
+      (selector) =>
+        ({
+          click: selector.includes('"1"')
+            ? async () => {
+                pendingRoute = handler?.(route);
+                await resolving.promise;
+              }
+            : async () => {
+                secondStarted.resolve();
+                await finishSecond.promise;
+              },
+        }) as ReturnType<Page['locator']>,
+    );
     const browser = createPlaywrightBrowser(
       {
         profileDir: '/unused',
@@ -204,14 +207,17 @@ describe('browser lifecycle', () => {
     const started = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
     const secondClick = vi.fn(async () => {});
-    vi.mocked(first.page.locator).mockImplementation((selector) => ({
-      click: selector.includes('"1"')
-        ? async () => {
-            started.resolve();
-            await finish.promise;
-          }
-        : secondClick,
-    }) as ReturnType<Page['locator']>);
+    vi.mocked(first.page.locator).mockImplementation(
+      (selector) =>
+        ({
+          click: selector.includes('"1"')
+            ? async () => {
+                started.resolve();
+                await finish.promise;
+              }
+            : secondClick,
+        }) as ReturnType<Page['locator']>,
+    );
     const browser = createPlaywrightBrowser(
       { profileDir: '/unused', executablePath: '/unused' },
       { launchContext: vi.fn().mockResolvedValue(first.context) },
@@ -272,7 +278,10 @@ describe('browser lifecycle', () => {
     first.close.mockRejectedValueOnce(new Error('close failed'));
     const launchContext = vi.fn().mockResolvedValue(first.context);
     const browser = watchBrowser(
-      createPlaywrightBrowser({ profileDir: '/unused', executablePath: '/unused' }, { launchContext }),
+      createPlaywrightBrowser(
+        { profileDir: '/unused', executablePath: '/unused' },
+        { launchContext },
+      ),
     );
 
     await browser.port.view();
@@ -463,12 +472,42 @@ describe('browser lifecycle', () => {
     );
     const open = browser.open('https://example.test/');
     const stopped = expect(open).rejects.toThrow('the browser was stopped');
-    await expect(browser.close()).rejects.toThrow('browser stop timed out; its state is unverified');
+    await expect(browser.close()).rejects.toThrow(
+      'browser stop timed out; its state is unverified',
+    );
     await expect(browser.view()).rejects.toThrow('the browser could not be closed');
     resolution.resolve(['93.184.216.34']);
     await stopped;
     await browser.close();
     expect(launchContext).not.toHaveBeenCalled();
+  });
+
+  it('shows no page while a stop is pending or after it failed, without waiting behind an action', async () => {
+    const stopped = Promise.withResolvers<void>();
+    const first = fakeContext();
+    Object.assign(first.page, { screenshot: vi.fn(async () => Buffer.from('png')) });
+    first.close.mockReturnValueOnce(stopped.promise);
+    const clicked = Promise.withResolvers<void>();
+    vi.mocked(first.page.locator).mockReturnValue({
+      click: async () => clicked.promise,
+    } as unknown as ReturnType<Page['locator']>);
+    const browser = createPlaywrightBrowser(
+      { profileDir: '/unused', executablePath: '/unused' },
+      { launchContext: vi.fn().mockResolvedValue(first.context), stopTimeoutMs: 1 },
+    );
+    await browser.view();
+    const click = browser.click(1);
+    await expect(browser.snapshot?.()).resolves.toMatchObject({ title: 'Title' });
+    clicked.resolve();
+    await click;
+
+    const close = expect(browser.close()).rejects.toThrow('browser stop timed out');
+    await expect(browser.snapshot?.()).resolves.toBeUndefined();
+    await close;
+    await expect(browser.snapshot?.()).resolves.toBeUndefined();
+    stopped.resolve();
+    await browser.close();
+    await expect(browser.snapshot?.()).resolves.toBeUndefined();
   });
 
   it('retries a timed-out context close without launching another close', async () => {
@@ -480,7 +519,9 @@ describe('browser lifecycle', () => {
       { launchContext: vi.fn().mockResolvedValue(first.context), stopTimeoutMs: 1 },
     );
     await browser.view();
-    await expect(browser.close()).rejects.toThrow('browser stop timed out; its state is unverified');
+    await expect(browser.close()).rejects.toThrow(
+      'browser stop timed out; its state is unverified',
+    );
     await expect(browser.view()).rejects.toThrow('the browser could not be closed');
     stopped.resolve();
     await browser.close();
