@@ -87,11 +87,16 @@ export class PlatformClient {
     return this.call(ROUTES.keyRevoke, { projectId, keyId });
   }
   async listConnections(projectId: string): Promise<IConnectionView[]> {
-    return (await this.call<{ connections: IConnectionView[] }>(ROUTES.connectionList, { projectId }))
-      .connections;
+    return (
+      await this.call<{ connections: IConnectionView[] }>(ROUTES.connectionList, { projectId })
+    ).connections;
   }
   /** Create or replace a connection; without `secrets`, the stored ones are kept. */
-  putConnection(projectId: string, name: string, body: IPutConnectionBody): Promise<IConnectionView> {
+  putConnection(
+    projectId: string,
+    name: string,
+    body: IPutConnectionBody,
+  ): Promise<IConnectionView> {
     return this.call(ROUTES.connectionPut, { projectId, name }, body);
   }
   async deleteConnection(projectId: string, name: string): Promise<void> {

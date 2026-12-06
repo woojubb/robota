@@ -292,7 +292,8 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       const projectId = id(ctx, 'projectId');
       const input = parsePutConnection(await body(ctx));
       const kind = deps.connectionKinds?.find((entry) => entry.kind === input.kind);
-      if (!kind) throw new DomainError('invalid_request', `kind: ${input.kind} is not offered here`);
+      if (!kind)
+        throw new DomainError('invalid_request', `kind: ${input.kind} is not offered here`);
       const normalized = kind.normalize(input.config, input.secrets);
       const saved = await deps.directory.putConnection(projectId, ctx.params.name ?? '', {
         kind: kind.kind,

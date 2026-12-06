@@ -22,6 +22,8 @@ export {
   type IAccount,
   type IApiKey,
   type IConnection,
+  type TConnectionSummary,
+  summarizeConnection,
   type IDayTotals,
   type IProject,
   type IRun,

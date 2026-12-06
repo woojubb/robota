@@ -1,6 +1,7 @@
 /**
  * A project's connections: the list, a form built from what each connection kind describes, and a test
- * through any capability whose whole request is `{ connection }`. It knows no kind and no capability.
+ * through any capability whose whole request is `{ connection }`. It knows no kind and no capability;
+ * a test result that lists `tools` is shown as a list, any other as JSON.
  */
 import {
   TERMINAL_RUN_STATUSES,
@@ -202,6 +203,8 @@ function form(
   const fields = el('div', { class: 'stack' });
   const secretRows = el('div', { class: 'stack secret-rows' });
   const secretHelp = el('p', { class: 'muted' });
+  const clear = el('input', { type: 'checkbox' });
+  const clearRow = el('label', { class: 'check' }, clear, ' Remove the stored ones');
   const addSecret = el('button', { type: 'button', class: 'secondary small' }, 'Add');
   const secretRow = (key = '') => {
     const keyInput = el('input', { placeholder: 'name', value: key, class: 'secret-name' });
@@ -235,6 +238,8 @@ function form(
         ? `${current.secrets.help} Stored: ${kept.join(', ')}. They are kept unless you add headers here, which replace all of them.`
         : current.secrets.help;
     secretRows.replaceChildren();
+    clearRow.hidden = kept.length === 0;
+    clear.checked = false;
     if (kept.length === 0) secretRow(current.secrets.example);
   };
   addSecret.onclick = () => secretRow();
@@ -260,6 +265,7 @@ function form(
       { class: 'field' },
       el('span', {}, kind().secrets.label),
       secretHelp,
+      clearRow,
       secretRows,
       addSecret,
     ),
@@ -296,7 +302,8 @@ function form(
       .putConnection(project.id, name.value, {
         kind: current.kind,
         config,
-        ...(Object.keys(secrets).length > 0 ? { secrets } : {}),
+        // Rows replace the stored secrets; none keeps them, unless the owner asked to remove them.
+        ...(Object.keys(secrets).length > 0 || clear.checked ? { secrets } : {}),
       })
       .then(
         (saved) => navigate(location.hash, `Connection ${saved.name} saved`),

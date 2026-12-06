@@ -8,7 +8,11 @@ import { createDataHost, createGatewayHost } from '../hosts/split.js';
 import { sqliteStorage } from './storages.js';
 import {
   CONFIRMED_ADD,
+  CONNECTION_READ,
   ConfirmedAddExecutor,
+  ConnectionReadExecutor,
+  connectionRead,
+  demoConnectionKind,
   TEXT_ECHO,
   TextEchoExecutor,
   confirmedAdd,
@@ -47,7 +51,11 @@ describe('split deployment', () => {
     const executor = createExecutorHost({
       data: link(EXECUTOR_DATA_TOKEN),
       dispatchTokens: [DISPATCH_TOKEN],
-      executors: [new TextEchoExecutor(10), new ConfirmedAddExecutor()],
+      executors: [
+        new TextEchoExecutor(10),
+        new ConfirmedAddExecutor(),
+        new ConnectionReadExecutor(),
+      ],
       defer: (work) => void pending.push(work),
     });
     const dispatcher: IRunDispatcher = {
@@ -63,9 +71,13 @@ describe('split deployment', () => {
       },
     };
     const gatewayOps: string[] = [];
-    const gatewayLink = (body: string) => {
+    /** Everything the data host sent the gateway, to show what a gateway can ever hold. */
+    const gatewayReplies: string[] = [];
+    const gatewayLink = async (body: string) => {
       gatewayOps.push((JSON.parse(body) as { op: string }).op);
-      return link(GATEWAY_TOKEN)(body);
+      const response = await link(GATEWAY_TOKEN)(body);
+      gatewayReplies.push(await response.clone().text());
+      return response;
     };
     const gateway = createGatewayHost({
       data: gatewayLink,
@@ -73,7 +85,9 @@ describe('split deployment', () => {
       capabilities: [
         { capability: textEcho, isAvailable: () => true },
         { capability: confirmedAdd, isAvailable: () => true },
+        { capability: connectionRead, isAvailable: () => true },
       ],
+      connectionKinds: [demoConnectionKind],
       operatorTokens: [OPERATOR],
       defer: (work) => void pending.push(work),
     });
@@ -96,6 +110,7 @@ describe('split deployment', () => {
       call,
       executor,
       gatewayOps,
+      gatewayReplies,
       client: new PlatformClient({
         baseUrl: 'http://gateway.test',
         token: OPERATOR,
@@ -103,6 +118,33 @@ describe('split deployment', () => {
       }),
     };
   }
+
+  it('hands connection secrets to the executor holding the run, never to the gateway', async () => {
+    const { client, gatewayReplies } = build();
+    const project = await client.createProject('connected');
+    await client.putConnection(project.id, 'svc', {
+      kind: 'demo',
+      config: { endpoint: 'https://svc.example' },
+      secrets: { authorization: 'Bearer s3cret' },
+    });
+    expect((await client.listConnections(project.id))[0]?.secretNames).toEqual(['authorization']);
+    await client.putConnection(project.id, 'svc', {
+      kind: 'demo',
+      config: { endpoint: 'https://svc2.example' },
+    });
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const run = await runner.runToCompletion('run-split-conn', {
+      capability: CONNECTION_READ,
+      request: { name: 'svc' },
+    });
+    expect(run.result).toEqual({
+      kind: 'demo',
+      config: { endpoint: 'https://svc2.example' },
+      authorization: true,
+    });
+    expect(gatewayReplies.length).toBeGreaterThan(0);
+    expect(gatewayReplies.join('\n')).not.toContain('s3cret');
+  });
 
   it('runs a run end to end across the three hosts', async () => {
     const { client } = build();

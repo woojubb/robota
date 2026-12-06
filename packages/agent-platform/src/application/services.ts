@@ -3,7 +3,15 @@
  * implemented by the local objects and by their remote clients.
  */
 import type { IAccountView, IEventPage, ILimits, TAccountRole } from '../contracts/index.js';
-import type { IApiKey, IConnection, IDayTotals, IProject, IRun, IRunRef } from '../domain/records.js';
+import type {
+  IApiKey,
+  IConnection,
+  IDayTotals,
+  IProject,
+  IRun,
+  IRunRef,
+  TConnectionSummary,
+} from '../domain/records.js';
 import type { ISettlement } from '../domain/run.js';
 
 export interface IDirectory {
@@ -19,8 +27,8 @@ export interface IDirectory {
   revokeKey(projectId: string, keyId: string): Promise<IApiKey>;
   /** The project and key behind a presented secret; revoked and unknown secrets are the same answer. */
   resolveKey(secret: string): Promise<{ project: IProject; key: IApiKey } | undefined>;
-  /** By name, secrets included: the gateway shows only their names. */
-  listConnections(projectId: string): Promise<IConnection[]>;
+  /** By name, with their secrets by name only: a credential never reaches a gateway. */
+  listConnections(projectId: string): Promise<TConnectionSummary[]>;
   /**
    * Create or replace a connection already validated by its kind. Without `secrets`, a replaced
    * connection keeps the ones it had.
@@ -29,7 +37,7 @@ export interface IDirectory {
     projectId: string,
     name: string,
     input: { kind: string; config: Record<string, unknown>; secrets?: Record<string, string> },
-  ): Promise<IConnection>;
+  ): Promise<TConnectionSummary>;
   deleteConnection(projectId: string, name: string): Promise<void>;
 }
 

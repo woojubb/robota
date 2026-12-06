@@ -10,7 +10,7 @@ import type {
   IRunView,
   IUsageView,
 } from '../../contracts/index.js';
-import type { IApiKey, IConnection, IProject, IRun } from '../../domain/records.js';
+import type { IApiKey, IProject, IRun, TConnectionSummary } from '../../domain/records.js';
 
 export const projectView = (project: IProject): IProjectView => ({ ...project });
 
@@ -68,12 +68,11 @@ export const capabilityView = (offer: ICapabilityOffer): ICapabilityView => ({
   detail: offer.capability.describe(),
 });
 
-/** A connection without its secrets: only their names leave the data host's callers. */
-export const connectionView = (connection: IConnection): IConnectionView => ({
+export const connectionView = (connection: TConnectionSummary): IConnectionView => ({
   name: connection.name,
   kind: connection.kind,
   config: connection.config,
-  secretNames: Object.keys(connection.secrets).sort(),
+  secretNames: connection.secretNames,
   createdAt: connection.createdAt,
   updatedAt: connection.updatedAt,
 });

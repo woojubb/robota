@@ -33,7 +33,10 @@ export class RunService {
     if (body.previousRunId !== undefined && !RUN_ID_PATTERN.test(body.previousRunId))
       throw new DomainError('invalid_request', 'Invalid previousRunId');
     const connections = (await this.deps.connections?.(project.id)) ?? [];
-    const request = await capability.normalize(body.request, { projectId: project.id, connections });
+    const request = await capability.normalize(body.request, {
+      projectId: project.id,
+      connections,
+    });
     const previous = body.previousRunId;
     const outcome = await this.deps.intake.admit({
       projectId: project.id,

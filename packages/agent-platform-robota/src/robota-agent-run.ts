@@ -66,7 +66,9 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
         apiSurface: 'chat-completions',
         timeout: this.config.timeoutMs ?? 120_000,
       });
-    if (request.mcpServers.length === 0 && request.connections.length === 0)
+    // A run admitted before connections existed has none; it resumes like any other.
+    const connections = request.connections ?? [];
+    if (request.mcpServers.length === 0 && connections.length === 0)
       return runAgentSegment(request, context, modelCall(provider, request), signal);
     if (!this.config.mcpEgress)
       throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
@@ -74,7 +76,7 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
       });
     const servers = [
       ...request.mcpServers,
-      ...(await resolveMcpConnections(request.connections, (name) => context.connection(name))),
+      ...(await resolveMcpConnections(connections, (name) => context.connection(name))),
     ];
     const hosted = await connectMcpServers(servers, this.config.mcpEgress(), signal);
     try {

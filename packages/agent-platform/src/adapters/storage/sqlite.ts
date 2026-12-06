@@ -117,7 +117,11 @@ export class SqliteStorage implements IRecordStorage {
 
       getConnection: async (projectId, name) =>
         one<IConnection>(
-          sql.all('SELECT body FROM connections WHERE project_id = ? AND name = ?', projectId, name),
+          sql.all(
+            'SELECT body FROM connections WHERE project_id = ? AND name = ?',
+            projectId,
+            name,
+          ),
         ),
       putConnection: async (connection) =>
         sql.run(

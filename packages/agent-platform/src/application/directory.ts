@@ -1,6 +1,12 @@
 import { DEFAULT_LIMITS, MEMBER_LIMITS } from '../contracts/defaults.js';
 import { CONNECTION_NAME_PATTERN, type ILimits } from '../contracts/index.js';
-import type { IApiKey, IConnection, IProject } from '../domain/records.js';
+import {
+  summarizeConnection,
+  type IApiKey,
+  type IConnection,
+  type IProject,
+  type TConnectionSummary,
+} from '../domain/records.js';
 import { systemClock, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newApiKeySecret, newKeyId, newProjectId, sha256Hex } from '../kernel/ids.js';
@@ -126,10 +132,10 @@ export class Directory implements IDirectory {
     });
   }
 
-  listConnections(projectId: string): Promise<IConnection[]> {
+  listConnections(projectId: string): Promise<TConnectionSummary[]> {
     return this.storage.transaction(async (tx) => {
       requireProject(await tx.getProject(projectId));
-      return tx.listConnections(projectId);
+      return (await tx.listConnections(projectId)).map(summarizeConnection);
     });
   }
 
@@ -137,7 +143,7 @@ export class Directory implements IDirectory {
     projectId: string,
     name: string,
     input: { kind: string; config: Record<string, unknown>; secrets?: Record<string, string> },
-  ): Promise<IConnection> {
+  ): Promise<TConnectionSummary> {
     if (!CONNECTION_NAME_PATTERN.test(name)) {
       throw new DomainError(
         'invalid_request',
@@ -148,7 +154,10 @@ export class Directory implements IDirectory {
     return this.storage.transaction(async (tx) => {
       requireProject(await tx.getProject(projectId));
       const existing = await tx.getConnection(projectId, name);
-      if (!existing && (await tx.listConnections(projectId)).length >= this.maxConnectionsPerProject) {
+      if (
+        !existing &&
+        (await tx.listConnections(projectId)).length >= this.maxConnectionsPerProject
+      ) {
         throw new DomainError(
           'invalid_request',
           `A project can define at most ${this.maxConnectionsPerProject} connections`,
@@ -165,7 +174,7 @@ export class Directory implements IDirectory {
         updatedAt: now,
       };
       await tx.putConnection(connection);
-      return connection;
+      return summarizeConnection(connection);
     });
   }
 
