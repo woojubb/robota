@@ -13,10 +13,11 @@ import {
   type TExecutionOutcome,
 } from '@robota-sdk/agent-platform';
 
-import { MAX_TOOL_OUTPUT_CHARS, type IAgentMcpServer } from './agent-run.js';
+import { MAX_TOOL_OUTPUT_CHARS } from './agent-run.js';
 import {
   MCP_TOOLS,
   resolveMcpConnections,
+  type IAgentMcpServer,
   type IMcpToolsRequest,
   type IMcpToolsResult,
 } from './mcp-connection.js';

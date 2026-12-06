@@ -6,6 +6,7 @@ import {
   checkMcpConnections,
   checkMcpHeaders,
   isHttpsUrl,
+  type IAgentMcpServer,
 } from './mcp-connection.js';
 
 /**
@@ -32,20 +33,6 @@ export interface IAgentTool {
   description: string;
   /** A JSON Schema object describing the tool's arguments. */
   parameters: Record<string, unknown>;
-}
-
-/**
- * A remote MCP server (Streamable HTTP) whose tools the agent may use. `headers` carry its credential;
- * they are stored with the run and never shown. The agent sees each tool as `<name>__<tool>`.
- */
-export interface IAgentMcpServer {
-  name: string;
-  url: string;
-  headers?: Record<string, string>;
-  /** Only these of the server's tools; all of them when absent. */
-  allowedTools?: string[];
-  /** `always`: each call waits for the caller to approve it. `never` (default): calls run at once. */
-  requireApproval?: 'always' | 'never';
 }
 
 export interface IAgentRunRequest {

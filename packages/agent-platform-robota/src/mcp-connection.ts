@@ -8,14 +8,26 @@ import {
   type IConnectionSecret,
 } from '@robota-sdk/agent-platform';
 
-import type { IAgentMcpServer } from './agent-run.js';
-
 /**
  * The `mcp` connection kind: a remote MCP server (Streamable HTTP) a project defines once and its agent
  * runs use by name. The address, the allowed tools and the approval mode are public; the headers that
  * carry the server's credential are the connection's secrets, so they are never shown again and never
  * travel in a run's request.
  */
+/**
+ * A remote MCP server (Streamable HTTP) whose tools the agent may use. `headers` carry its credential;
+ * they are stored with the run and never shown. The agent sees each tool as `<name>__<tool>`.
+ */
+export interface IAgentMcpServer {
+  name: string;
+  url: string;
+  headers?: Record<string, string>;
+  /** Only these of the server's tools; all of them when absent. */
+  allowedTools?: string[];
+  /** `always`: each call waits for the caller to approve it. `never` (default): calls run at once. */
+  requireApproval?: 'always' | 'never';
+}
+
 export const MCP_CONNECTION_KIND = 'mcp';
 export const MAX_MCP_HEADERS = 8;
 export const MAX_MCP_ALLOWED_TOOLS = 128;
