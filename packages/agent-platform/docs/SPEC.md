@@ -29,10 +29,10 @@ The kit for running capabilities as a multi-tenant hosted service. A project hol
 - Admission, claim, settlement and recovery each run in one serializable storage transaction, with their event. The concurrency limit is exact. The daily unit limit is a soft cap over settled usage: runs in flight when it is crossed may finish past it, bounded by the concurrency limit times what one run can spend. Usage is added once, in the transaction that finalizes the run.
 - Usage already spent stays metered when a run is cancelled or fails and its executor can say how much; a failure that cannot say counts as zero, marked `unknown`.
 - Business rules exist once, in the domain and application layers. Storage adapters only persist and pass the same rule suite.
-- The main entry and the client are platform-neutral: web-standard globals only. Node built-ins appear only behind `./node`. Dependencies point down through hosts, adapters, application, domain, contracts and kernel; a test enforces both.
+- The main entry and the client are platform-neutral: web-standard globals only. Node built-ins appear only behind `./node`; `./cloudflare` is typed against the shape of the runtime's objects and imports none of its libraries. Dependencies point down through hosts, adapters, application, domain, contracts and kernel; a test enforces both.
 - The data host grants each command face separately: a gateway's token opens the directory, intake, recovery and events; an executor's token opens only execution. The data host and the executor's dispatch endpoint must not be reachable from outside the deployment. Every token option takes several values, so tokens rotate without downtime.
 - A store refuses data written by a newer record schema.
-- An executor can only finish a run it holds: a settlement that would reopen a run or report negative or fractional usage is refused by the ledger, and a settlement that fails to arrive is retried, so a success is not lost as an interruption.
+- An executor can only finish a run it holds: a settlement that would reopen a run is ignored, one that reports negative or fractional usage is refused and recorded as a failure with unknown usage, and one that fails to arrive is retried, so no outcome is lost as an interruption.
 - The kit never writes to a console; failures hidden from callers go to the composition's reporter.
 
 ## Non-goals

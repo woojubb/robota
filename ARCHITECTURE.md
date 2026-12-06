@@ -27,7 +27,8 @@ Composition roots
   apps/agent-runtime        Headless HTTPS-proxied session and run API assembled from a versioned recipe
   apps/agent-server         Robota's hosted server: agent-platform composed with agent-platform-robota,
                             configured from the environment as a standalone server or as the gateway, data
-                            host or executor of a split deployment
+                            host or executor of a split deployment, and composed for Cloudflare as a Worker
+                            gateway, a Durable Object data host and a container executor
   apps/personal-agent-host  Control plane for isolated personal and headless agents, with project-scoped
                             provisioning and per-instance releases; Node built-ins only, no SDK dependency
   apps/starter-nextjs       Next.js chat starter over agent-framework

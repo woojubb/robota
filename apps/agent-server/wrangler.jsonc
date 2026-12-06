@@ -1,0 +1,38 @@
+{
+  "name": "robota-agent-server",
+  "main": "cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Bundle the workspace packages from source, as the rest of the repository consumes them.
+  "alias": {
+    "@robota-sdk/agent-platform": "../../packages/agent-platform/src/index.ts",
+    "@robota-sdk/agent-platform/cloudflare": "../../packages/agent-platform/src/cloudflare/index.ts",
+    "@robota-sdk/agent-platform-robota/capability": "../../packages/agent-platform-robota/src/capability.ts",
+  },
+  // One executor instance serves every run concurrently.
+  "containers": [
+    {
+      "class_name": "Executor",
+      "image": "../../docker/agent-server/Dockerfile",
+      "image_build_context": "../..",
+      "instance_type": "basic",
+      "max_instances": 1,
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "DATA", "class_name": "PlatformData" },
+      { "name": "EXECUTOR", "class_name": "Executor" },
+    ],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PlatformData", "Executor"] }],
+  // Recovery: dispatch lost runs again and settle abandoned ones.
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true },
+  // Secrets: OPERATOR_TOKENS, GATEWAY_TOKEN, EXECUTOR_TOKEN, DISPATCH_TOKEN, PROVIDER_API_KEY.
+  "vars": {
+    "MODELS": "anthropic/claude-haiku-5.5",
+    "PROVIDER_BASE_URL": "https://ai-gateway.vercel.sh/v1",
+  },
+}
