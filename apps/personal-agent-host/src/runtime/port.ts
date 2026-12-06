@@ -77,10 +77,12 @@ export interface IUnitStatus {
 
 /**
  * How a unit answered a maintenance request, read from nothing but the exit status of the helper
- * the runtime ran inside it: `ok` (done, idle or released), `busy`, `refused` (the unit turned the
- * request down) or `unknown` (no word from the unit at all).
+ * the runtime ran inside it: `ok` (done, idle or released), `busy`, one of the three ways a unit
+ * turns a request down (`unsupported`: it cannot take live changes; `conflict`: another operation
+ * or a step that failed holds it; `denied`: the request was not genuine, fresh or addressed to it)
+ * or `unknown` (no word from the unit at all).
  */
-export type MaintenanceOutcome = 'ok' | 'busy' | 'refused' | 'unknown';
+export type MaintenanceOutcome = 'ok' | 'busy' | 'unsupported' | 'conflict' | 'denied' | 'unknown';
 
 export type GuardState = 'verified' | 'unverified';
 

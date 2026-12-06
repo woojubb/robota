@@ -222,7 +222,7 @@ export function describeRuntimePortContract(
       await port.start(specFor('alpha'), {});
       const generation = (await port.inspect('alpha')).generation ?? '';
       const outcome = await port.sendMaintenance('alpha', generation, 'request');
-      expect(['ok', 'busy', 'refused', 'unknown']).toContain(outcome);
+      expect(['ok', 'busy', 'unsupported', 'conflict', 'denied', 'unknown']).toContain(outcome);
       expect(JSON.parse(JSON.stringify(outcome))).toEqual(outcome);
       expect(await port.sendMaintenance('alpha', OTHER_GENERATION, 'request')).toBe('unknown');
       await port.stop('alpha');

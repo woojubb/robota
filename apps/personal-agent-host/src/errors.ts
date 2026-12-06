@@ -12,6 +12,10 @@ export type HostErrorCode =
   | 'unit-busy'
   /** The unit would not take a live change: its image or start predates it. */
   | 'unit-unsupported'
+  /** Another operation, or a step of this one that failed, holds the unit; retry once that ends. */
+  | 'unit-conflict'
+  /** The unit rejected the request itself: wrong key, generation, account, age or clock. */
+  | 'unit-denied'
   | 'guard-unverified'
   | 'runtime-failed'
   | 'store-corrupt'
@@ -28,6 +32,8 @@ export const REFUSAL_CODES: ReadonlySet<HostErrorCode> = new Set<HostErrorCode>(
   'busy',
   'unit-busy',
   'unit-unsupported',
+  'unit-conflict',
+  'unit-denied',
   'guard-unverified',
 ]);
 

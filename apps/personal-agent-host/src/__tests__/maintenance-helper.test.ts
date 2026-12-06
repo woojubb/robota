@@ -107,14 +107,15 @@ describe('the maintenance helper run with a real node against a unit channel', (
     expect((await helper('stop', reply('busy'))).code).toBe(2);
   });
 
-  it.each(['conflict', 'unsupported', 'denied'])(
-    'exits 3 when the unit answers %s',
-    async (status) => {
-      for (const action of ['quiesce', 'resume', 'stop']) {
-        expect((await helper(action, reply(status))).code).toBe(3);
-      }
-    },
-  );
+  it.each([
+    ['unsupported', 3],
+    ['conflict', 4],
+    ['denied', 5],
+  ] as const)('exits %s as status %i, for every action', async (status, code) => {
+    for (const action of ['quiesce', 'resume', 'stop']) {
+      expect((await helper(action, reply(status))).code).toBe(code);
+    }
+  });
 
   it('exits 0 for stopping without waiting for the unit to close, which the unit may itself be waiting for', async () => {
     const result = await helper('stop', ({ socket }) => {

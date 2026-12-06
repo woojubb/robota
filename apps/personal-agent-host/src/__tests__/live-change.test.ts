@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { IProviderOperation } from '../accounts/provider-operation.js';
 import { AccountStore } from '../accounts/store.js';
+import { MaintenanceKey, type MaintenanceAction } from '../maintenance.js';
+import { FakeRuntime } from '../runtime/fake.js';
 import { LEASE_MS } from '../unit-maintenance.js';
 import { unitSpecOf } from '../unit-spec.js';
 import {
@@ -162,7 +164,7 @@ describe('drain of a prepared model change', () => {
     host.runtime.unitControl(ID).supported = false;
     await expect(host.plane.drainProviderOperation(ID, operationId)).rejects.toMatchObject({
       code: 'unit-unsupported',
-      message: expect.stringContaining('upgrade the account to a current image') as string,
+      message: expect.stringContaining('Upgrade the account to a current image') as string,
     });
     expect((await host.auditLines()).at(-1)).toMatchObject({
       command: 'drain-provider-operation',
@@ -491,6 +493,120 @@ describe('what a live change never shows', () => {
     // The generation is the control plane's own business, not part of any answer.
     expect(shown).not.toContain(generation);
     expect(shown).not.toContain((await host.runtime.inspect(ID)).generation ?? 'absent');
+  });
+});
+
+describe('a unit that turns a request down says why, in a typed error of its own', () => {
+  /** A request the host never made: signed with the host's key, as only a bug or an attacker with it could. */
+  async function signed(
+    host: IHost,
+    action: MaintenanceAction,
+    operationId: string,
+  ): Promise<{ generation: string; request: string }> {
+    const generation = (await host.runtime.inspect(ID)).generation ?? '';
+    const key = await MaintenanceKey.open(host.dir);
+    const request = key.request({
+      action,
+      accountId: ID,
+      generation,
+      operationId,
+      ...(action === 'quiesce' && { leaseMs: LEASE_MS }),
+      now: host.clock.now,
+    });
+    return { generation, request };
+  }
+
+  it('is a conflict, to retry once the other change ends, when another operation holds the unit', async () => {
+    const { host, operationId, generation } = await prepared();
+    const other = await signed(host, 'quiesce', randomUUID());
+    expect(await host.runtime.sendMaintenance(ID, other.generation, other.request)).toBe('ok');
+    await expect(host.plane.drainProviderOperation(ID, operationId)).rejects.toMatchObject({
+      code: 'unit-conflict',
+      message: expect.stringContaining('Wait up to two minutes') as string,
+    });
+    await expect(host.plane.executeProviderOperation(ID, operationId, {})).rejects.toMatchObject({
+      code: 'unit-conflict',
+    });
+    expect(host.store.getProviderOperation(ID, operationId)?.status).toBe('prepared');
+    expect(stops(host)).toBe(0);
+    expect(await host.runtime.inspect(ID)).toMatchObject({ state: 'running', generation });
+    // Once the other lease ends, the same operation goes through.
+    host.clock.now += LEASE_MS + 1;
+    expect(await host.plane.drainProviderOperation(ID, operationId)).toEqual({ state: 'idle' });
+  });
+
+  it('is denied, naming the key and the clock, when the unit was started under another signing key', async () => {
+    const clock = () => Date.UTC(2026, 0, 1);
+    const runtime = new FakeRuntime({
+      maintenanceKey: MaintenanceKey.generate().publicKey,
+      now: clock,
+    });
+    const host = await makeHost({ runtime });
+    await host.plane.add(addInput(ID, { provider: RELAY }));
+    const operationId = randomUUID();
+    await host.plane.prepareProviderOperation(ID, operationId, PREPARE);
+    const denied = {
+      code: 'unit-denied',
+      message: expect.stringContaining('signing key') as string,
+    };
+    await expect(host.plane.drainProviderOperation(ID, operationId)).rejects.toMatchObject(denied);
+    await expect(host.plane.executeProviderOperation(ID, operationId, {})).rejects.toMatchObject(
+      denied,
+    );
+    expect(host.store.getProviderOperation(ID, operationId)?.status).toBe('prepared');
+    await host.plane.cancelProviderOperation(ID, operationId);
+    await expect(
+      host.plane.changeProvider(ID, {
+        provider: { ...RELAY, model: NEW_MODEL },
+        expectedRevision: null,
+      }),
+    ).rejects.toMatchObject(denied);
+    expect(stops(host)).toBe(0);
+    expect((await host.runtime.inspect(ID)).state).toBe('running');
+  });
+
+  /** The unit loses the change that is draining it just before the stop arrives. */
+  function loseLeaseBeforeStop(host: IHost): void {
+    const original = host.runtime.sendMaintenance.bind(host.runtime);
+    vi.spyOn(host.runtime, 'sendMaintenance').mockImplementation(async (account, gen, request) => {
+      const data = JSON.parse(request) as { action: string; operationId: string };
+      if (data.action === 'stop') {
+        const ended = await signed(host, 'resume', data.operationId);
+        await original(account, ended.generation, ended.request);
+      }
+      return original(account, gen, request);
+    });
+  }
+
+  it('is a conflict that rolls the change back and reopens the unit when it cannot finish the stop', async () => {
+    const { host, operationId, generation } = await prepared();
+    loseLeaseBeforeStop(host);
+    const done = await host.plane.executeProviderOperation(ID, operationId, {});
+    expect(done).toMatchObject({ status: 'rolled_back', reason: 'runtime_failed' });
+    expect(answers(host)).toEqual(['idle', 'released', 'conflict', 'released']);
+    expect(stops(host)).toBe(0);
+    expect(await host.runtime.inspect(ID)).toMatchObject({ state: 'running', generation });
+  });
+
+  it('is the same conflict, with the unit left running as recorded, in the direct change', async () => {
+    const { host } = await prepared();
+    const generation = (await host.runtime.inspect(ID)).generation;
+    loseLeaseBeforeStop(host);
+    // The prepared operation holds the account; the direct route needs it gone.
+    const operations = host.store.listProviderOperations();
+    await host.plane.cancelProviderOperation(ID, operations[0]?.operationId ?? '');
+    await expect(
+      host.plane.changeProvider(ID, {
+        provider: { ...RELAY, model: NEW_MODEL },
+        expectedRevision: null,
+      }),
+    ).rejects.toMatchObject({
+      code: 'unit-conflict',
+      message: expect.stringContaining('could not finish stopping') as string,
+    });
+    expect(stops(host)).toBe(0);
+    expect(await host.runtime.inspect(ID)).toMatchObject({ state: 'running', generation });
+    expect(host.store.get(ID)?.provider).toEqual(RELAY);
   });
 });
 

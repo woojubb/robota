@@ -18,6 +18,8 @@ export const HTTP_STATUS: Record<HostErrorCode, number> = {
   busy: 409,
   'unit-busy': 409,
   'unit-unsupported': 422,
+  'unit-conflict': 409,
+  'unit-denied': 422,
   'confirmation-required': 428,
   'guard-unverified': 503,
   'runtime-failed': 502,
@@ -34,7 +36,8 @@ export const TAR_TYPE = 'application/x-tar';
 /**
  * Exit codes a script can rely on: 0 done; 1 something broke; 2 usage; 3 the request was turned
  * down; 4 no such account; 5 the control plane is not reachable; 6 `health` found a problem; 7 the
- * unit still has work to settle (retry later); 8 the unit's image cannot take a live change.
+ * unit still has work to settle (retry later); 8 the unit's image cannot take a live change; 9 the
+ * unit refused the request (held by another operation, or the request was rejected).
  */
 export const EXIT = {
   ok: 0,
@@ -46,6 +49,7 @@ export const EXIT = {
   unhealthy: 6,
   unitBusy: 7,
   unitUnsupported: 8,
+  unitRefused: 9,
 } as const;
 
 export function exitCodeFor(code: HostErrorCode): number {
@@ -56,6 +60,9 @@ export function exitCodeFor(code: HostErrorCode): number {
       return EXIT.unitBusy;
     case 'unit-unsupported':
       return EXIT.unitUnsupported;
+    case 'unit-conflict':
+    case 'unit-denied':
+      return EXIT.unitRefused;
     case 'bad-request':
     case 'invalid-input':
     case 'refused':

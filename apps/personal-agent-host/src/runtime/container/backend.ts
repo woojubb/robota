@@ -168,7 +168,9 @@ async function optional<T>(promise: Promise<T>): Promise<T | undefined> {
 function outcomeOfExit(exitCode: number | null): MaintenanceOutcome {
   if (exitCode === 0) return 'ok';
   if (exitCode === 2) return 'busy';
-  if (exitCode === 3) return 'refused';
+  if (exitCode === 3) return 'unsupported';
+  if (exitCode === 4) return 'conflict';
+  if (exitCode === 5) return 'denied';
   return 'unknown';
 }
 

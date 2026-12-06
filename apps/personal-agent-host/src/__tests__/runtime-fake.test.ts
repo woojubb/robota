@@ -112,7 +112,7 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
     clock.now += 30_000;
     expect(await send('quiesce')).toBe('ok');
     expect(runtime.maintenanceLease('a')?.expiresAt).toBe(clock.now + 120_000);
-    expect(await send('quiesce', randomUUID())).toBe('refused');
+    expect(await send('quiesce', randomUUID())).toBe('conflict');
     expect(runtime.maintenanceCalls('a').map((call) => call.answer)).toEqual([
       'idle',
       'idle',
@@ -141,14 +141,14 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
     expect(await send('resume', other)).toBe('ok');
     expect(runtime.maintenanceLease('a')).toBeUndefined();
     expect(await send('resume', randomUUID())).toBe('ok');
-    expect(await send('quiesce', other)).toBe('refused');
+    expect(await send('quiesce', other)).toBe('conflict');
   });
 
   it('stops only inside the lease of the same operation, and then exits', async () => {
     const { runtime, send } = await unit();
-    expect(await send('stop')).toBe('refused');
+    expect(await send('stop')).toBe('conflict');
     expect(await send('quiesce')).toBe('ok');
-    expect(await send('stop', randomUUID())).toBe('refused');
+    expect(await send('stop', randomUUID())).toBe('conflict');
     expect(await send('stop')).toBe('ok');
     expect((await runtime.inspect('a')).state).toBe('exited');
     expect(await send('stop')).toBe('unknown');
@@ -172,7 +172,7 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
     const { runtime, send } = await unit();
     runtime.unitControl('a').supported = false;
     for (const action of ['quiesce', 'resume', 'stop'] as const) {
-      expect(await send(action)).toBe('refused');
+      expect(await send(action)).toBe('unsupported');
     }
     expect(runtime.maintenanceCalls('a')).toEqual([]);
   });
@@ -180,15 +180,15 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
   it('denies a forged, replayed, expired, misaddressed or malformed request and changes nothing', async () => {
     const { runtime, clock, generation, request, send } = await unit();
     const forged = request('quiesce', OP, MaintenanceKey.generate());
-    expect(await runtime.sendMaintenance('a', generation, forged)).toBe('refused');
+    expect(await runtime.sendMaintenance('a', generation, forged)).toBe('denied');
     const good = request('quiesce');
     expect(await runtime.sendMaintenance('a', generation, good)).toBe('ok');
-    expect(await runtime.sendMaintenance('a', generation, good)).toBe('refused');
+    expect(await runtime.sendMaintenance('a', generation, good)).toBe('denied');
     const tampered = JSON.stringify({ ...JSON.parse(request('quiesce')), leaseMs: 300_000 });
-    expect(await runtime.sendMaintenance('a', generation, tampered)).toBe('refused');
+    expect(await runtime.sendMaintenance('a', generation, tampered)).toBe('denied');
     const stale = request('quiesce');
     clock.now += 61_000;
-    expect(await runtime.sendMaintenance('a', generation, stale)).toBe('refused');
+    expect(await runtime.sendMaintenance('a', generation, stale)).toBe('denied');
     const elsewhere = key.request({
       action: 'quiesce',
       accountId: 'b',
@@ -197,7 +197,7 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
       leaseMs: 120_000,
       now: clock.now,
     });
-    expect(await runtime.sendMaintenance('a', generation, elsewhere)).toBe('refused');
+    expect(await runtime.sendMaintenance('a', generation, elsewhere)).toBe('denied');
     const reborn = key.request({
       action: 'quiesce',
       accountId: 'a',
@@ -206,7 +206,7 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
       leaseMs: 120_000,
       now: clock.now,
     });
-    expect(await runtime.sendMaintenance('a', generation, reborn)).toBe('refused');
+    expect(await runtime.sendMaintenance('a', generation, reborn)).toBe('denied');
     for (const text of [
       '',
       'not json',
@@ -214,7 +214,7 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
       '{}',
       JSON.stringify({ ...JSON.parse(good), extra: 1 }),
     ]) {
-      expect(await runtime.sendMaintenance('a', generation, text)).toBe('refused');
+      expect(await runtime.sendMaintenance('a', generation, text)).toBe('denied');
     }
     expect(runtime.maintenanceCalls('a')).toHaveLength(1);
     expect(await send('quiesce')).toBe('ok');
@@ -223,7 +223,7 @@ describe('the fake unit answers a maintenance request as a real unit does', () =
   it('reads a request it was given no key to verify, and still refuses a malformed one', async () => {
     const { runtime, generation, request } = await unit({ verifying: false });
     expect(await runtime.sendMaintenance('a', generation, request('quiesce'))).toBe('ok');
-    expect(await runtime.sendMaintenance('a', generation, 'nonsense')).toBe('refused');
+    expect(await runtime.sendMaintenance('a', generation, 'nonsense')).toBe('denied');
   });
 
   it('gives a unit of the basic contract no generation and no channel', async () => {

@@ -63,8 +63,9 @@ units and never links the agent's code, so the root-level daemon's trusted surfa
   and so is a request rejected before it became a command (without its body). Request bodies are strict: an
   unknown field is an error, never ignored.
 - **A script can rely on the exit code.** Done, failed, usage, refused, no such account, unreachable, an
-  unhealthy host, a unit with work still in flight and a unit that cannot take a live change each have their
-  own code, and every refusal carries a typed error code.
+  unhealthy host, a unit with work still in flight, a unit that cannot take a live change and a unit that
+  refused the request (held by another change, or the request rejected) each have their own code, and every
+  refusal carries a typed error code that names the cause.
 - **Health is one answer a monitor can act on.** It is true only when the guard is verified, the routes are
   current and every active account's unit is running, healthy and on its recorded image, and otherwise names each
   problem. It reads live state and repairs nothing, the guard included, and so does status: they verify the guard without reapplying it, so a guard that went missing is reported until it is restored. Only the reconcile loop and the guard-first step of a start reapply the guard, and status says what the loop did.
@@ -93,7 +94,8 @@ Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created
   control plane; a unit is given the public half and a generation of its own at every start, so only this host
   can close or stop it, and a request holds for one container, one account and one short moment. The runtime
   carries the request and never holds the key, and a unit that answers nothing is `unknown` to the host, never
-  success, because only the exit status of a helper run as an unrelated user is believed from inside it.
+  success, because only the exit status of a helper run as an unrelated user is believed from inside it. That
+  status keeps unsupported, conflict and denied apart, because each is cured differently.
 - **The control plane holds each key and hands it over only at start.** A suspended account's key then exists
   only in the store; there is no encryption at rest, because its key would sit beside the file. Root on the
   runtime host can see a running unit's key, and the guide says so.

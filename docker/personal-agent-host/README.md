@@ -287,7 +287,9 @@ sudo personal-agent-host set-provider alice --provider openai --model <model> \
 Changing just the model keeps the saved provider, endpoint and key, and waits for the unit to settle:
 `--wait <seconds>` (default 300, `0` to try once) bounds that wait, and the command asks the unit again every
 five seconds while it is busy. A change of anything else (the provider type, the endpoint or a replacement
-key) asks once. Use `--default-base-url` to clear a custom endpoint. When changing the provider type or
+key) asks once. Interrupting the command while it waits (SIGINT or SIGTERM) cancels the change, which reopens
+the unit, and exits 130 or 143; once the host has begun the change it is not cancelled. Use
+`--default-base-url` to clear a custom endpoint. When changing the provider type or
 endpoint of a keyed account, supply a new account key on stdin or at the hidden prompt. The host keeps the
 old key bound to the old endpoint. Use HTTPS when carrying credentials to a remote endpoint.
 
@@ -319,12 +321,16 @@ fresh grant if the change still needs to run. Without `probeApiKey`, the probe u
 normal model configuration and credentials.
 
 The API returns `200` with the recorded account when the inference check and commit finish, and the
-unit is healthy if the account is active. Two refusals say that the unit was not touched. `409` with
-`error.code` `unit-busy` (CLI exit 7): the unit still had work in flight, so nothing changed and it is open to
-new work again; retry when it has settled. `422` with `unit-unsupported` (CLI exit 8): the unit would not take a
-live change. Its image or the host that started it predates live changes, or an earlier change that was
-interrupted still holds it for up to two minutes. Upgrade the account (or suspend and resume it), wait out two
-minutes if a change was interrupted, and retry. The host never falls back to stopping such a unit.
+unit is healthy if the account is active. Four refusals say that the unit was not touched, each with an
+`error.code` that says why and a CLI exit code. The host never falls back to stopping a unit that refused.
+
+| `error.code`       | HTTP  | CLI exit | Cause                                                                                               | What to do                                                                               |
+| ------------------ | ----- | -------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `unit-busy`        | `409` | 7        | The unit still has work in flight. Nothing changed and it is open to new work again.                | Retry when the work has settled, or raise `--wait`.                                      |
+| `unit-unsupported` | `422` | 8        | The unit's image, or the way it runs, does not allow live changes. Retrying alone will not help.    | Upgrade the account to a current image, or suspend and resume it, then retry.            |
+| `unit-conflict`    | `409` | 9        | Another change, or an earlier interrupted one, holds the unit; or the unit could not finish a stop. | Wait up to two minutes for the lease to end (or cancel the other operation), then retry. |
+| `unit-denied`      | `422` | 9        | The unit rejected the request: another signing key or generation, or host and unit clocks differ.   | Suspend and resume the account so it starts under the current key; check the host clock. |
+
 An exact retry that already matches the stored configuration returns the current revision. A different
 request with a stale revision returns `409`; reread the account before deciding what to do. Any route
 reload failure after commit is repaired by reconciliation. Use `GET` and host `health` to confirm
@@ -364,9 +370,9 @@ provider revision.
 
 Drain, then execute. Execute proves the unit idle again before it writes anything, so a unit that has work in
 flight answers `409` with `unit-busy` and the operation stays `prepared`; drain again, or cancel it to reopen the
-unit now. A unit that cannot take a live change answers `422` with `unit-unsupported` (see
-[Changing a provider or model](#changing-a-provider-or-model)). If the unit answers busy to the final stop,
-execute returns a `rolled_back` receipt and the unit is open again.
+unit now. A unit that turns the request down answers with `unit-unsupported`, `unit-conflict` or `unit-denied`
+(see [Changing a provider or model](#changing-a-provider-or-model)). If the unit answers busy or conflict to
+the final stop, execute returns a `rolled_back` receipt and the unit is open again.
 
 When a bound cancel arrives first, the host checks the current account lifetime and provider revision,
 then records `cancelled` in one durable write. A late prepare with the same intent and a late execute

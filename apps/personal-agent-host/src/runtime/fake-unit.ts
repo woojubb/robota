@@ -190,6 +190,6 @@ export class FakeUnitChannel {
 /** The helper's exit status, as the contract maps an answer. */
 export function outcomeOf(answer: FakeAnswer): MaintenanceOutcome {
   if (answer === 'busy') return 'busy';
-  if (answer === 'conflict' || answer === 'unsupported' || answer === 'denied') return 'refused';
+  if (answer === 'conflict' || answer === 'unsupported' || answer === 'denied') return answer;
   return 'ok';
 }

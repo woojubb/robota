@@ -16,11 +16,29 @@ const EXIT_POLL_MS = 250;
 export const UNIT_BUSY_MESSAGE =
   'The unit still has admitted work to settle; retry once the work has finished';
 const UNSUPPORTED =
-  'The unit did not accept a live change. Its image may not support live model changes: upgrade ' +
-  'the account to a current image first. If an earlier change was interrupted, retry in two minutes';
+  'The unit does not support live changes: its image, or the way it runs, does not allow them. ' +
+  'Upgrade the account to a current image first; retrying will not help';
+const CONFLICT_DRAIN =
+  'Another change, or an earlier attempt that was interrupted, still holds the unit. Wait up to ' +
+  'two minutes for it to end (or cancel that operation), then retry';
+const CONFLICT_STOP =
+  'The unit could not finish stopping: it lost the change that was draining it, a process of ' +
+  'the agent would not end, or its state could not be saved. It is still running and is open ' +
+  'to work again; look at its logs, then retry';
+const DENIED =
+  'The unit rejected the request as not genuine: it was started under another signing key or ' +
+  'generation, or the clocks of the host and the unit disagree. Suspend and resume the account ' +
+  'so it starts under the current key, check the host clock, then retry';
 const NO_IDENTITY =
   'The unit was started before this host could drain it. Suspend and resume the account once, ' +
   'then retry';
+
+/** The typed refusal for each way a unit turns a request down; `conflict` says what held it. */
+function turnedDown(outcome: 'unsupported' | 'conflict' | 'denied', conflict: string): HostError {
+  if (outcome === 'unsupported') return new HostError('unit-unsupported', UNSUPPORTED);
+  if (outcome === 'conflict') return new HostError('unit-conflict', conflict);
+  return new HostError('unit-denied', DENIED);
+}
 
 export interface IUnitMaintenanceDeps {
   runtime: IRuntimePort;
@@ -86,10 +104,10 @@ export class UnitMaintenance {
     if (generation === undefined) throw new HostError('unit-unsupported', NO_IDENTITY);
     const outcome = await this.send(account, generation, 'quiesce', operationId);
     if (outcome === 'busy') return { state: 'busy', generation };
-    if (outcome === 'refused') throw new HostError('unit-unsupported', UNSUPPORTED);
     if (outcome === 'unknown') {
       throw new HostError('runtime-failed', 'The unit did not answer the drain request');
     }
+    if (outcome !== 'ok') throw turnedDown(outcome, CONFLICT_DRAIN);
     return { state: 'idle', generation };
   }
 
@@ -113,7 +131,7 @@ export class UnitMaintenance {
   async stop(account: string, generation: string, operationId: string): Promise<void> {
     const outcome = await this.send(account, generation, 'stop', operationId);
     if (outcome === 'busy') throw new HostError('unit-busy', UNIT_BUSY_MESSAGE);
-    if (outcome === 'refused') throw new HostError('unit-unsupported', UNSUPPORTED);
+    if (outcome !== 'ok' && outcome !== 'unknown') throw turnedDown(outcome, CONFLICT_STOP);
     for (let polls = 0; ; polls += 1) {
       const unit = await this.running(account);
       if (unit === undefined) return;
