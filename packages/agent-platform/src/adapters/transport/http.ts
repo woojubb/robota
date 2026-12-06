@@ -44,8 +44,7 @@ export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise
     throw new DomainError('payload_too_large', 'Request body too large');
   }
   const text = await req.text();
-  if (text.length > MAX_BODY_BYTES)
-    throw new DomainError('payload_too_large', 'Request body too large');
+  if (text.length > maxBytes) throw new DomainError('payload_too_large', 'Request body too large');
   if (text.length === 0) return {};
   try {
     return JSON.parse(text);

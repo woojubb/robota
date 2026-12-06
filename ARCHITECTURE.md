@@ -26,7 +26,8 @@ Composition roots
                             UI and an HTTP API on loopback, composed from the SDK without the CLI
   apps/agent-runtime        Headless HTTPS-proxied session and run API assembled from a versioned recipe
   apps/agent-server         Robota's hosted server: agent-platform composed with agent-platform-robota,
-                            configured from the environment (standalone or executor role)
+                            configured from the environment as a standalone server or as the gateway, data
+                            host or executor of a split deployment
   apps/personal-agent-host  Control plane for isolated personal and headless agents, with project-scoped
                             provisioning and per-instance releases; Node built-ins only, no SDK dependency
   apps/starter-nextjs       Next.js chat starter over agent-framework

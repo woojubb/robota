@@ -1,6 +1,6 @@
 import type { IRunError } from '../contracts/index.js';
 import type { IRunRef } from '../domain/records.js';
-import { UNKNOWN_USAGE } from '../domain/run.js';
+import { UNKNOWN_USAGE, type ISettlement } from '../domain/run.js';
 import { ExecutionError, type ICapabilityExecutor, type TReportError } from './ports.js';
 import type { IRunExecution } from './services.js';
 
@@ -9,6 +9,8 @@ export interface IRunWorkerConfig {
   /** How long a claim lasts without a heartbeat; an executor that stops beating loses its run. */
   leaseMs: number;
   heartbeatMs: number;
+  /** Waits between attempts to record an outcome when the data host does not answer. */
+  settleRetryDelaysMs?: readonly number[];
   report?: TReportError;
 }
 
@@ -56,22 +58,41 @@ export class RunWorker {
         })
         .catch((error: unknown) => this.config.report?.(error, 'heartbeat'));
     }, heartbeatMs);
+    let settlement: ISettlement;
     try {
       // The request was normalized by this run's own capability, so it is the type its executor takes.
       const outcome = await executor.execute(run.request as never, controller.signal);
-      if (lost) return;
-      await this.execution.settle(ref, owner, { status: 'succeeded', ...outcome });
+      settlement = { status: 'succeeded', ...outcome };
     } catch (error) {
-      if (lost) return;
       const stopped = cancelled || (error instanceof ExecutionError && error.code === 'cancelled');
-      await this.execution.settle(ref, owner, {
+      settlement = {
         status: stopped ? 'cancelled' : 'failed',
         ...(stopped ? {} : { error: describe(error) }),
         // What the executor reports as already spent stays metered; a failure that cannot say is unknown.
         usage: (error instanceof ExecutionError && error.usage) || UNKNOWN_USAGE,
-      });
+      };
     } finally {
       clearInterval(beat);
+    }
+    if (!lost) await this.settle(ref, settlement);
+  }
+
+  /**
+   * Record the outcome, retrying a failed delivery: settling is idempotent (a finished run refuses a
+   * second settlement), and giving up would let the lease expire and turn a success into an interruption.
+   */
+  private async settle(ref: IRunRef, settlement: ISettlement): Promise<void> {
+    const delays = this.config.settleRetryDelaysMs ?? [250, 1_000, 4_000];
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await this.execution.settle(ref, this.config.owner, settlement);
+        return;
+      } catch (error) {
+        const delay = delays[attempt];
+        if (delay === undefined) throw error;
+        this.config.report?.(error, 'settle');
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
   }
 }

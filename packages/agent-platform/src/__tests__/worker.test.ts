@@ -54,4 +54,38 @@ describe('run worker', () => {
     );
     expect((await ledger.get(project.id, ref.runId))?.error?.code).toBe('unavailable');
   });
+
+  it('keeps a success when recording it fails once in transit', async () => {
+    const storage = new MemoryStorage();
+    const directory = new Directory(storage);
+    const ledger = new Ledger(storage);
+    const project = await directory.createProject('w');
+    const ref = { projectId: project.id, runId: 'run-flakydata' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    let failures = 1;
+    const flaky = {
+      claim: ledger.claim.bind(ledger),
+      heartbeat: ledger.heartbeat.bind(ledger),
+      settle: async (...args: Parameters<Ledger['settle']>) => {
+        if (failures-- > 0) throw new Error('data host unavailable');
+        return ledger.settle(...args);
+      },
+    };
+    const executor: ICapabilityExecutor = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async () => ({ result: 'ok', usage: { units: 50, detail: {}, status: 'reported' } }),
+    };
+    await new RunWorker(flaky, [executor], {
+      owner: 'w',
+      leaseMs: 45_000,
+      heartbeatMs: 1_000,
+      settleRetryDelaysMs: [1],
+    }).runOnce(ref);
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'succeeded',
+      result: 'ok',
+      usage: { units: 50 },
+    });
+  });
 });

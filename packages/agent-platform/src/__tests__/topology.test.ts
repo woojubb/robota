@@ -166,3 +166,54 @@ describe('split deployment', () => {
     expect(denied.status).toBe(401);
   });
 });
+
+describe('what an executor may report', () => {
+  it('refuses a settlement that would reopen a run or report impossible usage', async () => {
+    const data = createDataHost({
+      storage: sqliteStorage(),
+      gatewayTokens: [GATEWAY_TOKEN],
+      executorTokens: [EXECUTOR_DATA_TOKEN],
+    });
+    const call = (token: string, op: string, input: Record<string, unknown>) =>
+      data.fetch(
+        new Request('http://data.internal/', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({ v: COMMAND_PROTOCOL_VERSION, op, input }),
+        }),
+      );
+    const project = await data.directory.createProject('p');
+    const ref = { projectId: project.id, runId: 'run-hostile01' };
+    await data.ledger.admit({
+      ...ref,
+      capability: TEXT_ECHO,
+      request: { text: 'x' },
+      requestDigest: 'd',
+    });
+    expect(
+      (await call(EXECUTOR_DATA_TOKEN, 'execution.claim', { ref, owner: 'w', leaseMs: 45_000 }))
+        .status,
+    ).toBe(200);
+
+    for (const settlement of [
+      { status: 'queued' },
+      { status: 'running' },
+      { status: 'succeeded', usage: { units: -1_000_000, detail: {}, status: 'reported' } },
+      { status: 'succeeded', usage: { units: 1.5, detail: {}, status: 'reported' } },
+      { status: 'failed', error: { code: 'anything', message: 'x' } },
+    ]) {
+      const response = await call(EXECUTOR_DATA_TOKEN, 'execution.settle', {
+        ref,
+        owner: 'w',
+        settlement,
+      });
+      expect(response.status, JSON.stringify(settlement)).toBe(422);
+    }
+    expect(await data.ledger.get(project.id, ref.runId)).toMatchObject({ status: 'running' });
+    expect(
+      (await call(EXECUTOR_DATA_TOKEN, 'execution.claim', { ref, owner: 'other', leaseMs: 45_000 }))
+        .status,
+    ).toBe(200);
+    expect((await data.ledger.get(project.id, ref.runId))?.lease?.owner).toBe('w');
+  });
+});

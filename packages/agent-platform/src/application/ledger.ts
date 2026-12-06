@@ -4,6 +4,7 @@ import {
   claim,
   heartbeat,
   interrupt,
+  isValidSettlement,
   requestCancel,
   settle,
   type ISettlement,
@@ -154,7 +155,9 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     });
   }
 
-  settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined> {
+  async settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined> {
+    if (!isValidSettlement(settlement))
+      throw new DomainError('invalid_request', 'Invalid settlement');
     const now = this.clock().toISOString();
     return this.storage.transaction(async (tx) => {
       const run = await tx.getRun(ref.projectId, ref.runId);

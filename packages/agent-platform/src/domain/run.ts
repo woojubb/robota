@@ -3,7 +3,7 @@
  * transition returns the next run, or undefined when it is not allowed from the current state. Nothing
  * here touches storage or time; callers pass the instant.
  */
-import type { IRunError, IUsage } from '../contracts/index.js';
+import { RUN_ERROR_CODES, type IRunError, type IUsage } from '../contracts/index.js';
 import { addMs } from '../kernel/clock.js';
 import type { IRun } from './records.js';
 
@@ -89,4 +89,41 @@ export function interrupt(run: IRun, now: string): IRun | undefined {
     },
     now,
   );
+}
+
+const FINISHED = ['succeeded', 'failed', 'cancelled'];
+
+function validUsage(usage: unknown): usage is IUsage {
+  if (usage === null || typeof usage !== 'object') return false;
+  const { units, detail, status } = usage as Partial<IUsage>;
+  return (
+    Number.isSafeInteger(units) &&
+    (units ?? -1) >= 0 &&
+    (status === 'reported' || status === 'unknown') &&
+    detail !== null &&
+    typeof detail === 'object' &&
+    Object.values(detail).every((value) => Number.isFinite(value) && value >= 0)
+  );
+}
+
+/**
+ * Whether a settlement can be recorded as given. An executor is the most exposed host, so what it
+ * reports is checked here, next to the data: it can only finish a run, never reopen it, and it cannot
+ * report negative or fractional usage.
+ */
+export function isValidSettlement(settlement: unknown): settlement is ISettlement {
+  if (settlement === null || typeof settlement !== 'object') return false;
+  const { status, error, usage } = settlement as Partial<ISettlement>;
+  if (typeof status !== 'string' || !FINISHED.includes(status)) return false;
+  if (usage !== undefined && !validUsage(usage)) return false;
+  if (error !== undefined) {
+    if (error === null || typeof error !== 'object') return false;
+    if (
+      !(RUN_ERROR_CODES as readonly string[]).includes(error.code) ||
+      typeof error.message !== 'string'
+    )
+      return false;
+    if (error.reason !== undefined && typeof error.reason !== 'string') return false;
+  }
+  return true;
 }

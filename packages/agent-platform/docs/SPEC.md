@@ -21,7 +21,7 @@ The kit for running capabilities as a multi-tenant hosted service. A project hol
 - A run's request, result and usage belong to its project; another project's key is refused.
 - The event log carries each run's admission, start and finish once, in order, with the run's usage on its finish; it is the export point for billing and analytics.
 - Capability credentials stay with the executor that holds them; callers and gateways never see them.
-- Extension points are ports: record storage (directory and run records separately), authentication, authorization, admission, capabilities and executors, dispatch, deferred work, error reporting and console assets. A deployment replaces any of them without changing the kit.
+- Every dependency on the deployment around the kit is a port, so a deployment replaces any of them without changing the kit.
 
 ## Invariants
 
@@ -32,6 +32,7 @@ The kit for running capabilities as a multi-tenant hosted service. A project hol
 - The main entry and the client are platform-neutral: web-standard globals only. Node built-ins appear only behind `./node`. Dependencies point down through hosts, adapters, application, domain, contracts and kernel; a test enforces both.
 - The data host grants each command face separately: a gateway's token opens the directory, intake, recovery and events; an executor's token opens only execution. The data host and the executor's dispatch endpoint must not be reachable from outside the deployment. Every token option takes several values, so tokens rotate without downtime.
 - A store refuses data written by a newer record schema.
+- An executor can only finish a run it holds: a settlement that would reopen a run or report negative or fractional usage is refused by the ledger, and a settlement that fails to arrive is retried, so a success is not lost as an interruption.
 - The kit never writes to a console; failures hidden from callers go to the composition's reporter.
 
 ## Non-goals
