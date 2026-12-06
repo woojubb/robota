@@ -8,7 +8,7 @@
     "build": "node build.mjs",
     "start": "node dist/server.cjs",
     "test": "vitest run",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsgo --noEmit && tsgo --noEmit -p cloudflare",
     "lint": "eslint src/ --ext .ts"
   },
   "dependencies": {
@@ -16,6 +16,8 @@
     "@robota-sdk/agent-platform-robota": "workspace:^"
   },
   "devDependencies": {
+    "@cloudflare/containers": "0.3.7",
+    "@cloudflare/workers-types": "5.20261203.1",
     "@types/node": "^22.0.0",
     "esbuild": "0.28.2",
     "vitest": "^4.1.12"

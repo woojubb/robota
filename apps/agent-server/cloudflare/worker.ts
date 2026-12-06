@@ -1,0 +1,133 @@
+/**
+ * The hosted server on Cloudflare. The Worker is the gateway and answers every request; a SQLite-backed
+ * Durable Object is the data host; the executor runs in a container that starts when a run is
+ * dispatched and sleeps when idle. The container reaches the data host only through an outbound
+ * handler, presenting the executor token, so it can claim and settle runs but read nothing else.
+ */
+import { Container, getContainer } from '@cloudflare/containers';
+import { HttpDispatcher, createGatewayHost, httpDataLink } from '@robota-sdk/agent-platform';
+import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-platform/cloudflare';
+import { agentTurnOffer } from '@robota-sdk/agent-platform-robota/capability';
+import { DurableObject } from 'cloudflare:workers';
+
+export { ContainerProxy } from '@cloudflare/containers';
+
+export interface IEnv {
+  DATA: DurableObjectNamespace<PlatformData>;
+  EXECUTOR: DurableObjectNamespace<Executor>;
+  /** Comma-separated, for rotation. */
+  OPERATOR_TOKENS: string;
+  GATEWAY_TOKEN: string;
+  EXECUTOR_TOKEN: string;
+  DISPATCH_TOKEN: string;
+  PROVIDER_API_KEY: string;
+  PROVIDER_BASE_URL: string;
+  /** Comma-separated; the first is the default. */
+  MODELS: string;
+}
+
+const DATA_HOST = 'platform-data.internal';
+const DATA_URL = `http://${DATA_HOST}/`;
+const EXECUTOR_URL = 'http://executor.internal/';
+const CONSOLE_TITLE = 'Robota server console';
+
+/** Without these the gateway refuses to serve rather than run half-configured. */
+const REQUIRED = [
+  'OPERATOR_TOKENS',
+  'GATEWAY_TOKEN',
+  'EXECUTOR_TOKEN',
+  'DISPATCH_TOKEN',
+  'MODELS',
+] as const;
+
+const list = (value: string | undefined): string[] =>
+  (value ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+const report = (error: unknown, context: string): void => {
+  console.error(`${context} failed:`, error instanceof Error ? error.message : 'unknown error');
+};
+
+/** One data host holds every record, so admission and limits stay serializable. */
+const dataObject = (env: IEnv): DurableObjectStub<PlatformData> =>
+  env.DATA.get(env.DATA.idFromName('primary'));
+
+export class PlatformData extends DurableObject<IEnv> {
+  private readonly host: ReturnType<typeof createDurableObjectDataHost>;
+
+  constructor(ctx: DurableObjectState, env: IEnv) {
+    super(ctx, env);
+    this.host = createDurableObjectDataHost(ctx.storage, {
+      gatewayTokens: list(env.GATEWAY_TOKEN),
+      executorTokens: list(env.EXECUTOR_TOKEN),
+      report,
+    });
+  }
+
+  override fetch(request: Request): Promise<Response> {
+    return this.host.fetch(request);
+  }
+}
+
+export class Executor extends Container<IEnv> {
+  override defaultPort = 8080;
+  override sleepAfter = '10m';
+
+  static override outboundByHost = {
+    [DATA_HOST]: (request: Request, env: IEnv) => dataObject(env).fetch(request),
+  };
+
+  constructor(ctx: ConstructorParameters<typeof Container<IEnv>>[0], env: IEnv) {
+    super(ctx, env);
+    this.envVars = {
+      ROBOTA_SERVER_ROLE: 'executor',
+      ROBOTA_SERVER_DATA_URL: DATA_URL,
+      ROBOTA_SERVER_DATA_TOKEN: env.EXECUTOR_TOKEN,
+      ROBOTA_SERVER_DISPATCH_TOKENS: env.DISPATCH_TOKEN,
+      ROBOTA_SERVER_MODELS: env.MODELS,
+      ROBOTA_SERVER_PROVIDER_API_KEY: env.PROVIDER_API_KEY,
+      ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
+    };
+  }
+}
+
+function gateway(env: IEnv, ctx: ExecutionContext) {
+  const models = list(env.MODELS);
+  return createGatewayHost({
+    data: httpDataLink(DATA_URL, env.GATEWAY_TOKEN, fetchThrough(dataObject(env))),
+    dispatcher: new HttpDispatcher(
+      EXECUTOR_URL,
+      env.DISPATCH_TOKEN,
+      fetchThrough(getContainer(env.EXECUTOR)),
+    ),
+    // The executor holds the credential; a run it cannot serve settles as `unavailable`.
+    capabilities: [agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true)],
+    operatorTokens: list(env.OPERATOR_TOKENS),
+    consoleTitle: CONSOLE_TITLE,
+    // The cron trigger sweeps, so requests never pay for recovery.
+    sweepOnTraffic: false,
+    defer: (work) => ctx.waitUntil(work),
+    report,
+  });
+}
+
+export default {
+  fetch: (request, env, ctx) =>
+    REQUIRED.every((name) => env[name])
+      ? gateway(env, ctx).fetch(request)
+      : Promise.resolve(
+          Response.json(
+            { error: { code: 'internal', message: 'The server is not configured' } },
+            { status: 503 },
+          ),
+        ),
+  scheduled: (_controller, env, ctx) => {
+    ctx.waitUntil(
+      gateway(env, ctx)
+        .sweep()
+        .catch((error: unknown) => report(error, 'recovery')),
+    );
+  },
+} satisfies ExportedHandler<IEnv>;
