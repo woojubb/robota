@@ -15,4 +15,9 @@ export interface ICapability<TRequest = unknown> {
   normalize(raw: unknown, context: ICapabilityContext): TRequest | Promise<TRequest>;
   /** The public description; include `example`, a valid request, so a generic console can offer it. */
   describe(): Record<string, unknown>;
+  /**
+   * Validate a caller's answer to an action this capability's executor asked (`actionRequest`). A
+   * capability without it never waits for its caller, and answers to its runs are refused.
+   */
+  normalizeAnswer?(raw: unknown, actionRequest: unknown): unknown;
 }

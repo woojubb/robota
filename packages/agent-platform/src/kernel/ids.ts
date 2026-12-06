@@ -21,6 +21,7 @@ function base64Url(bytes: Uint8Array): string {
 export const newProjectId = (): string => `p_${randomLower(16)}`;
 export const newKeyId = (): string => `k_${randomLower(16)}`;
 export const newAccountId = (): string => `a_${randomLower(16)}`;
+export const newActionId = (): string => `act_${randomLower(16)}`;
 export const newApiKeySecret = (prefix: string): string => prefix + base64Url(randomBytes(32));
 
 async function digest(value: string): Promise<Uint8Array> {

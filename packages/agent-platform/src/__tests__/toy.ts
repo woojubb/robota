@@ -5,6 +5,8 @@ import {
   defineBinding,
   type ICapabilityBinding,
   type ICapabilityExecutor,
+  type IExecutionContext,
+  type TExecutionOutcome,
 } from '../application/ports.js';
 
 /**
@@ -65,4 +67,59 @@ export class TextEchoExecutor implements ICapabilityExecutor<{ text: string }, {
 
 export function textEchoBinding(delayMs = 0, available = true): ICapabilityBinding {
   return defineBinding(textEcho, new TextEchoExecutor(delayMs, available)) as ICapabilityBinding;
+}
+
+/**
+ * A capability whose runs wait for their caller, also unrelated to agents: it adds a number to a running
+ * total, but only after the caller confirms. The total is the run's saved state, so a run that names an
+ * earlier one as `previousRunId` keeps counting from where it ended. A unit is one segment.
+ */
+export const CONFIRMED_ADD = 'confirmed.add@1';
+
+export const confirmedAdd: ICapability<{ add: number }> = {
+  id: CONFIRMED_ADD,
+  unit: 'segment',
+  normalize(raw) {
+    const add = (raw as { add?: unknown } | null)?.add;
+    if (!Number.isSafeInteger(add)) throw new DomainError('invalid_request', 'add: an integer');
+    return { add: add as number };
+  },
+  describe: () => ({ example: { add: 1 } }),
+  normalizeAnswer(raw, asked) {
+    const ok = (raw as { ok?: unknown } | null)?.ok;
+    if (typeof ok !== 'boolean') throw new DomainError('invalid_request', 'answer.ok: a boolean');
+    return { ok, asked };
+  },
+};
+
+export class ConfirmedAddExecutor implements ICapabilityExecutor<
+  { add: number },
+  { total: number }
+> {
+  readonly capability = CONFIRMED_ADD;
+
+  isAvailable(): boolean {
+    return true;
+  }
+
+  async execute(
+    { add }: { add: number },
+    _signal: AbortSignal,
+    context: IExecutionContext,
+  ): Promise<TExecutionOutcome<{ total: number }>> {
+    const total = (context.state as { total?: number } | undefined)?.total ?? 0;
+    const segment = { units: 1, detail: {}, status: 'reported' as const };
+    if (context.answer === undefined) {
+      await context.report([{ type: 'asked', add }]);
+      return { action: { confirm: add }, state: { total }, usage: segment };
+    }
+    const { ok } = context.answer as { ok: boolean };
+    await context.report([{ type: 'answered', ok }]);
+    const next = ok ? total + add : total;
+    return { result: { total: next }, state: { total: next }, usage: segment };
+  }
+}
+
+export function confirmedAddBinding(): ICapabilityBinding {
+  return defineBinding(confirmedAdd, new ConfirmedAddExecutor()) as ICapabilityBinding;
 }

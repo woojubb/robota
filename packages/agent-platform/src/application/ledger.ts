@@ -1,16 +1,21 @@
 import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
 import type { IRun, IRunRef } from '../domain/records.js';
 import {
+  answer,
   claim,
+  expire,
   heartbeat,
   interrupt,
+  isValidProgress,
   isValidSettlement,
+  progress,
   requestCancel,
   settle,
   type ISettlement,
 } from '../domain/run.js';
 import { addMs, systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
+import { newActionId } from '../kernel/ids.js';
 import { projectLimitsPolicy } from './admission.js';
 import type { IAdmissionPolicy, IRunRecords, ITransactional } from './ports.js';
 import type {
@@ -40,6 +45,8 @@ export interface ILedgerOptions {
   clock?: TClock;
   /** A queued run older than this was probably never dispatched and is dispatched again. */
   redispatchAfterMs?: number;
+  /** How long a run waits for its caller's answer before it fails as `expired`. */
+  actionTimeoutMs?: number;
   admission?: IAdmissionPolicy;
 }
 
@@ -50,8 +57,9 @@ export interface ILedgerOptions {
 export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEvents {
   private readonly clock: TClock;
   private readonly redispatchAfterMs: number;
+  private readonly actionTimeoutMs: number;
   private readonly admission: IAdmissionPolicy;
-  /** Watchers by run, woken when the run settles. Writes go through this ledger, so none is missed. */
+  /** Watchers by run, woken when the run changes. Writes go through this ledger, so none is missed. */
   private readonly watchers = new Map<string, Set<() => void>>();
 
   constructor(
@@ -60,6 +68,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   ) {
     this.clock = options.clock ?? systemClock;
     this.redispatchAfterMs = options.redispatchAfterMs ?? 60_000;
+    this.actionTimeoutMs = options.actionTimeoutMs ?? 15 * 60_000;
     this.admission = options.admission ?? projectLimitsPolicy;
   }
 
@@ -77,6 +86,18 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         }
         return { run: existing, created: false };
       }
+      const previous = input.previousRunId
+        ? await tx.getRun(input.projectId, input.previousRunId)
+        : undefined;
+      if (input.previousRunId !== undefined) {
+        if (!previous || previous.capability !== input.capability)
+          throw new DomainError('invalid_request', 'previousRunId: no such run of this capability');
+        if (previous.status !== 'succeeded' || previous.state === undefined)
+          throw new DomainError(
+            'invalid_request',
+            'previousRunId: only a succeeded run that saved its state can be continued',
+          );
+      }
       const refusal = await this.admission.check({
         project,
         capability: input.capability,
@@ -92,6 +113,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         request: input.request,
         requestDigest: input.requestDigest,
         createdAt: now,
+        // The continued run's state is copied, so this run does not depend on it staying around.
+        ...(previous ? { previousRunId: previous.id, state: previous.state } : {}),
       };
       await tx.putRun(run);
       await tx.appendEvent(event('run.admitted', run, now));
@@ -107,14 +130,14 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     const key = runKey(projectId, runId);
     let wake: () => void = () => undefined;
     const woken = new Promise<void>((resolve) => (wake = resolve));
-    // Listen before reading, so a settlement between the read and the wait still wakes this watch.
+    // Listen before reading, so a change between the read and the wait still wakes this watch.
     const listeners = this.watchers.get(key) ?? new Set();
     this.watchers.set(key, listeners.add(wake));
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const run = await this.get(projectId, runId);
       const ms = Math.min(Math.max(0, Number.isFinite(waitMs) ? waitMs : 0), MAX_WATCH_MS);
-      if (!run || TERMINAL_RUN_STATUSES.includes(run.status) || ms === 0) return run;
+      if (!run || callersTurn(run) || ms === 0) return run;
       await Promise.race([woken, new Promise((resolve) => (timer = setTimeout(resolve, ms)))]);
       return await this.get(projectId, runId);
     } finally {
@@ -137,14 +160,54 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
 
   async cancel(projectId: string, runId: string): Promise<IRun | undefined> {
     const now = this.clock().toISOString();
-    return this.settled(
+    return this.changed(
       await this.storage.transaction(async (tx) => {
         const run = await tx.getRun(projectId, runId);
         if (!run) return undefined;
         const next = requestCancel(run, now);
         if (next === run) return run;
+        // A waiting run already ran segments, so it ends as a run; a queued one never started.
+        if (run.status === 'requires_action') return this.finish(tx, next, now, 0);
         await tx.putRun(next);
         if (next.status === 'cancelled') await tx.appendEvent(event('run.finished', next, now));
+        return next;
+      }),
+    );
+  }
+
+  async answer(
+    projectId: string,
+    runId: string,
+    actionId: string,
+    value: unknown,
+  ): Promise<IRun | undefined> {
+    const now = this.clock().toISOString();
+    return this.changed(
+      await this.storage.transaction(async (tx) => {
+        const run = await tx.getRun(projectId, runId);
+        if (!run) return undefined;
+        const next = answer(run, actionId, value, now);
+        if (!next) {
+          throw new DomainError(
+            'run_conflict',
+            run.status === 'requires_action'
+              ? 'This answer is for another action or came too late'
+              : 'This run is not waiting for an answer',
+          );
+        }
+        const project = await tx.getProject(projectId);
+        if (!project || project.status !== 'active')
+          throw new DomainError('project_suspended', 'This project is suspended');
+        // The next segment spends like a new run, so the project's limits apply to it again.
+        const refusal = await this.admission.check({
+          project,
+          capability: run.capability,
+          now,
+          records: tx,
+        });
+        if (refusal !== undefined) throw new DomainError('quota_exceeded', refusal);
+        await tx.putRun(next);
+        await tx.appendEvent(event('run.answered', next, now));
         return next;
       }),
     );
@@ -171,6 +234,20 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     });
   }
 
+  async progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined> {
+    return this.changed(
+      await this.storage.transaction(async (tx) => {
+        const run = await tx.getRun(ref.projectId, ref.runId);
+        if (!run) return undefined;
+        if (!isValidProgress(steps, run.steps?.length ?? 0))
+          throw new DomainError('invalid_request', 'Invalid or too many steps');
+        const next = progress(run, owner, steps);
+        if (next) await tx.putRun(next);
+        return next;
+      }),
+    );
+  }
+
   async heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {
     guardLease(owner, leaseMs);
     const now = this.clock().toISOString();
@@ -186,29 +263,44 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     if (!isValidSettlement(settlement))
       throw new DomainError('invalid_request', 'Invalid settlement');
     const now = this.clock().toISOString();
-    return this.settled(
+    const action = { id: newActionId(), expiresAt: addMs(now, this.actionTimeoutMs) };
+    return this.changed(
       await this.storage.transaction(async (tx) => {
         const run = await tx.getRun(ref.projectId, ref.runId);
-        const next = run && settle(run, owner, settlement, now);
-        return next ? this.finish(tx, next, now) : undefined;
+        const next = run && settle(run, owner, settlement, now, action);
+        if (!next) return undefined;
+        const spent = settlement.usage?.units ?? 0;
+        if (next.status !== 'requires_action') return this.finish(tx, next, now, spent);
+        await tx.putRun(next);
+        await this.meter(tx, next, now, spent, 0);
+        await tx.appendEvent(event('run.waiting', next, now));
+        return next;
       }),
     );
   }
 
-  async recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number }> {
+  async recover(
+    limit: number,
+  ): Promise<{ redispatch: IRunRef[]; interrupted: number; expired: number }> {
     const now = this.clock().toISOString();
-    const { redispatch, finished } = await this.storage.transaction(async (tx) => {
+    const { redispatch, interrupted, expired } = await this.storage.transaction(async (tx) => {
       const redispatch = await tx.queuedBefore(addMs(now, -this.redispatchAfterMs), limit);
-      const finished: IRun[] = [];
+      const interrupted: IRun[] = [];
       for (const ref of await tx.leaseExpiredBefore(now, limit)) {
         const run = await tx.getRun(ref.projectId, ref.runId);
         const next = run && interrupt(run, now);
-        if (next) finished.push(await this.finish(tx, next, now));
+        if (next) interrupted.push(await this.finish(tx, next, now, 0));
       }
-      return { redispatch, finished };
+      const expired: IRun[] = [];
+      for (const ref of await tx.actionExpiredBefore(now, limit)) {
+        const run = await tx.getRun(ref.projectId, ref.runId);
+        const next = run && expire(run, now);
+        if (next) expired.push(await this.finish(tx, next, now, 0));
+      }
+      return { redispatch, interrupted, expired };
     });
-    for (const run of finished) this.settled(run);
-    return { redispatch, interrupted: finished.length };
+    for (const run of [...interrupted, ...expired]) this.changed(run);
+    return { redispatch, interrupted: interrupted.length, expired: expired.length };
   }
 
   async readEvents(after: number, limit: number) {
@@ -221,26 +313,36 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     return { events, next: events.at(-1)?.seq ?? after };
   }
 
-  /** Wake the watchers of a run once its settlement is committed. */
-  private settled(run: IRun | undefined): IRun | undefined {
-    if (run && TERMINAL_RUN_STATUSES.includes(run.status)) {
-      for (const wake of this.watchers.get(runKey(run.projectId, run.id)) ?? []) wake();
-    }
+  /** Wake the watchers of a run once a change to it is committed. */
+  private changed(run: IRun | undefined): IRun | undefined {
+    if (run) for (const wake of this.watchers.get(runKey(run.projectId, run.id)) ?? []) wake();
     return run;
   }
 
-  /** Persist a finished run, add its usage to its capability's day counter, and log it: all at once. */
-  private async finish(tx: IRunRecords, run: IRun, now: string): Promise<IRun> {
+  /**
+   * Persist a finished run, add its last segment's usage to its capability's day counter and count the
+   * run, and log it: all at once. Earlier segments were metered when they ended.
+   */
+  private async finish(tx: IRunRecords, run: IRun, now: string, spent: number): Promise<IRun> {
     await tx.putRun(run);
-    const day = utcDay(now);
-    const totals = await tx.getDay(run.projectId, day, run.capability);
-    await tx.putDay(run.projectId, day, run.capability, {
-      units: totals.units + (run.usage?.units ?? 0),
-      runs: totals.runs + 1,
-    });
+    await this.meter(tx, run, now, spent, 1);
     await tx.appendEvent(event('run.finished', run, now));
     return run;
   }
+
+  private async meter(tx: IRunRecords, run: IRun, now: string, units: number, runs: number) {
+    const day = utcDay(now);
+    const totals = await tx.getDay(run.projectId, day, run.capability);
+    await tx.putDay(run.projectId, day, run.capability, {
+      units: totals.units + units,
+      runs: totals.runs + runs,
+    });
+  }
+}
+
+/** Finished, or waiting for its caller: either way nothing changes until someone else acts. */
+function callersTurn(run: IRun): boolean {
+  return TERMINAL_RUN_STATUSES.includes(run.status) || run.status === 'requires_action';
 }
 
 const runKey = (projectId: string, runId: string): string => `${projectId}/${runId}`;

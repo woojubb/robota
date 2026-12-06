@@ -1,6 +1,7 @@
 import type {
   IAccountView,
   IProjectView,
+  IRunAction,
   IRunError,
   IUsage,
   TRunStatus,
@@ -51,6 +52,18 @@ export interface IRun {
   usage?: IUsage;
   cancelRequested?: boolean;
   lease?: { owner: string; expiresAt: string };
+  /** Public, appended while the run works. */
+  steps?: unknown[];
+  /** What the run asks its caller, while `requires_action`. */
+  action?: IRunAction;
+  /**
+   * Private continuation the executor saved: where a waiting run resumes, or what a later run that names
+   * this one as `previousRunId` starts from. It never leaves the data host except to the executor.
+   */
+  state?: unknown;
+  /** The caller's answer to the last action, handed to the executor with `state` on the next segment. */
+  answer?: unknown;
+  previousRunId?: string;
 }
 
 /** One capability's totals for one project on one UTC day. */

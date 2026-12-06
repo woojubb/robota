@@ -6,7 +6,14 @@ import { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from '../contracts/i
 import { createExecutorHost } from '../hosts/executor.js';
 import { createDataHost, createGatewayHost } from '../hosts/split.js';
 import { sqliteStorage } from './storages.js';
-import { TEXT_ECHO, TextEchoExecutor, textEcho } from './toy.js';
+import {
+  CONFIRMED_ADD,
+  ConfirmedAddExecutor,
+  TEXT_ECHO,
+  TextEchoExecutor,
+  confirmedAdd,
+  textEcho,
+} from './toy.js';
 
 const GATEWAY_TOKEN = 'gateway-token-0123456789';
 const EXECUTOR_DATA_TOKEN = 'executor-data-token-0123456789';
@@ -40,7 +47,7 @@ describe('split deployment', () => {
     const executor = createExecutorHost({
       data: link(EXECUTOR_DATA_TOKEN),
       dispatchTokens: [DISPATCH_TOKEN],
-      executors: [new TextEchoExecutor(10)],
+      executors: [new TextEchoExecutor(10), new ConfirmedAddExecutor()],
       defer: (work) => void pending.push(work),
     });
     const dispatcher: IRunDispatcher = {
@@ -63,7 +70,10 @@ describe('split deployment', () => {
     const gateway = createGatewayHost({
       data: gatewayLink,
       dispatcher,
-      capabilities: [{ capability: textEcho, isAvailable: () => true }],
+      capabilities: [
+        { capability: textEcho, isAvailable: () => true },
+        { capability: confirmedAdd, isAvailable: () => true },
+      ],
       operatorTokens: [OPERATOR],
       defer: (work) => void pending.push(work),
     });
@@ -245,6 +255,88 @@ describe('split deployment', () => {
       422,
       'not_found',
     ]);
+  });
+
+  it('runs a run that waits for its caller, resumes on the answer and is continued later', async () => {
+    const { client } = build();
+    const project = await client.createProject('waiting');
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const asked = await runner.runToCompletion('run-split-ask1', {
+      capability: CONFIRMED_ADD,
+      request: { add: 5 },
+    });
+    expect(asked).toMatchObject({
+      status: 'requires_action',
+      action: { request: { confirm: 5 } },
+      steps: [{ type: 'asked', add: 5 }],
+    });
+    expect(JSON.stringify(asked)).not.toContain('total');
+    const actionId = asked.action?.id ?? '';
+    await runner.answerRun('run-split-ask1', { actionId, answer: { ok: true } });
+    const done = await runner.waitForRun('run-split-ask1');
+    expect(done).toMatchObject({
+      status: 'succeeded',
+      result: { total: 5 },
+      usage: { units: 2 },
+      steps: [{ type: 'asked' }, { type: 'answered', ok: true }],
+    });
+    await expect(
+      runner.answerRun('run-split-ask1', { actionId, answer: { ok: true } }),
+    ).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+
+    const next = await runner.runToCompletion('run-split-ask2', {
+      capability: CONFIRMED_ADD,
+      request: { add: 3 },
+      previousRunId: 'run-split-ask1',
+    });
+    expect(next).toMatchObject({ status: 'requires_action', previousRunId: 'run-split-ask1' });
+    await expect(
+      runner.answerRun('run-split-ask2', {
+        actionId: next.action?.id ?? '',
+        answer: { ok: 'yes' },
+      }),
+    ).rejects.toMatchObject({ code: 'invalid_request' });
+    await runner.answerRun('run-split-ask2', {
+      actionId: next.action?.id ?? '',
+      answer: { ok: true },
+    });
+    expect(await runner.waitForRun('run-split-ask2')).toMatchObject({ result: { total: 8 } });
+    expect((await client.projectUsage(project.id)).capabilities[CONFIRMED_ADD]).toEqual({
+      units: 4,
+      runs: 2,
+    });
+  });
+
+  it('refuses an answer to a capability that never waits', async () => {
+    const { client } = build();
+    const project = await client.createProject('noanswers');
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    await runner.runToCompletion('run-split-noask', {
+      capability: TEXT_ECHO,
+      request: { text: 'x' },
+    });
+    await expect(
+      runner.answerRun('run-split-noask', { actionId: 'act_x', answer: {} }),
+    ).rejects.toMatchObject({ code: 'run_conflict' });
+  });
+
+  it('lets an owner answer from the console routes', async () => {
+    const { client } = build();
+    const project = await client.createProject('console-answer');
+    const asked = await client.runInProject(project.id, 'run-split-own1', {
+      capability: CONFIRMED_ADD,
+      request: { add: 2 },
+    });
+    await client.answerProjectRun(project.id, 'run-split-own1', {
+      actionId: asked.action?.id ?? '',
+      answer: { ok: false },
+    });
+    let run = await client.getProjectRun(project.id, 'run-split-own1', 5);
+    while (run.status === 'queued' || run.status === 'running')
+      run = await client.getProjectRun(project.id, 'run-split-own1', 5);
+    expect(run).toMatchObject({ status: 'succeeded', result: { total: 0 } });
   });
 
   it('opens the executor only to a dispatcher token', async () => {

@@ -45,6 +45,7 @@ export const MANAGEMENT_ROUTES = {
   projectRuns: route('GET', '/v1/projects/:projectId/runs', 'account'),
   projectRunPut: route('PUT', '/v1/projects/:projectId/runs/:runId', 'account'),
   projectRunGet: route('GET', '/v1/projects/:projectId/runs/:runId', 'account'),
+  projectRunAnswer: route('POST', '/v1/projects/:projectId/runs/:runId/answer', 'account'),
   eventList: route('GET', '/v1/events', 'operator'),
 } as const satisfies Record<string, IRoute>;
 
@@ -54,6 +55,7 @@ export const RUN_ROUTES = {
   runPut: route('PUT', '/v1/runs/:runId', 'project'),
   runGet: route('GET', '/v1/runs/:runId', 'project'),
   runCancel: route('POST', '/v1/runs/:runId/cancel', 'project'),
+  runAnswer: route('POST', '/v1/runs/:runId/answer', 'project'),
 } as const satisfies Record<string, IRoute>;
 
 export const ROUTES = { ...SYSTEM_ROUTES, ...MANAGEMENT_ROUTES, ...RUN_ROUTES } as const;

@@ -16,8 +16,9 @@ export interface IRunWorkerConfig {
 }
 
 /**
- * Executes the runs it is handed: claim, execute while keeping the lease, settle. The heartbeat also
- * carries cancellation, because a cancel request is only visible on the run record.
+ * Executes the runs it is handed, one segment per dispatch: claim, execute while keeping the lease,
+ * settle. The heartbeat also carries cancellation, because a cancel request is only visible on the run
+ * record. A segment starts from the run's saved state and its caller's answer, when there are any.
  */
 export class RunWorker {
   private readonly executors = new Map<string, ICapabilityExecutor<never, unknown>>();
@@ -59,11 +60,36 @@ export class RunWorker {
         })
         .catch((error: unknown) => this.config.report?.(error, 'heartbeat'));
     }, heartbeatMs);
+    const report = async (steps: unknown[]): Promise<boolean> => {
+      try {
+        const current = await this.execution.progress(ref, owner, steps);
+        if (current) return true;
+        lost = true;
+        controller.abort();
+        return false;
+      } catch (error) {
+        // Progress is a view of the work, not the work: a failed delivery is reported and the run goes on.
+        this.config.report?.(error, 'progress');
+        return !controller.signal.aborted;
+      }
+    };
     let settlement: ISettlement;
     try {
       // The request was normalized by this run's own capability, so it is the type its executor takes.
-      const outcome = await executor.execute(run.request as never, controller.signal);
-      settlement = { status: 'succeeded', ...outcome };
+      const outcome = await executor.execute(run.request as never, controller.signal, {
+        ...(run.state !== undefined ? { state: run.state } : {}),
+        ...(run.answer !== undefined ? { answer: run.answer } : {}),
+        report,
+      });
+      settlement =
+        'action' in outcome
+          ? {
+              status: 'requires_action',
+              action: outcome.action,
+              state: outcome.state,
+              usage: outcome.usage,
+            }
+          : { status: 'succeeded', ...outcome };
     } catch (error) {
       const stopped = cancelled || (error instanceof ExecutionError && error.code === 'cancelled');
       settlement = {

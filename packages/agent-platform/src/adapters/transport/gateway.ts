@@ -31,6 +31,7 @@ import {
   parseSetRole,
   parseIssueKey,
   parseLimits,
+  parseAnswerRun,
   parseSubmitRun,
 } from '../../contracts/schemas.js';
 import { readJson } from '../../kernel/body.js';
@@ -311,6 +312,15 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         runView(await deps.runs.observe(found.id, ctx.params.runId ?? '', waitMs(ctx))),
       );
     },
+    projectRunAnswer: async (ctx) => {
+      const found = await deps.directory.getProject(id(ctx, 'projectId'));
+      return json(
+        200,
+        runView(
+          await deps.runs.answer(found.id, ctx.params.runId ?? '', parseAnswerRun(await body(ctx))),
+        ),
+      );
+    },
     eventList: async (ctx) => {
       const page: IEventPage = await deps.events.readEvents(
         number(ctx.url, 'after', 0),
@@ -350,6 +360,17 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     runCancel: async (ctx) =>
       json(200, runView(await deps.runs.cancel(project(ctx).id, ctx.params.runId ?? ''))),
+    runAnswer: async (ctx) =>
+      json(
+        200,
+        runView(
+          await deps.runs.answer(
+            project(ctx).id,
+            ctx.params.runId ?? '',
+            parseAnswerRun(await body(ctx)),
+          ),
+        ),
+      ),
   };
 
   const table: [TRouteName, IRoute, THandler][] = [
