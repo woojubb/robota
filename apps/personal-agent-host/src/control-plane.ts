@@ -539,40 +539,56 @@ export class ControlPlane {
 
   /** Removes interrupted provider checks and finishes accounts left in `provisioning` or `deleting`. */
   async recover(actor = 'startup'): Promise<string[]> {
-    return this.exclusive(async () => {
-      await this.deps.runtime.recoverProviderChecks();
-      await this.recoverReleaseDrains();
-      await this.recoverProviderOperations();
-      await this.creations.recoverPending();
-      const recovered: string[] = [];
-      for (const record of this.deps.store.list()) {
-        if (record.state !== 'provisioning' && record.state !== 'deleting') continue;
-        if (this.creations.pendingAccount(record.id)) continue;
-        try {
-          await this.removeEverything(record);
-          recovered.push(record.id);
-          await this.deps.audit.append({
-            actor,
-            command: 'recover',
-            account: record.id,
-            result: 'recovered',
-            reason: `finished ${record.state} by removal`,
-          });
-        } catch (error) {
-          await this.deps.audit.append({
-            actor,
-            command: 'recover',
-            account: record.id,
-            result: 'failed',
-            reason: errorMessage(error),
-          });
-        }
+    return this.exclusive(() => this.failClosedOnError(() => this.recoverUnfinished(actor)));
+  }
+
+  /**
+   * Runs recovery that, if it throws, leaves no pass to enforce the guard. Before the error
+   * propagates, every unit is stopped if the guard is unverified; nothing is started, because
+   * the recorded configuration may still be unsettled.
+   */
+  private async failClosedOnError<T>(recovery: () => Promise<T>): Promise<T> {
+    try {
+      return await recovery();
+    } catch (error) {
+      await this.reconciler.enforceGuard();
+      throw error;
+    }
+  }
+
+  private async recoverUnfinished(actor: string): Promise<string[]> {
+    await this.deps.runtime.recoverProviderChecks();
+    await this.recoverReleaseDrains();
+    await this.recoverProviderOperations();
+    await this.creations.recoverPending();
+    const recovered: string[] = [];
+    for (const record of this.deps.store.list()) {
+      if (record.state !== 'provisioning' && record.state !== 'deleting') continue;
+      if (this.creations.pendingAccount(record.id)) continue;
+      try {
+        await this.removeEverything(record);
+        recovered.push(record.id);
+        await this.deps.audit.append({
+          actor,
+          command: 'recover',
+          account: record.id,
+          result: 'recovered',
+          reason: `finished ${record.state} by removal`,
+        });
+      } catch (error) {
+        await this.deps.audit.append({
+          actor,
+          command: 'recover',
+          account: record.id,
+          result: 'failed',
+          reason: errorMessage(error),
+        });
       }
-      await this.pruneProviderKeys(actor);
-      if (recovered.length > 0 || this.deps.store.list().some((record) => record.releaseDrain))
-        await this.applyRoutes().catch(() => undefined);
-      return recovered;
-    });
+    }
+    await this.pruneProviderKeys(actor);
+    if (recovered.length > 0 || this.deps.store.list().some((record) => record.releaseDrain))
+      await this.applyRoutes().catch(() => undefined);
+    return recovered;
   }
 
   add(input: IAddAccountInput, actor = DEFAULT_ACTOR): Promise<IAccountView> {
@@ -2341,7 +2357,9 @@ export class ControlPlane {
   async reconcile(): Promise<IReconcileReport> {
     return this.exclusive(async () => {
       const failed = await this.recoverReleaseDrains();
-      if (await this.recoverProviderOperations()) await this.pruneProviderKeys('reconcile');
+      await this.failClosedOnError(async () => {
+        if (await this.recoverProviderOperations()) await this.pruneProviderKeys('reconcile');
+      });
       const report = await this.reconciler.pass();
       report.failed.push(...failed);
       return report;

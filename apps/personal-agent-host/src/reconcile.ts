@@ -41,7 +41,20 @@ export interface IReconcilerDeps {
 }
 
 const ACTOR = 'reconcile';
+
 export const RECONCILE_AUDIT_WRITE_FAILURE = 'audit: write failed';
+
+function emptyReport(): IReconcileReport {
+  return {
+    guard: 'verified',
+    started: [],
+    stopped: [],
+    failed: [],
+    orphans: [],
+    unhealthy: [],
+    backedOff: [],
+  };
+}
 
 /**
  * Brings units to what the records say. It fails closed: when the guard cannot be verified it
@@ -137,38 +150,45 @@ export class Reconciler {
     }
   }
 
+  /** Stops every unit when the guard cannot be verified; returns the verified backend otherwise. */
+  private async failClosed(report: IReconcileReport): Promise<RuntimeBackend | undefined> {
+    const hostBackend = await this.verifiedBackend();
+    if (hostBackend !== undefined) return hostBackend;
+    report.guard = 'unverified';
+    await this.stopEverything(report);
+    await this.record(
+      report,
+      'reconcile',
+      null,
+      'failed',
+      'network guard not verified; attempted to stop units',
+    );
+    try {
+      await this.deps.applyRoutes();
+    } catch (error) {
+      const reason = errorMessage(error);
+      report.failed.push({ account: '*', reason: `routes: ${reason}` });
+      await this.record(report, 'reconcile-routes', null, 'failed', reason);
+    }
+    return undefined;
+  }
+
+  /**
+   * The guard half of a pass, for when the rest cannot run: units are stopped if the guard is
+   * unverified, and nothing is started.
+   */
+  async enforceGuard(): Promise<IReconcileReport> {
+    const report = emptyReport();
+    await this.failClosed(report);
+    return report;
+  }
+
   async pass(): Promise<IReconcileReport> {
     const { runtime, store, secrets, config } = this.deps;
-    const report: IReconcileReport = {
-      guard: 'verified',
-      started: [],
-      stopped: [],
-      failed: [],
-      orphans: [],
-      unhealthy: [],
-      backedOff: [],
-    };
+    const report = emptyReport();
 
-    const hostBackend = await this.verifiedBackend();
-    if (hostBackend === undefined) {
-      report.guard = 'unverified';
-      await this.stopEverything(report);
-      await this.record(
-        report,
-        'reconcile',
-        null,
-        'failed',
-        'network guard not verified; attempted to stop units',
-      );
-      try {
-        await this.deps.applyRoutes();
-      } catch (error) {
-        const reason = errorMessage(error);
-        report.failed.push({ account: '*', reason: `routes: ${reason}` });
-        await this.record(report, 'reconcile-routes', null, 'failed', reason);
-      }
-      return report;
-    }
+    const hostBackend = await this.failClosed(report);
+    if (hostBackend === undefined) return report;
 
     const units = new Map((await runtime.list()).map((u) => [u.account, u]));
     let changed = false;
