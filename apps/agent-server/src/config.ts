@@ -1,0 +1,103 @@
+/**
+ * The reference server's configuration, read only from the environment. `standalone` is one process;
+ * `gateway`, `data` and `executor` are the three hosts of a split deployment.
+ */
+export type TRole = 'standalone' | 'gateway' | 'data' | 'executor';
+
+export interface IServerConfig {
+  role: TRole;
+  bind: string;
+  port: number;
+  /** standalone and data: where the SQLite database lives; empty keeps a standalone server in memory. */
+  databasePath: string;
+  /** standalone and gateway: operator credentials (several, for rotation). */
+  operatorTokens: string[];
+  /** data: tokens it accepts from gateways and from executors. */
+  gatewayTokens: string[];
+  executorTokens: string[];
+  /** gateway and executor: where the data host answers and the token this host presents to it. */
+  dataUrl: string;
+  dataToken: string;
+  /** gateway: where an executor answers and the token presented to it; executor: tokens it accepts. */
+  executorUrl: string;
+  dispatchTokens: string[];
+  executor: 'robota' | 'fixture';
+  provider: { apiKey?: string; baseURL?: string };
+  models: string[];
+  defaultModel: string;
+}
+
+type Env = Record<string, string | undefined>;
+
+const list = (value: string | undefined): string[] =>
+  (value ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+function need(condition: boolean, message: string): void {
+  if (!condition) throw new Error(message);
+}
+
+export function readConfig(env: Env): IServerConfig {
+  const role = (env.ROBOTA_SERVER_ROLE ?? 'standalone') as TRole;
+  need(
+    ['standalone', 'gateway', 'data', 'executor'].includes(role),
+    'ROBOTA_SERVER_ROLE must be standalone, gateway, data or executor',
+  );
+  const executor = (env.ROBOTA_SERVER_EXECUTOR ?? 'robota') as IServerConfig['executor'];
+  need(
+    executor === 'robota' || executor === 'fixture',
+    'ROBOTA_SERVER_EXECUTOR must be robota or fixture',
+  );
+  const models = executor === 'fixture' ? ['fixture-echo'] : list(env.ROBOTA_SERVER_MODELS);
+  const config: IServerConfig = {
+    role,
+    bind: env.ROBOTA_SERVER_BIND ?? '127.0.0.1',
+    port: Number(env.PORT ?? env.ROBOTA_SERVER_PORT ?? 8080),
+    databasePath: env.ROBOTA_SERVER_DB_PATH ?? '',
+    operatorTokens: list(env.ROBOTA_SERVER_OPERATOR_TOKENS),
+    gatewayTokens: list(env.ROBOTA_SERVER_GATEWAY_TOKENS),
+    executorTokens: list(env.ROBOTA_SERVER_EXECUTOR_TOKENS),
+    dataUrl: env.ROBOTA_SERVER_DATA_URL ?? '',
+    dataToken: env.ROBOTA_SERVER_DATA_TOKEN ?? '',
+    executorUrl: env.ROBOTA_SERVER_EXECUTOR_URL ?? '',
+    dispatchTokens: list(env.ROBOTA_SERVER_DISPATCH_TOKENS),
+    executor,
+    provider: {
+      ...(env.ROBOTA_SERVER_PROVIDER_API_KEY ? { apiKey: env.ROBOTA_SERVER_PROVIDER_API_KEY } : {}),
+      ...(env.ROBOTA_SERVER_PROVIDER_BASE_URL
+        ? { baseURL: env.ROBOTA_SERVER_PROVIDER_BASE_URL }
+        : {}),
+    },
+    models,
+    defaultModel: env.ROBOTA_SERVER_DEFAULT_MODEL ?? models[0] ?? '',
+  };
+  need(Number.isInteger(config.port) && config.port > 0 && config.port < 65536, 'Invalid port');
+  if (role !== 'data') need(models.length > 0, 'ROBOTA_SERVER_MODELS must list at least one model');
+  if (role === 'standalone' || role === 'gateway')
+    need(config.operatorTokens.length > 0, 'ROBOTA_SERVER_OPERATOR_TOKENS is required');
+  if (role === 'data') {
+    need(config.databasePath !== '', 'ROBOTA_SERVER_DB_PATH is required for the data role');
+    need(
+      config.gatewayTokens.length > 0 && config.executorTokens.length > 0,
+      'The data role needs ROBOTA_SERVER_GATEWAY_TOKENS and ROBOTA_SERVER_EXECUTOR_TOKENS',
+    );
+  }
+  if (role === 'gateway' || role === 'executor')
+    need(
+      config.dataUrl !== '' && config.dataToken !== '',
+      'ROBOTA_SERVER_DATA_URL and ROBOTA_SERVER_DATA_TOKEN are required',
+    );
+  if (role === 'gateway')
+    need(
+      config.executorUrl !== '' && config.dispatchTokens.length === 1,
+      'The gateway role needs ROBOTA_SERVER_EXECUTOR_URL and one ROBOTA_SERVER_DISPATCH_TOKENS value',
+    );
+  if (role === 'executor')
+    need(
+      config.dispatchTokens.length > 0,
+      'ROBOTA_SERVER_DISPATCH_TOKENS is required for the executor role',
+    );
+  return config;
+}

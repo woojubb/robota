@@ -1,0 +1,98 @@
+import {
+  HttpDispatcher,
+  createDataHost,
+  createExecutorHost,
+  createGatewayHost,
+  createStandaloneHost,
+  httpDataLink,
+} from '@robota-sdk/agent-platform';
+import { createNodeSqliteStorage, serveFetch } from '@robota-sdk/agent-platform/node';
+import { agentTurn, agentTurnOffer, fixtureAgentTurn } from '@robota-sdk/agent-platform-robota';
+
+import { readConfig, type IServerConfig } from './config.js';
+
+const report = (error: unknown, context: string): void => {
+  console.error(`${context} failed:`, error instanceof Error ? error.message : 'unknown error');
+};
+
+const CONSOLE_TITLE = 'Robota server console';
+
+function binding(config: IServerConfig) {
+  return config.executor === 'fixture'
+    ? fixtureAgentTurn()
+    : agentTurn({
+        models: config.models,
+        defaultModel: config.defaultModel,
+        provider: config.provider,
+      });
+}
+
+function compose(config: IServerConfig): (req: Request) => Promise<Response> {
+  switch (config.role) {
+    case 'data':
+      return createDataHost({
+        storage: createNodeSqliteStorage(config.databasePath),
+        gatewayTokens: config.gatewayTokens,
+        executorTokens: config.executorTokens,
+        report,
+      }).fetch;
+    case 'executor':
+      return createExecutorHost({
+        data: httpDataLink(config.dataUrl, config.dataToken),
+        dispatchTokens: config.dispatchTokens,
+        executors: [binding(config).executor],
+        report,
+      });
+    case 'gateway': {
+      const gateway = createGatewayHost({
+        data: httpDataLink(config.dataUrl, config.dataToken),
+        dispatcher: new HttpDispatcher(config.executorUrl, config.dispatchTokens[0] ?? ''),
+        // The executor holds the credential; a run it cannot serve settles as `unavailable`.
+        capabilities: [
+          agentTurnOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
+        ],
+        operatorTokens: config.operatorTokens,
+        consoleTitle: CONSOLE_TITLE,
+        report,
+      });
+      setInterval(
+        () => void gateway.sweep().catch((error: unknown) => report(error, 'recovery')),
+        30_000,
+      ).unref();
+      return gateway.fetch;
+    }
+    default: {
+      const host = createStandaloneHost({
+        capabilities: [binding(config)],
+        operatorTokens: config.operatorTokens,
+        consoleTitle: CONSOLE_TITLE,
+        report,
+        ...(config.databasePath ? { storage: createNodeSqliteStorage(config.databasePath) } : {}),
+      });
+      setInterval(
+        () => void host.sweep().catch((error: unknown) => report(error, 'recovery')),
+        30_000,
+      ).unref();
+      return host.fetch;
+    }
+  }
+}
+
+async function main(): Promise<void> {
+  const config = readConfig(process.env);
+  const server = await serveFetch(compose(config), { port: config.port, bind: config.bind });
+  console.log(
+    `robota-agent-server role=${config.role} executor=${config.executor} port=${config.port}`,
+  );
+  const stop = (): void => {
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 10_000).unref();
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : 'startup failed');
+  process.exit(1);
+});

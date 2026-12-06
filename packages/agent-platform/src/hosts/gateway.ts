@@ -1,0 +1,93 @@
+import type { TAssets } from '../adapters/transport/assets.js';
+import { createGateway } from '../adapters/transport/gateway.js';
+import { KeyAuthenticator } from '../application/authenticator.js';
+import { CapabilityRegistry } from '../application/capabilities/registry.js';
+import type {
+  IAuthenticator,
+  IAuthorizer,
+  ICapabilityOffer,
+  IRunDispatcher,
+  TDefer,
+  TReportError,
+} from '../application/ports.js';
+import { RunService } from '../application/run-service.js';
+import type { IDirectory, IRunEvents, IRunIntake, IRunRecovery } from '../application/services.js';
+import { createSweeper, type ISweeper } from '../application/sweeper.js';
+import type { TClock } from '../kernel/clock.js';
+import { consoleAssets } from './console.js';
+
+/** What every gateway composition shares. */
+export interface IGatewayOptions {
+  capabilities: ICapabilityOffer[];
+  dispatcher: IRunDispatcher;
+  /** For the default key authenticator; pass `authenticator` to bring your own sign-in instead. */
+  operatorTokens?: readonly string[];
+  authenticator?: IAuthenticator;
+  authorizer?: IAuthorizer;
+  /** The embedded console by default; `null` serves none. */
+  assets?: TAssets | null;
+  consoleTitle?: string;
+  basePath?: string;
+  routes?: { management?: boolean; runs?: boolean };
+  maxBodyBytes?: number;
+  defer?: TDefer;
+  report?: TReportError;
+  clock?: TClock;
+}
+
+export interface IGatewayHost {
+  fetch(req: Request): Promise<Response>;
+  /** For a timer or cron trigger: dispatch lost runs again and settle abandoned ones. */
+  sweep: ISweeper['sweep'];
+}
+
+/** Assemble a gateway over services that may be local objects or command clients of a data host. */
+export function assembleGateway(
+  services: {
+    directory: IDirectory;
+    intake: IRunIntake;
+    recovery: IRunRecovery;
+    events: IRunEvents;
+  },
+  options: IGatewayOptions,
+): IGatewayHost {
+  const capabilities = new CapabilityRegistry(options.capabilities);
+  const report = options.report;
+  const sweeper = createSweeper({
+    recovery: services.recovery,
+    dispatcher: options.dispatcher,
+    ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.defer ? { defer: options.defer } : {}),
+    ...(report ? { report } : {}),
+  });
+  const assets =
+    options.assets === undefined
+      ? consoleAssets(options.consoleTitle ? { title: options.consoleTitle } : {})
+      : (options.assets ?? undefined);
+  const fetch = createGateway({
+    directory: services.directory,
+    intake: services.intake,
+    events: services.events,
+    runs: new RunService({
+      intake: services.intake,
+      capabilities,
+      dispatcher: options.dispatcher,
+      ...(options.defer ? { defer: options.defer } : {}),
+      ...(report ? { report } : {}),
+    }),
+    capabilities,
+    authenticator:
+      options.authenticator ??
+      new KeyAuthenticator(services.directory, options.operatorTokens ?? []),
+    ...(options.authorizer ? { authorizer: options.authorizer } : {}),
+    sweeper,
+    // A read that touches the data host proves it answers.
+    ready: async () => void (await services.events.readEvents(Number.MAX_SAFE_INTEGER, 1)),
+    ...(assets ? { assets } : {}),
+    ...(report ? { report } : {}),
+    ...(options.basePath ? { basePath: options.basePath } : {}),
+    ...(options.routes ? { routes: options.routes } : {}),
+    ...(options.maxBodyBytes ? { maxBodyBytes: options.maxBodyBytes } : {}),
+  });
+  return { fetch, sweep: sweeper.sweep };
+}

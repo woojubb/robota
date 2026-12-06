@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+
+import type { ICapabilityExecutor } from '../application/ports.js';
+import { Directory } from '../application/directory.js';
+import { Ledger } from '../application/ledger.js';
+import { RunWorker } from '../application/run-worker.js';
+import { MemoryStorage } from '../adapters/storage/memory.js';
+
+describe('run worker', () => {
+  it('abandons a run whose lease it lost, without settling it', async () => {
+    const storage = new MemoryStorage();
+    const directory = new Directory(storage);
+    const ledger = new Ledger(storage);
+    const project = await directory.createProject('w');
+    const ref = { projectId: project.id, runId: 'run-lostlease1' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+
+    let aborted = false;
+    const executor: ICapabilityExecutor = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: (_request, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            aborted = true;
+            reject(new Error('stopped'));
+          });
+          // Another owner takes over the lease while this executor is still running.
+          void ledger.settle(ref, 'worker-1', { status: 'failed' });
+        }),
+    };
+    // A heartbeat that finds the run no longer ours (settled elsewhere) must stop the executor.
+    const worker = new RunWorker(ledger, [executor], {
+      owner: 'worker-1',
+      leaseMs: 45_000,
+      heartbeatMs: 20,
+    });
+    await worker.runOnce(ref);
+    expect(aborted).toBe(true);
+    const run = await ledger.get(project.id, ref.runId);
+    expect(run?.status).toBe('failed');
+    expect(run?.error).toBeUndefined();
+  });
+
+  it('fails a run whose capability no executor serves', async () => {
+    const storage = new MemoryStorage();
+    const directory = new Directory(storage);
+    const ledger = new Ledger(storage);
+    const project = await directory.createProject('w');
+    const ref = { projectId: project.id, runId: 'run-noexecutor' };
+    await ledger.admit({ ...ref, capability: 'other@1', request: {}, requestDigest: 'd' });
+    await new RunWorker(ledger, [], { owner: 'w', leaseMs: 45_000, heartbeatMs: 1_000 }).runOnce(
+      ref,
+    );
+    expect((await ledger.get(project.id, ref.runId))?.error?.code).toBe('unavailable');
+  });
+
+  it('keeps a success when recording it fails once in transit', async () => {
+    const storage = new MemoryStorage();
+    const directory = new Directory(storage);
+    const ledger = new Ledger(storage);
+    const project = await directory.createProject('w');
+    const ref = { projectId: project.id, runId: 'run-flakydata' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    let failures = 1;
+    const flaky = {
+      claim: ledger.claim.bind(ledger),
+      heartbeat: ledger.heartbeat.bind(ledger),
+      settle: async (...args: Parameters<Ledger['settle']>) => {
+        if (failures-- > 0) throw new Error('data host unavailable');
+        return ledger.settle(...args);
+      },
+    };
+    const executor: ICapabilityExecutor = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async () => ({ result: 'ok', usage: { units: 50, detail: {}, status: 'reported' } }),
+    };
+    await new RunWorker(flaky, [executor], {
+      owner: 'w',
+      leaseMs: 45_000,
+      heartbeatMs: 1_000,
+      settleRetryDelaysMs: [1],
+    }).runOnce(ref);
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'succeeded',
+      result: 'ok',
+      usage: { units: 50 },
+    });
+  });
+});

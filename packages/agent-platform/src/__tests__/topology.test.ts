@@ -1,0 +1,219 @@
+import { afterEach, describe, expect, it } from 'vitest';
+
+import type { IRunDispatcher } from '../application/ports.js';
+import { PlatformApiError, PlatformClient } from '../client/client.js';
+import { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from '../contracts/internal.js';
+import { createExecutorHost } from '../hosts/executor.js';
+import { createDataHost, createGatewayHost } from '../hosts/split.js';
+import { sqliteStorage } from './storages.js';
+import { TEXT_ECHO, TextEchoExecutor, textEcho } from './toy.js';
+
+const GATEWAY_TOKEN = 'gateway-token-0123456789';
+const EXECUTOR_DATA_TOKEN = 'executor-data-token-0123456789';
+const DISPATCH_TOKEN = 'dispatch-token-0123456789';
+const OPERATOR = 'operator-token-0123456789';
+
+/**
+ * A split deployment assembled only from the public host builders, as a vendor would: a data host,
+ * a stateless gateway and an executor, linked by fetch-compatible functions instead of a network.
+ */
+describe('split deployment', () => {
+  const pending: Promise<unknown>[] = [];
+  afterEach(async () => {
+    await Promise.all(pending.splice(0));
+  });
+
+  function build() {
+    const data = createDataHost({
+      storage: sqliteStorage(),
+      gatewayTokens: [GATEWAY_TOKEN],
+      executorTokens: [EXECUTOR_DATA_TOKEN],
+    });
+    const link = (token: string) => (body: string) =>
+      data.fetch(
+        new Request('http://data.internal/', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body,
+        }),
+      );
+    const executor = createExecutorHost({
+      data: link(EXECUTOR_DATA_TOKEN),
+      dispatchTokens: [DISPATCH_TOKEN],
+      executors: [new TextEchoExecutor(10)],
+      defer: (work) => void pending.push(work),
+    });
+    const dispatcher: IRunDispatcher = {
+      dispatch: async (ref) => {
+        const response = await executor(
+          new Request(`http://executor.internal${EXECUTOR_DISPATCH_PATH}`, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${DISPATCH_TOKEN}` },
+            body: JSON.stringify(ref),
+          }),
+        );
+        if (response.status !== 202) throw new Error(`dispatch refused: ${response.status}`);
+      },
+    };
+    const gateway = createGatewayHost({
+      data: link(GATEWAY_TOKEN),
+      dispatcher,
+      capabilities: [{ capability: textEcho, isAvailable: () => true }],
+      operatorTokens: [OPERATOR],
+      defer: (work) => void pending.push(work),
+    });
+    const viaGateway = ((input: URL | RequestInfo, init?: RequestInit) =>
+      gateway.fetch(new Request(input, init))) as typeof fetch;
+    const call = (
+      token: string,
+      op: string,
+      input: Record<string, unknown> = {},
+      v = COMMAND_PROTOCOL_VERSION,
+    ) =>
+      data.fetch(
+        new Request('http://data.internal/', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({ v, op, input }),
+        }),
+      );
+    return {
+      call,
+      executor,
+      client: new PlatformClient({
+        baseUrl: 'http://gateway.test',
+        token: OPERATOR,
+        fetch: viaGateway,
+      }),
+    };
+  }
+
+  it('runs a run end to end across the three hosts', async () => {
+    const { client } = build();
+    const project = await client.createProject('split');
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    const run = await runner.runToCompletion('run-split-001', {
+      capability: TEXT_ECHO,
+      request: { text: 'over the wire' },
+    });
+    expect(run).toMatchObject({ status: 'succeeded', result: { text: 'over the wire' } });
+    expect((await client.projectUsage(project.id)).capabilities[TEXT_ECHO]?.units).toBe(
+      'over the wire'.length,
+    );
+    expect((await client.events()).events.map((e) => e.type)).toEqual([
+      'run.admitted',
+      'run.started',
+      'run.finished',
+    ]);
+  });
+
+  it('keeps domain errors recognizable across the command boundary', async () => {
+    const { client } = build();
+    const code = await client
+      .getProject('p_missing')
+      .catch((e: unknown) => (e instanceof PlatformApiError ? e.code : 'other'));
+    expect(code).toBe('not_found');
+  });
+
+  it('opens each face of the data host only to the tokens granted it', async () => {
+    const { call } = build();
+    expect((await call('wrong-token-0123456789', 'directory.listProjects')).status).toBe(401);
+    expect((await call(GATEWAY_TOKEN, 'directory.listProjects')).status).toBe(200);
+    // The executor's token can settle runs but cannot mint keys or list projects.
+    expect((await call(EXECUTOR_DATA_TOKEN, 'directory.listProjects')).status).toBe(403);
+    expect(
+      (await call(EXECUTOR_DATA_TOKEN, 'directory.issueKey', { projectId: 'p', label: 'x' }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await call(GATEWAY_TOKEN, 'execution.claim', {
+          ref: { projectId: 'p', runId: 'run-12345678' },
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it('refuses commands from another protocol version or that do not exist', async () => {
+    const { call } = build();
+    const future = await call(
+      GATEWAY_TOKEN,
+      'directory.listProjects',
+      {},
+      COMMAND_PROTOCOL_VERSION + 1,
+    );
+    expect(future.status).toBe(400);
+    expect(await future.json()).toMatchObject({ error: { code: 'unsupported_command' } });
+    expect((await call(GATEWAY_TOKEN, 'directory.putProject')).status).toBe(400);
+    expect((await call(GATEWAY_TOKEN, 'constructor')).status).toBe(400);
+    expect(() =>
+      createDataHost({
+        storage: sqliteStorage(),
+        gatewayTokens: [''],
+        executorTokens: [EXECUTOR_DATA_TOKEN],
+      }),
+    ).toThrow();
+  });
+
+  it('opens the executor only to a dispatcher token', async () => {
+    const { executor } = build();
+    const denied = await executor(
+      new Request(`http://executor.internal${EXECUTOR_DISPATCH_PATH}`, {
+        method: 'POST',
+        body: '{}',
+      }),
+    );
+    expect(denied.status).toBe(401);
+  });
+});
+
+describe('what an executor may report', () => {
+  it('refuses a settlement that would reopen a run or report impossible usage', async () => {
+    const data = createDataHost({
+      storage: sqliteStorage(),
+      gatewayTokens: [GATEWAY_TOKEN],
+      executorTokens: [EXECUTOR_DATA_TOKEN],
+    });
+    const call = (token: string, op: string, input: Record<string, unknown>) =>
+      data.fetch(
+        new Request('http://data.internal/', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({ v: COMMAND_PROTOCOL_VERSION, op, input }),
+        }),
+      );
+    const project = await data.directory.createProject('p');
+    const ref = { projectId: project.id, runId: 'run-hostile01' };
+    await data.ledger.admit({
+      ...ref,
+      capability: TEXT_ECHO,
+      request: { text: 'x' },
+      requestDigest: 'd',
+    });
+    expect(
+      (await call(EXECUTOR_DATA_TOKEN, 'execution.claim', { ref, owner: 'w', leaseMs: 45_000 }))
+        .status,
+    ).toBe(200);
+
+    for (const settlement of [
+      { status: 'queued' },
+      { status: 'running' },
+      { status: 'succeeded', usage: { units: -1_000_000, detail: {}, status: 'reported' } },
+      { status: 'succeeded', usage: { units: 1.5, detail: {}, status: 'reported' } },
+      { status: 'failed', error: { code: 'anything', message: 'x' } },
+    ]) {
+      const response = await call(EXECUTOR_DATA_TOKEN, 'execution.settle', {
+        ref,
+        owner: 'w',
+        settlement,
+      });
+      expect(response.status, JSON.stringify(settlement)).toBe(422);
+    }
+    expect(await data.ledger.get(project.id, ref.runId)).toMatchObject({ status: 'running' });
+    expect(
+      (await call(EXECUTOR_DATA_TOKEN, 'execution.claim', { ref, owner: 'other', leaseMs: 45_000 }))
+        .status,
+    ).toBe(200);
+    expect((await data.ledger.get(project.id, ref.runId))?.lease?.owner).toBe('w');
+  });
+});

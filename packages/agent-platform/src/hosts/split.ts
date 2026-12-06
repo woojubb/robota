@@ -1,0 +1,72 @@
+import { createCommandClients, type TDataLink } from '../adapters/rpc/client.js';
+import { EXECUTOR_FACES, GATEWAY_FACES, type ICommandGrant } from '../adapters/rpc/commands.js';
+import { createCommandHandler } from '../adapters/rpc/server.js';
+import { Directory } from '../application/directory.js';
+import { Ledger } from '../application/ledger.js';
+import type {
+  IAdmissionPolicy,
+  IDirectoryOptions,
+  IRecordStorage,
+  TReportError,
+} from '../application/ports.js';
+import type { TClock } from '../kernel/clock.js';
+import { assembleGateway, type IGatewayHost, type IGatewayOptions } from './gateway.js';
+
+export interface IDataHostOptions {
+  storage: IRecordStorage;
+  /** Tokens a gateway presents (projects, keys, intake, recovery, events). */
+  gatewayTokens: readonly string[];
+  /** Tokens an executor presents (claim, heartbeat, settle only). */
+  executorTokens: readonly string[];
+  directory?: IDirectoryOptions;
+  admission?: IAdmissionPolicy;
+  clock?: TClock;
+  report?: TReportError;
+}
+
+/**
+ * The data host of a split deployment: it owns storage and runs the directory and ledger next to it.
+ * Its endpoint must stay internal; each token opens only the faces its host needs.
+ */
+export function createDataHost(options: IDataHostOptions): {
+  fetch: (req: Request) => Promise<Response>;
+  directory: Directory;
+  ledger: Ledger;
+} {
+  const directory = new Directory(options.storage, options.clock, options.directory);
+  const ledger = new Ledger(options.storage, {
+    ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.admission ? { admission: options.admission } : {}),
+  });
+  const grants: ICommandGrant[] = [
+    { tokens: options.gatewayTokens, faces: GATEWAY_FACES },
+    { tokens: options.executorTokens, faces: EXECUTOR_FACES },
+  ];
+  const fetch = createCommandHandler(
+    { directory, intake: ledger, execution: ledger, recovery: ledger, events: ledger },
+    { grants, ...(options.report ? { report: options.report } : {}) },
+  );
+  return { fetch, directory, ledger };
+}
+
+/** A link to a data host over HTTP, or over any fetch-compatible binding a runtime provides. */
+export function httpDataLink(
+  url: string,
+  token: string,
+  doFetch: typeof fetch = (i, init) => fetch(i, init),
+): TDataLink {
+  return (body) =>
+    doFetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body,
+    });
+}
+
+/** The gateway of a split deployment: stateless, it reaches data through commands and runs through a dispatcher. */
+export function createGatewayHost(options: IGatewayOptions & { data: TDataLink }): IGatewayHost {
+  const { directory, intake, recovery, events } = createCommandClients(options.data);
+  return assembleGateway({ directory, intake, recovery, events }, options);
+}
+
+export type { TDataLink };

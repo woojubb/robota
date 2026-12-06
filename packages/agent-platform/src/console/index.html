@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Platform console</title>
+    <link rel="stylesheet" href="/console/style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>Platform console</h1>
+      <p id="capabilities" class="muted">Not connected</p>
+    </header>
+    <main>
+      <section aria-labelledby="connect-title">
+        <h2 id="connect-title">Operator access</h2>
+        <form id="connect">
+          <label for="operator-token">Operator token</label>
+          <input id="operator-token" type="password" autocomplete="off" required />
+          <button type="submit">Connect</button>
+        </form>
+        <p class="muted">
+          The token stays in this tab's memory and is gone when you close or reload it.
+        </p>
+      </section>
+      <p id="status" role="status" aria-live="polite"></p>
+      <section id="projects-section" hidden aria-labelledby="projects-title">
+        <h2 id="projects-title">Projects</h2>
+        <form id="new-project" class="row">
+          <label for="project-name">New project</label>
+          <input id="project-name" maxlength="80" required />
+          <button type="submit">Create</button>
+        </form>
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Status</th>
+              <th>Concurrent runs</th>
+              <th>Daily units</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="projects"></tbody>
+        </table>
+      </section>
+      <section id="detail" hidden aria-labelledby="detail-title">
+        <h2 id="detail-title">Project</h2>
+        <p id="detail-meta" class="muted"></p>
+        <div class="grid">
+          <div>
+            <h3>Limits</h3>
+            <form id="limits" class="stack">
+              <label for="limit-concurrent">Concurrent runs</label>
+              <input id="limit-concurrent" type="number" min="1" max="64" required />
+              <label for="limit-daily">Daily unit limit</label>
+              <input id="limit-daily" type="number" min="1" required />
+              <button type="submit">Save limits</button>
+            </form>
+            <p id="usage" class="muted"></p>
+            <button id="toggle-status" type="button"></button>
+          </div>
+          <div>
+            <h3>API keys</h3>
+            <form id="new-key" class="row">
+              <label for="key-label">Label</label>
+              <input id="key-label" maxlength="80" required />
+              <button type="submit">Issue key</button>
+            </form>
+            <div id="issued" class="secret" hidden>
+              <p>Copy this key now. It is shown once.</p>
+              <code id="issued-secret"></code>
+            </div>
+            <ul id="keys"></ul>
+          </div>
+        </div>
+        <h3>Try a run</h3>
+        <form id="try" class="stack">
+          <label for="try-key">Project API key</label>
+          <input id="try-key" type="password" autocomplete="off" />
+          <label for="try-capability">Capability</label>
+          <select id="try-capability"></select>
+          <label for="try-input">Request (JSON)</label>
+          <textarea id="try-input" rows="4" spellcheck="false" required></textarea>
+          <button type="submit">Run</button>
+        </form>
+        <pre id="try-output" aria-live="polite"></pre>
+        <h3>Recent runs</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Run</th>
+              <th>Status</th>
+              <th>Capability</th>
+              <th>Units</th>
+              <th>Created</th>
+            </tr>
+          </thead>
+          <tbody id="runs"></tbody>
+        </table>
+      </section>
+    </main>
+    <script src="/console/app.js"></script>
+  </body>
+</html>
