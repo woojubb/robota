@@ -8,8 +8,9 @@ The server Robota deploys: `@robota-sdk/agent-platform` composed with the Robota
 
 - The standalone role serves the gateway, the console and an in-process executor; with a database path it keeps its data in SQLite, otherwise in memory.
 - The executor role serves only the dispatch endpoint and reaches its data host through the internal token and data URL.
+- On Cloudflare the Worker is the gateway and sweeps on a cron trigger, a SQLite-backed Durable Object is the data host, and the executor runs in a container that starts on dispatch and sleeps when idle. The container reaches the data host only through an outbound handler, with the executor token, so a compromised executor can claim and settle runs but read nothing else.
 - Every secret (operator token, internal token, provider key) comes from the environment and is never logged.
 
 ## Non-goals
 
-- No hosting-specific code: platform bindings such as a worker or a data host on another runtime are their own compositions of the packages.
+- No rules of its own: every platform binding here only composes the packages, so another host composes the same pieces without forking this app.
