@@ -124,6 +124,7 @@ export function parseEvents(text) {
     const attributes = event.Actor?.Attributes ?? {};
     events.push({
       action: String(event.Action ?? event.status ?? ''),
+      id: event.Actor?.ID ?? event.id,
       exitCode: attributes.exitCode,
       signal: attributes.signal,
       ms: Number(event.timeNano ?? 0) / 1e6,
@@ -486,22 +487,34 @@ async function containerLog(h, name) {
   return log.stdout + log.stderr;
 }
 
-async function eventsOf(h, id, since, until) {
-  const result = await h.docker(
-    [
-      'events',
-      '--since',
-      since,
-      '--until',
-      until,
-      '--filter',
-      `container=${id}`,
-      '--format',
-      '{{json .}}',
-    ],
-    { timeoutMs: 60_000 },
+/**
+ * The engine's container events from now on, kept in memory. The engine replays only its last few hundred
+ * events (of every container), so a window that spans a long step would have lost its start.
+ */
+function collectEvents(h) {
+  const child = spawn(
+    'docker',
+    ['events', '--filter', 'type=container', '--format', '{{json .}}'],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
   );
-  return parseEvents(result.stdout);
+  h.state.children.push(child);
+  const lines = [];
+  let buffer = '';
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
+      lines.push(buffer.slice(0, at));
+      buffer = buffer.slice(at + 1);
+    }
+  });
+  return { lines, stop: () => child.kill('SIGTERM') };
+}
+
+/** What the collector saw of one container, in order. */
+async function eventsOf(h, id) {
+  // The last events of a step arrive a moment after it.
+  await sleep(1500);
+  return parseEvents(h.state.events.lines.join('\n')).filter((event) => event.id === id);
 }
 
 /** Files of an account's volume that hold `needle`, by name; the volume is read as root in a throwaway container. */
@@ -653,6 +666,7 @@ async function liveChangeSection(h) {
     await h.dockerOk(['image', 'inspect', '--format', '{{.Id}}', h.UNIT_TAG])
   ).trim();
   const ctx = { token: `KEEP-${h.RUN}`, marker: `live-${h.RUN}` };
+  state.events = collectEvents(h);
 
   await check(
     'live change 1: erin runs a managed unit; a conversation, a file and the access code are the baseline for the change',
@@ -677,9 +691,7 @@ async function liveChangeSection(h) {
     async () => {
       const before = await facts(h, 'erin');
       const calls = state.fixtureLog.length;
-      const since = await h.engineTime();
       const result = await h.cliLong(['set-provider', 'erin', '--model', MODELS.two, '--json']);
-      const until = await h.engineTime();
       expect(
         result.code === 0,
         `set-provider exit ${result.code}: ${(result.stderr || result.stdout).trim().slice(0, 400)}`,
@@ -705,10 +717,16 @@ async function liveChangeSection(h) {
       const seen = fixtureCalls(h, 'erin', calls).map((call) => call.model);
       expect(seen.at(-1) === MODELS.two, `the next turn went to ${seen.at(-1)}, not ${MODELS.two}`);
 
-      const end = endOf(await eventsOf(h, before.id, since, until));
+      const end = endOf(await eventsOf(h, before.id));
       expect(end.die?.exitCode === '0', `the unit's container ended with ${end.die?.exitCode}`);
       expect(end.kills.length === 0, `the engine signalled the unit ${end.kills.length} time(s)`);
-      expect(end.helper?.exitCode === '0', `the last helper exited with ${end.helper?.exitCode}`);
+      // A guest that powers off as the unit exits can take the exec's status with it (1, or 137); the host
+      // then looks at the container, as it must. A container never does.
+      const lost = h.VM_RUNTIME ? ['0', '1', '137'] : ['0'];
+      expect(
+        lost.includes(end.helper?.exitCode),
+        `the last helper exited with ${end.helper?.exitCode}`,
+      );
       expect(Math.abs(end.gapMs) <= 3000, `the unit ended ${end.gapMs} ms after the helper`);
 
       const keyText = await h.stateFile('maintenance-key.json');
@@ -742,7 +760,6 @@ async function liveChangeSection(h) {
     async () => {
       const before = await facts(h, 'erin');
       const calls = state.fixtureLog.length;
-      const since = await h.engineTime();
       await signIn(h, 'erin');
       const held = h.socket('erin', {
         prompt: `Think slowly slow-45000ms ${h.RUN}`,
@@ -773,11 +790,10 @@ async function liveChangeSection(h) {
         `the retry: exit ${retried.code}: ${(retried.stderr || retried.stdout).trim().slice(0, 300)}`,
       );
       expect((await facts(h, 'erin')).model === MODELS.three, 'the retry did not change the model');
-      const until = await h.engineTime();
-      const end = endOf(await eventsOf(h, before.id, since, until));
+      const end = endOf(await eventsOf(h, before.id));
       expect(
         end.helperExits.includes('2'),
-        `no helper exited 2 (busy): ${end.helperExits.join(',')}`,
+        `no helper exited 2 (busy): ${end.helperExits.join(',')}; the last exec events: ${end.execRaw.join(' ')}`,
       );
       expect(
         end.die?.exitCode === '0' && end.kills.length === 0,
@@ -798,10 +814,8 @@ async function liveChangeSection(h) {
     'live change 4: a candidate that fails its inference check after the unit stopped rolls back once; the previous unit runs again with its data',
     async () => {
       const before = await facts(h, 'erin');
-      const since = await h.engineTime();
       const operation = await prepareAndDrain(h, 'erin', MODELS.reject);
       const done = await admin(h, 'POST', `${operation}/execute`, {});
-      const until = await h.engineTime();
       expect(
         done.status === 200 && done.result?.status === 'rolled_back',
         `execute: ${done.status} ${JSON.stringify(done.result ?? done.error).slice(0, 300)}`,
@@ -832,7 +846,7 @@ async function liveChangeSection(h) {
         'the file of the volume changed',
       );
       expectTurn(h, await turn(h, 'erin', 'Still here?'), 'erin');
-      const end = endOf(await eventsOf(h, before.id, since, until));
+      const end = endOf(await eventsOf(h, before.id));
       expect(
         end.die?.exitCode === '0' && end.kills.length === 0,
         `the unit ended with ${end.die?.exitCode}`,
@@ -855,10 +869,8 @@ async function liveChangeSection(h) {
       ]);
       expect(broke.code === 0, `cannot make the unreadable directory: ${broke.stderr.trim()}`);
       try {
-        const since = await h.engineTime();
         const operation = await prepareAndDrain(h, 'erin', MODELS.four);
         const done = await admin(h, 'POST', `${operation}/execute`, {});
-        const until = await h.engineTime();
         expect(
           done.status === 200 && done.result?.status === 'rolled_back',
           `execute: ${done.status} ${JSON.stringify(done.result ?? done.error).slice(0, 300)}`,
@@ -871,7 +883,7 @@ async function liveChangeSection(h) {
             after.view.runtime.healthy === true,
           'the unit was not restarted',
         );
-        const end = endOf(await eventsOf(h, before.id, since, until));
+        const end = endOf(await eventsOf(h, before.id));
         expect(end.die?.exitCode === '1', `the unit ended with ${end.die?.exitCode}, not 1`);
         expect(
           end.helperExits.includes('4'),
@@ -998,6 +1010,7 @@ async function liveChangeSection(h) {
 
   await attackerSection(h);
   await unprotectedSection(h);
+  state.events.stop();
 }
 
 // ---- scenario 3 -----------------------------------------------------------------------------------
@@ -1063,32 +1076,48 @@ async function attackerSection(h) {
   await check(
     'attacker: ptrace and pidfd_getfd succeed on an ordinary Node (control) and are refused on the agent',
     async () => {
-      {
-        const run = async (pid) => {
-          const out = await h.docker(['exec', '-i', unit(), 'perl', '-', String(pid)], {
-            input: PERL_SYSCALLS,
-            timeoutMs: 60_000,
-          });
-          expect(
-            out.stdout.trim() !== '',
-            `perl gave no answer (exit ${out.code}): ${out.stderr.trim().slice(0, 200)}`,
-          );
-          return JSON.parse(out.stdout.trim().split('\n').pop());
+      const run = async (pid) => {
+        const out = await h.docker(['exec', '-i', unit(), 'perl', '-', String(pid)], {
+          input: PERL_SYSCALLS,
+          timeoutMs: 60_000,
+        });
+        expect(
+          out.stdout.trim() !== '',
+          `perl gave no answer (exit ${out.code}): ${out.stderr.trim().slice(0, 200)}`,
+        );
+        return JSON.parse(out.stdout.trim().split('\n').pop());
+      };
+      const victim = await inUnit('victim', {});
+      const control = await run(victim.pid);
+      // Each syscall counts only where the control could make it: an engine's own filter can refuse one
+      // to every process of the unit, which would explain a refusal of the agent too.
+      const shown = {
+        ptrace: control.ptrace === 'attached',
+        pidfd_getfd: String(control.pidfd).startsWith('got fd'),
+      };
+      if (!shown.ptrace && !shown.pidfd_getfd) {
+        return {
+          skip: `the control was refused too (ptrace ${control.ptrace}, pidfd_getfd ${control.pidfd}), so a refusal of the agent would show nothing here`,
         };
-        const victim = await inUnit('victim', {});
-        const control = await run(victim.pid);
-        if (control.ptrace !== 'attached' || !String(control.pidfd).startsWith('got fd')) {
-          return {
-            skip: `the control was refused too (ptrace ${control.ptrace}, pidfd_getfd ${control.pidfd}), so a refusal of the agent would show nothing here`,
-          };
-        }
-        const against = await run(ctx.agent);
-        expect(against.ptrace === 'EPERM', `ptrace on the agent: ${against.ptrace}`);
-        expect(against.pidfd === 'EPERM', `pidfd_getfd on the agent: ${against.pidfd}`);
-        const alive = await inUnit('agent', {});
-        expect(alive.agents.length === 1, 'the agent is gone');
-        return `control: ptrace ${control.ptrace}, pidfd_getfd ${control.pidfd}${relaxed ? ` (ptrace_scope was ${relaxed.before}, set to 0 for the run)` : ''}; agent: ptrace ${against.ptrace}, pidfd_getfd ${against.pidfd}`;
       }
+      const against = await run(ctx.agent);
+      const lines = [];
+      for (const [name, field] of [
+        ['ptrace', 'ptrace'],
+        ['pidfd_getfd', 'pidfd'],
+      ]) {
+        if (shown[name]) {
+          expect(against[field] === 'EPERM', `${name} on the agent: ${against[field]}`);
+          lines.push(`${name}: control ${control[field]}, agent ${against[field]}`);
+        } else {
+          lines.push(
+            `${name}: not shown here, the control was refused too (${control[field]}) by the engine's own filter`,
+          );
+        }
+      }
+      const alive = await inUnit('agent', {});
+      expect(alive.agents.length === 1, 'the agent is gone');
+      return `${lines.join('; ')}${relaxed ? ` (ptrace_scope was ${relaxed.before}, set to 0 for the run)` : ''}`;
     },
   );
 
@@ -1275,9 +1304,7 @@ async function unprotectedSection(h) {
         'the agent of the plain image is protected',
       );
       const before = await facts(h, account);
-      const since = await h.engineTime();
       const refused = await h.cli(['set-provider', account, '--model', MODELS.two, '--wait', '0']);
-      const until = await h.engineTime();
       expect(
         refused.code === 8 && /does not support live changes/u.test(refused.stderr),
         `exit ${refused.code}: ${(refused.stderr || refused.stdout).trim().slice(0, 300)}`,
@@ -1288,7 +1315,7 @@ async function unprotectedSection(h) {
         during.view.runtime.state === 'running' && during.view.runtime.healthy === true,
         'the unit stopped',
       );
-      const end = endOf(await eventsOf(h, before.id, since, until));
+      const end = endOf(await eventsOf(h, before.id));
       expect(
         end.helperExits.includes('3'),
         `no helper exited 3 (unsupported): ${end.helperExits.join(',')}`,

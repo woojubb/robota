@@ -32,6 +32,7 @@ interface ISignedFields {
   leaseMs: number;
 }
 interface IEvent {
+  id?: string;
   action: string;
   exitCode?: string;
   signal?: string;
@@ -131,7 +132,7 @@ describe('reading the engine’s events of a unit', () => {
     JSON.stringify({
       Type: 'container',
       Action: action,
-      Actor: { Attributes: attributes },
+      Actor: { ID: 'unit-1', Attributes: attributes },
       timeNano: nanos,
     });
   const text = [
@@ -147,6 +148,7 @@ describe('reading the engine’s events of a unit', () => {
     const events = script.parseEvents(text);
     expect(events.map((e) => e.action)).toEqual(['exec_die', 'exec_die', 'die', 'destroy']);
     expect(events[2].exitCode).toBe('0');
+    expect(events.every((e) => e.id === 'unit-1')).toBe(true);
     expect(events[2].ms).toBe(5400);
   });
 

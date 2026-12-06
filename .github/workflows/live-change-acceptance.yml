@@ -1,6 +1,6 @@
 name: Live change acceptance
 # Temporary: runs the live model change acceptance on hosted runners, for both backends, and builds the
-# AMD64 images from this commit. Removed before the pull request is ready. Run marker: 2
+# AMD64 images from this commit. Removed before the pull request is ready. Run marker: 3
 on:
   push:
     branches: [test/live-model-change-acceptance]
@@ -16,8 +16,8 @@ jobs:
         include:
           - { backend: container, only: live-change }
           - { backend: vm, only: live-change }
-          - { backend: container, only: upgrade }
-          - { backend: vm, only: upgrade }
+          - { backend: container, only: '' }
+          - { backend: vm, only: '' }
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
