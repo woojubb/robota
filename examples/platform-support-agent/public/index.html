@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Kiln & Co. support: an AI agent that looks up products and orders and starts returns, running on the Robota platform."
+    />
+    <title>Kiln &amp; Co. support · an agent on Robota</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap bar-inner">
+        <a class="brand" href="/" aria-label="Kiln and Co. support, home">
+          <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 7h12l-1.4 11.2a2 2 0 0 1-2 1.8H9.4a2 2 0 0 1-2-1.8z" />
+            <path d="M18 9.5h1.2a2.3 2.3 0 0 1 0 4.6H17.5" />
+            <path d="M9 4.5c0 1 1 1 1 2M13 4.5c0 1 1 1 1 2" />
+          </svg>
+          <span>Kiln &amp; Co. <span class="brand-sub">support</span></span>
+        </a>
+        <a class="badge" href="#how"
+          >An agent on <span class="wide">the </span>Robota<span class="wide"> platform</span></a
+        >
+      </div>
+    </header>
+
+    <main class="wrap layout">
+      <section class="chat panel" aria-labelledby="chat-title">
+        <div class="chat-head">
+          <div>
+            <h1 id="chat-title">How can we help?</h1>
+            <p class="muted small">
+              Ask about products, stock, an order, shipping or a return. The assistant looks things
+              up itself.
+            </p>
+          </div>
+          <button type="button" class="ghost" id="new-chat" hidden>New conversation</button>
+        </div>
+
+        <div id="notice" class="notice" role="alert" hidden></div>
+
+        <ol id="messages" class="messages" aria-live="polite" aria-relevant="additions"></ol>
+
+        <div id="empty" class="empty">
+          <p class="empty-title">Try one of these</p>
+          <div id="suggestions" class="suggestions"></div>
+        </div>
+
+        <form id="composer" class="composer" novalidate>
+          <label for="message" class="sr-only">Your message</label>
+          <textarea
+            id="message"
+            rows="2"
+            placeholder="Write a message…"
+            aria-describedby="composer-hint"
+            disabled
+          ></textarea>
+          <div class="composer-row">
+            <span id="composer-hint" class="muted small"
+              >Enter to send · Shift Enter for a new line</span
+            >
+            <span id="count" class="count small"></span>
+            <button type="submit" id="send" class="primary" disabled>Send</button>
+          </div>
+        </form>
+      </section>
+
+      <aside class="side">
+        <section class="panel" aria-labelledby="samples-title">
+          <h2 id="samples-title">Sample orders</h2>
+          <p class="muted small">
+            This shop is made up. Use these to try the order tools; the assistant asks for both the
+            number and the email.
+          </p>
+          <ul id="samples" class="samples"></ul>
+        </section>
+
+        <section class="panel how" id="how" aria-labelledby="how-title">
+          <h2 id="how-title">How it works</h2>
+          <ol class="flow">
+            <li>
+              <strong>The platform runs the agent.</strong>
+              <span
+                >This site sends your message, the agent's instructions and its tools to a project
+                on the Robota platform. The agent decides what to look up.</span
+              >
+            </li>
+            <li>
+              <strong>Catalog tools over MCP.</strong>
+              <span
+                >Products, stock and policies come from the shop's own MCP server. The platform
+                connects to it and calls those tools itself.</span
+              >
+            </li>
+            <li>
+              <strong>Order tools stay with the shop.</strong>
+              <span
+                >For orders the run waits: this site's server looks the order up in its own records
+                and hands back only the result.</span
+              >
+            </li>
+            <li>
+              <strong>You approve changes.</strong>
+              <span
+                >A tool that changes something, like starting a return, waits for you to approve it
+                on this page before it runs.</span
+              >
+            </li>
+          </ol>
+          <div class="quota" id="quota" hidden>
+            <div class="quota-head">
+              <span>Shared demo quota today</span>
+              <span id="quota-text" class="muted"></span>
+            </div>
+            <div
+              class="meter"
+              role="meter"
+              id="quota-meter"
+              aria-label="Shared demo quota used today"
+              aria-valuemin="0"
+            >
+              <span id="quota-fill"></span>
+            </div>
+          </div>
+          <p class="links">
+            <a href="https://console.robota.io">Build your own agent</a>
+            <a href="https://github.com/woojubb/robota/tree/main/examples/platform-support-agent"
+              >Read this site's source</a
+            >
+          </p>
+        </section>
+      </aside>
+    </main>
+
+    <footer class="wrap foot muted">
+      Messages are sent to a language model through the Robota platform. Do not share anything
+      secret.
+    </footer>
+  </body>
+</html>

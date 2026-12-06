@@ -1,10 +1,17 @@
 /**
- * The four calls this site makes to the Robota platform, written against its public HTTP contract with
- * plain `fetch`: a project key in the `authorization` header and JSON bodies. Nothing else is needed to build
- * on the platform, which is the point of this example.
+ * The calls this site makes to the Robota platform, written against its public HTTP contract with plain
+ * `fetch`: a project key in the `authorization` header and JSON bodies. No SDK is needed to build an
+ * agent product on the platform.
  */
 
-export type TRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+export type TRunStatus =
+  'queued' | 'running' | 'requires_action' | 'succeeded' | 'failed' | 'cancelled';
+
+export interface IToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
 
 export interface IPlatformRun {
   id: string;
@@ -12,10 +19,14 @@ export interface IPlatformRun {
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
-  result?: { output?: unknown };
-  /** Why a settled run did not succeed: `failed`, `unavailable` or `interrupted`. */
+  result?: { output?: unknown; modelCalls?: number };
   error?: { code: string; message: string; reason?: string };
   usage?: { units: number; status: 'reported' | 'unknown' };
+  /** The agent's work so far: messages, tool calls and tool results. */
+  steps?: unknown[];
+  /** While `requires_action`: the agent's calls to this site's tools, and when the wait ends. */
+  action?: { id: string; request: { toolCalls?: IToolCall[] }; expiresAt: string };
+  previousRunId?: string;
 }
 
 export interface IPlatformUsage {
@@ -38,9 +49,14 @@ export class PlatformError extends Error {
 
 export interface IPlatform {
   /** Idempotent: the same id and body return the original run instead of starting another. */
-  putRun(id: string, body: { capability: string; request: unknown }): Promise<IPlatformRun>;
-  /** With `waitSeconds`, the platform holds the reply until the run settles or the wait ends. */
+  putRun(
+    id: string,
+    body: { capability: string; request: unknown; previousRunId?: string },
+  ): Promise<IPlatformRun>;
+  /** With `waitSeconds`, the platform holds the reply until the run changes or the wait ends. */
   getRun(id: string, waitSeconds: number): Promise<IPlatformRun>;
+  /** Hand the results of the agent's tool calls back, for the action it is waiting on. */
+  answerRun(id: string, actionId: string, answer: unknown): Promise<IPlatformRun>;
   cancelRun(id: string): Promise<IPlatformRun>;
   usage(): Promise<IPlatformUsage>;
 }
@@ -83,6 +99,8 @@ export function createPlatform(options: {
     putRun: (id, body) => call('PUT', runPath(id), body),
     getRun: (id, waitSeconds) =>
       call('GET', waitSeconds > 0 ? `${runPath(id)}?wait=${waitSeconds}` : runPath(id)),
+    answerRun: (id, actionId, answer) =>
+      call('POST', `${runPath(id)}/answer`, { actionId, answer }),
     cancelRun: (id) => call('POST', `${runPath(id)}/cancel`),
     usage: () => call('GET', '/v1/usage'),
   };

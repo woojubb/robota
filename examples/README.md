@@ -5,18 +5,18 @@ servers, bots, scripts and focused single-capability demos.
 
 ## Examples
 
-| Directory                                            | Stack                 | Highlights                                                             |
-| ---------------------------------------------------- | --------------------- | ---------------------------------------------------------------------- |
-| [`nextjs/`](./nextjs/)                               | Next.js 15 App Router | SSE streaming chat, React client                                       |
-| [`express/`](./express/)                             | Express 4             | Custom Zod tools (`calculate`, `get_current_time`), SSE                |
-| [`cli/`](./cli/)                                     | Node.js script        | `createQuery`, stdout streaming, prompt from argv or stdin             |
-| [`slack-bot/`](./slack-bot/)                         | @slack/bolt           | Socket Mode, reply streamed into a thread message                      |
-| [`github-pr-reviewer/`](./github-pr-reviewer/)       | @octokit/rest         | `createQuery`, GitHub Actions workflow, PR diff review                 |
-| [`websocket-chat/`](./websocket-chat/)               | ws                    | Per-client sessions, real-time streaming, abort support                |
-| [`batch-processor/`](./batch-processor/)             | p-limit               | Parallel `createQuery`, concurrency control, JSON reporting            |
-| [`telegram-bot/`](./telegram-bot/)                   | grammy                | Per-chat sessions resumed with `resumeSessionId`, session store        |
-| [`discord-bot/`](./discord-bot/)                     | discord.js v14        | Slash commands, deferred replies, response chunking                    |
-| [`platform-writing-desk/`](./platform-writing-desk/) | Cloudflare Worker     | A live site built on the Robota platform's HTTP API with a project key |
+| Directory                                              | Stack                 | Highlights                                                                            |
+| ------------------------------------------------------ | --------------------- | ------------------------------------------------------------------------------------- |
+| [`nextjs/`](./nextjs/)                                 | Next.js 15 App Router | SSE streaming chat, React client                                                      |
+| [`express/`](./express/)                               | Express 4             | Custom Zod tools (`calculate`, `get_current_time`), SSE                               |
+| [`cli/`](./cli/)                                       | Node.js script        | `createQuery`, stdout streaming, prompt from argv or stdin                            |
+| [`slack-bot/`](./slack-bot/)                           | @slack/bolt           | Socket Mode, reply streamed into a thread message                                     |
+| [`github-pr-reviewer/`](./github-pr-reviewer/)         | @octokit/rest         | `createQuery`, GitHub Actions workflow, PR diff review                                |
+| [`websocket-chat/`](./websocket-chat/)                 | ws                    | Per-client sessions, real-time streaming, abort support                               |
+| [`batch-processor/`](./batch-processor/)               | p-limit               | Parallel `createQuery`, concurrency control, JSON reporting                           |
+| [`telegram-bot/`](./telegram-bot/)                     | grammy                | Per-chat sessions resumed with `resumeSessionId`, session store                       |
+| [`discord-bot/`](./discord-bot/)                       | discord.js v14        | Slash commands, deferred replies, response chunking                                   |
+| [`platform-support-agent/`](./platform-support-agent/) | Cloudflare Worker     | A live agent product on the Robota platform: function tools, an MCP server, approvals |
 
 ## Capability examples
 

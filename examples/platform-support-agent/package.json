@@ -1,9 +1,9 @@
 {
-  "name": "robota-example-platform-writing-desk",
+  "name": "robota-example-platform-support-agent",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A writing tool deployed as a Cloudflare Worker that runs every request through a Robota platform project",
+  "description": "A shop's support agent deployed as a Cloudflare Worker: the agent runs on the Robota platform and calls the shop's own tools",
   "scripts": {
     "dev": "npx wrangler@4 dev",
     "deploy": "npx wrangler@4 deploy",
