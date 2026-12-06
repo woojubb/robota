@@ -33,6 +33,7 @@ interface ISignedFields {
 }
 interface IEvent {
   id?: string;
+  execId?: string;
   action: string;
   exitCode?: string;
   signal?: string;
@@ -47,6 +48,7 @@ interface IScript {
     die?: IEvent;
     kills: IEvent[];
     helper?: IEvent;
+    helperMs?: number;
     helperExits: Array<string | undefined>;
     gapMs?: number;
   };
@@ -152,13 +154,26 @@ describe('reading the engine’s events of a unit', () => {
     expect(events[2].ms).toBe(5400);
   });
 
-  it('says how the unit ended: its status, whether the engine signalled it, and the helper before it', () => {
-    const end = script.endOf(script.parseEvents(text));
+  it('says how the unit ended: its status, whether the engine signalled it, and the host’s helper before it, not the health check', () => {
+    const withCommands = [
+      text,
+      event('exec_start: node -e health', 4_000_000_000, { execID: 'h' }),
+      event(
+        'exec_start: node -e const r = process.env.PERSONAL_AGENT_MAINTENANCE_REQUEST;',
+        4_300_000_000,
+        { execID: 'b' },
+      ),
+      // The health check fails once the listeners are closed, and it is the last exec to end.
+      event('exec_die', 5_300_000_000, { exitCode: '1', execID: 'h' }),
+    ].join('\n');
+    const end = script.endOf(script.parseEvents(withCommands));
     expect(end.die?.exitCode).toBe('0');
     expect(end.kills).toEqual([]);
-    expect(end.helper?.ms).toBe(5000);
+    expect(end.helper?.execId).toBe('b');
+    expect(end.helper?.exitCode).toBe('0');
+    expect(end.helperMs).toBe(700);
     expect(end.gapMs).toBe(400);
-    expect(end.helperExits).toEqual(['0', '0']);
+    expect(end.helperExits).toEqual(['0']);
     const killed = script.endOf(
       script.parseEvents(
         [

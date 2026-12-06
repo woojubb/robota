@@ -143,12 +143,21 @@ export function parseEvents(text) {
 export function endOf(events) {
   const die = events.filter((event) => event.action === 'die').at(-1);
   const kills = events.filter((event) => event.action === 'kill');
-  const execs = events.filter((event) => event.action.startsWith('exec_die'));
+  // The unit's own health check is an exec too (and fails once its listeners are closed): only the execs
+  // that carry a maintenance request are the host's helpers.
+  const started = new Map(
+    events
+      .filter((event) => event.action.startsWith('exec_start'))
+      .map((event) => [event.execId, event]),
+  );
+  const execs = events
+    .filter((event) => event.action.startsWith('exec_die'))
+    .filter((event) =>
+      (started.get(event.execId)?.action ?? '').includes('PERSONAL_AGENT_MAINTENANCE_REQUEST'),
+    );
   const helper =
     die === undefined ? undefined : execs.filter((event) => event.ms <= die.ms + 1000).at(-1);
-  const began =
-    helper &&
-    events.find((event) => event.action.startsWith('exec_start') && event.execId === helper.execId);
+  const began = helper && started.get(helper.execId);
   return {
     die,
     kills,
@@ -726,12 +735,14 @@ async function liveChangeSection(h) {
       const end = endOf(await eventsOf(h, before.id));
       expect(end.die?.exitCode === '0', `the unit's container ended with ${end.die?.exitCode}`);
       expect(end.kills.length === 0, `the engine signalled the unit ${end.kills.length} time(s)`);
-      // The unit exits within a quiet interval of the helper hanging up, so the engine may take the exec's
-      // status with the container (1, or 137): the host never counts that as success, it looks at the
-      // container, and the unit's own exit status and the missing engine kill are what is asserted above.
+      // The unit exits within a quiet interval of the helper hanging up. On the vm backend a guest that
+      // powers off as the unit exits can take the exec's status with it (1, or 137); the host never counts
+      // that as success, it looks at the container, and the unit's own exit status and the missing engine
+      // kill are what is asserted above. A container keeps the status.
+      const kept = h.VM_RUNTIME ? ['0', '1', '137'] : ['0'];
       expect(
-        ['0', '1', '137'].includes(end.helper?.exitCode),
-        `the last helper exited with ${end.helper?.exitCode}`,
+        kept.includes(end.helper?.exitCode),
+        `the stop's helper exited with ${end.helper?.exitCode}`,
       );
       expect(Math.abs(end.gapMs) <= 3000, `the unit ended ${end.gapMs} ms after the helper`);
 
