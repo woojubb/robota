@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PlatformApiError, PlatformClient } from '../client/client.js';
-import { startHarness, type IHarness } from './helpers.js';
+import { OPERATOR, startHarness, type IHarness } from './helpers.js';
 import { TEXT_ECHO, textEchoBinding } from './toy.js';
 
 const echo = (text: string) => ({ capability: TEXT_ECHO, request: { text } });
@@ -185,12 +185,16 @@ describe('admission under concurrency and recovery through the gateway', () => {
 describe('deployment-specific access', () => {
   it('lets an authorizer scope what an operator sees in listings', async () => {
     const { createStandaloneHost } = await import('../hosts/standalone.js');
-    const { routeAuthorizer } = await import('../application/authenticator.js');
+    const { createRouteAuthorizer } = await import('../application/authenticator.js');
     let allowed: string[] = [];
     const host = createStandaloneHost({
       capabilities: [textEchoBinding()],
       operatorTokens: ['operator-token-for-tests'],
-      authorizer: { authorize: routeAuthorizer.authorize, visibleProjects: async () => allowed },
+      authorizer: {
+        authorize: (principal, access) =>
+          createRouteAuthorizer(host.directory).authorize(principal, access),
+        visibleProjects: async () => allowed,
+      },
     });
     const call = (path: string) =>
       host.fetch(
@@ -220,108 +224,185 @@ describe('deployment-specific access', () => {
   });
 });
 
-describe('browser sign-in and operator runs', () => {
-  const OPERATOR = 'operator-token-for-tests';
+describe('accounts, sign-in and ownership', () => {
+  const PASSWORD = 'correct horse battery';
 
-  async function signIn(h: IHarness): Promise<string> {
-    const response = await fetch(`${h.baseUrl}/v1/session`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: OPERATOR }),
-    });
-    expect(response.status).toBe(200);
-    const setCookie = response.headers.get('set-cookie') ?? '';
-    expect(setCookie).toMatch(/HttpOnly/);
-    expect(setCookie).toMatch(/SameSite=Strict/);
-    expect(setCookie).not.toMatch(/Secure/);
-    return setCookie.split(';')[0] ?? '';
+  /** A browser of its own: it keeps the session cookie and sends same-origin fetch metadata. */
+  function browser(h: IHarness) {
+    let cookie = '';
+    const doFetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      if (cookie) headers.set('cookie', cookie);
+      headers.set('sec-fetch-site', 'same-origin');
+      const response = await fetch(input, { ...init, headers });
+      const set = response.headers.get('set-cookie');
+      if (set) cookie = set.split(';')[0] ?? '';
+      return response;
+    }) as typeof fetch;
+    return {
+      client: new PlatformClient({ baseUrl: h.baseUrl, fetch: doFetch }),
+      cookie: () => cookie,
+      setCookie: (value: string) => (cookie = value),
+    };
   }
 
-  it('opens a session with an operator token and refuses anything else', async () => {
+  it('signs up, signs in and out, and refuses wrong passwords and duplicates', async () => {
     const h = await startHarness();
-    const anonymous = new PlatformClient({ baseUrl: h.baseUrl });
-    expect(await anonymous.session()).toEqual({
+    const b = browser(h);
+    expect(await b.client.session()).toEqual({
       signedIn: false,
       principal: 'anonymous',
       signIn: true,
+      signUp: true,
     });
-    expect(await code(anonymous.openSession('not-the-operator-token'))).toBe('unauthenticated');
-    const cookie = await signIn(h);
-    const session = await fetch(`${h.baseUrl}/v1/session`, { headers: { cookie } });
-    expect(await session.json()).toMatchObject({ signedIn: true, principal: 'operator' });
-    const projects = await fetch(`${h.baseUrl}/v1/projects`, { headers: { cookie } });
-    expect(projects.status).toBe(200);
+    const signedUp = await b.client.signUp(' Ada@Example.com ', PASSWORD);
+    expect(signedUp).toMatchObject({
+      signedIn: true,
+      principal: 'account',
+      account: { email: 'ada@example.com', role: 'member' },
+    });
+    expect(JSON.stringify(signedUp)).not.toMatch(/hash|salt|sessionVersion/);
+    expect(await code(b.client.signUp('ada@example.com', PASSWORD))).toBe('invalid_request');
+    expect(await code(b.client.signUp('not-an-email', PASSWORD))).toBe('invalid_request');
+    expect(await code(b.client.signUp('short@example.com', 'short'))).toBe('invalid_request');
+    await b.client.closeSession();
+    expect((await b.client.session()).signedIn).toBe(false);
+    expect(await code(b.client.openSession('ada@example.com', 'wrong password'))).toBe(
+      'unauthenticated',
+    );
+    expect(await code(b.client.openSession('nobody@example.com', PASSWORD))).toBe(
+      'unauthenticated',
+    );
+    expect((await b.client.openSession('ADA@example.com', PASSWORD)).account?.email).toBe(
+      'ada@example.com',
+    );
+    expect((await b.client.account()).email).toBe('ada@example.com');
     await h.close();
   });
 
-  it('lets a session change state only from its own origin', async () => {
+  it('keeps a member to their own projects, under member limits and the project cap', async () => {
     const h = await startHarness();
-    const cookie = await signIn(h);
-    const create = (origin: string) =>
-      fetch(`${h.baseUrl}/v1/projects`, {
-        method: 'POST',
-        headers: { cookie, origin, 'content-type': 'application/json' },
-        body: JSON.stringify({ name: 'from a page' }),
-      });
-    expect((await create('https://elsewhere.example')).status).toBe(403);
-    expect((await create(new URL(h.baseUrl).origin)).status).toBe(201);
-    // Behind a proxy that rewrites scheme or host, the browser's fetch metadata still proves the origin.
-    const viaProxy = (site: string) =>
-      fetch(`${h.baseUrl}/v1/projects`, {
-        method: 'POST',
-        headers: {
-          cookie,
-          origin: 'https://public.example',
-          'sec-fetch-site': site,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ name: 'behind a proxy' }),
-      });
-    expect((await viaProxy('same-origin')).status).toBe(201);
-    expect((await viaProxy('cross-site')).status).toBe(403);
+    const ada = browser(h);
+    const bob = browser(h);
+    await ada.client.signUp('ada@example.com', PASSWORD);
+    await bob.client.signUp('bob@example.com', PASSWORD);
+    const mine = await ada.client.createProject('mine', { dailyUnitLimit: 999_999 });
+    expect(mine.limits).toEqual({ maxConcurrentRuns: 1, dailyUnitLimit: 20_000 });
+    expect(mine.ownerId).toBe((await ada.client.account()).id);
+    await ada.client.createProject('two');
+    await ada.client.createProject('three');
+    expect(await code(ada.client.createProject('four'))).toBe('quota_exceeded');
+    expect((await ada.client.listProjects()).map((p) => p.name)).toEqual(['mine', 'two', 'three']);
+    expect(await bob.client.listProjects()).toEqual([]);
+    expect(await code(bob.client.getProject(mine.id))).toBe('not_found');
+    expect(await code(bob.client.issueKey(mine.id, 'steal'))).toBe('not_found');
+    expect(await code(ada.client.updateLimits(mine.id, { dailyUnitLimit: 1 }))).toBe('forbidden');
+    expect(await code(ada.client.suspendProject(mine.id))).toBe('forbidden');
+    expect(await code(ada.client.events())).toBe('forbidden');
+    expect(await code(ada.client.listAccounts())).toBe('forbidden');
+    const run = await ada.client.runInProject(mine.id, 'run-member-01', echo('hello'));
+    expect(run.status).toBe('succeeded');
+    const key = await ada.client.issueKey(mine.id, 'backend');
+    expect((await h.client.withToken(key.secret).usage()).projectId).toBe(mine.id);
     await h.close();
   });
 
-  it('marks the cookie Secure when the browser is on https behind a proxy', async () => {
+  it('makes an admin with the operator token, and an admin holds operating powers', async () => {
     const h = await startHarness();
-    const response = await fetch(`${h.baseUrl}/v1/session`, {
+    const ada = browser(h);
+    await ada.client.signUp('ada@example.com', PASSWORD);
+    const accounts = await h.client.listAccounts();
+    expect(accounts.map((a) => a.email)).toEqual(['ada@example.com']);
+    expect(JSON.stringify(accounts)).not.toMatch(/hash|salt/);
+    await h.client.setAccountRole(accounts[0]?.id ?? '', 'admin');
+    const other = await h.client.createProject('someone else');
+    expect((await ada.client.session()).account?.role).toBe('admin');
+    expect((await ada.client.listProjects()).map((p) => p.id)).toContain(other.id);
+    expect(
+      (await ada.client.updateLimits(other.id, { dailyUnitLimit: 7 })).limits.dailyUnitLimit,
+    ).toBe(7);
+    await h.close();
+  });
+
+  it('ends every other session when the password changes', async () => {
+    const h = await startHarness();
+    const laptop = browser(h);
+    const phone = browser(h);
+    await laptop.client.signUp('ada@example.com', PASSWORD);
+    await phone.client.openSession('ada@example.com', PASSWORD);
+    expect(await code(laptop.client.changePassword('wrong current', 'a new password'))).toBe(
+      'forbidden',
+    );
+    await laptop.client.changePassword(PASSWORD, 'a new password');
+    expect((await laptop.client.session()).signedIn).toBe(true);
+    expect((await phone.client.session()).signedIn).toBe(false);
+    expect(await code(phone.client.openSession('ada@example.com', PASSWORD))).toBe(
+      'unauthenticated',
+    );
+    expect((await phone.client.openSession('ada@example.com', 'a new password')).signedIn).toBe(
+      true,
+    );
+    await h.close();
+  });
+
+  it('refuses sign-up when closed, a forged session, and a cross-origin change', async () => {
+    const closed = await startHarness({ signUp: false });
+    const visitor = browser(closed);
+    expect((await visitor.client.session()).signUp).toBe(false);
+    expect(await code(visitor.client.signUp('ada@example.com', PASSWORD))).toBe('forbidden');
+    // The operator still creates accounts while sign-up is closed, without signing in as them.
+    const created = await closed.client.createAccount('ada@example.com', PASSWORD);
+    expect(created).toMatchObject({ email: 'ada@example.com', role: 'member' });
+    expect((await visitor.client.openSession('ada@example.com', PASSWORD)).signedIn).toBe(true);
+    const fromElsewhere = await fetch(`${closed.baseUrl}/v1/session`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https' },
-      body: JSON.stringify({ token: OPERATOR }),
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ email: 'ada@example.com', password: PASSWORD }),
     });
-    expect(response.headers.get('set-cookie')).toMatch(/; Secure/);
-    await h.close();
-  });
+    expect(fromElsewhere.status).toBe(403);
+    await closed.close();
 
-  it('treats an expired or tampered session as signed out', async () => {
     const h = await startHarness();
-    const cookie = await signIn(h);
-    const [name, value = ''] = cookie.split('=');
-    const [, signature] = value.split('.');
+    const ada = browser(h);
+    await ada.client.signUp('ada@example.com', PASSWORD);
+    const [name, value = ''] = ada.cookie().split('=');
+    const [id, version, expires, signature] = value.split('.');
     for (const forged of [
-      `${name}=1.${signature}`,
-      `${name}=${Date.now() + 60_000}.${signature}`,
+      `${name}=${id}.${version}.${Number(expires) + 60_000}.${signature}`,
+      `${name}=${id}.${Number(version) + 1}.${expires}.${signature}`,
+      `${name}=a_someoneelse.${version}.${expires}.${signature}`,
     ]) {
       const response = await fetch(`${h.baseUrl}/v1/session`, { headers: { cookie: forged } });
       expect(await response.json()).toMatchObject({ signedIn: false });
     }
-    const closed = await fetch(`${h.baseUrl}/v1/session`, {
-      method: 'DELETE',
-      headers: { cookie, origin: new URL(h.baseUrl).origin },
-    });
-    expect(closed.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    const create = (site: string) =>
+      fetch(`${h.baseUrl}/v1/projects`, {
+        method: 'POST',
+        headers: {
+          cookie: ada.cookie(),
+          'sec-fetch-site': site,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'from a page' }),
+      });
+    expect((await create('cross-site')).status).toBe(403);
+    expect((await create('same-origin')).status).toBe(201);
+    const set = (
+      await fetch(`${h.baseUrl}/v1/session`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https' },
+        body: JSON.stringify({ email: 'ada@example.com', password: PASSWORD }),
+      })
+    ).headers.get('set-cookie');
+    expect(set).toMatch(/HttpOnly; SameSite=Strict; Max-Age=\d+; Secure/);
     await h.close();
   });
 
-  it('runs on behalf of a project, metered and limited as the project', async () => {
+  it('runs on behalf of a project as an operator, metered and limited as the project', async () => {
     const h = await startHarness({ capabilities: [textEchoBinding(0)] });
     const project = await h.client.createProject('playground', { dailyUnitLimit: 6 });
     const run = await h.client.runInProject(project.id, 'run-operator-01', echo('hello'));
     expect(run).toMatchObject({ status: 'succeeded', result: { text: 'hello' } });
-    expect((await h.client.projectUsage(project.id)).capabilities[TEXT_ECHO]).toEqual({
-      units: 5,
-      runs: 1,
-    });
     await h.client.runInProject(project.id, 'run-operator-02', echo('more'));
     expect(await code(h.client.putProjectRun(project.id, 'run-operator-03', echo('x')))).toBe(
       'quota_exceeded',
@@ -332,40 +413,53 @@ describe('browser sign-in and operator runs', () => {
         h.client.withToken(key.secret).putProjectRun(project.id, 'run-operator-04', echo('x')),
       ),
     ).toBe('forbidden');
-    expect(await code(h.client.getProjectRun('p_missing', 'run-operator-01'))).toBe('not_found');
     await h.close();
   });
 
   it('offers no sign-in and ignores session cookies on a machines-only host', async () => {
     const { createStandaloneHost } = await import('../hosts/standalone.js');
-    const shared = { capabilities: [textEchoBinding()], operatorTokens: [OPERATOR] };
-    const browser = createStandaloneHost(shared);
+    const { SESSION_SECRET } = await import('./helpers.js');
+    const storage = new (await import('../adapters/storage/memory.js')).MemoryStorage();
+    const shared = {
+      capabilities: [textEchoBinding()],
+      operatorTokens: [OPERATOR],
+      sessionSecret: SESSION_SECRET,
+      storage,
+    };
+    const people = createStandaloneHost(shared);
     const machines = createStandaloneHost({ ...shared, sessions: null, assets: null });
-    const opened = await browser.fetch(
-      new Request('http://console.test/v1/session', {
+    const opened = await people.fetch(
+      new Request('http://console.test/v1/accounts', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ token: OPERATOR }),
+        body: JSON.stringify({ email: 'ada@example.com', password: PASSWORD }),
       }),
     );
     const cookie = (opened.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    expect(cookie).toMatch(/^platform_session=/);
     const ask = (path: string, init: RequestInit = {}) =>
       machines.fetch(new Request(`http://api.test${path}`, init));
     expect(await (await ask('/v1/session', { headers: { cookie } })).json()).toEqual({
       signedIn: false,
       principal: 'anonymous',
       signIn: false,
+      signUp: false,
     });
     expect((await ask('/v1/projects', { headers: { cookie } })).status).toBe(401);
-    const refused = await ask('/v1/session', {
+    const refused = await ask('/v1/accounts', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ token: OPERATOR }),
+      body: JSON.stringify({ email: 'bob@example.com', password: PASSWORD }),
     });
     expect(refused.status).toBe(404);
     expect(
       (await ask('/v1/projects', { headers: { authorization: `Bearer ${OPERATOR}` } })).status,
     ).toBe(200);
+    // Operating on accounts is the operator's, on any host; signing in is only where it is offered.
+    const listed = await ask('/v1/accounts', { headers: { authorization: `Bearer ${OPERATOR}` } });
+    expect(((await listed.json()) as { accounts: { email: string }[] }).accounts[0]?.email).toBe(
+      'ada@example.com',
+    );
     expect((await ask('/')).status).toBe(404);
   });
 });

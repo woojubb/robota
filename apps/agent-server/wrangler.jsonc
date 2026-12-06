@@ -35,11 +35,12 @@
   // Recovery: dispatch lost runs again and settle abandoned ones.
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
-  // Secrets: OPERATOR_TOKENS, GATEWAY_TOKEN, EXECUTOR_TOKEN, DISPATCH_TOKEN, PROVIDER_API_KEY.
+  // Secrets: OPERATOR_TOKENS, GATEWAY_TOKEN, EXECUTOR_TOKEN, DISPATCH_TOKEN, PROVIDER_API_KEY, SESSION_SECRET.
   "vars": {
     "MODELS": "anthropic/claude-haiku-5.5",
     "PROVIDER_BASE_URL": "https://ai-gateway.vercel.sh/v1",
     "API_HOST": "api.robota.io",
     "CONSOLE_HOST": "console.robota.io",
+    "SIGN_UP": "open",
   },
 }

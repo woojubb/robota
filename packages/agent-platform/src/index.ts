@@ -3,7 +3,7 @@
  * is in `@robota-sdk/agent-platform/node`, and a browser caller needs only `/client`.
  */
 export * from './contracts/index.js';
-export { DEFAULT_LIMITS } from './contracts/defaults.js';
+export { DEFAULT_LIMITS, MEMBER_LIMITS } from './contracts/defaults.js';
 export { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from './contracts/internal.js';
 export {
   parseCreateProject,
@@ -17,6 +17,7 @@ export { systemClock, type TClock } from './kernel/clock.js';
 export type { ICapability, ICapabilityContext } from './domain/capability.js';
 export {
   RECORD_SCHEMA_VERSION,
+  type IAccount,
   type IApiKey,
   type IDayTotals,
   type IProject,
@@ -26,7 +27,8 @@ export {
 export { UNKNOWN_USAGE, type ISettlement } from './domain/run.js';
 
 export { projectLimitsPolicy } from './application/admission.js';
-export { KeyAuthenticator, routeAuthorizer } from './application/authenticator.js';
+export { KeyAuthenticator, createRouteAuthorizer, isAdmin } from './application/authenticator.js';
+export { Accounts, normalizeEmail } from './application/accounts.js';
 export { CapabilityRegistry } from './application/capabilities/registry.js';
 export { Directory } from './application/directory.js';
 export { Ledger, type ILedgerOptions } from './application/ledger.js';
@@ -36,6 +38,8 @@ export {
   defineBinding,
   offerOf,
   type IAccess,
+  type IAccountRecords,
+  type IAccountsOptions,
   type IAdmissionInput,
   type IAdmissionPolicy,
   type IAuthenticator,
@@ -59,6 +63,8 @@ export {
 export { RunService, type IRunServiceDeps } from './application/run-service.js';
 export { RunWorker, type IRunWorkerConfig } from './application/run-worker.js';
 export type {
+  IAccounts,
+  IAccountState,
   IAdmitInput,
   IDayUsage,
   IDirectory,

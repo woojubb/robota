@@ -143,15 +143,17 @@ describe('image entrypoint', () => {
     const dockerfile = await readFile(resolve(IMAGE_DIR, 'Dockerfile'), 'utf8');
     const start = dockerfile.indexOf('personal-agent-entrypoint\n#!/bin/sh');
     const script = dockerfile.slice(start, dockerfile.indexOf('\nEOF', start));
+    // Every start names the execute-only Node, since the program's own launcher line would find another.
+    expect(script).toContain('agent_node=/opt/personal-agent-node');
     const branch =
-      'if [ -n "${PERSONAL_AGENT_INGRESS_ADDR:-}" ]; then node /opt/personal-agent-ingress.mjs & fi';
+      'if [ -n "${PERSONAL_AGENT_INGRESS_ADDR:-}" ]; then "$agent_node" /opt/personal-agent-ingress.mjs & fi';
     expect(script).toContain(branch);
     // The host sets a static unit address, and the standalone agent still starts on loopback.
     expect(script.indexOf(branch)).toBeLessThan(
-      script.indexOf('exec personal-agent start --server'),
+      script.indexOf('exec "$agent_node" "$agent_program" start --server'),
     );
     expect(script).toContain(
-      'if [ -n "${PERSONAL_AGENT_PUBLIC_URL:-}" ]; then exec personal-agent start --server; fi\nexec personal-agent start',
+      'if [ -n "${PERSONAL_AGENT_PUBLIC_URL:-}" ]; then exec "$agent_node" "$agent_program" start --server; fi\nexec "$agent_node" "$agent_program" start',
     );
     expect(dockerfile).toContain('/opt/personal-agent-ingress.mjs');
   });

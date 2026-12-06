@@ -25,6 +25,10 @@ export interface IEnv {
   PROVIDER_BASE_URL: string;
   /** Comma-separated; the first is the default. */
   MODELS: string;
+  /** Signs account sessions (at least 32 characters); without it the console offers no sign-in. */
+  SESSION_SECRET?: string;
+  /** `open` (default) lets anyone sign up; `closed` leaves account creation to operators. */
+  SIGN_UP?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -45,7 +49,7 @@ function roleOf(request: Request, env: IEnv): TRole | undefined {
 const DATA_HOST = 'platform-data.internal';
 const DATA_URL = `http://${DATA_HOST}/`;
 const EXECUTOR_URL = 'http://executor.internal/';
-const CONSOLE_TITLE = 'Robota server console';
+const CONSOLE_TITLE = 'Robota Platform';
 
 /** Without these the gateway refuses to serve rather than run half-configured. */
 const REQUIRED = [
@@ -80,6 +84,7 @@ export class PlatformData extends DurableObject<IEnv> {
     this.host = createDurableObjectDataHost(ctx.storage, {
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
+      accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
       report,
     });
   }
@@ -125,7 +130,9 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     // The executor holds the credential; a run it cannot serve settles as `unavailable`.
     capabilities: [agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true)],
     operatorTokens: list(env.OPERATOR_TOKENS),
+    ...(env.SESSION_SECRET ? { sessionSecret: env.SESSION_SECRET } : {}),
     consoleTitle: CONSOLE_TITLE,
+    ...(env.API_HOST ? { consoleApiUrl: `https://${env.API_HOST}` } : {}),
     // Machines get no console and no sign-in; people get no key-based run API.
     ...(role === 'api' ? { sessions: null, assets: null } : {}),
     ...(role === 'console' ? { routes: { runs: false } } : {}),

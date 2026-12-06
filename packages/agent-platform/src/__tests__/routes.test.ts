@@ -24,8 +24,10 @@ describe('route table', () => {
 
   it('declares who may call every route', () => {
     for (const route of Object.values(ROUTES))
-      expect(['none', 'operator', 'project']).toContain(route.auth);
+      expect(['none', 'operator', 'account', 'project']).toContain(route.auth);
     expect(ROUTES.runPut.auth).toBe('project');
-    expect(ROUTES.projectCreate.auth).toBe('operator');
+    expect(ROUTES.projectCreate.auth).toBe('account');
+    expect(ROUTES.projectSetLimits.auth).toBe('operator');
+    expect(ROUTES.accountSetRole.auth).toBe('operator');
   });
 });

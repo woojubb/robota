@@ -15,7 +15,7 @@ const report = (error: unknown, context: string): void => {
   console.error(`${context} failed:`, error instanceof Error ? error.message : 'unknown error');
 };
 
-const CONSOLE_TITLE = 'Robota server console';
+const CONSOLE_TITLE = 'Robota Platform';
 
 function binding(config: IServerConfig) {
   return config.executor === 'fixture'
@@ -34,6 +34,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         storage: createNodeSqliteStorage(config.databasePath),
         gatewayTokens: config.gatewayTokens,
         executorTokens: config.executorTokens,
+        accounts: { signUp: config.signUp },
         report,
       }).fetch;
     case 'executor':
@@ -52,6 +53,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
           agentTurnOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
         ],
         operatorTokens: config.operatorTokens,
+        ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
         consoleTitle: CONSOLE_TITLE,
         report,
       });
@@ -65,6 +67,8 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
       const host = createStandaloneHost({
         capabilities: [binding(config)],
         operatorTokens: config.operatorTokens,
+        ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
+        accounts: { signUp: config.signUp },
         consoleTitle: CONSOLE_TITLE,
         report,
         ...(config.databasePath ? { storage: createNodeSqliteStorage(config.databasePath) } : {}),

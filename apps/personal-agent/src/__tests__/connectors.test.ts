@@ -30,6 +30,7 @@ import {
 import { createCaseActionScope } from '../connectors/case-action-scope.js';
 import { createConnectorsApi } from '../connectors/connectors-api.js';
 import { createFixtureWebRoot, startHarness } from './harness.js';
+import { testUnit } from './unit-kit.js';
 import { offeredTools, toolResults } from './scripted-model.js';
 import {
   startStandInAuthorizationServer,
@@ -112,6 +113,7 @@ async function world(
     readonly clientMetadataUrl?: string;
     readonly registryUrl?: string | null;
     readonly notesTools?: readonly IStandInTool[];
+    readonly activity?: import('../unit-activity.js').IUnitActivity;
   } = {},
 ): Promise<IWorld> {
   const auth = withTokenCheck(
@@ -142,6 +144,7 @@ async function world(
       connectorClientMetadataUrl: app.clientMetadataUrl,
     }),
     ...(app.registryUrl !== undefined && { connectorRegistryUrl: app.registryUrl }),
+    ...(app.activity !== undefined && { activity: app.activity }),
   });
   closers.push(() => harness.close());
   const origin = new URL(harness.local.gui!.url).origin;
@@ -241,6 +244,29 @@ describe('connecting', () => {
       ['create_note', 'write'],
       ['delete_note', 'write'],
     ]);
+  });
+
+  it('keeps a managed unit from being idle from the moment a sign-in starts until it has finished', async () => {
+    const unit = testUnit();
+    const w = await world({}, {}, { activity: unit.activity });
+    const id = await w.add('Notes', 'notes', NOTES_HOST);
+    expect(await unit.activity.idle()).toBe(true);
+    const started = await w.connect(id);
+    // The request has answered; the person is at the service, and the agent waits for their return.
+    expect(unit.activity.stats().pending).toMatchObject({
+      'consent flows': 1,
+      'connector sign-ins': 1,
+    });
+    unit.activity.quiesce('op-1', 60_000);
+    expect(await unit.activity.idle()).toBe(false);
+    // The return that completes it is let in while the unit is paused: it ends what was in progress.
+    expect((await w.consent(started.authorizationUrl)).status).toBe(200);
+    await w.waitForState(id, 'connected');
+    await vi.waitFor(async () => expect(await unit.activity.idle()).toBe(true));
+    expect(unit.activity.stats().pending).toMatchObject({
+      'consent flows': 0,
+      'connector sign-ins': 0,
+    });
   });
 
   it('is not completed by a request that lacks the sign-in’s own state, or by a repeat', async () => {
@@ -1986,6 +2012,40 @@ describe('a service that gives a client you registered a secret', () => {
     // No refresh token was issued, so once the access token lapses the person has to sign in again.
     const stale = await without.call('GET', ['connectors', other]);
     expect(stale.body.connector.status.state).not.toBe('connected');
+  });
+
+  it('asks the service to refresh nothing once the unit is sealed, and refreshes as before when it is not', async () => {
+    const unit = testUnit();
+    const w = await world(
+      {
+        requiredClientSecret: SECRET,
+        refreshOnlyWhenOfflineRequested: true,
+        accessTokenSeconds: 1,
+      },
+      {},
+      { activity: unit.activity },
+    );
+    const id = await w.add('Notes', 'notes', NOTES_HOST, {
+      clientId: 'registered-client',
+      authorizationParams: { access_type: 'offline' },
+    });
+    await w.consent((await w.connect(id, { clientSecret: SECRET })).authorizationUrl);
+    await w.waitForState(id, 'connected');
+    await new Promise((resolve) => setTimeout(resolve, 1_300));
+
+    // A read that finds the access token lapsed would replace it for good with a refreshed one: a
+    // sealed unit never begins that, since what it wrote could not be flushed.
+    unit.activity.quiesce('op-1', 60_000);
+    const hold = unit.activity.beginStop('op-1')!;
+    hold.seal();
+    await w.harness.capabilities.connectors.view(id, { refresh: true }).catch(() => undefined);
+    expect(w.auth.refreshes()).toBe(0);
+
+    // Before the seal, and once it is lifted, the same read refreshes and the credential is kept.
+    hold.abort();
+    const read = await w.harness.capabilities.connectors.view(id, { refresh: true });
+    expect(read.status.state).toBe('connected');
+    expect(w.auth.refreshes()).toBeGreaterThan(0);
   });
 
   it('refuses a secret for a connector with no client id, a malformed secret, and sign-in options that break the sign-in', async () => {

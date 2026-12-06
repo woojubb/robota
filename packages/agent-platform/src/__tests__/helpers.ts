@@ -9,6 +9,7 @@ import { serveFetch } from '../node/serve.js';
 import { textEchoBinding } from './toy.js';
 
 export const OPERATOR = 'operator-token-for-tests';
+export const SESSION_SECRET = 'session-secret-for-tests-0123456789abcdef';
 
 export interface IHarness {
   client: PlatformClient;
@@ -23,11 +24,14 @@ export async function startHarness(
     storage?: IRecordStorage;
     clock?: TClock;
     heartbeatMs?: number;
+    signUp?: boolean;
   } = {},
 ): Promise<IHarness> {
   const host = createStandaloneHost({
     capabilities: options.capabilities ?? [textEchoBinding(20)],
     operatorTokens: [OPERATOR],
+    sessionSecret: SESSION_SECRET,
+    ...(options.signUp === false ? { accounts: { signUp: false } } : {}),
     ...(options.storage ? { storage: options.storage } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.heartbeatMs ? { heartbeatMs: options.heartbeatMs } : {}),

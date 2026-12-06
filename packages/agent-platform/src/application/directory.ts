@@ -1,4 +1,4 @@
-import { DEFAULT_LIMITS } from '../contracts/defaults.js';
+import { DEFAULT_LIMITS, MEMBER_LIMITS } from '../contracts/defaults.js';
 import type { ILimits } from '../contracts/index.js';
 import type { IApiKey, IProject } from '../domain/records.js';
 import { systemClock, type TClock } from '../kernel/clock.js';
@@ -10,6 +10,8 @@ import type { IDirectory } from './services.js';
 export class Directory implements IDirectory {
   private readonly keyPrefix: string;
   private readonly defaultLimits: ILimits;
+  private readonly memberLimits: ILimits;
+  private readonly maxProjectsPerAccount: number;
   private readonly newProjectId: () => string;
 
   constructor(
@@ -19,23 +21,41 @@ export class Directory implements IDirectory {
   ) {
     this.keyPrefix = options.keyPrefix ?? 'sk_';
     this.defaultLimits = options.defaultLimits ?? DEFAULT_LIMITS;
+    this.memberLimits = options.memberLimits ?? MEMBER_LIMITS;
+    this.maxProjectsPerAccount = options.maxProjectsPerAccount ?? 3;
     this.newProjectId = options.newProjectId ?? newProjectId;
   }
 
-  async createProject(name: string, limits?: Partial<ILimits>): Promise<IProject> {
+  async createProject(
+    name: string,
+    limits?: Partial<ILimits>,
+    ownerId?: string,
+  ): Promise<IProject> {
     const project: IProject = {
       id: this.newProjectId(),
       name,
       status: 'active',
-      limits: { ...this.defaultLimits, ...limits },
+      limits: { ...(ownerId ? this.memberLimits : this.defaultLimits), ...limits },
       createdAt: this.clock().toISOString(),
+      ...(ownerId ? { ownerId } : {}),
     };
-    await this.storage.transaction((tx) => tx.putProject(project));
+    await this.storage.transaction(async (tx) => {
+      // The cap is checked in the same transaction as the write, so parallel creates cannot pass it.
+      if (ownerId && (await tx.listProjectsByOwner(ownerId)).length >= this.maxProjectsPerAccount) {
+        throw new DomainError(
+          'quota_exceeded',
+          `An account can own at most ${this.maxProjectsPerAccount} projects`,
+        );
+      }
+      await tx.putProject(project);
+    });
     return project;
   }
 
-  listProjects(): Promise<IProject[]> {
-    return this.storage.transaction((tx) => tx.listProjects());
+  listProjects(ownerId?: string): Promise<IProject[]> {
+    return this.storage.transaction((tx) =>
+      ownerId ? tx.listProjectsByOwner(ownerId) : tx.listProjects(),
+    );
   }
 
   getProject(id: string): Promise<IProject> {

@@ -1,10 +1,12 @@
 import { InProcessDispatcher } from '../adapters/dispatch/in-process.js';
 import { MemoryStorage } from '../adapters/storage/memory.js';
+import { Accounts } from '../application/accounts.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import {
   assertBinding,
   offerOf,
+  type IAccountsOptions,
   type IAdmissionPolicy,
   type ICapabilityBinding,
   type IDirectoryOptions,
@@ -22,6 +24,7 @@ export interface IStandaloneHostOptions extends Omit<
   /** Defaults to memory, which is for tests and trials. */
   storage?: IRecordStorage;
   directory?: IDirectoryOptions;
+  accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
   leaseMs?: number;
   heartbeatMs?: number;
@@ -30,10 +33,11 @@ export interface IStandaloneHostOptions extends Omit<
 /** One long-running process holds the data, executes runs and serves the gateway. */
 export function createStandaloneHost(
   options: IStandaloneHostOptions,
-): IGatewayHost & { directory: Directory; ledger: Ledger } {
+): IGatewayHost & { directory: Directory; ledger: Ledger; accounts: Accounts } {
   options.capabilities.forEach(assertBinding);
   const storage = options.storage ?? new MemoryStorage();
   const directory = new Directory(storage, options.clock, options.directory);
+  const accounts = new Accounts(storage, options.clock, options.accounts);
   const ledger = new Ledger(storage, {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.admission ? { admission: options.admission } : {}),
@@ -49,12 +53,12 @@ export function createStandaloneHost(
     },
   );
   const gateway = assembleGateway(
-    { directory, intake: ledger, recovery: ledger, events: ledger },
+    { directory, intake: ledger, recovery: ledger, events: ledger, accounts },
     {
       ...options,
       capabilities: options.capabilities.map(offerOf),
       dispatcher: new InProcessDispatcher(worker, options.report),
     },
   );
-  return { ...gateway, directory, ledger };
+  return { ...gateway, directory, ledger, accounts };
 }

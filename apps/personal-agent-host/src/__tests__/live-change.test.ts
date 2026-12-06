@@ -602,7 +602,10 @@ describe('a unit that turns a request down says why, in a typed error of its own
       }),
     ).rejects.toMatchObject({
       code: 'unit-conflict',
-      message: expect.stringContaining('could not finish stopping') as string,
+      // Says what became of the unit in each case: it stayed, or it ended and the host restarts it.
+      message: expect.stringMatching(
+        /could not finish stopping.*still running and open to work again.*restarts it from the recorded configuration/u,
+      ) as string,
     });
     expect(stops(host)).toBe(0);
     expect(await host.runtime.inspect(ID)).toMatchObject({ state: 'running', generation });

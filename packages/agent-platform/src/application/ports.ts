@@ -2,9 +2,17 @@
  * Driven ports: what the application needs from the deployment around it. Each is an extension point a
  * deployment may replace without changing the kit.
  */
-import type { ILimits, IRunEvent, IUsage, TRouteAuth, TRouteName } from '../contracts/index.js';
+import type {
+  IAccountView,
+  ILimits,
+  IRunEvent,
+  IUsage,
+  TRouteAuth,
+  TRouteName,
+} from '../contracts/index.js';
 import type { ICapability } from '../domain/capability.js';
-import type { IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../domain/records.js';
+import type { IAccountState } from './services.js';
+import type { IAccount, IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../domain/records.js';
 
 // Storage. A transaction is serializable: its reads and writes are isolated from every other
 // transaction, and a throw rolls it back. Directory and run records are separate ports, one per concern.
@@ -15,6 +23,8 @@ export interface IDirectoryRecords {
   getProject(id: string): Promise<IProject | undefined>;
   putProject(project: IProject): Promise<void>;
   listProjects(): Promise<IProject[]>;
+  /** Oldest first, as `listProjects`. */
+  listProjectsByOwner(ownerId: string): Promise<IProject[]>;
   getKey(projectId: string, id: string): Promise<IApiKey | undefined>;
   putKey(key: IApiKey): Promise<void>;
   findKeyByDigest(digest: string): Promise<IApiKey | undefined>;
@@ -54,7 +64,16 @@ export interface ITransactional<TTx> {
 }
 
 /** A store that holds both kinds of record; the adapters in this kit do. */
-export type IRecordTx = IDirectoryRecords & IRunRecords;
+export interface IAccountRecords {
+  getAccount(id: string): Promise<IAccount | undefined>;
+  /** By the normalized email; at most one account has it. */
+  findAccountByEmail(email: string): Promise<IAccount | undefined>;
+  putAccount(account: IAccount): Promise<void>;
+  /** Oldest first. */
+  listAccounts(): Promise<IAccount[]>;
+}
+
+export type IRecordTx = IDirectoryRecords & IRunRecords & IAccountRecords;
 export type IRecordStorage = ITransactional<IRecordTx>;
 
 // Admission. The default policy enforces the project's limits; a deployment brings plans, monthly
@@ -162,6 +181,14 @@ export type TPrincipal =
   | { kind: 'anonymous' }
   | { kind: 'operator'; subject: string; claims: Record<string, unknown> }
   | {
+      kind: 'account';
+      account: IAccountView;
+      /** An admin account holds the operator's powers. */
+      admin: boolean;
+      subject: string;
+      claims: Record<string, unknown>;
+    }
+  | {
       kind: 'project';
       project: IProject;
       keyId: string;
@@ -181,8 +208,15 @@ export interface IAuthenticator {
 export interface ISessions {
   readonly cookieName: string;
   readonly maxAgeSeconds: number;
-  /** A session value for an operator credential, or undefined when the credential is not one. */
-  open(credential: string): Promise<string | undefined>;
+  /** Whether sign-in is offered at all. */
+  readonly offered: boolean;
+  /** A session for an email and password, or undefined when the pair signs no one in. */
+  open(
+    email: string,
+    password: string,
+  ): Promise<{ value: string; account: IAccountState } | undefined>;
+  /** A session for an account that just signed up or changed its password. */
+  issue(account: IAccountState): Promise<string>;
 }
 
 export interface IAccess {
@@ -212,5 +246,15 @@ export interface IDirectoryOptions {
   /** Prefix of issued API key secrets. */
   keyPrefix?: string;
   defaultLimits?: ILimits;
+  /** Limits of a project a member creates for themselves; an operator may raise them later. */
+  memberLimits?: ILimits;
+  /** How many projects one account may own. */
+  maxProjectsPerAccount?: number;
   newProjectId?: () => string;
+}
+
+export interface IAccountsOptions {
+  /** Whether anyone may sign up; when closed only an operator creates accounts. Default open. */
+  signUp?: boolean;
+  minPasswordLength?: number;
 }

@@ -24,9 +24,15 @@ import {
   providerFromLaunchEnvironment,
 } from './provider.js';
 import { createPersonalCapabilities } from './capabilities.js';
+import { startMaintenanceChannel } from './maintenance-channel.js';
+import { createMaintenanceController } from './maintenance-control.js';
+import { checkProcessProtection, maintenanceSettingsFrom } from './maintenance-settings.js';
+import { createUnitActivity } from './unit-activity.js';
 import { registryUrlFrom } from './connectors/catalog.js';
 import { clientMetadataUrlFrom } from './connectors/client-metadata-url.js';
 import { ensureEnvFile, openInEditor, withEnvFile } from './env-file.js';
+import type { IMaintenanceChannel } from './maintenance-channel.js';
+import type { IMaintenanceSettings } from './maintenance-settings.js';
 import {
   DEFAULT_GUI_PORT,
   DEFAULT_WS_PORT,
@@ -45,9 +51,34 @@ const USAGE = `Usage:
   personal-agent access-code   print the published agent's access code
 Options for every command: --state-dir <dir>`;
 
+export interface IMainOptions {
+  /**
+   * Binds the channel of a managed unit, which is one whose process environment carries its host's key.
+   * Absent, the real channel is bound on the contract's port. An unmanaged unit never binds one.
+   */
+  readonly bindMaintenance?: (settings: IMaintenanceSettings) => Promise<IMaintenanceChannel>;
+}
+
+const bindMaintenance = (settings: IMaintenanceSettings): Promise<IMaintenanceChannel> =>
+  startMaintenanceChannel({
+    ...settings,
+    protection: () => checkProcessProtection(),
+    exit: (code) => process.exit(code),
+  });
+
+/** The flags of `start`. */
+interface IStartFlags {
+  readonly 'no-gui'?: boolean | undefined;
+  readonly server?: boolean | undefined;
+  readonly 'public-url'?: string | undefined;
+  readonly 'gui-port'?: string | undefined;
+  readonly 'ws-port'?: string | undefined;
+}
+
 export async function main(
   argv: readonly string[],
   environment: NodeJS.ProcessEnv,
+  mainOptions: IMainOptions = {},
 ): Promise<number> {
   const { values, positionals } = parseArgs({
     args: [...argv],
@@ -157,6 +188,41 @@ export async function main(
     return 0;
   }
 
+  // A managed unit takes its host's requests from its first moment: the channel is bound before the
+  // capabilities, the runtime or anything that could start a browser or admit work exists, so no process
+  // of the unit's user can take its port and answer for the agent. A unit that cannot bind it does not start.
+  const settings = maintenanceSettingsFrom(environment);
+  const channel =
+    settings === undefined
+      ? undefined
+      : await (mainOptions.bindMaintenance ?? bindMaintenance)(settings);
+  try {
+    return await runAgent({
+      flags: values,
+      stateDir,
+      environment,
+      merged,
+      managedProvider,
+      channel,
+    });
+  } finally {
+    await channel?.close();
+  }
+}
+
+interface IRunAgentOptions {
+  readonly flags: IStartFlags;
+  readonly stateDir: string;
+  readonly environment: NodeJS.ProcessEnv;
+  /** The process environment under the state directory's .env. */
+  readonly merged: Record<string, string | undefined>;
+  readonly managedProvider: ReturnType<typeof providerFromLaunchEnvironment>;
+  readonly channel: IMaintenanceChannel | undefined;
+}
+
+/** Starts the agent and serves it until the process is told to stop. */
+async function runAgent(options: IRunAgentOptions): Promise<number> {
+  const { flags: values, stateDir, environment, merged, managedProvider, channel } = options;
   const profile = managedProvider ?? loadConfig(stateDir).provider;
   if (profile === undefined) {
     process.stderr.write('No provider is configured. Run `personal-agent configure` first.\n');
@@ -187,9 +253,11 @@ export async function main(
   const clientMetadataUrl = clientMetadataUrlFrom(merged);
   // Where the add form looks for services to suggest: the public registry unless the owner changes or turns it off.
   const registryUrl = registryUrlFrom(merged);
+  const activity = channel === undefined ? undefined : createUnitActivity();
   const capabilities = createPersonalCapabilities({
     stateDir,
     environment: merged,
+    ...(activity !== undefined && { activity }),
     providerAuthority: { managed: managedProvider !== undefined, active: profile },
     ...(connectorHosts.length > 0 && { connectorAllowedHosts: connectorHosts }),
     ...(clientMetadataUrl !== undefined && { connectorClientMetadataUrl: clientMetadataUrl }),
@@ -211,12 +279,25 @@ export async function main(
     gui: values['no-gui'] !== true,
     api: capabilities.api,
     landing: capabilities.landing,
+    ...(activity !== undefined && { activity }),
     ...(server !== undefined && { server }),
     ...(server === undefined &&
       values['gui-port'] !== undefined && {
         guiPort: parsePort(values['gui-port'], 0, '--gui-port'),
       }),
   });
+  // The controller serves the channel as soon as there is a runtime for it to quiesce and stop.
+  if (channel !== undefined && activity !== undefined) {
+    channel.wire(
+      createMaintenanceController({
+        activity,
+        stateDir,
+        closeIngress: () => local.closeIngress(),
+        closeBrowser: () => capabilities.browser.close(),
+        checkpointSessions: () => local.checkpoint(),
+      }),
+    );
+  }
   // The addresses the person's browser reaches the page at: a sign-in with a service returns to one.
   const guiOrigins =
     local.gui === undefined
@@ -241,6 +322,7 @@ export async function main(
     process.once('SIGINT', resolve);
     process.once('SIGTERM', resolve);
   });
+  await channel?.close();
   await capabilities.dispose();
   await local.stop();
   serving.close?.();

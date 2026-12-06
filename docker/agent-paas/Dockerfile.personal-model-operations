@@ -29,6 +29,10 @@ chmodSync(join(target, 'package.json'), 0o444);
 JS
 COPY --from=personal-patch --chown=root:root /src/ /opt/personal-agent/src/
 COPY --from=personal-patch --chown=root:root --chmod=0555 /personal-agent-entrypoint /usr/local/bin/personal-agent-entrypoint
+# The entrypoint starts the agent and the forwarder from an execute-only copy of Node, which an older base
+# image does not have, and the forwarder of the same source is the one that starts the agent from it.
+RUN install -m 0111 -o root -g root /usr/local/bin/node /opt/personal-agent-node
+COPY --from=personal-patch --chown=root:root --chmod=0444 /personal-agent-ingress.mjs /opt/personal-agent-ingress.mjs
 RUN chmod -R a-w /opt/personal-agent/src /opt/personal-agent/node_modules/@robota-sdk/agent-provider/dist
 ENV NODE_OPTIONS=--disable-sigusr1 ROBOTA_MODEL_OPERATIONS=relay-v1
 USER node

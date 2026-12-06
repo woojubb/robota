@@ -8,6 +8,8 @@ import { constants } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_PORTS = [7360, 7361];
+/** Where the image keeps the agent's program; the bridge entrypoint starts it from this process's own Node. */
+const AGENT_PROGRAM = '/opt/personal-agent/bin/personal-agent.mjs';
 
 /**
  * Listens on `listenHost` for each port and pipes to the same port on `targetHost`. A port can also
@@ -54,7 +56,9 @@ async function runBridge() {
       { listen: 7363, target: DEFAULT_PORTS[1] },
     ],
   });
-  const agent = spawn('personal-agent', ['start', '--server'], { stdio: 'inherit' });
+  // The program's `#!/usr/bin/env node` line would find the ordinary Node and leave the agent readable by
+  // its own user, so it runs from the Node this forwarder runs from, which the image makes execute-only.
+  const agent = spawn(process.execPath, [AGENT_PROGRAM, 'start', '--server'], { stdio: 'inherit' });
   process.once('SIGINT', () => agent.kill('SIGINT'));
   process.once('SIGTERM', () => agent.kill('SIGTERM'));
   const [code, signal] = await once(agent, 'exit');

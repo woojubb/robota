@@ -12,6 +12,10 @@ export interface IServerConfig {
   databasePath: string;
   /** standalone and gateway: operator credentials (several, for rotation). */
   operatorTokens: string[];
+  /** standalone and gateway: signs account sessions; without it no one signs in to the console. */
+  sessionSecret: string;
+  /** standalone and data: whether anyone may sign up. */
+  signUp: boolean;
   /** data: tokens it accepts from gateways and from executors. */
   gatewayTokens: string[];
   executorTokens: string[];
@@ -57,6 +61,8 @@ export function readConfig(env: Env): IServerConfig {
     port: Number(env.PORT ?? env.ROBOTA_SERVER_PORT ?? 8080),
     databasePath: env.ROBOTA_SERVER_DB_PATH ?? '',
     operatorTokens: list(env.ROBOTA_SERVER_OPERATOR_TOKENS),
+    sessionSecret: env.ROBOTA_SERVER_SESSION_SECRET ?? '',
+    signUp: (env.ROBOTA_SERVER_SIGN_UP ?? 'open') === 'open',
     gatewayTokens: list(env.ROBOTA_SERVER_GATEWAY_TOKENS),
     executorTokens: list(env.ROBOTA_SERVER_EXECUTOR_TOKENS),
     dataUrl: env.ROBOTA_SERVER_DATA_URL ?? '',
@@ -77,6 +83,15 @@ export function readConfig(env: Env): IServerConfig {
   if (role !== 'data') need(models.length > 0, 'ROBOTA_SERVER_MODELS must list at least one model');
   if (role === 'standalone' || role === 'gateway')
     need(config.operatorTokens.length > 0, 'ROBOTA_SERVER_OPERATOR_TOKENS is required');
+  if (config.sessionSecret !== '')
+    need(
+      config.sessionSecret.length >= 32,
+      'ROBOTA_SERVER_SESSION_SECRET needs at least 32 characters',
+    );
+  need(
+    ['open', 'closed'].includes(env.ROBOTA_SERVER_SIGN_UP ?? 'open'),
+    'ROBOTA_SERVER_SIGN_UP must be open or closed',
+  );
   if (role === 'data') {
     need(config.databasePath !== '', 'ROBOTA_SERVER_DB_PATH is required for the data role');
     need(
