@@ -263,13 +263,18 @@ function applyTask(option) {
   });
 }
 
+/** A run is in flight or a cancel is still being answered: every way to start or change a run waits. */
+function isBusy() {
+  return state.active !== null || state.cancelling;
+}
+
 function refreshForm() {
   const length = ui.text.value.length;
   const over = length > state.maxChars;
   ui.count.textContent = `${length.toLocaleString(LOCALE)} / ${state.maxChars.toLocaleString(LOCALE)}`;
   ui.count.classList.toggle('over', over);
   ui.clear.hidden = length === 0;
-  const busy = state.active !== null || state.cancelling;
+  const busy = isBusy();
   ui.submit.disabled = busy || state.tasks.length === 0 || ui.text.value.trim() === '' || over;
   ui.text.readOnly = busy;
 }
@@ -578,7 +583,7 @@ function renderHistory() {
 
 /** @param {Entry} entry */
 function restore(entry) {
-  if (state.active) return;
+  if (isBusy()) return;
   selectTask(entry.task, entry.option);
   ui.text.value = entry.text;
   ui.output.textContent = entry.output;
@@ -642,7 +647,7 @@ async function refreshQuota() {
 function startRun() {
   const task = currentTask();
   const text = ui.text.value;
-  if (!task || state.active || text.trim() === '' || text.length > state.maxChars) return;
+  if (!task || isBusy() || text.trim() === '' || text.length > state.maxChars) return;
   void run({
     id: crypto.randomUUID(),
     task: task.id,
@@ -666,13 +671,13 @@ ui.text.addEventListener('keydown', (event) => {
   }
 });
 ui.sample.addEventListener('click', () => {
-  if (state.active) return;
+  if (isBusy()) return;
   ui.text.value = SAMPLES[currentTask()?.id ?? ''] ?? SAMPLES.polish ?? '';
   refreshForm();
   ui.text.focus();
 });
 ui.clear.addEventListener('click', () => {
-  if (state.active) return;
+  if (isBusy()) return;
   ui.text.value = '';
   refreshForm();
   ui.text.focus();
@@ -681,7 +686,7 @@ ui.cancel.addEventListener('click', () => void cancel());
 ui.retry.addEventListener('click', () => {
   // A retry is a new run: the failed one is settled and its id cannot be reused for another attempt.
   const last = state.last;
-  if (!last || state.active) return;
+  if (!last || isBusy()) return;
   void run({ ...last, id: crypto.randomUUID(), sentAt: Date.now() });
 });
 ui.copy.addEventListener('click', async () => {
@@ -695,7 +700,7 @@ ui.copy.addEventListener('click', async () => {
   setTimeout(() => (ui.copy.textContent = 'Copy'), 1600);
 });
 ui.reuse.addEventListener('click', () => {
-  if (state.active) return;
+  if (isBusy()) return;
   ui.text.value = ui.output.textContent ?? '';
   refreshForm();
   ui.text.focus();
