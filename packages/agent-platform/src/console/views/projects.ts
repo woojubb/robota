@@ -592,8 +592,10 @@ async function live(
       li.replaceChildren(...entryParts(asked, run, started, previousRunId));
       if (TERMINAL_RUN_STATUSES.includes(run.status)) return run;
       if (run.status === 'requires_action' && run.action) {
-        const answer = await answerByHand(li, run.action.request);
-        run = await client.answerProjectRun(project.id, id, { actionId: run.action.id, answer });
+        const actionId = run.action.id;
+        run = await answerByHand(li, run.action.request, (answer) =>
+          client.answerProjectRun(project.id, id, { actionId, answer }),
+        );
         continue;
       }
       run = await client.getProjectRun(project.id, id, 20);
@@ -605,10 +607,15 @@ async function live(
 }
 
 /**
- * What the run asks, and a box for the answer. A request that lists `toolCalls` (the common shape of an
- * agent asking for its caller's tools) gets an answer template with one result per call.
+ * What the run asks, and a box for the answer, kept until the server accepts one: a refused answer shows
+ * why and can be corrected. A request that lists `toolCalls` (the common shape of an agent asking for its
+ * caller's tools) gets an answer template with one result per call.
  */
-function answerByHand(li: HTMLLIElement, request: unknown): Promise<unknown> {
+function answerByHand(
+  li: HTMLLIElement,
+  request: unknown,
+  send: (answer: unknown) => Promise<IRunView>,
+): Promise<IRunView> {
   const calls = (request as { toolCalls?: { id?: unknown }[] } | null)?.toolCalls;
   const template = Array.isArray(calls)
     ? {
@@ -621,7 +628,7 @@ function answerByHand(li: HTMLLIElement, request: unknown): Promise<unknown> {
   const area = el('textarea', { rows: 6, spellcheck: false });
   area.value = JSON.stringify(template, null, 2);
   const error = el('p', { class: 'form-error' });
-  const send = el('button', { type: 'submit' }, 'Send answer');
+  const button = el('button', { type: 'submit' }, 'Send answer');
   const form = el(
     'form',
     { class: 'stack action' },
@@ -629,20 +636,26 @@ function answerByHand(li: HTMLLIElement, request: unknown): Promise<unknown> {
     el('pre', { class: 'code' }, JSON.stringify(request, null, 2)),
     field('Answer (JSON)', area),
     error,
-    send,
+    button,
   );
   li.append(form);
   area.focus();
   return new Promise((resolve) => {
     form.onsubmit = (event) => {
       event.preventDefault();
+      let value: unknown;
       try {
-        const value = JSON.parse(area.value) as unknown;
-        send.disabled = true;
-        resolve(value);
+        value = JSON.parse(area.value) as unknown;
       } catch {
         error.textContent = 'The answer is not valid JSON.';
+        return;
       }
+      button.disabled = true;
+      error.textContent = '';
+      send(value).then(resolve, (failure: unknown) => {
+        error.textContent = errorText(failure);
+        button.disabled = false;
+      });
     };
   });
 }

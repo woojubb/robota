@@ -53,6 +53,11 @@ interface IAgentRunState {
 }
 
 const STEP_OUTPUT_CHARS = 4_000;
+/** Below the platform's bound on a run's saved state, with room for the JSON around the messages. */
+export const MAX_CONVERSATION_CHARS = 480 * 1024;
+
+const tooLarge = (state: IAgentRunState): boolean =>
+  JSON.stringify(state).length > MAX_CONVERSATION_CHARS;
 
 /**
  * The agent loop, one segment at a time. It calls the model until the model answers without tools, or
@@ -113,10 +118,11 @@ export async function runAgentSegment(
       if (toolCalls.length === 0) {
         if (steps.length > 0) await context.report(steps);
         const state: IAgentRunState = { messages, modelCalls: 0 };
+        // A conversation too long to save still delivers its answer; it just cannot be continued.
         return {
           result: { output: reply.content ?? '', modelCalls },
           usage: usage ?? UNKNOWN_USAGE,
-          state,
+          ...(tooLarge(state) ? {} : { state }),
         };
       }
 
@@ -148,6 +154,11 @@ export async function runAgentSegment(
       if (asked.length > 0) {
         const action: IAgentRunAction = { toolCalls: asked };
         const state: IAgentRunState = { messages, modelCalls, pending };
+        if (tooLarge(state)) {
+          throw new ExecutionError('failed', 'The conversation grew too long to continue', {
+            reason: 'agent.run/conversation-too-large',
+          });
+        }
         return { action, state, usage: usage ?? UNKNOWN_USAGE };
       }
       for (const result of pending) messages.push({ role: 'tool', ...result });
@@ -218,8 +229,12 @@ function parseArguments(text: string): Record<string, unknown> | undefined {
   }
 }
 
-function add(total: IUsage | undefined, reply: IModelReply['usage']): IUsage | undefined {
-  if (!reply) return total ? { ...total, status: 'unknown' } : undefined;
+/** Sums token counts over model calls; once any call could not say, the total is `unknown`. */
+function add(total: IUsage | undefined, reply: IModelReply['usage']): IUsage {
+  if (!reply)
+    return total
+      ? { ...total, status: 'unknown' }
+      : { units: 0, detail: { promptTokens: 0, completionTokens: 0 }, status: 'unknown' };
   const promptTokens = (total?.detail.promptTokens ?? 0) + reply.promptTokens;
   const completionTokens = (total?.detail.completionTokens ?? 0) + reply.completionTokens;
   return {

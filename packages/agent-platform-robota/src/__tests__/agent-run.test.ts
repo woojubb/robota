@@ -11,7 +11,12 @@ import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { serveFetch } from '@robota-sdk/agent-platform/node';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { runAgentSegment, type IModelReply, type TLoopMessage } from '../agent-loop.js';
+import {
+  MAX_CONVERSATION_CHARS,
+  runAgentSegment,
+  type IModelReply,
+  type TLoopMessage,
+} from '../agent-loop.js';
 import {
   AGENT_RUN,
   createAgentRunCapability,
@@ -270,6 +275,38 @@ describe('the agent loop', () => {
       ...earlier,
       { role: 'user', content: 'And tomorrow?' },
     ]);
+  });
+
+  it('marks usage unknown once any model call could not report tokens', async () => {
+    const model = scripted([
+      { content: null, toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }] },
+      { content: 'Done.', toolCalls: [], usage },
+    ]);
+    const done = await runAgentSegment(request(), context().context, model.call, signal);
+    expect(done).toMatchObject({ usage: { units: 15, status: 'unknown' } });
+  });
+
+  it('answers without saving a conversation too long to keep, and stops before asking with one', async () => {
+    const huge = 'x'.repeat(MAX_CONVERSATION_CHARS);
+    const answering = scripted([{ content: 'Short answer.', toolCalls: [], usage }]);
+    const done = await runAgentSegment(
+      request({ input: huge }),
+      context().context,
+      answering.call,
+      signal,
+    );
+    expect(done).toMatchObject({ result: { output: 'Short answer.' } });
+    expect('state' in done).toBe(false);
+    const asking = scripted([
+      { content: null, toolCalls: [{ id: 'c1', name: 'get_weather', arguments: '{}' }], usage },
+    ]);
+    await expect(
+      runAgentSegment(request({ input: huge }), context().context, asking.call, signal),
+    ).rejects.toMatchObject({
+      code: 'failed',
+      reason: 'agent.run/conversation-too-large',
+      usage: { units: 15 },
+    });
   });
 
   it('keeps what it spent when the model fails or the run is cancelled', async () => {
