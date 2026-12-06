@@ -52,7 +52,10 @@ export interface IGatewayDeps {
   authenticator: IAuthenticator;
   /** Defaults to each route's required principal, with a project limited to its own project. */
   authorizer?: IAuthorizer;
-  /** Browser sign-in; without it the session routes say sign-in is not offered. */
+  /**
+   * Browser sign-in; without it the session routes say sign-in is not offered. The authenticator must
+   * accept the session it opens (the default `KeyAuthenticator` does both).
+   */
   sessions?: ISessions;
   /** Run traffic triggers a rate-limited recovery sweep, for deployments without a timer. */
   sweeper?: ISweeper;
@@ -125,7 +128,12 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const sessionCookie = (ctx: IContext, value: string, maxAge: number): string => {
     const sessions = deps.sessions;
     if (!sessions) throw new DomainError('not_found', 'Sign-in is not offered here');
-    const secure = ctx.url.protocol === 'https:' ? '; Secure' : '';
+    // Behind a proxy that ends TLS the gateway sees http, but the browser's own origin still says https.
+    const https =
+      ctx.url.protocol === 'https:' ||
+      ctx.req.headers.get('x-forwarded-proto') === 'https' ||
+      (ctx.req.headers.get('origin') ?? '').startsWith('https://');
+    const secure = https ? '; Secure' : '';
     return `${sessions.cookieName}=${value}; Path=${basePath || '/'}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
   };
   const withCookie = (response: Response, setCookie: string): Response => {
@@ -149,8 +157,10 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         sessionCookie(ctx, value, deps.sessions.maxAgeSeconds),
       );
     },
-    sessionClose: (ctx) =>
-      withCookie(json(200, sessionView({ kind: 'anonymous' })), sessionCookie(ctx, '', 0)),
+    sessionClose: (ctx) => {
+      const signedOut = json(200, sessionView({ kind: 'anonymous' }));
+      return deps.sessions ? withCookie(signedOut, sessionCookie(ctx, '', 0)) : signedOut;
+    },
     projectList: async (ctx) => {
       const visible = await authorizer.visibleProjects?.(ctx.principal);
       const projects = (await deps.directory.listProjects()).filter(

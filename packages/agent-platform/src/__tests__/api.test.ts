@@ -233,6 +233,7 @@ describe('browser sign-in and operator runs', () => {
     const setCookie = response.headers.get('set-cookie') ?? '';
     expect(setCookie).toMatch(/HttpOnly/);
     expect(setCookie).toMatch(/SameSite=Strict/);
+    expect(setCookie).not.toMatch(/Secure/);
     return setCookie.split(';')[0] ?? '';
   }
 
@@ -264,6 +265,31 @@ describe('browser sign-in and operator runs', () => {
       });
     expect((await create('https://elsewhere.example')).status).toBe(403);
     expect((await create(new URL(h.baseUrl).origin)).status).toBe(201);
+    // Behind a proxy that rewrites scheme or host, the browser's fetch metadata still proves the origin.
+    const viaProxy = (site: string) =>
+      fetch(`${h.baseUrl}/v1/projects`, {
+        method: 'POST',
+        headers: {
+          cookie,
+          origin: 'https://public.example',
+          'sec-fetch-site': site,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ name: 'behind a proxy' }),
+      });
+    expect((await viaProxy('same-origin')).status).toBe(201);
+    expect((await viaProxy('cross-site')).status).toBe(403);
+    await h.close();
+  });
+
+  it('marks the cookie Secure when the browser is on https behind a proxy', async () => {
+    const h = await startHarness();
+    const response = await fetch(`${h.baseUrl}/v1/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https' },
+      body: JSON.stringify({ token: OPERATOR }),
+    });
+    expect(response.headers.get('set-cookie')).toMatch(/; Secure/);
     await h.close();
   });
 

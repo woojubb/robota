@@ -24,7 +24,10 @@ export interface IGatewayOptions {
   /** For the default key authenticator; pass `authenticator` to bring your own sign-in instead. */
   operatorTokens?: readonly string[];
   authenticator?: IAuthenticator;
-  /** Browser sign-in for a custom authenticator; the default one offers it with the operator tokens. */
+  /**
+   * Browser sign-in for a custom authenticator, which must then accept the session cookie it names and
+   * refuse a cookie-carried state change from another origin; the default authenticator does both.
+   */
   sessions?: ISessions;
   authorizer?: IAuthorizer;
   /** The embedded console by default; `null` serves none. */

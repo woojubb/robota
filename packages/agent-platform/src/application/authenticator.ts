@@ -15,6 +15,17 @@ function cookie(req: Request, name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Whether the browser says the request comes from the page's own origin. `Sec-Fetch-Site` is set by the
+ * browser and cannot be forged by a page, and it survives a proxy that rewrites the scheme or host;
+ * without it, the `Origin` must match the URL the gateway sees.
+ */
+function sameOrigin(req: Request): boolean {
+  const site = req.headers.get('sec-fetch-site');
+  if (site !== null) return site === 'same-origin';
+  return req.headers.get('origin') === new URL(req.url).origin;
+}
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const OPERATOR: TPrincipal = { kind: 'operator', subject: 'operator', claims: {} };
 
@@ -87,7 +98,7 @@ export class KeyAuthenticator implements IAuthenticator, ISessions {
     // An expired or foreign session is no session: the caller is asked to sign in again.
     if (!valid) return { kind: 'anonymous' };
     // A cookie travels with any request the browser makes, so a state change must come from this origin.
-    if (!SAFE_METHODS.has(req.method) && req.headers.get('origin') !== new URL(req.url).origin) {
+    if (!SAFE_METHODS.has(req.method) && !sameOrigin(req)) {
       throw new DomainError('forbidden', 'A session can change state only from its own origin');
     }
     return OPERATOR;

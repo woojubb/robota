@@ -46,7 +46,6 @@ export interface IRunError {
   reason?: string;
 }
 
-/** What a run consumed. `units` is the one number metered; `detail` is the capability's own breakdown. */
 /** Who a request signs in as, and whether this server offers browser sign-in. */
 export interface ISessionView {
   signedIn: boolean;
@@ -54,6 +53,7 @@ export interface ISessionView {
   signIn: boolean;
 }
 
+/** What a run consumed. `units` is the one number metered; `detail` is the capability's own breakdown. */
 export interface IUsage {
   units: number;
   detail: Record<string, number>;
