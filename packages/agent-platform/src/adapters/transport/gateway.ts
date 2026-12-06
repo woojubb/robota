@@ -3,6 +3,7 @@ import type { CapabilityRegistry } from '../../application/capabilities/registry
 import type {
   IAuthenticator,
   IAuthorizer,
+  ISessions,
   TPrincipal,
   TReportError,
 } from '../../application/ports.js';
@@ -23,6 +24,7 @@ import {
   type TRouteName,
 } from '../../contracts/index.js';
 import {
+  parseOpenSession,
   parseCreateProject,
   parseIssueKey,
   parseLimits,
@@ -50,6 +52,8 @@ export interface IGatewayDeps {
   authenticator: IAuthenticator;
   /** Defaults to each route's required principal, with a project limited to its own project. */
   authorizer?: IAuthorizer;
+  /** Browser sign-in; without it the session routes say sign-in is not offered. */
+  sessions?: ISessions;
   /** Run traffic triggers a rate-limited recovery sweep, for deployments without a timer. */
   sweeper?: ISweeper;
   /** Resolves when the data behind the gateway answers; without it readiness equals liveness. */
@@ -77,6 +81,7 @@ const PAGE = 25;
 /** The public HTTP surface: it parses, authorizes and renders; every rule lives in the services it calls. */
 export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Response> {
   const authorizer = deps.authorizer ?? routeAuthorizer;
+  const basePath = (deps.basePath ?? '').replace(/\/$/, '');
   const maxBodyBytes = deps.maxBodyBytes ?? MAX_BODY_BYTES;
   const body = (ctx: IContext) => readJson(ctx.req, maxBodyBytes);
   const id = (ctx: IContext, name: string): string => {
@@ -93,6 +98,9 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     const value = Number(url.searchParams.get(name) ?? fallback);
     return Number.isFinite(value) ? value : fallback;
   };
+
+  const waitMs = (ctx: IContext): number =>
+    Math.min(Math.max(0, number(ctx.url, 'wait', 0)), WAIT_MAX_SECONDS) * 1000;
 
   const system: Record<keyof typeof SYSTEM_ROUTES, THandler> = {
     health: () => json(200, { ok: true }),
@@ -114,7 +122,35 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
   };
 
+  const sessionCookie = (ctx: IContext, value: string, maxAge: number): string => {
+    const sessions = deps.sessions;
+    if (!sessions) throw new DomainError('not_found', 'Sign-in is not offered here');
+    const secure = ctx.url.protocol === 'https:' ? '; Secure' : '';
+    return `${sessions.cookieName}=${value}; Path=${basePath || '/'}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
+  };
+  const withCookie = (response: Response, setCookie: string): Response => {
+    response.headers.append('set-cookie', setCookie);
+    return response;
+  };
+  const sessionView = (principal: TPrincipal) => ({
+    signedIn: principal.kind !== 'anonymous',
+    principal: principal.kind,
+    signIn: deps.sessions !== undefined,
+  });
+
   const management: Record<keyof typeof MANAGEMENT_ROUTES, THandler> = {
+    sessionGet: (ctx) => json(200, sessionView(ctx.principal)),
+    sessionOpen: async (ctx) => {
+      if (!deps.sessions) throw new DomainError('not_found', 'Sign-in is not offered here');
+      const value = await deps.sessions.open(parseOpenSession(await body(ctx)).token);
+      if (!value) throw new DomainError('unauthenticated', 'Invalid operator token');
+      return withCookie(
+        json(200, sessionView({ kind: 'operator', subject: 'operator', claims: {} })),
+        sessionCookie(ctx, value, deps.sessions.maxAgeSeconds),
+      );
+    },
+    sessionClose: (ctx) =>
+      withCookie(json(200, sessionView({ kind: 'anonymous' })), sessionCookie(ctx, '', 0)),
     projectList: async (ctx) => {
       const visible = await authorizer.visibleProjects?.(ctx.principal);
       const projects = (await deps.directory.listProjects()).filter(
@@ -167,6 +203,24 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       };
       return json(200, view);
     },
+    projectRunPut: async (ctx) => {
+      deps.sweeper?.sweepIfDue();
+      const found = await deps.directory.getProject(id(ctx, 'projectId'));
+      const { run, created } = await deps.runs.submit(
+        found,
+        ctx.params.runId ?? '',
+        parseSubmitRun(await body(ctx)),
+      );
+      return json(created ? 202 : 200, runView(run));
+    },
+    projectRunGet: async (ctx) => {
+      deps.sweeper?.sweepIfDue();
+      const found = await deps.directory.getProject(id(ctx, 'projectId'));
+      return json(
+        200,
+        runView(await deps.runs.observe(found.id, ctx.params.runId ?? '', waitMs(ctx))),
+      );
+    },
     eventList: async (ctx) => {
       const page: IEventPage = await deps.events.readEvents(
         number(ctx.url, 'after', 0),
@@ -199,10 +253,9 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     runGet: async (ctx) => {
       deps.sweeper?.sweepIfDue();
-      const wait = Math.min(Math.max(0, number(ctx.url, 'wait', 0)), WAIT_MAX_SECONDS);
       return json(
         200,
-        runView(await deps.runs.observe(project(ctx).id, ctx.params.runId ?? '', wait * 1000)),
+        runView(await deps.runs.observe(project(ctx).id, ctx.params.runId ?? '', waitMs(ctx))),
       );
     },
     runCancel: async (ctx) =>
@@ -214,8 +267,6 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     ...(deps.routes?.management === false ? [] : entries(MANAGEMENT_ROUTES, management)),
     ...(deps.routes?.runs === false ? [] : entries(RUN_ROUTES, runs)),
   ];
-  const basePath = (deps.basePath ?? '').replace(/\/$/, '');
-
   return async (req: Request): Promise<Response> => {
     try {
       const url = new URL(req.url);

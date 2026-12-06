@@ -5,6 +5,7 @@ import { CapabilityRegistry } from '../application/capabilities/registry.js';
 import type {
   IAuthenticator,
   IAuthorizer,
+  ISessions,
   ICapabilityOffer,
   IRunDispatcher,
   TDefer,
@@ -23,6 +24,8 @@ export interface IGatewayOptions {
   /** For the default key authenticator; pass `authenticator` to bring your own sign-in instead. */
   operatorTokens?: readonly string[];
   authenticator?: IAuthenticator;
+  /** Browser sign-in for a custom authenticator; the default one offers it with the operator tokens. */
+  sessions?: ISessions;
   authorizer?: IAuthorizer;
   /** The embedded console by default; `null` serves none. */
   assets?: TAssets | null;
@@ -66,7 +69,14 @@ export function assembleGateway(
     options.assets === undefined
       ? consoleAssets(options.consoleTitle ? { title: options.consoleTitle } : {})
       : (options.assets ?? undefined);
+  // The default authenticator also opens browser sessions; a deployment's own sign-in brings its own.
+  const keys = options.authenticator
+    ? undefined
+    : new KeyAuthenticator(services.directory, options.operatorTokens ?? []);
+  const authenticator = options.authenticator ?? (keys as KeyAuthenticator);
+  const sessions = options.sessions ?? keys;
   const fetch = createGateway({
+    ...(sessions ? { sessions } : {}),
     directory: services.directory,
     intake: services.intake,
     events: services.events,
@@ -78,9 +88,7 @@ export function assembleGateway(
       ...(report ? { report } : {}),
     }),
     capabilities,
-    authenticator:
-      options.authenticator ??
-      new KeyAuthenticator(services.directory, options.operatorTokens ?? []),
+    authenticator,
     ...(options.authorizer ? { authorizer: options.authorizer } : {}),
     ...(options.sweepOnTraffic === false ? {} : { sweeper }),
     // A read that touches the data host proves it answers.

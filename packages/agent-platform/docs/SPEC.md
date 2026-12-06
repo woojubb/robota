@@ -18,7 +18,8 @@ The kit for running capabilities as a multi-tenant hosted service. A project hol
 
 - One route table declares every public route with its method, path and required principal, grouped as system, management and run routes; gateways and clients are built from it. A run is submitted as a capability id and that capability's request.
 - Submitting a run id is idempotent: the same id with the same normalized request returns the original run, a different request is a conflict.
-- A run's request, result and usage belong to its project; another project's key is refused.
+- A run's request, result and usage belong to its project; another project's key is refused. An operator may submit and observe a run on behalf of a project, under that project's limits and metering.
+- An operator token can be exchanged for a browser session carried in a cookie that scripts cannot read; it expires, and a state change made with it must come from the gateway's own origin.
 - The event log carries each run's admission, start and finish once, in order, with the run's usage on its finish; it is the export point for billing and analytics.
 - Capability credentials stay with the executor that holds them; callers and gateways never see them.
 - Every dependency on the deployment around the kit is a port, so a deployment replaces any of them without changing the kit.
@@ -54,4 +55,6 @@ The kit for running capabilities as a multi-tenant hosted service. A project hol
 - **Waiting happens next to the data.** A caller waiting for a run makes one command, held by the ledger until the settlement it commits wakes it, instead of polling: where every data-host command is a billed request, a wait costs one, not dozens. This leans on the data host being the only writer of its records; a deployment with another writer still gets a correct answer, only at the end of the wait.
 - **Heartbeat carries cancellation.** A cancel request lives on the run record, so the executor learns it from the heartbeat that keeps its lease, across processes and without a second channel.
 - **Units per capability.** The capability defines the unit, and daily usage is counted per capability, because units of different capabilities are not comparable.
+- **Stateless browser sessions.** A session is its expiry signed with an operator token, so a gateway needs no session store and stays stateless, and rotating the token signs every browser out; signing out clears the cookie but cannot recall a copy, which the expiry bounds.
+- **A console that knows no capability.** The playground builds its form from what a capability describes (its example and offered models), so a deployment's own capabilities appear in it without changing the console.
 - **Fetch-standard handlers and an embedded console.** Gateway, data host and executor endpoint take a `Request` and return a `Response`, and the console ships as embedded files, so the same kit runs behind a Node server or on an edge runtime with no file system.

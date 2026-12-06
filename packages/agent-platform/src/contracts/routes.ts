@@ -21,8 +21,11 @@ export const SYSTEM_ROUTES = {
   capabilities: route('GET', '/v1/capabilities', 'none'),
 } as const satisfies Record<string, IRoute>;
 
-/** Operating the service: projects, keys, limits, usage and the event log. */
+/** Operating the service: sign-in, projects, keys, limits, usage, runs for a project and the event log. */
 export const MANAGEMENT_ROUTES = {
+  sessionGet: route('GET', '/v1/session', 'none'),
+  sessionOpen: route('POST', '/v1/session', 'none'),
+  sessionClose: route('DELETE', '/v1/session', 'none'),
   projectList: route('GET', '/v1/projects', 'operator'),
   projectCreate: route('POST', '/v1/projects', 'operator'),
   projectGet: route('GET', '/v1/projects/:projectId', 'operator'),
@@ -34,6 +37,8 @@ export const MANAGEMENT_ROUTES = {
   keyRevoke: route('DELETE', '/v1/projects/:projectId/keys/:keyId', 'operator'),
   projectUsage: route('GET', '/v1/projects/:projectId/usage', 'operator'),
   projectRuns: route('GET', '/v1/projects/:projectId/runs', 'operator'),
+  projectRunPut: route('PUT', '/v1/projects/:projectId/runs/:runId', 'operator'),
+  projectRunGet: route('GET', '/v1/projects/:projectId/runs/:runId', 'operator'),
   eventList: route('GET', '/v1/events', 'operator'),
 } as const satisfies Record<string, IRoute>;
 

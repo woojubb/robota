@@ -39,6 +39,7 @@ export {
   type IAdmissionInput,
   type IAdmissionPolicy,
   type IAuthenticator,
+  type ISessions,
   type IAuthorizer,
   type ICapabilityBinding,
   type ICapabilityExecutor,

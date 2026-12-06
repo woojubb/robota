@@ -219,3 +219,94 @@ describe('deployment-specific access', () => {
     await h.close();
   });
 });
+
+describe('browser sign-in and operator runs', () => {
+  const OPERATOR = 'operator-token-for-tests';
+
+  async function signIn(h: IHarness): Promise<string> {
+    const response = await fetch(`${h.baseUrl}/v1/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: OPERATOR }),
+    });
+    expect(response.status).toBe(200);
+    const setCookie = response.headers.get('set-cookie') ?? '';
+    expect(setCookie).toMatch(/HttpOnly/);
+    expect(setCookie).toMatch(/SameSite=Strict/);
+    return setCookie.split(';')[0] ?? '';
+  }
+
+  it('opens a session with an operator token and refuses anything else', async () => {
+    const h = await startHarness();
+    const anonymous = new PlatformClient({ baseUrl: h.baseUrl });
+    expect(await anonymous.session()).toEqual({
+      signedIn: false,
+      principal: 'anonymous',
+      signIn: true,
+    });
+    expect(await code(anonymous.openSession('not-the-operator-token'))).toBe('unauthenticated');
+    const cookie = await signIn(h);
+    const session = await fetch(`${h.baseUrl}/v1/session`, { headers: { cookie } });
+    expect(await session.json()).toMatchObject({ signedIn: true, principal: 'operator' });
+    const projects = await fetch(`${h.baseUrl}/v1/projects`, { headers: { cookie } });
+    expect(projects.status).toBe(200);
+    await h.close();
+  });
+
+  it('lets a session change state only from its own origin', async () => {
+    const h = await startHarness();
+    const cookie = await signIn(h);
+    const create = (origin: string) =>
+      fetch(`${h.baseUrl}/v1/projects`, {
+        method: 'POST',
+        headers: { cookie, origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'from a page' }),
+      });
+    expect((await create('https://elsewhere.example')).status).toBe(403);
+    expect((await create(new URL(h.baseUrl).origin)).status).toBe(201);
+    await h.close();
+  });
+
+  it('treats an expired or tampered session as signed out', async () => {
+    const h = await startHarness();
+    const cookie = await signIn(h);
+    const [name, value = ''] = cookie.split('=');
+    const [, signature] = value.split('.');
+    for (const forged of [
+      `${name}=1.${signature}`,
+      `${name}=${Date.now() + 60_000}.${signature}`,
+    ]) {
+      const response = await fetch(`${h.baseUrl}/v1/session`, { headers: { cookie: forged } });
+      expect(await response.json()).toMatchObject({ signedIn: false });
+    }
+    const closed = await fetch(`${h.baseUrl}/v1/session`, {
+      method: 'DELETE',
+      headers: { cookie, origin: new URL(h.baseUrl).origin },
+    });
+    expect(closed.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    await h.close();
+  });
+
+  it('runs on behalf of a project, metered and limited as the project', async () => {
+    const h = await startHarness({ capabilities: [textEchoBinding(0)] });
+    const project = await h.client.createProject('playground', { dailyUnitLimit: 6 });
+    const run = await h.client.runInProject(project.id, 'run-operator-01', echo('hello'));
+    expect(run).toMatchObject({ status: 'succeeded', result: { text: 'hello' } });
+    expect((await h.client.projectUsage(project.id)).capabilities[TEXT_ECHO]).toEqual({
+      units: 5,
+      runs: 1,
+    });
+    await h.client.runInProject(project.id, 'run-operator-02', echo('more'));
+    expect(await code(h.client.putProjectRun(project.id, 'run-operator-03', echo('x')))).toBe(
+      'quota_exceeded',
+    );
+    const key = await h.client.issueKey(project.id, 'k');
+    expect(
+      await code(
+        h.client.withToken(key.secret).putProjectRun(project.id, 'run-operator-04', echo('x')),
+      ),
+    ).toBe('forbidden');
+    expect(await code(h.client.getProjectRun('p_missing', 'run-operator-01'))).toBe('not_found');
+    await h.close();
+  });
+});
