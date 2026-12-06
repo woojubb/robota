@@ -378,9 +378,18 @@ These are behaviors a caller cannot infer from a type signature alone.
   interrupted, unknown-outcome receipt rather than being dispatched again unless its saved recovery
   identity requires an explicit host continuation decision. Errors from outside the turn boundary (background tasks, catalog refresh, uncaught promises)
   surface through the same humanize path via `reportBackgroundError`, and the session stays usable.
+- **A host admission gates every start of model work.** With `sessionActivity`, a turn (typed,
+  client, external, queued, wake, loop or goal), a runtime-tool call and a user or remote command each
+  hold a permit from before they start until they have fully settled, bookkeeping included, so a host
+  that refuses permits and sees none outstanding knows nothing is running and nothing new can start.
+  A start a person or client asks for fails while permits are refused; one the session starts on its
+  own leaves what it stands for untouched and runs once the host reopens. Work a turn spawns that
+  outlives it, a background agent job, holds no permit, and a durable checkpoint refuses while one
+  runs. Without the option nothing is gated.
 - **Self-paced loop intent is durable before admission.** Loop state transitions are strict
   session-record writes; a failed or uncertain write can never authorize another iteration, missed
-  wakes are not caught up, and an uncertain running iteration is never replayed. Only a successful,
+  wakes are not caught up (a wake the host admission refuses is held untouched and runs when the
+  host reopens, but not after a restart), and an uncertain running iteration is never replayed. Only a successful,
   structured, provider-neutral decision can select the next delay or stop; an omitted or denied
   decision falls back to one bounded delay and then terminates.
 - **Default loop prompts are live host content, not stored authority.** A loop created without an
@@ -521,8 +530,8 @@ and turn admission. Errors from lower packages (permission denial, session run f
 task failure) propagate without being re-wrapped.
 
 There are three failure channels. `submit()` rejects when a prompt is refused before it runs
-(initialization failure, shutdown, a stopped wake, setup mode with no provider configured, or a
-failed pre-run step). A turn handle's
+(initialization failure, shutdown, a stopped wake, setup mode with no provider configured, a host
+admission closed to new work, or a failed pre-run step). A turn handle's
 completion promise rejects with the error the turn failed on, or with a turn-not-run error that says
 why a submission never became a turn. Failures during a run are emitted as `error` events.
 

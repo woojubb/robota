@@ -129,6 +129,8 @@ export interface IStoredSessionFiles {
   current(id: string): TStoredSessionFile;
   /** Replaces session `id`'s file with `stored`, whole. */
   replace(id: string, stored: Uint8Array): void;
+  /** Replaces the file and confirms its durability before returning, or throws. */
+  replaceDurable?(id: string, stored: Uint8Array): void;
   /** What an absent record is rebuilt as (a project session's replay log); without it, `missing`. */
   rebuild?(id: string): TSessionLoadOutcome;
 }
@@ -296,14 +298,18 @@ export class StoredSessionRecords {
    * stops is a store replacing a sealed session nobody in this process can read. A write that fails
    * with its bytes already in place is remembered as this store's own.
    */
-  save(record: IInteractiveSessionRecord, options: ISessionSaveOptions = {}): void {
+  save(
+    record: IInteractiveSessionRecord,
+    options: ISessionSaveOptions = {},
+    durable = false,
+  ): void {
     const id = record.id;
     const marker = this.#claims.markerForSave(id, options.claim);
     if (marker !== undefined) {
-      this.#guardWrite(id, marker, () => this.#write(record, options));
+      this.#guardWrite(id, marker, () => this.#write(record, options, durable));
       return;
     }
-    this.#withTransientMarker(id, () => this.#write(record, options));
+    this.#withTransientMarker(id, () => this.#write(record, options, durable));
   }
 
   /** Removes session `id`'s record with `remove`, holding the id's marker; refused while another writer holds it. */
@@ -315,20 +321,20 @@ export class StoredSessionRecords {
     });
   }
 
-  #write(record: IInteractiveSessionRecord, options: ISessionSaveOptions): void {
+  #write(record: IInteractiveSessionRecord, options: ISessionSaveOptions, durable: boolean): void {
     const id = record.id;
     const existing = this.#files.current(id);
     const engine = this.#authorship;
     if (engine === undefined) {
       this.#assertPlainReplaceable(id, existing);
-      this.#files.replace(id, encodeStoredSession(record, undefined).stored);
+      this.#replace(id, encodeStoredSession(record, undefined).stored, durable);
       return;
     }
     engine.assertReplaceable(id, existing);
     const prepared = engine.prepare(id, envelopeText(record), options);
     const handoff = options.handoff === true;
     try {
-      this.#files.replace(id, prepared.stored);
+      this.#replace(id, prepared.stored, durable);
     } catch (error) {
       // A step after the rename (the directory flush) can fail with the new bytes already in place;
       // they are this store's own, and the next save must know them, or one unlucky write would block
@@ -337,6 +343,17 @@ export class StoredSessionRecords {
       throw error;
     }
     engine.wrote(id, prepared, handoff);
+  }
+
+  #replace(id: string, stored: Uint8Array, durable: boolean): void {
+    if (!durable) {
+      this.#files.replace(id, stored);
+      return;
+    }
+    if (this.#files.replaceDurable === undefined) {
+      throw new Error('This session store cannot confirm durable writes.');
+    }
+    this.#files.replaceDurable(id, stored);
   }
 
   /**

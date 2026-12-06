@@ -57,6 +57,9 @@ persistence paths that consume it (the store, the artifact envelope, the replay 
 - Persistence is atomic (same-directory temp file + rename), so a crash mid-write cannot corrupt
   the previous record; an accepted user message and an assistant tool-call intent are checkpointed
   synchronously before that turn can dispatch an effect, and a failed checkpoint refuses dispatch.
+  A host that must stop on a record it can rely on uses the durable save, which returns only once
+  the record and the directories it lives in are flushed and otherwise throws; a store that cannot
+  confirm that omits it rather than pretend.
 - `IHistoryEntry.timestamp` is `Date`-typed at compile time but round-trips through JSON as an
   ISO string; consumers of a loaded record must not assume a live `Date` instance.
 - Memory-event and used-reference fields are audit/debug data, not baseline user-local

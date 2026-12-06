@@ -13,6 +13,7 @@ import type { IOrgPolicy } from '../command-api/org-policy/org-policy-types.js';
 import type { IFrameworkHost } from '../host/framework-host.js';
 import type { ICommandHostAdapters, ICommandModule } from '../commands/index.js';
 import type { CommandRegistry, IRemoteCommandPolicy } from '../commands/index.js';
+import type { ISessionActivity } from '../interactive/session-activity.js';
 import type { IInteractiveSessionStore } from '../interactive/session-store-types.js';
 import type { TSubagentRunnerFactory } from '../subagents/index.js';
 import type { TShellExecFn } from '../utils/skill-prompt.js';
@@ -35,6 +36,8 @@ export interface IAgentRuntimeConfig {
   subagentRunnerFactory?: TSubagentRunnerFactory;
   /** Runtime default; explicit undefined disables persistence for sessions that omit an override. */
   sessionStore?: IInteractiveSessionStore | undefined;
+  /** Host admission shared by every session this runtime builds. Absent, nothing is gated. */
+  sessionActivity?: ISessionActivity;
   transportRegistry?: ITransportRegistryView;
   reloadPluginCommandSource?: (registry: CommandRegistry) => void;
   orgPolicy?: IOrgPolicy;
@@ -117,6 +120,7 @@ export function createAgentRuntime(config: IAgentRuntimeConfig): IAgentRuntime {
       permissionMode: opts.permissionMode,
       maxTurns: opts.maxTurns,
       sessionStore: effectiveSessionStore,
+      ...(config.sessionActivity !== undefined ? { sessionActivity: config.sessionActivity } : {}),
       sessionName: opts.sessionName,
       bare: opts.bare,
       allowedTools: opts.allowedTools,

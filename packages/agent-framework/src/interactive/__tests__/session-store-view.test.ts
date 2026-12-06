@@ -42,6 +42,50 @@ describe('a store view built with the shared decorator', () => {
     expect(guarded.saveRestoreTransaction).toBeUndefined();
   });
 
+  it('does not forward a durable save around an overridden save policy, and forwards it otherwise', () => {
+    const store = new NodeSessionStore(directory(), { sealing: 'plain' });
+    expect(
+      decorateSessionStore(store, {
+        save: () => {
+          throw new Error('denied');
+        },
+      }).saveDurable,
+    ).toBeUndefined();
+    expect(typeof decorateSessionStore(store, {}).saveDurable).toBe('function');
+  });
+
+  it('uses the live owner claim for a durable save and refuses after release', () => {
+    const cwd = directory();
+    const store = new NodeSessionStore(directory(), { sealing: 'plain' });
+    store.save(record('sess_a', cwd, 'first'));
+    // A stand-in for a store that can flush, so the claim fence is checked on every platform.
+    const claimsSeen: unknown[] = [];
+    const flushing = decorateSessionStore(store, {
+      saveDurable: (value, options) => {
+        claimsSeen.push(options?.claim);
+        store.save(value, options);
+      },
+    });
+    const owner = SessionRecordClaim.over(flushing, undefined, {
+      snapshot: () => undefined,
+      retrySave: () => undefined,
+      report: () => undefined,
+    });
+    if (!owner) throw new Error('expected claim');
+    owner.readForRestore('sess_a', false);
+    owner.store.saveDurable?.(record('sess_a', cwd, 'second'));
+    expect(claimsSeen).toEqual([expect.anything()]);
+    expect(() => owner.store.saveDurable?.(record('other', cwd, 'not allowed'))).toThrow(/claim/i);
+    owner.end();
+    expect(() => owner.store.saveDurable?.(record('sess_a', cwd, 'after release'))).toThrow(
+      /claim/i,
+    );
+    expect(store.load('sess_a')).toMatchObject({
+      status: 'valid',
+      record: record('sess_a', cwd, 'second'),
+    });
+  });
+
   it('uses the live owner claim for a restore transaction and refuses after release', () => {
     const cwd = directory();
     const store = new NodeSessionStore(directory(), { sealing: 'plain' });

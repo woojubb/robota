@@ -9,6 +9,7 @@ import type { ICommandProductVocabulary } from '../command-api/host-context-type
 
 import type { IPromptHistoryOptions } from './interactive-session-prompt-history.js';
 import type { ILivePromptTracePort } from './interactive-session-live-prompt-trace.js';
+import type { ISessionActivity } from './session-activity.js';
 import type { IInteractiveSessionRecord, IInteractiveSessionStore } from './session-store-types.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { TSessionResponseFormat } from '../assembly/create-session-types.js';
@@ -68,6 +69,8 @@ import type { ISandboxClient, IWorkspaceManifest } from '@robota-sdk/agent-tools
 export interface IInteractiveSessionStandardOptions {
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
+  /** Host admission every start of model work in this session passes through. Absent, nothing is gated. */
+  sessionActivity?: ISessionActivity;
   /** Additive response style applied to the composed system prompt. */
   outputStyle?: IOutputStylePrompt;
   cwd: string;
@@ -326,6 +329,8 @@ export interface IInteractiveSessionInjectedOptions {
   session: Session;
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
+  /** Host admission every start of model work in this session passes through. Absent, nothing is gated. */
+  sessionActivity?: ISessionActivity;
   /** Optional product-owned remediation for recognized provider errors; scoped to this session. */
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;
