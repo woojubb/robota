@@ -1,0 +1,35 @@
+/** Validation of wire bodies. Kept apart from the types so a browser caller does not bundle the validator. */
+import { z } from 'zod';
+
+import { DomainError } from '../kernel/errors.js';
+import type { ILimits, ISubmitRunBody } from './index.js';
+
+const limitShape = {
+  maxConcurrentRuns: z.number().int().min(1).max(64),
+  dailyUnitLimit: z.number().int().min(1).max(1_000_000_000),
+};
+const partialLimits = z.object(limitShape).partial().strict();
+const createProject = z
+  .object({ name: z.string().trim().min(1).max(80), limits: partialLimits.optional() })
+  .strict();
+const issueKey = z.object({ label: z.string().trim().min(1).max(80) }).strict();
+const submitRun = z
+  .object({ capability: z.string().min(1).max(80), request: z.unknown() })
+  .strict();
+
+function parse<T>(schema: z.ZodType<T>, value: unknown): T {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const issue = result.error.issues[0];
+  throw new DomainError(
+    'invalid_request',
+    `${issue?.path.join('.') || 'body'}: ${issue?.message ?? 'invalid'}`,
+  );
+}
+
+export const parseCreateProject = (value: unknown): { name: string; limits?: Partial<ILimits> } =>
+  parse(createProject, value);
+export const parseLimits = (value: unknown): Partial<ILimits> => parse(partialLimits, value);
+export const parseIssueKey = (value: unknown): { label: string } => parse(issueKey, value);
+export const parseSubmitRun = (value: unknown): ISubmitRunBody =>
+  parse(submitRun, value) as ISubmitRunBody;

@@ -1,0 +1,195 @@
+import type { IRunEvent } from '../../contracts/index.js';
+import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
+import {
+  RECORD_SCHEMA_VERSION,
+  type IApiKey,
+  type IDayTotals,
+  type IProject,
+  type IRun,
+  type IRunRef,
+} from '../../domain/records.js';
+
+export type TSqlValue = string | number | null;
+type TRow = Record<string, TSqlValue>;
+
+/**
+ * The SQL surface the storage needs. Statements are synchronous (SQLite in a process or an edge object);
+ * `transaction` makes the whole async callback one serializable unit, and a throw rolls it back.
+ */
+export interface ISqlExecutor {
+  all(sql: string, ...params: TSqlValue[]): TRow[];
+  run(sql: string, ...params: TSqlValue[]): void;
+  transaction<T>(fn: () => Promise<T>): Promise<T>;
+}
+
+const SCHEMA = [
+  'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, body TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS keys (project_id TEXT NOT NULL, id TEXT NOT NULL, digest TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (project_id, id))',
+  'CREATE INDEX IF NOT EXISTS keys_digest ON keys (digest)',
+  'CREATE TABLE IF NOT EXISTS runs (project_id TEXT NOT NULL, id TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, lease_expires_at TEXT, body TEXT NOT NULL, PRIMARY KEY (project_id, id))',
+  'CREATE INDEX IF NOT EXISTS runs_project_created ON runs (project_id, created_at)',
+  'CREATE INDEX IF NOT EXISTS runs_status ON runs (status)',
+  'CREATE TABLE IF NOT EXISTS usage_days (project_id TEXT NOT NULL, day TEXT NOT NULL, capability TEXT NOT NULL, units INTEGER NOT NULL, runs INTEGER NOT NULL, PRIMARY KEY (project_id, day, capability))',
+  'CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)',
+];
+
+export class SqliteStorage implements IRecordStorage {
+  constructor(private readonly sql: ISqlExecutor) {
+    for (const statement of SCHEMA) sql.run(statement);
+    const stored = sql.all("SELECT value FROM meta WHERE key = 'schema_version'")[0]?.value;
+    if (stored === undefined) {
+      sql.run(
+        "INSERT INTO meta (key, value) VALUES ('schema_version', ?)",
+        String(RECORD_SCHEMA_VERSION),
+      );
+    } else if (Number(stored) > RECORD_SCHEMA_VERSION) {
+      throw new Error(
+        `This store was written by a newer version (schema ${stored}); refusing to open it`,
+      );
+    }
+  }
+
+  transaction<T>(fn: (tx: IRecordTx) => Promise<T>): Promise<T> {
+    return this.sql.transaction(() => fn(this.tx()));
+  }
+
+  private tx(): IRecordTx {
+    const { sql } = this;
+    const refs = (rows: TRow[]): IRunRef[] =>
+      rows.map((row) => ({ projectId: String(row.project_id), runId: String(row.id) }));
+    return {
+      getProject: async (id) =>
+        one<IProject>(sql.all('SELECT body FROM projects WHERE id = ?', id)),
+      putProject: async (project) =>
+        sql.run(
+          'INSERT INTO projects (id, created_at, body) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET body = excluded.body',
+          project.id,
+          project.createdAt,
+          JSON.stringify(project),
+        ),
+      listProjects: async () =>
+        many<IProject>(sql.all('SELECT body FROM projects ORDER BY created_at')),
+      getKey: async (projectId, id) =>
+        one<IApiKey>(
+          sql.all('SELECT body FROM keys WHERE project_id = ? AND id = ?', projectId, id),
+        ),
+      putKey: async (key) =>
+        sql.run(
+          'INSERT INTO keys (project_id, id, digest, created_at, body) VALUES (?, ?, ?, ?, ?) ON CONFLICT(project_id, id) DO UPDATE SET body = excluded.body',
+          key.projectId,
+          key.id,
+          key.digest,
+          key.createdAt,
+          JSON.stringify(key),
+        ),
+      findKeyByDigest: async (digest) =>
+        one<IApiKey>(sql.all('SELECT body FROM keys WHERE digest = ? LIMIT 1', digest)),
+      listKeys: async (projectId) =>
+        many<IApiKey>(
+          sql.all('SELECT body FROM keys WHERE project_id = ? ORDER BY created_at', projectId),
+        ),
+
+      getRun: async (projectId, id) =>
+        one<IRun>(sql.all('SELECT body FROM runs WHERE project_id = ? AND id = ?', projectId, id)),
+      putRun: async (run) =>
+        sql.run(
+          'INSERT INTO runs (project_id, id, status, created_at, lease_expires_at, body) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(project_id, id) DO UPDATE SET status = excluded.status, lease_expires_at = excluded.lease_expires_at, body = excluded.body',
+          run.projectId,
+          run.id,
+          run.status,
+          run.createdAt,
+          run.lease?.expiresAt ?? null,
+          JSON.stringify(run),
+        ),
+      listRuns: async (projectId, { limit, before }) =>
+        many<IRun>(
+          before === undefined
+            ? sql.all(
+                'SELECT body FROM runs WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+                projectId,
+                limit,
+              )
+            : sql.all(
+                'SELECT body FROM runs WHERE project_id = ? AND (created_at < ? OR (created_at = ? AND id < ?)) ORDER BY created_at DESC, id DESC LIMIT ?',
+                projectId,
+                before.createdAt,
+                before.createdAt,
+                before.id,
+                limit,
+              ),
+        ),
+      countActiveRuns: async (projectId) =>
+        Number(
+          sql.all(
+            "SELECT COUNT(*) AS n FROM runs WHERE project_id = ? AND status IN ('queued', 'running')",
+            projectId,
+          )[0]?.n ?? 0,
+        ),
+      queuedBefore: async (iso, limit) =>
+        refs(
+          sql.all(
+            "SELECT project_id, id FROM runs WHERE status = 'queued' AND created_at < ? ORDER BY created_at LIMIT ?",
+            iso,
+            limit,
+          ),
+        ),
+      leaseExpiredBefore: async (iso, limit) =>
+        refs(
+          sql.all(
+            "SELECT project_id, id FROM runs WHERE status = 'running' AND lease_expires_at < ? ORDER BY created_at LIMIT ?",
+            iso,
+            limit,
+          ),
+        ),
+      getDay: async (projectId, day, capability): Promise<IDayTotals> => {
+        const row = sql.all(
+          'SELECT units, runs FROM usage_days WHERE project_id = ? AND day = ? AND capability = ?',
+          projectId,
+          day,
+          capability,
+        )[0];
+        return { units: Number(row?.units ?? 0), runs: Number(row?.runs ?? 0) };
+      },
+      putDay: async (projectId, day, capability, totals) =>
+        sql.run(
+          'INSERT INTO usage_days (project_id, day, capability, units, runs) VALUES (?, ?, ?, ?, ?) ON CONFLICT(project_id, day, capability) DO UPDATE SET units = excluded.units, runs = excluded.runs',
+          projectId,
+          day,
+          capability,
+          totals.units,
+          totals.runs,
+        ),
+      listDay: async (projectId, day) =>
+        Object.fromEntries(
+          sql
+            .all(
+              'SELECT capability, units, runs FROM usage_days WHERE project_id = ? AND day = ?',
+              projectId,
+              day,
+            )
+            .map((row) => [
+              String(row.capability),
+              { units: Number(row.units), runs: Number(row.runs) },
+            ]),
+        ),
+      appendEvent: async (event) =>
+        sql.run('INSERT INTO run_events (body) VALUES (?)', JSON.stringify(event)),
+      readEvents: async (after, limit) =>
+        sql
+          .all('SELECT seq, body FROM run_events WHERE seq > ? ORDER BY seq LIMIT ?', after, limit)
+          .map((row) => ({
+            ...(JSON.parse(String(row.body)) as Omit<IRunEvent, 'seq'>),
+            seq: Number(row.seq),
+          })),
+    };
+  }
+}
+
+function one<T>(rows: TRow[]): T | undefined {
+  const body = rows[0]?.body;
+  return typeof body === 'string' ? (JSON.parse(body) as T) : undefined;
+}
+function many<T>(rows: TRow[]): T[] {
+  return rows.map((row) => JSON.parse(String(row.body)) as T);
+}

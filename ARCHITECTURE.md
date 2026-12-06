@@ -25,6 +25,9 @@ Composition roots
   apps/personal-agent       Personal agent: its chats and background goals served to its own web
                             UI and an HTTP API on loopback, composed from the SDK without the CLI
   apps/agent-runtime        Headless HTTPS-proxied session and run API assembled from a versioned recipe
+  apps/agent-server         Robota's hosted server: agent-platform composed with agent-platform-robota,
+                            configured from the environment as a standalone server or as the gateway, data
+                            host or executor of a split deployment
   apps/personal-agent-host  Control plane for isolated personal and headless agents, with project-scoped
                             provisioning and per-instance releases; Node built-ins only, no SDK dependency
   apps/starter-nextjs       Next.js chat starter over agent-framework
@@ -40,7 +43,9 @@ SDK packages (@robota-sdk/*)
                         modules and the coding pack are its subpaths) · agent-subagent-runner ·
                         agent-local-host (private: Node host authority for owner-protected local
                         runtime state; it composes the framework's and session's Node entries to
-                        hold approved workspace roots)
+                        hold approved workspace roots) ·
+                        agent-platform-robota (private until released: Robota capabilities for the
+                        hosting kit, starting with agent.turn@1 on a Robota session)
   Presentation          agent-ui-terminal (React + Ink)
                         agent-ui-web (browser session surface) ·
                         agent-gui-web (private GUI web app) ·
@@ -73,7 +78,11 @@ SDK packages (@robota-sdk/*)
                         agent-organization (public canonical JSON and budget contracts) ·
                         agent-organization-host (private Node broker and durable authority) ·
                         product-config (explicit product configuration contracts and host loading) ·
-                        agent-roundtable (no @robota-sdk dependency)
+                        agent-roundtable (no @robota-sdk dependency) ·
+                        agent-platform (private until released: the hosting kit for a multi-tenant
+                        service of capabilities: projects, keys, limits, an at-most-once run
+                        ledger, gateway, executor endpoint, client and console; no @robota-sdk
+                        dependency, Node host code behind ./node)
 
 External workflow library
   @robota-sdk/workflows/command ← agent-cli (/workflows)
@@ -155,7 +164,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-telemetry-otel`, `agent-provider`, `agent-transport`,
   `product-config`,
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`,
-  `agent-tools`, `agent-framework`, `agent-product`
+  `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`
 - **Browser (DOM)**: `agent-ui-web`, `agent-gui-web`, `personal-gui-web` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,

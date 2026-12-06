@@ -1,0 +1,60 @@
+import { InProcessDispatcher } from '../adapters/dispatch/in-process.js';
+import { MemoryStorage } from '../adapters/storage/memory.js';
+import { Directory } from '../application/directory.js';
+import { Ledger } from '../application/ledger.js';
+import {
+  assertBinding,
+  offerOf,
+  type IAdmissionPolicy,
+  type ICapabilityBinding,
+  type IDirectoryOptions,
+  type IRecordStorage,
+} from '../application/ports.js';
+import { RunWorker } from '../application/run-worker.js';
+import { assembleGateway, type IGatewayHost, type IGatewayOptions } from './gateway.js';
+
+export interface IStandaloneHostOptions extends Omit<
+  IGatewayOptions,
+  'capabilities' | 'dispatcher'
+> {
+  /** What this host offers: each capability with the executor that runs it. */
+  capabilities: ICapabilityBinding[];
+  /** Defaults to memory, which is for tests and trials. */
+  storage?: IRecordStorage;
+  directory?: IDirectoryOptions;
+  admission?: IAdmissionPolicy;
+  leaseMs?: number;
+  heartbeatMs?: number;
+}
+
+/** One long-running process holds the data, executes runs and serves the gateway. */
+export function createStandaloneHost(
+  options: IStandaloneHostOptions,
+): IGatewayHost & { directory: Directory; ledger: Ledger } {
+  options.capabilities.forEach(assertBinding);
+  const storage = options.storage ?? new MemoryStorage();
+  const directory = new Directory(storage, options.clock, options.directory);
+  const ledger = new Ledger(storage, {
+    ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.admission ? { admission: options.admission } : {}),
+  });
+  const worker = new RunWorker(
+    ledger,
+    options.capabilities.map((binding) => binding.executor),
+    {
+      owner: crypto.randomUUID(),
+      leaseMs: options.leaseMs ?? 45_000,
+      heartbeatMs: options.heartbeatMs ?? 15_000,
+      ...(options.report ? { report: options.report } : {}),
+    },
+  );
+  const gateway = assembleGateway(
+    { directory, intake: ledger, recovery: ledger, events: ledger },
+    {
+      ...options,
+      capabilities: options.capabilities.map(offerOf),
+      dispatcher: new InProcessDispatcher(worker, options.report),
+    },
+  );
+  return { ...gateway, directory, ledger };
+}

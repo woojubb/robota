@@ -1,0 +1,81 @@
+/** One declaration of every public route: gateways bind handlers to it and clients build URLs from it. */
+export type TRouteAuth = 'none' | 'operator' | 'project';
+export interface IRoute {
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  /** `:name` segments are parameters. */
+  pattern: string;
+  /** Which principal may call it; an authorizer may narrow this further. */
+  auth: TRouteAuth;
+}
+
+const route = (method: IRoute['method'], pattern: string, auth: TRouteAuth): IRoute => ({
+  method,
+  pattern,
+  auth,
+});
+
+/** Liveness, readiness and discovery. */
+export const SYSTEM_ROUTES = {
+  health: route('GET', '/healthz', 'none'),
+  ready: route('GET', '/readyz', 'none'),
+  capabilities: route('GET', '/v1/capabilities', 'none'),
+} as const satisfies Record<string, IRoute>;
+
+/** Operating the service: projects, keys, limits, usage and the event log. */
+export const MANAGEMENT_ROUTES = {
+  projectList: route('GET', '/v1/projects', 'operator'),
+  projectCreate: route('POST', '/v1/projects', 'operator'),
+  projectGet: route('GET', '/v1/projects/:projectId', 'operator'),
+  projectSetLimits: route('PUT', '/v1/projects/:projectId/limits', 'operator'),
+  projectSuspend: route('POST', '/v1/projects/:projectId/suspend', 'operator'),
+  projectResume: route('POST', '/v1/projects/:projectId/resume', 'operator'),
+  keyIssue: route('POST', '/v1/projects/:projectId/keys', 'operator'),
+  keyList: route('GET', '/v1/projects/:projectId/keys', 'operator'),
+  keyRevoke: route('DELETE', '/v1/projects/:projectId/keys/:keyId', 'operator'),
+  projectUsage: route('GET', '/v1/projects/:projectId/usage', 'operator'),
+  projectRuns: route('GET', '/v1/projects/:projectId/runs', 'operator'),
+  eventList: route('GET', '/v1/events', 'operator'),
+} as const satisfies Record<string, IRoute>;
+
+/** What a project's backend calls with its key. */
+export const RUN_ROUTES = {
+  usage: route('GET', '/v1/usage', 'project'),
+  runPut: route('PUT', '/v1/runs/:runId', 'project'),
+  runGet: route('GET', '/v1/runs/:runId', 'project'),
+  runCancel: route('POST', '/v1/runs/:runId/cancel', 'project'),
+} as const satisfies Record<string, IRoute>;
+
+export const ROUTES = { ...SYSTEM_ROUTES, ...MANAGEMENT_ROUTES, ...RUN_ROUTES } as const;
+export type TRouteName = keyof typeof ROUTES;
+
+export function pathFor(route: IRoute, params: Record<string, string> = {}): string {
+  return route.pattern.replace(/:(\w+)/g, (_, name: string) =>
+    encodeURIComponent(params[name] ?? ''),
+  );
+}
+
+/** The parameters of `path` when it matches the route, otherwise undefined. */
+export function matchRoute(
+  route: IRoute,
+  method: string,
+  path: string,
+): Record<string, string> | undefined {
+  if (route.method !== method) return undefined;
+  const want = route.pattern.split('/');
+  const have = path.split('/');
+  if (want.length !== have.length) return undefined;
+  const params: Record<string, string> = {};
+  for (let i = 0; i < want.length; i += 1) {
+    const w = want[i] ?? '';
+    const h = have[i] ?? '';
+    if (w.startsWith(':')) {
+      if (h === '') return undefined;
+      try {
+        params[w.slice(1)] = decodeURIComponent(h);
+      } catch {
+        return undefined;
+      }
+    } else if (w !== h) return undefined;
+  }
+  return params;
+}

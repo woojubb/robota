@@ -1,0 +1,54 @@
+import type { IDayUsage } from '../../application/services.js';
+import type { ICapabilityOffer } from '../../application/ports.js';
+import type {
+  ICapabilityView,
+  IIssuedKey,
+  IKeyView,
+  IProjectView,
+  IRunView,
+  IUsageView,
+} from '../../contracts/index.js';
+import type { IApiKey, IProject, IRun } from '../../domain/records.js';
+
+export const projectView = (project: IProject): IProjectView => ({ ...project });
+
+export const keyView = (key: IApiKey): IKeyView => ({
+  id: key.id,
+  projectId: key.projectId,
+  label: key.label,
+  prefix: key.prefix,
+  createdAt: key.createdAt,
+  ...(key.revokedAt !== undefined ? { revokedAt: key.revokedAt } : {}),
+});
+
+export const issuedKeyView = (key: IApiKey, secret: string): IIssuedKey => ({
+  ...keyView(key),
+  secret,
+});
+
+export const runView = (run: IRun): IRunView => ({
+  id: run.id,
+  projectId: run.projectId,
+  capability: run.capability,
+  status: run.status,
+  createdAt: run.createdAt,
+  ...(run.startedAt !== undefined ? { startedAt: run.startedAt } : {}),
+  ...(run.finishedAt !== undefined ? { finishedAt: run.finishedAt } : {}),
+  ...(run.result !== undefined ? { result: run.result } : {}),
+  ...(run.error !== undefined ? { error: run.error } : {}),
+  ...(run.usage !== undefined ? { usage: run.usage } : {}),
+});
+
+export const usageView = (project: IProject, usage: IDayUsage): IUsageView => ({
+  projectId: project.id,
+  day: usage.day,
+  dailyUnitLimit: project.limits.dailyUnitLimit,
+  capabilities: usage.capabilities,
+});
+
+export const capabilityView = (offer: ICapabilityOffer): ICapabilityView => ({
+  id: offer.capability.id,
+  unit: offer.capability.unit,
+  available: offer.isAvailable(),
+  detail: offer.capability.describe(),
+});
