@@ -1,6 +1,6 @@
 /** The signed-in account's settings, and the operator pages an admin sees. */
 import { el, field, formatDate, link } from '../dom.js';
-import { client, errorText, guard, say, state } from '../state.js';
+import { client, errorText, guard, navigate, say, state } from '../state.js';
 
 export function accountPage(): HTMLElement {
   const account = state.session.account;
@@ -96,11 +96,12 @@ export async function adminPage(): Promise<HTMLElement> {
           );
           change.onclick = () =>
             void guard(async () => {
-              await client.setAccountRole(
-                account.id,
-                account.role === 'admin' ? 'member' : 'admin',
+              const role = account.role === 'admin' ? 'member' : 'admin';
+              await client.setAccountRole(account.id, role);
+              navigate(
+                location.hash,
+                `${account.email} is now ${role === 'admin' ? 'an admin' : 'a member'}`,
               );
-              window.dispatchEvent(new HashChangeEvent('hashchange'));
             });
           return el(
             'tr',

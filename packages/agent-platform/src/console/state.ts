@@ -14,6 +14,8 @@ export const apiUrl =
 export const state: {
   session: ISessionView;
   capabilities: ICapabilityView[];
+  /** A message to show once the next page is drawn, so navigating does not wipe it. */
+  flash?: { text: string; error: boolean };
 } = {
   session: { signedIn: false, principal: 'anonymous', signIn: false, signUp: false },
   capabilities: [],
@@ -26,6 +28,13 @@ export function say(message: string, error = false): void {
   const status = byId('status');
   status.textContent = message;
   status.className = error ? 'status error' : 'status';
+}
+
+/** Go to a page, or redraw it when already there, and show a message on the page that results. */
+export function navigate(hash: string, text?: string, error = false): void {
+  state.flash = text === undefined ? undefined : { text, error };
+  if (location.hash === hash) window.dispatchEvent(new HashChangeEvent('hashchange'));
+  else location.hash = hash;
 }
 
 export function errorText(error: unknown): string {
@@ -43,8 +52,7 @@ export async function guard(action: () => Promise<void>): Promise<void> {
       state.session.signedIn
     ) {
       state.session = { ...state.session, signedIn: false, principal: 'anonymous' };
-      location.hash = '#/sign-in';
-      say('Your session ended. Sign in again.', true);
+      navigate('#/sign-in', 'Your session ended. Sign in again.', true);
       return;
     }
     say(errorText(error), true);

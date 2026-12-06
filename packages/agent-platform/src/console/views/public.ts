@@ -6,7 +6,11 @@ import { apiUrl, client, errorText, guard, state } from '../state.js';
 function example(): { capability: string; request: string } {
   const first = state.capabilities[0];
   const sample = first?.detail.example ?? {};
-  return { capability: first?.id ?? 'capability@1', request: JSON.stringify(sample) };
+  // The request sits inside single quotes in a shell command, so a quote in it is closed and reopened.
+  return {
+    capability: first?.id ?? 'capability@1',
+    request: JSON.stringify(sample).replaceAll("'", "'\\''"),
+  };
 }
 
 /** The two calls a backend makes, with this deployment's address and first capability. */
@@ -49,7 +53,9 @@ export function landing(title: string): HTMLElement {
         'div',
         { class: 'actions' },
         state.session.signUp ? link('#/sign-up', 'Get started', 'button') : null,
-        link('#/sign-in', 'Sign in', state.session.signUp ? 'button secondary' : 'button'),
+        state.session.signIn
+          ? link('#/sign-in', 'Sign in', state.session.signUp ? 'button secondary' : 'button')
+          : null,
         link('#/docs', 'Read the API guide', 'text-link'),
       ),
     ),

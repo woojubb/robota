@@ -4,7 +4,7 @@
  */
 import type { ISessionView } from '../contracts/index.js';
 import { byId, el, link } from './dom.js';
-import { client, guard, isAdmin, say, state } from './state.js';
+import { client, guard, isAdmin, navigate, say, state } from './state.js';
 import { accountPage, adminPage } from './views/account.js';
 import { projectList, projectPage } from './views/projects.js';
 import { auth, docs, landing } from './views/public.js';
@@ -39,18 +39,16 @@ function renderNav(): void {
   }
 }
 
-async function signedIn(session: ISessionView): Promise<void> {
+function signedIn(session: ISessionView): Promise<void> {
   state.session = session;
-  say(session.account ? `Signed in as ${session.account.email}` : 'Signed in');
-  location.hash = '#/projects';
-  await route();
+  navigate('#/projects', session.account ? `Signed in as ${session.account.email}` : 'Signed in');
+  return Promise.resolve();
 }
 
 async function signOut(): Promise<void> {
   await guard(async () => {
     state.session = await client.closeSession();
-    location.hash = '#/';
-    say('Signed out');
+    navigate('#/', 'Signed out');
   });
 }
 
@@ -89,7 +87,9 @@ async function route(): Promise<void> {
 }
 
 window.addEventListener('hashchange', () => {
-  say('');
+  const flash = state.flash;
+  state.flash = undefined;
+  say(flash?.text ?? '', flash?.error ?? false);
   void route();
 });
 

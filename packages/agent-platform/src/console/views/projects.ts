@@ -6,7 +6,7 @@ import {
   type IRunView,
 } from '../../contracts/index.js';
 import { copyable, el, field, formatDate, link } from '../dom.js';
-import { client, errorText, guard, isAdmin, say, state } from '../state.js';
+import { client, errorText, guard, isAdmin, navigate, say, state } from '../state.js';
 import { quickstart } from './public.js';
 
 const runId = (): string => `run-${crypto.randomUUID()}`;
@@ -24,7 +24,7 @@ export async function projectList(): Promise<HTMLElement> {
     event.preventDefault();
     void guard(async () => {
       const project = await client.createProject(name.value);
-      location.hash = `#/projects/${project.id}`;
+      navigate(`#/projects/${project.id}`, 'Project created');
     });
   };
   return el(
@@ -237,8 +237,7 @@ function adminControls(project: IProjectView): HTMLElement {
         maxConcurrentRuns: Number(concurrent.value),
         dailyUnitLimit: Number(daily.value),
       });
-      say('Limits saved');
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      navigate(location.hash, 'Limits saved');
     });
   };
   const toggle = el(
@@ -248,9 +247,10 @@ function adminControls(project: IProjectView): HTMLElement {
   );
   toggle.onclick = () =>
     void guard(async () => {
-      if (project.status === 'active') await client.suspendProject(project.id);
+      const suspending = project.status === 'active';
+      if (suspending) await client.suspendProject(project.id);
       else await client.resumeProject(project.id);
-      window.dispatchEvent(new HashChangeEvent('hashchange'));
+      navigate(location.hash, suspending ? 'Project suspended' : 'Project resumed');
     });
   return el('div', { class: 'card admin' }, el('h3', {}, 'Operator controls'), form, toggle);
 }
