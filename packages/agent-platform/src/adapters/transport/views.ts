@@ -3,13 +3,14 @@ import type { ICapabilityOffer } from '../../application/ports.js';
 import type {
   IAccountView,
   ICapabilityView,
+  IConnectionView,
   IIssuedKey,
   IKeyView,
   IProjectView,
   IRunView,
   IUsageView,
 } from '../../contracts/index.js';
-import type { IApiKey, IProject, IRun } from '../../domain/records.js';
+import type { IApiKey, IProject, IRun, TConnectionSummary } from '../../domain/records.js';
 
 export const projectView = (project: IProject): IProjectView => ({ ...project });
 
@@ -47,6 +48,10 @@ export const runView = (run: IRun): IRunView => ({
   ...(run.result !== undefined ? { result: run.result } : {}),
   ...(run.error !== undefined ? { error: run.error } : {}),
   ...(run.usage !== undefined ? { usage: run.usage } : {}),
+  ...(run.steps !== undefined ? { steps: run.steps } : {}),
+  ...(run.action !== undefined ? { action: run.action } : {}),
+  ...(run.previousRunId !== undefined ? { previousRunId: run.previousRunId } : {}),
+  // `state` and `answer` are the executor's private continuation and never leave the data host this way.
 });
 
 export const usageView = (project: IProject, usage: IDayUsage): IUsageView => ({
@@ -61,4 +66,13 @@ export const capabilityView = (offer: ICapabilityOffer): ICapabilityView => ({
   unit: offer.capability.unit,
   available: offer.isAvailable(),
   detail: offer.capability.describe(),
+});
+
+export const connectionView = (connection: TConnectionSummary): IConnectionView => ({
+  name: connection.name,
+  kind: connection.kind,
+  config: connection.config,
+  secretNames: connection.secretNames,
+  createdAt: connection.createdAt,
+  updatedAt: connection.updatedAt,
 });

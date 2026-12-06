@@ -2,7 +2,7 @@
   "name": "@robota-sdk/agent-platform-robota",
   "version": "0.1.0",
   "private": true,
-  "description": "Robota capabilities for @robota-sdk/agent-platform: agent.turn@1 runs one agent turn on a Robota session, with a deterministic stand-in for tests",
+  "description": "Robota capabilities for @robota-sdk/agent-platform: agent.run@1 hosts an agent loop that calls its caller's function tools and remote MCP servers, agent.turn@1 runs one model turn, each with a deterministic stand-in for tests",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -48,6 +48,7 @@
   },
   "dependencies": {
     "@robota-sdk/agent-core": "workspace:^",
+    "@robota-sdk/agent-mcp": "workspace:^",
     "@robota-sdk/agent-platform": "workspace:^",
     "@robota-sdk/agent-product": "workspace:^",
     "@robota-sdk/agent-provider": "workspace:^",

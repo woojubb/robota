@@ -2,7 +2,13 @@
 import { z } from 'zod';
 
 import { DomainError } from '../kernel/errors.js';
-import type { ILimits, ISubmitRunBody } from './index.js';
+import {
+  RUN_ID_PATTERN,
+  type IAnswerRunBody,
+  type ILimits,
+  type IPutConnectionBody,
+  type ISubmitRunBody,
+} from './index.js';
 
 const limitShape = {
   maxConcurrentRuns: z.number().int().min(1).max(64),
@@ -22,8 +28,23 @@ const changePassword = z
   .strict();
 const setRole = z.object({ role: z.enum(['member', 'admin']) }).strict();
 const submitRun = z
-  .object({ capability: z.string().min(1).max(80), request: z.unknown() })
+  .object({
+    capability: z.string().min(1).max(80),
+    request: z.unknown(),
+    previousRunId: z.string().regex(RUN_ID_PATTERN).optional(),
+  })
   .strict();
+const putConnection = z
+  .object({
+    kind: z.string().min(1).max(40),
+    config: z.record(z.string(), z.unknown()),
+    secrets: z
+      .record(z.string().min(1).max(64), z.string().max(8_192))
+      .refine((value) => Object.keys(value).length <= 16, 'at most 16 secrets')
+      .optional(),
+  })
+  .strict();
+const answerRun = z.object({ actionId: z.string().min(1).max(64), answer: z.unknown() }).strict();
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
@@ -41,6 +62,10 @@ export const parseLimits = (value: unknown): Partial<ILimits> => parse(partialLi
 export const parseIssueKey = (value: unknown): { label: string } => parse(issueKey, value);
 export const parseSubmitRun = (value: unknown): ISubmitRunBody =>
   parse(submitRun, value) as ISubmitRunBody;
+export const parsePutConnection = (value: unknown): IPutConnectionBody =>
+  parse(putConnection, value) as IPutConnectionBody;
+export const parseAnswerRun = (value: unknown): IAnswerRunBody =>
+  parse(answerRun, value) as IAnswerRunBody;
 export const parseCredentials = (value: unknown): { email: string; password: string } =>
   parse(credentials, value);
 export const parseChangePassword = (value: unknown): { current: string; next: string } =>

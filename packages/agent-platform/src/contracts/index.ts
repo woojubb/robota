@@ -8,6 +8,8 @@ export { ERROR_CODES, type TErrorCode };
 export const CONTRACT_VERSION = 'v1';
 
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
+/** A connection's name: what a run's request refers to it by. */
+export const CONNECTION_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/;
 /** Project and key ids are opaque to callers; a deployment may choose its own format. */
 export const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -23,22 +25,38 @@ export interface ILimits {
   dailyUnitLimit: number;
 }
 
-/** Submitting a run: a capability id and that capability's own request, validated by the capability. */
+/**
+ * Submitting a run: a capability id and that capability's own request, validated by the capability.
+ * `previousRunId` continues an earlier succeeded run of the same capability in the same project: the new
+ * run starts from what that run saved (for an agent, its conversation).
+ */
 export interface ISubmitRunBody {
   capability: string;
   request: unknown;
+  previousRunId?: string;
 }
 
-export const RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
+/**
+ * `requires_action`: the run stopped to ask its caller for something (for an agent, the results of the
+ * caller's own tools) and continues once answered. It holds no executor meanwhile.
+ */
+export const RUN_STATUSES = [
+  'queued',
+  'running',
+  'requires_action',
+  'succeeded',
+  'failed',
+  'cancelled',
+] as const;
 export type TRunStatus = (typeof RUN_STATUSES)[number];
 export const TERMINAL_RUN_STATUSES: readonly TRunStatus[] = ['succeeded', 'failed', 'cancelled'];
 
 /**
  * Why a run did not succeed. `failed`: the capability ran and did not finish; `unavailable`: it could not
- * run (no executor or credential); `interrupted`: its executor vanished. `reason` is the capability's
- * own, namespaced detail.
+ * run (no executor or credential); `interrupted`: its executor vanished; `expired`: it asked its caller
+ * for an answer that did not come in time. `reason` is the capability's own, namespaced detail.
  */
-export const RUN_ERROR_CODES = ['failed', 'unavailable', 'interrupted'] as const;
+export const RUN_ERROR_CODES = ['failed', 'unavailable', 'interrupted', 'expired'] as const;
 export type TRunErrorCode = (typeof RUN_ERROR_CODES)[number];
 export interface IRunError {
   code: TRunErrorCode;
@@ -65,6 +83,21 @@ export interface IUsage {
   status: 'reported' | 'unknown';
 }
 
+/** What a waiting run asks of its caller. Answer it by `id`; an answer to an older action is refused. */
+export interface IRunAction<TRequest = unknown> {
+  id: string;
+  /** The capability's own request, such as the tool calls an agent made. */
+  request: TRequest;
+  /** After this instant the run fails as `expired`. */
+  expiresAt: string;
+}
+
+/** The caller's answer to a run's current action, in the shape the capability asks for. */
+export interface IAnswerRunBody {
+  actionId: string;
+  answer: unknown;
+}
+
 export interface IRunView<TResult = unknown> {
   id: string;
   projectId: string;
@@ -75,7 +108,13 @@ export interface IRunView<TResult = unknown> {
   finishedAt?: string;
   result?: TResult;
   error?: IRunError;
+  /** Everything consumed so far, across every segment of the run. */
   usage?: IUsage;
+  /** The public record of the work so far, in order, as the capability reports it while it runs. */
+  steps?: unknown[];
+  /** Present while the run is `requires_action`. */
+  action?: IRunAction;
+  previousRunId?: string;
 }
 
 export interface IRunPage<TResult = unknown> {
@@ -140,18 +179,60 @@ export interface ICapabilityView {
 export interface ICapabilitiesView {
   contract: typeof CONTRACT_VERSION;
   capabilities: ICapabilityView[];
+  /** The kinds of connection a project can define here, described so a generic form can collect them. */
+  connectionKinds: IConnectionKindView[];
+}
+
+/**
+ * A project's connection to something outside the platform, such as an MCP server: public `config`,
+ * and secrets (credentials) that are written but never read back; only their names are shown.
+ */
+export interface IConnectionView {
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  secretNames: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Creating or replacing a connection. Without `secrets`, the stored ones are kept. */
+export interface IPutConnectionBody {
+  kind: string;
+  config: Record<string, unknown>;
+  secrets?: Record<string, string>;
+}
+
+/** One field of a connection kind's public config, as a form shows it. */
+export interface IConnectionField {
+  key: string;
+  label: string;
+  type: 'text' | 'url' | 'list' | 'boolean' | 'choice';
+  required?: boolean;
+  help?: string;
+  choices?: string[];
+}
+
+export interface IConnectionKindView {
+  kind: string;
+  title: string;
+  description: string;
+  fields: IConnectionField[];
+  /** What the secrets are, such as request headers, and an example name for one. */
+  secrets: { label: string; help: string; example: string };
 }
 
 /** One entry of the append-only run event log a deployment exports for billing or analytics. */
 export interface IRunEvent {
   seq: number;
   at: string;
-  type: 'run.admitted' | 'run.started' | 'run.finished';
+  /** `run.waiting`: it asked its caller for an answer; `run.answered`: the answer came and it is queued again. */
+  type: 'run.admitted' | 'run.started' | 'run.waiting' | 'run.answered' | 'run.finished';
   projectId: string;
   runId: string;
   capability: string;
   status: TRunStatus;
-  /** On `run.finished`: what the run consumed, recorded exactly once. */
+  /** On `run.finished`: what the whole run consumed, recorded exactly once. */
   usage?: IUsage;
 }
 

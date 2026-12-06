@@ -1,7 +1,9 @@
 /**
- * Robota capabilities for `@robota-sdk/agent-platform`: `agent.turn@1`, one agent turn on a Robota
- * session, with a deterministic stand-in for tests and trials. `./capability` holds the capability
- * alone, for a gateway that offers it without bundling the SDK.
+ * Robota capabilities for `@robota-sdk/agent-platform`: `agent.run@1`, an agent loop that calls its
+ * caller's tools and the project's MCP servers, `agent.turn@1`, one model turn, each with a
+ * deterministic stand-in for tests and trials; the `mcp` connection kind, and `mcp.tools@1`, which lists
+ * a connection's tools. `./capability` holds the capabilities alone, for a gateway
+ * that offers them without bundling the SDK.
  */
 import { defineBinding, type ICapabilityBinding } from '@robota-sdk/agent-platform';
 import type { PlatformClient } from '@robota-sdk/agent-platform/client';
@@ -13,11 +15,25 @@ import {
   type IAgentTurnRequest,
   type IAgentTurnResult,
 } from './agent-turn.js';
-import { FixtureAgentTurn } from './fixture-executor.js';
+import {
+  AGENT_RUN,
+  createAgentRunCapability,
+  type IAgentRunOptions,
+  type IAgentRunRequest,
+  type IAgentRunResult,
+} from './agent-run.js';
+import { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';
+import { createMcpToolsCapability } from './mcp-connection.js';
+import { McpToolsExecutor } from './mcp-tools.js';
+import { RobotaAgentRun, type IRobotaAgentRunConfig } from './robota-agent-run.js';
 import { RobotaAgentTurn, type IRobotaAgentTurnConfig } from './robota-executor.js';
 
+export * from './agent-run.js';
 export * from './agent-turn.js';
-export { FixtureAgentTurn } from './fixture-executor.js';
+export * from './mcp-connection.js';
+export { McpToolsExecutor } from './mcp-tools.js';
+export { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';
+export { RobotaAgentRun, type IRobotaAgentRunConfig } from './robota-agent-run.js';
 export { RobotaAgentTurn, type IRobotaAgentTurnConfig } from './robota-executor.js';
 
 /** `agent.turn@1` with its Robota executor, ready for a host that also executes. */
@@ -38,4 +54,38 @@ export function fixtureAgentTurn(delayMs = 0): ICapabilityBinding {
 /** Run one agent turn through the public client and wait for it, typed. */
 export function runAgentTurn(client: PlatformClient, runId: string, request: IAgentTurnRequest) {
   return client.runToCompletion<IAgentTurnResult>(runId, { capability: AGENT_TURN, request });
+}
+
+/** `agent.run@1` with its Robota executor, ready for a host that also executes. */
+export function agentRun(
+  options: IAgentRunOptions & { provider: IRobotaAgentRunConfig },
+): ICapabilityBinding {
+  return defineBinding(createAgentRunCapability(options), new RobotaAgentRun(options.provider));
+}
+
+/** `agent.run@1` answered by the deterministic stand-in: no provider, no cost. */
+export function fixtureAgentRun(delayMs = 0): ICapabilityBinding {
+  return defineBinding(
+    createAgentRunCapability({ models: ['fixture-echo'], defaultModel: 'fixture-echo' }),
+    new FixtureAgentRun(delayMs),
+  );
+}
+
+/** Start an agent run through the public client and wait until it answers or asks for tool results. */
+export function startAgentRun(
+  client: PlatformClient,
+  runId: string,
+  request: IAgentRunRequest,
+  previousRunId?: string,
+) {
+  return client.runToCompletion<IAgentRunResult>(runId, {
+    capability: AGENT_RUN,
+    request,
+    ...(previousRunId ? { previousRunId } : {}),
+  });
+}
+
+/** `mcp.tools@1` with its executor; `mcpEgress` is the same network an agent run reaches MCP servers through. */
+export function mcpTools(mcpEgress: IRobotaAgentRunConfig['mcpEgress']): ICapabilityBinding {
+  return defineBinding(createMcpToolsCapability(), new McpToolsExecutor(mcpEgress));
 }

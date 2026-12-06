@@ -7,7 +7,12 @@
 import { Container, getContainer } from '@cloudflare/containers';
 import { HttpDispatcher, createGatewayHost, httpDataLink } from '@robota-sdk/agent-platform';
 import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-platform/cloudflare';
-import { agentTurnOffer } from '@robota-sdk/agent-platform-robota/capability';
+import {
+  agentRunOffer,
+  agentTurnOffer,
+  mcpConnectionKind,
+  mcpToolsOffer,
+} from '@robota-sdk/agent-platform-robota/capability';
 import { DurableObject } from 'cloudflare:workers';
 
 export { ContainerProxy } from '@cloudflare/containers';
@@ -128,7 +133,12 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
       fetchThrough(getContainer(env.EXECUTOR)),
     ),
     // The executor holds the credential; a run it cannot serve settles as `unavailable`.
-    capabilities: [agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true)],
+    capabilities: [
+      agentRunOffer({ models, defaultModel: models[0] ?? '' }, () => true),
+      agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true),
+      mcpToolsOffer(() => true),
+    ],
+    connectionKinds: [mcpConnectionKind],
     operatorTokens: list(env.OPERATOR_TOKENS),
     ...(env.SESSION_SECRET ? { sessionSecret: env.SESSION_SECRET } : {}),
     consoleTitle: CONSOLE_TITLE,

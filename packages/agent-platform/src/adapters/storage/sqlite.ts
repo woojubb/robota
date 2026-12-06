@@ -4,6 +4,7 @@ import {
   RECORD_SCHEMA_VERSION,
   type IAccount,
   type IApiKey,
+  type IConnection,
   type IDayTotals,
   type IProject,
   type IRun,
@@ -34,6 +35,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS usage_days (project_id TEXT NOT NULL, day TEXT NOT NULL, capability TEXT NOT NULL, units INTEGER NOT NULL, runs INTEGER NOT NULL, PRIMARY KEY (project_id, day, capability))',
   'CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, body TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS connections (project_id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (project_id, name))',
 ];
 
 export class SqliteStorage implements IRecordStorage {
@@ -113,6 +115,27 @@ export class SqliteStorage implements IRecordStorage {
           sql.all('SELECT body FROM keys WHERE project_id = ? ORDER BY created_at', projectId),
         ),
 
+      getConnection: async (projectId, name) =>
+        one<IConnection>(
+          sql.all(
+            'SELECT body FROM connections WHERE project_id = ? AND name = ?',
+            projectId,
+            name,
+          ),
+        ),
+      putConnection: async (connection) =>
+        sql.run(
+          'INSERT INTO connections (project_id, name, body) VALUES (?, ?, ?) ON CONFLICT(project_id, name) DO UPDATE SET body = excluded.body',
+          connection.projectId,
+          connection.name,
+          JSON.stringify(connection),
+        ),
+      deleteConnection: async (projectId, name) =>
+        sql.run('DELETE FROM connections WHERE project_id = ? AND name = ?', projectId, name),
+      listConnections: async (projectId) =>
+        many<IConnection>(
+          sql.all('SELECT body FROM connections WHERE project_id = ? ORDER BY name', projectId),
+        ),
       getRun: async (projectId, id) =>
         one<IRun>(sql.all('SELECT body FROM runs WHERE project_id = ? AND id = ?', projectId, id)),
       putRun: async (run) =>
@@ -122,7 +145,8 @@ export class SqliteStorage implements IRecordStorage {
           run.id,
           run.status,
           run.createdAt,
-          run.lease?.expiresAt ?? null,
+          // One deadline column serves both clocks: a running run's lease, a waiting run's action.
+          run.lease?.expiresAt ?? run.action?.expiresAt ?? null,
           JSON.stringify(run),
         ),
       listRuns: async (projectId, { limit, before }) =>
@@ -161,6 +185,14 @@ export class SqliteStorage implements IRecordStorage {
         refs(
           sql.all(
             "SELECT project_id, id FROM runs WHERE status = 'running' AND lease_expires_at < ? ORDER BY created_at LIMIT ?",
+            iso,
+            limit,
+          ),
+        ),
+      actionExpiredBefore: async (iso, limit) =>
+        refs(
+          sql.all(
+            "SELECT project_id, id FROM runs WHERE status = 'requires_action' AND lease_expires_at < ? ORDER BY created_at LIMIT ?",
             iso,
             limit,
           ),

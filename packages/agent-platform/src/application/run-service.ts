@@ -1,4 +1,4 @@
-import { RUN_ID_PATTERN, type ISubmitRunBody } from '../contracts/index.js';
+import { RUN_ID_PATTERN, type IAnswerRunBody, type ISubmitRunBody } from '../contracts/index.js';
 import type { IProject, IRun } from '../domain/records.js';
 import { DomainError } from '../kernel/errors.js';
 import { sha256Hex, stableStringify } from '../kernel/ids.js';
@@ -8,6 +8,8 @@ import type { IRunIntake } from './services.js';
 
 export interface IRunServiceDeps {
   intake: IRunIntake;
+  /** The project's connections by name and kind, for capabilities that refer to them. */
+  connections?: (projectId: string) => Promise<readonly { name: string; kind: string }[]>;
   capabilities: CapabilityRegistry;
   dispatcher: IRunDispatcher;
   defer?: TDefer;
@@ -28,24 +30,55 @@ export class RunService {
   ): Promise<{ run: IRun; created: boolean }> {
     if (!RUN_ID_PATTERN.test(runId)) throw new DomainError('invalid_request', 'Invalid run id');
     const capability = this.deps.capabilities.requireAvailable(body.capability);
-    const request = await capability.normalize(body.request, { projectId: project.id });
+    if (body.previousRunId !== undefined && !RUN_ID_PATTERN.test(body.previousRunId))
+      throw new DomainError('invalid_request', 'Invalid previousRunId');
+    const connections = (await this.deps.connections?.(project.id)) ?? [];
+    const request = await capability.normalize(body.request, {
+      projectId: project.id,
+      connections,
+    });
+    const previous = body.previousRunId;
     const outcome = await this.deps.intake.admit({
       projectId: project.id,
       runId,
       capability: capability.id,
       request,
-      requestDigest: await sha256Hex(stableStringify([capability.id, request])),
+      requestDigest: await sha256Hex(
+        stableStringify(previous ? [capability.id, request, previous] : [capability.id, request]),
+      ),
+      ...(previous ? { previousRunId: previous } : {}),
     });
-    if (outcome.created) {
-      const delivery = this.deps.dispatcher
-        .dispatch({ projectId: project.id, runId })
-        .catch((error: unknown) => this.deps.report?.(error, 'dispatch'));
-      this.deps.defer?.(delivery);
-    }
+    if (outcome.created) this.dispatch(project.id, runId);
     return outcome;
   }
 
-  /** The run now, or once it settles if that happens within `waitMs`. */
+  /**
+   * Answer the action a waiting run asked, and send its next segment to an executor. The run's own
+   * capability validates the answer against what it asked.
+   */
+  async answer(projectId: string, runId: string, body: IAnswerRunBody): Promise<IRun> {
+    const run = await this.deps.intake.get(projectId, runId);
+    if (!run) throw new DomainError('not_found', 'Run not found');
+    if (run.status !== 'requires_action' || !run.action)
+      throw new DomainError('run_conflict', 'This run is not waiting for an answer');
+    const capability = this.deps.capabilities.requireAvailable(run.capability);
+    if (!capability.normalizeAnswer)
+      throw new DomainError('invalid_request', 'This capability takes no answers');
+    const value = capability.normalizeAnswer(body.answer, run.action.request);
+    const next = await this.deps.intake.answer(projectId, runId, body.actionId, value);
+    if (!next) throw new DomainError('not_found', 'Run not found');
+    this.dispatch(projectId, runId);
+    return next;
+  }
+
+  private dispatch(projectId: string, runId: string): void {
+    const delivery = this.deps.dispatcher
+      .dispatch({ projectId, runId })
+      .catch((error: unknown) => this.deps.report?.(error, 'dispatch'));
+    this.deps.defer?.(delivery);
+  }
+
+  /** The run now, or as soon as it changes if that happens within `waitMs`. */
   async observe(projectId: string, runId: string, waitMs = 0): Promise<IRun> {
     const run = await this.deps.intake.watch(projectId, runId, waitMs);
     if (!run) throw new DomainError('not_found', 'Run not found');

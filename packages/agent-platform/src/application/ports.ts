@@ -12,7 +12,15 @@ import type {
 } from '../contracts/index.js';
 import type { ICapability } from '../domain/capability.js';
 import type { IAccountState } from './services.js';
-import type { IAccount, IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../domain/records.js';
+import type {
+  IAccount,
+  IApiKey,
+  IConnection,
+  IDayTotals,
+  IProject,
+  IRun,
+  IRunRef,
+} from '../domain/records.js';
 
 // Storage. A transaction is serializable: its reads and writes are isolated from every other
 // transaction, and a throw rolls it back. Directory and run records are separate ports, one per concern.
@@ -29,11 +37,18 @@ export interface IDirectoryRecords {
   putKey(key: IApiKey): Promise<void>;
   findKeyByDigest(digest: string): Promise<IApiKey | undefined>;
   listKeys(projectId: string): Promise<IApiKey[]>;
+  getConnection(projectId: string, name: string): Promise<IConnection | undefined>;
+  putConnection(connection: IConnection): Promise<void>;
+  deleteConnection(projectId: string, name: string): Promise<void>;
+  /** By name. */
+  listConnections(projectId: string): Promise<IConnection[]>;
 }
 
 export interface IRunRecords {
   /** Admission reads the project's status and limits in the same transaction as the run it admits. */
   getProject(id: string): Promise<IProject | undefined>;
+  /** An executor reads the connections of the run it holds, checked against its lease in one transaction. */
+  getConnection(projectId: string, name: string): Promise<IConnection | undefined>;
   getRun(projectId: string, runId: string): Promise<IRun | undefined>;
   putRun(run: IRun): Promise<void>;
   /** Newest first by `createdAt`, then by id; `before` is an exclusive bound on that order. */
@@ -46,6 +61,8 @@ export interface IRunRecords {
   queuedBefore(iso: string, limit: number): Promise<IRunRef[]>;
   /** Running runs whose lease expired before `iso`. */
   leaseExpiredBefore(iso: string, limit: number): Promise<IRunRef[]>;
+  /** Runs waiting for their caller whose action expired before `iso`. */
+  actionExpiredBefore(iso: string, limit: number): Promise<IRunRef[]>;
   getDay(projectId: string, day: string, capability: string): Promise<IDayTotals>;
   putDay(projectId: string, day: string, capability: string, totals: IDayTotals): Promise<void>;
   listDay(projectId: string, day: string): Promise<Record<string, IDayTotals>>;
@@ -130,12 +147,53 @@ export class ExecutionError extends Error {
   }
 }
 
+/** A connection as an executor receives it: everything, secrets included. */
+export interface IConnectionSecret {
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  secrets: Record<string, string>;
+}
+
+/** What a segment starts from, and how it reports progress. */
+export interface IExecutionContext {
+  /**
+   * Where this segment resumes: the state the previous segment saved when it asked its caller for an
+   * answer, or, on a run's first segment, the state of the run it continues (`previousRunId`).
+   */
+  state?: unknown;
+  /** The caller's answer to the action the previous segment asked; absent on a run's first segment. */
+  answer?: unknown;
+  /**
+   * A connection of the run's project, with its secrets, such as an MCP server's credential headers;
+   * undefined when the project has none by that name. Only the executor holding the run can read it.
+   */
+  connection(name: string): Promise<IConnectionSecret | undefined>;
+  /**
+   * Append public steps, visible to callers at once. It resolves false when the run is no longer this
+   * executor's (cancelled or lost), so the executor can stop early; a failed delivery is reported, not thrown.
+   */
+  report(steps: unknown[]): Promise<boolean>;
+}
+
+/**
+ * How a segment ended: the result (with a state a later run may continue from), or an action the caller
+ * must answer before the run continues from `state`. Usage is this segment's own.
+ */
+export type TExecutionOutcome<TResult = unknown> =
+  | { result: TResult; usage: IUsage; state?: unknown }
+  | { action: unknown; state: unknown; usage: IUsage };
+
 /** Runs one capability. Holds whatever credentials it needs; the caller supplies only the request. */
 export interface ICapabilityExecutor<TRequest = unknown, TResult = unknown> {
   readonly capability: string;
   /** False when a credential is missing, so a gateway can refuse before queueing. */
   isAvailable(): boolean;
-  execute(request: TRequest, signal: AbortSignal): Promise<{ result: TResult; usage: IUsage }>;
+  execute(
+    request: TRequest,
+    signal: AbortSignal,
+    context: IExecutionContext,
+  ): Promise<TExecutionOutcome<TResult>>;
 }
 
 /**
@@ -250,6 +308,8 @@ export interface IDirectoryOptions {
   memberLimits?: ILimits;
   /** How many projects one account may own. */
   maxProjectsPerAccount?: number;
+  /** How many connections one project may define. */
+  maxConnectionsPerProject?: number;
   newProjectId?: () => string;
 }
 

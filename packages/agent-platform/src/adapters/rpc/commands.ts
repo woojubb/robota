@@ -80,6 +80,19 @@ export const COMMANDS = {
   'directory.listKeys': op('directory', 'listKeys', { projectId: id }),
   'directory.revokeKey': op('directory', 'revokeKey', { projectId: id, keyId: id }),
   'directory.resolveKey': op('directory', 'resolveKey', { secret: z.string() }),
+  'directory.listConnections': op('directory', 'listConnections', { projectId: id }),
+  'directory.putConnection': op('directory', 'putConnection', {
+    projectId: id,
+    name: label,
+    input: z
+      .object({
+        kind: z.string(),
+        config: z.record(z.string(), z.unknown()),
+        secrets: z.record(z.string(), z.string()).optional(),
+      })
+      .strict(),
+  }),
+  'directory.deleteConnection': op('directory', 'deleteConnection', { projectId: id, name: label }),
   'accounts.signUp': op('accounts', 'signUp', { email: label, password: label }),
   'accounts.create': op('accounts', 'create', { email: label, password: label }),
   'accounts.verify': op('accounts', 'verify', { email: label, password: label }),
@@ -100,6 +113,7 @@ export const COMMANDS = {
         capability: z.string(),
         request: z.unknown(),
         requestDigest: z.string(),
+        previousRunId: runId.optional(),
       })
       .strict(),
   }),
@@ -110,10 +124,19 @@ export const COMMANDS = {
     options: z.object({ limit: count, before: z.string().optional() }).strict(),
   }),
   'intake.cancel': op('intake', 'cancel', { projectId: id, runId }),
+  'intake.answer': op('intake', 'answer', {
+    projectId: id,
+    runId,
+    actionId: id,
+    answer: z.unknown(),
+  }),
   'intake.usage': op('intake', 'usage', { projectId: id }),
   'execution.claim': op('execution', 'claim', { ref, owner, leaseMs: ms }),
   'execution.heartbeat': op('execution', 'heartbeat', { ref, owner, leaseMs: ms }),
+  // Steps are bounded by a ledger rule (`isValidProgress`), like the settlement.
+  'execution.progress': op('execution', 'progress', { ref, owner, steps: z.array(z.unknown()) }),
   'execution.settle': op('execution', 'settle', { ref, owner, settlement }),
+  'execution.connection': op('execution', 'connection', { ref, owner, name: label }),
   'recovery.recover': op('recovery', 'recover', { limit: count }),
   'events.readEvents': op('events', 'readEvents', { after: count, limit: count }),
 } as const satisfies Record<string, { [F in TFace]: TOp<F> }[TFace]>;

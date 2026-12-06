@@ -1,6 +1,12 @@
 import { DEFAULT_LIMITS, MEMBER_LIMITS } from '../contracts/defaults.js';
-import type { ILimits } from '../contracts/index.js';
-import type { IApiKey, IProject } from '../domain/records.js';
+import { CONNECTION_NAME_PATTERN, type ILimits } from '../contracts/index.js';
+import {
+  summarizeConnection,
+  type IApiKey,
+  type IConnection,
+  type IProject,
+  type TConnectionSummary,
+} from '../domain/records.js';
 import { systemClock, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newApiKeySecret, newKeyId, newProjectId, sha256Hex } from '../kernel/ids.js';
@@ -12,6 +18,7 @@ export class Directory implements IDirectory {
   private readonly defaultLimits: ILimits;
   private readonly memberLimits: ILimits;
   private readonly maxProjectsPerAccount: number;
+  private readonly maxConnectionsPerProject: number;
   private readonly newProjectId: () => string;
 
   constructor(
@@ -23,6 +30,7 @@ export class Directory implements IDirectory {
     this.defaultLimits = options.defaultLimits ?? DEFAULT_LIMITS;
     this.memberLimits = options.memberLimits ?? MEMBER_LIMITS;
     this.maxProjectsPerAccount = options.maxProjectsPerAccount ?? 3;
+    this.maxConnectionsPerProject = options.maxConnectionsPerProject ?? 20;
     this.newProjectId = options.newProjectId ?? newProjectId;
   }
 
@@ -121,6 +129,61 @@ export class Directory implements IDirectory {
       if (!key || key.revokedAt !== undefined) return undefined;
       const project = await tx.getProject(key.projectId);
       return project ? { project, key } : undefined;
+    });
+  }
+
+  listConnections(projectId: string): Promise<TConnectionSummary[]> {
+    return this.storage.transaction(async (tx) => {
+      requireProject(await tx.getProject(projectId));
+      return (await tx.listConnections(projectId)).map(summarizeConnection);
+    });
+  }
+
+  async putConnection(
+    projectId: string,
+    name: string,
+    input: { kind: string; config: Record<string, unknown>; secrets?: Record<string, string> },
+  ): Promise<TConnectionSummary> {
+    if (!CONNECTION_NAME_PATTERN.test(name)) {
+      throw new DomainError(
+        'invalid_request',
+        'A connection name is a lowercase letter, then lowercase letters, digits or -, at most 32',
+      );
+    }
+    const now = this.clock().toISOString();
+    return this.storage.transaction(async (tx) => {
+      requireProject(await tx.getProject(projectId));
+      const existing = await tx.getConnection(projectId, name);
+      if (
+        !existing &&
+        (await tx.listConnections(projectId)).length >= this.maxConnectionsPerProject
+      ) {
+        throw new DomainError(
+          'invalid_request',
+          `A project can define at most ${this.maxConnectionsPerProject} connections`,
+        );
+      }
+      const connection: IConnection = {
+        projectId,
+        name,
+        kind: input.kind,
+        config: input.config,
+        // Secrets are written, never read back, so a form that does not resend them keeps them.
+        secrets: input.secrets ?? (existing?.kind === input.kind ? existing.secrets : {}),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+      };
+      await tx.putConnection(connection);
+      return summarizeConnection(connection);
+    });
+  }
+
+  deleteConnection(projectId: string, name: string): Promise<void> {
+    return this.storage.transaction(async (tx) => {
+      requireProject(await tx.getProject(projectId));
+      if (!(await tx.getConnection(projectId, name)))
+        throw new DomainError('not_found', 'Connection not found');
+      await tx.deleteConnection(projectId, name);
     });
   }
 }

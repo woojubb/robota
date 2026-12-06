@@ -1,5 +1,6 @@
 import { createRouteAuthorizer, isAdmin } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
+import type { IConnectionKind } from '../../domain/capability.js';
 import type { IAccountState } from '../../application/services.js';
 import type {
   IAuthenticator,
@@ -31,6 +32,8 @@ import {
   parseSetRole,
   parseIssueKey,
   parseLimits,
+  parseAnswerRun,
+  parsePutConnection,
   parseSubmitRun,
 } from '../../contracts/schemas.js';
 import { readJson } from '../../kernel/body.js';
@@ -41,6 +44,7 @@ import {
   accountView,
   capabilityView,
   issuedKeyView,
+  connectionView,
   keyView,
   projectView,
   runView,
@@ -53,6 +57,8 @@ export interface IGatewayDeps {
   events: IRunEvents;
   runs: RunService;
   capabilities: CapabilityRegistry;
+  /** The kinds of connection projects may define here; none when absent. */
+  connectionKinds?: readonly IConnectionKind[];
   authenticator: IAuthenticator;
   /** Accounts that sign up and sign in; without them the account routes are not offered. */
   accounts?: IAccounts;
@@ -126,6 +132,10 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       const view: ICapabilitiesView = {
         contract: CONTRACT_VERSION,
         capabilities: deps.capabilities.list().map(capabilityView),
+        connectionKinds: (deps.connectionKinds ?? []).map((kind) => ({
+          kind: kind.kind,
+          ...kind.describe(),
+        })),
       };
       return json(200, view);
     },
@@ -274,6 +284,28 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     keyList: async (ctx) =>
       json(200, { keys: (await deps.directory.listKeys(id(ctx, 'projectId'))).map(keyView) }),
+    connectionList: async (ctx) => {
+      const connections = await deps.directory.listConnections(id(ctx, 'projectId'));
+      return json(200, { connections: connections.map(connectionView) });
+    },
+    connectionPut: async (ctx) => {
+      const projectId = id(ctx, 'projectId');
+      const input = parsePutConnection(await body(ctx));
+      const kind = deps.connectionKinds?.find((entry) => entry.kind === input.kind);
+      if (!kind)
+        throw new DomainError('invalid_request', `kind: ${input.kind} is not offered here`);
+      const normalized = kind.normalize(input.config, input.secrets);
+      const saved = await deps.directory.putConnection(projectId, ctx.params.name ?? '', {
+        kind: kind.kind,
+        config: normalized.config,
+        ...(normalized.secrets !== undefined ? { secrets: normalized.secrets } : {}),
+      });
+      return json(200, connectionView(saved));
+    },
+    connectionDelete: async (ctx) => {
+      await deps.directory.deleteConnection(id(ctx, 'projectId'), ctx.params.name ?? '');
+      return json(200, { deleted: true });
+    },
     keyRevoke: async (ctx) =>
       json(200, keyView(await deps.directory.revokeKey(id(ctx, 'projectId'), id(ctx, 'keyId')))),
     projectUsage: async (ctx) => {
@@ -309,6 +341,15 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       return json(
         200,
         runView(await deps.runs.observe(found.id, ctx.params.runId ?? '', waitMs(ctx))),
+      );
+    },
+    projectRunAnswer: async (ctx) => {
+      const found = await deps.directory.getProject(id(ctx, 'projectId'));
+      return json(
+        200,
+        runView(
+          await deps.runs.answer(found.id, ctx.params.runId ?? '', parseAnswerRun(await body(ctx))),
+        ),
       );
     },
     eventList: async (ctx) => {
@@ -350,6 +391,17 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     runCancel: async (ctx) =>
       json(200, runView(await deps.runs.cancel(project(ctx).id, ctx.params.runId ?? ''))),
+    runAnswer: async (ctx) =>
+      json(
+        200,
+        runView(
+          await deps.runs.answer(
+            project(ctx).id,
+            ctx.params.runId ?? '',
+            parseAnswerRun(await body(ctx)),
+          ),
+        ),
+      ),
   };
 
   const table: [TRouteName, IRoute, THandler][] = [

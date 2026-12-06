@@ -3,7 +3,15 @@
  * implemented by the local objects and by their remote clients.
  */
 import type { IAccountView, IEventPage, ILimits, TAccountRole } from '../contracts/index.js';
-import type { IApiKey, IDayTotals, IProject, IRun, IRunRef } from '../domain/records.js';
+import type {
+  IApiKey,
+  IConnection,
+  IDayTotals,
+  IProject,
+  IRun,
+  IRunRef,
+  TConnectionSummary,
+} from '../domain/records.js';
 import type { ISettlement } from '../domain/run.js';
 
 export interface IDirectory {
@@ -19,6 +27,18 @@ export interface IDirectory {
   revokeKey(projectId: string, keyId: string): Promise<IApiKey>;
   /** The project and key behind a presented secret; revoked and unknown secrets are the same answer. */
   resolveKey(secret: string): Promise<{ project: IProject; key: IApiKey } | undefined>;
+  /** By name, with their secrets by name only: a credential never reaches a gateway. */
+  listConnections(projectId: string): Promise<TConnectionSummary[]>;
+  /**
+   * Create or replace a connection already validated by its kind. Without `secrets`, a replaced
+   * connection keeps the ones it had.
+   */
+  putConnection(
+    projectId: string,
+    name: string,
+    input: { kind: string; config: Record<string, unknown>; secrets?: Record<string, string> },
+  ): Promise<TConnectionSummary>;
+  deleteConnection(projectId: string, name: string): Promise<void>;
 }
 
 /** An account as the gateway needs it: the view and the version its sessions must carry. */
@@ -54,13 +74,19 @@ export interface IAdmitInput {
   capability: string;
   request: unknown;
   requestDigest: string;
+  /** A succeeded run of the same capability in the same project that this run continues. */
+  previousRunId?: string;
 }
 
 /** Admitting and observing runs. */
 export interface IRunIntake {
   admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }>;
   get(projectId: string, runId: string): Promise<IRun | undefined>;
-  /** The run once it settles, or as it stands when `waitMs` (capped) runs out; one call however long it waits. */
+  /**
+   * The run as soon as it changes (a step, a wait for its caller, its end), or as it stands when `waitMs`
+   * (capped) runs out; one call however long it waits. A run that is finished or waiting for its caller
+   * is returned at once.
+   */
   watch(projectId: string, runId: string, waitMs: number): Promise<IRun | undefined>;
   /** `before` and `next` are opaque cursors. */
   list(
@@ -68,19 +94,36 @@ export interface IRunIntake {
     options: { limit: number; before?: string },
   ): Promise<{ runs: IRun[]; next?: string }>;
   cancel(projectId: string, runId: string): Promise<IRun | undefined>;
+  /**
+   * Hand the caller's answer (already validated by the capability) to a waiting run and queue it again.
+   * Refused when the run waits for another action, no longer waits, or the project may not run more.
+   */
+  answer(
+    projectId: string,
+    runId: string,
+    actionId: string,
+    answer: unknown,
+  ): Promise<IRun | undefined>;
   usage(projectId: string): Promise<IDayUsage>;
 }
 
-/** What an executor needs: claim a run, keep it, finish it. */
+/** What an executor needs: claim a run, keep it, report its steps, finish the segment. */
 export interface IRunExecution {
   claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
   heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
+  /** Append public steps to a run this owner holds; undefined when it no longer holds it. */
+  progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined>;
+  /** A connection of the run's project, for the owner holding the run only. */
+  connection(ref: IRunRef, owner: string, name: string): Promise<IConnection | undefined>;
   settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined>;
 }
 
-/** What a sweeper needs: lost queued runs to dispatch again, and abandoned runs already settled. */
+/**
+ * What a sweeper needs: lost queued runs to dispatch again, and abandoned runs already settled (runs
+ * whose executor vanished, and runs whose caller never answered).
+ */
 export interface IRunRecovery {
-  recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number }>;
+  recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number; expired: number }>;
 }
 
 /** The run event log, read in order: the export point for billing and analytics. */

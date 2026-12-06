@@ -1,6 +1,6 @@
 /** What every view shares: the client, who is signed in, and the deployment's description. */
 import { PlatformApiError, PlatformClient } from '../client/client.js';
-import type { ICapabilityView, ISessionView } from '../contracts/index.js';
+import type { ICapabilityView, IConnectionKindView, ISessionView } from '../contracts/index.js';
 import { byId } from './dom.js';
 
 /** The browser carries the session cookie; the client sends no token of its own. */
@@ -14,11 +14,13 @@ export const apiUrl =
 export const state: {
   session: ISessionView;
   capabilities: ICapabilityView[];
+  connectionKinds: IConnectionKindView[];
   /** A message to show once the next page is drawn, so navigating does not wipe it. */
   flash?: { text: string; error: boolean };
 } = {
   session: { signedIn: false, principal: 'anonymous', signIn: false, signUp: false },
   capabilities: [],
+  connectionKinds: [],
 };
 
 export const isAdmin = (): boolean =>

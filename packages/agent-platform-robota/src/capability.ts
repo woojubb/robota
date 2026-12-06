@@ -1,2 +1,4 @@
-/** The `agent.turn@1` capability without its executor: no SDK, for a gateway that only offers it. */
+/** The capabilities without their executors: no SDK, for a gateway that only offers them. */
+export * from './agent-run.js';
 export * from './agent-turn.js';
+export * from './mcp-connection.js';

@@ -6,7 +6,9 @@ export * from './contracts/index.js';
 export { DEFAULT_LIMITS, MEMBER_LIMITS } from './contracts/defaults.js';
 export { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from './contracts/internal.js';
 export {
+  parseAnswerRun,
   parseCreateProject,
+  parsePutConnection,
   parseIssueKey,
   parseLimits,
   parseSubmitRun,
@@ -14,11 +16,14 @@ export {
 export { DomainError } from './kernel/errors.js';
 export { systemClock, type TClock } from './kernel/clock.js';
 
-export type { ICapability, ICapabilityContext } from './domain/capability.js';
+export type { ICapability, ICapabilityContext, IConnectionKind } from './domain/capability.js';
 export {
   RECORD_SCHEMA_VERSION,
   type IAccount,
   type IApiKey,
+  type IConnection,
+  type TConnectionSummary,
+  summarizeConnection,
   type IDayTotals,
   type IProject,
   type IRun,
@@ -48,6 +53,8 @@ export {
   type ICapabilityBinding,
   type ICapabilityExecutor,
   type ICapabilityOffer,
+  type IConnectionSecret,
+  type IExecutionContext,
   type IDirectoryOptions,
   type IDirectoryRecords,
   type IRecordStorage,
@@ -57,6 +64,7 @@ export {
   type ITransactional,
   type TDefer,
   type TExecutionFailure,
+  type TExecutionOutcome,
   type TPrincipal,
   type TReportError,
 } from './application/ports.js';

@@ -68,7 +68,7 @@ async function view(path: string[]): Promise<HTMLElement> {
   if (page === 'account') return accountPage();
   if (page === 'admin' && isAdmin()) return adminPage();
   if (page === 'projects' && id) {
-    const known = ['overview', 'playground', 'keys', 'quickstart'] as const;
+    const known = ['overview', 'playground', 'connections', 'keys', 'quickstart'] as const;
     return projectPage(id, known.find((name) => name === tab) ?? 'overview');
   }
   return projectList();
@@ -97,6 +97,7 @@ void guard(async () => {
   const [session, capabilities] = await Promise.all([client.session(), client.capabilities()]);
   state.session = session;
   state.capabilities = capabilities.capabilities;
+  state.connectionKinds = capabilities.connectionKinds;
   if (!session.signIn && !session.signedIn) say('This server offers no browser sign-in.', true);
   await route();
 });
