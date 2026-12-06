@@ -14,8 +14,9 @@ OPENAI_API_KEY=... docker compose -f docker/personal-agent/compose.yaml up
   the variable holding the key. The launcher settings take effect at every start and stay in the
   environment. The Personal Agent settings show the active model when the launcher manages it.
 - **Hosted units:** a host that runs the image on a network of its own (`apps/personal-agent-host`) sets
-  `PERSONAL_AGENT_INGRESS_ADDR` to the unit's address; the entrypoint then also runs a small forwarder that
-  relays the agent's two ports from that address to its loopback ones. Unset, nothing changes.
+  `PERSONAL_AGENT_INGRESS_ADDR` to the unit's address; the entrypoint then also runs a small forwarder
+  (from the same execute-only Node) that relays the agent's two ports from that address to its loopback
+  ones. Unset, nothing changes.
 - **Network:** local mode listens on loopback only, so the container uses the host's network
   (`network_mode: host`, Linux).
 - **Hardening:** the program is root-owned and read-only. The agent runs as `node`, with every
@@ -23,9 +24,25 @@ OPENAI_API_KEY=... docker compose -f docker/personal-agent/compose.yaml up
   the state volume and `/tmp`. The browser's crash-report database and font cache (`XDG_CONFIG_HOME`,
   `XDG_CACHE_HOME`) live in the state volume; without a writable one Chromium aborts at launch.
   The entrypoint adds `--disable-sigusr1` to `NODE_OPTIONS`, preserving other supplied options and
-  preventing another process in the unit from enabling the Node inspector by signal. It does not
-  isolate processes that share the unit's user or writable state. An alternative entrypoint must
-  retain this setting itself.
+  preventing another process in the unit from enabling the Node inspector by signal. A process that
+  shares the unit's user can still write the state and end the agent, but cannot read the agent's memory
+  or environment (next item). An alternative entrypoint must retain both protections itself.
+- **Execute-only Node:** `/opt/personal-agent-node` is a root-owned, mode `0111` copy of the image's Node,
+  and the entrypoint starts the agent and the ingress forwarder from it by name; the program's own
+  `#!/usr/bin/env node` line would find the ordinary Node, so nothing else may start the agent. The
+  kernel starts a program it may not read as non-dumpable, so another process of the same user (the
+  browser, a page it renders) cannot read the agent's memory or environment, attach to it with `ptrace`
+  or take its descriptors with `pidfd_getfd`. The ordinary Node stays for the health check and one-off
+  commands such as `personal-agent access-code`.
+- **Managed units:** a host that sets `PERSONAL_AGENT_MAINTENANCE_KEY` (the base64 of its Ed25519 public
+  key) and `PERSONAL_AGENT_GENERATION` (a UUID version 4 for this container start) makes the unit
+  managed. It binds `127.0.0.1:7362` before anything else starts and takes the host's signed quiesce,
+  resume and stop requests there; the host's helper reaches it from inside the unit as another user.
+  Both variables come from the container's environment only, never from the state volume's `.env`; a
+  malformed value, or a port that cannot be bound, stops the start. Because the bridge forwards the
+  container's own port `7362`, `PERSONAL_AGENT_BRIDGE_INGRESS=true` cannot be combined with them. A unit
+  that finds its own process readable still binds the channel but answers every request `unsupported`,
+  and says why in its log.
 - **On a server:** [`server/`](server/) publishes the agent over HTTPS with Caddy, and
   [`server/install.sh`](server/install.sh) sets it up on a fresh Ubuntu 22.04+ or Debian 13+ VPS. The agent still
   binds loopback only; set `PERSONAL_AGENT_PUBLIC_URL` and the image starts it with `--server`.
