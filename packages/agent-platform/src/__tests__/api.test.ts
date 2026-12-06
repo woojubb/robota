@@ -350,6 +350,16 @@ describe('accounts, sign-in and ownership', () => {
     const visitor = browser(closed);
     expect((await visitor.client.session()).signUp).toBe(false);
     expect(await code(visitor.client.signUp('ada@example.com', PASSWORD))).toBe('forbidden');
+    // The operator still creates accounts while sign-up is closed, without signing in as them.
+    const created = await closed.client.createAccount('ada@example.com', PASSWORD);
+    expect(created).toMatchObject({ email: 'ada@example.com', role: 'member' });
+    expect((await visitor.client.openSession('ada@example.com', PASSWORD)).signedIn).toBe(true);
+    const fromElsewhere = await fetch(`${closed.baseUrl}/v1/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+      body: JSON.stringify({ email: 'ada@example.com', password: PASSWORD }),
+    });
+    expect(fromElsewhere.status).toBe(403);
     await closed.close();
 
     const h = await startHarness();

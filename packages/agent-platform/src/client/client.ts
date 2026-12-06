@@ -112,6 +112,10 @@ export class PlatformClient {
   signUp(email: string, password: string): Promise<ISessionView> {
     return this.call(ROUTES.accountCreate, {}, { email, password });
   }
+  /** An operator creates an account for someone, even with sign-up closed; no session is opened. */
+  createAccount(email: string, password: string): Promise<IAccountView> {
+    return this.call(ROUTES.accountCreate, {}, { email, password });
+  }
   account(): Promise<IAccountView> {
     return this.call(ROUTES.accountGet);
   }

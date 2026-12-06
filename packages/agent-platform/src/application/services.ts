@@ -28,7 +28,10 @@ export interface IAccountState extends IAccountView {
 
 /** Accounts: sign-up, password sign-in and roles. Password hashes stay behind this interface. */
 export interface IAccounts {
+  /** Self-service: refused when the deployment closed sign-up. */
   signUp(email: string, password: string): Promise<IAccountState>;
+  /** An operator creates an account whether or not sign-up is open. */
+  create(email: string, password: string): Promise<IAccountState>;
   /** The account behind an email and password; a wrong pair is undefined, never which part was wrong. */
   verify(email: string, password: string): Promise<IAccountState | undefined>;
   get(id: string): Promise<IAccountState | undefined>;

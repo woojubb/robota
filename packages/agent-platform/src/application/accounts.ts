@@ -32,8 +32,12 @@ export class Accounts implements IAccounts {
     this.minPasswordLength = options.minPasswordLength ?? 8;
   }
 
-  async signUp(email: string, password: string): Promise<IAccountState> {
-    if (!this.open) throw new DomainError('forbidden', 'Sign-up is closed');
+  signUp(email: string, password: string): Promise<IAccountState> {
+    if (!this.open) return Promise.reject(new DomainError('forbidden', 'Sign-up is closed'));
+    return this.create(email, password);
+  }
+
+  async create(email: string, password: string): Promise<IAccountState> {
     const normalized = normalizeEmail(email);
     if (normalized.length > 254 || !EMAIL.test(normalized)) {
       throw new DomainError('invalid_request', 'Enter a valid email address');

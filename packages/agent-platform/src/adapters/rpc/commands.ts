@@ -81,6 +81,7 @@ export const COMMANDS = {
   'directory.revokeKey': op('directory', 'revokeKey', { projectId: id, keyId: id }),
   'directory.resolveKey': op('directory', 'resolveKey', { secret: z.string() }),
   'accounts.signUp': op('accounts', 'signUp', { email: label, password: label }),
+  'accounts.create': op('accounts', 'create', { email: label, password: label }),
   'accounts.verify': op('accounts', 'verify', { email: label, password: label }),
   'accounts.get': op('accounts', 'get', { id }),
   'accounts.list': op('accounts', 'list'),

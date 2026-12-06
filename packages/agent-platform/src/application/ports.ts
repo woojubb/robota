@@ -254,7 +254,7 @@ export interface IDirectoryOptions {
 }
 
 export interface IAccountsOptions {
-  /** Whether anyone may sign up; when closed only an operator can create accounts. Default open. */
+  /** Whether anyone may sign up; when closed only an operator creates accounts. Default open. */
   signUp?: boolean;
   minPasswordLength?: number;
 }

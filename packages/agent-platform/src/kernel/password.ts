@@ -1,4 +1,4 @@
-/** Password hashing on web-standard crypto: PBKDF2-SHA-256, so it runs on any runtime without a library. */
+/** Password hashing on web-standard crypto (PBKDF2 over SHA-256), so it runs on any runtime without a library. */
 const encoder = new TextEncoder();
 
 /** The most a common edge runtime allows per derivation; stored per hash so it can rise later. */

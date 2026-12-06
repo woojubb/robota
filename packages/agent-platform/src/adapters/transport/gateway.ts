@@ -181,6 +181,15 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       sessionCookie(ctx, await sessions.issue(account), sessions.maxAgeSeconds),
     );
   };
+  /**
+   * Signing in or up from another site's page would sign the browser into an account that page chose;
+   * the browser's fetch metadata, when sent, must say the request comes from this origin.
+   */
+  const fromThisOrigin = (ctx: IContext): void => {
+    const site = ctx.req.headers.get('sec-fetch-site');
+    if (site !== null && site !== 'same-origin' && site !== 'none')
+      throw new DomainError('forbidden', 'Sign in from this site');
+  };
   const signedInAccount = (ctx: IContext) => {
     if (ctx.principal.kind !== 'account')
       throw new DomainError('forbidden', 'This route is for a signed-in account');
@@ -191,6 +200,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     sessionGet: async (ctx) => json(200, await sessionView(ctx.principal)),
     sessionOpen: async (ctx) => {
       signInAccounts();
+      fromThisOrigin(ctx);
       const { email, password } = parseCredentials(await body(ctx));
       const opened = await deps.sessions?.open(email, password);
       if (!opened) throw new DomainError('unauthenticated', 'The email or password is not correct');
@@ -202,6 +212,10 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     accountCreate: async (ctx) => {
       const { email, password } = parseCredentials(await body(ctx));
+      // An operator creates an account for someone else, even with sign-up closed, and stays itself.
+      if (isAdmin(ctx.principal))
+        return json(201, accountView(await accounts().create(email, password)));
+      fromThisOrigin(ctx);
       return signedInAs(ctx, await signInAccounts().signUp(email, password), 201);
     },
     accountGet: (ctx) => json(200, signedInAccount(ctx)),
