@@ -19,7 +19,7 @@ The kit for running capabilities as a multi-tenant hosted service. A project hol
 - One route table declares every public route with its method, path and required principal, grouped as system, management and run routes; gateways and clients are built from it. A run is submitted as a capability id and that capability's request.
 - Submitting a run id is idempotent: the same id with the same normalized request returns the original run, a different request is a conflict.
 - A run's request, result and usage belong to its project; another project's key is refused. An operator may submit and observe a run on behalf of a project, under that project's limits and metering.
-- An operator token can be exchanged for a browser session carried in a cookie that scripts cannot read; it expires, and a state change made with it must come from the gateway's own origin.
+- An operator token can be exchanged for a browser session carried in a cookie that scripts cannot read; it expires, and a state change made with it must come from the gateway's own origin. A gateway assembled for machines offers no sign-in and ignores session cookies.
 - The event log carries each run's admission, start and finish once, in order, with the run's usage on its finish; it is the export point for billing and analytics.
 - Capability credentials stay with the executor that holds them; callers and gateways never see them.
 - Every dependency on the deployment around the kit is a port, so a deployment replaces any of them without changing the kit.
