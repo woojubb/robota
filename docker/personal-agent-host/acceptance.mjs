@@ -24,6 +24,11 @@
 // adds the checks that every unit boots a kernel of its own and sees nothing of the engine host; the
 // engine host then needs KVM and that runtime.
 //
+// The live model change (drain, the unit's own stop, rollback, a same-user attacker inside the real
+// unit, the upgrade from the previous host) is checked by acceptance-live-change.mjs, which this
+// script loads once the install is up; its header lists the scenarios. ACCEPTANCE_ONLY=live-change or
+// ACCEPTANCE_ONLY=upgrade runs the install and that one section alone.
+//
 // Needs: a Linux container engine (Docker, API 1.41 or newer, cgroup v2, nf_tables), outbound
 // internet for one DNS lookup and one HTTPS fetch, and free ports 18080 and 18443 on the engine host
 // (ACCEPTANCE_HTTP_PORT and ACCEPTANCE_HTTPS_PORT change them). It uses no real model key or
@@ -444,6 +449,17 @@ async function holdWebSocket(args) {
   return { held: !closed && received > before, closed };
 }
 
+/**
+ * How long the fixture holds its answer: the milliseconds in a `slow-<ms>ms` marker, taken from the
+ * model name or the last user message (never the history, which would slow every later turn).
+ */
+export function fixtureDelay(body) {
+  const last = [...(body.messages ?? [])].reverse().find((message) => message.role === 'user');
+  const text =
+    typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content ?? '');
+  return Number(/slow-(\d+)ms/u.exec(`${body.model ?? ''}\n${text}`)?.[1] ?? 0);
+}
+
 function startFixture() {
   const server = http.createServer((request, response) => {
     const chunks = [];
@@ -456,23 +472,41 @@ function startFixture() {
       const auth = String(request.headers.authorization ?? '');
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
       const streaming = body.stream === true;
+      const model = String(body.model ?? '');
+      const slow = fixtureDelay(body);
       const message = { role: 'assistant', content: `FIXTURE_OK:${sha8(auth)}` };
       const chunk = {
         id: 'fixture-reply',
         object: streaming ? 'chat.completion.chunk' : 'chat.completion',
         created: 1,
-        model: 'fixture-model',
+        model: model || 'fixture-model',
         choices: [
           { index: 0, ...(streaming ? { delta: message } : { message }), finish_reason: 'stop' },
         ],
       };
-      process.stdout.write(`${JSON.stringify({ request: 'completion', auth, streaming })}\n`);
-      if (!streaming) {
-        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(chunk));
+      // Logged on arrival, so a turn the fixture is holding can be seen while it is held.
+      process.stdout.write(
+        `${JSON.stringify({ request: 'completion', auth, streaming, model, slow })}\n`,
+      );
+      // A model name with `reject` in it stands for one the provider does not serve.
+      if (model.includes('reject')) {
+        response
+          .writeHead(404, { 'content-type': 'application/json' })
+          .end(
+            JSON.stringify({ error: { message: 'no such model', type: 'invalid_request_error' } }),
+          );
         return;
       }
-      response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+      setTimeout(() => {
+        if (!streaming) {
+          response
+            .writeHead(200, { 'content-type': 'application/json' })
+            .end(JSON.stringify(chunk));
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+      }, slow);
     });
   });
   return new Promise((resolve, reject) => {
@@ -743,6 +777,8 @@ const ACCOUNT_LABEL = 'robota.personal-agent-host.account';
 const NAME = (suffix) => `pah-acc-${RUN}-${suffix}`;
 /** The vm backend's runtime, or empty for the container backend. */
 const VM_RUNTIME = process.env.ACCEPTANCE_VM_RUNTIME ?? '';
+/** One section of the live model change alone (`live-change` or `upgrade`), or empty for every section. */
+const ONLY = process.env.ACCEPTANCE_ONLY ?? '';
 
 const state = {
   repoRoot: undefined,
@@ -758,6 +794,8 @@ const state = {
   installerRan: false,
   originalUnitImage: undefined,
   builtImages: [],
+  /** Put back at teardown, in reverse: what a section changed on the engine host. */
+  undo: [],
   results: [],
 };
 
@@ -843,14 +881,16 @@ const where = {
   host: { kind: 'host' },
   net: (network) => ({ kind: 'net', network }),
   pidHost: { kind: 'pidHost' },
-  exec: (container) => ({ kind: 'exec', container }),
+  exec: (container, user) => ({ kind: 'exec', container, user }),
 };
 
 function probeCommand(place) {
   const node = w('--entrypoint node');
   const program = [PROBE_IMAGE, ...w('--input-type=module -')];
-  if (place.kind === 'exec')
-    return ['exec', '-i', place.container, 'node', ...w('--input-type=module -')];
+  if (place.kind === 'exec') {
+    const user = place.user === undefined ? [] : ['-u', place.user];
+    return ['exec', '-i', ...user, place.container, 'node', ...w('--input-type=module -')];
+  }
   const network =
     place.kind === 'pidHost'
       ? w('--network none --pid host --cgroupns host')
@@ -858,11 +898,17 @@ function probeCommand(place) {
   return ['run', '--rm', '-i', ...network, ...LOCKDOWN, ...node, ...program];
 }
 
-const scriptText = () => readFileSync(SCRIPT_PATH, 'utf8');
+const scriptText = (file = SCRIPT_PATH) => readFileSync(file, 'utf8');
 
-async function probe(place, name, arg = {}, { timeoutMs = 120_000, allowFailure = false } = {}) {
+/** Runs a probe of this script, or of another script that has the same `probe <name> <json>` entry (`script`). */
+async function probe(
+  place,
+  name,
+  arg = {},
+  { timeoutMs = 120_000, allowFailure = false, script } = {},
+) {
   const result = await docker([...probeCommand(place), 'probe', name, JSON.stringify(arg)], {
-    input: scriptText(),
+    input: scriptText(script),
     timeoutMs,
   });
   if (allowFailure) return result;
@@ -1289,6 +1335,11 @@ const ACCOUNTS = {
   bob: [],
   carol: [],
   dave: [],
+  // The live model change's accounts (acceptance-live-change.mjs).
+  erin: [],
+  frank: [],
+  gina: [],
+  hugo: [],
 };
 
 async function addAccount(account) {
@@ -2415,6 +2466,16 @@ const onVolume = (account, script) =>
     script,
   );
 
+/** A command as the unit's own user (it owns the state), in a throwaway container with one account's volume. */
+const ownerOnVolume = (account, script) =>
+  helper(
+    `--network none --user 1000:1000 -v ${volumeOf(account)}:/s`,
+    BASE_IMAGE,
+    'sh',
+    '-c',
+    script,
+  );
+
 async function readVolumeFile(account, file) {
   const result = await onVolume(account, `cat /s/${file}`);
   return result.code === 0 ? result.stdout : undefined;
@@ -2701,6 +2762,16 @@ async function teardown() {
       );
     }
   }
+  // What a section changed on the engine host goes back, also when the install stays up.
+  for (const undo of state.undo.splice(0).reverse()) {
+    try {
+      await undo();
+    } catch (error) {
+      process.stdout.write(
+        `  could not undo a host change: ${String(error.message ?? error).slice(0, 200)}\n`,
+      );
+    }
+  }
   if (state.keep) {
     process.stdout.write(
       `\n== --keep: the install stays up (state ${STATE_PATH}, install id ${state.installId}); remove it with the guide's removal steps\n`,
@@ -2722,7 +2793,7 @@ async function teardown() {
   for (const name of state.containers)
     await step(`remove ${name}`, () => docker(['rm', '-f', name]));
   if (state.ca !== undefined) {
-    for (const account of ['alice', 'bob', 'carol', 'dave'])
+    for (const account of Object.keys(ACCOUNTS))
       await step(`delete ${account}`, () => cli(['delete', account, '--confirm', account]));
   }
   if (state.installerRan) {
@@ -2827,9 +2898,55 @@ async function leftovers() {
   return left;
 }
 
+/** What acceptance-live-change.mjs needs of this install: the helpers, the state and the constants. */
+function liveChangeHelpers() {
+  return {
+    Failure,
+    expect,
+    check,
+    heading,
+    state,
+    run,
+    runBytes,
+    docker,
+    dockerOk,
+    dockerJson,
+    cli,
+    cliLong,
+    cliJson,
+    show,
+    accessCode,
+    stateFile,
+    probe,
+    where,
+    unitName,
+    containerId,
+    onVolume,
+    ownerOnVolume,
+    readVolumeFile,
+    viaProxy,
+    socket,
+    addAccount,
+    rebuildUnitImage,
+    installerContainer,
+    findSecrets,
+    sha8,
+    RUN,
+    CONTROL,
+    UNIT_TAG,
+    VM_RUNTIME,
+  };
+}
+
 // ---- main -------------------------------------------------------------------------------------
 
 async function main() {
+  // A misspelt section would run none and pass, so it stops the run before the install.
+  if (!['', 'live-change', 'upgrade'].includes(ONLY)) {
+    process.stderr.write(`ACCEPTANCE_ONLY must be empty, live-change or upgrade, not "${ONLY}"\n`);
+    process.exitCode = 2;
+    return;
+  }
   const started = Date.now();
   const onSignal = () => {
     process.stdout.write('\ninterrupted: tearing down\n');
@@ -2863,14 +2980,18 @@ async function main() {
         addFirstAccounts,
       );
     if (lastResultPassed() && !state.interrupted) {
-      await isolationChecks();
-      await hardeningChecks();
-      if (VM_RUNTIME) await vmChecks();
-      await tlsAndProxyChecks();
-      await lifecycleChecks();
-      await limitChecks();
-      if (state.hold?.child !== undefined) await reloadCheck();
-      await operationsChecks();
+      if (ONLY === '') {
+        await isolationChecks();
+        await hardeningChecks();
+        if (VM_RUNTIME) await vmChecks();
+        await tlsAndProxyChecks();
+        await lifecycleChecks();
+        await limitChecks();
+        if (state.hold?.child !== undefined) await reloadCheck();
+      }
+      const { liveChangeChecks } = await import('./acceptance-live-change.mjs');
+      await liveChangeChecks(liveChangeHelpers(), ONLY);
+      if (ONLY === '') await operationsChecks();
     } else {
       process.stdout.write('\nsetup did not finish: the checks were not run\n');
     }

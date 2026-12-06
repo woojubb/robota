@@ -222,7 +222,16 @@ references to them are removed and the `personal-agent:local` tag is put back; t
 ```sh
 node docker/personal-agent-host/acceptance.mjs          # add --keep to leave the install up for a look
 ACCEPTANCE_VM_RUNTIME=io.containerd.kata.v2 node docker/personal-agent-host/acceptance.mjs   # the vm backend
+ACCEPTANCE_ONLY=live-change node docker/personal-agent-host/acceptance.mjs   # the install and one live-change section
 ```
+
+The live model change has two sections of its own, in `acceptance-live-change.mjs` (`ACCEPTANCE_ONLY=live-change` and
+`ACCEPTANCE_ONLY=upgrade` run one alone after the same install; its header lists the scenarios). `live-change` holds the
+idle, busy, failed-candidate and killed-host runs, a same-user attacker inside the real unit and a unit started from
+an ordinary Node; `upgrade` builds the host and unit images of the host build just before the drain work from its
+commit (named in the script, and overridden with `ACCEPTANCE_BASELINE_COMMIT`; either needs that commit in the
+checkout) and moves an account from that host to the current one and back. On the container backend with root, the attacker section sets `kernel.yama.ptrace_scope` to 0
+for its run and puts it back, because the control for ptrace must be allowed before a refusal of the agent counts.
 
 It needs a Linux engine (a desktop's Linux VM does), API 1.41 or newer, cgroup v2, `nf_tables`, outbound internet for
 one DNS lookup and one HTTPS fetch, and free ports 18080 and 18443 (`ACCEPTANCE_HTTP_PORT` and
@@ -264,19 +273,69 @@ dangling images does not take an account's image away.
 
 ### Changing a provider or model
 
-Install the current host and upgrade the target account's unit image first. The change is live: the host
-does not stop a running unit under its conversations. It asks the unit to close to new work and to finish what
-it has already admitted (model turns of every origin, requests that change state, connector syncs and consent
-flows), and only a unit that proves itself idle stops itself. A unit with work in flight is left running and
-untouched, so a change that cannot start costs nothing. A turn waiting for its owner's approval keeps the unit
-busy until the owner or an operator resolves it. A unit takes part only if its image is current and the host
-that started it is this version: after installing this host, run `upgrade` on each account (or suspend and
-resume it) before its first live change; the same goes for a unit started under another signing key, which is
-what a restore of the host state from before `maintenance-key.json` existed leaves behind. Once the unit has stopped, the host runs a streaming inference check
-in a disposable container on the account network. The check uses a fixed prompt and has no access to the live
-account volume. For a suspended account already on the new unit image, the
-host tests the candidate without starting its agent and leaves the account suspended. To upgrade a
-suspended account's older image, resume it during a maintenance window, upgrade it, then suspend it.
+A live change needs no build on the server: images built elsewhere are loaded, the control plane is recreated
+from them, each account is moved onto the new unit image, and then models are changed with `set-provider`. The
+steps run in this order because each one makes the next possible.
+
+**1. Load the archives.** A build of one commit leaves three archives named for the commit and the platform: the
+unit image (`personal-agent-unit-<commit>-linux-amd64.tar.gz`), the control plane's
+(`personal-agent-host-<commit>-linux-amd64.tar.gz`) and the firewall helper's
+(`personal-agent-host-guard-<commit>-linux-amd64.tar.gz`), together with each file's sha256 and image id. Copy
+them to the server, compare the checksums, load them and compare the image ids:
+
+```sh
+sha256sum personal-agent-*-linux-amd64.tar.gz
+for archive in personal-agent-*-linux-amd64.tar.gz; do sudo docker load -i "$archive"; done
+sudo docker image inspect --format '{{.Id}}  {{index .RepoTags 0}}' \
+  personal-agent:local personal-agent-host:local personal-agent-host-guard:local
+```
+
+Loading moves the three tags the compose file names and starts nothing; running units keep the image recorded for
+them. The proxy image is public and pinned by digest in the compose file, so `docker compose` pulls it when the
+server does not have it.
+
+**2. Recreate the control plane.** Bring the bundle's own files to the commit of the archives, take a stopped-host
+backup of the state directory (credential material: keep it owner-only), and start the control plane from the
+loaded image without building:
+
+```sh
+cd /opt/robota/docker/personal-agent-host
+sudo git -C /opt/robota fetch origin && sudo git -C /opt/robota checkout --detach <commit>
+sudo docker compose stop control-plane
+sudo cp -a /var/lib/personal-agent-host /var/lib/personal-agent-host.before-<commit>
+sudo docker compose up -d --no-build --force-recreate control-plane
+sudo personal-agent-host status        # the guard is verified and the routes are current
+```
+
+Units keep running while the control plane is down. The new control plane reads the store the old one wrote and
+adopts every running unit as it is, without replacing one. A unit it did not start has no generation of its own,
+so a live change of its model is refused with `unit-unsupported` ("started before this host could drain it")
+and nothing is stopped; the next step cures that.
+
+**3. Move each account onto the new unit image.**
+
+```sh
+sudo personal-agent-host upgrade --all
+```
+
+Each active account is restarted on the loaded image under this host's signing key and a generation of its own
+(see [Upgrading an account](#upgrading-an-account) for what stays and what happens if the new unit is not
+healthy). A suspended account is skipped: resume it during a maintenance window, upgrade it, then suspend it.
+An account that already runs the loaded image but was started before this control plane (by an older host, or
+under another signing key, which a restore of the host state from before `maintenance-key.json` existed leaves
+behind) needs only `suspend` and `resume`. An account on an image older than the live change cannot be cured
+that way: that image never listens for the host, so after a suspend and resume its unit answers nothing, the
+change fails without touching it (exit 1, "did not answer the drain request") and only `upgrade` helps.
+
+**4. Change a model.** The change is live: the host does not stop a running unit under its conversations. It
+asks the unit to close to new work and to finish what it has already admitted (model turns of every origin,
+requests that change state, connector syncs and consent flows), and only a unit that proves itself idle stops
+itself and exits. A unit with work in flight is left running and untouched, so a change that cannot start costs
+nothing. A turn waiting for its owner's approval keeps the unit busy until the owner or an operator resolves it.
+Once the unit has stopped, the host runs a streaming inference check in a disposable container on the account
+network. The check uses a fixed prompt and has no access to the live account volume. For a suspended account
+already on the new unit image, the host tests the candidate without starting its agent and leaves the account
+suspended.
 
 ```sh
 sudo personal-agent-host set-provider alice --model <model>
@@ -327,7 +386,7 @@ unit is healthy if the account is active. Four refusals say that the unit was no
 | `error.code`       | HTTP  | CLI exit | Cause                                                                                                                                                                                                                                                                    | What to do                                                                                                                                   |
 | ------------------ | ----- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unit-busy`        | `409` | 7        | The unit still has work in flight. Nothing changed and it is open to new work again.                                                                                                                                                                                     | Retry when the work has settled, or raise `--wait`.                                                                                          |
-| `unit-unsupported` | `422` | 8        | The unit's image, or the way it runs, does not allow live changes. Retrying alone will not help.                                                                                                                                                                         | Upgrade the account to a current image, or suspend and resume it, then retry.                                                                |
+| `unit-unsupported` | `422` | 8        | The unit's image, or the way it runs, does not allow live changes: it was started before this host could drain it (no generation), or it is not the protected agent. Retrying alone will not help.                                                                       | `upgrade` the account to the current image; a unit of the current image started by an older host needs only `suspend` and `resume`.          |
 | `unit-conflict`    | `409` | 9        | Another change, or an earlier interrupted one, holds the unit; or the unit could not finish a stop: it either lost the change that was draining it and runs on, or had already closed its listeners and ended, and the host restarts it from the recorded configuration. | Wait up to two minutes for the lease to end (or cancel the other operation); after a failed stop wait for the unit to run again; then retry. |
 | `unit-denied`      | `422` | 9        | The unit rejected the request: another signing key or generation, or host and unit clocks differ.                                                                                                                                                                        | Suspend and resume the account so it starts under the current key; check the host clock.                                                     |
 
@@ -342,12 +401,23 @@ Use the same intended provider settings in the service that creates new accounts
 provisioning replay must use that account's recorded profile and key source after a change. The
 `/v1/accounts/<id>` creation endpoint does not modify an existing configuration.
 
-Before the first provider change on an upgraded host, take a stopped-host backup of the host state
-directory and protect it as credential material. The first attempted change enables a new account-store
-format. Older control planes refuse that format. To restore older host software, stop the control plane
-and restore a matching pre-change host-state backup without editing the store version by hand. A
-provider-only rollback on a current host uses `set-provider` with the intended old profile and any key
-that profile now requires. The unit state volumes are separate from the host-state backup.
+A unit that answers nothing (an image from before the live change, even after a suspend and resume) is not one
+of the four: the change fails with exit 1 and "did not answer the drain request", the unit is not touched, and
+`upgrade` is what it needs.
+
+**Rolling back.** A model is rolled back by changing it again: `set-provider <id> --model <previous>` is a
+change like any other, with the same drain and the same inference check. A change that fails after the unit
+stopped (the candidate fails its inference check, or the unit's stop fails) leaves the previous configuration
+running again: the receipt says `rolled_back` and the unit is started from the recorded configuration; a unit
+whose stop fails after it closed its listeners ends with exit status 1 and is restarted the same way. If the host
+itself stops in the middle, it finishes the operation when it starts again and arrives at the same single
+outcome with the previous unit running. A host is rolled back by loading the archives of the previous build as in
+step 1 and recreating the control plane from them as in step 2. The previous build reads the store as it is
+(live changes changed no store format) and leaves a running unit as it is, but a unit it starts has no
+generation, so the current host refuses a live change of it until `suspend` and `resume` (see step 3). The first
+provider change on a host that predates the account-store format 4 enables it, and older control planes refuse
+that format: restore the matching stopped-host backup of step 2 to run older host software, without editing the
+store version by hand. The unit state volumes are separate from the host-state backup.
 
 ### Durable model changes
 
@@ -407,7 +477,9 @@ own job record.
 
 Run the installer again (`sudo sh docker/personal-agent-host/install.sh` from the updated checkout). It rebuilds
 the images, restarts the control plane and proxy and keeps your settings and accounts; units keep running and keep
-the image they were recorded with until you `upgrade` them. A host installed before accounts recorded image ids
+the image they were recorded with until you `upgrade` them. To move a host that holds accounts onto images built
+elsewhere, without a build on the server, follow steps 1 to 3 of
+[Changing a provider or model](#changing-a-provider-or-model). A host installed before accounts recorded image ids
 has a version 1 store, which the control plane refuses by design: delete its accounts and add them again after
 the re-run.
 

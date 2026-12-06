@@ -77,8 +77,9 @@ const OWN_PROCESS_FILES = ['/proc/self/environ', '/proc/self/mem'] as const;
  * Whether this process is the non-dumpable one the image makes it. The kernel starts a program it is not
  * allowed to read non-dumpable, and then roots the process's own `/proc` entries; so those two files
  * being owned by root, in a process that is not itself root, is the visible effect. A process that is
- * not protected can have its memory and environment read, and be frozen or driven, by anything that
- * runs as its user, so it must not take live changes.
+ * not protected can have its memory and environment read, and be attached to and driven, by anything
+ * that runs as its user, so it must not take live changes; a protected one can still be killed or
+ * stopped by a signal from its user, which denies service but changes nothing.
  */
 export function checkProcessProtection(probe: IProtectionProbe = {}): TProtection {
   const uid = 'uid' in probe ? probe.uid : process.getuid?.();
