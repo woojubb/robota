@@ -62,7 +62,8 @@ browser ──/api/*──▶ shop Worker ──project key──▶ api.robota.
    ```
 
 5. In the console, open the project's **Connections** tab and add an MCP server named `catalog`: the
-   URL is `https://<your host>/mcp`, and the header `authorization` is `Bearer <MCP_TOKEN>`. **Test**
+   URL is `https://<your host>/mcp`, and the header `authorization` is `Bearer <MCP_TOKEN>`; leave
+   Approval at `never`, since this site approves only order changes. **Test**
    lists the three catalog tools when the platform can reach it. The same works over the API with
    `PUT /v1/projects/:projectId/connections/catalog`.
 

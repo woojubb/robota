@@ -109,6 +109,7 @@ export async function serveToolCalls(
       today,
       returns: deps.returns,
       newId: deps.newId,
+      callId: call.id,
     });
     toolResults.push(
       outcome.ok

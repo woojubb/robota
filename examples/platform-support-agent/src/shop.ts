@@ -40,6 +40,8 @@ export interface IReturn {
   reason: string;
   refund: number;
   createdAt: string;
+  /** The agent's tool call that created it, so the same call asked again gets the same answer. */
+  toolCallId?: string;
 }
 
 /** Where created returns are kept. */
@@ -262,7 +264,7 @@ const sameEmail = (a: string, b: string): boolean =>
 export async function runTool(
   name: string,
   args: Record<string, unknown>,
-  context: { today: Date; returns: IReturnStore; newId: () => string },
+  context: { today: Date; returns: IReturnStore; newId: () => string; callId?: string },
 ): Promise<TToolOutcome> {
   const products = catalog(context.today);
   const productOf = (sku: string) => products.find((product) => product.sku === sku.toUpperCase());
@@ -351,7 +353,21 @@ export async function runTool(
           ok: false,
           error: `The ${RETURN_WINDOW_DAYS}-day return window for this order has ended.`,
         };
+      const created = (entry: IReturn): TToolOutcome => ({
+        ok: true,
+        output: {
+          status: 'created',
+          approvedByCustomer: true,
+          returnId: entry.returnId,
+          refund: entry.refund,
+          labelSentTo: maskEmail(order.email),
+          refundTiming: 'within 5 business days after the item arrives',
+        },
+      });
       const existing = await context.returns.get(order.orderNumber, sku);
+      // The same call again means its answer never reached the platform: the return it made stands.
+      if (existing && context.callId !== undefined && existing.toolCallId === context.callId)
+        return created(existing);
       if (existing)
         return {
           ok: false,
@@ -365,19 +381,10 @@ export async function runTool(
         reason: text(args.reason).slice(0, 300) || 'not given',
         refund: (productOf(sku)?.price ?? 0) * quantity,
         createdAt: context.today.toISOString(),
+        ...(context.callId !== undefined ? { toolCallId: context.callId } : {}),
       };
       await context.returns.put(entry);
-      return {
-        ok: true,
-        output: {
-          status: 'created',
-          approvedByCustomer: true,
-          returnId: entry.returnId,
-          refund: entry.refund,
-          labelSentTo: maskEmail(order.email),
-          refundTiming: 'within 5 business days after the item arrives',
-        },
-      };
+      return created(entry);
     }
     default:
       return { ok: false, error: `There is no tool named ${name}.` };

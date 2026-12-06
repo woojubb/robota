@@ -89,6 +89,14 @@ function standIn() {
     refuse(error: PlatformError | undefined) {
       refusal = error;
     },
+    /** The next answer fails on the way, as a network error would. */
+    dropNextAnswer() {
+      const answer = platform.answerRun;
+      platform.answerRun = async () => {
+        platform.answerRun = answer;
+        throw new Error('network');
+      };
+    },
   };
 }
 
@@ -325,6 +333,36 @@ describe('support agent worker', () => {
     const answer = shop.answers[0]?.answer as { toolResults: { output: any }[] };
     expect(answer.toolResults[0]?.output).toMatchObject({ returnId: 'RMA-T1', refund: 24 });
     expect(answer.toolResults[1]?.output.topic).toBe('returns');
+  });
+
+  it('gives an approved change the same answer when its first answer never reached the platform', async () => {
+    const shop = standIn();
+    const returns = memoryReturns();
+    const handle = app(shop.platform, { returns });
+    await handle(page('POST', '/api/chat', { id: RUN_ID, message: 'Return a bowl' }));
+    shop.ask(RUN_ID, [
+      {
+        id: 'c9',
+        name: 'start_return',
+        arguments: {
+          orderNumber: '1013',
+          email: 'alex@example.com',
+          sku: 'BOWL-NOODLE-INDIGO',
+          quantity: 1,
+          reason: 'chipped',
+        },
+      },
+    ]);
+    shop.dropNextAnswer();
+    const approve = () =>
+      handle(page('POST', `/api/runs/${RUN_ID}/approve`, { actionId: 'act_1', approve: true }));
+    expect((await approve()).status).toBeGreaterThanOrEqual(500);
+    expect((await approve()).status).toBe(200);
+    const answer = shop.answers[0]?.answer as { toolResults: { output: any; isError?: boolean }[] };
+    expect(answer.toolResults[0]).toMatchObject({
+      output: { status: 'created', returnId: 'RMA-T1' },
+    });
+    expect(answer.toolResults[0]?.isError).toBeUndefined();
   });
 
   it('answers a declined change as declined, without running it', async () => {
