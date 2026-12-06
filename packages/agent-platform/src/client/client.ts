@@ -6,6 +6,7 @@ import {
   ROUTES,
   TERMINAL_RUN_STATUSES,
   pathFor,
+  type IAnswerRunBody,
   type ISubmitRunBody,
   type IAccountView,
   type TAccountRole,
@@ -141,6 +142,14 @@ export class PlatformClient {
   ): Promise<IRunView<TResult>> {
     return this.call(ROUTES.projectRunPut, { projectId, runId }, body);
   }
+  /** An operator or owner answers a waiting run of a project, as its key holder would. */
+  answerProjectRun<TResult = unknown>(
+    projectId: string,
+    runId: string,
+    body: IAnswerRunBody,
+  ): Promise<IRunView<TResult>> {
+    return this.call(ROUTES.projectRunAnswer, { projectId, runId }, body);
+  }
   getProjectRun<TResult = unknown>(
     projectId: string,
     runId: string,
@@ -172,8 +181,15 @@ export class PlatformClient {
   cancelRun<TResult = unknown>(runId: string): Promise<IRunView<TResult>> {
     return this.call(ROUTES.runCancel, { runId });
   }
+  /** Answer the action a run is waiting on; the run then continues on its own. */
+  answerRun<TResult = unknown>(runId: string, body: IAnswerRunBody): Promise<IRunView<TResult>> {
+    return this.call(ROUTES.runAnswer, { runId }, body);
+  }
 
-  /** Submit a run and wait until it settles, observing the original run on every retry. */
+  /**
+   * Submit a run and wait until it settles or asks for an answer (`requires_action`), observing the
+   * original run on every retry. A caller that serves actions answers and calls `waitForRun` again.
+   */
   runToCompletion<TResult = unknown>(
     runId: string,
     body: ISubmitRunBody,
@@ -181,6 +197,18 @@ export class PlatformClient {
   ): Promise<IRunView<TResult>> {
     return this.settle(
       () => this.putRun<TResult>(runId, body),
+      () => this.getRun<TResult>(runId, 20),
+      options.timeoutMs,
+    );
+  }
+
+  /** Wait for a run already submitted until it settles or asks for an answer. */
+  waitForRun<TResult = unknown>(
+    runId: string,
+    options: { timeoutMs?: number } = {},
+  ): Promise<IRunView<TResult>> {
+    return this.settle(
+      () => this.getRun<TResult>(runId, 20),
       () => this.getRun<TResult>(runId, 20),
       options.timeoutMs,
     );
@@ -207,7 +235,7 @@ export class PlatformClient {
   ): Promise<IRunView<TResult>> {
     const deadline = Date.now() + timeoutMs;
     let run = await submit();
-    while (!TERMINAL_RUN_STATUSES.includes(run.status)) {
+    while (!TERMINAL_RUN_STATUSES.includes(run.status) && run.status !== 'requires_action') {
       if (Date.now() > deadline)
         throw new PlatformApiError('network', 0, 'Timed out waiting for the run');
       run = await observe();

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PlatformApiError, PlatformClient } from '../client/client.js';
 import { OPERATOR, startHarness, type IHarness } from './helpers.js';
-import { TEXT_ECHO, textEchoBinding } from './toy.js';
+import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEchoBinding } from './toy.js';
 
 const echo = (text: string) => ({ capability: TEXT_ECHO, request: { text } });
 
@@ -117,6 +117,37 @@ describe('gateway over the public contract', () => {
       'capability_unavailable',
     );
     await down.close();
+  });
+});
+
+describe('runs that wait for their caller, in one process', () => {
+  it('waits, takes the answer, finishes, and never shows the saved state', async () => {
+    const h = await startHarness({ capabilities: [confirmedAddBinding()] });
+    try {
+      const project = await h.client.createProject('waiting');
+      const runner = h.client.withToken((await h.client.issueKey(project.id, 'k')).secret);
+      const asked = await runner.runToCompletion('run-one-ask01', {
+        capability: CONFIRMED_ADD,
+        request: { add: 4 },
+      });
+      expect(asked.status).toBe('requires_action');
+      const raw = await fetch(`${h.baseUrl}/v1/runs/run-one-ask01`, {
+        headers: { authorization: `Bearer ${(await h.client.issueKey(project.id, 'k2')).secret}` },
+      });
+      const body = (await raw.json()) as Record<string, unknown>;
+      expect(Object.keys(body)).not.toContain('state');
+      expect(Object.keys(body)).not.toContain('answer');
+      await runner.answerRun('run-one-ask01', {
+        actionId: asked.action?.id ?? '',
+        answer: { ok: true },
+      });
+      expect(await runner.waitForRun('run-one-ask01')).toMatchObject({
+        status: 'succeeded',
+        result: { total: 4 },
+      });
+    } finally {
+      await h.close();
+    }
   });
 });
 

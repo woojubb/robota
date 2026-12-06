@@ -54,13 +54,19 @@ export interface IAdmitInput {
   capability: string;
   request: unknown;
   requestDigest: string;
+  /** A succeeded run of the same capability in the same project that this run continues. */
+  previousRunId?: string;
 }
 
 /** Admitting and observing runs. */
 export interface IRunIntake {
   admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }>;
   get(projectId: string, runId: string): Promise<IRun | undefined>;
-  /** The run once it settles, or as it stands when `waitMs` (capped) runs out; one call however long it waits. */
+  /**
+   * The run as soon as it changes (a step, a wait for its caller, its end), or as it stands when `waitMs`
+   * (capped) runs out; one call however long it waits. A run that is finished or waiting for its caller
+   * is returned at once.
+   */
   watch(projectId: string, runId: string, waitMs: number): Promise<IRun | undefined>;
   /** `before` and `next` are opaque cursors. */
   list(
@@ -68,19 +74,34 @@ export interface IRunIntake {
     options: { limit: number; before?: string },
   ): Promise<{ runs: IRun[]; next?: string }>;
   cancel(projectId: string, runId: string): Promise<IRun | undefined>;
+  /**
+   * Hand the caller's answer (already validated by the capability) to a waiting run and queue it again.
+   * Refused when the run waits for another action, no longer waits, or the project may not run more.
+   */
+  answer(
+    projectId: string,
+    runId: string,
+    actionId: string,
+    answer: unknown,
+  ): Promise<IRun | undefined>;
   usage(projectId: string): Promise<IDayUsage>;
 }
 
-/** What an executor needs: claim a run, keep it, finish it. */
+/** What an executor needs: claim a run, keep it, report its steps, finish the segment. */
 export interface IRunExecution {
   claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
   heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined>;
+  /** Append public steps to a run this owner holds; undefined when it no longer holds it. */
+  progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined>;
   settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined>;
 }
 
-/** What a sweeper needs: lost queued runs to dispatch again, and abandoned runs already settled. */
+/**
+ * What a sweeper needs: lost queued runs to dispatch again, and abandoned runs already settled (runs
+ * whose executor vanished, and runs whose caller never answered).
+ */
 export interface IRunRecovery {
-  recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number }>;
+  recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number; expired: number }>;
 }
 
 /** The run event log, read in order: the export point for billing and analytics. */

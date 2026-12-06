@@ -122,7 +122,8 @@ export class SqliteStorage implements IRecordStorage {
           run.id,
           run.status,
           run.createdAt,
-          run.lease?.expiresAt ?? null,
+          // One deadline column serves both clocks: a running run's lease, a waiting run's action.
+          run.lease?.expiresAt ?? run.action?.expiresAt ?? null,
           JSON.stringify(run),
         ),
       listRuns: async (projectId, { limit, before }) =>
@@ -161,6 +162,14 @@ export class SqliteStorage implements IRecordStorage {
         refs(
           sql.all(
             "SELECT project_id, id FROM runs WHERE status = 'running' AND lease_expires_at < ? ORDER BY created_at LIMIT ?",
+            iso,
+            limit,
+          ),
+        ),
+      actionExpiredBefore: async (iso, limit) =>
+        refs(
+          sql.all(
+            "SELECT project_id, id FROM runs WHERE status = 'requires_action' AND lease_expires_at < ? ORDER BY created_at LIMIT ?",
             iso,
             limit,
           ),

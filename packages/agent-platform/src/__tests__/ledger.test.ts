@@ -30,6 +30,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     const ledger = new Ledger(storage, {
       clock,
       redispatchAfterMs: 30_000,
+      actionTimeoutMs: 60_000,
       ...(options.admission ? { admission: options.admission } : {}),
     });
     const project = await directory.createProject('p', options.limits);
@@ -156,12 +157,13 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     const abandoned = { projectId: project.id, runId: 'run-abandoned' };
     await ledger.claim(abandoned, 'dead', 45_000);
     advance(10_000);
-    expect(await ledger.recover(10)).toEqual({ redispatch: [], interrupted: 0 });
+    expect(await ledger.recover(10)).toEqual({ redispatch: [], interrupted: 0, expired: 0 });
     advance(60_000);
     const recovered = await ledger.recover(10);
     expect(recovered).toEqual({
       redispatch: [{ projectId: project.id, runId: 'run-lostqueue' }],
       interrupted: 1,
+      expired: 0,
     });
     expect(await ledger.get(project.id, 'run-abandoned')).toMatchObject({
       status: 'failed',
@@ -230,6 +232,244 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
       });
     await Promise.all([bump(), bump(), bump()]);
     expect((await storage.transaction((tx) => tx.getDay('p', '2026-12-06', 'c@1'))).units).toBe(3);
+  });
+  describe('runs that wait for their caller', () => {
+    const used = (units: number) => ({
+      units,
+      detail: { tokens: units },
+      status: 'reported' as const,
+    });
+    const toolCall = { calls: [{ id: 'call_1', name: 'lookup', arguments: { q: 'x' } }] };
+
+    async function waiting() {
+      const ctx = await setup({ limits: { maxConcurrentRuns: 1, dailyUnitLimit: 1_000 } });
+      await ctx.admit('run-agentic01');
+      const ref = { projectId: ctx.project.id, runId: 'run-agentic01' };
+      await ctx.ledger.claim(ref, 'w', 45_000);
+      const run = await ctx.ledger.settle(ref, 'w', {
+        status: 'requires_action',
+        action: toolCall,
+        state: { transcript: ['asked'] },
+        usage: used(100),
+      });
+      return { ...ctx, ref, run };
+    }
+
+    it('waits with a public action, keeps its state private to the record, and meters the segment', async () => {
+      const { ledger, project, run } = await waiting();
+      expect(run).toMatchObject({
+        status: 'requires_action',
+        action: { request: toolCall },
+        state: { transcript: ['asked'] },
+        usage: { units: 100 },
+      });
+      expect(run?.action?.id).toMatch(/^act_/);
+      expect(run?.lease).toBeUndefined();
+      const usage = await ledger.usage(project.id);
+      // Units are metered when the segment ends; the run is counted once, when it finishes.
+      expect(usage.capabilities['c@1']).toEqual({ units: 100, runs: 0 });
+    });
+
+    it('does not hold a concurrency slot while it waits', async () => {
+      const { admit } = await waiting();
+      expect((await admit('run-another01')).created).toBe(true);
+    });
+
+    it('returns at once to a watcher while it waits', async () => {
+      const { ledger, project } = await waiting();
+      const started = Date.now();
+      expect((await ledger.watch(project.id, 'run-agentic01', 20_000))?.status).toBe(
+        'requires_action',
+      );
+      expect(Date.now() - started).toBeLessThan(1_000);
+    });
+
+    it('accepts one answer to the current action, then resumes with the state and answer', async () => {
+      const { ledger, project, ref, run } = await waiting();
+      const actionId = run?.action?.id ?? '';
+      expect(await refusal(ledger.answer(project.id, ref.runId, 'act_other', {}))).toBe(
+        'run_conflict',
+      );
+      const queued = await ledger.answer(project.id, ref.runId, actionId, { results: ['42'] });
+      expect(queued).toMatchObject({ status: 'queued', answer: { results: ['42'] } });
+      expect(queued?.action).toBeUndefined();
+      expect(await refusal(ledger.answer(project.id, ref.runId, actionId, {}))).toBe(
+        'run_conflict',
+      );
+      const resumed = await ledger.claim(ref, 'w2', 45_000);
+      expect(resumed).toMatchObject({
+        status: 'running',
+        state: { transcript: ['asked'] },
+        answer: { results: ['42'] },
+      });
+      const done = await ledger.settle(ref, 'w2', {
+        status: 'succeeded',
+        result: { output: 'done' },
+        state: { transcript: ['asked', 'answered', 'done'] },
+        usage: used(50),
+      });
+      expect(done).toMatchObject({
+        status: 'succeeded',
+        usage: { units: 150, detail: { tokens: 150 }, status: 'reported' },
+        state: { transcript: ['asked', 'answered', 'done'] },
+      });
+      expect(done?.answer).toBeUndefined();
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 150, runs: 1 });
+      const events = (await ledger.readEvents(0, 100)).events.map((e) => e.type);
+      expect(events).toEqual([
+        'run.admitted',
+        'run.started',
+        'run.waiting',
+        'run.answered',
+        'run.started',
+        'run.finished',
+      ]);
+      expect((await ledger.readEvents(0, 100)).events.at(-1)?.usage?.units).toBe(150);
+    });
+
+    it('applies the project limits again before a resumed segment', async () => {
+      const { ledger, project, ref, run, admit } = await waiting();
+      await admit('run-busy0001');
+      expect(await refusal(ledger.answer(project.id, ref.runId, run?.action?.id ?? '', {}))).toBe(
+        'quota_exceeded',
+      );
+      expect((await ledger.get(project.id, ref.runId))?.status).toBe('requires_action');
+    });
+
+    it('expires an action nobody answered and refuses a late answer', async () => {
+      const { ledger, project, ref, run, advance } = await waiting();
+      advance(61_000);
+      expect(await refusal(ledger.answer(project.id, ref.runId, run?.action?.id ?? '', {}))).toBe(
+        'run_conflict',
+      );
+      expect(await ledger.recover(10)).toEqual({ redispatch: [], interrupted: 0, expired: 1 });
+      const expired = await ledger.get(project.id, ref.runId);
+      expect(expired).toMatchObject({ status: 'failed', error: { code: 'expired' } });
+      expect(expired?.state).toBeUndefined();
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 100, runs: 1 });
+    });
+
+    it('counts a run cancelled while queued again after an answer', async () => {
+      const { ledger, project, ref, run } = await waiting();
+      await ledger.answer(project.id, ref.runId, run?.action?.id ?? '', {});
+      const cancelled = await ledger.cancel(project.id, ref.runId);
+      expect(cancelled).toMatchObject({ status: 'cancelled', usage: { units: 100 } });
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 100, runs: 1 });
+      expect((await ledger.readEvents(0, 100)).events.at(-1)).toMatchObject({
+        type: 'run.finished',
+        usage: { units: 100 },
+      });
+    });
+
+    it('cancels a waiting run at once', async () => {
+      const { ledger, project, ref } = await waiting();
+      const cancelled = await ledger.cancel(project.id, ref.runId);
+      expect(cancelled).toMatchObject({ status: 'cancelled', usage: { units: 100 } });
+      expect(cancelled?.action).toBeUndefined();
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 100, runs: 1 });
+    });
+
+    it('ends cancelled when a cancel was requested during a segment that asked for an answer', async () => {
+      const { ledger, project, admit } = await setup();
+      await admit('run-cancelask');
+      const ref = { projectId: project.id, runId: 'run-cancelask' };
+      await ledger.claim(ref, 'w', 45_000);
+      await ledger.cancel(project.id, ref.runId);
+      const settled = await ledger.settle(ref, 'w', {
+        status: 'requires_action',
+        action: toolCall,
+        state: {},
+        usage: used(10),
+      });
+      expect(settled).toMatchObject({ status: 'cancelled', usage: { units: 10 } });
+    });
+
+    it('refuses a waiting settlement without an action or with an oversized state', async () => {
+      const { ledger, project, admit } = await setup();
+      await admit('run-badwait01');
+      const ref = { projectId: project.id, runId: 'run-badwait01' };
+      await ledger.claim(ref, 'w', 45_000);
+      const bad = (settlement: unknown) =>
+        refusal(ledger.settle(ref, 'w', settlement as Parameters<Ledger['settle']>[2]));
+      expect(await bad({ status: 'requires_action', state: {} })).toBe('invalid_request');
+      expect(
+        await bad({ status: 'requires_action', action: {}, state: 'x'.repeat(600 * 1024) }),
+      ).toBe('invalid_request');
+    });
+  });
+
+  describe('progress', () => {
+    it('appends steps for the lease owner only and wakes a watcher', async () => {
+      const { ledger, project, admit } = await setup();
+      await admit('run-progress1');
+      const ref = { projectId: project.id, runId: 'run-progress1' };
+      await ledger.claim(ref, 'w', 45_000);
+      const watching = ledger.watch(project.id, ref.runId, 20_000);
+      await ledger.progress(ref, 'w', [{ type: 'message', text: 'thinking' }]);
+      expect((await watching)?.steps).toEqual([{ type: 'message', text: 'thinking' }]);
+      expect(await ledger.progress(ref, 'intruder', [{ type: 'x' }])).toBeUndefined();
+      await ledger.progress(ref, 'w', [{ type: 'tool_call' }, { type: 'tool_result' }]);
+      expect((await ledger.get(project.id, ref.runId))?.steps).toHaveLength(3);
+      expect(await refusal(ledger.progress(ref, 'w', []))).toBe('invalid_request');
+      expect(await refusal(ledger.progress(ref, 'w', ['x'.repeat(40 * 1024)]))).toBe(
+        'invalid_request',
+      );
+    });
+  });
+
+  describe('continuing an earlier run', () => {
+    it('starts from the saved state of a succeeded run of the same capability', async () => {
+      const { ledger, project, admit } = await setup();
+      await admit('run-firstturn');
+      const first = { projectId: project.id, runId: 'run-firstturn' };
+      await ledger.claim(first, 'w', 45_000);
+      await ledger.settle(first, 'w', {
+        status: 'succeeded',
+        result: 'hi',
+        state: { transcript: ['hello', 'hi'] },
+      });
+      const next = await ledger.admit({
+        projectId: project.id,
+        runId: 'run-secondturn',
+        capability: 'c@1',
+        request: {},
+        requestDigest: 'd2',
+        previousRunId: 'run-firstturn',
+      });
+      expect(next.run).toMatchObject({
+        previousRunId: 'run-firstturn',
+        state: { transcript: ['hello', 'hi'] },
+      });
+    });
+
+    it('refuses a run that is missing, of another capability, unfinished or without state', async () => {
+      const { ledger, project, admit } = await setup({ limits: { maxConcurrentRuns: 10 } });
+      await admit('run-unfinished');
+      await admit('run-otherkind', 'd@1');
+      await admit('run-nostate01');
+      const plain = { projectId: project.id, runId: 'run-nostate01' };
+      await ledger.claim(plain, 'w', 45_000);
+      await ledger.settle(plain, 'w', { status: 'succeeded', result: 'x' });
+      for (const previousRunId of [
+        'run-missing01',
+        'run-otherkind',
+        'run-unfinished',
+        'run-nostate01',
+      ]) {
+        expect(
+          await refusal(
+            ledger.admit({
+              projectId: project.id,
+              runId: `run-cont-${previousRunId.slice(4)}`,
+              capability: 'c@1',
+              request: {},
+              requestDigest: previousRunId,
+              previousRunId,
+            }),
+          ),
+        ).toBe('invalid_request');
+      }
+    });
   });
 });
 

@@ -47,6 +47,10 @@ export const runView = (run: IRun): IRunView => ({
   ...(run.result !== undefined ? { result: run.result } : {}),
   ...(run.error !== undefined ? { error: run.error } : {}),
   ...(run.usage !== undefined ? { usage: run.usage } : {}),
+  ...(run.steps !== undefined ? { steps: run.steps } : {}),
+  ...(run.action !== undefined ? { action: run.action } : {}),
+  ...(run.previousRunId !== undefined ? { previousRunId: run.previousRunId } : {}),
+  // `state` and `answer` are the executor's private continuation and never leave the data host this way.
 });
 
 export const usageView = (project: IProject, usage: IDayUsage): IUsageView => ({

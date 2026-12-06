@@ -66,6 +66,7 @@ describe('run worker', () => {
     const flaky = {
       claim: ledger.claim.bind(ledger),
       heartbeat: ledger.heartbeat.bind(ledger),
+      progress: ledger.progress.bind(ledger),
       settle: async (...args: Parameters<Ledger['settle']>) => {
         if (failures-- > 0) throw new Error('data host unavailable');
         return ledger.settle(...args);
@@ -89,6 +90,33 @@ describe('run worker', () => {
     });
   });
 
+  it('keeps the reported usage of an outcome too large to store', async () => {
+    const storage = new MemoryStorage();
+    const ledger = new Ledger(storage);
+    const project = await new Directory(storage).createProject('w');
+    const ref = { projectId: project.id, runId: 'run-toolarge' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    const executor: ICapabilityExecutor = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async () => ({
+        result: 'x'.repeat(300 * 1024),
+        usage: { units: 70, detail: {}, status: 'reported' },
+      }),
+    };
+    await new RunWorker(ledger, [executor], {
+      owner: 'w',
+      leaseMs: 45_000,
+      heartbeatMs: 1_000,
+      settleRetryDelaysMs: [1],
+    }).runOnce(ref);
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'failed',
+      usage: { units: 70, status: 'reported' },
+    });
+    expect((await ledger.usage(project.id)).capabilities['c@1']?.units).toBe(70);
+  });
+
   it('records a run whose reported outcome the ledger refuses as failed, without retrying', async () => {
     const storage = new MemoryStorage();
     const ledger = new Ledger(storage);
@@ -99,6 +127,7 @@ describe('run worker', () => {
     const counting = {
       claim: ledger.claim.bind(ledger),
       heartbeat: ledger.heartbeat.bind(ledger),
+      progress: ledger.progress.bind(ledger),
       settle: (...args: Parameters<Ledger['settle']>) => ((settles += 1), ledger.settle(...args)),
     };
     const executor: ICapabilityExecutor = {

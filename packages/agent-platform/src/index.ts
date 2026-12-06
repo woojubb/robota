@@ -6,6 +6,7 @@ export * from './contracts/index.js';
 export { DEFAULT_LIMITS, MEMBER_LIMITS } from './contracts/defaults.js';
 export { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from './contracts/internal.js';
 export {
+  parseAnswerRun,
   parseCreateProject,
   parseIssueKey,
   parseLimits,
@@ -48,6 +49,7 @@ export {
   type ICapabilityBinding,
   type ICapabilityExecutor,
   type ICapabilityOffer,
+  type IExecutionContext,
   type IDirectoryOptions,
   type IDirectoryRecords,
   type IRecordStorage,
@@ -57,6 +59,7 @@ export {
   type ITransactional,
   type TDefer,
   type TExecutionFailure,
+  type TExecutionOutcome,
   type TPrincipal,
   type TReportError,
 } from './application/ports.js';

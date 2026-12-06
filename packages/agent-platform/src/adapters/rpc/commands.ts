@@ -100,6 +100,7 @@ export const COMMANDS = {
         capability: z.string(),
         request: z.unknown(),
         requestDigest: z.string(),
+        previousRunId: runId.optional(),
       })
       .strict(),
   }),
@@ -110,9 +111,17 @@ export const COMMANDS = {
     options: z.object({ limit: count, before: z.string().optional() }).strict(),
   }),
   'intake.cancel': op('intake', 'cancel', { projectId: id, runId }),
+  'intake.answer': op('intake', 'answer', {
+    projectId: id,
+    runId,
+    actionId: id,
+    answer: z.unknown(),
+  }),
   'intake.usage': op('intake', 'usage', { projectId: id }),
   'execution.claim': op('execution', 'claim', { ref, owner, leaseMs: ms }),
   'execution.heartbeat': op('execution', 'heartbeat', { ref, owner, leaseMs: ms }),
+  // Steps are bounded by a ledger rule (`isValidProgress`), like the settlement.
+  'execution.progress': op('execution', 'progress', { ref, owner, steps: z.array(z.unknown()) }),
   'execution.settle': op('execution', 'settle', { ref, owner, settlement }),
   'recovery.recover': op('recovery', 'recover', { limit: count }),
   'events.readEvents': op('events', 'readEvents', { after: count, limit: count }),

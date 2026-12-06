@@ -110,6 +110,18 @@ export class MemoryStorage implements IRecordStorage {
             .sort(byCreated),
           limit,
         ),
+      actionExpiredBefore: async (iso, limit) =>
+        refs(
+          all()
+            .filter(
+              (run) =>
+                run.status === 'requires_action' &&
+                run.action !== undefined &&
+                run.action.expiresAt < iso,
+            )
+            .sort(byCreated),
+          limit,
+        ),
       getDay: async (projectId, day, capability) => ({
         ...(days.get(key(projectId, day, capability)) ?? { units: 0, runs: 0 }),
       }),

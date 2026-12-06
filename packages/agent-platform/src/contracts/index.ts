@@ -23,22 +23,38 @@ export interface ILimits {
   dailyUnitLimit: number;
 }
 
-/** Submitting a run: a capability id and that capability's own request, validated by the capability. */
+/**
+ * Submitting a run: a capability id and that capability's own request, validated by the capability.
+ * `previousRunId` continues an earlier succeeded run of the same capability in the same project: the new
+ * run starts from what that run saved (for an agent, its conversation).
+ */
 export interface ISubmitRunBody {
   capability: string;
   request: unknown;
+  previousRunId?: string;
 }
 
-export const RUN_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled'] as const;
+/**
+ * `requires_action`: the run stopped to ask its caller for something (for an agent, the results of the
+ * caller's own tools) and continues once answered. It holds no executor meanwhile.
+ */
+export const RUN_STATUSES = [
+  'queued',
+  'running',
+  'requires_action',
+  'succeeded',
+  'failed',
+  'cancelled',
+] as const;
 export type TRunStatus = (typeof RUN_STATUSES)[number];
 export const TERMINAL_RUN_STATUSES: readonly TRunStatus[] = ['succeeded', 'failed', 'cancelled'];
 
 /**
  * Why a run did not succeed. `failed`: the capability ran and did not finish; `unavailable`: it could not
- * run (no executor or credential); `interrupted`: its executor vanished. `reason` is the capability's
- * own, namespaced detail.
+ * run (no executor or credential); `interrupted`: its executor vanished; `expired`: it asked its caller
+ * for an answer that did not come in time. `reason` is the capability's own, namespaced detail.
  */
-export const RUN_ERROR_CODES = ['failed', 'unavailable', 'interrupted'] as const;
+export const RUN_ERROR_CODES = ['failed', 'unavailable', 'interrupted', 'expired'] as const;
 export type TRunErrorCode = (typeof RUN_ERROR_CODES)[number];
 export interface IRunError {
   code: TRunErrorCode;
@@ -65,6 +81,21 @@ export interface IUsage {
   status: 'reported' | 'unknown';
 }
 
+/** What a waiting run asks of its caller. Answer it by `id`; an answer to an older action is refused. */
+export interface IRunAction<TRequest = unknown> {
+  id: string;
+  /** The capability's own request, such as the tool calls an agent made. */
+  request: TRequest;
+  /** After this instant the run fails as `expired`. */
+  expiresAt: string;
+}
+
+/** The caller's answer to a run's current action, in the shape the capability asks for. */
+export interface IAnswerRunBody {
+  actionId: string;
+  answer: unknown;
+}
+
 export interface IRunView<TResult = unknown> {
   id: string;
   projectId: string;
@@ -75,7 +106,13 @@ export interface IRunView<TResult = unknown> {
   finishedAt?: string;
   result?: TResult;
   error?: IRunError;
+  /** Everything consumed so far, across every segment of the run. */
   usage?: IUsage;
+  /** The public record of the work so far, in order, as the capability reports it while it runs. */
+  steps?: unknown[];
+  /** Present while the run is `requires_action`. */
+  action?: IRunAction;
+  previousRunId?: string;
 }
 
 export interface IRunPage<TResult = unknown> {
@@ -146,12 +183,13 @@ export interface ICapabilitiesView {
 export interface IRunEvent {
   seq: number;
   at: string;
-  type: 'run.admitted' | 'run.started' | 'run.finished';
+  /** `run.waiting`: it asked its caller for an answer; `run.answered`: the answer came and it is queued again. */
+  type: 'run.admitted' | 'run.started' | 'run.waiting' | 'run.answered' | 'run.finished';
   projectId: string;
   runId: string;
   capability: string;
   status: TRunStatus;
-  /** On `run.finished`: what the run consumed, recorded exactly once. */
+  /** On `run.finished`: what the whole run consumed, recorded exactly once. */
   usage?: IUsage;
 }
 
