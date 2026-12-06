@@ -83,7 +83,7 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
         promptTokens: Math.ceil(prompt.length / 4),
         completionTokens: Math.ceil(reply.length / 4),
       });
-      if (last?.role === 'user' && options.tools && tool) {
+      if (last?.role === 'user' && options.tools.length > 0 && tool) {
         return {
           content: `Looking that up with ${tool.name}.`,
           toolCalls: [

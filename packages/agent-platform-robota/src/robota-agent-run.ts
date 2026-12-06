@@ -4,6 +4,7 @@ import {
   type IToolSchema,
   type TUniversalMessage,
 } from '@robota-sdk/agent-core';
+import { createNodeHttpEgress } from '@robota-sdk/agent-mcp/node';
 import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
 import {
@@ -14,6 +15,7 @@ import {
 } from '@robota-sdk/agent-platform';
 
 import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
+import { connectMcpServers } from './mcp-tools.js';
 import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
 import type { IRobotaAgentTurnConfig } from './robota-executor.js';
 
@@ -23,7 +25,8 @@ const DEFAULT_OUTPUT_TOKENS = 1_024;
 
 /**
  * `agent.run@1` on a Robota provider. The loop keeps the conversation itself as plain JSON, so a run can
- * stop for its caller's tool results and resume on any executor; the credential stays here.
+ * stop for its caller's tool results and resume on any executor; the credential stays here. The run's
+ * MCP servers are connected for each segment through an egress that refuses private destinations.
  */
 export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, IAgentRunResult> {
   readonly capability = AGENT_RUN;
@@ -53,25 +56,32 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
         apiSurface: 'chat-completions',
         timeout: this.config.timeoutMs ?? 120_000,
       });
-    return runAgentSegment(request, context, modelCall(provider, request), signal);
+    if (request.mcpServers.length === 0)
+      return runAgentSegment(request, context, modelCall(provider, request), signal);
+    const hosted = await connectMcpServers(request.mcpServers, createNodeHttpEgress(), signal);
+    try {
+      return await runAgentSegment(request, context, modelCall(provider, request), signal, hosted);
+    } finally {
+      await hosted.close();
+    }
   }
 }
 
 function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelCall {
-  const tools: IToolSchema[] = request.tools.map((tool) => ({
-    name: tool.name,
-    description: tool.description,
-    parameters: tool.parameters as unknown as IToolSchema['parameters'],
-  }));
   const system = request.instructions ?? DEFAULT_INSTRUCTIONS;
   return async (messages, options) => {
+    const tools: IToolSchema[] = options.tools.map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters as unknown as IToolSchema['parameters'],
+    }));
     const reply = await provider.chat(
       [message({ role: 'system', content: system }), ...messages.map(message)],
       {
         model: request.model,
         maxTokens: request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
         signal: options.signal,
-        ...(options.tools ? { tools } : {}),
+        ...(tools.length > 0 ? { tools } : {}),
       },
     );
     const toolCalls =

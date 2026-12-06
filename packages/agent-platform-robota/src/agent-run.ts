@@ -2,9 +2,10 @@ import { DomainError, type ICapability, type ICapabilityOffer } from '@robota-sd
 import { z } from 'zod';
 
 /**
- * An agent run: the model reasons, calls tools, reads their results and goes on until it answers. The
- * tools are the caller's: when the agent calls them the run waits (`requires_action`) for the caller's
- * server to answer with their results, so the caller's data and side effects never leave its own side.
+ * An agent run: the model reasons, calls tools, reads their results and goes on until it answers. Two
+ * kinds of tools: the caller's own functions, which the run waits (`requires_action`) for the caller's
+ * server to run and answer, and the tools of remote MCP servers the caller names, which the executor
+ * calls itself (or, for a server that requires approval, after the caller approves each call).
  * A unit is one token, summed over every model call of the run.
  */
 export const AGENT_RUN = 'agent.run@1';
@@ -16,6 +17,8 @@ export const MAX_TOOL_OUTPUT_CHARS = 32_768;
 export const MAX_MODEL_CALLS = 24;
 export const DEFAULT_MODEL_CALLS = 12;
 export const MAX_RUN_OUTPUT_TOKENS = 4_096;
+export const MAX_MCP_SERVERS = 5;
+export const MAX_MCP_HEADERS = 8;
 
 export interface IAgentTool {
   name: string;
@@ -24,10 +27,25 @@ export interface IAgentTool {
   parameters: Record<string, unknown>;
 }
 
+/**
+ * A remote MCP server (Streamable HTTP) whose tools the agent may use. `headers` carry its credential;
+ * they are stored with the run and never shown. The agent sees each tool as `<name>__<tool>`.
+ */
+export interface IAgentMcpServer {
+  name: string;
+  url: string;
+  headers?: Record<string, string>;
+  /** Only these of the server's tools; all of them when absent. */
+  allowedTools?: string[];
+  /** `always`: each call waits for the caller to approve it. `never` (default): calls run at once. */
+  requireApproval?: 'always' | 'never';
+}
+
 export interface IAgentRunRequest {
   input: string;
   instructions?: string;
   tools?: IAgentTool[];
+  mcpServers?: IAgentMcpServer[];
   model?: string;
   /** The most model calls this run may make; each answer to a tool call costs one more. */
   maxModelCalls?: number;
@@ -39,13 +57,19 @@ export interface IAgentRunRequest {
 export interface IAgentRunRunRequest extends IAgentRunRequest {
   model: string;
   tools: IAgentTool[];
+  mcpServers: IAgentMcpServer[];
   maxModelCalls: number;
 }
 
+/**
+ * A call the run asks its caller about: run a function tool and answer with its output, or, for an MCP
+ * tool on a server that requires approval (`server` is set), answer whether to make the call.
+ */
 export interface IAgentToolCall {
   id: string;
   name: string;
   arguments: Record<string, unknown>;
+  server?: string;
 }
 
 /** What a waiting agent run asks: run these tools and answer with their results. */
@@ -53,13 +77,16 @@ export interface IAgentRunAction {
   toolCalls: IAgentToolCall[];
 }
 
-export interface IAgentToolResult {
-  toolCallId: string;
-  /** Text, or any JSON value, which the agent reads as JSON. */
-  output: unknown;
-  /** The tool failed; the output says why, and the agent may try another way. */
-  isError?: boolean;
-}
+/** The answer to one asked call: a function tool's output, or the decision on an MCP call. */
+export type IAgentToolResult =
+  | {
+      toolCallId: string;
+      /** Text, or any JSON value, which the agent reads as JSON. */
+      output: unknown;
+      /** The tool failed; the output says why, and the agent may try another way. */
+      isError?: boolean;
+    }
+  | { toolCallId: string; approve: boolean };
 
 /** The caller's answer: one result for every tool call the run asked, by id. */
 export interface IAgentRunAnswer {
@@ -69,8 +96,22 @@ export interface IAgentRunAnswer {
 /** The public record of a run, appended while it works. */
 export type TAgentStep =
   | { type: 'message'; text: string }
-  | { type: 'tool_call'; id: string; name: string; arguments: Record<string, unknown> }
-  | { type: 'tool_result'; id: string; name: string; output: string; isError?: boolean };
+  | {
+      type: 'tool_call';
+      id: string;
+      name: string;
+      arguments: Record<string, unknown>;
+      /** The MCP server whose tool it is; absent for the caller's function tools. */
+      server?: string;
+    }
+  | {
+      type: 'tool_result';
+      id: string;
+      name: string;
+      output: string;
+      isError?: boolean;
+      server?: string;
+    };
 
 export interface IAgentRunResult {
   output: string;
@@ -79,10 +120,39 @@ export interface IAgentRunResult {
 }
 
 const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+const SERVER_NAME = /^[a-z][a-z0-9-]{0,23}$/;
+const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
+
+const mcpServerSchema = z
+  .object({
+    name: z
+      .string()
+      .regex(SERVER_NAME, 'a lowercase letter, then lowercase letters, digits or -, at most 24'),
+    url: z
+      .string()
+      .max(2_048)
+      .refine(
+        (value) => URL.canParse(value) && new URL(value).protocol === 'https:',
+        'an https URL',
+      ),
+    headers: z
+      .record(z.string().regex(HEADER_NAME, 'a header name'), z.string().max(4_096))
+      .refine(
+        (headers) => Object.keys(headers).length <= MAX_MCP_HEADERS,
+        `at most ${MAX_MCP_HEADERS} headers`,
+      )
+      .optional(),
+    allowedTools: z.array(z.string().min(1).max(128)).min(1).max(128).optional(),
+    requireApproval: z.enum(['always', 'never']).optional(),
+  })
+  .strict();
 
 const toolSchema = z
   .object({
-    name: z.string().regex(TOOL_NAME, 'a letter, then letters, digits, _ or -, at most 64'),
+    name: z
+      .string()
+      .regex(TOOL_NAME, 'a letter, then letters, digits, _ or -, at most 64')
+      .refine((name) => !name.includes('__'), 'no "__", which names MCP tools'),
     description: z.string().min(1).max(1_024),
     parameters: z
       .record(z.string(), z.unknown())
@@ -106,29 +176,41 @@ const requestSchema: z.ZodType<IAgentRunRequest> = z
         'tool names must be unique',
       )
       .optional(),
+    mcpServers: z
+      .array(mcpServerSchema)
+      .max(MAX_MCP_SERVERS)
+      .refine(
+        (servers) => new Set(servers.map((server) => server.name)).size === servers.length,
+        'server names must be unique',
+      )
+      .optional(),
     model: z.string().min(1).max(120).optional(),
     maxModelCalls: z.number().int().min(1).max(MAX_MODEL_CALLS).optional(),
     maxOutputTokens: z.number().int().min(1).max(MAX_RUN_OUTPUT_TOKENS).optional(),
   })
   .strict();
 
+const outputField = z
+  .unknown()
+  .refine((value) => value !== undefined, 'required')
+  .refine(
+    (value) => outputText(value).length <= MAX_TOOL_OUTPUT_CHARS,
+    `at most ${MAX_TOOL_OUTPUT_CHARS} characters`,
+  );
 const answerSchema = z
   .object({
     toolResults: z
       .array(
-        z
-          .object({
-            toolCallId: z.string().min(1).max(128),
-            output: z
-              .unknown()
-              .refine((value) => value !== undefined, 'required')
-              .refine(
-                (value) => outputText(value).length <= MAX_TOOL_OUTPUT_CHARS,
-                `at most ${MAX_TOOL_OUTPUT_CHARS} characters`,
-              ),
-            isError: z.boolean().optional(),
-          })
-          .strict(),
+        z.union([
+          z
+            .object({
+              toolCallId: z.string().min(1).max(128),
+              output: outputField,
+              isError: z.boolean().optional(),
+            })
+            .strict(),
+          z.object({ toolCallId: z.string().min(1).max(128), approve: z.boolean() }).strict(),
+        ]),
       )
       .min(1),
   })
@@ -176,14 +258,27 @@ export function createAgentRunCapability(
         ...parsed.data,
         model,
         tools: parsed.data.tools ?? [],
+        mcpServers: parsed.data.mcpServers ?? [],
         maxModelCalls: parsed.data.maxModelCalls ?? DEFAULT_MODEL_CALLS,
       };
     },
     normalizeAnswer(raw: unknown, asked: unknown): IAgentRunAnswer {
       const parsed = answerSchema.safeParse(raw);
       if (!parsed.success) refuse(parsed.error.issues[0], 'answer');
-      const pending = new Set(((asked as IAgentRunAction).toolCalls ?? []).map((call) => call.id));
+      const calls = (asked as IAgentRunAction).toolCalls ?? [];
+      const pending = new Set(calls.map((call) => call.id));
       const answered = parsed.data.toolResults.map((result) => result.toolCallId);
+      for (const result of parsed.data.toolResults) {
+        const call = calls.find((entry) => entry.id === result.toolCallId);
+        if (call && (call.server !== undefined) !== 'approve' in result) {
+          throw new DomainError(
+            'invalid_request',
+            call.server !== undefined
+              ? `answer.toolResults: ${call.id} is an MCP call; answer it with { toolCallId, approve }`
+              : `answer.toolResults: ${call.id} is a function call; answer it with { toolCallId, output }`,
+          );
+        }
+      }
       const missing = [...pending].filter((id) => !answered.includes(id));
       const unknown = answered.filter((id) => !pending.has(id));
       if (missing.length > 0 || unknown.length > 0 || answered.length !== pending.size) {
@@ -200,6 +295,7 @@ export function createAgentRunCapability(
       maxInputChars: MAX_RUN_INPUT_CHARS,
       maxInstructionsChars: MAX_RUN_INSTRUCTIONS_CHARS,
       maxTools: MAX_TOOLS,
+      maxMcpServers: MAX_MCP_SERVERS,
       maxModelCalls: MAX_MODEL_CALLS,
       maxOutputTokens: MAX_RUN_OUTPUT_TOKENS,
       continues: true,
