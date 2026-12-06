@@ -14,6 +14,7 @@ const createProject = z
   .object({ name: z.string().trim().min(1).max(80), limits: partialLimits.optional() })
   .strict();
 const issueKey = z.object({ label: z.string().trim().min(1).max(80) }).strict();
+const openSession = z.object({ token: z.string().min(1).max(1_024) }).strict();
 const submitRun = z
   .object({ capability: z.string().min(1).max(80), request: z.unknown() })
   .strict();
@@ -34,3 +35,4 @@ export const parseLimits = (value: unknown): Partial<ILimits> => parse(partialLi
 export const parseIssueKey = (value: unknown): { label: string } => parse(issueKey, value);
 export const parseSubmitRun = (value: unknown): ISubmitRunBody =>
   parse(submitRun, value) as ISubmitRunBody;
+export const parseOpenSession = (value: unknown): { token: string } => parse(openSession, value);

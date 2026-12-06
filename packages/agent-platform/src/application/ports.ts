@@ -177,6 +177,14 @@ export interface IAuthenticator {
   authenticate(req: Request): Promise<TPrincipal>;
 }
 
+/** Exchanges a credential for a browser session; the gateway carries the value in a cookie. */
+export interface ISessions {
+  readonly cookieName: string;
+  readonly maxAgeSeconds: number;
+  /** A session value for an operator credential, or undefined when the credential is not one. */
+  open(credential: string): Promise<string | undefined>;
+}
+
 export interface IAccess {
   route: TRouteName;
   /** What the route requires at least. */

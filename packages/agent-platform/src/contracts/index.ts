@@ -46,6 +46,13 @@ export interface IRunError {
   reason?: string;
 }
 
+/** Who a request signs in as, and whether this server offers browser sign-in. */
+export interface ISessionView {
+  signedIn: boolean;
+  principal: 'anonymous' | 'operator' | 'project';
+  signIn: boolean;
+}
+
 /** What a run consumed. `units` is the one number metered; `detail` is the capability's own breakdown. */
 export interface IUsage {
   units: number;

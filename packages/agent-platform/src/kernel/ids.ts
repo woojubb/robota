@@ -30,6 +30,20 @@ export async function sha256Hex(value: string): Promise<string> {
   return [...(await digest(value))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** An HMAC-SHA-256 signature of `message` under `key`, base64url-encoded. */
+export async function hmacSign(key: string, message: string): Promise<string> {
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(key),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return base64Url(
+    new Uint8Array(await crypto.subtle.sign('HMAC', cryptoKey, encoder.encode(message))),
+  );
+}
+
 /** Constant-time comparison of two secrets of any length: both are hashed to equal length first. */
 export async function secretsEqual(a: string, b: string): Promise<boolean> {
   const [left, right] = await Promise.all([digest(a), digest(b)]);
