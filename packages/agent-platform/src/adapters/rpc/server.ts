@@ -1,7 +1,9 @@
 import type { TReportError } from '../../application/ports.js';
 import { COMMAND_PROTOCOL_VERSION } from '../../contracts/internal.js';
 import { DomainError } from '../../kernel/errors.js';
+import { readJson } from '../../kernel/body.js';
 import { secretsEqual } from '../../kernel/ids.js';
+
 import {
   COMMANDS,
   type ICommandGrant,
@@ -15,7 +17,11 @@ const STATUS: Partial<Record<DomainError['code'], number>> = {
   unauthenticated: 401,
   forbidden: 403,
   unsupported_command: 400,
+  payload_too_large: 413,
 };
+
+/** Larger than any gateway body or executor result the kit produces, small enough to bound a host's memory. */
+export const MAX_COMMAND_BYTES = 1024 * 1024;
 
 /**
  * A data host's endpoint: one versioned command in, one reply out. Each grant's tokens open only its
@@ -23,7 +29,7 @@ const STATUS: Partial<Record<DomainError['code'], number>> = {
  */
 export function createCommandHandler(
   targets: Partial<ICommandTargets>,
-  options: { grants: readonly ICommandGrant[]; report?: TReportError },
+  options: { grants: readonly ICommandGrant[]; report?: TReportError; maxBodyBytes?: number },
 ) {
   if (options.grants.length === 0) throw new Error('A command endpoint needs at least one grant');
   for (const grant of options.grants) {
@@ -46,7 +52,12 @@ export function createCommandHandler(
     try {
       const faces = await facesFor(req);
       if (faces.size === 0) throw new DomainError('unauthenticated', 'Invalid command token');
-      const call = (await req.json().catch(() => undefined)) as ICommandRequest | undefined;
+      const call = (await readJson(req, options.maxBodyBytes ?? MAX_COMMAND_BYTES).catch(
+        (error: unknown) => {
+          if (error instanceof DomainError && error.code === 'payload_too_large') throw error;
+          return undefined;
+        },
+      )) as ICommandRequest | undefined;
       if (!call || call.v !== COMMAND_PROTOCOL_VERSION) {
         throw new DomainError(
           'unsupported_command',
@@ -63,7 +74,15 @@ export function createCommandHandler(
         throw new DomainError('unsupported_command', `Unknown command ${String(call.op)}`);
       if (!faces.has(spec.face))
         throw new DomainError('forbidden', `This token does not open ${spec.face}`);
-      const input = call.input !== null && typeof call.input === 'object' ? call.input : {};
+      const parsed = spec.input.safeParse(call.input ?? {});
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        throw new DomainError(
+          'invalid_request',
+          `${call.op} ${issue?.path.join('.') || 'input'}: ${issue?.message ?? 'invalid'}`,
+        );
+      }
+      const input = parsed.data as Record<string, unknown>;
       const result = await target[spec.method]?.(...spec.args.map((arg) => input[arg]));
       const reply: TCommandReply = { result: result === undefined ? null : result };
       return Response.json(reply);

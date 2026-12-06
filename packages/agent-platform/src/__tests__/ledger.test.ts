@@ -50,6 +50,38 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     };
   }
 
+  it('wakes a watch when its run settles and returns the run as it stands at the deadline', async () => {
+    const { ledger, project, admit } = await setup();
+    await admit('run-watch-001');
+    const ref = { projectId: project.id, runId: 'run-watch-001' };
+    expect((await ledger.watch(project.id, 'run-watch-001', 30))?.status).toBe('queued');
+    await ledger.claim(ref, 'w', 45_000);
+    const started = Date.now();
+    const watching = ledger.watch(project.id, 'run-watch-001', 20_000);
+    setTimeout(() => void ledger.settle(ref, 'w', { status: 'succeeded', result: 1 }), 20);
+    expect((await watching)?.status).toBe('succeeded');
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(await ledger.watch(project.id, 'run-missing-01', 1_000)).toBeUndefined();
+  });
+
+  it('wakes a watch when a queued run is cancelled', async () => {
+    const { ledger, project, admit } = await setup();
+    await admit('run-watch-002');
+    const watching = ledger.watch(project.id, 'run-watch-002', 20_000);
+    setTimeout(() => void ledger.cancel(project.id, 'run-watch-002'), 20);
+    expect((await watching)?.status).toBe('cancelled');
+  });
+
+  it('wakes a watch when recovery settles an abandoned run', async () => {
+    const { ledger, project, admit, advance } = await setup();
+    await admit('run-watch-003');
+    await ledger.claim({ projectId: project.id, runId: 'run-watch-003' }, 'gone', 1_000);
+    const watching = ledger.watch(project.id, 'run-watch-003', 20_000);
+    advance(5_000);
+    setTimeout(() => void ledger.recover(10), 20);
+    expect(await watching).toMatchObject({ status: 'failed', error: { code: 'interrupted' } });
+  });
+
   it('issues keys with the configured prefix, resolves them and forgets revoked ones', async () => {
     const { directory, project } = await setup();
     const { key, secret } = await directory.issueKey(project.id, 'k');

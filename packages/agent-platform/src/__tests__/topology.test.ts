@@ -55,8 +55,13 @@ describe('split deployment', () => {
         if (response.status !== 202) throw new Error(`dispatch refused: ${response.status}`);
       },
     };
+    const gatewayOps: string[] = [];
+    const gatewayLink = (body: string) => {
+      gatewayOps.push((JSON.parse(body) as { op: string }).op);
+      return link(GATEWAY_TOKEN)(body);
+    };
     const gateway = createGatewayHost({
-      data: link(GATEWAY_TOKEN),
+      data: gatewayLink,
       dispatcher,
       capabilities: [{ capability: textEcho, isAvailable: () => true }],
       operatorTokens: [OPERATOR],
@@ -80,6 +85,7 @@ describe('split deployment', () => {
     return {
       call,
       executor,
+      gatewayOps,
       client: new PlatformClient({
         baseUrl: 'http://gateway.test',
         token: OPERATOR,
@@ -105,6 +111,20 @@ describe('split deployment', () => {
       'run.started',
       'run.finished',
     ]);
+  });
+
+  it('waits for a run with one data-host command instead of polling', async () => {
+    const { client, gatewayOps } = build();
+    const project = await client.createProject('wait');
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    await runner.putRun('run-split-wait', {
+      capability: TEXT_ECHO,
+      request: { text: 'x'.repeat(60) },
+    });
+    gatewayOps.length = 0;
+    const run = await runner.getRun('run-split-wait', 5);
+    expect(run.status).toBe('succeeded');
+    expect(gatewayOps).toEqual(['directory.resolveKey', 'intake.watch']);
   });
 
   it('keeps domain errors recognizable across the command boundary', async () => {
@@ -153,6 +173,54 @@ describe('split deployment', () => {
         executorTokens: [EXECUTOR_DATA_TOKEN],
       }),
     ).toThrow();
+  });
+
+  it('refuses malformed command inputs before any rule runs', async () => {
+    const { call } = build();
+    const code = async (response: Response) => [
+      response.status,
+      ((await response.json()) as { error?: { code: string } }).error?.code,
+    ];
+    expect(
+      await code(
+        await call(EXECUTOR_DATA_TOKEN, 'execution.claim', { ref: 'x', owner: 'w', leaseMs: 1 }),
+      ),
+    ).toEqual([422, 'invalid_request']);
+    expect(
+      await code(
+        await call(GATEWAY_TOKEN, 'intake.admit', { input: { projectId: 'p', runId: 7 } }),
+      ),
+    ).toEqual([422, 'invalid_request']);
+    expect(
+      await code(await call(GATEWAY_TOKEN, 'directory.getProject', { id: 'p', extra: true })),
+    ).toEqual([422, 'invalid_request']);
+    expect(
+      await code(
+        await call(GATEWAY_TOKEN, 'intake.watch', { projectId: 'p', runId: 'r', waitMs: '5' }),
+      ),
+    ).toEqual([422, 'invalid_request']);
+    expect(
+      await code(
+        await call(GATEWAY_TOKEN, 'directory.resolveKey', { secret: 'x'.repeat(2_000_000) }),
+      ),
+    ).toEqual([413, 'payload_too_large']);
+    // Values are left to the rules, as in a single process: an unknown or oversized id or secret is not found.
+    expect(
+      await code(
+        await call(GATEWAY_TOKEN, 'intake.watch', {
+          projectId: 'p',
+          runId: 'r'.repeat(300),
+          waitMs: 0,
+        }),
+      ),
+    ).toEqual([200, undefined]);
+    expect(
+      await code(await call(GATEWAY_TOKEN, 'directory.resolveKey', { secret: 's'.repeat(2_000) })),
+    ).toEqual([200, undefined]);
+    expect(await code(await call(GATEWAY_TOKEN, 'directory.getProject', { id: 'nope' }))).toEqual([
+      422,
+      'not_found',
+    ]);
   });
 
   it('opens the executor only to a dispatcher token', async () => {

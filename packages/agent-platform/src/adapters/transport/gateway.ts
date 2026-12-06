@@ -28,9 +28,10 @@ import {
   parseLimits,
   parseSubmitRun,
 } from '../../contracts/schemas.js';
+import { readJson } from '../../kernel/body.js';
 import { DomainError } from '../../kernel/errors.js';
 import type { TAssets } from './assets.js';
-import { failure, failureFrom, json, readJson, MAX_BODY_BYTES } from './http.js';
+import { failure, failureFrom, json, MAX_BODY_BYTES } from './http.js';
 import {
   capabilityView,
   issuedKeyView,

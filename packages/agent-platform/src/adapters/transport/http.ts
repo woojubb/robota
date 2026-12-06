@@ -38,17 +38,3 @@ export function failureFrom(error: unknown, report?: (error: unknown) => void): 
   report?.(error);
   return failure('internal', 'The server could not complete the request');
 }
-
-export async function readJson(req: Request, maxBytes = MAX_BODY_BYTES): Promise<unknown> {
-  if (Number(req.headers.get('content-length') ?? 0) > maxBytes) {
-    throw new DomainError('payload_too_large', 'Request body too large');
-  }
-  const text = await req.text();
-  if (text.length > maxBytes) throw new DomainError('payload_too_large', 'Request body too large');
-  if (text.length === 0) return {};
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new DomainError('invalid_request', 'Body must be JSON');
-  }
-}
