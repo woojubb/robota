@@ -10,7 +10,13 @@ import type {
   TReportError,
 } from '../../application/ports.js';
 import type { RunService } from '../../application/run-service.js';
-import type { IAccounts, IDirectory, IRunEvents, IRunIntake } from '../../application/services.js';
+import type {
+  IAccounts,
+  IDirectory,
+  IRunEvents,
+  IRunIntake,
+  IWebhooks,
+} from '../../application/services.js';
 import type { ISweeper } from '../../application/sweeper.js';
 import {
   CONTRACT_VERSION,
@@ -34,6 +40,7 @@ import {
   parseLimits,
   parseAnswerRun,
   parsePutConnection,
+  parsePutWebhook,
   parseSubmitRun,
 } from '../../contracts/schemas.js';
 import { readJson } from '../../kernel/body.js';
@@ -49,6 +56,7 @@ import {
   projectView,
   runView,
   usageView,
+  webhookView,
 } from './views.js';
 
 export interface IGatewayDeps {
@@ -59,6 +67,8 @@ export interface IGatewayDeps {
   capabilities: CapabilityRegistry;
   /** The kinds of connection projects may define here; none when absent. */
   connectionKinds?: readonly IConnectionKind[];
+  /** Projects' webhooks; without them the webhook routes say the deployment does not deliver any. */
+  webhooks?: IWebhooks;
   authenticator: IAuthenticator;
   /** Accounts that sign up and sign in; without them the account routes are not offered. */
   accounts?: IAccounts;
@@ -103,6 +113,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     const value = ctx.params[name] ?? '';
     if (!ID_PATTERN.test(value)) throw new DomainError('not_found', 'Not found');
     return value;
+  };
+  const webhooks = (): IWebhooks => {
+    if (!deps.webhooks)
+      throw new DomainError('invalid_request', 'This deployment does not deliver webhooks');
+    return deps.webhooks;
   };
   const project = (ctx: IContext) => {
     if (ctx.principal.kind !== 'project')
@@ -304,6 +319,20 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     connectionDelete: async (ctx) => {
       await deps.directory.deleteConnection(id(ctx, 'projectId'), ctx.params.name ?? '');
+      return json(200, { deleted: true });
+    },
+    webhookGet: async (ctx) =>
+      json(200, webhookView(await webhooks().getWebhook(id(ctx, 'projectId')))),
+    webhookPut: async (ctx) => {
+      const projectId = id(ctx, 'projectId');
+      const { webhook, secret } = await webhooks().putWebhook(
+        projectId,
+        parsePutWebhook(await body(ctx)),
+      );
+      return json(200, { ...webhookView(webhook), ...(secret ? { secret } : {}) });
+    },
+    webhookDelete: async (ctx) => {
+      await webhooks().deleteWebhook(id(ctx, 'projectId'));
       return json(200, { deleted: true });
     },
     keyRevoke: async (ctx) =>

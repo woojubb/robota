@@ -92,6 +92,8 @@ export class PlatformData extends DurableObject<IEnv> {
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
       ...(env.CONNECTION_KEYS ? { connectionKeys: env.CONNECTION_KEYS } : {}),
+      // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
+      webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
       report,
     });

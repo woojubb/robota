@@ -102,6 +102,35 @@ export interface IConnectionSecret {
 export const connectionBinding = (projectId: string, name: string): string =>
   `connection:${projectId}/${name}`;
 
+/** The events a webhook delivers unless it names others: a run that waits for its caller, and a run that ended. */
+export const DEFAULT_WEBHOOK_EVENTS = ['run.waiting', 'run.finished'] as const;
+
+/**
+ * Where a project's run events are posted. The signing secret is stored sealed, like connection secrets;
+ * `after` is the last event sequence the receiver acknowledged, so delivery resumes there.
+ */
+export interface IWebhook {
+  projectId: string;
+  url: string;
+  events: string[];
+  sealedSecret: string;
+  after: number;
+  /** Consecutive failed deliveries; the next one waits longer each time. */
+  failures: number;
+  nextAttemptAt?: string;
+  lastError?: string;
+  lastDeliveredAt?: string;
+  createdAt: string;
+  /** When the address or the secret last changed; a delivery made before that is not counted. */
+  updatedAt: string;
+}
+
+/** A webhook as callers see it: no secret, no cursor. */
+export type TWebhookSummary = Omit<IWebhook, 'sealedSecret' | 'after'>;
+
+/** What a sealed webhook secret is bound to. */
+export const webhookBinding = (projectId: string): string => `webhook:${projectId}`;
+
 /** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {
   units: number;

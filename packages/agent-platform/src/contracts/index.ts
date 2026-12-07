@@ -203,6 +203,36 @@ export interface IPutConnectionBody {
   secrets?: Record<string, string>;
 }
 
+/**
+ * Where a project's run events are posted. Each delivery is a POST of `{ projectId, events }` signed in
+ * the `robota-signature` header as `t=<unix seconds>,v1=<base64url HMAC-SHA-256 of "<t>.<body>">` with the
+ * webhook's secret; events arrive at least once and in order, so a receiver keeps the last `seq` it saw.
+ */
+export interface IWebhookView {
+  url: string;
+  /** The event types posted; by default `run.waiting` and `run.finished`. */
+  events: string[];
+  /** Consecutive failed deliveries; while above zero the next one waits until `nextAttemptAt`. */
+  failures: number;
+  nextAttemptAt?: string;
+  lastError?: string;
+  lastDeliveredAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Creating or changing a project's webhook. A new webhook, or `rotateSecret`, issues a new secret. */
+export interface IPutWebhookBody {
+  url: string;
+  events?: string[];
+  rotateSecret?: boolean;
+}
+
+/** The webhook after a change; `secret` is present only when one was issued, and is never shown again. */
+export interface IPutWebhookResult extends IWebhookView {
+  secret?: string;
+}
+
 /** One field of a connection kind's public config, as a form shows it. */
 export interface IConnectionField {
   key: string;

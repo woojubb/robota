@@ -11,6 +11,7 @@ import type {
   IRun,
   IRunRef,
   TConnectionSummary,
+  TWebhookSummary,
 } from '../domain/records.js';
 import type { ISettlement } from '../domain/run.js';
 
@@ -129,4 +130,20 @@ export interface IRunRecovery {
 /** The run event log, read in order: the export point for billing and analytics. */
 export interface IRunEvents {
   readEvents(after: number, limit: number): Promise<IEventPage>;
+}
+
+/** A project's webhook: where its run events are posted, signed with a secret shown once. */
+export interface IWebhooks {
+  /**
+   * Create or change the webhook. A new webhook, or one asked to rotate, gets a new secret, returned
+   * this once; changing the address keeps the secret.
+   */
+  putWebhook(
+    projectId: string,
+    input: { url: string; events?: string[]; rotateSecret?: boolean },
+  ): Promise<{ webhook: TWebhookSummary; secret?: string }>;
+  getWebhook(projectId: string): Promise<TWebhookSummary>;
+  deleteWebhook(projectId: string): Promise<void>;
+  /** Deliver to every webhook that is not pausing after a failure; how many events went out. */
+  deliverDue(): Promise<number>;
 }
