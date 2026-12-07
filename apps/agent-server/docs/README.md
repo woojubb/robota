@@ -69,9 +69,9 @@ Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-o
 | `SESSION_SECRET`   | Signs console sessions; at least 32 characters.                                                                                                                |
 | `CONNECTION_KEYS`  | The keyring that seals connection and webhook secrets (`id:base64key`, comma-separated). The last key seals. Remove a key only once nothing is sealed with it. |
 
-Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated by adding the new value, moving it first, then removing the old one.
+Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated in three steps: add the new value, move it first, then remove the old one.
 
-The executor reads its environment only when its container starts, so a running executor keeps the old values until it is replaced.
+An executor reads its environment only when its container starts. Each minute the cron sweep checks whether a running executor started with the current values; if one did not, and no other is draining, it restarts that one and logs a `platform.executor` line. So after `wrangler secret put` the executors pick up the new value one at a time, each once the segments it is running end. Between two steps of a rotation, wait until every executor that was running has logged its restart; a stopped executor starts with the current values. An executor receives `DISPATCH_TOKEN` and presents `EXECUTOR_TOKEN`, so a step it has not picked up yet makes it refuse dispatches or be refused by the data host.
 
 ## Signals
 
