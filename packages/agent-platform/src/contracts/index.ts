@@ -86,6 +86,22 @@ export interface IKeyringView {
   resealed?: number;
 }
 
+/**
+ * The directory sealed with the deployment keyring: accounts, projects with their keys, connections and
+ * webhook. It opens only on a data host holding the same keyring, and `counts` says what it holds.
+ */
+export interface IBackupView {
+  format: string;
+  counts: {
+    accounts: number;
+    projects: number;
+    keys: number;
+    connections: number;
+    webhooks: number;
+  };
+  sealed: string;
+}
+
 /** What a run consumed. `units` is the one number metered; `detail` is the capability's own breakdown. */
 export interface IUsage {
   units: number;

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import type {
   IAccounts,
+  IBackup,
   IDirectory,
   IKeyring,
   IRunEvents,
@@ -10,7 +11,7 @@ import type {
   IRunRecovery,
   IWebhooks,
 } from '../../application/services.js';
-import { partialLimits } from '../../contracts/schemas.js';
+import { backupBody, partialLimits } from '../../contracts/schemas.js';
 
 /**
  * The command protocol between the hosts of a split deployment. A data host runs the rules next to the
@@ -26,6 +27,7 @@ export interface ICommandTargets {
   events: IRunEvents;
   webhooks: IWebhooks;
   keyring: IKeyring;
+  backup: IBackup;
 }
 export type TFace = keyof ICommandTargets;
 
@@ -38,6 +40,7 @@ export const GATEWAY_FACES: readonly TFace[] = [
   'events',
   'webhooks',
   'keyring',
+  'backup',
 ];
 export const EXECUTOR_FACES: readonly TFace[] = ['execution'];
 
@@ -114,6 +117,8 @@ export const COMMANDS = {
   'accounts.signUpOpen': op('accounts', 'signUpOpen'),
   'keyring.state': op('keyring', 'state'),
   'keyring.reseal': op('keyring', 'reseal'),
+  'backup.export': op('backup', 'export'),
+  'backup.restore': op('backup', 'restore', { backup: backupBody }),
   'intake.admit': op('intake', 'admit', {
     input: z
       .object({

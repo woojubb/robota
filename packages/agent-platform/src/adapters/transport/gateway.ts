@@ -14,6 +14,7 @@ import type {
 import type { RunService } from '../../application/run-service.js';
 import type {
   IAccounts,
+  IBackup,
   IDirectory,
   IKeyring,
   IRunEvents,
@@ -40,6 +41,7 @@ import {
   parseCredentials,
   parseSetRole,
   parseIssueKey,
+  parseBackup,
   parseLimits,
   parseAnswerRun,
   parsePutConnection,
@@ -75,6 +77,8 @@ export interface IGatewayDeps {
   webhooks?: IWebhooks;
   /** The values the keyring sealed, for an operator rotating keys. */
   keyring?: IKeyring;
+  /** The directory sealed as one document, for an operator moving or restoring a deployment. */
+  backup?: IBackup;
   authenticator: IAuthenticator;
   /** Accounts that sign up and sign in; without them the account routes are not offered. */
   accounts?: IAccounts;
@@ -143,6 +147,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     if (!deps.keyring)
       throw new DomainError('invalid_request', 'This deployment has no connection keyring');
     return deps.keyring;
+  };
+  const backup = (): IBackup => {
+    if (!deps.backup)
+      throw new DomainError('invalid_request', 'This deployment has no connection keyring');
+    return deps.backup;
   };
   const webhooks = (): IWebhooks => {
     if (!deps.webhooks)
@@ -593,6 +602,9 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     keyringGet: async () => json(200, await keyring().state()),
     keyringReseal: async () => json(200, await keyring().reseal()),
+    backupExport: async () => json(200, await backup().export()),
+    backupRestore: async (ctx) =>
+      json(200, { counts: await backup().restore(parseBackup(await body(ctx))) }),
     eventList: async (ctx) => {
       const page: IEventPage = await deps.events.readEvents(
         number(ctx.url, 'after', 0),

@@ -4,6 +4,7 @@
  */
 import type {
   IAccountView,
+  IBackupView,
   IEventPage,
   IKeyringView,
   ILimits,
@@ -190,4 +191,11 @@ export interface IKeyring {
    * until only the sealing key holds values.
    */
   reseal(): Promise<IKeyringView>;
+}
+
+/** The directory as one sealed document, for an operator moving or restoring a deployment. */
+export interface IBackup {
+  export(): Promise<IBackupView>;
+  /** Into an empty deployment only; resolves to what it restored. */
+  restore(backup: IBackupView): Promise<IBackupView['counts']>;
 }

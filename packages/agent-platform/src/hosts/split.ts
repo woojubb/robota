@@ -2,6 +2,7 @@ import { createCommandClients, type TDataLink } from '../adapters/rpc/client.js'
 import { EXECUTOR_FACES, GATEWAY_FACES, type ICommandGrant } from '../adapters/rpc/commands.js';
 import { createCommandHandler } from '../adapters/rpc/server.js';
 import { Accounts } from '../application/accounts.js';
+import { Backup } from '../application/backup.js';
 import { Directory } from '../application/directory.js';
 import { Keyring } from '../application/keyring.js';
 import { Ledger } from '../application/ledger.js';
@@ -83,6 +84,7 @@ export function createDataHost(options: IDataHostOptions): {
       events: ledger,
       webhooks,
       keyring: new Keyring(options.storage, secretBox),
+      backup: new Backup(options.storage, secretBox),
     },
     { grants, ...(options.report ? { report: options.report } : {}) },
   );
@@ -105,11 +107,10 @@ export function httpDataLink(
 
 /** The gateway of a split deployment: stateless, it reaches data through commands and runs through a dispatcher. */
 export function createGatewayHost(options: IGatewayOptions & { data: TDataLink }): IGatewayHost {
-  const { directory, intake, recovery, events, accounts, webhooks, keyring } = createCommandClients(
-    options.data,
-  );
+  const { directory, intake, recovery, events, accounts, webhooks, keyring, backup } =
+    createCommandClients(options.data);
   return assembleGateway(
-    { directory, intake, recovery, events, accounts, webhooks, keyring },
+    { directory, intake, recovery, events, accounts, webhooks, keyring, backup },
     options,
   );
 }
