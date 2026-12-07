@@ -16,6 +16,8 @@ export interface IServerConfig {
   sessionSecret: string;
   /** standalone and data: whether anyone may sign up. */
   signUp: boolean;
+  /** standalone and data: the keyring sealing connection secrets; without it connections carry none. */
+  connectionKeys: string;
   /** data: tokens it accepts from gateways and from executors. */
   gatewayTokens: string[];
   executorTokens: string[];
@@ -63,6 +65,7 @@ export function readConfig(env: Env): IServerConfig {
     operatorTokens: list(env.ROBOTA_SERVER_OPERATOR_TOKENS),
     sessionSecret: env.ROBOTA_SERVER_SESSION_SECRET ?? '',
     signUp: (env.ROBOTA_SERVER_SIGN_UP ?? 'open') === 'open',
+    connectionKeys: env.ROBOTA_SERVER_CONNECTION_KEYS ?? '',
     gatewayTokens: list(env.ROBOTA_SERVER_GATEWAY_TOKENS),
     executorTokens: list(env.ROBOTA_SERVER_EXECUTOR_TOKENS),
     dataUrl: env.ROBOTA_SERVER_DATA_URL ?? '',

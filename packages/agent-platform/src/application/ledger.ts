@@ -1,5 +1,10 @@
 import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
-import type { IConnection, IRun, IRunRef } from '../domain/records.js';
+import {
+  connectionBinding,
+  type IConnectionSecret,
+  type IRun,
+  type IRunRef,
+} from '../domain/records.js';
 import {
   answer,
   claim,
@@ -16,6 +21,7 @@ import {
 import { addMs, systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newActionId } from '../kernel/ids.js';
+import type { ISecretBox } from '../kernel/secret-box.js';
 import { projectLimitsPolicy } from './admission.js';
 import type { IAdmissionPolicy, IRunRecords, ITransactional } from './ports.js';
 import type {
@@ -48,6 +54,8 @@ export interface ILedgerOptions {
   /** How long a run waits for its caller's answer before it fails as `expired`. */
   actionTimeoutMs?: number;
   admission?: IAdmissionPolicy;
+  /** Opens the connection secrets the directory sealed, for the executor holding a run. */
+  secretBox?: ISecretBox;
 }
 
 /**
@@ -59,6 +67,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   private readonly redispatchAfterMs: number;
   private readonly actionTimeoutMs: number;
   private readonly admission: IAdmissionPolicy;
+  private readonly secretBox: ISecretBox | undefined;
   /** Watchers by run, woken when the run changes. Writes go through this ledger, so none is missed. */
   private readonly watchers = new Map<string, Set<() => void>>();
 
@@ -70,6 +79,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     this.redispatchAfterMs = options.redispatchAfterMs ?? 60_000;
     this.actionTimeoutMs = options.actionTimeoutMs ?? 15 * 60_000;
     this.admission = options.admission ?? projectLimitsPolicy;
+    this.secretBox = options.secretBox;
   }
 
   async admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }> {
@@ -250,13 +260,32 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     );
   }
 
-  connection(ref: IRunRef, owner: string, name: string): Promise<IConnection | undefined> {
-    return this.storage.transaction(async (tx) => {
+  async connection(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+  ): Promise<IConnectionSecret | undefined> {
+    const found = await this.storage.transaction(async (tx) => {
       const run = await tx.getRun(ref.projectId, ref.runId);
       // Only the executor holding the run reads its project's secrets, and only while it holds it.
       if (run?.status !== 'running' || run.lease?.owner !== owner) return undefined;
       return tx.getConnection(run.projectId, name);
     });
+    if (!found) return undefined;
+    let secrets: Record<string, string> = {};
+    if (found.sealedSecrets !== undefined) {
+      if (!this.secretBox) {
+        throw new DomainError(
+          'internal',
+          'This deployment has no keyring to open connection secrets',
+        );
+      }
+      secrets = await this.secretBox.open(
+        found.sealedSecrets,
+        connectionBinding(found.projectId, found.name),
+      );
+    }
+    return { name: found.name, kind: found.kind, config: found.config, secrets };
   }
 
   async heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {

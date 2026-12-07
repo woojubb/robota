@@ -4,7 +4,8 @@ import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import { PlatformApiError } from '../client/client.js';
 import { DomainError } from '../kernel/errors.js';
-import { startHarness, type IHarness } from './helpers.js';
+import { createSecretBox } from '../kernel/secret-box.js';
+import { startHarness, TEST_KEYRING, type IHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
 import { CONNECTION_READ, connectionReadBinding, demoConnectionKind } from './toy.js';
 
@@ -132,11 +133,56 @@ describe('project connections through the gateway', () => {
   });
 });
 
+describe('a deployment without a connection keyring', () => {
+  let h: IHarness;
+  afterEach(() => h?.close());
+
+  it('stores connections without secrets and refuses any secret', async () => {
+    h = await startHarness({
+      capabilities: [connectionReadBinding()],
+      connectionKinds: [demoConnectionKind],
+      connectionKeys: null,
+    });
+    const project = await h.client.createProject('unkeyed');
+    expect(await code(h.client.putConnection(project.id, 'svc', demo))).toBe('invalid_request');
+    expect(await h.client.putConnection(project.id, 'svc', { ...demo, secrets: {} })).toMatchObject(
+      { secretNames: [] },
+    );
+  });
+});
+
 describe.each(STORAGES)('connection rules over %s storage', (_name, make) => {
+  it('stores secrets sealed and bound to their connection, opening them for the executor only', async () => {
+    const storage = make();
+    const secretBox = createSecretBox(TEST_KEYRING);
+    const directory = new Directory(storage, undefined, { secretBox });
+    const ledger = new Ledger(storage, { secretBox });
+    const project = await directory.createProject('p', { maxConcurrentRuns: 5 });
+    await directory.putConnection(project.id, 'svc', demo);
+    await directory.putConnection(project.id, 'copy', { kind: 'demo', config: {} });
+    const stored = await storage.transaction((tx) => tx.getConnection(project.id, 'svc'));
+    expect(stored).toMatchObject({ secretNames: ['authorization'] });
+    expect(JSON.stringify(stored)).not.toContain('s3cret');
+    // A sealed value moved onto another connection does not open there.
+    await storage.transaction((tx) =>
+      tx.putConnection({ ...stored!, name: 'copy', secretNames: ['authorization'] }),
+    );
+    const ref = { projectId: project.id, runId: 'run-sealed' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    await ledger.claim(ref, 'w', 45_000);
+    expect(await ledger.connection(ref, 'w', 'svc')).toMatchObject({
+      secrets: { authorization: 'Bearer s3cret' },
+    });
+    await expect(ledger.connection(ref, 'w', 'copy')).rejects.toThrow();
+    // A host without the keyring cannot open what another sealed.
+    await expect(new Ledger(storage).connection(ref, 'w', 'svc')).rejects.toThrow();
+  });
+
   it('lets only the executor holding a running run read its connection', async () => {
     const storage = make();
-    const directory = new Directory(storage, undefined, { maxConnectionsPerProject: 2 });
-    const ledger = new Ledger(storage);
+    const secretBox = createSecretBox(TEST_KEYRING);
+    const directory = new Directory(storage, undefined, { maxConnectionsPerProject: 2, secretBox });
+    const ledger = new Ledger(storage, { secretBox });
     const project = await directory.createProject('p', { maxConcurrentRuns: 5 });
     await directory.putConnection(project.id, 'svc', {
       kind: 'demo',

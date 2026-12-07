@@ -72,20 +72,35 @@ export interface IConnection {
   name: string;
   kind: string;
   config: Record<string, unknown>;
-  secrets: Record<string, string>;
+  /** The names of its secrets, which are shown; the values are only ever stored sealed. */
+  secretNames: string[];
+  /** The secrets sealed with the deployment's keyring and bound to this connection; absent with none. */
+  sealedSecrets?: string;
   createdAt: string;
   updatedAt: string;
 }
 
 /**
  * A connection as everyone but its executor sees it: the secrets by name only. Only this shape leaves the
- * data host for a gateway, so a gateway never holds a credential.
+ * data host for a gateway, so a gateway never holds a credential, not even sealed.
  */
-export type TConnectionSummary = Omit<IConnection, 'secrets'> & { secretNames: string[] };
+export type TConnectionSummary = Omit<IConnection, 'sealedSecrets'>;
 
-export function summarizeConnection({ secrets, ...rest }: IConnection): TConnectionSummary {
-  return { ...rest, secretNames: Object.keys(secrets).sort() };
+export function summarizeConnection({ sealedSecrets, ...rest }: IConnection): TConnectionSummary {
+  return rest;
 }
+
+/** A connection as an executor receives it: everything, secrets included. */
+export interface IConnectionSecret {
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  secrets: Record<string, string>;
+}
+
+/** What a sealed connection secret is bound to, so a sealed value copied onto another record does not open. */
+export const connectionBinding = (projectId: string, name: string): string =>
+  `connection:${projectId}/${name}`;
 
 /** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {
