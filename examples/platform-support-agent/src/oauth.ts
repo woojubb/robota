@@ -9,6 +9,12 @@
  */
 
 export const SCOPE = 'catalog:read';
+/**
+ * Stock levels need a second scope. The resource metadata advertises only the first, so a client that
+ * asks for what is advertised meets the step-up flow when it reads a product's stock.
+ */
+export const STOCK_SCOPE = 'catalog:stock';
+const SCOPES = [SCOPE, STOCK_SCOPE];
 const ACCESS_SECONDS = 3_600;
 const REFRESH_SECONDS = 30 * 86_400;
 const CODE_SECONDS = 300;
@@ -53,6 +59,8 @@ export interface IOAuthDeps {
   /** Reaches client ID metadata documents. */
   fetch: typeof fetch;
   now: () => Date;
+  /** A client this server issued an id and a secret to, which must present that secret for tokens. */
+  registered?: { id: string; secret: string; name: string; redirectUris: string[] };
 }
 
 interface IClient {
@@ -82,8 +90,8 @@ export function authorizationServerMetadata(origin: string): Record<string, unkn
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
-    token_endpoint_auth_methods_supported: ['none'],
-    scopes_supported: [SCOPE],
+    token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+    scopes_supported: SCOPES,
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
   };
@@ -158,8 +166,15 @@ const isRedirectUri = (value: string) => {
   );
 };
 
-/** A client by its id: a metadata document it publishes, or a registration this server signed. */
+/**
+ * A client by its id: one this server issued with a secret, a metadata document it publishes, or a
+ * registration this server signed.
+ */
 async function resolveClient(deps: IOAuthDeps, clientId: string): Promise<IClient | undefined> {
+  if (deps.registered && clientId === deps.registered.id) {
+    const { id, name, redirectUris } = deps.registered;
+    return { id, name, redirectUris };
+  }
   if (clientId.startsWith('client.')) {
     const found = await unseal<{ n: string; r: string[] }>(deps.secret, 'client', clientId);
     return found ? { id: clientId, name: found.n, redirectUris: found.r } : undefined;
@@ -256,9 +271,11 @@ async function readAsk(
   const resource = params.get('resource');
   if (resource !== null && resource !== resourceOf(deps.origin))
     return { error: 'The request names a resource this server does not protect.' };
-  const scope = params.get('scope')?.trim() || SCOPE;
-  if (scope.split(/\s+/).some((entry) => entry !== SCOPE))
-    return { error: `The only scope offered is ${SCOPE}.` };
+  const asked = params.get('scope')?.trim() || SCOPE;
+  if (asked.split(/\s+/).some((entry) => !SCOPES.includes(entry)))
+    return { error: `The scopes offered are ${SCOPES.join(' and ')}.` };
+  if (!asked.split(/\s+/).includes(SCOPE)) return { error: `${SCOPE} is always needed.` };
+  const scope = SCOPES.filter((entry) => asked.split(/\s+/).includes(entry)).join(' ');
   return {
     client,
     ask: {
@@ -266,7 +283,7 @@ async function readAsk(
       redirectUri,
       challenge: params.get('code_challenge') ?? '',
       state: params.get('state') ?? '',
-      scope: SCOPE,
+      scope,
     },
   };
 }
@@ -367,10 +384,45 @@ async function issue(deps: IOAuthDeps, clientId: string, scope: string): Promise
   );
 }
 
+/**
+ * The client a token request comes from (RFC 6749 §2.3.1): basic credentials, whose two halves are
+ * form-encoded, or the form's own fields. Undefined when the two disagree or cannot be read.
+ */
+function presentedClient(
+  request: Request,
+  form: URLSearchParams,
+): { id: string; secret?: string } | undefined {
+  const header = request.headers.get('authorization');
+  if (!header?.startsWith('Basic ')) {
+    const secret = form.get('client_secret');
+    return { id: form.get('client_id') ?? '', ...(secret !== null ? { secret } : {}) };
+  }
+  try {
+    const decoded = new TextDecoder().decode(
+      Uint8Array.from(atob(header.slice(6)), (char) => char.charCodeAt(0)),
+    );
+    const colon = decoded.indexOf(':');
+    if (colon < 0) return undefined;
+    const decode = (part: string) => decodeURIComponent(part.replace(/\+/g, ' '));
+    const id = decode(decoded.slice(0, colon));
+    const named = form.get('client_id');
+    if ((named !== null && named !== id) || form.get('client_secret') !== null) return undefined;
+    return { id, secret: decode(decoded.slice(colon + 1)) };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function token(deps: IOAuthDeps, request: Request): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405 });
   const form = new URLSearchParams(await request.text());
-  const clientId = form.get('client_id') ?? '';
+  const client = presentedClient(request, form);
+  const registered =
+    deps.registered && client?.id === deps.registered.id ? deps.registered : undefined;
+  // The client issued a secret gets no token without it; the others are public and send only their id.
+  if (!client || (registered && !sameText(client.secret ?? '', registered.secret)))
+    return oauthError('invalid_client', 'The client did not authenticate', 401);
+  const clientId = client.id;
   const now = seconds(deps.now());
   const resource = form.get('resource');
   if (resource !== null && resource !== resourceOf(deps.origin))
@@ -412,10 +464,20 @@ export async function token(deps: IOAuthDeps, request: Request): Promise<Respons
   return oauthError('unsupported_grant_type', 'authorization_code or refresh_token', 400);
 }
 
-/** Whether a bearer token is an unexpired access token of this server. */
-export async function acceptsAccessToken(deps: IOAuthDeps, value: string): Promise<boolean> {
+/** The scopes of an unexpired access token of this server, or undefined for anything else. */
+export async function accessTokenScopes(
+  deps: IOAuthDeps,
+  value: string,
+): Promise<string[] | undefined> {
   const found = await unseal<IToken>(deps.secret, 'at', value);
-  return found !== undefined && found.exp >= seconds(deps.now()) && found.s === SCOPE;
+  if (!found || found.exp < seconds(deps.now())) return undefined;
+  const scopes = found.s.split(' ');
+  return scopes.includes(SCOPE) ? scopes : undefined;
+}
+
+/** What a refusal for want of scope says, naming every scope the request needs. */
+export function insufficientScope(origin: string, needed: readonly string[]): string {
+  return `Bearer error="insufficient_scope", scope="${needed.join(' ')}", resource_metadata="${origin}/.well-known/oauth-protected-resource"`;
 }
 
 function oauthError(error: string, description: string, status: number): Response {

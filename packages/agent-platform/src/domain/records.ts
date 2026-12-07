@@ -76,10 +76,21 @@ export interface IConnection {
   secretNames: string[];
   /** The secrets sealed with the deployment's keyring and bound to this connection; absent with none. */
   sealedSecrets?: string;
+  /**
+   * A public note a run left for people, such as a service asking for more consent; an edit or a
+   * sign-in clears it, a renewal keeps it.
+   */
+  attention?: IConnectionAttention;
   /** Held by the run renewing its secrets, so one renews at a time; it lapses at `until`. */
   renewal?: { holder: string; until: string };
   createdAt: string;
   updatedAt: string;
+}
+
+/** Why a connection needs a person, in the kind's words: `reason` a short code, `detail` its specifics. */
+export interface IConnectionAttention {
+  reason: string;
+  detail?: string;
 }
 
 /**

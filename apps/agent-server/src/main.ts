@@ -17,6 +17,8 @@ import {
   fixtureAgentTurn,
   createMcpConnectionKind,
   egressFetch,
+  mcpSignInExchange,
+  mcpSignInOffer,
   mcpTools,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota';
@@ -58,17 +60,17 @@ const webhookFetch: typeof fetch = async (input, init) => {
 };
 
 /**
- * The agent loop, the single model turn and the MCP tool listing; the first two on the provider or on
- * their deterministic stand-ins.
+ * The agent loop, the single model turn, the MCP tool listing and the sign-in exchange; the first two
+ * on the provider or on their deterministic stand-ins.
  */
 function bindings(config: IServerConfig) {
-  if (config.executor === 'fixture')
-    return [fixtureAgentRun(), fixtureAgentTurn(), mcpTools(mcpEgress)];
+  const mcp = [mcpTools(mcpEgress), mcpSignInExchange(mcpEgress)];
+  if (config.executor === 'fixture') return [fixtureAgentRun(), fixtureAgentTurn(), ...mcp];
   const models = { models: config.models, defaultModel: config.defaultModel };
   return [
     agentRun({ ...models, provider: { ...config.provider, mcpEgress } }),
     agentTurn({ ...models, provider: config.provider }),
-    mcpTools(mcpEgress),
+    ...mcp,
   ];
 }
 
@@ -100,6 +102,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
           agentRunOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
           agentTurnOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
           mcpToolsOffer(() => true),
+          mcpSignInOffer(() => true),
         ],
         connectionKinds: CONNECTION_KINDS,
         operatorTokens: config.operatorTokens,

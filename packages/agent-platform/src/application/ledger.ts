@@ -2,6 +2,7 @@ import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
 import {
   connectionBinding,
   nextConnectionUpdate,
+  type IConnectionAttention,
   type IConnectionSecret,
   type IRun,
   type IRunRef,
@@ -322,6 +323,37 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       secrets,
       updatedAt: found.updatedAt,
     };
+  }
+
+  /**
+   * Leave, or clear with `undefined`, a public note on a connection for the people who manage it, such
+   * as a service asking for more consent. It changes no secret and not the version a save names.
+   */
+  async flagConnection(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    attention: IConnectionAttention | undefined,
+  ): Promise<boolean> {
+    if (
+      attention !== undefined &&
+      (typeof attention.reason !== 'string' ||
+        attention.reason.length === 0 ||
+        attention.reason.length > 40 ||
+        (attention.detail !== undefined &&
+          (typeof attention.detail !== 'string' || attention.detail.length > 1_024)))
+    ) {
+      throw new DomainError('invalid_request', 'Invalid connection attention');
+    }
+    return this.transact(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
+      if (run?.status !== 'running' || run.lease?.owner !== owner) return false;
+      const current = await tx.getConnection(run.projectId, name);
+      if (!current) return false;
+      const { attention: _previous, ...rest } = current;
+      await tx.putConnection({ ...rest, ...(attention ? { attention } : {}) });
+      return true;
+    });
   }
 
   /**

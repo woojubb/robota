@@ -92,6 +92,7 @@ export const COMMANDS = {
         kind: z.string(),
         config: z.record(z.string(), z.unknown()),
         secrets: z.record(z.string(), z.string()).optional(),
+        keepSecrets: z.array(z.string()).optional(),
       })
       .strict(),
   }),
@@ -140,6 +141,12 @@ export const COMMANDS = {
   'execution.progress': op('execution', 'progress', { ref, owner, steps: z.array(z.unknown()) }),
   'execution.settle': op('execution', 'settle', { ref, owner, settlement }),
   'execution.connection': op('execution', 'connection', { ref, owner, name: label }),
+  'execution.flagConnection': op('execution', 'flagConnection', {
+    ref,
+    owner,
+    name: label,
+    attention: z.object({ reason: z.string(), detail: z.string().optional() }).strict().optional(),
+  }),
   'execution.claimConnectionRenewal': op('execution', 'claimConnectionRenewal', {
     ref,
     owner,

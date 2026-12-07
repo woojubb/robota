@@ -22,12 +22,14 @@ export type {
   IConnectionKind,
   IConnectionSignIn,
   ISignInEndpoints,
+  ISignInOutcome,
 } from './domain/capability.js';
 export {
   RECORD_SCHEMA_VERSION,
   type IAccount,
   type IApiKey,
   type IConnection,
+  type IConnectionAttention,
   type IConnectionSecret,
   type TConnectionSummary,
   type IWebhook,

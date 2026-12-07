@@ -16,6 +16,7 @@ import {
 
 import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
 import { resolveMcpConnections } from './mcp-connection.js';
+import { watchConsent } from './consent.js';
 import { egressFetch } from './egress-fetch.js';
 import { connectMcpServers } from './mcp-tools.js';
 import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
@@ -75,15 +76,30 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
       throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
         reason: 'agent.run/mcp-unsupported',
       });
+    const granted = new Map<string, string>();
     const servers = [
       ...request.mcpServers,
       ...(await resolveMcpConnections(
         connections,
         context,
         this.config.mcpEgress ? egressFetch(this.config.mcpEgress) : undefined,
+        granted,
       )),
     ];
-    const hosted = await connectMcpServers(servers, this.config.mcpEgress(), signal, context.run);
+    const consent = watchConsent(context, granted);
+    let connected;
+    try {
+      connected = await connectMcpServers(
+        servers,
+        this.config.mcpEgress(),
+        signal,
+        context.run,
+        (server, scope) => consent.onScopeChallenge(server, scope),
+      );
+    } catch (error) {
+      throw (await consent.failure()) ?? error;
+    }
+    const hosted = consent.wrap(connected);
     try {
       return await runAgentSegment(request, context, modelCall(provider, request), signal, hosted);
     } finally {

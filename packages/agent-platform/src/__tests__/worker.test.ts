@@ -68,6 +68,7 @@ describe('run worker', () => {
       heartbeat: ledger.heartbeat.bind(ledger),
       progress: ledger.progress.bind(ledger),
       connection: ledger.connection.bind(ledger),
+      flagConnection: ledger.flagConnection.bind(ledger),
       claimConnectionRenewal: ledger.claimConnectionRenewal.bind(ledger),
       saveConnectionSecrets: ledger.saveConnectionSecrets.bind(ledger),
       settle: async (...args: Parameters<Ledger['settle']>) => {
@@ -132,6 +133,7 @@ describe('run worker', () => {
       heartbeat: ledger.heartbeat.bind(ledger),
       progress: ledger.progress.bind(ledger),
       connection: ledger.connection.bind(ledger),
+      flagConnection: ledger.flagConnection.bind(ledger),
       claimConnectionRenewal: ledger.claimConnectionRenewal.bind(ledger),
       saveConnectionSecrets: ledger.saveConnectionSecrets.bind(ledger),
       settle: (...args: Parameters<Ledger['settle']>) => ((settles += 1), ledger.settle(...args)),

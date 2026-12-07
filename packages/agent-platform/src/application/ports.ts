@@ -17,6 +17,7 @@ import type {
   IAccount,
   IApiKey,
   IConnection,
+  IConnectionAttention,
   IConnectionSecret,
   IDayTotals,
   IProject,
@@ -181,6 +182,11 @@ export interface IExecutionContext {
    * undefined when the project has none by that name. Only the executor holding the run can read it.
    */
   connection(name: string): Promise<IConnectionSecret | undefined>;
+  /**
+   * Leave, or clear with `undefined`, a public note on one of the run's project connections for the
+   * people who manage it, such as a service asking for more consent.
+   */
+  flagConnection(name: string, attention: IConnectionAttention | undefined): Promise<void>;
   /**
    * Claim, for `ms`, the renewal of one of the run's project connections, so only one run renews at a
    * time. False while another run holds the claim: that run is renewing, so read the connection again.

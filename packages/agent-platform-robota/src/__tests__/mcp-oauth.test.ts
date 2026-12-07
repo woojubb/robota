@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { IConnectionSecret } from '@robota-sdk/agent-platform';
 
 import { createMcpConnectionKind, mcpConnectionKind, mcpServerOf } from '../mcp-connection.js';
-import { OAUTH_SECRET, mcpSignIn, oauthAccessToken } from '../mcp-oauth.js';
+import {
+  MCP_SIGN_IN,
+  OAUTH_SECRET,
+  finishOAuthSignIn,
+  mcpSignIn,
+  oauthAccessToken,
+} from '../mcp-oauth.js';
 
 const MCP = 'https://mcp.example/mcp';
 const AUTH = 'https://auth.example';
@@ -11,12 +17,25 @@ const CALLBACK = 'https://console.example/v1/connections/callback';
 const CLIENT_DOC = 'https://console.example/v1/connections/client-metadata.json';
 
 /** A spec-shaped MCP server and authorization server behind `fetch`, recording what was asked. */
-function servers(options: { documents?: boolean; refresh?: 'ok' | 'refused' } = {}) {
-  const asked: { url: string; body?: string }[] = [];
+function servers(
+  options: {
+    documents?: boolean;
+    refresh?: 'ok' | 'refused';
+    /** The client authentication methods the token endpoint names, and the secret it expects. */
+    authMethods?: string[];
+    clientSecret?: string;
+  } = {},
+) {
+  const asked: { url: string; body?: string; authorization?: string }[] = [];
   const send: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     const body = typeof init?.body === 'string' ? init.body : undefined;
-    asked.push({ url: url.toString(), ...(body ? { body } : {}) });
+    const authorization = new Headers(init?.headers).get('authorization') ?? undefined;
+    asked.push({
+      url: url.toString(),
+      ...(body ? { body } : {}),
+      ...(authorization ? { authorization } : {}),
+    });
     if (url.pathname.startsWith('/.well-known/oauth-protected-resource'))
       return Response.json({
         resource: MCP,
@@ -32,11 +51,24 @@ function servers(options: { documents?: boolean; refresh?: 'ok' | 'refused' } = 
         response_types_supported: ['code'],
         code_challenge_methods_supported: ['S256'],
         ...(options.documents === false ? {} : { client_id_metadata_document_supported: true }),
+        ...(options.authMethods
+          ? { token_endpoint_auth_methods_supported: options.authMethods }
+          : {}),
       });
     if (url.toString() === `${AUTH}/register`)
       return Response.json({ client_id: 'registered-client' }, { status: 201 });
     if (url.toString() === `${AUTH}/token`) {
       const form = new URLSearchParams(body);
+      if (options.clientSecret !== undefined) {
+        const basic = authorization?.startsWith('Basic ')
+          ? atob(authorization.slice(6)).split(':')
+          : undefined;
+        const presented = basic
+          ? decodeURIComponent((basic[1] ?? '').replace(/\+/g, ' '))
+          : form.get('client_secret');
+        if (presented !== options.clientSecret)
+          return Response.json({ error: 'invalid_client' }, { status: 401 });
+      }
       if (form.get('grant_type') === 'refresh_token' && options.refresh === 'refused')
         return Response.json({ error: 'invalid_grant' }, { status: 400 });
       return Response.json({
@@ -58,7 +90,12 @@ describe('signing an mcp connection in', () => {
   it('finds the authorization server, is its client by metadata document, and sends PKCE and the resource', async () => {
     const { send } = servers();
     const signIn = mcpSignIn({ fetch: send });
-    const { url, pending } = await signIn.begin({ ...endpoints, config: oauthConfig, state: 'st' });
+    const { url, pending } = await signIn.begin({
+      ...endpoints,
+      config: oauthConfig,
+      secretNames: [],
+      state: 'st',
+    });
     const asked = new URL(url);
     expect(`${asked.origin}${asked.pathname}`).toBe(`${AUTH}/authorize`);
     expect(Object.fromEntries(asked.searchParams)).toMatchObject({
@@ -78,19 +115,28 @@ describe('signing an mcp connection in', () => {
   it('registers itself when the server takes no metadata documents, and exchanges the code for tokens', async () => {
     const { send, asked } = servers({ documents: false });
     const signIn = mcpSignIn({ fetch: send, clientName: 'Platform' });
-    const { pending } = await signIn.begin({ ...endpoints, config: oauthConfig, state: 'st' });
-    expect(pending.clientId).toBe('registered-client');
-    const secrets = await signIn.complete({
+    const { pending } = await signIn.begin({
       ...endpoints,
       config: oauthConfig,
+      secretNames: [],
+      state: 'st',
+    });
+    expect(pending.clientId).toBe('registered-client');
+    const { secrets, finish } = await signIn.complete({
+      ...endpoints,
+      name: 'drive',
+      config: oauthConfig,
+      secretNames: [],
       pending,
       query: { code: 'c0de', state: 'st', iss: AUTH },
     });
+    expect(finish).toBeUndefined();
     expect(secrets).toMatchObject({
       [OAUTH_SECRET.accessToken]: 'at-authorization_code',
       [OAUTH_SECRET.refreshToken]: 'rt-next',
       [OAUTH_SECRET.clientId]: 'registered-client',
       [OAUTH_SECRET.resource]: MCP,
+      [OAUTH_SECRET.scope]: 'catalog:read',
       [OAUTH_SECRET.serverUrl]: MCP,
     });
     const exchange = new URLSearchParams(asked.at(-1)?.body);
@@ -99,7 +145,9 @@ describe('signing an mcp connection in', () => {
     await expect(
       signIn.complete({
         ...endpoints,
+        name: 'drive',
         config: oauthConfig,
+        secretNames: [],
         pending,
         query: { code: 'c', iss: 'https://evil.example' },
       }),
@@ -255,6 +303,7 @@ describe('discovery and clients', () => {
     const { url } = await mcpSignIn({ fetch: send }).begin({
       ...endpoints,
       config: oauthConfig,
+      secretNames: [],
       state: 's',
     });
     expect(new URL(url).searchParams.get('scope')).toBe('drive:write');
@@ -265,6 +314,7 @@ describe('discovery and clients', () => {
     const { url, pending } = await signIn.begin({
       ...endpoints,
       config: { ...oauthConfig, clientId: 'issued-id' },
+      secretNames: [],
       state: 's',
     });
     expect(new URL(url).searchParams.get('client_id')).toBe('issued-id');
@@ -288,8 +338,189 @@ describe('the mcp kind with sign-in', () => {
       },
     );
     expect(() => kind.normalize({ url: MCP, auth: 'oauth' }, { authorization: 'x' })).toThrow();
+    // A client issued with a secret: the secret is the one thing a form stores for an oauth connection.
+    const confidential = { url: MCP, auth: 'oauth', clientId: 'issued-id' };
+    expect(kind.normalize(confidential, { [OAUTH_SECRET.clientSecret]: 's3cret' }).secrets).toEqual(
+      {
+        [OAUTH_SECRET.clientSecret]: 's3cret',
+      },
+    );
+    expect(() =>
+      kind.normalize({ url: MCP, auth: 'oauth' }, { [OAUTH_SECRET.clientSecret]: 's3cret' }),
+    ).toThrow();
+    expect(() =>
+      kind.normalize(confidential, { [OAUTH_SECRET.accessToken]: 'smuggled' }),
+    ).toThrow();
+    expect(() => kind.normalize(confidential, { [OAUTH_SECRET.clientSecret]: '' })).toThrow();
     expect(() => kind.normalize({ url: MCP, scope: 'x' }, undefined)).toThrow();
     expect(() => kind.normalize({ url: MCP, clientId: 'x' }, undefined)).toThrow();
     expect(() => kind.normalize({ url: MCP, auth: 'magic' }, undefined)).toThrow();
+  });
+});
+
+describe('a client issued with a secret', () => {
+  const config = { ...oauthConfig, clientId: 'issued-id' };
+  const secretNames = [OAUTH_SECRET.clientSecret];
+
+  async function returned(authMethods?: string[]) {
+    const { send, asked } = servers({
+      ...(authMethods ? { authMethods } : {}),
+      clientSecret: 's3 cr:t',
+    });
+    const signIn = mcpSignIn({ fetch: send });
+    const { pending } = await signIn.begin({ ...endpoints, config, secretNames, state: 'st' });
+    const outcome = await signIn.complete({
+      ...endpoints,
+      name: 'drive',
+      config,
+      secretNames,
+      pending,
+      query: { code: 'c0de', state: 'st', iss: AUTH },
+    });
+    return { send, asked, signIn, pending, outcome };
+  }
+
+  it('keeps the code and the client secret for a run, and exchanges nothing on the return', async () => {
+    const { asked, signIn, pending, outcome } = await returned();
+    // An authorization server that names no method takes the secret as basic credentials.
+    expect(pending.clientAuth).toBe('client_secret_basic');
+    expect(JSON.stringify(pending)).not.toContain('s3');
+    expect(asked.some((entry) => entry.url === `${AUTH}/token`)).toBe(false);
+    expect(outcome.keepSecrets).toEqual([OAUTH_SECRET.clientSecret]);
+    expect(outcome.finish).toEqual({ capability: MCP_SIGN_IN, request: { connection: 'drive' } });
+    expect(outcome.secrets).toMatchObject({
+      [OAUTH_SECRET.pendingCode]: 'c0de',
+      [OAUTH_SECRET.pendingVerifier]: pending.verifier,
+      [OAUTH_SECRET.pendingRedirect]: CALLBACK,
+      [OAUTH_SECRET.clientId]: 'issued-id',
+      [OAUTH_SECRET.serverUrl]: MCP,
+    });
+    expect(signIn.status(config, [...Object.keys(outcome.secrets), ...secretNames])).toBe(
+      'finishing',
+    );
+    expect(signIn.status(config, secretNames)).toBe('needed');
+    // Without the stored secret the same client id signs in as a public client.
+    const open = await signIn.begin({ ...endpoints, config, secretNames: [], state: 'st' });
+    expect(open.pending.clientAuth).toBeUndefined();
+  });
+
+  it('picks the way the token endpoint takes a secret, and refuses one it cannot use', async () => {
+    expect((await returned(['private_key_jwt', 'client_secret_post'])).pending.clientAuth).toBe(
+      'client_secret_post',
+    );
+    await expect(returned(['private_key_jwt'])).rejects.toThrow(/client secret/);
+  });
+
+  function stored(secrets: Record<string, string>) {
+    let current: IConnectionSecret = {
+      name: 'drive',
+      kind: 'mcp',
+      config,
+      secrets,
+      updatedAt: 'v0',
+    };
+    const notes: unknown[] = [];
+    return {
+      notes,
+      current: () => current,
+      edit: (change: Partial<IConnectionSecret>) => {
+        current = { ...current, ...change, updatedAt: `${current.updatedAt}*` };
+      },
+      context: {
+        connection: async () => current,
+        saveConnectionSecrets: async (
+          _name: string,
+          next: Record<string, string>,
+          since: string,
+        ) => {
+          if (since !== current.updatedAt) return false;
+          current = { ...current, secrets: next, updatedAt: `${since}+` };
+          return true;
+        },
+        flagConnection: async (_name: string, attention: unknown) => {
+          notes.push(attention);
+        },
+      },
+    };
+  }
+
+  it('exchanges the kept code in a run with the secret as basic credentials, and renews the same way', async () => {
+    const { send, asked, outcome } = await returned();
+    const s = stored({ ...outcome.secrets, [OAUTH_SECRET.clientSecret]: 's3 cr:t' });
+    await finishOAuthSignIn('drive', s.context, send);
+    const exchange = asked.at(-1)!;
+    expect(exchange.authorization).toBe(`Basic ${btoa('issued-id:s3+cr%3At')}`);
+    const form = new URLSearchParams(exchange.body);
+    expect(form.get('client_secret')).toBeNull();
+    expect(form.get('code')).toBe('c0de');
+    expect(form.get('code_verifier')).toBe(outcome.secrets[OAUTH_SECRET.pendingVerifier]);
+    const signedIn = s.current().secrets;
+    expect(signedIn).toMatchObject({
+      [OAUTH_SECRET.accessToken]: 'at-authorization_code',
+      [OAUTH_SECRET.clientSecret]: 's3 cr:t',
+      [OAUTH_SECRET.clientAuth]: 'client_secret_basic',
+      [OAUTH_SECRET.serverUrl]: MCP,
+    });
+    expect(Object.keys(signedIn).some((name) => name.startsWith('oauth_pending'))).toBe(false);
+    // A renewal presents the same secret the same way, and keeps it.
+    const expiring = {
+      ...s.current(),
+      secrets: { ...signedIn, [OAUTH_SECRET.expiresAt]: '2000-01-01T00:00:00.000Z' },
+    };
+    const renewing = stored(expiring.secrets);
+    const token = await oauthAccessToken(
+      expiring,
+      { ...renewing.context, claimConnectionRenewal: async () => true },
+      send,
+    );
+    expect(token).toBe('at-refresh_token');
+    expect(asked.at(-1)?.authorization).toMatch(/^Basic /);
+    expect(renewing.current().secrets[OAUTH_SECRET.clientSecret]).toBe('s3 cr:t');
+  });
+
+  it('sends the secret in the form when that is the way, and on a refusal keeps only the secret and says why', async () => {
+    const { send, asked, outcome } = await returned(['client_secret_post']);
+    const ok = stored({ ...outcome.secrets, [OAUTH_SECRET.clientSecret]: 's3 cr:t' });
+    await finishOAuthSignIn('drive', ok.context, send);
+    expect(asked.at(-1)?.authorization).toBeUndefined();
+    expect(new URLSearchParams(asked.at(-1)?.body).get('client_secret')).toBe('s3 cr:t');
+    const wrong = stored({ ...outcome.secrets, [OAUTH_SECRET.clientSecret]: 'stale' });
+    await expect(finishOAuthSignIn('drive', wrong.context, send)).rejects.toMatchObject({
+      reason: 'mcp.sign-in/refused',
+    });
+    expect(wrong.current().secrets).toEqual({ [OAUTH_SECRET.clientSecret]: 'stale' });
+    expect(wrong.notes).toEqual([
+      { reason: 'sign-in', detail: 'The authorization server refused: invalid_client' },
+    ]);
+    await expect(finishOAuthSignIn('drive', wrong.context, send)).rejects.toMatchObject({
+      reason: 'mcp.sign-in/nothing-to-finish',
+    });
+  });
+
+  it('saves the tokens over a config edit made while it exchanged, but not over a newer sign-in', async () => {
+    const { send, outcome } = await returned();
+    const s = stored({ ...outcome.secrets, [OAUTH_SECRET.clientSecret]: 's3 cr:t' });
+    const save = s.context.saveConnectionSecrets;
+    let edits = 0;
+    s.context.saveConnectionSecrets = async (name, next, since) => {
+      if (edits++ === 0) s.edit({ config: { ...config, allowedTools: ['search'] } });
+      return save(name, next, since);
+    };
+    await finishOAuthSignIn('drive', s.context, send);
+    expect(s.current().secrets[OAUTH_SECRET.accessToken]).toBe('at-authorization_code');
+    const raced = stored({ ...outcome.secrets, [OAUTH_SECRET.clientSecret]: 's3 cr:t' });
+    const saveRaced = raced.context.saveConnectionSecrets;
+    let first = true;
+    raced.context.saveConnectionSecrets = async (name, next, since) => {
+      if (first) {
+        first = false;
+        raced.edit({ secrets: { ...outcome.secrets, [OAUTH_SECRET.pendingCode]: 'newer' } });
+      }
+      return saveRaced(name, next, since);
+    };
+    await expect(finishOAuthSignIn('drive', raced.context, send)).rejects.toMatchObject({
+      reason: 'mcp.sign-in/changed',
+    });
+    expect(raced.current().secrets[OAUTH_SECRET.pendingCode]).toBe('newer');
   });
 });

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { serveMcp } from './mcp.js';
-import { acceptsAccessToken, challenge, memoryOnce, SCOPE, type IOAuthDeps } from './oauth.js';
+import {
+  accessTokenScopes,
+  challenge,
+  insufficientScope,
+  memoryOnce,
+  SCOPE,
+  STOCK_SCOPE,
+  type IOAuthDeps,
+} from './oauth.js';
 import { memoryReturns, serveOAuth } from './worker.js';
 
 const ORIGIN = 'https://shop.example';
@@ -19,9 +27,17 @@ async function challengeOf(verifier: string): Promise<string> {
     .replace(/=+$/, '');
 }
 
+const REGISTERED = {
+  id: 'robota-platform',
+  secret: 'issued sécret:1',
+  name: 'Robota Platform (registered client)',
+  redirectUris: [CALLBACK],
+};
+
 function deps(over: Partial<IOAuthDeps> = {}): IOAuthDeps {
   return {
     secret: 'oauth-secret-for-tests',
+    registered: REGISTERED,
     origin: ORIGIN,
     once: memoryOnce(),
     // The platform's client ID metadata document.
@@ -63,10 +79,14 @@ async function consent(
   return new URL(answered.headers.get('location') ?? '');
 }
 
-async function exchange(d: IOAuthDeps, fields: Record<string, string>) {
+async function exchange(
+  d: IOAuthDeps,
+  fields: Record<string, string>,
+  headers: Record<string, string> = {},
+) {
   const response = await call(d, '/oauth/token', {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
     body: new URLSearchParams(fields).toString(),
   });
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
@@ -90,7 +110,7 @@ describe('the shop authorization server', () => {
       token: 'static',
       today: new Date(),
       returns: memoryReturns(),
-      acceptsAccessToken: (value) => acceptsAccessToken(d, value),
+      accessTokenScopes: (value) => accessTokenScopes(d, value),
       challenge: challenge(ORIGIN),
     });
     expect(refused.status).toBe(401);
@@ -143,7 +163,7 @@ describe('the shop authorization server', () => {
         token: 'static',
         today: new Date(),
         returns: memoryReturns(),
-        acceptsAccessToken: (value) => acceptsAccessToken(d, value),
+        accessTokenScopes: (value) => accessTokenScopes(d, value),
       },
     );
     expect(opened.status).toBe(200);
@@ -221,5 +241,118 @@ describe('the shop authorization server', () => {
     ]) {
       expect((await call(d, `/oauth/authorize?${new URLSearchParams(query)}`)).status).toBe(400);
     }
+  });
+
+  it('refuses reading stock without the stock scope, naming the scopes to ask for, and serves it after step-up', async () => {
+    const d = deps();
+    const tokenFor = async (scope: string) => {
+      const back = await consent(
+        d,
+        {
+          response_type: 'code',
+          client_id: PLATFORM_CLIENT,
+          redirect_uri: CALLBACK,
+          code_challenge: await challengeOf(VERIFIER),
+          code_challenge_method: 'S256',
+          scope,
+        },
+        'allow',
+      );
+      const granted = await exchange(d, {
+        grant_type: 'authorization_code',
+        client_id: PLATFORM_CLIENT,
+        redirect_uri: CALLBACK,
+        code: back.searchParams.get('code') ?? '',
+        code_verifier: VERIFIER,
+      });
+      expect(granted.body.scope).toBe(scope);
+      return String(granted.body.access_token);
+    };
+    const readStock = (token: string) =>
+      serveMcp(
+        new Request(`${ORIGIN}/mcp`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'get_product', arguments: { sku: 'MUG-CLASSIC-BLUE' } },
+          }),
+        }),
+        {
+          token: 'static',
+          today: new Date(),
+          returns: memoryReturns(),
+          accessTokenScopes: (value) => accessTokenScopes(d, value),
+          insufficientScope: (needed) => insufficientScope(ORIGIN, needed),
+        },
+      );
+    const refused = await readStock(await tokenFor(SCOPE));
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get('www-authenticate')).toContain(
+      `error="insufficient_scope", scope="${SCOPE} ${STOCK_SCOPE}"`,
+    );
+    expect((await readStock(await tokenFor(`${SCOPE} ${STOCK_SCOPE}`))).status).toBe(200);
+  });
+
+  it('gives the client it issued a secret tokens only for that secret, by basic credentials or the form', async () => {
+    const d = deps();
+    const codeFor = async () => {
+      const back = await consent(
+        d,
+        {
+          response_type: 'code',
+          client_id: REGISTERED.id,
+          redirect_uri: CALLBACK,
+          code_challenge: await challengeOf(VERIFIER),
+          code_challenge_method: 'S256',
+          scope: SCOPE,
+        },
+        'allow',
+      );
+      return back.searchParams.get('code') ?? '';
+    };
+    const grant = (code: string) => ({
+      grant_type: 'authorization_code',
+      redirect_uri: CALLBACK,
+      code,
+      code_verifier: VERIFIER,
+    });
+    // Each half of basic credentials is form-encoded first (RFC 6749 §2.3.1).
+    const basic = (secret: string) => {
+      const encode = (value: string) => encodeURIComponent(value).replace(/%20/g, '+');
+      const bytes = new TextEncoder().encode(`${encode(REGISTERED.id)}:${encode(secret)}`);
+      return { authorization: `Basic ${btoa(String.fromCharCode(...bytes))}` };
+    };
+    expect(
+      (await exchange(d, { ...grant(await codeFor()), client_id: REGISTERED.id })).status,
+    ).toBe(401);
+    expect((await exchange(d, grant(await codeFor()), basic('wrong'))).body.error).toBe(
+      'invalid_client',
+    );
+    const byBasic = await exchange(d, grant(await codeFor()), basic(REGISTERED.secret));
+    expect(byBasic.status).toBe(200);
+    const byForm = await exchange(d, {
+      ...grant(await codeFor()),
+      client_id: REGISTERED.id,
+      client_secret: REGISTERED.secret,
+    });
+    expect(byForm.status).toBe(200);
+    // A renewal authenticates the same way.
+    const renewed = await exchange(
+      d,
+      { grant_type: 'refresh_token', refresh_token: String(byBasic.body.refresh_token) },
+      basic(REGISTERED.secret),
+    );
+    expect(renewed.status).toBe(200);
+    expect(
+      (await call(d, '/.well-known/oauth-authorization-server').then((r) => r.json())) as Record<
+        string,
+        unknown
+      >,
+    ).toMatchObject({
+      token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+    });
   });
 });

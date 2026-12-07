@@ -5,6 +5,7 @@
 import type { IAccountView, IEventPage, ILimits, TAccountRole } from '../contracts/index.js';
 import type {
   IApiKey,
+  IConnectionAttention,
   IConnectionSecret,
   IDayTotals,
   IProject,
@@ -32,12 +33,17 @@ export interface IDirectory {
   listConnections(projectId: string): Promise<TConnectionSummary[]>;
   /**
    * Create or replace a connection already validated by its kind. Without `secrets`, a replaced
-   * connection keeps the ones it had.
+   * connection keeps the ones it had; with them, it keeps only the stored ones `keepSecrets` names.
    */
   putConnection(
     projectId: string,
     name: string,
-    input: { kind: string; config: Record<string, unknown>; secrets?: Record<string, string> },
+    input: {
+      kind: string;
+      config: Record<string, unknown>;
+      secrets?: Record<string, string>;
+      keepSecrets?: readonly string[];
+    },
   ): Promise<TConnectionSummary>;
   deleteConnection(projectId: string, name: string): Promise<void>;
 }
@@ -116,6 +122,13 @@ export interface IRunExecution {
   progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined>;
   /** A connection of the run's project, for the owner holding the run only. */
   connection(ref: IRunRef, owner: string, name: string): Promise<IConnectionSecret | undefined>;
+  /** Leave or clear a public note on a connection; false when the run is not held. */
+  flagConnection(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    attention: IConnectionAttention | undefined,
+  ): Promise<boolean>;
   /** Claim the renewal of a connection's secrets; false while another run holds the claim. */
   claimConnectionRenewal(ref: IRunRef, owner: string, name: string, ms: number): Promise<boolean>;
   /** Replace a connection's secrets; false when it changed since `since` or the run is not held. */

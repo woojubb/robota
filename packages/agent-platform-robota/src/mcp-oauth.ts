@@ -25,7 +25,30 @@ export const OAUTH_SECRET = {
   resource: 'oauth_resource',
   /** The connection address the tokens were issued for; they are never sent anywhere else. */
   serverUrl: 'oauth_server_url',
+  /** The scopes the tokens were granted, so a request for more asks for these too. */
+  scope: 'oauth_scope',
+  /** How a confidential client presents its secret: `client_secret_basic` or `client_secret_post`. */
+  clientAuth: 'oauth_client_auth',
+  /** A returned code, kept until the run that exchanges it with the client secret. */
+  pendingCode: 'oauth_pending_code',
+  pendingVerifier: 'oauth_pending_verifier',
+  pendingRedirect: 'oauth_pending_redirect',
 } as const;
+
+/** The capability whose run exchanges a confidential client's code: only an executor reads its secret. */
+export const MCP_SIGN_IN = 'mcp.sign-in@1';
+
+type TClientAuth = 'client_secret_basic' | 'client_secret_post';
+
+/** The attention a run leaves when a server asks for more consent than the tokens carry. */
+export const CONSENT_ATTENTION = 'consent';
+
+/** Scope strings joined without repeats, in the order first seen. */
+export function unionScopes(...scopes: (string | undefined)[]): string {
+  return [...new Set(scopes.flatMap((scope) => (scope ?? '').split(/\s+/)).filter(Boolean))].join(
+    ' ',
+  );
+}
 
 /** A token is refreshed this long before it would expire, so a segment never starts with a dying one. */
 const REFRESH_EARLY_MS = 60_000;
@@ -74,16 +97,38 @@ class OAuthTokenError extends Error {
   }
 }
 
+/** RFC 6749 §2.3.1: the client id and secret, form-encoded, as the basic credentials. */
+function basicCredentials(clientId: string, clientSecret: string): string {
+  const encode = (value: string) => encodeURIComponent(value).replace(/%20/g, '+');
+  const bytes = new TextEncoder().encode(`${encode(clientId)}:${encode(clientSecret)}`);
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return `Basic ${btoa(binary)}`;
+}
+
+/** A token request, with the client's secret presented the way the authorization server takes it. */
 async function postForm(
   send: typeof fetch,
   url: string,
   fields: Record<string, string>,
+  client: IKeptClient,
 ): Promise<Record<string, unknown>> {
   if (!url.startsWith('https://')) throw new OAuthTokenError('insecure_token_endpoint');
+  const basic = client.clientSecret !== undefined && client.clientAuth === 'client_secret_basic';
   const response = await manual(send)(url, {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-    body: new URLSearchParams(fields).toString(),
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      accept: 'application/json',
+      ...(basic ? { authorization: basicCredentials(client.clientId, client.clientSecret!) } : {}),
+    },
+    body: new URLSearchParams({
+      ...fields,
+      ...(basic ? {} : { client_id: client.clientId }),
+      ...(client.clientSecret !== undefined && !basic
+        ? { client_secret: client.clientSecret }
+        : {}),
+    }).toString(),
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
@@ -104,6 +149,7 @@ interface IAuthorizationServer {
     token_endpoint: string;
     registration_endpoint?: string;
     client_id_metadata_document_supported?: boolean;
+    token_endpoint_auth_methods_supported?: string[];
   };
   scope?: string;
 }
@@ -263,6 +309,14 @@ async function fromResourceMetadata(
       ...(metadata.client_id_metadata_document_supported === true
         ? { client_id_metadata_document_supported: true }
         : {}),
+      ...(Array.isArray(metadata.token_endpoint_auth_methods_supported)
+        ? {
+            token_endpoint_auth_methods_supported:
+              metadata.token_endpoint_auth_methods_supported.filter(
+                (method): method is string => typeof method === 'string',
+              ),
+          }
+        : {}),
     },
     ...(scope ? { scope } : {}),
   };
@@ -312,7 +366,34 @@ interface IKeptClient {
   tokenEndpoint: string;
   clientId: string;
   clientSecret?: string;
+  /** How a confidential client presents `clientSecret`; a registered one sends it in the form. */
+  clientAuth?: TClientAuth;
   resource: string;
+}
+
+/** RFC 8414: an authorization server that names no method takes `client_secret_basic`. */
+function clientAuthOf(server: IAuthorizationServer): TClientAuth {
+  const methods = server.metadata.token_endpoint_auth_methods_supported ?? ['client_secret_basic'];
+  if (methods.includes('client_secret_basic')) return 'client_secret_basic';
+  if (methods.includes('client_secret_post')) return 'client_secret_post';
+  throw new Error(
+    'The authorization server takes a client secret in no way this platform sends one',
+  );
+}
+
+function keptClientOf(secrets: Record<string, string>): IKeptClient {
+  const auth = secrets[OAUTH_SECRET.clientAuth];
+  return {
+    tokenEndpoint: secrets[OAUTH_SECRET.tokenEndpoint] ?? '',
+    clientId: secrets[OAUTH_SECRET.clientId] ?? '',
+    ...(secrets[OAUTH_SECRET.clientSecret]
+      ? { clientSecret: secrets[OAUTH_SECRET.clientSecret] }
+      : {}),
+    ...(auth === 'client_secret_basic' || auth === 'client_secret_post'
+      ? { clientAuth: auth }
+      : {}),
+    resource: secrets[OAUTH_SECRET.resource] ?? '',
+  };
 }
 
 function tokenSecrets(
@@ -320,7 +401,10 @@ function tokenSecrets(
   kept: IKeptClient,
   now: number,
   previousRefresh?: string,
+  askedScope?: string,
 ): Record<string, string> {
+  // A token answer without `scope` granted what was asked (RFC 6749 §5.1).
+  const granted = typeof body.scope === 'string' ? body.scope : askedScope;
   if (typeof body.access_token !== 'string') throw new OAuthTokenError('no_access_token');
   const refresh = typeof body.refresh_token === 'string' ? body.refresh_token : previousRefresh;
   const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : 3_600;
@@ -331,7 +415,9 @@ function tokenSecrets(
     [OAUTH_SECRET.tokenEndpoint]: kept.tokenEndpoint,
     [OAUTH_SECRET.clientId]: kept.clientId,
     ...(kept.clientSecret ? { [OAUTH_SECRET.clientSecret]: kept.clientSecret } : {}),
+    ...(kept.clientAuth ? { [OAUTH_SECRET.clientAuth]: kept.clientAuth } : {}),
     [OAUTH_SECRET.resource]: kept.resource,
+    ...(granted ? { [OAUTH_SECRET.scope]: granted } : {}),
   };
 }
 
@@ -347,13 +433,20 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
     }),
-    status(config, secretNames) {
+    status(config, secretNames, attention) {
       if (!isOAuth(config)) return 'none';
-      return secretNames.includes(OAUTH_SECRET.accessToken) ? 'signed_in' : 'needed';
+      if (secretNames.includes(OAUTH_SECRET.pendingCode)) return 'finishing';
+      if (!secretNames.includes(OAUTH_SECRET.accessToken)) return 'needed';
+      return attention?.reason === CONSENT_ATTENTION ? 'more_consent' : 'signed_in';
     },
-    async begin({ config, redirectUri, clientMetadataUrl, state }) {
-      const scope = typeof config.scope === 'string' ? config.scope.trim() : '';
-      const server = await discover(options.fetch, String(config.url), scope);
+    async begin({ config, secretNames, redirectUri, clientMetadataUrl, state, attention }) {
+      const configured = typeof config.scope === 'string' ? config.scope.trim() : '';
+      const discovered = await discover(options.fetch, String(config.url), configured);
+      // Step-up: the consent a server asked for, together with what was granted before.
+      const server =
+        attention?.reason === CONSENT_ATTENTION && attention.detail
+          ? { ...discovered, scope: unionScopes(discovered.scope, attention.detail) }
+          : discovered;
       const client = await clientFor(
         options,
         server,
@@ -361,6 +454,10 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
         clientMetadataUrl,
         typeof config.clientId === 'string' ? config.clientId : '',
       );
+      // A client id issued with a secret: the secret stays stored, and a run presents it.
+      const confidential =
+        typeof config.clientId === 'string' && secretNames.includes(OAUTH_SECRET.clientSecret);
+      const clientAuth = confidential ? clientAuthOf(server) : undefined;
       const { verifier, challenge } = await pkce();
       const url = new URL(server.metadata.authorization_endpoint);
       url.searchParams.set('response_type', 'code');
@@ -379,11 +476,13 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
           tokenEndpoint: server.metadata.token_endpoint,
           clientId: client.clientId,
           ...(client.clientSecret ? { clientSecret: client.clientSecret } : {}),
+          ...(clientAuth ? { clientAuth } : {}),
           resource: server.resource,
+          ...(server.scope ? { scope: server.scope } : {}),
         },
       };
     },
-    async complete({ config, pending, query, redirectUri }) {
+    async complete({ name, config, pending, query, redirectUri }) {
       if (!query.code) throw new Error('The authorization server sent no code');
       // RFC 9207: a code from another authorization server is not this sign-in's.
       if (query.iss && trimSlash(query.iss) !== trimSlash(pending.issuer ?? ''))
@@ -394,21 +493,117 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
         ...(pending.clientSecret ? { clientSecret: pending.clientSecret } : {}),
         resource: pending.resource ?? '',
       };
-      const body = await postForm(options.fetch, kept.tokenEndpoint, {
-        grant_type: 'authorization_code',
-        code: query.code,
-        redirect_uri: redirectUri,
-        client_id: kept.clientId,
-        code_verifier: pending.verifier ?? '',
-        resource: kept.resource,
-        ...(kept.clientSecret ? { client_secret: kept.clientSecret } : {}),
-      });
+      const issuedFor = { [OAUTH_SECRET.serverUrl]: String(config.url) };
+      const clientAuth = pending.clientAuth;
+      if (clientAuth === 'client_secret_basic' || clientAuth === 'client_secret_post') {
+        // The gateway may not read the stored client secret: it keeps the code for the run that may.
+        return {
+          secrets: {
+            [OAUTH_SECRET.pendingCode]: query.code,
+            [OAUTH_SECRET.pendingVerifier]: pending.verifier ?? '',
+            [OAUTH_SECRET.pendingRedirect]: redirectUri,
+            [OAUTH_SECRET.clientAuth]: clientAuth,
+            [OAUTH_SECRET.tokenEndpoint]: kept.tokenEndpoint,
+            [OAUTH_SECRET.clientId]: kept.clientId,
+            [OAUTH_SECRET.resource]: kept.resource,
+            ...(pending.scope ? { [OAUTH_SECRET.scope]: pending.scope } : {}),
+            ...issuedFor,
+          },
+          keepSecrets: [OAUTH_SECRET.clientSecret],
+          finish: { capability: MCP_SIGN_IN, request: { connection: name } },
+        };
+      }
+      const body = await postForm(
+        options.fetch,
+        kept.tokenEndpoint,
+        {
+          grant_type: 'authorization_code',
+          code: query.code,
+          redirect_uri: redirectUri,
+          code_verifier: pending.verifier ?? '',
+          resource: kept.resource,
+        },
+        kept,
+      );
       return {
-        ...tokenSecrets(body, kept, Date.now()),
-        [OAUTH_SECRET.serverUrl]: String(config.url),
+        secrets: {
+          ...tokenSecrets(body, kept, Date.now(), undefined, pending.scope),
+          ...issuedFor,
+        },
       };
     },
   };
+}
+
+/**
+ * Exchanges the code a confidential client's sign-in kept, presenting the stored client secret, and
+ * stores the tokens in place of what the sign-in kept. A refusal drops the code, keeps the client
+ * secret, and leaves the reason on the connection for the people who manage it.
+ */
+export async function finishOAuthSignIn(
+  name: string,
+  context: Pick<IExecutionContext, 'connection' | 'saveConnectionSecrets' | 'flagConnection'>,
+  send: typeof fetch,
+  now: () => number = Date.now,
+): Promise<void> {
+  const connection = await context.connection(name);
+  const secrets = connection?.secrets ?? {};
+  const code = secrets[OAUTH_SECRET.pendingCode];
+  if (!connection || !code)
+    throw new ExecutionError('failed', `MCP server "${name}" has no sign-in to finish`, {
+      reason: 'mcp.sign-in/nothing-to-finish',
+    });
+  const kept = keptClientOf(secrets);
+  const issuedFor = secrets[OAUTH_SECRET.serverUrl] ?? '';
+  // Over the version read, or over a newer one that still holds this code (its config edited, say): the
+  // code is spent either way, so what replaces it is all that is left. Tokens stay bound to `issuedFor`.
+  const saveOver = async (next: Record<string, string>): Promise<boolean> => {
+    let since = connection.updatedAt;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (await context.saveConnectionSecrets(name, next, since)) return true;
+      const latest = await context.connection(name);
+      if (latest?.secrets[OAUTH_SECRET.pendingCode] !== code) return false;
+      since = latest.updatedAt;
+    }
+    return false;
+  };
+  let tokens: Record<string, string>;
+  try {
+    if (!kept.clientSecret || !sameUrl(issuedFor, String(connection.config.url)))
+      throw new Error('The connection changed while signing in');
+    const body = await postForm(
+      send,
+      kept.tokenEndpoint,
+      {
+        grant_type: 'authorization_code',
+        code,
+        redirect_uri: secrets[OAUTH_SECRET.pendingRedirect] ?? '',
+        code_verifier: secrets[OAUTH_SECRET.pendingVerifier] ?? '',
+        resource: kept.resource,
+      },
+      kept,
+    );
+    tokens = {
+      ...tokenSecrets(body, kept, now(), undefined, secrets[OAUTH_SECRET.scope]),
+      [OAUTH_SECRET.serverUrl]: issuedFor,
+    };
+  } catch (error) {
+    // The reason names the server's refusal, never a secret.
+    const detail = error instanceof Error ? error.message : 'unknown error';
+    await saveOver(kept.clientSecret ? { [OAUTH_SECRET.clientSecret]: kept.clientSecret } : {});
+    await context.flagConnection(name, { reason: 'sign-in', detail: detail.slice(0, 256) });
+    throw new ExecutionError(
+      'failed',
+      `Signing in to MCP server "${name}" did not finish: ${detail}`,
+      {
+        reason: 'mcp.sign-in/refused',
+      },
+    );
+  }
+  if (!(await saveOver(tokens)))
+    throw new ExecutionError('failed', `MCP server "${name}" changed while its sign-in finished`, {
+      reason: 'mcp.sign-in/changed',
+    });
 }
 
 /** How long a run may hold a connection's renewal, and how long another waits for it to finish. */
@@ -464,24 +659,19 @@ export async function oauthAccessToken(
   const secrets = current.secrets;
   const refresh = secrets[OAUTH_SECRET.refreshToken];
   if (!refresh) throw signedOut();
-  const kept: IKeptClient = {
-    tokenEndpoint: secrets[OAUTH_SECRET.tokenEndpoint] ?? '',
-    clientId: secrets[OAUTH_SECRET.clientId] ?? '',
-    ...(secrets[OAUTH_SECRET.clientSecret]
-      ? { clientSecret: secrets[OAUTH_SECRET.clientSecret] }
-      : {}),
-    resource: secrets[OAUTH_SECRET.resource] ?? '',
-  };
+  const kept = keptClientOf(secrets);
   let renewed: Record<string, string>;
   try {
-    const body = await postForm(send, kept.tokenEndpoint, {
-      grant_type: 'refresh_token',
-      refresh_token: refresh,
-      client_id: kept.clientId,
-      resource: kept.resource,
-      ...(kept.clientSecret ? { client_secret: kept.clientSecret } : {}),
-    });
-    renewed = { ...tokenSecrets(body, kept, now(), refresh), [OAUTH_SECRET.serverUrl]: issuedFor };
+    const body = await postForm(
+      send,
+      kept.tokenEndpoint,
+      { grant_type: 'refresh_token', refresh_token: refresh, resource: kept.resource },
+      kept,
+    );
+    renewed = {
+      ...tokenSecrets(body, kept, now(), refresh, secrets[OAUTH_SECRET.scope]),
+      [OAUTH_SECRET.serverUrl]: issuedFor,
+    };
   } catch (error) {
     if (
       error instanceof OAuthTokenError &&

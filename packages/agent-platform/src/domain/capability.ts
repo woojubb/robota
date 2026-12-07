@@ -1,4 +1,5 @@
 import type { IConnectionKindView } from '../contracts/index.js';
+import type { IConnectionAttention } from './records.js';
 
 /**
  * A capability is a named, versioned kind of work. The platform admits, meters and recovers runs of any
@@ -54,25 +55,51 @@ export interface ISignInEndpoints {
  * what `begin` returns as `pending`, sealed in a cookie only that browser holds, until `complete`.
  */
 export interface IConnectionSignIn {
-  /** `none` when this connection's config does not sign in; otherwise whether it has signed in. */
+  /**
+   * `none` when this connection's config does not sign in; otherwise whether it has signed in, or is
+   * finishing a sign-in in a run.
+   */
   status(
     config: Record<string, unknown>,
     secretNames: readonly string[],
-  ): 'none' | 'needed' | 'signed_in';
+    attention?: IConnectionAttention,
+  ): 'none' | 'needed' | 'signed_in' | 'more_consent' | 'finishing';
   begin(
-    input: ISignInEndpoints & { config: Record<string, unknown>; state: string },
+    input: ISignInEndpoints & {
+      config: Record<string, unknown>;
+      /** The stored secrets by name; a sign-in never reads their values. */
+      secretNames: readonly string[];
+      state: string;
+      /** A note a run left, such as the consent the service asked for. */
+      attention?: IConnectionAttention;
+    },
   ): Promise<{ url: string; pending: Record<string, string> }>;
   /**
    * The document that names this platform as the service's client, served at `clientMetadataUrl` for
    * services that know a client by such a document.
    */
   clientMetadata?(input: ISignInEndpoints & { clientName: string }): Record<string, unknown>;
-  /** The secrets to store, from what the service sent back and what `begin` kept. */
+  /** What to store, from what the service sent back and what `begin` kept. */
   complete(
     input: ISignInEndpoints & {
+      name: string;
       config: Record<string, unknown>;
+      secretNames: readonly string[];
       pending: Record<string, string>;
       query: Record<string, string>;
     },
-  ): Promise<Record<string, string>>;
+  ): Promise<ISignInOutcome>;
+}
+
+/** What a sign-in's return stores, and the run that finishes it when only an executor can. */
+export interface ISignInOutcome {
+  /** These replace the connection's secrets, except the stored ones `keepSecrets` names. */
+  secrets: Record<string, string>;
+  /** Stored secrets kept beside `secrets`, such as a client secret the gateway may not read. */
+  keepSecrets?: readonly string[];
+  /**
+   * A run submitted once `secrets` are stored, for a step that needs a stored secret, such as
+   * exchanging a code with a client secret: only the executor holding a run reads those.
+   */
+  finish?: { capability: string; request: unknown };
 }

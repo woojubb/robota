@@ -15,10 +15,11 @@ import {
 } from './agent.js';
 import { serveMcp } from './mcp.js';
 import {
-  acceptsAccessToken,
+  accessTokenScopes,
   authorizationServerMetadata,
   authorize,
   challenge,
+  insufficientScope,
   kvOnce,
   memoryOnce,
   protectedResourceMetadata,
@@ -44,9 +45,19 @@ export interface IEnv {
   MCP_TOKEN: string;
   /** Signs the shop's OAuth client ids, codes and tokens; without it the MCP server takes only `MCP_TOKEN`. */
   OAUTH_SECRET?: string;
+  /**
+   * The secret issued with the client id `REGISTERED_CLIENT_ID`, for a platform that signs in as a
+   * client with a secret; without it that client is not offered.
+   */
+  REGISTERED_CLIENT_SECRET?: string;
+  /** Where that client may be sent back to, comma-separated. */
+  REGISTERED_CLIENT_REDIRECTS?: string;
   /** Per-visitor message rate at the edge; the project's own limits stay the hard cost cap. */
   CHAT_LIMITER?: RateLimit;
 }
+
+/** The client id this shop issued with a secret, for the platform's confidential sign-in. */
+export const REGISTERED_CLIENT_ID = 'robota-platform';
 
 /** The longest the platform holds a run read open; the page asks for shorter waits to show each step. */
 const MAX_WAIT_SECONDS = 20;
@@ -324,6 +335,19 @@ export default {
           once: env.RETURNS ? kvOnce(env.RETURNS) : fallbackOnce,
           fetch: (input, init) => fetch(input, init),
           now: () => new Date(),
+          ...(env.REGISTERED_CLIENT_SECRET
+            ? {
+                registered: {
+                  id: REGISTERED_CLIENT_ID,
+                  secret: env.REGISTERED_CLIENT_SECRET,
+                  name: 'Robota Platform (registered client)',
+                  redirectUris: (env.REGISTERED_CLIENT_REDIRECTS ?? '')
+                    .split(',')
+                    .map((uri) => uri.trim())
+                    .filter(Boolean),
+                },
+              }
+            : {}),
         }
       : undefined;
     if (oauth) {
@@ -337,8 +361,10 @@ export default {
         returns,
         ...(oauth
           ? {
-              acceptsAccessToken: (value: string) => acceptsAccessToken(oauth, value),
+              accessTokenScopes: (value: string) => accessTokenScopes(oauth, value),
               challenge: challenge(oauth.origin),
+              insufficientScope: (needed: readonly string[]) =>
+                insufficientScope(oauth.origin, needed),
             }
           : {}),
       });
