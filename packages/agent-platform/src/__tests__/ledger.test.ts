@@ -200,6 +200,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     await ledger.settle(ref, 'w', { status: 'succeeded' });
     expect((await admit('run-cap-0003')).created).toBe(true);
     expect(() => deploymentRunCap(0)).toThrow();
+  });
 
   it('fails a run no executor takes in time as unavailable, without counting it, and frees its slot', async () => {
     const { ledger, project, admit, advance } = await setup({ limits: { maxConcurrentRuns: 1 } });
