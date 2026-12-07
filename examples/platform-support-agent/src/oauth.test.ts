@@ -195,7 +195,7 @@ describe('the shop authorization server', () => {
     expect(denied.searchParams.get('error')).toBe('access_denied');
     const forged = await call(d, '/oauth/register', {
       method: 'POST',
-      body: JSON.stringify({ redirect_uris: ['http://evil.example/cb'] }),
+      body: JSON.stringify({ redirect_uris: ['http://evil.example/cb', 'http://[::1]:8787/cb'] }),
     });
     expect(forged.status).toBe(400);
   });

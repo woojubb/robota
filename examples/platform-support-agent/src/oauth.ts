@@ -153,7 +153,8 @@ const isRedirectUri = (value: string) => {
   const url = new URL(value);
   return (
     url.protocol === 'https:' ||
-    (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
+    // IPv6 loopback is left out: a bracketed address cannot be named in the consent page's form-action.
+    (url.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(url.hostname))
   );
 };
 
