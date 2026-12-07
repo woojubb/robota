@@ -168,6 +168,59 @@ export class Executor extends Container<IEnv> {
       ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
     };
   }
+
+  // The container reads its values only when it starts, so the object keeps a digest of what it started
+  // with (never the values) and the sweep restarts a container whose values have since changed.
+  override async onStart(): Promise<void> {
+    await this.ctx.storage.put(STARTED_WITH, await digest(this.envVars));
+    await this.ctx.storage.delete(RESTARTING);
+  }
+
+  override async onStop(): Promise<void> {
+    await this.ctx.storage.delete([STARTED_WITH, RESTARTING]);
+  }
+
+  /** Whether the running container started with this version's values. */
+  async configState(): Promise<TExecutorConfig> {
+    if (!this.ctx.container?.running) return 'stopped';
+    if (await this.ctx.storage.get(RESTARTING)) return 'draining';
+    const started = await this.ctx.storage.get<string>(STARTED_WITH);
+    return started === (await digest(this.envVars)) ? 'fresh' : 'stale';
+  }
+
+  /** Signals the container to drain and exit; the next dispatch starts it with this version's values. */
+  async restart(): Promise<void> {
+    await this.ctx.storage.put(RESTARTING, true);
+    await this.stop();
+  }
+}
+
+const STARTED_WITH = 'executor.startedWith';
+const RESTARTING = 'executor.restarting';
+
+/** A draining executor refuses new dispatches until its segments end and it exits. */
+type TExecutorConfig = 'fresh' | 'stale' | 'draining' | 'stopped';
+
+async function digest(values: Record<string, string> | undefined): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(values ?? {}));
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+/**
+ * Restarts one executor that started with values since changed, such as a rotated secret, and only while
+ * none drains, so the others keep taking runs. Returns the one restarted.
+ */
+async function refreshExecutors(env: IEnv): Promise<string | undefined> {
+  const names = Array.from({ length: EXECUTORS }, (_, index) => `executor-${index}`);
+  const executors = names.map((name) => getContainer(env.EXECUTOR, name));
+  const states = await Promise.all(executors.map((executor) => executor.configState()));
+  if (states.includes('draining')) return undefined;
+  const stale = states.indexOf('stale');
+  if (stale < 0) return undefined;
+  await executors[stale]?.restart();
+  return names[stale];
 }
 
 // Assigned, not declared as a static field: the base class registers handlers through a static setter,
@@ -228,6 +281,16 @@ export default {
             console.log(JSON.stringify({ signal: 'platform.sweep', ...swept }));
         })
         .catch((error: unknown) => report(error, 'recovery')),
+    );
+    ctx.waitUntil(
+      refreshExecutors(env)
+        .then((restarted) => {
+          if (restarted)
+            console.log(
+              JSON.stringify({ signal: 'platform.executor', restarted, reason: 'config' }),
+            );
+        })
+        .catch((error: unknown) => report(error, 'executor refresh')),
     );
     if (new Date(controller.scheduledTime).getUTCMinutes() === 0)
       ctx.waitUntil(

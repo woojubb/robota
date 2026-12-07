@@ -58,6 +58,8 @@ export const MANAGEMENT_ROUTES = {
   webhookPut: route('PUT', '/v1/projects/:projectId/webhook', 'account'),
   webhookDelete: route('DELETE', '/v1/projects/:projectId/webhook', 'account'),
   eventList: route('GET', '/v1/events', 'operator'),
+  keyringGet: route('GET', '/v1/keyring', 'operator'),
+  keyringReseal: route('POST', '/v1/keyring/reseal', 'operator'),
 } as const satisfies Record<string, IRoute>;
 
 /** What a project's backend calls with its key. */

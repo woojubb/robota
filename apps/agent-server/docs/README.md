@@ -22,7 +22,7 @@ The hosted server is `api.robota.io` (machines) and `console.robota.io` (people)
 - the `PlatformData` Durable Object, which holds the data;
 - the `Executor` containers, two named instances that run the runs.
 
-`../wrangler.jsonc` describes all three. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first.
+`../wrangler.jsonc` describes all three. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first. The image holds only the executor bundle (`src/executor-main.ts`).
 
 **What the deploy needs**
 
@@ -41,7 +41,7 @@ pnpm --filter robota-agent-server deploy:production
 2. Once the Worker is active, it replaces the containers one at a time.
 3. Each old container is sent SIGTERM and may take up to 15 minutes to exit before its replacement starts.
 
-A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. A deploy whose image is unchanged replaces no container.
+A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. A deploy that leaves the executor unchanged builds the same image and replaces no container; wrangler then prints `no changes` for the container application.
 
 **Check after deploying**
 
@@ -55,21 +55,25 @@ A dispatch that reaches a container being replaced moves on to the other one, so
 
 Plain variables are in `wrangler.jsonc` (`vars`): `MODELS`, `PROVIDER_BASE_URL`, `SIGN_UP`, `API_HOST`, `CONSOLE_HOST`.
 
+Sign-up is closed on the hosted server. An operator token or an admin account creates each account with `POST /v1/accounts`, and the person changes the password after signing in.
+
 Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-only, and the owner keeps the only readable copy outside Cloudflare in `~/.local/share/robota-agent-server/cloudflare-secrets.json`.
 
-| Secret             | What it is                                                                                                                                                     |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPERATOR_TOKENS`  | Operator bearer tokens, comma-separated so they can be rotated.                                                                                                |
-| `GATEWAY_TOKEN`    | The token the gateway presents to the data host.                                                                                                               |
-| `EXECUTOR_TOKEN`   | The token the executor presents to the data host.                                                                                                              |
-| `DISPATCH_TOKEN`   | The token the gateway presents to the executor.                                                                                                                |
-| `PROVIDER_API_KEY` | The model provider key.                                                                                                                                        |
-| `SESSION_SECRET`   | Signs console sessions; at least 32 characters.                                                                                                                |
-| `CONNECTION_KEYS`  | The keyring that seals connection and webhook secrets (`id:base64key`, comma-separated). The last key seals. Remove a key only once nothing is sealed with it. |
+| Secret             | What it is                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `OPERATOR_TOKENS`  | Operator bearer tokens, comma-separated so they can be rotated.                                                                            |
+| `GATEWAY_TOKEN`    | The token the gateway presents to the data host.                                                                                           |
+| `EXECUTOR_TOKEN`   | The token the executor presents to the data host.                                                                                          |
+| `DISPATCH_TOKEN`   | The token the gateway presents to the executor.                                                                                            |
+| `PROVIDER_API_KEY` | The model provider key.                                                                                                                    |
+| `SESSION_SECRET`   | Signs console sessions; at least 32 characters.                                                                                            |
+| `CONNECTION_KEYS`  | The keyring that seals connection and webhook secrets (`id:base64key`, comma-separated). The last key seals. See below for retiring a key. |
 
-Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated by adding the new value, moving it first, then removing the old one.
+Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated in three steps: add the new value, move it first, then remove the old one.
 
-The executor reads its environment only when its container starts, so a running executor keeps the old values until it is replaced.
+An executor reads its environment only when its container starts. Each minute the cron sweep checks whether a running executor started with the current values; if one did not, and no other is draining, it restarts that one and logs a `platform.executor` line. So after `wrangler secret put` the executors pick up the new value one at a time, each once the segments it is running end. Between two steps of a rotation, wait until every executor that was running has logged its restart; a stopped executor starts with the current values. An executor receives `DISPATCH_TOKEN` and presents `EXECUTOR_TOKEN`, so a step it has not picked up yet makes it refuse dispatches or be refused by the data host.
+
+A connection key is retired in three steps: add the new key last in `CONNECTION_KEYS`; call `POST /v1/keyring/reseal` with an operator token until its `byKey` counts values under the new key only (each call moves up to 100, and `GET /v1/keyring` reads the counts); then remove the old key.
 
 ## Signals
 
