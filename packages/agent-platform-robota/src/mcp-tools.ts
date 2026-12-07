@@ -67,9 +67,6 @@ export async function connectMcpServers(
   /** Told when a server refuses a request for want of scope (`403 insufficient_scope`). */
   onScopeChallenge?: (server: string, scope: string) => void,
 ): Promise<IHostedTools> {
-  const adapter = createStreamableHttpAdapter({
-    egress: onScopeChallenge ? watchScopeChallenges(egress, servers, onScopeChallenge) : egress,
-  });
   const sessions = new Map<string, IMCPSession>();
   const tools: IHostedTool[] = [];
   const close = async () => {
@@ -79,6 +76,13 @@ export async function connectMcpServers(
   };
   try {
     for (const server of servers) {
+      // One adapter per server, so a refusal is reported under the name of the server that made it,
+      // even when two servers share an address.
+      const adapter = createStreamableHttpAdapter({
+        egress: onScopeChallenge
+          ? watchScopeChallenges(egress, server.name, onScopeChallenge)
+          : egress,
+      });
       const admission = await adapter.admit({
         url: server.url,
         // The run's identity replaces any robota- header, so none stored or inline can stand in for it.
@@ -239,18 +243,14 @@ export class McpToolsExecutor implements ICapabilityExecutor<IMcpToolsRequest, I
 }
 
 /**
- * An egress that reports, by server name, the scope a server asks for when it refuses a request with
+ * An egress for one server that reports the scope it asks for when it refuses a request with
  * `403` and `error="insufficient_scope"`, as the MCP authorization spec's step-up flow describes.
  */
 function watchScopeChallenges(
   egress: IMCPHttpEgress,
-  servers: readonly IAgentMcpServer[],
+  server: string,
   report: (server: string, scope: string) => void,
 ): IMCPHttpEgress {
-  const nameOf = (endpoint: string) =>
-    servers.find(
-      (server) => URL.canParse(endpoint) && new URL(server.url).href === new URL(endpoint).href,
-    )?.name;
   return {
     admit: (url) => egress.admit(url),
     open: (endpoint) => {
@@ -263,8 +263,7 @@ function watchScopeChallenges(
           if (response.status === 403) {
             const header = response.headers.get('www-authenticate') ?? '';
             const scope = /scope="([^"]*)"/.exec(header)?.[1];
-            const name = nameOf(endpoint);
-            if (/error="insufficient_scope"/.test(header) && scope && name) report(name, scope);
+            if (/error="insufficient_scope"/.test(header) && scope) report(server, scope);
           }
           return response;
         },

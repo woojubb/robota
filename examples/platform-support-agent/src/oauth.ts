@@ -265,6 +265,7 @@ async function readAsk(
   const asked = params.get('scope')?.trim() || SCOPE;
   if (asked.split(/\s+/).some((entry) => !SCOPES.includes(entry)))
     return { error: `The scopes offered are ${SCOPES.join(' and ')}.` };
+  if (!asked.split(/\s+/).includes(SCOPE)) return { error: `${SCOPE} is always needed.` };
   const scope = SCOPES.filter((entry) => asked.split(/\s+/).includes(entry)).join(' ');
   return {
     client,
@@ -419,7 +420,6 @@ export async function token(deps: IOAuthDeps, request: Request): Promise<Respons
   return oauthError('unsupported_grant_type', 'authorization_code or refresh_token', 400);
 }
 
-/** Whether a bearer token is an unexpired access token of this server. */
 /** The scopes of an unexpired access token of this server, or undefined for anything else. */
 export async function accessTokenScopes(
   deps: IOAuthDeps,

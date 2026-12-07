@@ -77,8 +77,8 @@ export interface IConnection {
   /** The secrets sealed with the deployment's keyring and bound to this connection; absent with none. */
   sealedSecrets?: string;
   /**
-   * A public note a run left for people, such as a service asking for more consent; any write of the
-   * connection (an edit, a sign-in) clears it.
+   * A public note a run left for people, such as a service asking for more consent; an edit or a
+   * sign-in clears it, a renewal keeps it.
    */
   attention?: IConnectionAttention;
   /** Held by the run renewing its secrets, so one renews at a time; it lapses at `until`. */

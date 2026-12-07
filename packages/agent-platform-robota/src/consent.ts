@@ -27,10 +27,13 @@ export function watchConsent(
     const scope = asked.get(server);
     if (scope === undefined) return false;
     asked.delete(server);
-    await context.flagConnection(server, {
-      reason: CONSENT_ATTENTION,
-      detail: unionScopes(granted.get(server), scope),
-    });
+    // A note has room for 1024 characters; scopes past that are left for the next refusal to name.
+    let detail = '';
+    for (const entry of unionScopes(granted.get(server), scope).split(' ')) {
+      if (detail.length + entry.length + 1 > 1_024) break;
+      detail = detail ? `${detail} ${entry}` : entry;
+    }
+    await context.flagConnection(server, { reason: CONSENT_ATTENTION, detail });
     return true;
   };
   return {

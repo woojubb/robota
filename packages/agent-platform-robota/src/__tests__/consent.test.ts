@@ -86,6 +86,36 @@ describe('step-up consent', () => {
     }
   });
 
+  it('names the connection that was refused when two share an address', async () => {
+    const { left, context } = flags();
+    const consent = watchConsent(
+      context,
+      new Map([
+        ['work', 'catalog:read'],
+        ['home', 'catalog:read'],
+      ]),
+    );
+    const hosted = consent.wrap(
+      await connectMcpServers(
+        [
+          { name: 'work', url: 'https://mcp.example/mcp' },
+          { name: 'home', url: 'https://mcp.example/mcp' },
+        ],
+        createWebFetchEgress(server()),
+        signal,
+        RUN,
+        (name, scope) => consent.onScopeChallenge(name, scope),
+      ),
+    );
+    try {
+      expect((await hosted.call('home__stock', {}, signal)).isError).toBe(true);
+      expect(left.map((entry) => entry.name)).toEqual(['home']);
+      expect(await hosted.call('work__search', {}, signal)).toEqual({ text: 'ok', isError: false });
+    } finally {
+      await hosted.close();
+    }
+  });
+
   it('fails a connect that the server refuses for scope by the connection name', async () => {
     const { left, context } = flags();
     const consent = watchConsent(context, new Map([['drive', 'catalog:read']]));

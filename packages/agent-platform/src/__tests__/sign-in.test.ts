@@ -26,11 +26,12 @@ const signedKind: IConnectionKind = {
         : attention?.reason === 'consent'
           ? 'more_consent'
           : 'signed_in',
-    async begin({ redirectUri, state, clientMetadataUrl }) {
+    async begin({ redirectUri, state, clientMetadataUrl, attention }) {
       const url = new URL('https://service.test/authorize');
       url.searchParams.set('state', state);
       url.searchParams.set('redirect_uri', redirectUri);
       url.searchParams.set('client_id', clientMetadataUrl);
+      if (attention?.detail) url.searchParams.set('consent', attention.detail);
       return { url: url.toString(), pending: { verifier: `v-${state}` } };
     },
     async complete({ query, pending }) {
@@ -101,6 +102,22 @@ describe('signing a connection in through the browser', () => {
     const stored = await storage.transaction((tx) => tx.getConnection(project.id, 'svc'));
     expect(JSON.stringify(stored)).not.toContain(`tok-v-${state}`);
     expect(stored?.sealedSecrets).toBeDefined();
+  });
+
+  it("reports a run's consent note as more consent and passes it to the next sign-in", async () => {
+    const project = await setup();
+    const { url, cookie } = await begin(project.id);
+    await callback({ state: url.searchParams.get('state') ?? '', code: 'good' }, cookie);
+    const ref = { projectId: project.id, runId: 'run-consent-note' };
+    await h.host.ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    await h.host.ledger.claim(ref, 'w', 45_000);
+    await h.host.ledger.flagConnection(ref, 'w', 'svc', { reason: 'consent', detail: 'more' });
+    expect((await h.client.listConnections(project.id))[0]).toMatchObject({
+      signIn: 'more_consent',
+      attention: { reason: 'consent', detail: 'more' },
+    });
+    const again = await begin(project.id);
+    expect(again.url.searchParams.get('consent')).toBe('more');
   });
 
   it('refuses a return without its cookie, with another state, after a refusal or a change', async () => {
