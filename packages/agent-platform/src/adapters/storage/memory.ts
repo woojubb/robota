@@ -115,6 +115,7 @@ export class MemoryStorage implements IRecordStorage {
           .map(clone),
       countActiveRuns: async (projectId) =>
         all().filter((run) => run.projectId === projectId && isActive(run)).length,
+      countAllActiveRuns: async () => all().filter(isActive).length,
       queuedBefore: async (iso, limit) =>
         refs(
           all()

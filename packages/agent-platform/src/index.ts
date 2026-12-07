@@ -42,7 +42,7 @@ export {
 } from './domain/records.js';
 export { UNKNOWN_USAGE, type ISettlement } from './domain/run.js';
 
-export { projectLimitsPolicy } from './application/admission.js';
+export { deploymentRunCap, projectLimitsPolicy } from './application/admission.js';
 export { KeyAuthenticator, createRouteAuthorizer, isAdmin } from './application/authenticator.js';
 export { Accounts, normalizeEmail } from './application/accounts.js';
 export { CapabilityRegistry } from './application/capabilities/registry.js';

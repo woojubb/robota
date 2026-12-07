@@ -5,7 +5,12 @@
  * handler, presenting the executor token, so it can claim and settle runs but read nothing else.
  */
 import { Container, getContainer } from '@cloudflare/containers';
-import { HttpDispatcher, createGatewayHost, httpDataLink } from '@robota-sdk/agent-platform';
+import {
+  HttpDispatcher,
+  createGatewayHost,
+  deploymentRunCap,
+  httpDataLink,
+} from '@robota-sdk/agent-platform';
 import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-platform/cloudflare';
 import {
   agentRunOffer,
@@ -37,6 +42,8 @@ export interface IEnv {
   SIGN_UP?: string;
   /** The keyring sealing connection secrets (`id:base64key`, comma-separated, the last one seals). */
   CONNECTION_KEYS?: string;
+  /** Runs queued or running at once across every project; 16 when unset. */
+  MAX_ACTIVE_RUNS?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -96,6 +103,8 @@ export class PlatformData extends DurableObject<IEnv> {
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
+      // One executor serves every tenant, so no tenant may take all of it.
+      admission: deploymentRunCap(Number(env.MAX_ACTIVE_RUNS ?? 16)),
       report,
     });
   }

@@ -65,6 +65,8 @@ export interface IRunRecords {
     options: { limit: number; before?: { createdAt: string; id: string } },
   ): Promise<IRun[]>;
   countActiveRuns(projectId: string): Promise<number>;
+  /** Queued and running runs across every project. */
+  countAllActiveRuns(): Promise<number>;
   /** Queued runs created before `iso`, oldest first. */
   queuedBefore(iso: string, limit: number): Promise<IRunRef[]>;
   /** Running runs whose lease expired before `iso`. */
@@ -119,7 +121,7 @@ export interface IAdmissionInput {
   project: IProject;
   capability: string;
   now: string;
-  records: Pick<IRunRecords, 'countActiveRuns' | 'getDay' | 'listDay'>;
+  records: Pick<IRunRecords, 'countActiveRuns' | 'countAllActiveRuns' | 'getDay' | 'listDay'>;
 }
 
 export interface IAdmissionPolicy {
