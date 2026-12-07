@@ -8,6 +8,7 @@ export interface ISweeper {
     redispatched: number;
     interrupted: number;
     expired: number;
+    abandoned: number;
     delivered: number;
   }>;
   /** Sweep unless one ran within the minimum interval; for traffic-driven deployments without a timer. */
@@ -29,7 +30,9 @@ export function createSweeper(deps: {
   const minIntervalMs = deps.minIntervalMs ?? 30_000;
   let last = Number.NEGATIVE_INFINITY;
   const sweep = async () => {
-    const { redispatch, interrupted, expired } = await deps.recovery.recover(deps.batch ?? 50);
+    const { redispatch, interrupted, expired, abandoned } = await deps.recovery.recover(
+      deps.batch ?? 50,
+    );
     await Promise.all(
       redispatch.map((ref) =>
         deps.dispatcher.dispatch(ref).catch((error: unknown) => deps.report?.(error, 'dispatch')),
@@ -41,7 +44,7 @@ export function createSweeper(deps: {
           return 0;
         })
       : 0;
-    return { redispatched: redispatch.length, interrupted, expired, delivered };
+    return { redispatched: redispatch.length, interrupted, expired, abandoned, delivered };
   };
   return {
     sweep,

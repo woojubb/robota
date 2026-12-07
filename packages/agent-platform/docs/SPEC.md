@@ -32,7 +32,7 @@ The kit for running capabilities as a multi-tenant hosted service. A project hol
 
 ## Invariants
 
-- Each segment is executed at most once. Only a queued run can be claimed; an executor that stops heartbeating loses its lease and the run is settled as interrupted, never started again.
+- Each segment is executed at most once. Only a queued run can be claimed; an executor that stops heartbeating loses its lease and the run is settled as interrupted, never started again; a run no executor takes within a bound fails as unavailable, so a project's slot is never held forever, and it is not counted if it never started.
 - A run's state and its caller's answer reach only the executor holding the run; views never carry them. What an executor may store (steps, action, state, result) is bounded next to the data.
 - Admission, claim, progress, settlement, answers and recovery each run in one serializable storage transaction, with their event. The concurrency limit is exact and counts queued and running runs; a run waiting for its caller holds no executor and no slot. The daily unit limit is a soft cap over settled usage: segments in flight when it is crossed may finish past it, bounded by the concurrency limit times what one segment can spend, and an answer is admitted under the same limits as a new run. Each segment's usage is added once, in the transaction that ends the segment; the run is counted once, when it finishes.
 - Usage already spent stays metered when a run is cancelled or fails and its executor can say how much; a failure that cannot say counts as zero, marked `unknown`.

@@ -178,7 +178,7 @@ export class SqliteStorage implements IRecordStorage {
       queuedBefore: async (iso, limit) =>
         refs(
           sql.all(
-            "SELECT project_id, id FROM runs WHERE status = 'queued' AND created_at < ? ORDER BY created_at LIMIT ?",
+            "SELECT project_id, id FROM runs WHERE status = 'queued' AND json_extract(body, '$.queuedAt') < ? ORDER BY created_at LIMIT ?",
             iso,
             limit,
           ),
