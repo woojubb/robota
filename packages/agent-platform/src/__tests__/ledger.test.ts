@@ -4,7 +4,7 @@ import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import type { IAdmissionPolicy } from '../application/ports.js';
 import { DomainError } from '../kernel/errors.js';
-import { STORAGES } from './storages.js';
+import { STORAGES, sqliteStorage } from './storages.js';
 
 async function refusal(promise: Promise<unknown>): Promise<string> {
   try {
@@ -558,5 +558,35 @@ describe.each(STORAGES)('run listing cursor over %s storage', (_name, make) => {
       before = page.next;
     } while (before);
     expect(seen.sort()).toEqual(ids);
+  });
+});
+
+describe('a run queued by the previous version during a deploy', () => {
+  it('is redispatched and timed out from its creation, since it has no queuedAt', async () => {
+    let now = new Date('2026-12-06T10:00:00.000Z');
+    const storage = sqliteStorage();
+    const clock = () => now;
+    const project = await new Directory(storage, clock).createProject('p');
+    const ledger = new Ledger(storage, {
+      clock,
+      redispatchAfterMs: 30_000,
+      queueTimeoutMs: 300_000,
+    });
+    const { queuedAt: _missing, ...legacy } = (
+      await ledger.admit({
+        projectId: project.id,
+        runId: 'run-oldqueued',
+        capability: 'c@1',
+        request: {},
+        requestDigest: 'd',
+      })
+    ).run;
+    await storage.transaction((tx) => tx.putRun(legacy as never));
+    now = new Date(now.getTime() + 60_000);
+    expect((await ledger.recover(10)).redispatch).toEqual([
+      { projectId: project.id, runId: 'run-oldqueued' },
+    ]);
+    now = new Date(now.getTime() + 300_000);
+    expect((await ledger.recover(10)).abandoned).toBe(1);
   });
 });
