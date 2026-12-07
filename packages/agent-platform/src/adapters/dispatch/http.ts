@@ -1,4 +1,4 @@
-import type { IRunDispatcher } from '../../application/ports.js';
+import { ExecutorBusyError, type IRunDispatcher } from '../../application/ports.js';
 import { EXECUTOR_DISPATCH_PATH } from '../../contracts/internal.js';
 import type { IRunRef } from '../../domain/records.js';
 
@@ -18,6 +18,8 @@ export class HttpDispatcher implements IRunDispatcher {
       body: JSON.stringify(ref),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
+    // 503 is an executor that cannot take runs now (draining, or starting); the run waits for a sweep.
+    if (response.status === 503) throw new ExecutorBusyError();
     if (!response.ok) throw new Error(`The executor refused the run with ${response.status}`);
   }
 }

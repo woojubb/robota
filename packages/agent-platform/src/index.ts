@@ -50,6 +50,7 @@ export { Directory } from './application/directory.js';
 export { Ledger, type ILedgerOptions } from './application/ledger.js';
 export {
   ExecutionError,
+  ExecutorBusyError,
   assertBinding,
   defineBinding,
   offerOf,
@@ -117,6 +118,7 @@ export { SqliteStorage, type ISqlExecutor, type TSqlValue } from './adapters/sto
 export { staticAssets, type TAssets, type TConsoleFiles } from './adapters/transport/assets.js';
 export {
   createExecutorEndpoint,
+  type IExecutorEndpoint,
   type IExecutorEndpointOptions,
 } from './adapters/transport/executor-endpoint.js';
 export { createGateway, type IGatewayDeps } from './adapters/transport/gateway.js';

@@ -1,5 +1,8 @@
 import { createCommandClients, type TDataLink } from '../adapters/rpc/client.js';
-import { createExecutorEndpoint } from '../adapters/transport/executor-endpoint.js';
+import {
+  createExecutorEndpoint,
+  type IExecutorEndpoint,
+} from '../adapters/transport/executor-endpoint.js';
 import type { ICapabilityExecutor, TDefer, TReportError } from '../application/ports.js';
 import { RunWorker } from '../application/run-worker.js';
 
@@ -16,10 +19,11 @@ export interface IExecutorHostOptions {
   report?: TReportError;
 }
 
-/** The executor of a split deployment: it holds the capability credentials and nothing else. */
-export function createExecutorHost(
-  options: IExecutorHostOptions,
-): (req: Request) => Promise<Response> {
+/**
+ * The executor of a split deployment: it holds the capability credentials and nothing else. `drain` is
+ * for its process's stop signal: it stops taking runs and resolves once those it took have settled.
+ */
+export function createExecutorHost(options: IExecutorHostOptions): IExecutorEndpoint {
   const { execution } = createCommandClients(options.data);
   const worker = new RunWorker(execution, options.executors, {
     owner: crypto.randomUUID(),
