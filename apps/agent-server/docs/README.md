@@ -55,6 +55,8 @@ A dispatch that reaches a container being replaced moves on to the other one, so
 
 Plain variables are in `wrangler.jsonc` (`vars`): `MODELS`, `PROVIDER_BASE_URL`, `SIGN_UP`, `API_HOST`, `CONSOLE_HOST`.
 
+Sign-up is closed on the hosted server. An operator token or an admin account creates each account with `POST /v1/accounts`, and the person changes the password after signing in.
+
 Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-only, and the owner keeps the only readable copy outside Cloudflare in `~/.local/share/robota-agent-server/cloudflare-secrets.json`.
 
 | Secret             | What it is                                                                                                                                                     |

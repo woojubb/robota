@@ -41,7 +41,7 @@
     "PROVIDER_BASE_URL": "https://ai-gateway.vercel.sh/v1",
     "API_HOST": "api.robota.io",
     "CONSOLE_HOST": "console.robota.io",
-    "SIGN_UP": "open",
+    "SIGN_UP": "closed",
     "MAX_ACTIVE_RUNS": "16",
   },
 }
