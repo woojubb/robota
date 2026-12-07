@@ -78,7 +78,7 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
       ...request.mcpServers,
       ...(await resolveMcpConnections(connections, (name) => context.connection(name))),
     ];
-    const hosted = await connectMcpServers(servers, this.config.mcpEgress(), signal);
+    const hosted = await connectMcpServers(servers, this.config.mcpEgress(), signal, context.run);
     try {
       return await runAgentSegment(request, context, modelCall(provider, request), signal, hosted);
     } finally {

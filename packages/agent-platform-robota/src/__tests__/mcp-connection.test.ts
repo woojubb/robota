@@ -55,7 +55,11 @@ function mcpFetch(token: string): typeof fetch {
 }
 
 function executionContext(found: IConnectionSecret | undefined): IExecutionContext {
-  return { connection: async () => found, report: async () => true };
+  return {
+    run: { projectId: 'p_test', runId: 'run-tools' },
+    connection: async () => found,
+    report: async () => true,
+  };
 }
 
 describe('the mcp connection kind', () => {
@@ -106,6 +110,7 @@ describe('the mcp connection kind', () => {
       [{ url: 'https://mcp.example', requireApproval: 'sometimes' }, undefined],
       [{ url: 'https://mcp.example', requireApprovalFor: 'a', skipApprovalFor: 'a b' }, undefined],
       [{ url: 'https://mcp.example' }, { 'bad header': 'x' }],
+      [{ url: 'https://mcp.example' }, { 'Robota-Run-Id': 'forged' }],
     ] as const) {
       expect(() => mcpConnectionKind.normalize(config, secrets as never)).toThrow(DomainError);
     }

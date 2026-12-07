@@ -10,12 +10,15 @@ import {
   ExecutionError,
   type ICapabilityExecutor,
   type IExecutionContext,
+  type IRunRef,
   type TExecutionOutcome,
 } from '@robota-sdk/agent-platform';
 
 import { MAX_TOOL_OUTPUT_CHARS } from './agent-run.js';
 import {
   MCP_TOOLS,
+  PROJECT_ID_HEADER,
+  RUN_ID_HEADER,
   needsApproval,
   resolveMcpConnections,
   type IAgentMcpServer,
@@ -58,6 +61,7 @@ export async function connectMcpServers(
   servers: readonly IAgentMcpServer[],
   egress: IMCPHttpEgress,
   signal: AbortSignal,
+  run: IRunRef,
 ): Promise<IHostedTools> {
   const adapter = createStreamableHttpAdapter({ egress });
   const sessions = new Map<string, IMCPSession>();
@@ -71,7 +75,12 @@ export async function connectMcpServers(
     for (const server of servers) {
       const admission = await adapter.admit({
         url: server.url,
-        ...(server.headers ? { headers: server.headers } : {}),
+        // The run's identity goes last, so no stored or inline header can stand in for it.
+        headers: {
+          ...server.headers,
+          [RUN_ID_HEADER]: run.runId,
+          [PROJECT_ID_HEADER]: run.projectId,
+        },
       });
       if (!admission.ok) {
         // The egress names the host and what it resolved to; on the executor's network that would let
@@ -187,7 +196,7 @@ export class McpToolsExecutor implements ICapabilityExecutor<IMcpToolsRequest, I
     const [server] = await resolveMcpConnections([request.connection], (name) =>
       context.connection(name),
     );
-    const hosted = await connectMcpServers([server!], this.egress(), signal);
+    const hosted = await connectMcpServers([server!], this.egress(), signal, context.run);
     await hosted.close();
     return {
       result: {

@@ -79,6 +79,7 @@ export class RunWorker {
       const outcome = await executor.execute(run.request as never, controller.signal, {
         ...(run.state !== undefined ? { state: run.state } : {}),
         ...(run.answer !== undefined ? { answer: run.answer } : {}),
+        run: ref,
         report,
         connection: (name) => this.execution.connection(ref, owner, name),
       });
