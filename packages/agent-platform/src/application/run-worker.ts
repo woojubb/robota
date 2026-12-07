@@ -80,12 +80,7 @@ export class RunWorker {
         ...(run.state !== undefined ? { state: run.state } : {}),
         ...(run.answer !== undefined ? { answer: run.answer } : {}),
         report,
-        connection: async (name) => {
-          const found = await this.execution.connection(ref, owner, name);
-          return found
-            ? { name: found.name, kind: found.kind, config: found.config, secrets: found.secrets }
-            : undefined;
-        },
+        connection: (name) => this.execution.connection(ref, owner, name),
       });
       settlement =
         'action' in outcome

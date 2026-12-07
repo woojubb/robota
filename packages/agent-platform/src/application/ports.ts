@@ -11,11 +11,13 @@ import type {
   TRouteName,
 } from '../contracts/index.js';
 import type { ICapability } from '../domain/capability.js';
+import type { ISecretBox } from '../kernel/secret-box.js';
 import type { IAccountState } from './services.js';
 import type {
   IAccount,
   IApiKey,
   IConnection,
+  IConnectionSecret,
   IDayTotals,
   IProject,
   IRun,
@@ -145,14 +147,6 @@ export class ExecutionError extends Error {
     if (detail.usage) this.usage = detail.usage;
     if (detail.reason) this.reason = detail.reason;
   }
-}
-
-/** A connection as an executor receives it: everything, secrets included. */
-export interface IConnectionSecret {
-  name: string;
-  kind: string;
-  config: Record<string, unknown>;
-  secrets: Record<string, string>;
 }
 
 /** What a segment starts from, and how it reports progress. */
@@ -311,6 +305,8 @@ export interface IDirectoryOptions {
   /** How many connections one project may define. */
   maxConnectionsPerProject?: number;
   newProjectId?: () => string;
+  /** Seals connection secrets; without it a connection can be stored only without secrets. */
+  secretBox?: ISecretBox;
 }
 
 export interface IAccountsOptions {

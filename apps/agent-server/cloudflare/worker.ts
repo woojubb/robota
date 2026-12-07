@@ -34,6 +34,8 @@ export interface IEnv {
   SESSION_SECRET?: string;
   /** `open` (default) lets anyone sign up; `closed` leaves account creation to operators. */
   SIGN_UP?: string;
+  /** The keyring sealing connection secrets (`id:base64key`, comma-separated, the last one seals). */
+  CONNECTION_KEYS?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -89,6 +91,7 @@ export class PlatformData extends DurableObject<IEnv> {
     this.host = createDurableObjectDataHost(ctx.storage, {
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
+      ...(env.CONNECTION_KEYS ? { connectionKeys: env.CONNECTION_KEYS } : {}),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
       report,
     });

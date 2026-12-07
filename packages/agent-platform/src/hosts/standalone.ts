@@ -13,6 +13,7 @@ import {
   type IRecordStorage,
 } from '../application/ports.js';
 import { RunWorker } from '../application/run-worker.js';
+import { createSecretBox } from '../kernel/secret-box.js';
 import { assembleGateway, type IGatewayHost, type IGatewayOptions } from './gateway.js';
 
 export interface IStandaloneHostOptions extends Omit<
@@ -24,6 +25,11 @@ export interface IStandaloneHostOptions extends Omit<
   /** Defaults to memory, which is for tests and trials. */
   storage?: IRecordStorage;
   directory?: IDirectoryOptions;
+  /**
+   * The keyring that seals connection secrets at rest (`id:base64key`, comma-separated, the last one
+   * seals). Without it a project can still define connections, but none with secrets.
+   */
+  connectionKeys?: string;
   accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
   leaseMs?: number;
@@ -36,11 +42,16 @@ export function createStandaloneHost(
 ): IGatewayHost & { directory: Directory; ledger: Ledger; accounts: Accounts } {
   options.capabilities.forEach(assertBinding);
   const storage = options.storage ?? new MemoryStorage();
-  const directory = new Directory(storage, options.clock, options.directory);
+  const secretBox = options.connectionKeys ? createSecretBox(options.connectionKeys) : undefined;
+  const directory = new Directory(storage, options.clock, {
+    ...options.directory,
+    ...(secretBox ? { secretBox } : {}),
+  });
   const accounts = new Accounts(storage, options.clock, options.accounts);
   const ledger = new Ledger(storage, {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.admission ? { admission: options.admission } : {}),
+    ...(secretBox ? { secretBox } : {}),
   });
   const worker = new RunWorker(
     ledger,

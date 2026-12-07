@@ -5,7 +5,7 @@
 import type { IAccountView, IEventPage, ILimits, TAccountRole } from '../contracts/index.js';
 import type {
   IApiKey,
-  IConnection,
+  IConnectionSecret,
   IDayTotals,
   IProject,
   IRun,
@@ -114,7 +114,7 @@ export interface IRunExecution {
   /** Append public steps to a run this owner holds; undefined when it no longer holds it. */
   progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined>;
   /** A connection of the run's project, for the owner holding the run only. */
-  connection(ref: IRunRef, owner: string, name: string): Promise<IConnection | undefined>;
+  connection(ref: IRunRef, owner: string, name: string): Promise<IConnectionSecret | undefined>;
   settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined>;
 }
 

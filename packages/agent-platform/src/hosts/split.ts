@@ -12,6 +12,7 @@ import type {
   TReportError,
 } from '../application/ports.js';
 import type { TClock } from '../kernel/clock.js';
+import { createSecretBox } from '../kernel/secret-box.js';
 import { assembleGateway, type IGatewayHost, type IGatewayOptions } from './gateway.js';
 
 export interface IDataHostOptions {
@@ -21,6 +22,11 @@ export interface IDataHostOptions {
   /** Tokens an executor presents (claim, heartbeat, settle only). */
   executorTokens: readonly string[];
   directory?: IDirectoryOptions;
+  /**
+   * The keyring that seals connection secrets at rest (`id:base64key`, comma-separated, the last one
+   * seals). Only the data host holds it; without it no connection can carry secrets.
+   */
+  connectionKeys?: string;
   accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
   clock?: TClock;
@@ -37,11 +43,16 @@ export function createDataHost(options: IDataHostOptions): {
   ledger: Ledger;
   accounts: Accounts;
 } {
-  const directory = new Directory(options.storage, options.clock, options.directory);
+  const secretBox = options.connectionKeys ? createSecretBox(options.connectionKeys) : undefined;
+  const directory = new Directory(options.storage, options.clock, {
+    ...options.directory,
+    ...(secretBox ? { secretBox } : {}),
+  });
   const accounts = new Accounts(options.storage, options.clock, options.accounts);
   const ledger = new Ledger(options.storage, {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.admission ? { admission: options.admission } : {}),
+    ...(secretBox ? { secretBox } : {}),
   });
   const grants: ICommandGrant[] = [
     { tokens: options.gatewayTokens, faces: GATEWAY_FACES },

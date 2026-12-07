@@ -5,6 +5,7 @@ import { PlatformApiError, PlatformClient } from '../client/client.js';
 import { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from '../contracts/internal.js';
 import { createExecutorHost } from '../hosts/executor.js';
 import { createDataHost, createGatewayHost } from '../hosts/split.js';
+import { TEST_KEYRING } from './helpers.js';
 import { sqliteStorage } from './storages.js';
 import {
   CONFIRMED_ADD,
@@ -35,8 +36,10 @@ describe('split deployment', () => {
   });
 
   function build() {
+    const storage = sqliteStorage();
     const data = createDataHost({
-      storage: sqliteStorage(),
+      storage,
+      connectionKeys: TEST_KEYRING,
       gatewayTokens: [GATEWAY_TOKEN],
       executorTokens: [EXECUTOR_DATA_TOKEN],
     });
@@ -108,6 +111,7 @@ describe('split deployment', () => {
       );
     return {
       call,
+      storage,
       executor,
       gatewayOps,
       gatewayReplies,
@@ -120,7 +124,7 @@ describe('split deployment', () => {
   }
 
   it('hands connection secrets to the executor holding the run, never to the gateway', async () => {
-    const { client, gatewayReplies } = build();
+    const { client, gatewayReplies, storage } = build();
     const project = await client.createProject('connected');
     await client.putConnection(project.id, 'svc', {
       kind: 'demo',
@@ -144,6 +148,11 @@ describe('split deployment', () => {
     });
     expect(gatewayReplies.length).toBeGreaterThan(0);
     expect(gatewayReplies.join('\n')).not.toContain('s3cret');
+    // The sealed value never leaves the data host either, and storage holds no plaintext.
+    const stored = await storage.transaction((tx) => tx.getConnection(project.id, 'svc'));
+    expect(stored?.sealedSecrets).toMatch(/^k2\./);
+    expect(JSON.stringify(stored)).not.toContain('s3cret');
+    expect(gatewayReplies.join('\n')).not.toContain(stored!.sealedSecrets!);
   });
 
   it('runs a run end to end across the three hosts', async () => {

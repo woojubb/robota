@@ -56,6 +56,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         storage: createNodeSqliteStorage(config.databasePath),
         gatewayTokens: config.gatewayTokens,
         executorTokens: config.executorTokens,
+        ...(config.connectionKeys ? { connectionKeys: config.connectionKeys } : {}),
         accounts: { signUp: config.signUp },
         report,
       }).fetch;
@@ -94,6 +95,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         connectionKinds: CONNECTION_KINDS,
         operatorTokens: config.operatorTokens,
         ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
+        ...(config.connectionKeys ? { connectionKeys: config.connectionKeys } : {}),
         accounts: { signUp: config.signUp },
         consoleTitle: CONSOLE_TITLE,
         report,
