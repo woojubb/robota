@@ -45,6 +45,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
         requestDigest: digest,
       });
     return {
+      storage,
       directory,
       ledger,
       project,
@@ -199,7 +200,29 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     await ledger.claim(ref, 'w', 45_000);
     await ledger.settle(ref, 'w', { status: 'succeeded' });
     expect((await admit('run-cap-0003')).created).toBe(true);
-    expect(() => deploymentRunCap(0)).toThrow();
+    expect(() => deploymentRunCap(-1)).toThrow();
+  });
+
+  it('admits nothing with a cap of 0, while the runs it holds still finish', async () => {
+    const { storage, project, admit } = await setup();
+    await admit('run-held-0001');
+    // The same records under a deployment redeployed with a cap of 0.
+    const quiesced = new Ledger(storage, { admission: deploymentRunCap(0) });
+    const submit = (runId: string) =>
+      quiesced.admit({
+        projectId: project.id,
+        runId,
+        capability: 'c@1',
+        request: {},
+        requestDigest: runId,
+      });
+    expect(await refusal(submit('run-quiet-0001'))).toBe('quota_exceeded');
+    const ref = { projectId: project.id, runId: 'run-held-0001' };
+    await quiesced.claim(ref, 'w', 45_000);
+    await quiesced.settle(ref, 'w', { status: 'succeeded' });
+    expect(await quiesced.get(project.id, 'run-held-0001')).toMatchObject({
+      status: 'succeeded',
+    });
   });
 
   it('fails a run no executor takes in time as unavailable, without counting it, and frees its slot', async () => {

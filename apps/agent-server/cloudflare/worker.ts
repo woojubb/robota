@@ -44,6 +44,10 @@ export interface IEnv {
   CONNECTION_KEYS?: string;
   /** Runs queued or running at once across every project; 16 when unset. */
   MAX_ACTIVE_RUNS?: string;
+  /** `fixture` makes the executors answer with deterministic stand-ins, spending no provider budget. */
+  EXECUTOR_MODE?: string;
+  /** With the fixture executor: how long each stand-in answer takes. */
+  FIXTURE_DELAY_MS?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -158,7 +162,7 @@ export class Executor extends Container<IEnv> {
 
   constructor(ctx: ConstructorParameters<typeof Container<IEnv>>[0], env: IEnv) {
     super(ctx, env);
-    this.envVars = {
+    const values: Record<string, string | undefined> = {
       ROBOTA_SERVER_ROLE: 'executor',
       ROBOTA_SERVER_DATA_URL: DATA_URL,
       ROBOTA_SERVER_DATA_TOKEN: first(env.EXECUTOR_TOKEN),
@@ -166,7 +170,13 @@ export class Executor extends Container<IEnv> {
       ROBOTA_SERVER_MODELS: env.MODELS,
       ROBOTA_SERVER_PROVIDER_API_KEY: env.PROVIDER_API_KEY,
       ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
+      ROBOTA_SERVER_EXECUTOR: env.EXECUTOR_MODE,
+      ROBOTA_SERVER_FIXTURE_DELAY_MS: env.FIXTURE_DELAY_MS,
     };
+    // A value an environment does not set, such as the provider key on staging, is left out.
+    this.envVars = Object.fromEntries(
+      Object.entries(values).filter((entry): entry is [string, string] => entry[1] !== undefined),
+    );
   }
 
   // The container reads its values only when it starts, so the object keeps a digest of what it started

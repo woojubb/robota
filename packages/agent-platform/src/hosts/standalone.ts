@@ -1,6 +1,7 @@
 import { InProcessDispatcher } from '../adapters/dispatch/in-process.js';
 import { MemoryStorage } from '../adapters/storage/memory.js';
 import { Accounts } from '../application/accounts.js';
+import { Backup } from '../application/backup.js';
 import { Directory } from '../application/directory.js';
 import { Keyring } from '../application/keyring.js';
 import { Ledger } from '../application/ledger.js';
@@ -90,6 +91,7 @@ export function createStandaloneHost(options: IStandaloneHostOptions): IGatewayH
       accounts,
       webhooks,
       keyring: new Keyring(storage, secretBox),
+      backup: new Backup(storage, secretBox),
     },
     {
       ...options,
