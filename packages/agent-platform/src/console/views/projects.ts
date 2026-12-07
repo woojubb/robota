@@ -132,7 +132,8 @@ async function overview(project: IProjectView): Promise<HTMLElement> {
     client.listRuns(project.id, { limit: 10 }),
   ]);
   const meters = Object.entries(usage.capabilities);
-  const transcript = el('ol', { class: 'transcript' });
+  // The details of the one run last viewed.
+  const details = el('ol', { class: 'transcript' });
   return el(
     'div',
     {},
@@ -211,7 +212,11 @@ async function overview(project: IProjectView): Promise<HTMLElement> {
                     {
                       type: 'button',
                       class: 'secondary small',
-                      onclick: () => transcript.prepend(entry(`Run ${run.id}`, run, true)),
+                      onclick: () => {
+                        // They replace what was shown, and below the table they would be out of sight.
+                        details.replaceChildren(entry(`Run ${run.id}`, run, true));
+                        details.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+                      },
                     },
                     'View',
                   ),
@@ -220,7 +225,7 @@ async function overview(project: IProjectView): Promise<HTMLElement> {
             ),
           ),
         ),
-    transcript,
+    details,
   );
 }
 
