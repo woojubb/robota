@@ -2,6 +2,7 @@ import { InProcessDispatcher } from '../adapters/dispatch/in-process.js';
 import { MemoryStorage } from '../adapters/storage/memory.js';
 import { Accounts } from '../application/accounts.js';
 import { Directory } from '../application/directory.js';
+import { Keyring } from '../application/keyring.js';
 import { Ledger } from '../application/ledger.js';
 import {
   assertBinding,
@@ -81,7 +82,15 @@ export function createStandaloneHost(options: IStandaloneHostOptions): IGatewayH
     },
   );
   const gateway = assembleGateway(
-    { directory, intake: ledger, recovery: ledger, events: ledger, accounts, webhooks },
+    {
+      directory,
+      intake: ledger,
+      recovery: ledger,
+      events: ledger,
+      accounts,
+      webhooks,
+      keyring: new Keyring(storage, secretBox),
+    },
     {
       ...options,
       capabilities: options.capabilities.map(offerOf),

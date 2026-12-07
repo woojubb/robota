@@ -16,6 +16,7 @@ import { RunService } from '../application/run-service.js';
 import type {
   IAccounts,
   IDirectory,
+  IKeyring,
   IRunEvents,
   IRunIntake,
   IRunRecovery,
@@ -74,6 +75,7 @@ export function assembleGateway(
     events: IRunEvents;
     accounts?: IAccounts;
     webhooks?: IWebhooks;
+    keyring?: IKeyring;
   },
   options: IGatewayOptions,
 ): IGatewayHost {
@@ -111,6 +113,7 @@ export function assembleGateway(
     intake: services.intake,
     events: services.events,
     ...(services.webhooks ? { webhooks: services.webhooks } : {}),
+    ...(services.keyring ? { keyring: services.keyring } : {}),
     runs: new RunService({
       intake: services.intake,
       connections: async (projectId) =>

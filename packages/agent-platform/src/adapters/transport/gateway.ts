@@ -15,6 +15,7 @@ import type { RunService } from '../../application/run-service.js';
 import type {
   IAccounts,
   IDirectory,
+  IKeyring,
   IRunEvents,
   IRunIntake,
   IWebhooks,
@@ -72,6 +73,8 @@ export interface IGatewayDeps {
   connectionKinds?: readonly IConnectionKind[];
   /** Projects' webhooks; without them the webhook routes say the deployment does not deliver any. */
   webhooks?: IWebhooks;
+  /** The values the keyring sealed, for an operator rotating keys. */
+  keyring?: IKeyring;
   authenticator: IAuthenticator;
   /** Accounts that sign up and sign in; without them the account routes are not offered. */
   accounts?: IAccounts;
@@ -135,6 +138,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     const value = ctx.params[name] ?? '';
     if (!ID_PATTERN.test(value)) throw new DomainError('not_found', 'Not found');
     return value;
+  };
+  const keyring = (): IKeyring => {
+    if (!deps.keyring)
+      throw new DomainError('invalid_request', 'This deployment has no connection keyring');
+    return deps.keyring;
   };
   const webhooks = (): IWebhooks => {
     if (!deps.webhooks)
@@ -583,6 +591,8 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         ),
       );
     },
+    keyringGet: async () => json(200, await keyring().state()),
+    keyringReseal: async () => json(200, await keyring().reseal()),
     eventList: async (ctx) => {
       const page: IEventPage = await deps.events.readEvents(
         number(ctx.url, 'after', 0),

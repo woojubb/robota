@@ -59,19 +59,21 @@ Sign-up is closed on the hosted server. An operator token or an admin account cr
 
 Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-only, and the owner keeps the only readable copy outside Cloudflare in `~/.local/share/robota-agent-server/cloudflare-secrets.json`.
 
-| Secret             | What it is                                                                                                                                                     |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OPERATOR_TOKENS`  | Operator bearer tokens, comma-separated so they can be rotated.                                                                                                |
-| `GATEWAY_TOKEN`    | The token the gateway presents to the data host.                                                                                                               |
-| `EXECUTOR_TOKEN`   | The token the executor presents to the data host.                                                                                                              |
-| `DISPATCH_TOKEN`   | The token the gateway presents to the executor.                                                                                                                |
-| `PROVIDER_API_KEY` | The model provider key.                                                                                                                                        |
-| `SESSION_SECRET`   | Signs console sessions; at least 32 characters.                                                                                                                |
-| `CONNECTION_KEYS`  | The keyring that seals connection and webhook secrets (`id:base64key`, comma-separated). The last key seals. Remove a key only once nothing is sealed with it. |
+| Secret             | What it is                                                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `OPERATOR_TOKENS`  | Operator bearer tokens, comma-separated so they can be rotated.                                                                            |
+| `GATEWAY_TOKEN`    | The token the gateway presents to the data host.                                                                                           |
+| `EXECUTOR_TOKEN`   | The token the executor presents to the data host.                                                                                          |
+| `DISPATCH_TOKEN`   | The token the gateway presents to the executor.                                                                                            |
+| `PROVIDER_API_KEY` | The model provider key.                                                                                                                    |
+| `SESSION_SECRET`   | Signs console sessions; at least 32 characters.                                                                                            |
+| `CONNECTION_KEYS`  | The keyring that seals connection and webhook secrets (`id:base64key`, comma-separated). The last key seals. See below for retiring a key. |
 
 Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated by adding the new value, moving it first, then removing the old one.
 
 The executor reads its environment only when its container starts, so a running executor keeps the old values until it is replaced.
+
+A connection key is retired in three steps: add the new key last in `CONNECTION_KEYS`; call `POST /v1/keyring/reseal` with an operator token until its `byKey` counts values under the new key only (each call moves up to 100, and `GET /v1/keyring` reads the counts); then remove the old key.
 
 ## Signals
 

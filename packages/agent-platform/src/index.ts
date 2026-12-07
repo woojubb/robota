@@ -47,6 +47,7 @@ export { KeyAuthenticator, createRouteAuthorizer, isAdmin } from './application/
 export { Accounts, normalizeEmail } from './application/accounts.js';
 export { CapabilityRegistry } from './application/capabilities/registry.js';
 export { Directory } from './application/directory.js';
+export { Keyring } from './application/keyring.js';
 export { Ledger, type ILedgerOptions } from './application/ledger.js';
 export {
   ExecutionError,
@@ -87,6 +88,7 @@ export type {
   IAdmitInput,
   IDayUsage,
   IDirectory,
+  IKeyring,
   IRunEvents,
   IRunExecution,
   IRunIntake,

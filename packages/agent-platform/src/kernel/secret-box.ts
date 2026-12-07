@@ -1,9 +1,9 @@
 /**
  * Seals small secret maps with AES-256-GCM for storage. A keyring holds every key that may still open
  * stored values and seals with its last one, so a deployment adds a key without touching stored
- * values. Nothing reseals on its own: a value moves to the new key when its secrets are written again,
- * so retiring a key means writing again the secrets it sealed first. Each sealed value is bound to what it belongs to (its additional data), so a value copied
- * onto another record does not open.
+ * values. Nothing reseals on its own: an operator reseals the stored values (the application's keyring
+ * service), and a key leaves the keyring only once no stored value names it. Each sealed value is bound
+ * to what it belongs to (its additional data), so a value copied onto another record does not open.
  */
 
 const KEY_ID = /^[A-Za-z0-9_-]{1,16}$/;
@@ -11,9 +11,14 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 export interface ISecretBox {
+  /** The id of the key that seals; every sealed value starts with the id of the key that sealed it. */
+  readonly sealingKey: string;
   seal(secrets: Record<string, string>, binding: string): Promise<string>;
   open(sealed: string, binding: string): Promise<Record<string, string>>;
 }
+
+/** The id of the key that sealed a value. */
+export const sealedKeyId = (sealed: string): string => sealed.slice(0, sealed.indexOf('.'));
 
 function toBase64Url(bytes: Uint8Array): string {
   let text = '';
@@ -65,6 +70,7 @@ export function createSecretBox(keyring: string): ISecretBox {
     return key;
   };
   return {
+    sealingKey: current,
     async seal(secrets, binding) {
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const cipher = await crypto.subtle.encrypt(
@@ -104,6 +110,7 @@ export function derivedSecretBox(material: string): ISecretBox {
       return createSecretBox(`derived:${btoa(binary)}`);
     }));
   return {
+    sealingKey: 'derived',
     seal: async (secrets, binding) => (await ready()).seal(secrets, binding),
     open: async (sealed, binding) => (await ready()).open(sealed, binding),
   };
