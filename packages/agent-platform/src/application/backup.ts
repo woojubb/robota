@@ -1,5 +1,13 @@
 import type { IBackupView } from '../contracts/index.js';
-import type { IAccount, IApiKey, IConnection, IProject, IWebhook } from '../domain/records.js';
+import { MAX_BACKUP_BYTES } from '../contracts/internal.js';
+import {
+  RECORD_SCHEMA_VERSION,
+  type IAccount,
+  type IApiKey,
+  type IConnection,
+  type IProject,
+  type IWebhook,
+} from '../domain/records.js';
 import { DomainError } from '../kernel/errors.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
 import type { IRecordStorage } from './ports.js';
@@ -18,7 +26,8 @@ interface IDirectoryDocument {
 }
 
 const BINDING = 'backup:directory';
-const FORMAT = 'robota-directory@1';
+/** Records are restored as they were stored, so a backup restores only where they have the same shape. */
+const FORMAT = `robota-directory@${RECORD_SCHEMA_VERSION}`;
 
 /**
  * The directory as one document sealed with the deployment keyring, so a gateway that carries it holds
@@ -55,11 +64,15 @@ export class Backup implements IBackup {
       );
       return { accounts: await tx.listAccounts(), projects, keys, connections, webhooks };
     });
-    return {
+    const backup = {
       format: FORMAT,
       counts: countsOf(document),
       sealed: await box.seal({ directory: JSON.stringify(document) }, BINDING),
     };
+    // Refused now rather than when it is needed: a restore could not take it.
+    if (JSON.stringify(backup).length > MAX_BACKUP_BYTES)
+      throw new DomainError('payload_too_large', 'The directory is larger than a restore accepts');
+    return backup;
   }
 
   async restore(backup: IBackupView): Promise<IBackupView['counts']> {

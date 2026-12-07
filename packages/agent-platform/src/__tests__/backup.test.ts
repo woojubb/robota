@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { MAX_COMMAND_BYTES } from '../adapters/rpc/server.js';
 import { MemoryStorage } from '../adapters/storage/memory.js';
+import { Backup } from '../application/backup.js';
+import { MAX_BACKUP_BYTES } from '../contracts/internal.js';
+import { createSecretBox } from '../kernel/secret-box.js';
 import type { IBackupView } from '../contracts/index.js';
 import { createDataHost, createGatewayHost } from '../hosts/split.js';
 import { OPERATOR, TEST_KEYRING, startHarness, type IHarness } from './helpers.js';
@@ -49,7 +53,10 @@ describe('directory backup', () => {
     expect(exported.status).toBe(200);
     const text = await exported.text();
     // What a gateway carries is opaque: no email, key, secret or digest in the clear.
-    for (const visible of ['owner@example.com', project.id, 'svc-secret-token', secret])
+    const [{ digest }] = await source.host.directory
+      .listKeys(project.id)
+      .then((keys) => keys.map((key) => ({ digest: key.digest })));
+    for (const visible of ['owner@example.com', project.id, 'svc-secret-token', secret, digest])
       expect(text).not.toContain(visible);
     const backup = JSON.parse(text) as IBackupView;
     expect(backup.counts).toEqual({
@@ -142,5 +149,21 @@ describe('directory backup', () => {
     expect((await target('POST', '/v1/backup/restore', backup)).status).toBe(200);
     const listed = await (await target('GET', '/v1/projects')).json();
     expect(listed.projects.map((project: { name: string }) => project.name)).toEqual(['moved']);
+  });
+
+  it('refuses to export a directory that a restore could not take', async () => {
+    expect(MAX_BACKUP_BYTES + 4096).toBeLessThan(MAX_COMMAND_BYTES);
+    const storage = new MemoryStorage();
+    await storage.transaction((tx) =>
+      tx.putProject({
+        id: 'p_large',
+        name: 'x'.repeat(MAX_BACKUP_BYTES),
+        status: 'active',
+        limits: { maxConcurrentRuns: 1, dailyUnitLimit: 1 },
+        createdAt: new Date(0).toISOString(),
+      }),
+    );
+    const backup = new Backup(storage, createSecretBox(TEST_KEYRING));
+    await expect(backup.export()).rejects.toMatchObject({ code: 'payload_too_large' });
   });
 });

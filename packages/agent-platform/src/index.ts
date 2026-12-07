@@ -4,7 +4,11 @@
  */
 export * from './contracts/index.js';
 export { DEFAULT_LIMITS, MEMBER_LIMITS } from './contracts/defaults.js';
-export { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from './contracts/internal.js';
+export {
+  COMMAND_PROTOCOL_VERSION,
+  EXECUTOR_DISPATCH_PATH,
+  MAX_BACKUP_BYTES,
+} from './contracts/internal.js';
 export {
   parseAnswerRun,
   parseCreateProject,

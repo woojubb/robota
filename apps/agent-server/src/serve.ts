@@ -1,4 +1,4 @@
-import { MAX_COMMAND_BYTES } from '@robota-sdk/agent-platform';
+import { MAX_BACKUP_BYTES, MAX_COMMAND_BYTES } from '@robota-sdk/agent-platform';
 import { serveFetch } from '@robota-sdk/agent-platform/node';
 
 import { readConfig, type IServerConfig } from './config.js';
@@ -22,8 +22,12 @@ async function start(compose: (config: IServerConfig) => IComposed): Promise<voi
   const server = await serveFetch(host.fetch, {
     port: config.port,
     bind: config.bind,
-    // A data host takes whole commands, such as a run's outcome, which may exceed a public request.
+    // A data host takes whole commands, such as a run's outcome, and a gateway takes a backup to
+    // restore; both may exceed an ordinary request, whose routes keep their own smaller limit.
     ...(config.role === 'data' ? { maxBodyBytes: MAX_COMMAND_BYTES } : {}),
+    ...(config.role === 'gateway' || config.role === 'standalone'
+      ? { maxBodyBytes: MAX_BACKUP_BYTES }
+      : {}),
   });
   console.log(
     `robota-agent-server role=${config.role} executor=${config.executor} port=${config.port}`,

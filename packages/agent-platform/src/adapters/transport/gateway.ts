@@ -35,6 +35,7 @@ import {
   type IRunPage,
   type TRouteName,
 } from '../../contracts/index.js';
+import { MAX_BACKUP_BYTES } from '../../contracts/internal.js';
 import {
   parseChangePassword,
   parseCreateProject,
@@ -603,8 +604,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     keyringGet: async () => json(200, await keyring().state()),
     keyringReseal: async () => json(200, await keyring().reseal()),
     backupExport: async () => json(200, await backup().export()),
+    // A backup may exceed an ordinary request.
     backupRestore: async (ctx) =>
-      json(200, { counts: await backup().restore(parseBackup(await body(ctx))) }),
+      json(200, {
+        counts: await backup().restore(parseBackup(await readJson(ctx.req, MAX_BACKUP_BYTES))),
+      }),
     eventList: async (ctx) => {
       const page: IEventPage = await deps.events.readEvents(
         number(ctx.url, 'after', 0),
