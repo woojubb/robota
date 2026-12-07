@@ -20,14 +20,15 @@ export const projectLimitsPolicy: IAdmissionPolicy = {
 /**
  * `policy` with a ceiling on the runs queued or running across every project, so no tenant can take all
  * the executor and provider capacity a deployment has. A refusal is the same `quota_exceeded` as a
- * project's own limit: the caller retries later.
+ * project's own limit: the caller retries later. A ceiling of 0 admits nothing, which quiesces a
+ * deployment while the runs it holds finish.
  */
 export function deploymentRunCap(
   maxActiveRuns: number,
   policy: IAdmissionPolicy = projectLimitsPolicy,
 ): IAdmissionPolicy {
-  if (!Number.isSafeInteger(maxActiveRuns) || maxActiveRuns < 1)
-    throw new Error('maxActiveRuns must be a positive integer');
+  if (!Number.isSafeInteger(maxActiveRuns) || maxActiveRuns < 0)
+    throw new Error('maxActiveRuns must be a non-negative integer');
   return {
     async check(input) {
       const refusal = await policy.check(input);
