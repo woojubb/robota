@@ -207,6 +207,25 @@ describe('run worker', () => {
     });
   });
 
+  it('fails a run asking for an answer with a state of several bytes per character past its bound', async () => {
+    const { ledger, project, ref, run } = await harness('run-hangulwait');
+    // 200K Hangul characters of state: about 600 KB, past the state bound of 512 KiB.
+    await run({
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async () => ({
+        action: { ask: 'tool' },
+        state: HANGUL.repeat(200 * 1024),
+        usage: { units: 6, detail: {}, status: 'reported' },
+      }),
+    });
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'failed',
+      error: { message: 'The run reported an outcome that could not be recorded' },
+      usage: { units: 6 },
+    });
+  });
+
   it('records a run whose outcome the link to the ledger refuses as too large as failed', async () => {
     const { ledger, project, ref, face, run } = await harness('run-toolargelink');
     let refused = 0;
