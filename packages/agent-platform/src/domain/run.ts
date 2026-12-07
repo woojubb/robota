@@ -160,7 +160,28 @@ export function answer(run: IRun, actionId: string, value: unknown, now: string)
   if (run.status !== 'requires_action' || run.action?.id !== actionId) return undefined;
   if (run.action.expiresAt < now) return undefined;
   const { action: _action, ...rest } = run;
-  return { ...rest, status: 'queued', answer: value };
+  return { ...rest, status: 'queued', queuedAt: now, answer: value };
+}
+
+/**
+ * A queued run no executor took in time fails as `unavailable`. One that never started cost nothing and
+ * may simply be submitted again; one queued again after an answer keeps what its earlier segments spent.
+ */
+export function abandon(run: IRun, now: string): IRun | undefined {
+  if (run.status !== 'queued') return undefined;
+  const { answer: _answer, state: _state, ...rest } = run;
+  return {
+    ...rest,
+    status: 'failed',
+    finishedAt: now,
+    error: {
+      code: 'unavailable',
+      message:
+        run.startedAt === undefined
+          ? 'No executor took this run in time; submit a new run to retry'
+          : 'No executor took the next segment of this run in time',
+    },
+  };
 }
 
 /** A waiting run whose action was not answered in time fails as `expired`. */

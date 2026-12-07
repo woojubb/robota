@@ -4,7 +4,7 @@ import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import type { IAdmissionPolicy } from '../application/ports.js';
 import { DomainError } from '../kernel/errors.js';
-import { STORAGES } from './storages.js';
+import { STORAGES, sqliteStorage } from './storages.js';
 
 async function refusal(promise: Promise<unknown>): Promise<string> {
   try {
@@ -30,6 +30,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     const ledger = new Ledger(storage, {
       clock,
       redispatchAfterMs: 30_000,
+      queueTimeoutMs: 300_000,
       actionTimeoutMs: 60_000,
       ...(options.admission ? { admission: options.admission } : {}),
     });
@@ -157,18 +158,55 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     const abandoned = { projectId: project.id, runId: 'run-abandoned' };
     await ledger.claim(abandoned, 'dead', 45_000);
     advance(10_000);
-    expect(await ledger.recover(10)).toEqual({ redispatch: [], interrupted: 0, expired: 0 });
+    expect(await ledger.recover(10)).toEqual({
+      redispatch: [],
+      interrupted: 0,
+      expired: 0,
+      abandoned: 0,
+    });
     advance(60_000);
     const recovered = await ledger.recover(10);
     expect(recovered).toEqual({
       redispatch: [{ projectId: project.id, runId: 'run-lostqueue' }],
       interrupted: 1,
       expired: 0,
+      abandoned: 0,
     });
     expect(await ledger.get(project.id, 'run-abandoned')).toMatchObject({
       status: 'failed',
       error: { code: 'interrupted' },
     });
+  });
+
+  it('fails a run no executor takes in time as unavailable, without counting it, and frees its slot', async () => {
+    const { ledger, project, admit, advance } = await setup({ limits: { maxConcurrentRuns: 1 } });
+    await admit('run-neverstarted');
+    advance(299_000);
+    expect((await ledger.recover(10)).redispatch).toHaveLength(1);
+    advance(2_000);
+    expect(await ledger.recover(10)).toEqual({
+      redispatch: [],
+      interrupted: 0,
+      expired: 0,
+      abandoned: 1,
+    });
+    expect(await ledger.get(project.id, 'run-neverstarted')).toMatchObject({
+      status: 'failed',
+      error: { code: 'unavailable' },
+    });
+    expect((await ledger.usage(project.id)).capabilities['c@1']).toBeUndefined();
+    expect((await ledger.readEvents(0, 100)).events.at(-1)).toMatchObject({
+      type: 'run.finished',
+      status: 'failed',
+    });
+    // The project's one slot is free again.
+    expect((await admit('run-nextone')).created).toBe(true);
+  });
+
+  it('refuses a queue timeout that would not outlast the redispatch delay', () => {
+    expect(
+      () => new Ledger(make(), { redispatchAfterMs: 60_000, queueTimeoutMs: 60_000 }),
+    ).toThrow();
   });
 
   it('logs every run once in order, with its usage on the finishing event', async () => {
@@ -327,6 +365,24 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
       expect((await ledger.readEvents(0, 100)).events.at(-1)?.usage?.units).toBe(150);
     });
 
+    it('ages an answered run from its answer, and keeps its usage when no executor takes it', async () => {
+      const { ledger, project, ref, run, advance } = await waiting();
+      advance(50_000);
+      await ledger.answer(project.id, ref.runId, run?.action?.id ?? '', { ok: true });
+      // Queued again just now: not yet lost, however old the run is.
+      expect((await ledger.recover(10)).redispatch).toEqual([]);
+      advance(301_000);
+      expect((await ledger.recover(10)).abandoned).toBe(1);
+      const failed = await ledger.get(project.id, ref.runId);
+      expect(failed).toMatchObject({
+        status: 'failed',
+        error: { code: 'unavailable' },
+        usage: { units: 100 },
+      });
+      expect(failed?.state).toBeUndefined();
+      expect((await ledger.usage(project.id)).capabilities['c@1']).toEqual({ units: 100, runs: 1 });
+    });
+
     it('applies the project limits again before a resumed segment', async () => {
       const { ledger, project, ref, run, admit } = await waiting();
       await admit('run-busy0001');
@@ -342,7 +398,12 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
       expect(await refusal(ledger.answer(project.id, ref.runId, run?.action?.id ?? '', {}))).toBe(
         'run_conflict',
       );
-      expect(await ledger.recover(10)).toEqual({ redispatch: [], interrupted: 0, expired: 1 });
+      expect(await ledger.recover(10)).toEqual({
+        redispatch: [],
+        interrupted: 0,
+        expired: 1,
+        abandoned: 0,
+      });
       const expired = await ledger.get(project.id, ref.runId);
       expect(expired).toMatchObject({ status: 'failed', error: { code: 'expired' } });
       expect(expired?.state).toBeUndefined();
@@ -497,5 +558,35 @@ describe.each(STORAGES)('run listing cursor over %s storage', (_name, make) => {
       before = page.next;
     } while (before);
     expect(seen.sort()).toEqual(ids);
+  });
+});
+
+describe('a run queued by the previous version during a deploy', () => {
+  it('is redispatched and timed out from its creation, since it has no queuedAt', async () => {
+    let now = new Date('2026-12-06T10:00:00.000Z');
+    const storage = sqliteStorage();
+    const clock = () => now;
+    const project = await new Directory(storage, clock).createProject('p');
+    const ledger = new Ledger(storage, {
+      clock,
+      redispatchAfterMs: 30_000,
+      queueTimeoutMs: 300_000,
+    });
+    const { queuedAt: _missing, ...legacy } = (
+      await ledger.admit({
+        projectId: project.id,
+        runId: 'run-oldqueued',
+        capability: 'c@1',
+        request: {},
+        requestDigest: 'd',
+      })
+    ).run;
+    await storage.transaction((tx) => tx.putRun(legacy as never));
+    now = new Date(now.getTime() + 60_000);
+    expect((await ledger.recover(10)).redispatch).toEqual([
+      { projectId: project.id, runId: 'run-oldqueued' },
+    ]);
+    now = new Date(now.getTime() + 300_000);
+    expect((await ledger.recover(10)).abandoned).toBe(1);
   });
 });

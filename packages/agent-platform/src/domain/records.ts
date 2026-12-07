@@ -45,6 +45,8 @@ export interface IRun {
   /** Digest of the normalized request; the same id with another request is a conflict. */
   requestDigest: string;
   createdAt: string;
+  /** When it last entered `queued`: on admission, and again on each answer. */
+  queuedAt: string;
   startedAt?: string;
   finishedAt?: string;
   result?: unknown;

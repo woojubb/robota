@@ -118,7 +118,7 @@ export class MemoryStorage implements IRecordStorage {
       queuedBefore: async (iso, limit) =>
         refs(
           all()
-            .filter((run) => run.status === 'queued' && run.createdAt < iso)
+            .filter((run) => run.status === 'queued' && run.queuedAt < iso)
             .sort(byCreated),
           limit,
         ),
