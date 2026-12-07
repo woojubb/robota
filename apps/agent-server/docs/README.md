@@ -22,7 +22,7 @@ The hosted server is `api.robota.io` (machines) and `console.robota.io` (people)
 - the `PlatformData` Durable Object, which holds the data;
 - the `Executor` containers, two named instances that run the runs.
 
-`../wrangler.jsonc` describes all three. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first.
+`../wrangler.jsonc` describes all three. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first. The image holds only the executor bundle (`src/executor-main.ts`).
 
 **What the deploy needs**
 
@@ -41,7 +41,7 @@ pnpm --filter robota-agent-server deploy:production
 2. Once the Worker is active, it replaces the containers one at a time.
 3. Each old container is sent SIGTERM and may take up to 15 minutes to exit before its replacement starts.
 
-A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. A deploy whose image is unchanged replaces no container.
+A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. A deploy that leaves the executor unchanged builds the same image and replaces no container; wrangler then prints `no changes` for the container application.
 
 **Check after deploying**
 

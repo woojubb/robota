@@ -1,40 +1,26 @@
 import {
   HttpDispatcher,
-  MAX_COMMAND_BYTES,
   createDataHost,
   deploymentRunCap,
-  createExecutorHost,
   createGatewayHost,
   createStandaloneHost,
   httpDataLink,
 } from '@robota-sdk/agent-platform';
-import { createNodeHttpEgress } from '@robota-sdk/agent-mcp/node';
-import { createNodeSqliteStorage, serveFetch } from '@robota-sdk/agent-platform/node';
+import { createNodeSqliteStorage } from '@robota-sdk/agent-platform/node';
 import {
-  agentRun,
   agentRunOffer,
-  agentTurn,
   agentTurnOffer,
-  fixtureAgentRun,
-  fixtureAgentTurn,
   createMcpConnectionKind,
   egressFetch,
-  mcpSignInExchange,
   mcpSignInOffer,
-  mcpTools,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota';
 
-import { readConfig, type IServerConfig } from './config.js';
-
-const report = (error: unknown, context: string): void => {
-  console.error(`${context} failed:`, error instanceof Error ? error.message : 'unknown error');
-};
+import type { IServerConfig } from './config.js';
+import { bindings, composeExecutor, mcpEgress } from './executor.js';
+import { report, serve, type IComposed } from './serve.js';
 
 const CONSOLE_TITLE = 'Robota Platform';
-
-// MCP servers are reached only through the Node egress, which refuses private destinations.
-const mcpEgress = () => createNodeHttpEgress();
 
 /**
  * Projects define MCP servers once and their agent runs name them; a server behind OAuth is signed in
@@ -61,32 +47,6 @@ const webhookFetch: typeof fetch = async (input, init) => {
   }
 };
 
-/**
- * The agent loop, the single model turn, the MCP tool listing and the sign-in exchange; the first two
- * on the provider or on their deterministic stand-ins.
- */
-function bindings(config: IServerConfig) {
-  const mcp = [mcpTools(mcpEgress), mcpSignInExchange(mcpEgress)];
-  if (config.executor === 'fixture')
-    return [
-      fixtureAgentRun(config.fixtureDelayMs),
-      fixtureAgentTurn(config.fixtureDelayMs),
-      ...mcp,
-    ];
-  const models = { models: config.models, defaultModel: config.defaultModel };
-  return [
-    agentRun({ ...models, provider: { ...config.provider, mcpEgress } }),
-    agentTurn({ ...models, provider: config.provider }),
-    ...mcp,
-  ];
-}
-
-/** The served handler, and for an executor what to finish before the process stops. */
-interface IComposed {
-  fetch: (req: Request) => Promise<Response>;
-  drain?: () => Promise<void>;
-}
-
 function compose(config: IServerConfig): IComposed {
   switch (config.role) {
     case 'data':
@@ -101,12 +61,7 @@ function compose(config: IServerConfig): IComposed {
         report,
       });
     case 'executor':
-      return createExecutorHost({
-        data: httpDataLink(config.dataUrl, config.dataToken),
-        dispatchTokens: config.dispatchTokens,
-        executors: bindings(config).map((binding) => binding.executor),
-        report,
-      });
+      return composeExecutor(config);
     case 'gateway': {
       const gateway = createGatewayHost({
         data: httpDataLink(config.dataUrl, config.dataToken),
@@ -153,40 +108,4 @@ function compose(config: IServerConfig): IComposed {
   }
 }
 
-/** Inside the fifteen minutes a host gives a stopping process, past the ten a segment may run. */
-const DRAIN_LIMIT_MS = 14 * 60_000;
-
-async function main(): Promise<void> {
-  const config = readConfig(process.env);
-  const host = compose(config);
-  const server = await serveFetch(host.fetch, {
-    port: config.port,
-    bind: config.bind,
-    // A data host takes whole commands, such as a run's outcome, which may exceed a public request.
-    ...(config.role === 'data' ? { maxBodyBytes: MAX_COMMAND_BYTES } : {}),
-  });
-  console.log(
-    `robota-agent-server role=${config.role} executor=${config.executor} port=${config.port}`,
-  );
-  let stopping = false;
-  const stop = (): void => {
-    if (stopping) return;
-    stopping = true;
-    // An executor first settles the segments it took, which end within their time limit; the listener
-    // stays open meanwhile so new dispatches get its refusal rather than a dropped connection.
-    setTimeout(() => process.exit(0), DRAIN_LIMIT_MS).unref();
-    void (host.drain?.() ?? Promise.resolve())
-      .catch((error: unknown) => report(error, 'drain'))
-      .finally(() => {
-        server.close(() => process.exit(0));
-        setTimeout(() => process.exit(0), 10_000).unref();
-      });
-  };
-  process.on('SIGTERM', stop);
-  process.on('SIGINT', stop);
-}
-
-main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : 'startup failed');
-  process.exit(1);
-});
+serve(compose);
