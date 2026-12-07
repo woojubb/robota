@@ -46,6 +46,7 @@ export class RunWorker {
     const controller = new AbortController();
     let lost = false;
     let cancelled = false;
+    let stepsRefused = false;
     const beat = setInterval(() => {
       void this.execution
         .heartbeat(ref, owner, leaseMs)
@@ -68,6 +69,13 @@ export class RunWorker {
         controller.abort();
         return false;
       } catch (error) {
+        if (isOversized(error)) {
+          // The ledger refuses these steps (too many or too large): carrying on would lose them unseen,
+          // so the segment stops and the run fails saying why.
+          stepsRefused = true;
+          controller.abort();
+          return false;
+        }
         // Progress is a view of the work, not the work: a failed delivery is reported and the run goes on.
         this.config.report?.(error, 'progress');
         return !controller.signal.aborted;
@@ -110,6 +118,13 @@ export class RunWorker {
     } finally {
       clearInterval(beat);
     }
+    if (stepsRefused) {
+      settlement = {
+        status: 'failed',
+        error: { code: 'failed', message: STEPS_REFUSED_MESSAGE },
+        usage: settlement.usage ?? UNKNOWN_USAGE,
+      };
+    }
     if (!lost) await this.settle(ref, settlement);
   }
 
@@ -125,10 +140,10 @@ export class RunWorker {
         return;
       } catch (error) {
         const refused = error instanceof DomainError && error.code !== 'internal';
-        if (refused && error.code === 'invalid_request' && !isFallback(settlement)) {
-          // The ledger refused what the executor reported (an outcome too large to store, or usage it
-          // cannot record); retrying cannot help, so record the run as failed instead of losing it to an
-          // interruption, keeping the reported usage when that part is recordable.
+        if (isOversized(error) && !isFallback(settlement)) {
+          // The ledger, or the link to it, refused what the executor reported (an outcome too large to
+          // carry or store, or usage it cannot record); retrying cannot help, so record the run as failed
+          // instead of losing it to an interruption, keeping the reported usage when that is recordable.
           this.config.report?.(error, 'settle');
           return this.settle(ref, {
             status: 'failed',
@@ -163,6 +178,15 @@ function describe(error: unknown): IRunError {
 }
 
 const FALLBACK_MESSAGE = 'The run reported an outcome that could not be recorded';
+const STEPS_REFUSED_MESSAGE = 'The run reported more steps, or larger ones, than a run may record';
+
+/** A refusal of what was reported, as opposed to a failure of getting it there. */
+function isOversized(error: unknown): boolean {
+  return (
+    error instanceof DomainError &&
+    (error.code === 'invalid_request' || error.code === 'payload_too_large')
+  );
+}
 
 /** The failure this worker records in place of a refused outcome; refusing it too would loop. */
 function isFallback(settlement: ISettlement): boolean {

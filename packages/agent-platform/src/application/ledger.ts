@@ -14,7 +14,7 @@ import {
   expire,
   heartbeat,
   interrupt,
-  isValidProgress,
+  measureProgress,
   isValidSettlement,
   progress,
   requestCancel,
@@ -293,9 +293,10 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       await this.transact(async (tx) => {
         const run = await tx.getRun(ref.projectId, ref.runId);
         if (!run) return undefined;
-        if (!isValidProgress(steps, run.steps?.length ?? 0))
-          throw new DomainError('invalid_request', 'Invalid or too many steps');
-        const next = progress(run, owner, steps);
+        const bytes = measureProgress(steps, run);
+        if (bytes === undefined)
+          throw new DomainError('invalid_request', 'The steps are malformed or pass a step bound');
+        const next = progress(run, owner, steps as unknown[], bytes);
         if (next) await tx.putRun(next);
         return next;
       }),

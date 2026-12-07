@@ -137,7 +137,7 @@ export const COMMANDS = {
   'intake.usage': op('intake', 'usage', { projectId: id }),
   'execution.claim': op('execution', 'claim', { ref, owner, leaseMs: ms }),
   'execution.heartbeat': op('execution', 'heartbeat', { ref, owner, leaseMs: ms }),
-  // Steps are bounded by a ledger rule (`isValidProgress`), like the settlement.
+  // Steps are bounded by a ledger rule (`measureProgress`), like the settlement.
   'execution.progress': op('execution', 'progress', { ref, owner, steps: z.array(z.unknown()) }),
   'execution.settle': op('execution', 'settle', { ref, owner, settlement }),
   'execution.connection': op('execution', 'connection', { ref, owner, name: label }),
