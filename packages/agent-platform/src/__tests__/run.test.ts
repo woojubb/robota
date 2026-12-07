@@ -15,6 +15,7 @@ const queued: IRun = {
   request: {},
   requestDigest: 'd',
   createdAt: T0,
+  queuedAt: T0,
 };
 const usage = { units: 7, detail: {}, status: 'reported' as const };
 

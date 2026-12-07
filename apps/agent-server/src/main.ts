@@ -1,5 +1,6 @@
 import {
   HttpDispatcher,
+  MAX_COMMAND_BYTES,
   createDataHost,
   deploymentRunCap,
   createExecutorHost,
@@ -143,7 +144,12 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
 
 async function main(): Promise<void> {
   const config = readConfig(process.env);
-  const server = await serveFetch(compose(config), { port: config.port, bind: config.bind });
+  const server = await serveFetch(compose(config), {
+    port: config.port,
+    bind: config.bind,
+    // A data host takes whole commands, such as a run's outcome, which may exceed a public request.
+    ...(config.role === 'data' ? { maxBodyBytes: MAX_COMMAND_BYTES } : {}),
+  });
   console.log(
     `robota-agent-server role=${config.role} executor=${config.executor} port=${config.port}`,
   );

@@ -147,7 +147,12 @@ export interface IRunExecution {
  * whose executor vanished, and runs whose caller never answered).
  */
 export interface IRunRecovery {
-  recover(limit: number): Promise<{ redispatch: IRunRef[]; interrupted: number; expired: number }>;
+  recover(limit: number): Promise<{
+    redispatch: IRunRef[];
+    interrupted: number;
+    expired: number;
+    abandoned: number;
+  }>;
 }
 
 /** The run event log, read in order: the export point for billing and analytics. */
