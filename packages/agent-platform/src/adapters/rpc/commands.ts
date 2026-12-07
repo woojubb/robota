@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type {
   IAccounts,
   IDirectory,
+  IKeyring,
   IRunEvents,
   IRunExecution,
   IRunIntake,
@@ -24,6 +25,7 @@ export interface ICommandTargets {
   recovery: IRunRecovery;
   events: IRunEvents;
   webhooks: IWebhooks;
+  keyring: IKeyring;
 }
 export type TFace = keyof ICommandTargets;
 
@@ -35,6 +37,7 @@ export const GATEWAY_FACES: readonly TFace[] = [
   'recovery',
   'events',
   'webhooks',
+  'keyring',
 ];
 export const EXECUTOR_FACES: readonly TFace[] = ['execution'];
 
@@ -109,6 +112,8 @@ export const COMMANDS = {
     next: label,
   }),
   'accounts.signUpOpen': op('accounts', 'signUpOpen'),
+  'keyring.state': op('keyring', 'state'),
+  'keyring.reseal': op('keyring', 'reseal'),
   'intake.admit': op('intake', 'admit', {
     input: z
       .object({

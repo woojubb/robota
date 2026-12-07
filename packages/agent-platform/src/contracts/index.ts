@@ -75,6 +75,17 @@ export interface ISessionView {
   signUp: boolean;
 }
 
+/**
+ * The stored values the deployment keyring sealed: the key that seals, and how many values each key
+ * sealed. A key may leave the keyring once it seals none.
+ */
+export interface IKeyringView {
+  sealingKey: string;
+  byKey: Record<string, number>;
+  /** After a reseal: how many values it moved to the sealing key. */
+  resealed?: number;
+}
+
 /** What a run consumed. `units` is the one number metered; `detail` is the capability's own breakdown. */
 export interface IUsage {
   units: number;

@@ -3,6 +3,7 @@ import { EXECUTOR_FACES, GATEWAY_FACES, type ICommandGrant } from '../adapters/r
 import { createCommandHandler } from '../adapters/rpc/server.js';
 import { Accounts } from '../application/accounts.js';
 import { Directory } from '../application/directory.js';
+import { Keyring } from '../application/keyring.js';
 import { Ledger } from '../application/ledger.js';
 import { Webhooks } from '../application/webhooks.js';
 import type {
@@ -81,6 +82,7 @@ export function createDataHost(options: IDataHostOptions): {
       recovery: ledger,
       events: ledger,
       webhooks,
+      keyring: new Keyring(options.storage, secretBox),
     },
     { grants, ...(options.report ? { report: options.report } : {}) },
   );
@@ -103,10 +105,13 @@ export function httpDataLink(
 
 /** The gateway of a split deployment: stateless, it reaches data through commands and runs through a dispatcher. */
 export function createGatewayHost(options: IGatewayOptions & { data: TDataLink }): IGatewayHost {
-  const { directory, intake, recovery, events, accounts, webhooks } = createCommandClients(
+  const { directory, intake, recovery, events, accounts, webhooks, keyring } = createCommandClients(
     options.data,
   );
-  return assembleGateway({ directory, intake, recovery, events, accounts, webhooks }, options);
+  return assembleGateway(
+    { directory, intake, recovery, events, accounts, webhooks, keyring },
+    options,
+  );
 }
 
 export type { TDataLink };

@@ -2,7 +2,13 @@
  * Driving interfaces: what hosts call. A data host serves them as commands, so the same interface is
  * implemented by the local objects and by their remote clients.
  */
-import type { IAccountView, IEventPage, ILimits, TAccountRole } from '../contracts/index.js';
+import type {
+  IAccountView,
+  IEventPage,
+  IKeyringView,
+  ILimits,
+  TAccountRole,
+} from '../contracts/index.js';
 import type {
   IApiKey,
   IConnectionAttention,
@@ -174,4 +180,14 @@ export interface IWebhooks {
   deleteWebhook(projectId: string): Promise<void>;
   /** Deliver to every webhook that is not pausing after a failure; how many events went out. */
   deliverDue(): Promise<number>;
+}
+
+/** The values the keyring sealed, for an operator rotating its keys. */
+export interface IKeyring {
+  state(): Promise<IKeyringView>;
+  /**
+   * Moves a batch of values another key sealed to the sealing key and reports what is left; called again
+   * until only the sealing key holds values.
+   */
+  reseal(): Promise<IKeyringView>;
 }
