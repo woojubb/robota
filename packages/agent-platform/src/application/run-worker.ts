@@ -12,6 +12,12 @@ export interface IRunWorkerConfig {
   heartbeatMs: number;
   /** Waits between attempts to record an outcome when the data host does not answer. */
   settleRetryDelaysMs?: readonly number[];
+  /**
+   * The longest one segment may run. Past it the segment is aborted and the run fails saying so, even if
+   * the capability ignores the abort, so nothing holds an executor or a lease forever. It must end well
+   * inside the time a host gives a stopping executor. Ten minutes by default.
+   */
+  segmentTimeoutMs?: number;
   report?: TReportError;
 }
 
@@ -82,9 +88,18 @@ export class RunWorker {
       }
     };
     let settlement: ISettlement;
+    let timedOut = false;
+    let giveUp: (() => void) | undefined;
+    const segmentMs = this.config.segmentTimeoutMs ?? SEGMENT_TIMEOUT_MS;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+      // A capability that ignores the abort is not waited for beyond a short grace.
+      setTimeout(() => giveUp?.(), ABORT_GRACE_MS);
+    }, segmentMs);
     try {
       // The request was normalized by this run's own capability, so it is the type its executor takes.
-      const outcome = await executor.execute(run.request as never, controller.signal, {
+      const working = executor.execute(run.request as never, controller.signal, {
         ...(run.state !== undefined ? { state: run.state } : {}),
         ...(run.answer !== undefined ? { answer: run.answer } : {}),
         run: ref,
@@ -98,6 +113,14 @@ export class RunWorker {
         saveConnectionSecrets: (name, secrets, since) =>
           this.execution.saveConnectionSecrets(ref, owner, name, secrets, since),
       });
+      // Once given up on, its late failure must not surface as an unhandled rejection.
+      working.catch(() => undefined);
+      const outcome = await Promise.race([
+        working,
+        new Promise<never>((_resolve, reject) => {
+          giveUp = () => reject(new ExecutionError('failed', SEGMENT_TIMEOUT_MESSAGE));
+        }),
+      ]);
       settlement =
         'action' in outcome
           ? {
@@ -116,7 +139,15 @@ export class RunWorker {
         usage: (error instanceof ExecutionError && error.usage) || UNKNOWN_USAGE,
       };
     } finally {
+      clearTimeout(deadline);
       clearInterval(beat);
+    }
+    if (timedOut && !cancelled) {
+      settlement = {
+        status: 'failed',
+        error: { code: 'failed', message: SEGMENT_TIMEOUT_MESSAGE },
+        usage: settlement.usage ?? UNKNOWN_USAGE,
+      };
     }
     if (stepsRefused) {
       settlement = {
@@ -178,6 +209,10 @@ function describe(error: unknown): IRunError {
 }
 
 const FALLBACK_MESSAGE = 'The run reported an outcome that could not be recorded';
+/** The default longest segment, and how long an aborted one may take to stop and report its usage. */
+const SEGMENT_TIMEOUT_MS = 10 * 60_000;
+const ABORT_GRACE_MS = 5_000;
+const SEGMENT_TIMEOUT_MESSAGE = 'The run took longer than one segment may run, and was stopped';
 const STEPS_REFUSED_MESSAGE = 'The run reported more steps, or larger ones, than a run may record';
 
 /** A refusal of what was reported, as opposed to a failure of getting it there. */
