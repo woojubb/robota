@@ -9,16 +9,27 @@ import { connectMcpServers, type IHostedTools } from '../mcp-tools.js';
 const CTX = { projectId: 'p_test', connections: [] };
 const usage = { promptTokens: 10, completionTokens: 5 };
 const signal = new AbortController().signal;
+const RUN = { projectId: 'p_test', runId: 'run-mcp-1' };
 
 /** A minimal MCP server behind fetch: initialize, tools/list and tools/call, with a bearer check. */
 function mcpServer(options: { token?: string; status?: number } = {}) {
-  const seen: { method: string; auth: string | null }[] = [];
+  const seen: {
+    method: string;
+    auth: string | null;
+    run: string | null;
+    project: string | null;
+  }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     if (options.status) return new Response('no', { status: options.status });
     if (request.method !== 'POST') return new Response(null, { status: 405 });
     const message = (await request.json()) as { id?: number; method: string; params?: any };
-    seen.push({ method: message.method, auth: request.headers.get('authorization') });
+    seen.push({
+      method: message.method,
+      auth: request.headers.get('authorization'),
+      run: request.headers.get('robota-run-id'),
+      project: request.headers.get('robota-project-id'),
+    });
     if (options.token && request.headers.get('authorization') !== `Bearer ${options.token}`)
       return new Response('unauthorized', { status: 401 });
     if (message.id === undefined) return new Response(null, { status: 202 });
@@ -96,6 +107,7 @@ describe('agent.run@1 MCP servers in the request', () => {
       { input: 'x', mcpServers: [server, server] },
       { input: 'x', mcpServers: [{ ...server, name: 'Shop' }] },
       { input: 'x', mcpServers: [{ ...server, headers }] },
+      { input: 'x', mcpServers: [{ ...server, headers: { 'robota-run-id': 'forged' } }] },
       { input: 'x', mcpServers: [{ ...server, requireApproval: 'sometimes' }] },
       {
         input: 'x',
@@ -187,6 +199,7 @@ describe('connecting to MCP servers', () => {
       ],
       createWebFetchEgress(server.fetch),
       signal,
+      RUN,
     );
     try {
       expect(hosted.tools.map((tool) => [tool.name, tool.server, tool.toolName])).toEqual([
@@ -198,6 +211,11 @@ describe('connecting to MCP servers', () => {
       });
       expect(await hosted.call('shop__delete_all', {}, signal)).toMatchObject({ isError: true });
       expect(server.seen.every((entry) => entry.auth === 'Bearer t0ken')).toBe(true);
+      // Every request, the tool call included, names the run and its project.
+      expect(server.seen.map((entry) => entry.method)).toContain('tools/call');
+      expect(
+        server.seen.every((entry) => entry.run === RUN.runId && entry.project === RUN.projectId),
+      ).toBe(true);
     } finally {
       await hosted.close();
     }
@@ -209,6 +227,7 @@ describe('connecting to MCP servers', () => {
         [{ name: 'shop', url: 'https://mcp.example/mcp', ...policy }],
         createWebFetchEgress(mcpServer().fetch),
         signal,
+        RUN,
       );
       await hosted.close();
       return hosted.tools.map((tool) => [tool.toolName, tool.requireApproval]);
@@ -240,6 +259,7 @@ describe('connecting to MCP servers', () => {
         ],
         createWebFetchEgress(server.fetch),
         signal,
+        RUN,
       ).catch((error: unknown) => error);
       expect(failure).toMatchObject({
         reason: 'agent.run/mcp-unavailable',
@@ -260,6 +280,7 @@ describe('connecting to MCP servers', () => {
       [{ name: 'shop', url: 'https://db.internal/mcp' }],
       refusing,
       signal,
+      RUN,
     ).catch((error: unknown) => error);
     expect(refused).toMatchObject({ reason: 'agent.run/mcp-refused' });
     expect(String((refused as Error).message)).not.toMatch(/db\.internal|10\.0\.3\.4/);
@@ -311,6 +332,7 @@ function context(overrides: Partial<IExecutionContext> = {}) {
   return {
     steps,
     context: {
+      run: RUN,
       connection: async () => undefined,
       report: async (batch: unknown[]) => (steps.push(...batch), true),
       ...overrides,

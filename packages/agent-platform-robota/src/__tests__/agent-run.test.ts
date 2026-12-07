@@ -136,6 +136,7 @@ function context(overrides: Partial<IExecutionContext> = {}) {
   return {
     steps,
     context: {
+      run: { projectId: 'p_test', runId: 'run-test' },
       connection: async () => undefined,
       report: async (batch: unknown[]) => (steps.push(...batch), true),
       ...overrides,

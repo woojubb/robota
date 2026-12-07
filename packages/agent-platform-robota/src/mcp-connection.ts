@@ -84,6 +84,15 @@ export const MAX_MCP_ALLOWED_TOOLS = 128;
 
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 
+/**
+ * Sent with every request to an MCP server: the run and project a call belongs to, so the server can
+ * tell, through its own records of the runs it started, on whose behalf it is asked. No stored or inline
+ * header may use these names.
+ */
+export const RUN_ID_HEADER = 'robota-run-id';
+export const PROJECT_ID_HEADER = 'robota-project-id';
+const RESERVED_HEADER_PREFIX = 'robota-';
+
 export function isHttpsUrl(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -101,6 +110,11 @@ export function checkMcpHeaders(headers: Record<string, string>, root: string): 
   for (const name of names) {
     if (!HEADER_NAME.test(name))
       throw new DomainError('invalid_request', `${root}.${name}: a header name`);
+    if (name.toLowerCase().startsWith(RESERVED_HEADER_PREFIX))
+      throw new DomainError(
+        'invalid_request',
+        `${root}.${name}: robota- headers are the platform's`,
+      );
     if (headers[name]!.length > 4_096)
       throw new DomainError('invalid_request', `${root}.${name}: at most 4096 characters`);
   }

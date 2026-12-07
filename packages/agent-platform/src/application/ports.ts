@@ -163,6 +163,8 @@ export class ExecutionError extends Error {
 
 /** What a segment starts from, and how it reports progress. */
 export interface IExecutionContext {
+  /** The run this segment belongs to, for an executor to name when it calls services on the run's behalf. */
+  run: IRunRef;
   /**
    * Where this segment resumes: the state the previous segment saved when it asked its caller for an
    * answer, or, on a run's first segment, the state of the run it continues (`previousRunId`).
