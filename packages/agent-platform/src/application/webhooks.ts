@@ -51,6 +51,7 @@ export interface IWebhooksOptions {
 export class Webhooks implements IWebhooks {
   private readonly clock: TClock;
   private readonly inFlight = new Set<string>();
+  private readonly again = new Set<string>();
 
   constructor(
     private readonly storage: IRecordStorage,
@@ -144,18 +145,24 @@ export class Webhooks implements IWebhooks {
   }
 
   private async deliver(projectId: string): Promise<number> {
-    if (this.inFlight.has(projectId)) return 0;
+    if (this.inFlight.has(projectId)) {
+      // Events logged while a pass runs are sent by that pass once it finds itself asked again.
+      this.again.add(projectId);
+      return 0;
+    }
     this.inFlight.add(projectId);
     try {
       let delivered = 0;
       for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
+        this.again.delete(projectId);
         const sent = await this.deliverBatch(projectId);
-        if (sent === undefined) break;
-        delivered += sent;
+        if (sent === undefined && !this.again.has(projectId)) break;
+        delivered += sent ?? 0;
       }
       return delivered;
     } finally {
       this.inFlight.delete(projectId);
+      this.again.delete(projectId);
     }
   }
 
@@ -169,33 +176,48 @@ export class Webhooks implements IWebhooks {
       if (!webhook) return undefined;
       if (webhook.nextAttemptAt !== undefined && webhook.nextAttemptAt > now.toISOString())
         return undefined;
-      return { webhook, events: await tx.readProjectEvents(projectId, webhook.after, BATCH) };
+      const events = await tx.readProjectEvents(projectId, webhook.after, BATCH);
+      // A short read holds every event of the project up to the end of the log, so the cursor may
+      // move past the other projects' events too; a quiet project then never rereads a busy log.
+      const last = events.length < BATCH ? await tx.lastEventSeq() : events.at(-1)!.seq;
+      if (events.length === 0) {
+        if (last > webhook.after) await tx.putWebhook({ ...webhook, after: last });
+        return undefined;
+      }
+      return { webhook, events, last };
     });
-    if (!found || found.events.length === 0) return undefined;
-    const { webhook, events } = found;
+    if (!found) return undefined;
+    const { webhook, events, last } = found;
     const wanted = events.filter((event) => webhook.events.includes(event.type));
-    const last = events.at(-1)!.seq;
     let error: string | undefined;
     if (wanted.length > 0) {
-      const { secret } = await secretBox.open(webhook.sealedSecret, webhookBinding(projectId));
-      const body = JSON.stringify({ projectId, events: wanted });
-      const t = Math.floor(now.getTime() / 1000);
-      const signature = await hmacSign(secret!, `${t}.${body}`);
+      let signed: { body: string; signature: string } | undefined;
       try {
-        const response = await send(webhook.url, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            [WEBHOOK_SIGNATURE_HEADER]: `t=${t},v1=${signature}`,
-          },
-          body,
-          redirect: 'manual',
-          signal: AbortSignal.timeout(TIMEOUT_MS),
-        });
-        await response.body?.cancel().catch(() => undefined);
-        if (response.status < 200 || response.status >= 300) error = `HTTP ${response.status}`;
+        const opened = await secretBox.open(webhook.sealedSecret, webhookBinding(projectId));
+        const body = JSON.stringify({ projectId, events: wanted });
+        const t = Math.floor(now.getTime() / 1000);
+        signed = { body, signature: `t=${t},v1=${await hmacSign(opened.secret!, `${t}.${body}`)}` };
       } catch {
-        error = 'The receiver could not be reached';
+        // A secret that no longer opens (its key retired) pauses like a failing receiver.
+        error = 'The signing secret could not be opened';
+      }
+      if (signed) {
+        try {
+          const response = await send(webhook.url, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              [WEBHOOK_SIGNATURE_HEADER]: signed.signature,
+            },
+            body: signed.body,
+            redirect: 'manual',
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+          });
+          await response.body?.cancel().catch(() => undefined);
+          if (response.status < 200 || response.status >= 300) error = `HTTP ${response.status}`;
+        } catch {
+          error = 'The receiver could not be reached';
+        }
       }
     }
     const at = this.clock().toISOString();

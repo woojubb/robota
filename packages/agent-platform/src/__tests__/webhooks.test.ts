@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { MemoryStorage } from '../adapters/storage/memory.js';
 import { Directory } from '../application/directory.js';
 import { Webhooks, WEBHOOK_SIGNATURE_HEADER } from '../application/webhooks.js';
 import { PlatformApiError } from '../client/client.js';
@@ -8,6 +7,7 @@ import { verifyWebhookSignature } from '../client/webhook.js';
 import type { IRunEvent } from '../contracts/index.js';
 import { createSecretBox } from '../kernel/secret-box.js';
 import { startHarness, TEST_KEYRING, type IHarness } from './helpers.js';
+import { STORAGES } from './storages.js';
 import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEchoBinding } from './toy.js';
 
 interface IDelivery {
@@ -152,11 +152,11 @@ describe('project webhooks through the gateway', () => {
   });
 });
 
-describe('webhook delivery', () => {
+describe.each(STORAGES)('webhook delivery over %s storage', (_name, make) => {
   function setup() {
     let now = new Date('2026-12-07T00:00:00.000Z');
     const clock = () => now;
-    const storage = new MemoryStorage();
+    const storage = make();
     const hook = receiver();
     const webhooks = new Webhooks(storage, {
       secretBox: createSecretBox(TEST_KEYRING),
@@ -255,6 +255,41 @@ describe('webhook delivery', () => {
     await log(project.id, 'run.finished', 'r3');
     expect(await webhooks.deliverDue()).toBe(0);
     expect(hook.deliveries).toHaveLength(2);
+  });
+
+  it('moves past other projects while its own is quiet, so it never rereads a busy log', async () => {
+    const { webhooks, directory, log, storage } = setup();
+    const quiet = await directory.createProject('quiet');
+    const busy = await directory.createProject('busy');
+    await webhooks.putWebhook(quiet.id, { url: 'https://receiver.test/' });
+    for (let i = 0; i < 3; i += 1) await log(busy.id, 'run.finished', `b${i}`);
+    expect(await webhooks.deliverDue()).toBe(0);
+    const [stored, end] = await storage.transaction(async (tx) => [
+      await tx.getWebhook(quiet.id),
+      await tx.lastEventSeq(),
+    ]);
+    expect(stored?.after).toBe(end);
+  });
+
+  it('pauses, like a failing receiver, when its secret no longer opens', async () => {
+    const { directory, hook, log, storage } = setup();
+    const project = await directory.createProject('p');
+    const sealedElsewhere = new Webhooks(storage, {
+      secretBox: createSecretBox(`old:${btoa('o'.repeat(32))}`),
+      send: hook.send,
+    });
+    await sealedElsewhere.putWebhook(project.id, { url: 'https://receiver.test/' });
+    await log(project.id, 'run.finished', 'r1');
+    const current = new Webhooks(storage, {
+      secretBox: createSecretBox(TEST_KEYRING),
+      send: hook.send,
+    });
+    expect(await current.deliverDue()).toBe(0);
+    expect(hook.deliveries).toHaveLength(0);
+    expect(await current.getWebhook(project.id)).toMatchObject({
+      failures: 1,
+      lastError: 'The signing secret could not be opened',
+    });
   });
 });
 

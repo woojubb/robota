@@ -251,7 +251,7 @@ export class SqliteStorage implements IRecordStorage {
         sql.run('DELETE FROM webhooks WHERE project_id = ?', projectId),
       listWebhooks: async () =>
         many<IWebhook>(sql.all('SELECT body FROM webhooks ORDER BY project_id')),
-      // Events after a webhook's cursor are few, so filtering the recent tail by project is enough.
+      // A webhook's cursor follows the end of the log, so filtering the rows after it by project is enough.
       readProjectEvents: async (projectId, after, limit) =>
         sql
           .all(

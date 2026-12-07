@@ -5,7 +5,7 @@
 import { PlatformApiError } from '../../client/client.js';
 import type { IProjectView, IWebhookView } from '../../contracts/index.js';
 import { copyable, el, field, formatDate } from '../dom.js';
-import { client, guard, navigate, state } from '../state.js';
+import { client, guard, navigate, say, state } from '../state.js';
 
 const EVENT_TYPES = ['run.waiting', 'run.finished', 'run.answered', 'run.started', 'run.admitted'];
 
@@ -62,9 +62,13 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
         .map((box) => box.querySelector('input')!)
         .filter((input) => input.checked)
         .map((input) => input.value);
+      if (events.length === 0) {
+        say('Choose at least one event', true);
+        return;
+      }
       const saved = await client.putWebhook(project.id, {
         url: url.value.trim(),
-        ...(events.length > 0 ? { events } : {}),
+        events,
         ...(rotateSecret ? { rotateSecret } : {}),
       });
       state.issuedSecret = saved.secret;
