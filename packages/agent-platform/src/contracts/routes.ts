@@ -60,6 +60,8 @@ export const MANAGEMENT_ROUTES = {
   eventList: route('GET', '/v1/events', 'operator'),
   keyringGet: route('GET', '/v1/keyring', 'operator'),
   keyringReseal: route('POST', '/v1/keyring/reseal', 'operator'),
+  backupExport: route('GET', '/v1/backup', 'operator'),
+  backupRestore: route('POST', '/v1/backup/restore', 'operator'),
 } as const satisfies Record<string, IRoute>;
 
 /** What a project's backend calls with its key. */
