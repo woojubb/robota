@@ -16,6 +16,7 @@ import {
 import { MAX_TOOL_OUTPUT_CHARS } from './agent-run.js';
 import {
   MCP_TOOLS,
+  needsApproval,
   resolveMcpConnections,
   type IAgentMcpServer,
   type IMcpToolsRequest,
@@ -120,7 +121,7 @@ export async function connectMcpServers(
           toolName: tool.name,
           description: (tool.description ?? `${tool.name} on ${server.name}`).slice(0, 1_024),
           parameters: { type: 'object', ...(tool.inputSchema as Record<string, unknown>) },
-          requireApproval: server.requireApproval === 'always',
+          requireApproval: needsApproval(server, tool.name, tool.annotations),
         });
       }
     }

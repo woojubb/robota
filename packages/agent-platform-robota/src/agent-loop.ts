@@ -260,7 +260,7 @@ async function resultsInCallOrder(
       const args = parseArguments(call.arguments) ?? {};
       const outcome = given.approve
         ? await callHosted(hosted, call.name, args, signal)
-        : declined();
+        : declined(given.reason);
       const result = { toolCallId: call.id, name: call.name, content: outcome.content };
       out.push({ role: 'tool', ...result });
       steps.push(resultStep(result, outcome.isError, server, outcome.text));
@@ -298,8 +298,10 @@ async function callHosted(
   return { content: isError ? `Error: ${text}` : text, text, isError };
 }
 
-function declined(): { content: string; text: string; isError: boolean } {
-  const text = 'The caller declined this call. Nothing was done.';
+function declined(reason?: string): { content: string; text: string; isError: boolean } {
+  const text = reason
+    ? `The caller declined this call: ${reason} Nothing was done.`
+    : 'The caller declined this call. Nothing was done.';
   return { content: `Error: ${text}`, text, isError: true };
 }
 

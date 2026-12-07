@@ -9,11 +9,14 @@ import {
 } from '@robota-sdk/agent-platform';
 
 /**
- * The `mcp` connection kind: a remote MCP server (Streamable HTTP) a project defines once and its agent
- * runs use by name. The address, the allowed tools and the approval mode are public; the headers that
- * carry the server's credential are the connection's secrets, so they are never shown again and never
- * travel in a run's request.
+ * Which calls on an MCP server wait for the caller's approval, judged from what the server declares about
+ * each tool: `destructive` (the default) asks for tools that may destroy or overwrite, `changes` for every
+ * tool not declared read-only, `always` for every call and `never` for none. A tool that declares nothing
+ * counts as one that changes and may destroy, as MCP defines it.
  */
+export const APPROVAL_MODES = ['destructive', 'changes', 'always', 'never'] as const;
+export type TApprovalMode = (typeof APPROVAL_MODES)[number];
+
 /**
  * A remote MCP server (Streamable HTTP) whose tools the agent may use. `headers` carry its credential;
  * they are stored with the run and never shown. The agent sees each tool as `<name>__<tool>`.
@@ -24,8 +27,55 @@ export interface IAgentMcpServer {
   headers?: Record<string, string>;
   /** Only these of the server's tools; all of them when absent. */
   allowedTools?: string[];
-  /** `always`: each call waits for the caller to approve it. `never` (default): calls run at once. */
-  requireApproval?: 'always' | 'never';
+  requireApproval?: TApprovalMode;
+  /** Tools that always wait for approval, whatever the mode and the server's declarations. */
+  requireApprovalFor?: string[];
+  /** Tools that never wait for approval, whatever the mode and the server's declarations. */
+  skipApprovalFor?: string[];
+}
+
+/** What a server declares about a tool's effect, as far as approval needs it. */
+export interface IToolEffectHints {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+}
+
+/**
+ * Whether a call to `tool` waits for approval. The project's own lists win over the mode, and the mode
+ * reads the server's hints, which are the server's claims about its own tools.
+ */
+export function needsApproval(
+  server: Pick<IAgentMcpServer, 'requireApproval' | 'requireApprovalFor' | 'skipApprovalFor'>,
+  tool: string,
+  hints: IToolEffectHints | undefined,
+): boolean {
+  if (server.requireApprovalFor?.includes(tool)) return true;
+  if (server.skipApprovalFor?.includes(tool)) return false;
+  const readOnly = hints?.readOnlyHint === true;
+  switch (server.requireApproval ?? 'destructive') {
+    case 'never':
+      return false;
+    case 'always':
+      return true;
+    case 'changes':
+      return !readOnly;
+    case 'destructive':
+      return !readOnly && hints?.destructiveHint !== false;
+  }
+}
+
+/** Refuses a tool named in both approval lists, where neither list could win. */
+export function checkApprovalLists(
+  server: Pick<IAgentMcpServer, 'requireApprovalFor' | 'skipApprovalFor'>,
+  root: string,
+): void {
+  const both = server.requireApprovalFor?.find((tool) => server.skipApprovalFor?.includes(tool));
+  if (both !== undefined) {
+    throw new DomainError(
+      'invalid_request',
+      `${root}: "${both}" cannot both require and skip approval`,
+    );
+  }
 }
 
 export const MCP_CONNECTION_KIND = 'mcp';
@@ -56,7 +106,7 @@ export function checkMcpHeaders(headers: Record<string, string>, root: string): 
   }
 }
 
-function allowedToolsOf(value: unknown): string[] | undefined {
+function toolListOf(value: unknown, field: string): string[] | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const list =
     typeof value === 'string'
@@ -72,7 +122,7 @@ function allowedToolsOf(value: unknown): string[] | undefined {
   ) {
     throw new DomainError(
       'invalid_request',
-      `config.allowedTools: at most ${MAX_MCP_ALLOWED_TOOLS} tool names`,
+      `config.${field}: at most ${MAX_MCP_ALLOWED_TOOLS} tool names`,
     );
   }
   return list.length > 0 ? [...new Set(list as string[])] : undefined;
@@ -102,8 +152,20 @@ export const mcpConnectionKind: IConnectionKind = {
         key: 'requireApproval',
         label: 'Approval',
         type: 'choice',
-        choices: ['never', 'always'],
-        help: 'With always, the run asks its caller to approve each call before it is made.',
+        choices: [...APPROVAL_MODES],
+        help: 'Which calls wait for the caller to approve them: destructive asks for tools that may destroy or overwrite, changes for every tool not declared read-only, always for every call, never for none. A tool that declares nothing counts as destructive.',
+      },
+      {
+        key: 'requireApprovalFor',
+        label: 'Always ask for',
+        type: 'list',
+        help: 'Tools that always wait for approval, whatever the server declares.',
+      },
+      {
+        key: 'skipApprovalFor',
+        label: 'Never ask for',
+        type: 'list',
+        help: 'Tools that never wait for approval, whatever the server declares.',
       },
     ],
     secrets: {
@@ -113,21 +175,35 @@ export const mcpConnectionKind: IConnectionKind = {
     },
   }),
   normalize(config, secrets) {
-    const known = new Set(['url', 'allowedTools', 'requireApproval']);
+    const known = new Set([
+      'url',
+      'allowedTools',
+      'requireApproval',
+      'requireApprovalFor',
+      'skipApprovalFor',
+    ]);
     const extra = Object.keys(config).find((key) => !known.has(key));
     if (extra) throw new DomainError('invalid_request', `config.${extra}: not a field of mcp`);
     if (!isHttpsUrl(config.url))
       throw new DomainError('invalid_request', 'config.url: an https URL');
-    const approval = config.requireApproval ?? 'never';
-    if (approval !== 'never' && approval !== 'always')
-      throw new DomainError('invalid_request', 'config.requireApproval: never or always');
-    const allowedTools = allowedToolsOf(config.allowedTools);
+    const approval = config.requireApproval ?? 'destructive';
+    if (!(APPROVAL_MODES as readonly unknown[]).includes(approval))
+      throw new DomainError(
+        'invalid_request',
+        `config.requireApproval: ${APPROVAL_MODES.join(', ')}`,
+      );
+    const allowedTools = toolListOf(config.allowedTools, 'allowedTools');
+    const requireApprovalFor = toolListOf(config.requireApprovalFor, 'requireApprovalFor');
+    const skipApprovalFor = toolListOf(config.skipApprovalFor, 'skipApprovalFor');
+    checkApprovalLists({ requireApprovalFor, skipApprovalFor }, 'config');
     if (secrets) checkMcpHeaders(secrets, 'secrets');
     return {
       config: {
         url: config.url,
         requireApproval: approval,
         ...(allowedTools ? { allowedTools } : {}),
+        ...(requireApprovalFor ? { requireApprovalFor } : {}),
+        ...(skipApprovalFor ? { skipApprovalFor } : {}),
       },
       ...(secrets ? { secrets } : {}),
     };
@@ -136,17 +212,16 @@ export const mcpConnectionKind: IConnectionKind = {
 
 /** The MCP server a stored `mcp` connection describes, as an agent run connects to it. */
 export function mcpServerOf(connection: IConnectionSecret): IAgentMcpServer {
-  const { url, allowedTools, requireApproval } = connection.config as {
-    url: string;
-    allowedTools?: string[];
-    requireApproval?: 'always' | 'never';
-  };
+  const { url, allowedTools, requireApproval, requireApprovalFor, skipApprovalFor } =
+    connection.config as Omit<IAgentMcpServer, 'name' | 'headers'>;
   return {
     name: connection.name,
     url,
     ...(Object.keys(connection.secrets).length > 0 ? { headers: connection.secrets } : {}),
     ...(allowedTools ? { allowedTools } : {}),
     ...(requireApproval ? { requireApproval } : {}),
+    ...(requireApprovalFor ? { requireApprovalFor } : {}),
+    ...(skipApprovalFor ? { skipApprovalFor } : {}),
   };
 }
 

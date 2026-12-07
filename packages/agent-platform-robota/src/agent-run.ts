@@ -2,7 +2,9 @@ import { DomainError, type ICapability, type ICapabilityOffer } from '@robota-sd
 import { z } from 'zod';
 
 import {
+  APPROVAL_MODES,
   MCP_CONNECTION_KIND,
+  checkApprovalLists,
   checkMcpConnections,
   checkMcpHeaders,
   isHttpsUrl,
@@ -83,7 +85,12 @@ export type IAgentToolResult =
       /** The tool failed; the output says why, and the agent may try another way. */
       isError?: boolean;
     }
-  | { toolCallId: string; approve: boolean };
+  | {
+      toolCallId: string;
+      approve: boolean;
+      /** Why a call was declined, which the agent reads; only with `approve: false`. */
+      reason?: string;
+    };
 
 /** The caller's answer: one result for every tool call the run asked, by id. */
 export interface IAgentRunAnswer {
@@ -116,19 +123,24 @@ export interface IAgentRunResult {
   modelCalls: number;
 }
 
+export const MAX_DECLINE_REASON_CHARS = 500;
 const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const SERVER_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 const serverName = z
   .string()
   .regex(SERVER_NAME, 'a lowercase letter, then lowercase letters, digits or -, at most 32');
 
+const toolList = z.array(z.string().min(1).max(128)).min(1).max(128).optional();
+
 const mcpServerSchema = z
   .object({
     name: serverName,
     url: z.string().refine(isHttpsUrl, 'an https URL'),
     headers: z.record(z.string(), z.string()).optional(),
-    allowedTools: z.array(z.string().min(1).max(128)).min(1).max(128).optional(),
-    requireApproval: z.enum(['always', 'never']).optional(),
+    allowedTools: toolList,
+    requireApproval: z.enum(APPROVAL_MODES).optional(),
+    requireApprovalFor: toolList,
+    skipApprovalFor: toolList,
   })
   .strict();
 
@@ -199,7 +211,16 @@ const answerSchema = z
               isError: z.boolean().optional(),
             })
             .strict(),
-          z.object({ toolCallId: z.string().min(1).max(128), approve: z.boolean() }).strict(),
+          z
+            .object({
+              toolCallId: z.string().min(1).max(128),
+              approve: z.boolean(),
+              reason: z.string().min(1).max(MAX_DECLINE_REASON_CHARS).optional(),
+            })
+            .strict()
+            .refine((result) => result.approve === false || result.reason === undefined, {
+              message: 'a reason goes with a declined call only',
+            }),
         ]),
       )
       .min(1),
@@ -242,10 +263,10 @@ export function createAgentRunCapability(
       if (!parsed.success) refuse(parsed.error.issues[0], '');
       const mcpServers = parsed.data.mcpServers ?? [];
       const connections = parsed.data.connections ?? [];
-      mcpServers.forEach(
-        (server, index) =>
-          server.headers && checkMcpHeaders(server.headers, `mcpServers.${index}.headers`),
-      );
+      mcpServers.forEach((server, index) => {
+        if (server.headers) checkMcpHeaders(server.headers, `mcpServers.${index}.headers`);
+        checkApprovalLists(server, `mcpServers.${index}`);
+      });
       if (mcpServers.length + connections.length > MAX_MCP_SERVERS)
         throw new DomainError('invalid_request', `at most ${MAX_MCP_SERVERS} MCP servers in all`);
       const clash = connections.find((name) => mcpServers.some((server) => server.name === name));
