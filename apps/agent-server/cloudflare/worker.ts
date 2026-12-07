@@ -5,7 +5,12 @@
  * handler, presenting the executor token, so it can claim and settle runs but read nothing else.
  */
 import { Container, getContainer } from '@cloudflare/containers';
-import { HttpDispatcher, createGatewayHost, httpDataLink } from '@robota-sdk/agent-platform';
+import {
+  HttpDispatcher,
+  createGatewayHost,
+  deploymentRunCap,
+  httpDataLink,
+} from '@robota-sdk/agent-platform';
 import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-platform/cloudflare';
 import {
   agentRunOffer,
@@ -37,6 +42,8 @@ export interface IEnv {
   SIGN_UP?: string;
   /** The keyring sealing connection secrets (`id:base64key`, comma-separated, the last one seals). */
   CONNECTION_KEYS?: string;
+  /** Runs queued or running at once across every project; 16 when unset. */
+  MAX_ACTIVE_RUNS?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -96,12 +103,19 @@ export class PlatformData extends DurableObject<IEnv> {
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
+      // One executor serves every tenant, so no tenant may take all of it.
+      admission: deploymentRunCap(Number(env.MAX_ACTIVE_RUNS ?? 16)),
       report,
     });
   }
 
   override fetch(request: Request): Promise<Response> {
     return this.host.fetch(request);
+  }
+
+  /** Bytes the object's database uses, against the platform's per-object storage limit. */
+  databaseSize(): number {
+    return this.ctx.storage.sql.databaseSize;
   }
 }
 
@@ -175,11 +189,23 @@ export default {
     const role = roleOf(request, env);
     return role ? gateway(env, ctx, role).fetch(request) : refuse(404, 'not_found', 'Unknown host');
   },
-  scheduled: (_controller, env, ctx) => {
+  scheduled: (controller, env, ctx) => {
+    // What the sweep recovered is the platform's health signal; a quiet minute logs nothing.
     ctx.waitUntil(
       gateway(env, ctx, 'all')
         .sweep()
+        .then((swept) => {
+          if (Object.values(swept).some((count) => count > 0))
+            console.log(JSON.stringify({ signal: 'platform.sweep', ...swept }));
+        })
         .catch((error: unknown) => report(error, 'recovery')),
     );
+    if (new Date(controller.scheduledTime).getUTCMinutes() === 0)
+      ctx.waitUntil(
+        dataObject(env)
+          .databaseSize()
+          .then((bytes) => console.log(JSON.stringify({ signal: 'platform.data', bytes })))
+          .catch((error: unknown) => report(error, 'size')),
+      );
   },
 } satisfies ExportedHandler<IEnv>;

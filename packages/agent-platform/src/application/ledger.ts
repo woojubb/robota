@@ -8,12 +8,13 @@ import {
   type IRunRef,
 } from '../domain/records.js';
 import {
+  abandon,
   answer,
   claim,
   expire,
   heartbeat,
   interrupt,
-  isValidProgress,
+  measureProgress,
   isValidSettlement,
   progress,
   requestCancel,
@@ -51,8 +52,13 @@ function guardLease(owner: string, leaseMs: number): void {
 
 export interface ILedgerOptions {
   clock?: TClock;
-  /** A queued run older than this was probably never dispatched and is dispatched again. */
+  /** A run queued longer than this was probably never dispatched and is dispatched again. */
   redispatchAfterMs?: number;
+  /**
+   * A run queued longer than this fails as `unavailable`, so a project's slot is not held forever when no
+   * executor serves. It must outlast an executor's drain plus the redispatch delay.
+   */
+  queueTimeoutMs?: number;
   /** How long a run waits for its caller's answer before it fails as `expired`. */
   actionTimeoutMs?: number;
   admission?: IAdmissionPolicy;
@@ -69,6 +75,7 @@ export interface ILedgerOptions {
 export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEvents {
   private readonly clock: TClock;
   private readonly redispatchAfterMs: number;
+  private readonly queueTimeoutMs: number;
   private readonly actionTimeoutMs: number;
   private readonly admission: IAdmissionPolicy;
   private readonly secretBox: ISecretBox | undefined;
@@ -82,6 +89,9 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   ) {
     this.clock = options.clock ?? systemClock;
     this.redispatchAfterMs = options.redispatchAfterMs ?? 60_000;
+    this.queueTimeoutMs = options.queueTimeoutMs ?? 30 * 60_000;
+    if (this.queueTimeoutMs <= this.redispatchAfterMs)
+      throw new Error('queueTimeoutMs must exceed redispatchAfterMs');
     this.actionTimeoutMs = options.actionTimeoutMs ?? 15 * 60_000;
     this.admission = options.admission ?? projectLimitsPolicy;
     this.secretBox = options.secretBox;
@@ -154,6 +164,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         request: input.request,
         requestDigest: input.requestDigest,
         createdAt: now,
+        queuedAt: now,
         // The continued run's state is copied, so this run does not depend on it staying around.
         ...(previous ? { previousRunId: previous.id, state: previous.state } : {}),
       };
@@ -282,9 +293,10 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       await this.transact(async (tx) => {
         const run = await tx.getRun(ref.projectId, ref.runId);
         if (!run) return undefined;
-        if (!isValidProgress(steps, run.steps?.length ?? 0))
-          throw new DomainError('invalid_request', 'Invalid or too many steps');
-        const next = progress(run, owner, steps);
+        const bytes = measureProgress(steps, run);
+        if (bytes === undefined)
+          throw new DomainError('invalid_request', 'The steps are malformed or pass a step bound');
+        const next = progress(run, owner, steps as unknown[], bytes);
         if (next) await tx.putRun(next);
         return next;
       }),
@@ -451,9 +463,22 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
 
   async recover(
     limit: number,
-  ): Promise<{ redispatch: IRunRef[]; interrupted: number; expired: number }> {
+  ): Promise<{ redispatch: IRunRef[]; interrupted: number; expired: number; abandoned: number }> {
     const now = this.clock().toISOString();
-    const { redispatch, interrupted, expired } = await this.transact(async (tx) => {
+    const { redispatch, interrupted, expired, abandoned } = await this.transact(async (tx) => {
+      const abandoned: IRun[] = [];
+      // Abandoned first, so nothing about to fail is dispatched again in the same sweep.
+      for (const ref of await tx.queuedBefore(addMs(now, -this.queueTimeoutMs), limit)) {
+        const run = await tx.getRun(ref.projectId, ref.runId);
+        const next = run && abandon(run, now);
+        if (!next) continue;
+        // A run that never started is not counted, as when it is cancelled before starting.
+        if (next.startedAt === undefined) {
+          await tx.putRun(next);
+          await tx.appendEvent(event('run.finished', next, now));
+          abandoned.push(next);
+        } else abandoned.push(await this.finish(tx, next, now, 0));
+      }
       const redispatch = await tx.queuedBefore(addMs(now, -this.redispatchAfterMs), limit);
       const interrupted: IRun[] = [];
       for (const ref of await tx.leaseExpiredBefore(now, limit)) {
@@ -467,10 +492,15 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         const next = run && expire(run, now);
         if (next) expired.push(await this.finish(tx, next, now, 0));
       }
-      return { redispatch, interrupted, expired };
+      return { redispatch, interrupted, expired, abandoned };
     });
-    for (const run of [...interrupted, ...expired]) this.changed(run);
-    return { redispatch, interrupted: interrupted.length, expired: expired.length };
+    for (const run of [...abandoned, ...interrupted, ...expired]) this.changed(run);
+    return {
+      redispatch,
+      interrupted: interrupted.length,
+      expired: expired.length,
+      abandoned: abandoned.length,
+    };
   }
 
   async readEvents(after: number, limit: number) {

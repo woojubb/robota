@@ -42,7 +42,7 @@ export {
 } from './domain/records.js';
 export { UNKNOWN_USAGE, type ISettlement } from './domain/run.js';
 
-export { projectLimitsPolicy } from './application/admission.js';
+export { deploymentRunCap, projectLimitsPolicy } from './application/admission.js';
 export { KeyAuthenticator, createRouteAuthorizer, isAdmin } from './application/authenticator.js';
 export { Accounts, normalizeEmail } from './application/accounts.js';
 export { CapabilityRegistry } from './application/capabilities/registry.js';
@@ -111,7 +111,7 @@ export {
   type ICommandTargets,
   type TFace,
 } from './adapters/rpc/commands.js';
-export { createCommandHandler } from './adapters/rpc/server.js';
+export { MAX_COMMAND_BYTES, createCommandHandler } from './adapters/rpc/server.js';
 export { MemoryStorage } from './adapters/storage/memory.js';
 export { SqliteStorage, type ISqlExecutor, type TSqlValue } from './adapters/storage/sqlite.js';
 export { staticAssets, type TAssets, type TConsoleFiles } from './adapters/transport/assets.js';
