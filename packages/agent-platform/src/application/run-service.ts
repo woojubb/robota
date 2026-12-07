@@ -3,7 +3,12 @@ import type { IProject, IRun } from '../domain/records.js';
 import { DomainError } from '../kernel/errors.js';
 import { sha256Hex, stableStringify } from '../kernel/ids.js';
 import type { CapabilityRegistry } from './capabilities/registry.js';
-import type { IRunDispatcher, TDefer, TReportError } from './ports.js';
+import {
+  reportDispatchFailure,
+  type IRunDispatcher,
+  type TDefer,
+  type TReportError,
+} from './ports.js';
 import type { IRunIntake } from './services.js';
 
 export interface IRunServiceDeps {
@@ -74,7 +79,7 @@ export class RunService {
   private dispatch(projectId: string, runId: string): void {
     const delivery = this.deps.dispatcher
       .dispatch({ projectId, runId })
-      .catch((error: unknown) => this.deps.report?.(error, 'dispatch'));
+      .catch((error: unknown) => reportDispatchFailure(this.deps.report, error));
     this.deps.defer?.(delivery);
   }
 

@@ -1,5 +1,10 @@
 import { systemClock, type TClock } from '../kernel/clock.js';
-import type { IRunDispatcher, TDefer, TReportError } from './ports.js';
+import {
+  reportDispatchFailure,
+  type IRunDispatcher,
+  type TDefer,
+  type TReportError,
+} from './ports.js';
 import type { IRunRecovery, IWebhooks } from './services.js';
 
 export interface ISweeper {
@@ -35,7 +40,9 @@ export function createSweeper(deps: {
     );
     await Promise.all(
       redispatch.map((ref) =>
-        deps.dispatcher.dispatch(ref).catch((error: unknown) => deps.report?.(error, 'dispatch')),
+        deps.dispatcher
+          .dispatch(ref)
+          .catch((error: unknown) => reportDispatchFailure(deps.report, error)),
       ),
     );
     const delivered = deps.webhooks

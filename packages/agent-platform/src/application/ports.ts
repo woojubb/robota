@@ -141,7 +141,24 @@ export interface IAdmissionPolicy {
  * still at most once, because a run can be claimed only once.
  */
 export interface IRunDispatcher {
+  /** Rejects with `ExecutorBusyError` when no executor can take the run right now. */
   dispatch(ref: IRunRef): Promise<void>;
+}
+
+/**
+ * No executor could take the run right now, as while one drains for a deploy. The run stays queued and a
+ * sweep dispatches it again, so this is backpressure to wait out, not a failure to report.
+ */
+export class ExecutorBusyError extends Error {
+  constructor(message = 'No executor can take the run right now') {
+    super(message);
+    this.name = 'ExecutorBusyError';
+  }
+}
+
+/** Report a failed dispatch, but not one that only found the executors busy. */
+export function reportDispatchFailure(report: TReportError | undefined, error: unknown): void {
+  if (!(error instanceof ExecutorBusyError)) report?.(error, 'dispatch');
 }
 
 /** Keeps work alive after a response was sent, where the runtime needs to be told (an edge runtime). */

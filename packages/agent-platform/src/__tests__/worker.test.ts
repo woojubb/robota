@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { DomainError } from '../kernel/errors.js';
 import { readJson } from '../kernel/body.js';
 
-import { ExecutionError, type ICapabilityExecutor } from '../application/ports.js';
+import {
+  ExecutionError,
+  ExecutorBusyError,
+  reportDispatchFailure,
+  type ICapabilityExecutor,
+} from '../application/ports.js';
+import { HttpDispatcher } from '../adapters/dispatch/http.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import { RunWorker } from '../application/run-worker.js';
@@ -386,5 +392,22 @@ describe('run worker', () => {
       error: { message: 'The run took longer than one segment may run, and was stopped' },
       usage: { units: 8, status: 'reported' },
     });
+  });
+
+  it('treats an executor that cannot take a run now as backpressure, not as a failure to report', async () => {
+    const answering = (status: number) =>
+      new HttpDispatcher(
+        'http://executor.internal/',
+        'token',
+        async () => new Response(null, { status }),
+      );
+    const ref = { projectId: 'p_busy0001', runId: 'run-busy0001' };
+    await expect(answering(503).dispatch(ref)).rejects.toBeInstanceOf(ExecutorBusyError);
+    await expect(answering(500).dispatch(ref)).rejects.not.toBeInstanceOf(ExecutorBusyError);
+    const reported: string[] = [];
+    const report = (_error: unknown, context: string) => void reported.push(context);
+    reportDispatchFailure(report, new ExecutorBusyError());
+    reportDispatchFailure(report, new Error('connection refused'));
+    expect(reported).toEqual(['dispatch']);
   });
 });

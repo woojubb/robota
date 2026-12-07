@@ -50,6 +50,7 @@ export { Directory } from './application/directory.js';
 export { Ledger, type ILedgerOptions } from './application/ledger.js';
 export {
   ExecutionError,
+  ExecutorBusyError,
   assertBinding,
   defineBinding,
   offerOf,
