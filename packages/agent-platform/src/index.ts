@@ -16,13 +16,22 @@ export {
 export { DomainError } from './kernel/errors.js';
 export { systemClock, type TClock } from './kernel/clock.js';
 
-export type { ICapability, ICapabilityContext, IConnectionKind } from './domain/capability.js';
+export type {
+  ICapability,
+  ICapabilityContext,
+  IConnectionKind,
+  IConnectionSignIn,
+  ISignInEndpoints,
+} from './domain/capability.js';
 export {
   RECORD_SCHEMA_VERSION,
   type IAccount,
   type IApiKey,
   type IConnection,
+  type IConnectionSecret,
   type TConnectionSummary,
+  type IWebhook,
+  type TWebhookSummary,
   summarizeConnection,
   type IDayTotals,
   type IProject,
@@ -53,7 +62,6 @@ export {
   type ICapabilityBinding,
   type ICapabilityExecutor,
   type ICapabilityOffer,
-  type IConnectionSecret,
   type IExecutionContext,
   type IDirectoryOptions,
   type IDirectoryRecords,
@@ -80,8 +88,14 @@ export type {
   IRunExecution,
   IRunIntake,
   IRunRecovery,
+  IWebhooks,
 } from './application/services.js';
 export { createSweeper, type ISweeper } from './application/sweeper.js';
+export {
+  Webhooks,
+  WEBHOOK_SIGNATURE_HEADER,
+  type IWebhooksOptions,
+} from './application/webhooks.js';
 
 export { HttpDispatcher } from './adapters/dispatch/http.js';
 export { InProcessDispatcher } from './adapters/dispatch/in-process.js';

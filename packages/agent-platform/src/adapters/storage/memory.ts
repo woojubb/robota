@@ -8,6 +8,7 @@ import type {
   IProject,
   IRun,
   IRunRef,
+  IWebhook,
 } from '../../domain/records.js';
 import { isActive } from '../../domain/run.js';
 import { createSerialQueue } from '../../kernel/serial.js';
@@ -20,6 +21,7 @@ interface IState {
   runs: Map<string, IRun>;
   days: Map<string, IDayTotals>;
   events: IRunEvent[];
+  webhooks: Map<string, IWebhook>;
 }
 
 /** Tests and trials. Transactions run one at a time; a throw undoes the writes, newest first. */
@@ -32,6 +34,7 @@ export class MemoryStorage implements IRecordStorage {
     runs: new Map(),
     days: new Map(),
     events: [],
+    webhooks: new Map(),
   };
   private readonly serial = createSerialQueue();
 
@@ -48,7 +51,7 @@ export class MemoryStorage implements IRecordStorage {
   }
 
   private tx(undo: (() => void)[]): IRecordTx {
-    const { accounts, projects, keys, connections, runs, days, events } = this.state;
+    const { accounts, projects, keys, connections, runs, days, events, webhooks } = this.state;
     const key = (...parts: string[]): string => parts.join('/');
     const write = <V>(map: Map<string, V>, at: string, value: V): void => {
       const had = map.has(at);
@@ -163,6 +166,21 @@ export class MemoryStorage implements IRecordStorage {
           .filter((event) => event.seq > after)
           .slice(0, limit)
           .map(clone),
+      getWebhook: async (projectId) => clone(webhooks.get(projectId)),
+      putWebhook: async (webhook) => write(webhooks, webhook.projectId, webhook),
+      deleteWebhook: async (projectId) => {
+        const previous = webhooks.get(projectId);
+        if (!previous) return;
+        undo.push(() => webhooks.set(projectId, previous));
+        webhooks.delete(projectId);
+      },
+      listWebhooks: async () => [...webhooks.values()].map(clone),
+      readProjectEvents: async (projectId, after, limit) =>
+        events
+          .filter((event) => event.seq > after && event.projectId === projectId)
+          .slice(0, limit)
+          .map(clone),
+      lastEventSeq: async () => events.length,
     };
   }
 }

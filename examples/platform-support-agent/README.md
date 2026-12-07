@@ -22,6 +22,11 @@ browser ──/api/*──▶ shop Worker ──project key──▶ api.robota.
     ([`src/mcp.ts`](src/mcp.ts)). It is registered once in the platform project as the `catalog`
     **connection**, with its token stored write-only; a run only names it in `connections`, and the
     platform connects and calls those tools itself.
+  - The MCP server is protected the way the MCP authorization spec describes
+    ([`src/oauth.ts`](src/oauth.ts)): it points clients to the shop's own authorization server, which
+    knows clients by a client ID metadata document or a dynamic registration, asks a person to consent,
+    requires PKCE, uses each code once and rotates refresh tokens. Any MCP client that follows the spec
+    can sign in; the static `MCP_TOKEN` keeps working for a connection that sends a header.
   - Orders are **function tools** ([`src/shop.ts`](src/shop.ts)). When the agent calls one, the run
     stops as `requires_action`; this Worker runs the tool over its own records and answers with
     `POST /v1/runs/:id/answer`. Order data is read only where it lives, and only results leave.
@@ -55,6 +60,13 @@ browser ──/api/*──▶ shop Worker ──project key──▶ api.robota.
    npx wrangler@4 secret put MCP_TOKEN
    ```
 
+   ```bash
+   npx wrangler@4 secret put OAUTH_SECRET
+   ```
+
+   `OAUTH_SECRET` signs the sign-in's client ids, codes and tokens; without it the MCP server accepts
+   only `MCP_TOKEN`.
+
 4. Change the hostname in `wrangler.jsonc` to one in your own Cloudflare zone, then deploy:
 
    ```bash
@@ -66,6 +78,10 @@ browser ──/api/*──▶ shop Worker ──project key──▶ api.robota.
    Approval at `never`, since this site approves only order changes. **Test**
    lists the three catalog tools when the platform can reach it. The same works over the API with
    `PUT /v1/projects/:projectId/connections/catalog`.
+
+   Instead of copying a token, the connection can sign in: choose Sign-in `oauth`, save, and press
+   **Sign in**. The console sends you to this site's consent page, and the platform keeps and refreshes
+   the tokens itself.
 
 For a local run (`npx wrangler@4 dev`), put `PLATFORM_KEY` and `MCP_TOKEN` in `.dev.vars` (ignored by
 git); the platform reaches the MCP server over the internet, so the connection keeps pointing at a
@@ -84,6 +100,7 @@ pnpm typecheck   # the Worker, and the browser script through its JSDoc types
 | ------------------------------------ | --------------------------------------------------------------------- |
 | [`src/shop.ts`](src/shop.ts)         | The made-up shop: catalog, orders, policies and the tools over them   |
 | [`src/mcp.ts`](src/mcp.ts)           | The shop's MCP server for the catalog tools                           |
+| [`src/oauth.ts`](src/oauth.ts)       | The authorization server MCP clients sign in through                  |
 | [`src/agent.ts`](src/agent.ts)       | The agent's instructions and tools, and how its tool calls are served |
 | [`src/worker.ts`](src/worker.ts)     | Routes, origin and rate checks, approvals, refusals                   |
 | [`src/platform.ts`](src/platform.ts) | The platform calls, in plain `fetch`                                  |

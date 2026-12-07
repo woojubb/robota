@@ -5,12 +5,13 @@
 import type { IAccountView, IEventPage, ILimits, TAccountRole } from '../contracts/index.js';
 import type {
   IApiKey,
-  IConnection,
+  IConnectionSecret,
   IDayTotals,
   IProject,
   IRun,
   IRunRef,
   TConnectionSummary,
+  TWebhookSummary,
 } from '../domain/records.js';
 import type { ISettlement } from '../domain/run.js';
 
@@ -114,7 +115,17 @@ export interface IRunExecution {
   /** Append public steps to a run this owner holds; undefined when it no longer holds it. */
   progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined>;
   /** A connection of the run's project, for the owner holding the run only. */
-  connection(ref: IRunRef, owner: string, name: string): Promise<IConnection | undefined>;
+  connection(ref: IRunRef, owner: string, name: string): Promise<IConnectionSecret | undefined>;
+  /** Claim the renewal of a connection's secrets; false while another run holds the claim. */
+  claimConnectionRenewal(ref: IRunRef, owner: string, name: string, ms: number): Promise<boolean>;
+  /** Replace a connection's secrets; false when it changed since `since` or the run is not held. */
+  saveConnectionSecrets(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    secrets: Record<string, string>,
+    since: string,
+  ): Promise<boolean>;
   settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined>;
 }
 
@@ -129,4 +140,20 @@ export interface IRunRecovery {
 /** The run event log, read in order: the export point for billing and analytics. */
 export interface IRunEvents {
   readEvents(after: number, limit: number): Promise<IEventPage>;
+}
+
+/** A project's webhook: where its run events are posted, signed with a secret shown once. */
+export interface IWebhooks {
+  /**
+   * Create or change the webhook. A new webhook, or one asked to rotate, gets a new secret, returned
+   * this once; changing the address keeps the secret.
+   */
+  putWebhook(
+    projectId: string,
+    input: { url: string; events?: string[]; rotateSecret?: boolean },
+  ): Promise<{ webhook: TWebhookSummary; secret?: string }>;
+  getWebhook(projectId: string): Promise<TWebhookSummary>;
+  deleteWebhook(projectId: string): Promise<void>;
+  /** Deliver to every webhook that is not pausing after a failure; how many events went out. */
+  deliverDue(): Promise<number>;
 }

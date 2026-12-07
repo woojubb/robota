@@ -10,7 +10,7 @@ import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-pla
 import {
   agentRunOffer,
   agentTurnOffer,
-  mcpConnectionKind,
+  createMcpConnectionKind,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota/capability';
 import { DurableObject } from 'cloudflare:workers';
@@ -34,6 +34,8 @@ export interface IEnv {
   SESSION_SECRET?: string;
   /** `open` (default) lets anyone sign up; `closed` leaves account creation to operators. */
   SIGN_UP?: string;
+  /** The keyring sealing connection secrets (`id:base64key`, comma-separated, the last one seals). */
+  CONNECTION_KEYS?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -89,6 +91,9 @@ export class PlatformData extends DurableObject<IEnv> {
     this.host = createDurableObjectDataHost(ctx.storage, {
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
+      ...(env.CONNECTION_KEYS ? { connectionKeys: env.CONNECTION_KEYS } : {}),
+      // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
+      webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
       report,
     });
@@ -138,7 +143,12 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
       agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true),
       mcpToolsOffer(() => true),
     ],
-    connectionKinds: [mcpConnectionKind],
+    // A Worker's fetch reaches only the public internet, so sign-in calls need no further guard here.
+    connectionKinds: [
+      createMcpConnectionKind({
+        signIn: { fetch: (input, init) => fetch(input, init), clientName: CONSOLE_TITLE },
+      }),
+    ],
     operatorTokens: list(env.OPERATOR_TOKENS),
     ...(env.SESSION_SECRET ? { sessionSecret: env.SESSION_SECRET } : {}),
     consoleTitle: CONSOLE_TITLE,

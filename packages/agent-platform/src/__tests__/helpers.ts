@@ -11,6 +11,8 @@ import { textEchoBinding } from './toy.js';
 
 export const OPERATOR = 'operator-token-for-tests';
 export const SESSION_SECRET = 'session-secret-for-tests-0123456789abcdef';
+/** A keyring of two fixed 32-byte keys, for tests only; `k2` seals. */
+export const TEST_KEYRING = `k1:${btoa('a'.repeat(32))},k2:${btoa('b'.repeat(32))}`;
 
 export interface IHarness {
   client: PlatformClient;
@@ -23,6 +25,9 @@ export async function startHarness(
   options: {
     capabilities?: ICapabilityBinding[];
     connectionKinds?: IConnectionKind[];
+    /** Defaults to the test keyring; `null` leaves the host without one. */
+    connectionKeys?: string | null;
+    webhookFetch?: typeof fetch;
     storage?: IRecordStorage;
     clock?: TClock;
     heartbeatMs?: number;
@@ -32,6 +37,10 @@ export async function startHarness(
   const host = createStandaloneHost({
     capabilities: options.capabilities ?? [textEchoBinding(20)],
     ...(options.connectionKinds ? { connectionKinds: options.connectionKinds } : {}),
+    ...(options.connectionKeys === null
+      ? {}
+      : { connectionKeys: options.connectionKeys ?? TEST_KEYRING }),
+    ...(options.webhookFetch ? { webhookFetch: options.webhookFetch } : {}),
     operatorTokens: [OPERATOR],
     sessionSecret: SESSION_SECRET,
     ...(options.signUp === false ? { accounts: { signUp: false } } : {}),

@@ -11,15 +11,18 @@ import type {
   TRouteName,
 } from '../contracts/index.js';
 import type { ICapability } from '../domain/capability.js';
+import type { ISecretBox } from '../kernel/secret-box.js';
 import type { IAccountState } from './services.js';
 import type {
   IAccount,
   IApiKey,
   IConnection,
+  IConnectionSecret,
   IDayTotals,
   IProject,
   IRun,
   IRunRef,
+  IWebhook,
 } from '../domain/records.js';
 
 // Storage. A transaction is serializable: its reads and writes are isolated from every other
@@ -47,8 +50,12 @@ export interface IDirectoryRecords {
 export interface IRunRecords {
   /** Admission reads the project's status and limits in the same transaction as the run it admits. */
   getProject(id: string): Promise<IProject | undefined>;
-  /** An executor reads the connections of the run it holds, checked against its lease in one transaction. */
+  /**
+   * An executor reads the connections of the run it holds, and saves secrets it refreshed, checked
+   * against its lease in one transaction.
+   */
   getConnection(projectId: string, name: string): Promise<IConnection | undefined>;
+  putConnection(connection: IConnection): Promise<void>;
   getRun(projectId: string, runId: string): Promise<IRun | undefined>;
   putRun(run: IRun): Promise<void>;
   /** Newest first by `createdAt`, then by id; `before` is an exclusive bound on that order. */
@@ -90,7 +97,18 @@ export interface IAccountRecords {
   listAccounts(): Promise<IAccount[]>;
 }
 
-export type IRecordTx = IDirectoryRecords & IRunRecords & IAccountRecords;
+export interface IWebhookRecords {
+  getWebhook(projectId: string): Promise<IWebhook | undefined>;
+  putWebhook(webhook: IWebhook): Promise<void>;
+  deleteWebhook(projectId: string): Promise<void>;
+  listWebhooks(): Promise<IWebhook[]>;
+  /** One project's events after `after`, in sequence order. */
+  readProjectEvents(projectId: string, after: number, limit: number): Promise<IRunEvent[]>;
+  /** The newest event's sequence number, or 0. */
+  lastEventSeq(): Promise<number>;
+}
+
+export type IRecordTx = IDirectoryRecords & IRunRecords & IAccountRecords & IWebhookRecords;
 export type IRecordStorage = ITransactional<IRecordTx>;
 
 // Admission. The default policy enforces the project's limits; a deployment brings plans, monthly
@@ -147,16 +165,10 @@ export class ExecutionError extends Error {
   }
 }
 
-/** A connection as an executor receives it: everything, secrets included. */
-export interface IConnectionSecret {
-  name: string;
-  kind: string;
-  config: Record<string, unknown>;
-  secrets: Record<string, string>;
-}
-
 /** What a segment starts from, and how it reports progress. */
 export interface IExecutionContext {
+  /** The run this segment belongs to, for an executor to name when it calls services on the run's behalf. */
+  run: IRunRef;
   /**
    * Where this segment resumes: the state the previous segment saved when it asked its caller for an
    * answer, or, on a run's first segment, the state of the run it continues (`previousRunId`).
@@ -169,6 +181,21 @@ export interface IExecutionContext {
    * undefined when the project has none by that name. Only the executor holding the run can read it.
    */
   connection(name: string): Promise<IConnectionSecret | undefined>;
+  /**
+   * Claim, for `ms`, the renewal of one of the run's project connections, so only one run renews at a
+   * time. False while another run holds the claim: that run is renewing, so read the connection again.
+   */
+  claimConnectionRenewal(name: string, ms: number): Promise<boolean>;
+  /**
+   * Replace the secrets of one of the run's project connections, such as tokens the executor refreshed.
+   * Resolves false when the connection changed since `since` (its `updatedAt` as read), so the executor
+   * reads it again rather than overwriting a newer change.
+   */
+  saveConnectionSecrets(
+    name: string,
+    secrets: Record<string, string>,
+    since: string,
+  ): Promise<boolean>;
   /**
    * Append public steps, visible to callers at once. It resolves false when the run is no longer this
    * executor's (cancelled or lost), so the executor can stop early; a failed delivery is reported, not thrown.
@@ -311,6 +338,8 @@ export interface IDirectoryOptions {
   /** How many connections one project may define. */
   maxConnectionsPerProject?: number;
   newProjectId?: () => string;
+  /** Seals connection secrets; without it a connection can be stored only without secrets. */
+  secretBox?: ISecretBox;
 }
 
 export interface IAccountsOptions {

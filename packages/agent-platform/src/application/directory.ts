@@ -1,6 +1,8 @@
 import { DEFAULT_LIMITS, MEMBER_LIMITS } from '../contracts/defaults.js';
 import { CONNECTION_NAME_PATTERN, type ILimits } from '../contracts/index.js';
 import {
+  connectionBinding,
+  nextConnectionUpdate,
   summarizeConnection,
   type IApiKey,
   type IConnection,
@@ -10,6 +12,7 @@ import {
 import { systemClock, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newApiKeySecret, newKeyId, newProjectId, sha256Hex } from '../kernel/ids.js';
+import type { ISecretBox } from '../kernel/secret-box.js';
 import type { IDirectoryOptions, IDirectoryRecords, ITransactional } from './ports.js';
 import type { IDirectory } from './services.js';
 
@@ -20,6 +23,7 @@ export class Directory implements IDirectory {
   private readonly maxProjectsPerAccount: number;
   private readonly maxConnectionsPerProject: number;
   private readonly newProjectId: () => string;
+  private readonly secretBox: ISecretBox | undefined;
 
   constructor(
     private readonly storage: ITransactional<IDirectoryRecords>,
@@ -32,6 +36,7 @@ export class Directory implements IDirectory {
     this.maxProjectsPerAccount = options.maxProjectsPerAccount ?? 3;
     this.maxConnectionsPerProject = options.maxConnectionsPerProject ?? 20;
     this.newProjectId = options.newProjectId ?? newProjectId;
+    this.secretBox = options.secretBox;
   }
 
   async createProject(
@@ -150,6 +155,24 @@ export class Directory implements IDirectory {
         'A connection name is a lowercase letter, then lowercase letters, digits or -, at most 32',
       );
     }
+    // Secrets are sealed before the transaction, so no plaintext reaches storage or waits inside it.
+    const given = input.secrets;
+    let sealed: Pick<IConnection, 'secretNames' | 'sealedSecrets'> | undefined;
+    if (given !== undefined) {
+      const secretNames = Object.keys(given).sort();
+      if (secretNames.length === 0) sealed = { secretNames };
+      else if (!this.secretBox) {
+        throw new DomainError(
+          'invalid_request',
+          'This deployment has no connection keyring, so it cannot store connection secrets',
+        );
+      } else {
+        sealed = {
+          secretNames,
+          sealedSecrets: await this.secretBox.seal(given, connectionBinding(projectId, name)),
+        };
+      }
+    }
     const now = this.clock().toISOString();
     return this.storage.transaction(async (tx) => {
       requireProject(await tx.getProject(projectId));
@@ -163,15 +186,26 @@ export class Directory implements IDirectory {
           `A project can define at most ${this.maxConnectionsPerProject} connections`,
         );
       }
+      // Secrets are written, never read back, so a form that does not resend them keeps them.
+      const kept =
+        existing?.kind === input.kind
+          ? {
+              secretNames: existing.secretNames,
+              ...(existing.sealedSecrets !== undefined
+                ? { sealedSecrets: existing.sealedSecrets }
+                : {}),
+            }
+          : { secretNames: [] };
+      const secrets = sealed ?? kept;
       const connection: IConnection = {
         projectId,
         name,
         kind: input.kind,
         config: input.config,
-        // Secrets are written, never read back, so a form that does not resend them keeps them.
-        secrets: input.secrets ?? (existing?.kind === input.kind ? existing.secrets : {}),
+        secretNames: secrets.secretNames,
+        ...(secrets.sealedSecrets !== undefined ? { sealedSecrets: secrets.sealedSecrets } : {}),
         createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
+        updatedAt: nextConnectionUpdate(now, existing?.updatedAt),
       };
       await tx.putConnection(connection);
       return summarizeConnection(connection);

@@ -79,13 +79,13 @@ export class RunWorker {
       const outcome = await executor.execute(run.request as never, controller.signal, {
         ...(run.state !== undefined ? { state: run.state } : {}),
         ...(run.answer !== undefined ? { answer: run.answer } : {}),
+        run: ref,
         report,
-        connection: async (name) => {
-          const found = await this.execution.connection(ref, owner, name);
-          return found
-            ? { name: found.name, kind: found.kind, config: found.config, secrets: found.secrets }
-            : undefined;
-        },
+        connection: (name) => this.execution.connection(ref, owner, name),
+        claimConnectionRenewal: (name, ms) =>
+          this.execution.claimConnectionRenewal(ref, owner, name, ms),
+        saveConnectionSecrets: (name, secrets, since) =>
+          this.execution.saveConnectionSecrets(ref, owner, name, secrets, since),
       });
       settlement =
         'action' in outcome

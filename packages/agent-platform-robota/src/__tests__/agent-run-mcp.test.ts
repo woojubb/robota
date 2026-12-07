@@ -9,16 +9,27 @@ import { connectMcpServers, type IHostedTools } from '../mcp-tools.js';
 const CTX = { projectId: 'p_test', connections: [] };
 const usage = { promptTokens: 10, completionTokens: 5 };
 const signal = new AbortController().signal;
+const RUN = { projectId: 'p_test', runId: 'run-mcp-1' };
 
 /** A minimal MCP server behind fetch: initialize, tools/list and tools/call, with a bearer check. */
 function mcpServer(options: { token?: string; status?: number } = {}) {
-  const seen: { method: string; auth: string | null }[] = [];
+  const seen: {
+    method: string;
+    auth: string | null;
+    run: string | null;
+    project: string | null;
+  }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
     if (options.status) return new Response('no', { status: options.status });
     if (request.method !== 'POST') return new Response(null, { status: 405 });
     const message = (await request.json()) as { id?: number; method: string; params?: any };
-    seen.push({ method: message.method, auth: request.headers.get('authorization') });
+    seen.push({
+      method: message.method,
+      auth: request.headers.get('authorization'),
+      run: request.headers.get('robota-run-id'),
+      project: request.headers.get('robota-project-id'),
+    });
     if (options.token && request.headers.get('authorization') !== `Bearer ${options.token}`)
       return new Response('unauthorized', { status: 401 });
     if (message.id === undefined) return new Response(null, { status: 202 });
@@ -41,6 +52,7 @@ function mcpServer(options: { token?: string; status?: number } = {}) {
               name: 'lookup',
               description: 'Look a thing up',
               inputSchema: { type: 'object', properties: { q: { type: 'string' } } },
+              annotations: { readOnlyHint: true },
             },
             {
               name: 'delete_all',
@@ -95,7 +107,12 @@ describe('agent.run@1 MCP servers in the request', () => {
       { input: 'x', mcpServers: [server, server] },
       { input: 'x', mcpServers: [{ ...server, name: 'Shop' }] },
       { input: 'x', mcpServers: [{ ...server, headers }] },
+      { input: 'x', mcpServers: [{ ...server, headers: { 'robota-run-id': 'forged' } }] },
       { input: 'x', mcpServers: [{ ...server, requireApproval: 'sometimes' }] },
+      {
+        input: 'x',
+        mcpServers: [{ ...server, requireApprovalFor: ['a'], skipApprovalFor: ['a'] }],
+      },
       {
         input: 'x',
         mcpServers: Array.from({ length: 6 }, (_, i) => ({ ...server, name: `s${i}` })),
@@ -152,6 +169,19 @@ describe('agent.run@1 MCP servers in the request', () => {
         asked,
       ),
     ).toThrow(/function call/);
+    const declined = (extra: Record<string, unknown>) =>
+      answer(
+        {
+          toolResults: [
+            { toolCallId: 'm1', ...extra },
+            { toolCallId: 'f1', output: 'ok' },
+          ],
+        },
+        asked,
+      );
+    expect(declined({ approve: false, reason: 'Not on Fridays.' })).toBeDefined();
+    expect(() => declined({ approve: true, reason: 'Fine.' })).toThrow(DomainError);
+    expect(() => declined({ approve: false, reason: 'x'.repeat(501) })).toThrow(DomainError);
   });
 });
 
@@ -169,6 +199,7 @@ describe('connecting to MCP servers', () => {
       ],
       createWebFetchEgress(server.fetch),
       signal,
+      RUN,
     );
     try {
       expect(hosted.tools.map((tool) => [tool.name, tool.server, tool.toolName])).toEqual([
@@ -180,9 +211,40 @@ describe('connecting to MCP servers', () => {
       });
       expect(await hosted.call('shop__delete_all', {}, signal)).toMatchObject({ isError: true });
       expect(server.seen.every((entry) => entry.auth === 'Bearer t0ken')).toBe(true);
+      // Every request, the tool call included, names the run and its project.
+      expect(server.seen.map((entry) => entry.method)).toContain('tools/call');
+      expect(
+        server.seen.every((entry) => entry.run === RUN.runId && entry.project === RUN.projectId),
+      ).toBe(true);
     } finally {
       await hosted.close();
     }
+  });
+
+  it('marks each tool for approval from its declared effect and the server policy', async () => {
+    const approvals = async (policy: Record<string, unknown>) => {
+      const hosted = await connectMcpServers(
+        [{ name: 'shop', url: 'https://mcp.example/mcp', ...policy }],
+        createWebFetchEgress(mcpServer().fetch),
+        signal,
+        RUN,
+      );
+      await hosted.close();
+      return hosted.tools.map((tool) => [tool.toolName, tool.requireApproval]);
+    };
+    // `lookup` declares itself read-only; `delete_all` declares nothing, so it counts as destructive.
+    expect(await approvals({})).toEqual([
+      ['lookup', false],
+      ['delete_all', true],
+    ]);
+    expect(await approvals({ requireApproval: 'always', skipApprovalFor: ['lookup'] })).toEqual([
+      ['lookup', false],
+      ['delete_all', true],
+    ]);
+    expect(await approvals({ requireApproval: 'never', requireApprovalFor: ['lookup'] })).toEqual([
+      ['lookup', true],
+      ['delete_all', false],
+    ]);
   });
 
   it('fails by server name, without its URL or credential, when it refuses or cannot be reached', async () => {
@@ -197,6 +259,7 @@ describe('connecting to MCP servers', () => {
         ],
         createWebFetchEgress(server.fetch),
         signal,
+        RUN,
       ).catch((error: unknown) => error);
       expect(failure).toMatchObject({
         reason: 'agent.run/mcp-unavailable',
@@ -217,6 +280,7 @@ describe('connecting to MCP servers', () => {
       [{ name: 'shop', url: 'https://db.internal/mcp' }],
       refusing,
       signal,
+      RUN,
     ).catch((error: unknown) => error);
     expect(refused).toMatchObject({ reason: 'agent.run/mcp-refused' });
     expect(String((refused as Error).message)).not.toMatch(/db\.internal|10\.0\.3\.4/);
@@ -268,7 +332,10 @@ function context(overrides: Partial<IExecutionContext> = {}) {
   return {
     steps,
     context: {
+      run: RUN,
       connection: async () => undefined,
+      saveConnectionSecrets: async () => false,
+      claimConnectionRenewal: async () => true,
       report: async (batch: unknown[]) => (steps.push(...batch), true),
       ...overrides,
     },
@@ -355,7 +422,12 @@ describe('the agent loop with MCP tools', () => {
   });
 
   it('asks the caller to approve a call on an approval server, then makes it or declines it', async () => {
-    for (const approve of [true, false]) {
+    for (const [approve, reason, said] of [
+      [true, undefined, undefined],
+      [false, undefined, undefined],
+      [false, 'Ask the owner first.', 'Ask the owner first.'],
+      [false, 'not on Fridays', 'not on Fridays.'],
+    ] as const) {
       const hosted = hostedTools(true);
       const model = scripted([
         {
@@ -381,17 +453,40 @@ describe('the agent loop with MCP tools', () => {
         state: asked.state,
         answer: {
           toolResults: [
-            { toolCallId: 'c1', approve },
+            { toolCallId: 'c1', approve, ...(reason ? { reason } : {}) },
             { toolCallId: 'c2', output: 'mine says hi' },
           ],
         },
       });
-      await runAgentSegment(request(), resumed.context, model.call, signal, hostedTools(true));
+      const done = await runAgentSegment(
+        request(),
+        resumed.context,
+        model.call,
+        signal,
+        hostedTools(true),
+      );
+      expect('action' in done).toBe(false);
+      // The public step carries the same text the agent read, reason included.
+      expect(resumed.steps).toContainEqual(
+        expect.objectContaining({
+          type: 'tool_result',
+          id: 'c1',
+          output: approve
+            ? 'found mugs'
+            : said
+              ? `The caller declined this call: ${said} Nothing was done.`
+              : 'The caller declined this call. Nothing was done.',
+        }),
+      );
       const tools = model.seen[1]
         ?.filter((message) => message.role === 'tool')
         .map((message) => message.content);
       expect(tools).toEqual([
-        approve ? 'found mugs' : 'Error: The caller declined this call. Nothing was done.',
+        approve
+          ? 'found mugs'
+          : said
+            ? `Error: The caller declined this call: ${said} Nothing was done.`
+            : 'Error: The caller declined this call. Nothing was done.',
         'mine says hi',
       ]);
     }

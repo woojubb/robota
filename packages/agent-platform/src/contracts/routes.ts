@@ -49,6 +49,14 @@ export const MANAGEMENT_ROUTES = {
   connectionList: route('GET', '/v1/projects/:projectId/connections', 'account'),
   connectionPut: route('PUT', '/v1/projects/:projectId/connections/:name', 'account'),
   connectionDelete: route('DELETE', '/v1/projects/:projectId/connections/:name', 'account'),
+  connectionSignIn: route('POST', '/v1/projects/:projectId/connections/:name/sign-in', 'account'),
+  // The browser comes back here from another site, so the session cookie (SameSite=Strict) is not
+  // sent; the sign-in cookie, sealed and tied to the state, stands for the account that began it.
+  connectionCallback: route('GET', '/v1/connections/callback', 'none'),
+  clientMetadata: route('GET', '/v1/connections/client-metadata.json', 'none'),
+  webhookGet: route('GET', '/v1/projects/:projectId/webhook', 'account'),
+  webhookPut: route('PUT', '/v1/projects/:projectId/webhook', 'account'),
+  webhookDelete: route('DELETE', '/v1/projects/:projectId/webhook', 'account'),
   eventList: route('GET', '/v1/events', 'operator'),
 } as const satisfies Record<string, IRoute>;
 

@@ -6,14 +6,20 @@ import {
   type ICapabilityOffer,
   type IConnectionKind,
   type IConnectionSecret,
+  type IExecutionContext,
 } from '@robota-sdk/agent-platform';
 
+import { mcpSignIn, oauthAccessToken, type IMcpSignInOptions } from './mcp-oauth.js';
+
 /**
- * The `mcp` connection kind: a remote MCP server (Streamable HTTP) a project defines once and its agent
- * runs use by name. The address, the allowed tools and the approval mode are public; the headers that
- * carry the server's credential are the connection's secrets, so they are never shown again and never
- * travel in a run's request.
+ * Which calls on an MCP server wait for the caller's approval, judged from what the server declares about
+ * each tool: `destructive` (the default) asks for tools that may destroy or overwrite, `changes` for every
+ * tool not declared read-only, `always` for every call and `never` for none. A tool that declares nothing
+ * counts as one that changes and may destroy, as MCP defines it.
  */
+export const APPROVAL_MODES = ['destructive', 'changes', 'always', 'never'] as const;
+export type TApprovalMode = (typeof APPROVAL_MODES)[number];
+
 /**
  * A remote MCP server (Streamable HTTP) whose tools the agent may use. `headers` carry its credential;
  * they are stored with the run and never shown. The agent sees each tool as `<name>__<tool>`.
@@ -24,8 +30,55 @@ export interface IAgentMcpServer {
   headers?: Record<string, string>;
   /** Only these of the server's tools; all of them when absent. */
   allowedTools?: string[];
-  /** `always`: each call waits for the caller to approve it. `never` (default): calls run at once. */
-  requireApproval?: 'always' | 'never';
+  requireApproval?: TApprovalMode;
+  /** Tools that always wait for approval, whatever the mode and the server's declarations. */
+  requireApprovalFor?: string[];
+  /** Tools that never wait for approval, whatever the mode and the server's declarations. */
+  skipApprovalFor?: string[];
+}
+
+/** What a server declares about a tool's effect, as far as approval needs it. */
+export interface IToolEffectHints {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+}
+
+/**
+ * Whether a call to `tool` waits for approval. The project's own lists win over the mode, and the mode
+ * reads the server's hints, which are the server's claims about its own tools.
+ */
+export function needsApproval(
+  server: Pick<IAgentMcpServer, 'requireApproval' | 'requireApprovalFor' | 'skipApprovalFor'>,
+  tool: string,
+  hints: IToolEffectHints | undefined,
+): boolean {
+  if (server.requireApprovalFor?.includes(tool)) return true;
+  if (server.skipApprovalFor?.includes(tool)) return false;
+  const readOnly = hints?.readOnlyHint === true;
+  switch (server.requireApproval ?? 'destructive') {
+    case 'never':
+      return false;
+    case 'always':
+      return true;
+    case 'changes':
+      return !readOnly;
+    case 'destructive':
+      return !readOnly && hints?.destructiveHint !== false;
+  }
+}
+
+/** Refuses a tool named in both approval lists, where neither list could win. */
+export function checkApprovalLists(
+  server: Pick<IAgentMcpServer, 'requireApprovalFor' | 'skipApprovalFor'>,
+  root: string,
+): void {
+  const both = server.requireApprovalFor?.find((tool) => server.skipApprovalFor?.includes(tool));
+  if (both !== undefined) {
+    throw new DomainError(
+      'invalid_request',
+      `${root}: "${both}" cannot both require and skip approval`,
+    );
+  }
 }
 
 export const MCP_CONNECTION_KIND = 'mcp';
@@ -33,6 +86,15 @@ export const MAX_MCP_HEADERS = 8;
 export const MAX_MCP_ALLOWED_TOOLS = 128;
 
 const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * Sent with every request to an MCP server: the run and project a call belongs to, so the server can
+ * tell, through its own records of the runs it started, on whose behalf it is asked. No stored or inline
+ * header may use these names.
+ */
+export const RUN_ID_HEADER = 'robota-run-id';
+export const PROJECT_ID_HEADER = 'robota-project-id';
+const RESERVED_HEADER_PREFIX = 'robota-';
 
 export function isHttpsUrl(value: unknown): value is string {
   return (
@@ -51,12 +113,17 @@ export function checkMcpHeaders(headers: Record<string, string>, root: string): 
   for (const name of names) {
     if (!HEADER_NAME.test(name))
       throw new DomainError('invalid_request', `${root}.${name}: a header name`);
+    if (name.toLowerCase().startsWith(RESERVED_HEADER_PREFIX))
+      throw new DomainError(
+        'invalid_request',
+        `${root}.${name}: robota- headers are the platform's`,
+      );
     if (headers[name]!.length > 4_096)
       throw new DomainError('invalid_request', `${root}.${name}: at most 4096 characters`);
   }
 }
 
-function allowedToolsOf(value: unknown): string[] | undefined {
+function toolListOf(value: unknown, field: string): string[] | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const list =
     typeof value === 'string'
@@ -72,10 +139,25 @@ function allowedToolsOf(value: unknown): string[] | undefined {
   ) {
     throw new DomainError(
       'invalid_request',
-      `config.allowedTools: at most ${MAX_MCP_ALLOWED_TOOLS} tool names`,
+      `config.${field}: at most ${MAX_MCP_ALLOWED_TOOLS} tool names`,
     );
   }
   return list.length > 0 ? [...new Set(list as string[])] : undefined;
+}
+
+export const MCP_AUTH_MODES = ['headers', 'oauth'] as const;
+
+/**
+ * The `mcp` kind. With `signIn`, a connection whose `auth` is `oauth` gets its tokens by a person
+ * signing in through the server's authorization server; without it, only headers authenticate.
+ */
+export function createMcpConnectionKind(
+  options: { signIn?: IMcpSignInOptions } = {},
+): IConnectionKind {
+  return {
+    ...mcpConnectionKind,
+    ...(options.signIn ? { signIn: mcpSignIn(options.signIn) } : {}),
+  };
 }
 
 export const mcpConnectionKind: IConnectionKind = {
@@ -93,6 +175,25 @@ export const mcpConnectionKind: IConnectionKind = {
         help: 'The Streamable HTTP endpoint, over https.',
       },
       {
+        key: 'auth',
+        label: 'Sign-in',
+        type: 'choice',
+        choices: [...MCP_AUTH_MODES],
+        help: 'headers: the headers below are the credential. oauth: save, then press Sign in to authorize through the server; the platform keeps and refreshes the tokens.',
+      },
+      {
+        key: 'clientId',
+        label: 'Client id',
+        type: 'text',
+        help: "For oauth: a client id the server issued to this platform, if it asks for one. Leave empty to be known by the platform's client metadata document or to register.",
+      },
+      {
+        key: 'scope',
+        label: 'Scope',
+        type: 'text',
+        help: 'For oauth: the scopes to ask for, space-separated. Leave empty for what the server advertises.',
+      },
+      {
         key: 'allowedTools',
         label: 'Allowed tools',
         type: 'list',
@@ -102,8 +203,20 @@ export const mcpConnectionKind: IConnectionKind = {
         key: 'requireApproval',
         label: 'Approval',
         type: 'choice',
-        choices: ['never', 'always'],
-        help: 'With always, the run asks its caller to approve each call before it is made.',
+        choices: [...APPROVAL_MODES],
+        help: 'Which calls wait for the caller to approve them: destructive asks for tools that may destroy or overwrite, changes for every tool not declared read-only, always for every call, never for none. A tool that declares nothing counts as destructive.',
+      },
+      {
+        key: 'requireApprovalFor',
+        label: 'Always ask for',
+        type: 'list',
+        help: 'Tools that always wait for approval, whatever the server declares.',
+      },
+      {
+        key: 'skipApprovalFor',
+        label: 'Never ask for',
+        type: 'list',
+        help: 'Tools that never wait for approval, whatever the server declares.',
       },
     ],
     secrets: {
@@ -113,40 +226,90 @@ export const mcpConnectionKind: IConnectionKind = {
     },
   }),
   normalize(config, secrets) {
-    const known = new Set(['url', 'allowedTools', 'requireApproval']);
+    const known = new Set([
+      'url',
+      'auth',
+      'scope',
+      'clientId',
+      'allowedTools',
+      'requireApproval',
+      'requireApprovalFor',
+      'skipApprovalFor',
+    ]);
     const extra = Object.keys(config).find((key) => !known.has(key));
     if (extra) throw new DomainError('invalid_request', `config.${extra}: not a field of mcp`);
     if (!isHttpsUrl(config.url))
       throw new DomainError('invalid_request', 'config.url: an https URL');
-    const approval = config.requireApproval ?? 'never';
-    if (approval !== 'never' && approval !== 'always')
-      throw new DomainError('invalid_request', 'config.requireApproval: never or always');
-    const allowedTools = allowedToolsOf(config.allowedTools);
+    const approval = config.requireApproval ?? 'destructive';
+    if (!(APPROVAL_MODES as readonly unknown[]).includes(approval))
+      throw new DomainError(
+        'invalid_request',
+        `config.requireApproval: ${APPROVAL_MODES.join(', ')}`,
+      );
+    const auth = config.auth ?? 'headers';
+    if (!(MCP_AUTH_MODES as readonly unknown[]).includes(auth))
+      throw new DomainError('invalid_request', 'config.auth: headers or oauth');
+    const scope = typeof config.scope === 'string' ? config.scope.trim() : '';
+    if (config.scope !== undefined && (typeof config.scope !== 'string' || scope.length > 512))
+      throw new DomainError('invalid_request', 'config.scope: at most 512 characters of text');
+    if (auth !== 'oauth' && scope)
+      throw new DomainError('invalid_request', 'config.scope: only for oauth');
+    const clientId = typeof config.clientId === 'string' ? config.clientId.trim() : '';
+    if (
+      config.clientId !== undefined &&
+      (typeof config.clientId !== 'string' || clientId.length > 2_048)
+    )
+      throw new DomainError('invalid_request', 'config.clientId: at most 2048 characters of text');
+    if (auth !== 'oauth' && clientId)
+      throw new DomainError('invalid_request', 'config.clientId: only for oauth');
+    // A signed-in connection's tokens come from signing in, never from a form.
+    if (auth === 'oauth' && secrets && Object.keys(secrets).length > 0)
+      throw new DomainError(
+        'invalid_request',
+        'secrets: an oauth connection gets its tokens by signing in',
+      );
+    const allowedTools = toolListOf(config.allowedTools, 'allowedTools');
+    const requireApprovalFor = toolListOf(config.requireApprovalFor, 'requireApprovalFor');
+    const skipApprovalFor = toolListOf(config.skipApprovalFor, 'skipApprovalFor');
+    checkApprovalLists({ requireApprovalFor, skipApprovalFor }, 'config');
     if (secrets) checkMcpHeaders(secrets, 'secrets');
     return {
       config: {
         url: config.url,
+        ...(auth === 'oauth'
+          ? { auth, ...(scope ? { scope } : {}), ...(clientId ? { clientId } : {}) }
+          : {}),
         requireApproval: approval,
         ...(allowedTools ? { allowedTools } : {}),
+        ...(requireApprovalFor ? { requireApprovalFor } : {}),
+        ...(skipApprovalFor ? { skipApprovalFor } : {}),
       },
       ...(secrets ? { secrets } : {}),
     };
   },
 };
 
-/** The MCP server a stored `mcp` connection describes, as an agent run connects to it. */
-export function mcpServerOf(connection: IConnectionSecret): IAgentMcpServer {
-  const { url, allowedTools, requireApproval } = connection.config as {
-    url: string;
-    allowedTools?: string[];
-    requireApproval?: 'always' | 'never';
-  };
+/**
+ * The MCP server a stored `mcp` connection describes, as an agent run connects to it: with its header
+ * secrets, or with the access token of a signed-in connection.
+ */
+export function mcpServerOf(connection: IConnectionSecret, accessToken?: string): IAgentMcpServer {
+  const { url, allowedTools, requireApproval, requireApprovalFor, skipApprovalFor } =
+    connection.config as Omit<IAgentMcpServer, 'name' | 'headers'>;
+  // Only header-shaped secrets are headers: a signed-in connection's tokens never are.
+  const headers = accessToken
+    ? { authorization: `Bearer ${accessToken}` }
+    : Object.fromEntries(
+        Object.entries(connection.secrets).filter(([name]) => HEADER_NAME.test(name)),
+      );
   return {
     name: connection.name,
     url,
-    ...(Object.keys(connection.secrets).length > 0 ? { headers: connection.secrets } : {}),
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
     ...(allowedTools ? { allowedTools } : {}),
     ...(requireApproval ? { requireApproval } : {}),
+    ...(requireApprovalFor ? { requireApprovalFor } : {}),
+    ...(skipApprovalFor ? { skipApprovalFor } : {}),
   };
 }
 
@@ -168,17 +331,26 @@ export function checkMcpConnections(
 /** Resolves stored connections for a segment; one deleted since the run was submitted fails the run. */
 export async function resolveMcpConnections(
   names: readonly string[],
-  read: (name: string) => Promise<IConnectionSecret | undefined>,
+  context: Pick<
+    IExecutionContext,
+    'connection' | 'saveConnectionSecrets' | 'claimConnectionRenewal'
+  >,
+  /** How a signed-in connection's tokens are refreshed; without it an expired token fails the run. */
+  send?: typeof fetch,
 ): Promise<IAgentMcpServer[]> {
   const servers: IAgentMcpServer[] = [];
   for (const name of names) {
-    const connection = await read(name);
+    const connection = await context.connection(name);
     if (!connection || connection.kind !== MCP_CONNECTION_KIND) {
       throw new ExecutionError('failed', `The project no longer has the MCP server "${name}"`, {
         reason: 'agent.run/connection-missing',
       });
     }
-    servers.push(mcpServerOf(connection));
+    servers.push(
+      connection.config.auth === 'oauth'
+        ? mcpServerOf(connection, await oauthAccessToken(connection, context, send))
+        : mcpServerOf(connection),
+    );
   }
   return servers;
 }

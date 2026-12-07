@@ -7,6 +7,7 @@ import {
   type IAnswerRunBody,
   type ILimits,
   type IPutConnectionBody,
+  type IPutWebhookBody,
   type ISubmitRunBody,
 } from './index.js';
 
@@ -44,6 +45,19 @@ const putConnection = z
       .optional(),
   })
   .strict();
+const putWebhook = z
+  .object({
+    url: z
+      .string()
+      .max(2_048)
+      .refine(
+        (value) => URL.canParse(value) && new URL(value).protocol === 'https:',
+        'an https URL',
+      ),
+    events: z.array(z.string().min(1).max(40)).min(1).max(10).optional(),
+    rotateSecret: z.boolean().optional(),
+  })
+  .strict();
 const answerRun = z.object({ actionId: z.string().min(1).max(64), answer: z.unknown() }).strict();
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
@@ -64,6 +78,8 @@ export const parseSubmitRun = (value: unknown): ISubmitRunBody =>
   parse(submitRun, value) as ISubmitRunBody;
 export const parsePutConnection = (value: unknown): IPutConnectionBody =>
   parse(putConnection, value) as IPutConnectionBody;
+export const parsePutWebhook = (value: unknown): IPutWebhookBody =>
+  parse(putWebhook, value) as IPutWebhookBody;
 export const parseAnswerRun = (value: unknown): IAnswerRunBody =>
   parse(answerRun, value) as IAnswerRunBody;
 export const parseCredentials = (value: unknown): { email: string; password: string } =>

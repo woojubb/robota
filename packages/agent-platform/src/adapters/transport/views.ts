@@ -9,8 +9,15 @@ import type {
   IProjectView,
   IRunView,
   IUsageView,
+  IWebhookView,
 } from '../../contracts/index.js';
-import type { IApiKey, IProject, IRun, TConnectionSummary } from '../../domain/records.js';
+import type {
+  IApiKey,
+  IProject,
+  IRun,
+  TConnectionSummary,
+  TWebhookSummary,
+} from '../../domain/records.js';
 
 export const projectView = (project: IProject): IProjectView => ({ ...project });
 
@@ -75,4 +82,15 @@ export const connectionView = (connection: TConnectionSummary): IConnectionView 
   secretNames: connection.secretNames,
   createdAt: connection.createdAt,
   updatedAt: connection.updatedAt,
+});
+
+export const webhookView = (webhook: TWebhookSummary): IWebhookView => ({
+  url: webhook.url,
+  events: webhook.events,
+  failures: webhook.failures,
+  ...(webhook.nextAttemptAt ? { nextAttemptAt: webhook.nextAttemptAt } : {}),
+  ...(webhook.lastError ? { lastError: webhook.lastError } : {}),
+  ...(webhook.lastDeliveredAt ? { lastDeliveredAt: webhook.lastDeliveredAt } : {}),
+  createdAt: webhook.createdAt,
+  updatedAt: webhook.updatedAt,
 });

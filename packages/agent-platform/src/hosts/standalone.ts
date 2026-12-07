@@ -13,6 +13,8 @@ import {
   type IRecordStorage,
 } from '../application/ports.js';
 import { RunWorker } from '../application/run-worker.js';
+import { Webhooks } from '../application/webhooks.js';
+import { createSecretBox } from '../kernel/secret-box.js';
 import { assembleGateway, type IGatewayHost, type IGatewayOptions } from './gateway.js';
 
 export interface IStandaloneHostOptions extends Omit<
@@ -24,6 +26,16 @@ export interface IStandaloneHostOptions extends Omit<
   /** Defaults to memory, which is for tests and trials. */
   storage?: IRecordStorage;
   directory?: IDirectoryOptions;
+  /**
+   * The keyring that seals connection secrets at rest (`id:base64key`, comma-separated, the last one
+   * seals). Without it a project can still define connections, but none with secrets.
+   */
+  connectionKeys?: string;
+  /**
+   * How webhook deliveries leave the host; on a network with private addresses, one that refuses them.
+   * Webhooks also need the keyring, which seals their signing secrets.
+   */
+  webhookFetch?: typeof fetch;
   accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
   leaseMs?: number;
@@ -31,16 +43,32 @@ export interface IStandaloneHostOptions extends Omit<
 }
 
 /** One long-running process holds the data, executes runs and serves the gateway. */
-export function createStandaloneHost(
-  options: IStandaloneHostOptions,
-): IGatewayHost & { directory: Directory; ledger: Ledger; accounts: Accounts } {
+export function createStandaloneHost(options: IStandaloneHostOptions): IGatewayHost & {
+  directory: Directory;
+  ledger: Ledger;
+  accounts: Accounts;
+  webhooks: Webhooks;
+} {
   options.capabilities.forEach(assertBinding);
   const storage = options.storage ?? new MemoryStorage();
-  const directory = new Directory(storage, options.clock, options.directory);
+  const secretBox = options.connectionKeys ? createSecretBox(options.connectionKeys) : undefined;
+  const directory = new Directory(storage, options.clock, {
+    ...options.directory,
+    ...(secretBox ? { secretBox } : {}),
+  });
   const accounts = new Accounts(storage, options.clock, options.accounts);
+  const webhooks = new Webhooks(storage, {
+    ...(secretBox ? { secretBox } : {}),
+    ...(options.webhookFetch ? { send: options.webhookFetch } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.defer ? { defer: options.defer } : {}),
+    ...(options.report ? { report: options.report } : {}),
+  });
   const ledger = new Ledger(storage, {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.admission ? { admission: options.admission } : {}),
+    ...(secretBox ? { secretBox } : {}),
+    onEvents: (projectId) => webhooks.notify(projectId),
   });
   const worker = new RunWorker(
     ledger,
@@ -53,12 +81,12 @@ export function createStandaloneHost(
     },
   );
   const gateway = assembleGateway(
-    { directory, intake: ledger, recovery: ledger, events: ledger, accounts },
+    { directory, intake: ledger, recovery: ledger, events: ledger, accounts, webhooks },
     {
       ...options,
       capabilities: options.capabilities.map(offerOf),
       dispatcher: new InProcessDispatcher(worker, options.report),
     },
   );
-  return { ...gateway, directory, ledger, accounts };
+  return { ...gateway, directory, ledger, accounts, webhooks };
 }

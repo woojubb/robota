@@ -2,3 +2,4 @@
 export * from './agent-run.js';
 export * from './agent-turn.js';
 export * from './mcp-connection.js';
+export { OAUTH_SECRET, mcpSignIn, type IMcpSignInOptions } from './mcp-oauth.js';

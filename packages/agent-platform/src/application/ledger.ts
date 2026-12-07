@@ -1,5 +1,11 @@
 import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
-import type { IConnection, IRun, IRunRef } from '../domain/records.js';
+import {
+  connectionBinding,
+  nextConnectionUpdate,
+  type IConnectionSecret,
+  type IRun,
+  type IRunRef,
+} from '../domain/records.js';
 import {
   answer,
   claim,
@@ -16,6 +22,7 @@ import {
 import { addMs, systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newActionId } from '../kernel/ids.js';
+import type { ISecretBox } from '../kernel/secret-box.js';
 import { projectLimitsPolicy } from './admission.js';
 import type { IAdmissionPolicy, IRunRecords, ITransactional } from './ports.js';
 import type {
@@ -48,6 +55,10 @@ export interface ILedgerOptions {
   /** How long a run waits for its caller's answer before it fails as `expired`. */
   actionTimeoutMs?: number;
   admission?: IAdmissionPolicy;
+  /** Opens the connection secrets the directory sealed, for the executor holding a run. */
+  secretBox?: ISecretBox;
+  /** Called once a transaction that logged events for a project commits, such as to post them. */
+  onEvents?: (projectId: string) => void;
 }
 
 /**
@@ -59,6 +70,8 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   private readonly redispatchAfterMs: number;
   private readonly actionTimeoutMs: number;
   private readonly admission: IAdmissionPolicy;
+  private readonly secretBox: ISecretBox | undefined;
+  private readonly onEvents: ((projectId: string) => void) | undefined;
   /** Watchers by run, woken when the run changes. Writes go through this ledger, so none is missed. */
   private readonly watchers = new Map<string, Set<() => void>>();
 
@@ -70,11 +83,38 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     this.redispatchAfterMs = options.redispatchAfterMs ?? 60_000;
     this.actionTimeoutMs = options.actionTimeoutMs ?? 15 * 60_000;
     this.admission = options.admission ?? projectLimitsPolicy;
+    this.secretBox = options.secretBox;
+    this.onEvents = options.onEvents;
+  }
+
+  /** A transaction that tells `onEvents` which projects it logged events for, once it commits. */
+  private async transact<T>(fn: (tx: IRunRecords) => Promise<T>): Promise<T> {
+    const onEvents = this.onEvents;
+    if (!onEvents) return this.storage.transaction(fn);
+    const logged = new Set<string>();
+    const result = await this.storage.transaction((tx) =>
+      fn(
+        new Proxy(tx, {
+          get(target, key) {
+            if (key === 'appendEvent') {
+              return (event: Parameters<IRunRecords['appendEvent']>[0]) => {
+                logged.add(event.projectId);
+                return target.appendEvent(event);
+              };
+            }
+            const value: unknown = Reflect.get(target, key);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        }),
+      ),
+    );
+    for (const projectId of logged) onEvents(projectId);
+    return result;
   }
 
   async admit(input: IAdmitInput): Promise<{ run: IRun; created: boolean }> {
     const now = this.clock().toISOString();
-    return this.storage.transaction(async (tx) => {
+    return this.transact(async (tx) => {
       const project = await tx.getProject(input.projectId);
       if (!project) throw new DomainError('not_found', 'Project not found');
       if (project.status !== 'active')
@@ -123,7 +163,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   }
 
   get(projectId: string, runId: string): Promise<IRun | undefined> {
-    return this.storage.transaction((tx) => tx.getRun(projectId, runId));
+    return this.transact((tx) => tx.getRun(projectId, runId));
   }
 
   async watch(projectId: string, runId: string, waitMs: number): Promise<IRun | undefined> {
@@ -150,7 +190,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   async list(projectId: string, options: { limit: number; before?: string }) {
     const limit = Math.min(Math.max(1, Math.trunc(options.limit)), MAX_PAGE);
     const before = options.before ? decodeCursor(options.before) : undefined;
-    const runs = await this.storage.transaction((tx) =>
+    const runs = await this.transact((tx) =>
       tx.listRuns(projectId, { limit: limit + 1, ...(before ? { before } : {}) }),
     );
     const page = runs.slice(0, limit);
@@ -161,7 +201,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   async cancel(projectId: string, runId: string): Promise<IRun | undefined> {
     const now = this.clock().toISOString();
     return this.changed(
-      await this.storage.transaction(async (tx) => {
+      await this.transact(async (tx) => {
         const run = await tx.getRun(projectId, runId);
         if (!run) return undefined;
         const next = requestCancel(run, now);
@@ -185,7 +225,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   ): Promise<IRun | undefined> {
     const now = this.clock().toISOString();
     return this.changed(
-      await this.storage.transaction(async (tx) => {
+      await this.transact(async (tx) => {
         const run = await tx.getRun(projectId, runId);
         if (!run) return undefined;
         const next = answer(run, actionId, value, now);
@@ -217,7 +257,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
 
   usage(projectId: string): Promise<IDayUsage> {
     const day = utcDay(this.clock().toISOString());
-    return this.storage.transaction(async (tx) => ({
+    return this.transact(async (tx) => ({
       day,
       capabilities: await tx.listDay(projectId, day),
     }));
@@ -226,7 +266,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   async claim(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {
     guardLease(owner, leaseMs);
     const now = this.clock().toISOString();
-    return this.storage.transaction(async (tx) => {
+    return this.transact(async (tx) => {
       const run = await tx.getRun(ref.projectId, ref.runId);
       const next = run && claim(run, owner, now, leaseMs);
       if (!next) return undefined;
@@ -238,7 +278,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
 
   async progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined> {
     return this.changed(
-      await this.storage.transaction(async (tx) => {
+      await this.transact(async (tx) => {
         const run = await tx.getRun(ref.projectId, ref.runId);
         if (!run) return undefined;
         if (!isValidProgress(steps, run.steps?.length ?? 0))
@@ -250,19 +290,106 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     );
   }
 
-  connection(ref: IRunRef, owner: string, name: string): Promise<IConnection | undefined> {
-    return this.storage.transaction(async (tx) => {
+  async connection(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+  ): Promise<IConnectionSecret | undefined> {
+    const found = await this.transact(async (tx) => {
       const run = await tx.getRun(ref.projectId, ref.runId);
       // Only the executor holding the run reads its project's secrets, and only while it holds it.
       if (run?.status !== 'running' || run.lease?.owner !== owner) return undefined;
       return tx.getConnection(run.projectId, name);
+    });
+    if (!found) return undefined;
+    let secrets: Record<string, string> = {};
+    if (found.sealedSecrets !== undefined) {
+      if (!this.secretBox) {
+        throw new DomainError(
+          'internal',
+          'This deployment has no keyring to open connection secrets',
+        );
+      }
+      secrets = await this.secretBox.open(
+        found.sealedSecrets,
+        connectionBinding(found.projectId, found.name),
+      );
+    }
+    return {
+      name: found.name,
+      kind: found.kind,
+      config: found.config,
+      secrets,
+      updatedAt: found.updatedAt,
+    };
+  }
+
+  /**
+   * Claim the renewal of a connection's secrets for a run, so only one run at a time asks the service
+   * for new ones (a renewal token is often good once). False while another run holds an unexpired
+   * claim; saving the renewed secrets ends the claim.
+   */
+  async claimConnectionRenewal(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    ms: number,
+  ): Promise<boolean> {
+    guardLease(owner, ms);
+    const now = this.clock().toISOString();
+    const holder = `${owner}/${ref.runId}`;
+    return this.transact(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
+      if (run?.status !== 'running' || run.lease?.owner !== owner) return false;
+      const current = await tx.getConnection(run.projectId, name);
+      if (!current) return false;
+      if (current.renewal && current.renewal.holder !== holder && current.renewal.until > now)
+        return false;
+      await tx.putConnection({ ...current, renewal: { holder, until: addMs(now, ms) } });
+      return true;
+    });
+  }
+
+  /**
+   * Replace a connection's secrets for the executor holding a run, such as tokens it refreshed. Resolves
+   * false when the connection changed since `since`, so the executor reads it again instead of
+   * overwriting what another run or a person just stored.
+   */
+  async saveConnectionSecrets(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    secrets: Record<string, string>,
+    since: string,
+  ): Promise<boolean> {
+    if (!this.secretBox) {
+      throw new DomainError(
+        'internal',
+        'This deployment has no keyring to seal connection secrets',
+      );
+    }
+    const sealed = await this.secretBox.seal(secrets, connectionBinding(ref.projectId, name));
+    const now = this.clock().toISOString();
+    return this.transact(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
+      if (run?.status !== 'running' || run.lease?.owner !== owner) return false;
+      const current = await tx.getConnection(run.projectId, name);
+      if (!current || current.updatedAt !== since) return false;
+      const { renewal: _done, ...rest } = current;
+      await tx.putConnection({
+        ...rest,
+        secretNames: Object.keys(secrets).sort(),
+        sealedSecrets: sealed,
+        updatedAt: nextConnectionUpdate(now, current.updatedAt),
+      });
+      return true;
     });
   }
 
   async heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {
     guardLease(owner, leaseMs);
     const now = this.clock().toISOString();
-    return this.storage.transaction(async (tx) => {
+    return this.transact(async (tx) => {
       const run = await tx.getRun(ref.projectId, ref.runId);
       const next = run && heartbeat(run, owner, now, leaseMs);
       if (next) await tx.putRun(next);
@@ -276,7 +403,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     const now = this.clock().toISOString();
     const action = { id: newActionId(), expiresAt: addMs(now, this.actionTimeoutMs) };
     return this.changed(
-      await this.storage.transaction(async (tx) => {
+      await this.transact(async (tx) => {
         const run = await tx.getRun(ref.projectId, ref.runId);
         const next = run && settle(run, owner, settlement, now, action);
         if (!next) return undefined;
@@ -294,7 +421,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     limit: number,
   ): Promise<{ redispatch: IRunRef[]; interrupted: number; expired: number }> {
     const now = this.clock().toISOString();
-    const { redispatch, interrupted, expired } = await this.storage.transaction(async (tx) => {
+    const { redispatch, interrupted, expired } = await this.transact(async (tx) => {
       const redispatch = await tx.queuedBefore(addMs(now, -this.redispatchAfterMs), limit);
       const interrupted: IRun[] = [];
       for (const ref of await tx.leaseExpiredBefore(now, limit)) {
@@ -315,7 +442,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   }
 
   async readEvents(after: number, limit: number) {
-    const events = await this.storage.transaction((tx) =>
+    const events = await this.transact((tx) =>
       tx.readEvents(
         Math.max(0, Math.trunc(after)),
         Math.min(Math.max(1, Math.trunc(limit)), MAX_PAGE),

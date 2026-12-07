@@ -72,20 +72,81 @@ export interface IConnection {
   name: string;
   kind: string;
   config: Record<string, unknown>;
-  secrets: Record<string, string>;
+  /** The names of its secrets, which are shown; the values are only ever stored sealed. */
+  secretNames: string[];
+  /** The secrets sealed with the deployment's keyring and bound to this connection; absent with none. */
+  sealedSecrets?: string;
+  /** Held by the run renewing its secrets, so one renews at a time; it lapses at `until`. */
+  renewal?: { holder: string; until: string };
   createdAt: string;
   updatedAt: string;
 }
 
 /**
  * A connection as everyone but its executor sees it: the secrets by name only. Only this shape leaves the
- * data host for a gateway, so a gateway never holds a credential.
+ * data host for a gateway, so a gateway never holds a credential, not even sealed.
  */
-export type TConnectionSummary = Omit<IConnection, 'secrets'> & { secretNames: string[] };
+export type TConnectionSummary = Omit<IConnection, 'sealedSecrets' | 'renewal'>;
 
-export function summarizeConnection({ secrets, ...rest }: IConnection): TConnectionSummary {
-  return { ...rest, secretNames: Object.keys(secrets).sort() };
+export function summarizeConnection({
+  sealedSecrets,
+  renewal,
+  ...rest
+}: IConnection): TConnectionSummary {
+  return rest;
 }
+
+/** A connection as an executor receives it: everything, secrets included. */
+export interface IConnectionSecret {
+  name: string;
+  kind: string;
+  config: Record<string, unknown>;
+  secrets: Record<string, string>;
+  /** When it last changed; saving refreshed secrets names it, so a newer change is not overwritten. */
+  updatedAt: string;
+}
+
+/**
+ * A connection's next `updatedAt`: now, but always after the last one, so two writes in one millisecond
+ * still differ and a save that names the version it read cannot overwrite a newer one.
+ */
+export function nextConnectionUpdate(now: string, previous?: string): string {
+  if (previous === undefined || now > previous) return now;
+  return new Date(Date.parse(previous) + 1).toISOString();
+}
+
+/** What a sealed connection secret is bound to, so a sealed value copied onto another record does not open. */
+export const connectionBinding = (projectId: string, name: string): string =>
+  `connection:${projectId}/${name}`;
+
+/** The events a webhook delivers unless it names others: a run that waits for its caller, and a run that ended. */
+export const DEFAULT_WEBHOOK_EVENTS = ['run.waiting', 'run.finished'] as const;
+
+/**
+ * Where a project's run events are posted. The signing secret is stored sealed, like connection secrets;
+ * `after` is the last event sequence the receiver acknowledged, so delivery resumes there.
+ */
+export interface IWebhook {
+  projectId: string;
+  url: string;
+  events: string[];
+  sealedSecret: string;
+  after: number;
+  /** Consecutive failed deliveries; the next one waits longer each time. */
+  failures: number;
+  nextAttemptAt?: string;
+  lastError?: string;
+  lastDeliveredAt?: string;
+  createdAt: string;
+  /** When the address or the secret last changed; a delivery made before that is not counted. */
+  updatedAt: string;
+}
+
+/** A webhook as callers see it: no secret, no cursor. */
+export type TWebhookSummary = Omit<IWebhook, 'sealedSecret' | 'after'>;
+
+/** What a sealed webhook secret is bound to. */
+export const webhookBinding = (projectId: string): string => `webhook:${projectId}`;
 
 /** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {

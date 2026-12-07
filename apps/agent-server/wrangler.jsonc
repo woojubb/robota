@@ -35,7 +35,7 @@
   // Recovery: dispatch lost runs again and settle abandoned ones.
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true },
-  // Secrets: OPERATOR_TOKENS, GATEWAY_TOKEN, EXECUTOR_TOKEN, DISPATCH_TOKEN, PROVIDER_API_KEY, SESSION_SECRET.
+  // Secrets: OPERATOR_TOKENS, GATEWAY_TOKEN, EXECUTOR_TOKEN, DISPATCH_TOKEN, PROVIDER_API_KEY, SESSION_SECRET, CONNECTION_KEYS.
   "vars": {
     "MODELS": "anthropic/claude-haiku-5.5",
     "PROVIDER_BASE_URL": "https://ai-gateway.vercel.sh/v1",

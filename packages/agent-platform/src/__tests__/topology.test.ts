@@ -5,6 +5,7 @@ import { PlatformApiError, PlatformClient } from '../client/client.js';
 import { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from '../contracts/internal.js';
 import { createExecutorHost } from '../hosts/executor.js';
 import { createDataHost, createGatewayHost } from '../hosts/split.js';
+import { TEST_KEYRING } from './helpers.js';
 import { sqliteStorage } from './storages.js';
 import {
   CONFIRMED_ADD,
@@ -35,8 +36,16 @@ describe('split deployment', () => {
   });
 
   function build() {
+    const storage = sqliteStorage();
+    const posted: { status: number; body: string }[] = [];
+    let receiverStatus = 500;
     const data = createDataHost({
-      storage: sqliteStorage(),
+      storage,
+      connectionKeys: TEST_KEYRING,
+      webhookFetch: async (_input, init) => {
+        posted.push({ status: receiverStatus, body: String(init?.body) });
+        return new Response(null, { status: receiverStatus });
+      },
       gatewayTokens: [GATEWAY_TOKEN],
       executorTokens: [EXECUTOR_DATA_TOKEN],
     });
@@ -108,6 +117,10 @@ describe('split deployment', () => {
       );
     return {
       call,
+      storage,
+      posted,
+      receiverOk: () => (receiverStatus = 200),
+      gateway,
       executor,
       gatewayOps,
       gatewayReplies,
@@ -120,7 +133,7 @@ describe('split deployment', () => {
   }
 
   it('hands connection secrets to the executor holding the run, never to the gateway', async () => {
-    const { client, gatewayReplies } = build();
+    const { client, gatewayReplies, storage } = build();
     const project = await client.createProject('connected');
     await client.putConnection(project.id, 'svc', {
       kind: 'demo',
@@ -144,6 +157,37 @@ describe('split deployment', () => {
     });
     expect(gatewayReplies.length).toBeGreaterThan(0);
     expect(gatewayReplies.join('\n')).not.toContain('s3cret');
+    // The sealed value never leaves the data host either, and storage holds no plaintext.
+    const stored = await storage.transaction((tx) => tx.getConnection(project.id, 'svc'));
+    expect(stored?.sealedSecrets).toMatch(/^k2\./);
+    expect(JSON.stringify(stored)).not.toContain('s3cret');
+    expect(gatewayReplies.join('\n')).not.toContain(stored!.sealedSecrets!);
+  });
+
+  it('keeps webhooks on the data host and retries them from the gateway sweep', async () => {
+    const { client, gatewayReplies, posted, receiverOk, gateway, storage } = build();
+    const project = await client.createProject('hooked');
+    await client.putWebhook(project.id, { url: 'https://receiver.test/' });
+    const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
+    await runner.runToCompletion('run-split-hook', {
+      capability: TEXT_ECHO,
+      request: { text: 'hook' },
+    });
+    await Promise.all(pending.splice(0));
+    // The data host tries at once, without waiting for a sweep, and the receiver refuses.
+    const failed = async () =>
+      (await storage.transaction((tx) => tx.getWebhook(project.id)))?.failures === 1;
+    for (let i = 0; i < 200 && !(await failed()); i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    const stored = await storage.transaction((tx) => tx.getWebhook(project.id));
+    expect(stored).toMatchObject({ failures: 1, lastError: 'HTTP 500' });
+    // The sweep retries once the pause is over.
+    await storage.transaction((tx) => tx.putWebhook({ ...stored!, nextAttemptAt: undefined }));
+    receiverOk();
+    expect((await gateway.sweep()).delivered).toBe(1);
+    expect(posted.at(-1)).toMatchObject({ status: 200 });
+    expect(JSON.parse(posted.at(-1)!.body).events[0]).toMatchObject({ runId: 'run-split-hook' });
+    expect(gatewayReplies.join('\n')).not.toContain(stored!.sealedSecret);
   });
 
   it('runs a run end to end across the three hosts', async () => {

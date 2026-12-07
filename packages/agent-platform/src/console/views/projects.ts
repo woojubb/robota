@@ -12,6 +12,7 @@ import {
 import { copyable, el, field, formatDate, link } from '../dom.js';
 import { client, errorText, guard, isAdmin, navigate, say, state } from '../state.js';
 import { connectionKindsOf, connections } from './connections.js';
+import { webhook } from './webhook.js';
 import { quickstart } from './public.js';
 
 const runId = (): string => `run-${crypto.randomUUID()}`;
@@ -72,11 +73,12 @@ export async function projectList(): Promise<HTMLElement> {
   );
 }
 
-type TTab = 'overview' | 'playground' | 'connections' | 'keys' | 'quickstart';
+type TTab = 'overview' | 'playground' | 'connections' | 'webhook' | 'keys' | 'quickstart';
 const TABS: [TTab, string][] = [
   ['overview', 'Overview'],
   ['playground', 'Playground'],
   ['connections', 'Connections'],
+  ['webhook', 'Webhook'],
   ['keys', 'API keys'],
   ['quickstart', 'Quick start'],
 ];
@@ -91,16 +93,18 @@ export async function projectPage(id: string, tab: TTab): Promise<HTMLElement> {
         )
       : tab === 'connections'
         ? await connections(project)
-        : tab === 'keys'
-          ? await keys(project)
-          : tab === 'quickstart'
-            ? el(
-                'div',
-                {},
-                el('p', {}, 'Issue a key under API keys, then call the API from your backend:'),
-                copyable(quickstart()),
-              )
-            : await overview(project);
+        : tab === 'webhook'
+          ? await webhook(project)
+          : tab === 'keys'
+            ? await keys(project)
+            : tab === 'quickstart'
+              ? el(
+                  'div',
+                  {},
+                  el('p', {}, 'Issue a key under API keys, then call the API from your backend:'),
+                  copyable(quickstart()),
+                )
+              : await overview(project);
   return el(
     'div',
     {},

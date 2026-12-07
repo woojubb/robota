@@ -10,12 +10,17 @@ import {
   ExecutionError,
   type ICapabilityExecutor,
   type IExecutionContext,
+  type IRunRef,
   type TExecutionOutcome,
 } from '@robota-sdk/agent-platform';
 
 import { MAX_TOOL_OUTPUT_CHARS } from './agent-run.js';
+import { egressFetch } from './egress-fetch.js';
 import {
   MCP_TOOLS,
+  PROJECT_ID_HEADER,
+  RUN_ID_HEADER,
+  needsApproval,
   resolveMcpConnections,
   type IAgentMcpServer,
   type IMcpToolsRequest,
@@ -57,6 +62,7 @@ export async function connectMcpServers(
   servers: readonly IAgentMcpServer[],
   egress: IMCPHttpEgress,
   signal: AbortSignal,
+  run: IRunRef,
 ): Promise<IHostedTools> {
   const adapter = createStreamableHttpAdapter({ egress });
   const sessions = new Map<string, IMCPSession>();
@@ -70,7 +76,16 @@ export async function connectMcpServers(
     for (const server of servers) {
       const admission = await adapter.admit({
         url: server.url,
-        ...(server.headers ? { headers: server.headers } : {}),
+        // The run's identity replaces any robota- header, so none stored or inline can stand in for it.
+        headers: {
+          ...Object.fromEntries(
+            Object.entries(server.headers ?? {}).filter(
+              ([name]) => !name.toLowerCase().startsWith('robota-'),
+            ),
+          ),
+          [RUN_ID_HEADER]: run.runId,
+          [PROJECT_ID_HEADER]: run.projectId,
+        },
       });
       if (!admission.ok) {
         // The egress names the host and what it resolved to; on the executor's network that would let
@@ -120,7 +135,7 @@ export async function connectMcpServers(
           toolName: tool.name,
           description: (tool.description ?? `${tool.name} on ${server.name}`).slice(0, 1_024),
           parameters: { type: 'object', ...(tool.inputSchema as Record<string, unknown>) },
-          requireApproval: server.requireApproval === 'always',
+          requireApproval: needsApproval(server, tool.name, tool.annotations),
         });
       }
     }
@@ -183,10 +198,12 @@ export class McpToolsExecutor implements ICapabilityExecutor<IMcpToolsRequest, I
       throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
         reason: 'agent.run/mcp-unsupported',
       });
-    const [server] = await resolveMcpConnections([request.connection], (name) =>
-      context.connection(name),
+    const [server] = await resolveMcpConnections(
+      [request.connection],
+      context,
+      egressFetch(this.egress),
     );
-    const hosted = await connectMcpServers([server!], this.egress(), signal);
+    const hosted = await connectMcpServers([server!], this.egress(), signal, context.run);
     await hosted.close();
     return {
       result: {

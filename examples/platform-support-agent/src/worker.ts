@@ -14,6 +14,18 @@ import {
   type IToolDeps,
 } from './agent.js';
 import { serveMcp } from './mcp.js';
+import {
+  acceptsAccessToken,
+  authorizationServerMetadata,
+  authorize,
+  challenge,
+  kvOnce,
+  memoryOnce,
+  protectedResourceMetadata,
+  register,
+  token,
+  type IOAuthDeps,
+} from './oauth.js';
 import { createPlatform, PlatformError, type IPlatform } from './platform.js';
 import { sampleCustomers, type IReturn, type IReturnStore } from './shop.js';
 
@@ -30,6 +42,8 @@ export interface IEnv {
    * project's `catalog` connection.
    */
   MCP_TOKEN: string;
+  /** Signs the shop's OAuth client ids, codes and tokens; without it the MCP server takes only `MCP_TOKEN`. */
+  OAUTH_SECRET?: string;
   /** Per-visitor message rate at the edge; the project's own limits stay the hard cost cap. */
   CHAT_LIMITER?: RateLimit;
 }
@@ -270,6 +284,25 @@ export function memoryReturns(): IReturnStore {
 }
 
 const fallbackReturns = memoryReturns();
+const fallbackOnce = memoryOnce();
+
+/** The authorization server and the MCP endpoint's sign-in, when the site has an OAuth secret. */
+export function serveOAuth(request: Request, deps: IOAuthDeps): Promise<Response> | undefined {
+  const { pathname } = new URL(request.url);
+  const json = (body: unknown) =>
+    Response.json(body, { headers: { 'cache-control': 'public, max-age=300' } });
+  if (
+    pathname === '/.well-known/oauth-protected-resource' ||
+    pathname === '/.well-known/oauth-protected-resource/mcp'
+  )
+    return Promise.resolve(json(protectedResourceMetadata(deps.origin)));
+  if (pathname === '/.well-known/oauth-authorization-server')
+    return Promise.resolve(json(authorizationServerMetadata(deps.origin)));
+  if (pathname === '/oauth/register' && request.method === 'POST') return register(deps, request);
+  if (pathname === '/oauth/authorize') return authorize(deps, request);
+  if (pathname === '/oauth/token') return token(deps, request);
+  return undefined;
+}
 
 function newId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(5));
@@ -284,8 +317,31 @@ export default {
   fetch(request, env) {
     const url = new URL(request.url);
     const returns = env.RETURNS ? kvReturns(env.RETURNS) : fallbackReturns;
+    const oauth: IOAuthDeps | undefined = env.OAUTH_SECRET
+      ? {
+          secret: env.OAUTH_SECRET,
+          origin: url.origin,
+          once: env.RETURNS ? kvOnce(env.RETURNS) : fallbackOnce,
+          fetch: (input, init) => fetch(input, init),
+          now: () => new Date(),
+        }
+      : undefined;
+    if (oauth) {
+      const answered = serveOAuth(request, oauth);
+      if (answered) return answered;
+    }
     if (url.pathname === '/mcp')
-      return serveMcp(request, { token: env.MCP_TOKEN, today: new Date(), returns });
+      return serveMcp(request, {
+        token: env.MCP_TOKEN,
+        today: new Date(),
+        returns,
+        ...(oauth
+          ? {
+              acceptsAccessToken: (value: string) => acceptsAccessToken(oauth, value),
+              challenge: challenge(oauth.origin),
+            }
+          : {}),
+      });
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     if (!env.PLATFORM_KEY) return fail('unavailable', 'The site is not configured yet.');
     return createApp({

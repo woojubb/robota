@@ -15,7 +15,8 @@ import {
   agentTurnOffer,
   fixtureAgentRun,
   fixtureAgentTurn,
-  mcpConnectionKind,
+  createMcpConnectionKind,
+  egressFetch,
   mcpTools,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota';
@@ -28,11 +29,33 @@ const report = (error: unknown, context: string): void => {
 
 const CONSOLE_TITLE = 'Robota Platform';
 
-/** Projects define MCP servers once and their agent runs name them. */
-const CONNECTION_KINDS = [mcpConnectionKind];
-
 // MCP servers are reached only through the Node egress, which refuses private destinations.
 const mcpEgress = () => createNodeHttpEgress();
+
+/**
+ * Projects define MCP servers once and their agent runs name them; a server behind OAuth is signed in
+ * from the console, with discovery and token calls through the same egress.
+ */
+const CONNECTION_KINDS = [
+  createMcpConnectionKind({ signIn: { fetch: egressFetch(mcpEgress), clientName: CONSOLE_TITLE } }),
+];
+
+/** Webhook deliveries take the same egress: a project's address may not reach this host's network. */
+const webhookFetch: typeof fetch = async (input, init) => {
+  const url = String(input);
+  const egress = mcpEgress();
+  const refusal = await egress.admit(new URL(url));
+  if (refusal) throw new Error('The webhook address is not one this platform may reach');
+  const carrier = egress.open(url);
+  try {
+    const response = await carrier.fetch(url, init);
+    // Only the status matters; the body is released before the carrier closes.
+    await response.body?.cancel().catch(() => undefined);
+    return new Response(null, { status: response.status });
+  } finally {
+    await carrier.close();
+  }
+};
 
 /**
  * The agent loop, the single model turn and the MCP tool listing; the first two on the provider or on
@@ -56,6 +79,8 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         storage: createNodeSqliteStorage(config.databasePath),
         gatewayTokens: config.gatewayTokens,
         executorTokens: config.executorTokens,
+        ...(config.connectionKeys ? { connectionKeys: config.connectionKeys } : {}),
+        webhookFetch,
         accounts: { signUp: config.signUp },
         report,
       }).fetch;
@@ -94,6 +119,8 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         connectionKinds: CONNECTION_KINDS,
         operatorTokens: config.operatorTokens,
         ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
+        ...(config.connectionKeys ? { connectionKeys: config.connectionKeys } : {}),
+        webhookFetch,
         accounts: { signUp: config.signUp },
         consoleTitle: CONSOLE_TITLE,
         report,

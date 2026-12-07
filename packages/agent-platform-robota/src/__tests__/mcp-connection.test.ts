@@ -10,6 +10,7 @@ import { createAgentRunCapability } from '../agent-run.js';
 import {
   createMcpToolsCapability,
   mcpConnectionKind,
+  needsApproval,
   resolveMcpConnections,
 } from '../mcp-connection.js';
 import { McpToolsExecutor } from '../mcp-tools.js';
@@ -26,6 +27,7 @@ const stored: IConnectionSecret = {
   kind: 'mcp',
   config: { url: 'https://mcp.example/mcp', requireApproval: 'never', allowedTools: ['lookup'] },
   secrets: { authorization: 'Bearer t0ken' },
+  updatedAt: '2026-12-07T00:00:00.000Z',
 };
 
 /** An MCP server behind fetch that lists two tools and checks a bearer token. */
@@ -54,7 +56,13 @@ function mcpFetch(token: string): typeof fetch {
 }
 
 function executionContext(found: IConnectionSecret | undefined): IExecutionContext {
-  return { connection: async () => found, report: async () => true };
+  return {
+    run: { projectId: 'p_test', runId: 'run-tools' },
+    connection: async () => found,
+    saveConnectionSecrets: async () => false,
+    claimConnectionRenewal: async () => true,
+    report: async () => true,
+  };
 }
 
 describe('the mcp connection kind', () => {
@@ -67,10 +75,28 @@ describe('the mcp connection kind', () => {
     ).toEqual({
       config: {
         url: 'https://mcp.example/mcp',
-        requireApproval: 'never',
+        requireApproval: 'destructive',
         allowedTools: ['lookup', 'search'],
       },
       secrets: { authorization: 'Bearer t' },
+    });
+    expect(
+      mcpConnectionKind.normalize(
+        {
+          url: 'https://m.example',
+          requireApproval: 'changes',
+          requireApprovalFor: 'share',
+          skipApprovalFor: ['draft', 'note'],
+        },
+        undefined,
+      ),
+    ).toEqual({
+      config: {
+        url: 'https://m.example',
+        requireApproval: 'changes',
+        requireApprovalFor: ['share'],
+        skipApprovalFor: ['draft', 'note'],
+      },
     });
     expect(
       mcpConnectionKind.normalize(
@@ -85,7 +111,9 @@ describe('the mcp connection kind', () => {
       [{ url: 'http://mcp.example/mcp' }, undefined],
       [{ url: 'https://mcp.example', token: 'x' }, undefined],
       [{ url: 'https://mcp.example', requireApproval: 'sometimes' }, undefined],
+      [{ url: 'https://mcp.example', requireApprovalFor: 'a', skipApprovalFor: 'a b' }, undefined],
       [{ url: 'https://mcp.example' }, { 'bad header': 'x' }],
+      [{ url: 'https://mcp.example' }, { 'Robota-Run-Id': 'forged' }],
     ] as const) {
       expect(() => mcpConnectionKind.normalize(config, secrets as never)).toThrow(DomainError);
     }
@@ -95,10 +123,45 @@ describe('the mcp connection kind', () => {
     const view = mcpConnectionKind.describe();
     expect(view.fields.map((field) => field.key)).toEqual([
       'url',
+      'auth',
+      'clientId',
+      'scope',
       'allowedTools',
       'requireApproval',
+      'requireApprovalFor',
+      'skipApprovalFor',
     ]);
     expect(view.secrets.example).toBe('authorization');
+  });
+});
+
+describe('which MCP calls wait for approval', () => {
+  const readOnly = { readOnlyHint: true };
+  const additive = { readOnlyHint: false, destructiveHint: false };
+  const destructive = { destructiveHint: true };
+
+  it('reads the server hints by mode, counting a tool that declares nothing as destructive', () => {
+    const table = (mode: 'destructive' | 'changes' | 'always' | 'never') =>
+      [readOnly, additive, destructive, undefined].map((hints) =>
+        needsApproval({ requireApproval: mode }, 't', hints),
+      );
+    expect(table('destructive')).toEqual([false, false, true, true]);
+    expect(table('changes')).toEqual([false, true, true, true]);
+    expect(table('always')).toEqual([true, true, true, true]);
+    expect(table('never')).toEqual([false, false, false, false]);
+    expect(needsApproval({}, 't', undefined)).toBe(true);
+  });
+
+  it("lets the project's own lists win over the mode and the hints", () => {
+    const server = {
+      requireApproval: 'never' as const,
+      requireApprovalFor: ['share'],
+      skipApprovalFor: ['wipe'],
+    };
+    expect(needsApproval(server, 'share', readOnly)).toBe(true);
+    expect(needsApproval({ ...server, requireApproval: 'always' }, 'wipe', destructive)).toBe(
+      false,
+    );
   });
 });
 
@@ -133,7 +196,7 @@ describe('agent.run@1 with project connections', () => {
   });
 
   it('turns a stored connection into the server a segment connects to, and fails once it is gone', async () => {
-    expect(await resolveMcpConnections(['catalog'], async () => stored)).toEqual([
+    expect(await resolveMcpConnections(['catalog'], executionContext(stored))).toEqual([
       {
         name: 'catalog',
         url: 'https://mcp.example/mcp',
@@ -142,7 +205,9 @@ describe('agent.run@1 with project connections', () => {
         requireApproval: 'never',
       },
     ]);
-    await expect(resolveMcpConnections(['catalog'], async () => undefined)).rejects.toMatchObject({
+    await expect(
+      resolveMcpConnections(['catalog'], executionContext(undefined)),
+    ).rejects.toMatchObject({
       reason: 'agent.run/connection-missing',
     });
   });
