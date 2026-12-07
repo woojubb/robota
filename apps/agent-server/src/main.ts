@@ -1,6 +1,7 @@
 import {
   HttpDispatcher,
   createDataHost,
+  deploymentRunCap,
   createExecutorHost,
   createGatewayHost,
   createStandaloneHost,
@@ -82,6 +83,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         gatewayTokens: config.gatewayTokens,
         executorTokens: config.executorTokens,
         ...(config.connectionKeys ? { connectionKeys: config.connectionKeys } : {}),
+        admission: deploymentRunCap(config.maxActiveRuns),
         webhookFetch,
         accounts: { signUp: config.signUp },
         report,
@@ -123,6 +125,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         operatorTokens: config.operatorTokens,
         ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
         ...(config.connectionKeys ? { connectionKeys: config.connectionKeys } : {}),
+        admission: deploymentRunCap(config.maxActiveRuns),
         webhookFetch,
         accounts: { signUp: config.signUp },
         consoleTitle: CONSOLE_TITLE,

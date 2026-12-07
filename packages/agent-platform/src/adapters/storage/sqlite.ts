@@ -175,6 +175,11 @@ export class SqliteStorage implements IRecordStorage {
             projectId,
           )[0]?.n ?? 0,
         ),
+      countAllActiveRuns: async () =>
+        Number(
+          sql.all("SELECT COUNT(*) AS n FROM runs WHERE status IN ('queued', 'running')")[0]?.n ??
+            0,
+        ),
       queuedBefore: async (iso, limit) =>
         refs(
           sql.all(

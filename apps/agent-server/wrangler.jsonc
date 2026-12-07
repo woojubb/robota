@@ -42,5 +42,6 @@
     "API_HOST": "api.robota.io",
     "CONSOLE_HOST": "console.robota.io",
     "SIGN_UP": "open",
+    "MAX_ACTIVE_RUNS": "16",
   },
 }

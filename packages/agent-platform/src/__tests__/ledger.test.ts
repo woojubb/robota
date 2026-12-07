@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { Directory } from '../application/directory.js';
+import { deploymentRunCap } from '../application/admission.js';
 import { Ledger } from '../application/ledger.js';
 import type { IAdmissionPolicy } from '../application/ports.js';
 import { DomainError } from '../kernel/errors.js';
@@ -169,6 +170,29 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
       status: 'failed',
       error: { code: 'interrupted' },
     });
+  });
+
+  it("caps the runs queued or running across every project, apart from each project's own limit", async () => {
+    const { directory, ledger, project, admit } = await setup({
+      limits: { maxConcurrentRuns: 5 },
+      admission: deploymentRunCap(2),
+    });
+    const other = await directory.createProject('other', { maxConcurrentRuns: 5 });
+    await admit('run-cap-0001');
+    await ledger.admit({
+      projectId: other.id,
+      runId: 'run-cap-0002',
+      capability: 'c@1',
+      request: {},
+      requestDigest: 'd2',
+    });
+    // Each project is far inside its own limit; the deployment is full.
+    expect(await refusal(admit('run-cap-0003'))).toBe('quota_exceeded');
+    const ref = { projectId: project.id, runId: 'run-cap-0001' };
+    await ledger.claim(ref, 'w', 45_000);
+    await ledger.settle(ref, 'w', { status: 'succeeded' });
+    expect((await admit('run-cap-0003')).created).toBe(true);
+    expect(() => deploymentRunCap(0)).toThrow();
   });
 
   it('logs every run once in order, with its usage on the finishing event', async () => {
