@@ -299,8 +299,9 @@ async function callHosted(
 }
 
 function declined(reason?: string): { content: string; text: string; isError: boolean } {
-  const text = reason
-    ? `The caller declined this call: ${reason} Nothing was done.`
+  const said = reason?.trim();
+  const text = said
+    ? `The caller declined this call: ${/[.!?]$/.test(said) ? said : `${said}.`} Nothing was done.`
     : 'The caller declined this call. Nothing was done.';
   return { content: `Error: ${text}`, text, isError: true };
 }

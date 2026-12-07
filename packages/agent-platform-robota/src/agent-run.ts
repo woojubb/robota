@@ -15,7 +15,7 @@ import {
  * An agent run: the model reasons, calls tools, reads their results and goes on until it answers. Two
  * kinds of tools: the caller's own functions, which the run waits (`requires_action`) for the caller's
  * server to run and answer, and the tools of remote MCP servers the caller names, which the executor
- * calls itself (or, for a server that requires approval, after the caller approves each call). An MCP
+ * calls itself (or, for a tool that needs approval, after the caller approves each call). An MCP
  * server is either one of the project's `mcp` connections, named in `connections`, or given inline.
  * A unit is one token, summed over every model call of the run.
  */

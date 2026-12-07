@@ -398,10 +398,11 @@ describe('the agent loop with MCP tools', () => {
   });
 
   it('asks the caller to approve a call on an approval server, then makes it or declines it', async () => {
-    for (const [approve, reason] of [
-      [true, undefined],
-      [false, undefined],
-      [false, 'Ask the owner first.'],
+    for (const [approve, reason, said] of [
+      [true, undefined, undefined],
+      [false, undefined, undefined],
+      [false, 'Ask the owner first.', 'Ask the owner first.'],
+      [false, 'not on Fridays', 'not on Fridays.'],
     ] as const) {
       const hosted = hostedTools(true);
       const model = scripted([
@@ -433,15 +434,34 @@ describe('the agent loop with MCP tools', () => {
           ],
         },
       });
-      await runAgentSegment(request(), resumed.context, model.call, signal, hostedTools(true));
+      const done = await runAgentSegment(
+        request(),
+        resumed.context,
+        model.call,
+        signal,
+        hostedTools(true),
+      );
+      expect('action' in done).toBe(false);
+      // The public step carries the same text the agent read, reason included.
+      expect(resumed.steps).toContainEqual(
+        expect.objectContaining({
+          type: 'tool_result',
+          id: 'c1',
+          output: approve
+            ? 'found mugs'
+            : said
+              ? `The caller declined this call: ${said} Nothing was done.`
+              : 'The caller declined this call. Nothing was done.',
+        }),
+      );
       const tools = model.seen[1]
         ?.filter((message) => message.role === 'tool')
         .map((message) => message.content);
       expect(tools).toEqual([
         approve
           ? 'found mugs'
-          : reason
-            ? `Error: The caller declined this call: ${reason} Nothing was done.`
+          : said
+            ? `Error: The caller declined this call: ${said} Nothing was done.`
             : 'Error: The caller declined this call. Nothing was done.',
         'mine says hi',
       ]);
