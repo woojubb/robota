@@ -139,6 +139,15 @@ async function discover(
   const endpoint = new URL(https(serverUrl, 'server address'));
   endpoint.hash = '';
   const path = endpoint.pathname === '/' ? '' : endpoint.pathname;
+  // The MCP spec's first mechanism: an unauthenticated request is refused with a challenge that links
+  // the metadata and may name the scope. A link is followed only on the server's own origin.
+  const challenge = await challengeOf(send, endpoint);
+  if (challenge.metadataUrl) {
+    const linked = await json(send, challenge.metadataUrl).catch(() => undefined);
+    if (linked && sameUrl(String(linked.resource ?? ''), endpoint.href)) {
+      return fromResourceMetadata(send, linked, endpoint, configuredScope || challenge.scope || '');
+    }
+  }
   const candidates = [
     ...(path
       ? [{ url: new URL(`/.well-known/oauth-protected-resource${path}`, endpoint), origin: false }]
@@ -157,6 +166,65 @@ async function discover(
   const resource = String(found.metadata.resource ?? '');
   if (!sameUrl(resource, endpoint.href) && !(found.origin && sameUrl(resource, endpoint.origin)))
     throw new Error('The protected-resource metadata names another resource');
+  return fromResourceMetadata(
+    send,
+    found.metadata,
+    endpoint,
+    configuredScope || challenge.scope || '',
+  );
+}
+
+/** The scope and metadata link of the server's refusal of an unauthenticated request, if it sends one. */
+async function challengeOf(
+  send: typeof fetch,
+  endpoint: URL,
+): Promise<{ metadataUrl?: URL; scope?: string }> {
+  let header: string | null = null;
+  try {
+    const response = await manual(send)(endpoint.toString(), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'robota-sign-in', version: '1' },
+        },
+      }),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    if (response.status === 401) header = response.headers.get('www-authenticate');
+  } catch {
+    return {};
+  }
+  if (!header) return {};
+  const param = (name: string) => new RegExp(`${name}="([^"]*)"`).exec(header ?? '')?.[1];
+  const link = param('resource_metadata');
+  const metadataUrl =
+    link &&
+    URL.canParse(link) &&
+    new URL(link).origin === endpoint.origin &&
+    link.startsWith('https://')
+      ? new URL(link)
+      : undefined;
+  const scope = param('scope');
+  return { ...(metadataUrl ? { metadataUrl } : {}), ...(scope ? { scope } : {}) };
+}
+
+async function fromResourceMetadata(
+  send: typeof fetch,
+  resourceMetadata: Record<string, unknown>,
+  endpoint: URL,
+  configuredScope: string,
+): Promise<IAuthorizationServer> {
+  const found = { metadata: resourceMetadata };
+  const resource = String(resourceMetadata.resource ?? endpoint.href);
   const servers = found.metadata.authorization_servers;
   const issuer = https(Array.isArray(servers) ? servers[0] : undefined, 'authorization server');
   const issuerUrl = new URL(issuer);
@@ -172,7 +240,7 @@ async function discover(
     if (metadata) break;
   }
   if (!metadata) throw new Error('The authorization server publishes no metadata');
-  if (!sameUrl(String(metadata.issuer ?? ''), issuer))
+  if (!sameUrl(String(metadata.issuer ?? ''), issuer) || endpoint.protocol !== 'https:')
     throw new Error('The authorization server metadata names another issuer');
   const methods = metadata.code_challenge_methods_supported;
   if (!Array.isArray(methods) || !methods.includes('S256'))
@@ -204,7 +272,10 @@ async function clientFor(
   server: IAuthorizationServer,
   redirectUri: string,
   clientMetadataUrl: string,
+  preRegistered: string,
 ): Promise<{ clientId: string; clientSecret?: string }> {
+  // A client id the service issued to this platform comes first.
+  if (preRegistered) return { clientId: preRegistered };
   if (
     server.metadata.client_id_metadata_document_supported === true &&
     clientMetadataUrl.startsWith('https://')
@@ -265,6 +336,15 @@ function tokenSecrets(
 /** The browser sign-in of the `mcp` kind, for connections whose `auth` is `oauth`. */
 export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
   return {
+    clientMetadata: ({ redirectUri, clientMetadataUrl, clientName }) => ({
+      client_id: clientMetadataUrl,
+      client_name: clientName,
+      client_uri: new URL(clientMetadataUrl).origin,
+      redirect_uris: [redirectUri],
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+      token_endpoint_auth_method: 'none',
+    }),
     status(config, secretNames) {
       if (!isOAuth(config)) return 'none';
       return secretNames.includes(OAUTH_SECRET.accessToken) ? 'signed_in' : 'needed';
@@ -272,7 +352,13 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
     async begin({ config, redirectUri, clientMetadataUrl, state }) {
       const scope = typeof config.scope === 'string' ? config.scope.trim() : '';
       const server = await discover(options.fetch, String(config.url), scope);
-      const client = await clientFor(options, server, redirectUri, clientMetadataUrl);
+      const client = await clientFor(
+        options,
+        server,
+        redirectUri,
+        clientMetadataUrl,
+        typeof config.clientId === 'string' ? config.clientId : '',
+      );
       const { verifier, challenge } = await pkce();
       const url = new URL(server.metadata.authorization_endpoint);
       url.searchParams.set('response_type', 'code');
@@ -320,29 +406,59 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
   };
 }
 
+/** How long a run may hold a connection's renewal, and how long another waits for it to finish. */
+const RENEWAL_MS = 30_000;
+const WAIT_STEP_MS = 500;
+
 /**
- * The access token of an OAuth-signed connection, refreshed first when it is about to expire. New tokens
- * are saved before they are used; when another run refreshed meanwhile (a refresh token works once), the
- * stored tokens are read and used instead. A connection that can no longer refresh fails the run by its
- * name and asks for a new sign-in.
+ * The access token of an OAuth-signed connection, renewed first when it is about to expire. One run
+ * renews at a time (a renewal token is often good once): it claims the renewal, reads the connection
+ * again, renews, and saves before using the result; a run that finds the renewal claimed waits for the
+ * new token. A renewal the service refuses fails the run by the connection's name and asks for a new
+ * sign-in; a service that cannot be reached fails it without saying the sign-in is gone.
  */
 export async function oauthAccessToken(
   connection: IConnectionSecret,
-  context: Pick<IExecutionContext, 'connection' | 'saveConnectionSecrets'>,
+  context: Pick<
+    IExecutionContext,
+    'connection' | 'saveConnectionSecrets' | 'claimConnectionRenewal'
+  >,
   send: typeof fetch | undefined,
   now: () => number = Date.now,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<string> {
+  const failure = (reason: string, message: string) =>
+    new ExecutionError('failed', message, { reason });
   const signedOut = () =>
-    new ExecutionError('failed', `Sign in to MCP server "${connection.name}" again`, {
-      reason: 'agent.run/connection-signed-out',
-    });
+    failure('agent.run/connection-signed-out', `Sign in to MCP server "${connection.name}" again`);
   const fresh = (secrets: Record<string, string>) =>
     secrets[OAUTH_SECRET.accessToken] !== undefined &&
     Date.parse(secrets[OAUTH_SECRET.expiresAt] ?? '') - REFRESH_EARLY_MS > now();
-  const secrets = connection.secrets;
-  if (fresh(secrets)) return secrets[OAUTH_SECRET.accessToken]!;
+  // Tokens signed in for one address are never sent to another the connection was moved to.
+  const resource = connection.secrets[OAUTH_SECRET.resource];
+  if (resource && !sameUrl(resource, String(connection.config.url))) throw signedOut();
+  if (fresh(connection.secrets)) return connection.secrets[OAUTH_SECRET.accessToken]!;
+  if (!send) throw signedOut();
+  let current: IConnectionSecret | undefined = connection;
+  const deadline = now() + RENEWAL_MS;
+  while (!(await context.claimConnectionRenewal(connection.name, RENEWAL_MS))) {
+    if (now() > deadline)
+      throw failure(
+        'agent.run/connection-unavailable',
+        `MCP server "${connection.name}" is still renewing its sign-in`,
+      );
+    await wait(WAIT_STEP_MS);
+    current = await context.connection(connection.name);
+    if (!current) throw signedOut();
+    if (fresh(current.secrets)) return current.secrets[OAUTH_SECRET.accessToken]!;
+  }
+  // Holding the claim: what is stored now is the newest, perhaps renewed while this run waited.
+  current = await context.connection(connection.name);
+  if (!current) throw signedOut();
+  if (fresh(current.secrets)) return current.secrets[OAUTH_SECRET.accessToken]!;
+  const secrets = current.secrets;
   const refresh = secrets[OAUTH_SECRET.refreshToken];
-  if (!refresh || !send) throw signedOut();
+  if (!refresh) throw signedOut();
   const kept: IKeptClient = {
     tokenEndpoint: secrets[OAUTH_SECRET.tokenEndpoint] ?? '',
     clientId: secrets[OAUTH_SECRET.clientId] ?? '',
@@ -351,7 +467,7 @@ export async function oauthAccessToken(
       : {}),
     resource: secrets[OAUTH_SECRET.resource] ?? '',
   };
-  let renewed: Record<string, string> | undefined;
+  let renewed: Record<string, string>;
   try {
     const body = await postForm(send, kept.tokenEndpoint, {
       grant_type: 'refresh_token',
@@ -361,16 +477,28 @@ export async function oauthAccessToken(
       ...(kept.clientSecret ? { client_secret: kept.clientSecret } : {}),
     });
     renewed = tokenSecrets(body, kept, now(), refresh);
-  } catch {
-    renewed = undefined;
+  } catch (error) {
+    if (
+      error instanceof OAuthTokenError &&
+      /^(invalid_grant|invalid_client|unauthorized_client)$/.test(error.code)
+    )
+      throw signedOut();
+    throw failure(
+      'agent.run/connection-unavailable',
+      `Could not renew the sign-in of MCP server "${connection.name}"`,
+    );
   }
-  if (
-    renewed &&
-    (await context.saveConnectionSecrets(connection.name, renewed, connection.updatedAt))
-  )
-    return renewed[OAUTH_SECRET.accessToken]!;
-  // The refresh failed, or another run saved first: what is stored now decides.
-  const current = await context.connection(connection.name);
-  if (current && fresh(current.secrets)) return current.secrets[OAUTH_SECRET.accessToken]!;
+  let since = current.updatedAt;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (await context.saveConnectionSecrets(connection.name, renewed, since))
+      return renewed[OAUTH_SECRET.accessToken]!;
+    // Someone changed the connection meanwhile (its config, say) but kept the renewal token this run
+    // just used up: the new tokens are the only good ones, so they are saved over that version.
+    const latest = await context.connection(connection.name);
+    if (!latest || latest.secrets[OAUTH_SECRET.refreshToken] !== refresh) break;
+    since = latest.updatedAt;
+  }
+  const latest = await context.connection(connection.name);
+  if (latest && fresh(latest.secrets)) return latest.secrets[OAUTH_SECRET.accessToken]!;
   throw signedOut();
 }

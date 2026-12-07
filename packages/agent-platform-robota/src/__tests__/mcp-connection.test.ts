@@ -60,6 +60,7 @@ function executionContext(found: IConnectionSecret | undefined): IExecutionConte
     run: { projectId: 'p_test', runId: 'run-tools' },
     connection: async () => found,
     saveConnectionSecrets: async () => false,
+    claimConnectionRenewal: async () => true,
     report: async () => true,
   };
 }
@@ -123,6 +124,7 @@ describe('the mcp connection kind', () => {
     expect(view.fields.map((field) => field.key)).toEqual([
       'url',
       'auth',
+      'clientId',
       'scope',
       'allowedTools',
       'requireApproval',

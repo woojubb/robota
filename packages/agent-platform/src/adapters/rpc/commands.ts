@@ -140,6 +140,12 @@ export const COMMANDS = {
   'execution.progress': op('execution', 'progress', { ref, owner, steps: z.array(z.unknown()) }),
   'execution.settle': op('execution', 'settle', { ref, owner, settlement }),
   'execution.connection': op('execution', 'connection', { ref, owner, name: label }),
+  'execution.claimConnectionRenewal': op('execution', 'claimConnectionRenewal', {
+    ref,
+    owner,
+    name: label,
+    ms,
+  }),
   'execution.saveConnectionSecrets': op('execution', 'saveConnectionSecrets', {
     ref,
     owner,

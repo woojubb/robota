@@ -325,6 +325,32 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   }
 
   /**
+   * Claim the renewal of a connection's secrets for a run, so only one run at a time asks the service
+   * for new ones (a renewal token is often good once). False while another run holds an unexpired
+   * claim; saving the renewed secrets ends the claim.
+   */
+  async claimConnectionRenewal(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    ms: number,
+  ): Promise<boolean> {
+    guardLease(owner, ms);
+    const now = this.clock().toISOString();
+    const holder = `${owner}/${ref.runId}`;
+    return this.transact(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
+      if (run?.status !== 'running' || run.lease?.owner !== owner) return false;
+      const current = await tx.getConnection(run.projectId, name);
+      if (!current) return false;
+      if (current.renewal && current.renewal.holder !== holder && current.renewal.until > now)
+        return false;
+      await tx.putConnection({ ...current, renewal: { holder, until: addMs(now, ms) } });
+      return true;
+    });
+  }
+
+  /**
    * Replace a connection's secrets for the executor holding a run, such as tokens it refreshed. Resolves
    * false when the connection changed since `since`, so the executor reads it again instead of
    * overwriting what another run or a person just stored.
@@ -349,8 +375,9 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       if (run?.status !== 'running' || run.lease?.owner !== owner) return false;
       const current = await tx.getConnection(run.projectId, name);
       if (!current || current.updatedAt !== since) return false;
+      const { renewal: _done, ...rest } = current;
       await tx.putConnection({
-        ...current,
+        ...rest,
         secretNames: Object.keys(secrets).sort(),
         sealedSecrets: sealed,
         updatedAt: nextConnectionUpdate(now, current.updatedAt),

@@ -62,6 +62,11 @@ export interface IConnectionSignIn {
   begin(
     input: ISignInEndpoints & { config: Record<string, unknown>; state: string },
   ): Promise<{ url: string; pending: Record<string, string> }>;
+  /**
+   * The document that names this platform as the service's client, served at `clientMetadataUrl` for
+   * services that know a client by such a document.
+   */
+  clientMetadata?(input: ISignInEndpoints & { clientName: string }): Record<string, unknown>;
   /** The secrets to store, from what the service sent back and what `begin` kept. */
   complete(
     input: ISignInEndpoints & {

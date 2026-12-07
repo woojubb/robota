@@ -110,13 +110,13 @@ describe('signing an mcp connection in', () => {
 });
 
 describe('a signed-in connection at run time', () => {
-  const signedIn = (expiresAt: string): IConnectionSecret => ({
+  const signedIn = (expiresAt: string, refresh = 'rt-old'): IConnectionSecret => ({
     name: 'drive',
     kind: 'mcp',
     config: oauthConfig,
     secrets: {
-      [OAUTH_SECRET.accessToken]: 'at-old',
-      [OAUTH_SECRET.refreshToken]: 'rt-old',
+      [OAUTH_SECRET.accessToken]: `at-${expiresAt}`,
+      [OAUTH_SECRET.refreshToken]: refresh,
       [OAUTH_SECRET.expiresAt]: expiresAt,
       [OAUTH_SECRET.tokenEndpoint]: `${AUTH}/token`,
       [OAUTH_SECRET.clientId]: CLIENT_DOC,
@@ -125,58 +125,149 @@ describe('a signed-in connection at run time', () => {
     updatedAt: '2026-12-07T00:00:00.000Z',
   });
   const now = () => Date.parse('2026-12-07T09:00:00.000Z');
+  const later = '2026-12-07T10:00:00.000Z';
+  const expiring = '2026-12-07T09:00:30.000Z';
+  const noWait = async () => undefined;
 
-  it('uses a fresh token as it is, and sends it as the bearer, never the other secrets', async () => {
-    const connection = signedIn('2026-12-07T10:00:00.000Z');
-    const context = { connection: async () => connection, saveConnectionSecrets: async () => true };
-    const token = await oauthAccessToken(connection, context, undefined, now);
-    expect(token).toBe('at-old');
-    expect(mcpServerOf(connection, token).headers).toEqual({ authorization: 'Bearer at-old' });
-    // A connection switched back to headers never sends its tokens as headers.
-    expect(mcpServerOf({ ...connection, config: { url: MCP } }).headers).toBeUndefined();
-  });
-
-  it('refreshes an expiring token and saves the new ones before using them', async () => {
-    const { send } = servers();
-    const connection = signedIn('2026-12-07T09:00:30.000Z');
+  /** A store of one connection with the kit's claim and save rules. */
+  function store(initial: IConnectionSecret, claimable = true) {
+    let current = initial;
+    let version = 0;
     const saved: Record<string, string>[] = [];
-    const context = {
-      connection: async () => connection,
-      saveConnectionSecrets: async (
-        _name: string,
-        secrets: Record<string, string>,
-        since: string,
-      ) => {
-        expect(since).toBe(connection.updatedAt);
-        saved.push(secrets);
-        return true;
+    return {
+      saved,
+      replace: (next: IConnectionSecret) => {
+        current = { ...next, updatedAt: `v${++version}` };
+      },
+      context: {
+        connection: async () => current,
+        claimConnectionRenewal: async () => claimable,
+        saveConnectionSecrets: async (
+          _name: string,
+          secrets: Record<string, string>,
+          since: string,
+        ) => {
+          if (since !== current.updatedAt) return false;
+          saved.push(secrets);
+          current = { ...current, secrets, updatedAt: `v${++version}` };
+          return true;
+        },
       },
     };
-    expect(await oauthAccessToken(connection, context, send, now)).toBe('at-refresh_token');
-    expect(saved[0]).toMatchObject({ [OAUTH_SECRET.refreshToken]: 'rt-next' });
+  }
+
+  it('uses a fresh token as it is, sends it as the bearer, and never to an address it was not signed in for', async () => {
+    const connection = signedIn(later);
+    const { context } = store(connection);
+    const token = await oauthAccessToken(connection, context, undefined, now, noWait);
+    expect(token).toBe(`at-${later}`);
+    expect(mcpServerOf(connection, token).headers).toEqual({ authorization: `Bearer at-${later}` });
+    // A connection switched back to headers never sends its tokens as headers.
+    expect(mcpServerOf({ ...connection, config: { url: MCP } }).headers).toBeUndefined();
+    const moved = { ...connection, config: { ...oauthConfig, url: 'https://other.example/mcp' } };
+    await expect(oauthAccessToken(moved, context, undefined, now, noWait)).rejects.toMatchObject({
+      reason: 'agent.run/connection-signed-out',
+    });
   });
 
-  it('uses what another run saved first, and asks for a new sign-in when nothing fresh is left', async () => {
-    const { send } = servers({ refresh: 'refused' });
+  it('claims the renewal, renews and saves before using the new token', async () => {
+    const { send, asked } = servers();
+    const connection = signedIn(expiring);
+    const { context, saved } = store(connection);
+    expect(await oauthAccessToken(connection, context, send, now, noWait)).toBe('at-refresh_token');
+    expect(saved[0]).toMatchObject({ [OAUTH_SECRET.refreshToken]: 'rt-next' });
+    expect(new URLSearchParams(asked.at(-1)?.body).get('refresh_token')).toBe('rt-old');
+  });
+
+  it('waits for the run that holds the renewal and uses what it saved, without renewing itself', async () => {
+    const { send, asked } = servers();
+    const connection = signedIn(expiring);
+    const held = store(connection, false);
+    let waited = 0;
+    const result = oauthAccessToken(connection, held.context, send, now, async () => {
+      waited += 1;
+      held.replace(signedIn(later, 'rt-renewed'));
+    });
+    expect(await result).toBe(`at-${later}`);
+    expect(waited).toBe(1);
+    expect(asked.some((entry) => entry.url === `${AUTH}/token`)).toBe(false);
+  });
+
+  it('saves the new tokens over a config change that kept the used renewal token', async () => {
+    const { send } = servers();
+    const connection = signedIn(expiring);
+    const s = store(connection);
+    const save = s.context.saveConnectionSecrets;
+    let first = true;
+    s.context.saveConnectionSecrets = async (name, secrets, since) => {
+      if (first) {
+        first = false;
+        // Someone edits the config while this run renews; the stored renewal token is still the old one.
+        s.replace({ ...connection, config: { ...oauthConfig, allowedTools: ['search'] } });
+      }
+      return save(name, secrets, since);
+    };
+    expect(await oauthAccessToken(connection, s.context, send, now, noWait)).toBe(
+      'at-refresh_token',
+    );
+    expect(s.saved).toHaveLength(1);
+  });
+
+  it('asks for a new sign-in when the service refuses, and not when it cannot be reached', async () => {
+    const refused = servers({ refresh: 'refused' });
     const stale = signedIn('2026-12-07T08:00:00.000Z');
-    const renewedElsewhere = signedIn('2026-12-07T10:00:00.000Z');
-    renewedElsewhere.secrets[OAUTH_SECRET.accessToken] = 'at-elsewhere';
-    expect(
-      await oauthAccessToken(
-        stale,
-        { connection: async () => renewedElsewhere, saveConnectionSecrets: async () => false },
-        send,
-        now,
-      ),
-    ).toBe('at-elsewhere');
     await expect(
-      oauthAccessToken(
-        stale,
-        { connection: async () => stale, saveConnectionSecrets: async () => false },
-        send,
-        now,
-      ),
+      oauthAccessToken(stale, store(stale).context, refused.send, now, noWait),
     ).rejects.toMatchObject({ reason: 'agent.run/connection-signed-out' });
+    const down: typeof fetch = async () => {
+      throw new Error('offline');
+    };
+    await expect(
+      oauthAccessToken(stale, store(stale).context, down, now, noWait),
+    ).rejects.toMatchObject({
+      reason: 'agent.run/connection-unavailable',
+    });
+  });
+});
+
+describe('discovery and clients', () => {
+  it("follows the metadata link and scope of the server's challenge first", async () => {
+    const base = servers();
+    const send: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.toString() === MCP && init?.method === 'POST')
+        return new Response(null, {
+          status: 401,
+          headers: {
+            'www-authenticate': `Bearer resource_metadata="https://mcp.example/meta/rs.json", scope="drive:write"`,
+          },
+        });
+      if (url.toString() === 'https://mcp.example/meta/rs.json')
+        return Response.json({ resource: MCP, authorization_servers: [AUTH] });
+      return base.send(input, init);
+    };
+    const { url } = await mcpSignIn({ fetch: send }).begin({
+      ...endpoints,
+      config: oauthConfig,
+      state: 's',
+    });
+    expect(new URL(url).searchParams.get('scope')).toBe('drive:write');
+  });
+
+  it('uses a client id the service issued, and describes the platform as a client', async () => {
+    const signIn = mcpSignIn({ fetch: servers().send });
+    const { url, pending } = await signIn.begin({
+      ...endpoints,
+      config: { ...oauthConfig, clientId: 'issued-id' },
+      state: 's',
+    });
+    expect(new URL(url).searchParams.get('client_id')).toBe('issued-id');
+    expect(pending.clientId).toBe('issued-id');
+    expect(signIn.clientMetadata?.({ ...endpoints, clientName: 'Platform' })).toMatchObject({
+      client_id: CLIENT_DOC,
+      redirect_uris: [CALLBACK],
+      token_endpoint_auth_method: 'none',
+    });
   });
 });
 
@@ -192,6 +283,7 @@ describe('the mcp kind with sign-in', () => {
     );
     expect(() => kind.normalize({ url: MCP, auth: 'oauth' }, { authorization: 'x' })).toThrow();
     expect(() => kind.normalize({ url: MCP, scope: 'x' }, undefined)).toThrow();
+    expect(() => kind.normalize({ url: MCP, clientId: 'x' }, undefined)).toThrow();
     expect(() => kind.normalize({ url: MCP, auth: 'magic' }, undefined)).toThrow();
   });
 });

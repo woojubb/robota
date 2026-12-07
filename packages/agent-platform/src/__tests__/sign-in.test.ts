@@ -15,6 +15,11 @@ const signedKind: IConnectionKind = {
   ...demoConnectionKind,
   kind: 'signed',
   signIn: {
+    clientMetadata: ({ redirectUri, clientMetadataUrl, clientName }) => ({
+      client_id: clientMetadataUrl,
+      client_name: clientName,
+      redirect_uris: [redirectUri],
+    }),
     status: (_config, secretNames) => (secretNames.includes('token') ? 'signed_in' : 'needed'),
     async begin({ redirectUri, state, clientMetadataUrl }) {
       const url = new URL('https://service.test/authorize');
@@ -84,7 +89,7 @@ describe('signing a connection in through the browser', () => {
     const back = await callback({ state, code: 'good' }, cookie);
     expect(back.status).toBe(302);
     expect(back.headers.get('location')).toContain(`#/projects/${project.id}/connections`);
-    expect(back.headers.get('location')).not.toContain('error=1');
+    expect(back.headers.get('location')).toContain('sign-in=signed-in&connection=svc');
     expect(back.headers.get('set-cookie')).toContain('Max-Age=0');
     const [listed] = await h.client.listConnections(project.id);
     expect(listed).toMatchObject({ signIn: 'signed_in', secretNames: ['token'] });
@@ -105,14 +110,14 @@ describe('signing a connection in through the browser', () => {
     ] as const) {
       const back = await callback(query, sentCookie);
       expect(back.status).toBe(302);
-      expect(back.headers.get('location')).toContain('error=1');
+      expect(back.headers.get('location')).not.toContain('sign-in=signed-in');
     }
     await h.client.putConnection(project.id, 'svc', {
       kind: 'signed',
       config: { endpoint: 'https://moved.example' },
     });
     const changed = await callback({ state, code: 'good' }, cookie);
-    expect(changed.headers.get('location')).toContain('error=1');
+    expect(changed.headers.get('location')).toContain('sign-in=changed');
     expect((await h.client.listConnections(project.id))[0]?.signIn).toBe('needed');
   });
 
@@ -124,8 +129,23 @@ describe('signing a connection in through the browser', () => {
     expect(document).toMatchObject({
       client_id: `${h.baseUrl}/v1/connections/client-metadata.json`,
       redirect_uris: [`${h.baseUrl}/v1/connections/callback`],
-      token_endpoint_auth_method: 'none',
+      client_name: 'Platform',
     });
+    // Behind a proxy that ends TLS, the addresses are the https ones the browser sees.
+    const proxied = await fetch(`${h.baseUrl}/v1/projects/${project.id}/connections/svc/sign-in`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${OPERATOR}`,
+        'content-type': 'application/json',
+        'x-forwarded-proto': 'https',
+      },
+      body: '{}',
+    });
+    const { url } = (await proxied.json()) as { url: string };
+    expect(new URL(url).searchParams.get('redirect_uri')).toMatch(
+      /^https:\/\/127\.0\.0\.1:\d+\/v1\/connections\/callback$/,
+    );
+    expect(proxied.headers.get('set-cookie')).toContain('; Secure');
     await h.close();
     h = await startHarness({ connectionKinds: [demoConnectionKind] });
     const other = await h.client.createProject('plain');
@@ -169,6 +189,18 @@ describe.each(STORAGES)('saving refreshed secrets over %s storage', (_name, make
       await ledger.saveConnectionSecrets(ref, 'w', 'svc', { token: 'new' }, read!.updatedAt),
     ).toBe(true);
     expect((await ledger.connection(ref, 'w', 'svc'))?.secrets).toEqual({ token: 'new' });
+    // One run renews at a time; saving ends its claim.
+    const other = { projectId: project.id, runId: 'run-save-2' };
+    await ledger.admit({ ...other, capability: 'c@1', request: {}, requestDigest: 'd2' });
+    await ledger.claim(other, 'w', 45_000);
+    expect(await ledger.claimConnectionRenewal(other, 'w', 'svc', 30_000)).toBe(true);
+    expect(await ledger.claimConnectionRenewal(ref, 'w', 'svc', 30_000)).toBe(false);
+    expect(await ledger.claimConnectionRenewal(ref, 'intruder', 'svc', 30_000)).toBe(false);
+    const renewing = await ledger.connection(other, 'w', 'svc');
+    expect(
+      await ledger.saveConnectionSecrets(other, 'w', 'svc', { token: 'next' }, renewing!.updatedAt),
+    ).toBe(true);
+    expect(await ledger.claimConnectionRenewal(ref, 'w', 'svc', 30_000)).toBe(true);
     // The version it read is gone: a second save from the same read loses.
     expect(
       await ledger.saveConnectionSecrets(ref, 'w', 'svc', { token: 'late' }, read!.updatedAt),

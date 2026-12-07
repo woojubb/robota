@@ -182,6 +182,12 @@ export const mcpConnectionKind: IConnectionKind = {
         help: 'headers: the headers below are the credential. oauth: save, then press Sign in to authorize through the server; the platform keeps and refreshes the tokens.',
       },
       {
+        key: 'clientId',
+        label: 'Client id',
+        type: 'text',
+        help: "For oauth: a client id the server issued to this platform, if it asks for one. Leave empty to be known by the platform's client metadata document or to register.",
+      },
+      {
         key: 'scope',
         label: 'Scope',
         type: 'text',
@@ -224,6 +230,7 @@ export const mcpConnectionKind: IConnectionKind = {
       'url',
       'auth',
       'scope',
+      'clientId',
       'allowedTools',
       'requireApproval',
       'requireApprovalFor',
@@ -247,6 +254,14 @@ export const mcpConnectionKind: IConnectionKind = {
       throw new DomainError('invalid_request', 'config.scope: at most 512 characters of text');
     if (auth !== 'oauth' && scope)
       throw new DomainError('invalid_request', 'config.scope: only for oauth');
+    const clientId = typeof config.clientId === 'string' ? config.clientId.trim() : '';
+    if (
+      config.clientId !== undefined &&
+      (typeof config.clientId !== 'string' || clientId.length > 2_048)
+    )
+      throw new DomainError('invalid_request', 'config.clientId: at most 2048 characters of text');
+    if (auth !== 'oauth' && clientId)
+      throw new DomainError('invalid_request', 'config.clientId: only for oauth');
     // A signed-in connection's tokens come from signing in, never from a form.
     if (auth === 'oauth' && secrets && Object.keys(secrets).length > 0)
       throw new DomainError(
@@ -261,7 +276,9 @@ export const mcpConnectionKind: IConnectionKind = {
     return {
       config: {
         url: config.url,
-        ...(auth === 'oauth' ? { auth, ...(scope ? { scope } : {}) } : {}),
+        ...(auth === 'oauth'
+          ? { auth, ...(scope ? { scope } : {}), ...(clientId ? { clientId } : {}) }
+          : {}),
         requireApproval: approval,
         ...(allowedTools ? { allowedTools } : {}),
         ...(requireApprovalFor ? { requireApprovalFor } : {}),
@@ -314,7 +331,10 @@ export function checkMcpConnections(
 /** Resolves stored connections for a segment; one deleted since the run was submitted fails the run. */
 export async function resolveMcpConnections(
   names: readonly string[],
-  context: Pick<IExecutionContext, 'connection' | 'saveConnectionSecrets'>,
+  context: Pick<
+    IExecutionContext,
+    'connection' | 'saveConnectionSecrets' | 'claimConnectionRenewal'
+  >,
   /** How a signed-in connection's tokens are refreshed; without it an expired token fails the run. */
   send?: typeof fetch,
 ): Promise<IAgentMcpServer[]> {

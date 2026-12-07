@@ -182,6 +182,11 @@ export interface IExecutionContext {
    */
   connection(name: string): Promise<IConnectionSecret | undefined>;
   /**
+   * Claim, for `ms`, the renewal of one of the run's project connections, so only one run renews at a
+   * time. False while another run holds the claim: that run is renewing, so read the connection again.
+   */
+  claimConnectionRenewal(name: string, ms: number): Promise<boolean>;
+  /**
    * Replace the secrets of one of the run's project connections, such as tokens the executor refreshed.
    * Resolves false when the connection changed since `since` (its `updatedAt` as read), so the executor
    * reads it again rather than overwriting a newer change.

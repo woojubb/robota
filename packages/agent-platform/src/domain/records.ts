@@ -76,6 +76,8 @@ export interface IConnection {
   secretNames: string[];
   /** The secrets sealed with the deployment's keyring and bound to this connection; absent with none. */
   sealedSecrets?: string;
+  /** Held by the run renewing its secrets, so one renews at a time; it lapses at `until`. */
+  renewal?: { holder: string; until: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -84,9 +86,13 @@ export interface IConnection {
  * A connection as everyone but its executor sees it: the secrets by name only. Only this shape leaves the
  * data host for a gateway, so a gateway never holds a credential, not even sealed.
  */
-export type TConnectionSummary = Omit<IConnection, 'sealedSecrets'>;
+export type TConnectionSummary = Omit<IConnection, 'sealedSecrets' | 'renewal'>;
 
-export function summarizeConnection({ sealedSecrets, ...rest }: IConnection): TConnectionSummary {
+export function summarizeConnection({
+  sealedSecrets,
+  renewal,
+  ...rest
+}: IConnection): TConnectionSummary {
   return rest;
 }
 
