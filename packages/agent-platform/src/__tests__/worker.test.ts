@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { DomainError } from '../kernel/errors.js';
+import { readJson } from '../kernel/body.js';
+
 import type { ICapabilityExecutor } from '../application/ports.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
@@ -154,5 +157,116 @@ describe('run worker', () => {
       status: 'failed',
       usage: { status: 'unknown' },
     });
+  });
+
+  /** One Hangul syllable: one character, three bytes once written as UTF-8. */
+  const HANGUL = '\uAC00';
+
+  /** A worker over a fresh ledger whose execution face can be wrapped, for one run of `c@1`. */
+  async function harness(runId: string) {
+    const storage = new MemoryStorage();
+    const ledger = new Ledger(storage);
+    const project = await new Directory(storage).createProject('w');
+    const ref = { projectId: project.id, runId };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    const face = {
+      claim: ledger.claim.bind(ledger),
+      heartbeat: ledger.heartbeat.bind(ledger),
+      progress: ledger.progress.bind(ledger),
+      connection: ledger.connection.bind(ledger),
+      flagConnection: ledger.flagConnection.bind(ledger),
+      claimConnectionRenewal: ledger.claimConnectionRenewal.bind(ledger),
+      saveConnectionSecrets: ledger.saveConnectionSecrets.bind(ledger),
+      settle: ledger.settle.bind(ledger),
+    };
+    const run = (executor: ICapabilityExecutor, execution = face) =>
+      new RunWorker(execution, [executor], {
+        owner: 'w',
+        leaseMs: 45_000,
+        heartbeatMs: 1_000,
+        settleRetryDelaysMs: [1],
+      }).runOnce(ref);
+    return { ledger, project, ref, face, run };
+  }
+
+  it('measures what it stores in bytes, so text of several bytes per character fails with a reason', async () => {
+    const { ledger, project, ref, run } = await harness('run-hangulstate');
+    // 200K Hangul characters: inside a character bound of 256K, about 600 KB once written.
+    await run({
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async () => ({
+        result: HANGUL.repeat(200 * 1024),
+        usage: { units: 9, detail: {}, status: 'reported' },
+      }),
+    });
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'failed',
+      error: { message: 'The run reported an outcome that could not be recorded' },
+      usage: { units: 9 },
+    });
+  });
+
+  it('records a run whose outcome the link to the ledger refuses as too large as failed', async () => {
+    const { ledger, project, ref, face, run } = await harness('run-toolargelink');
+    let refused = 0;
+    await run(
+      {
+        capability: 'c@1',
+        isAvailable: () => true,
+        execute: async () => ({
+          result: 'big',
+          usage: { units: 4, detail: {}, status: 'reported' },
+        }),
+      },
+      {
+        ...face,
+        // A data host behind a body cap answers before the ledger sees the outcome.
+        settle: async (...args: Parameters<Ledger['settle']>) => {
+          if (args[2].status === 'succeeded') {
+            refused += 1;
+            throw new DomainError('payload_too_large', 'Request body too large');
+          }
+          return face.settle(...args);
+        },
+      },
+    );
+    expect(refused).toBe(1);
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'failed',
+      usage: { units: 4, status: 'reported' },
+    });
+  });
+
+  it('fails a run whose steps the ledger refuses, instead of finishing without them', async () => {
+    const { ledger, project, ref, run } = await harness('run-toomanysteps');
+    await run({
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: async (_request, signal, context) => {
+        // Each step fits, but together they pass the bound on a run's steps.
+        for (let i = 0; i < 200 && !signal.aborted; i += 1)
+          await context.report([{ text: 'x'.repeat(30 * 1024) }]);
+        return { result: 'done', usage: { units: 3, detail: {}, status: 'reported' } };
+      },
+    });
+    const finished = await ledger.get(project.id, ref.runId);
+    expect(finished).toMatchObject({
+      status: 'failed',
+      error: { message: 'The run reported more steps, or larger ones, than a run may record' },
+      usage: { units: 3 },
+    });
+    expect(finished?.steps?.length).toBeLessThan(200);
+  });
+
+  it('measures a request body in bytes', async () => {
+    const body = JSON.stringify({ text: HANGUL.repeat(100) });
+    // 100 characters of Hangul are about 300 bytes.
+    await expect(
+      readJson(new Request('http://x/', { method: 'POST', body }), 200),
+    ).rejects.toMatchObject({ code: 'payload_too_large' });
+    await expect(
+      readJson(new Request('http://x/', { method: 'POST', body }), 400),
+    ).resolves.toMatchObject({ text: HANGUL.repeat(100) });
   });
 });
