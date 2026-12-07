@@ -181,20 +181,22 @@ export default {
     return role ? gateway(env, ctx, role).fetch(request) : refuse(404, 'not_found', 'Unknown host');
   },
   scheduled: (controller, env, ctx) => {
+    // What the sweep recovered is the platform's health signal; a quiet minute logs nothing.
     ctx.waitUntil(
-      (async () => {
-        const swept = await gateway(env, ctx, 'all').sweep();
-        // What the sweep recovered is the platform's health signal; a quiet minute logs nothing.
-        if (Object.values(swept).some((count) => count > 0))
-          console.log(JSON.stringify({ signal: 'platform.sweep', ...swept }));
-        if (new Date(controller.scheduledTime).getUTCMinutes() === 0)
-          console.log(
-            JSON.stringify({
-              signal: 'platform.data',
-              bytes: await dataObject(env).databaseSize(),
-            }),
-          );
-      })().catch((error: unknown) => report(error, 'recovery')),
+      gateway(env, ctx, 'all')
+        .sweep()
+        .then((swept) => {
+          if (Object.values(swept).some((count) => count > 0))
+            console.log(JSON.stringify({ signal: 'platform.sweep', ...swept }));
+        })
+        .catch((error: unknown) => report(error, 'recovery')),
     );
+    if (new Date(controller.scheduledTime).getUTCMinutes() === 0)
+      ctx.waitUntil(
+        dataObject(env)
+          .databaseSize()
+          .then((bytes) => console.log(JSON.stringify({ signal: 'platform.data', bytes })))
+          .catch((error: unknown) => report(error, 'size')),
+      );
   },
 } satisfies ExportedHandler<IEnv>;
