@@ -39,7 +39,11 @@ export async function serveMcp(
     (presented !== '' && (await deps.acceptsAccessToken?.(presented)) === true);
   if (!accepted) {
     const refusal = rpcError(null, -32001, 'Unauthorized', 401);
-    if (deps.challenge) refusal.headers.set('www-authenticate', deps.challenge);
+    if (deps.challenge)
+      refusal.headers.set(
+        'www-authenticate',
+        presented ? `${deps.challenge}, error="invalid_token"` : deps.challenge,
+      );
     return refusal;
   }
   let body: unknown;

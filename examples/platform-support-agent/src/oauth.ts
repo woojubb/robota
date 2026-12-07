@@ -13,6 +13,7 @@ const ACCESS_SECONDS = 3_600;
 const REFRESH_SECONDS = 30 * 86_400;
 const CODE_SECONDS = 300;
 const CONSENT_SECONDS = 600;
+const MAX_DOCUMENT_BYTES = 10_000;
 const encoder = new TextEncoder();
 
 /** Remembers what was used once, so a code or refresh token cannot be replayed. */
@@ -84,6 +85,7 @@ export function authorizationServerMetadata(origin: string): Record<string, unkn
     token_endpoint_auth_methods_supported: ['none'],
     scopes_supported: [SCOPE],
     client_id_metadata_document_supported: true,
+    authorization_response_iss_parameter_supported: true,
   };
 }
 
@@ -101,7 +103,8 @@ function base64Url(bytes: Uint8Array): string {
 }
 
 function fromBase64Url(text: string): string {
-  return atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+  const binary = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
+  return new TextDecoder().decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
 }
 
 async function hmac(secret: string, message: string): Promise<string> {
@@ -128,8 +131,9 @@ async function seal(secret: string, kind: string, payload: object): Promise<stri
 }
 
 async function unseal<T>(secret: string, kind: string, value: string): Promise<T | undefined> {
-  const [given, body, signature] = value.split('.');
-  if (given !== kind || !body || !signature) return undefined;
+  const parts = value.split('.');
+  const [given, body, signature] = parts;
+  if (parts.length !== 3 || given !== kind || !body || !signature) return undefined;
   if (!sameText(signature, await hmac(secret, `${kind}.${body}`))) return undefined;
   try {
     return JSON.parse(fromBase64Url(body)) as T;
@@ -144,10 +148,14 @@ const nonce = () => base64Url(crypto.getRandomValues(new Uint8Array(16)));
 // Clients.
 
 const isHttpsUrl = (value: string) => URL.canParse(value) && new URL(value).protocol === 'https:';
-const isRedirectUri = (value: string) =>
-  URL.canParse(value) &&
-  (new URL(value).protocol === 'https:' ||
-    ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(value).hostname));
+const isRedirectUri = (value: string) => {
+  if (value.length > 2_048 || !URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (
+    url.protocol === 'https:' ||
+    (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname))
+  );
+};
 
 /** A client by its id: a metadata document it publishes, or a registration this server signed. */
 async function resolveClient(deps: IOAuthDeps, clientId: string): Promise<IClient | undefined> {
@@ -162,9 +170,11 @@ async function resolveClient(deps: IOAuthDeps, clientId: string): Promise<IClien
       redirect: 'manual',
       signal: AbortSignal.timeout(5_000),
     });
-    if (!response.ok) return undefined;
-    const text = await response.text();
-    if (text.length > 10_000) return undefined;
+    if (!response.ok || Number(response.headers.get('content-length') ?? 0) > MAX_DOCUMENT_BYTES)
+      return undefined;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_DOCUMENT_BYTES) return undefined;
+    const text = new TextDecoder().decode(bytes);
     const document = JSON.parse(text) as Record<string, unknown>;
     const redirectUris = document.redirect_uris;
     // The document must name itself exactly, as the client ID metadata document draft requires.
@@ -173,7 +183,9 @@ async function resolveClient(deps: IOAuthDeps, clientId: string): Promise<IClien
       id: clientId,
       name:
         typeof document.client_name === 'string' ? document.client_name : new URL(clientId).host,
-      redirectUris: redirectUris.filter((uri): uri is string => typeof uri === 'string'),
+      redirectUris: redirectUris.filter(
+        (uri): uri is string => typeof uri === 'string' && isRedirectUri(uri),
+      ),
     };
   } catch {
     return undefined;
@@ -243,8 +255,8 @@ async function readAsk(
   const resource = params.get('resource');
   if (resource !== null && resource !== resourceOf(deps.origin))
     return { error: 'The request names a resource this server does not protect.' };
-  const scope = params.get('scope') ?? SCOPE;
-  if (scope.split(' ').some((entry) => entry !== SCOPE))
+  const scope = params.get('scope')?.trim() || SCOPE;
+  if (scope.split(/\s+/).some((entry) => entry !== SCOPE))
     return { error: `The only scope offered is ${SCOPE}.` };
   return {
     client,
@@ -277,6 +289,8 @@ export async function authorize(deps: IOAuthDeps, request: Request): Promise<Res
          <button type="submit" name="decision" value="allow">Allow</button>
          <button type="submit" name="decision" value="deny" class="secondary">Deny</button>
        </form>`,
+      200,
+      new URL(found.ask.redirectUri).origin,
     );
   }
   if (request.method !== 'POST') return new Response(null, { status: 405 });
@@ -419,7 +433,11 @@ function escape(text: string): string {
   );
 }
 
-function page(title: string, body: string, status = 200): Response {
+/**
+ * An HTML page. A consent page lets its form go to this site and, after the answer, on to the client's
+ * own callback: browsers check `form-action` against that redirect too.
+ */
+function page(title: string, body: string, status = 200, callbackOrigin?: string): Response {
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escape(title)} · Kiln &amp; Co.</title>
@@ -440,8 +458,7 @@ function page(title: string, body: string, status = 200): Response {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
         'x-frame-options': 'DENY',
-        'content-security-policy':
-          "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http://127.0.0.1:* http://localhost:*; frame-ancestors 'none'",
+        'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${callbackOrigin ? ` ${callbackOrigin}` : ''}; frame-ancestors 'none'`,
       },
     },
   );

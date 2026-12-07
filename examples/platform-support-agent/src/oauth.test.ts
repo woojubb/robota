@@ -109,14 +109,14 @@ describe('the shop authorization server', () => {
         redirect_uri: CALLBACK,
         code_challenge: await challengeOf(VERIFIER),
         code_challenge_method: 'S256',
-        state: 'st-1',
+        state: 'st-1 é ü',
         resource: `${ORIGIN}/mcp`,
         scope: SCOPE,
       },
       'allow',
     );
     expect(`${back.origin}${back.pathname}`).toBe(CALLBACK);
-    expect(back.searchParams.get('state')).toBe('st-1');
+    expect(back.searchParams.get('state')).toBe('st-1 é ü');
     expect(back.searchParams.get('iss')).toBe(ORIGIN);
     const code = back.searchParams.get('code') ?? '';
     const base = {
@@ -165,7 +165,7 @@ describe('the shop authorization server', () => {
     const registered = await call(d, '/oauth/register', {
       method: 'POST',
       body: JSON.stringify({
-        client_name: 'Local console',
+        client_name: 'Console locale é',
         redirect_uris: ['http://127.0.0.1:8787/cb'],
       }),
     });
@@ -182,6 +182,15 @@ describe('the shop authorization server', () => {
       `/oauth/authorize?${new URLSearchParams({ ...ask, redirect_uri: 'https://evil.example/cb' })}`,
     );
     expect(wrong.status).toBe(400);
+    const shown = await call(
+      d,
+      `/oauth/authorize?${new URLSearchParams({ ...ask, redirect_uri: 'http://127.0.0.1:8787/cb' })}`,
+    );
+    expect(await shown.text()).toContain('Console locale é');
+    // The form may lead on to this client's callback, and nowhere else.
+    expect(shown.headers.get('content-security-policy')).toContain(
+      "form-action 'self' http://127.0.0.1:8787;",
+    );
     const denied = await consent(d, { ...ask, redirect_uri: 'http://127.0.0.1:8787/cb' }, 'deny');
     expect(denied.searchParams.get('error')).toBe('access_denied');
     const forged = await call(d, '/oauth/register', {
