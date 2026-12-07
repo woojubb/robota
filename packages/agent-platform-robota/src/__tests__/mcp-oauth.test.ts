@@ -91,6 +91,7 @@ describe('signing an mcp connection in', () => {
       [OAUTH_SECRET.refreshToken]: 'rt-next',
       [OAUTH_SECRET.clientId]: 'registered-client',
       [OAUTH_SECRET.resource]: MCP,
+      [OAUTH_SECRET.serverUrl]: MCP,
     });
     const exchange = new URLSearchParams(asked.at(-1)?.body);
     expect(exchange.get('code_verifier')).toBe(pending.verifier);
@@ -120,7 +121,9 @@ describe('a signed-in connection at run time', () => {
       [OAUTH_SECRET.expiresAt]: expiresAt,
       [OAUTH_SECRET.tokenEndpoint]: `${AUTH}/token`,
       [OAUTH_SECRET.clientId]: CLIENT_DOC,
-      [OAUTH_SECRET.resource]: MCP,
+      // A server whose metadata names only its origin: the tokens' resource is the origin.
+      [OAUTH_SECRET.resource]: 'https://mcp.example',
+      [OAUTH_SECRET.serverUrl]: MCP,
     },
     updatedAt: '2026-12-07T00:00:00.000Z',
   });
@@ -175,7 +178,10 @@ describe('a signed-in connection at run time', () => {
     const connection = signedIn(expiring);
     const { context, saved } = store(connection);
     expect(await oauthAccessToken(connection, context, send, now, noWait)).toBe('at-refresh_token');
-    expect(saved[0]).toMatchObject({ [OAUTH_SECRET.refreshToken]: 'rt-next' });
+    expect(saved[0]).toMatchObject({
+      [OAUTH_SECRET.refreshToken]: 'rt-next',
+      [OAUTH_SECRET.serverUrl]: MCP,
+    });
     expect(new URLSearchParams(asked.at(-1)?.body).get('refresh_token')).toBe('rt-old');
   });
 

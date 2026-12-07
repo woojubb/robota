@@ -23,6 +23,8 @@ export const OAUTH_SECRET = {
   clientId: 'oauth_client_id',
   clientSecret: 'oauth_client_secret',
   resource: 'oauth_resource',
+  /** The connection address the tokens were issued for; they are never sent anywhere else. */
+  serverUrl: 'oauth_server_url',
 } as const;
 
 /** A token is refreshed this long before it would expire, so a segment never starts with a dying one. */
@@ -240,7 +242,7 @@ async function fromResourceMetadata(
     if (metadata) break;
   }
   if (!metadata) throw new Error('The authorization server publishes no metadata');
-  if (!sameUrl(String(metadata.issuer ?? ''), issuer) || endpoint.protocol !== 'https:')
+  if (!sameUrl(String(metadata.issuer ?? ''), issuer))
     throw new Error('The authorization server metadata names another issuer');
   const methods = metadata.code_challenge_methods_supported;
   if (!Array.isArray(methods) || !methods.includes('S256'))
@@ -381,7 +383,7 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
         },
       };
     },
-    async complete({ pending, query, redirectUri }) {
+    async complete({ config, pending, query, redirectUri }) {
       if (!query.code) throw new Error('The authorization server sent no code');
       // RFC 9207: a code from another authorization server is not this sign-in's.
       if (query.iss && trimSlash(query.iss) !== trimSlash(pending.issuer ?? ''))
@@ -401,7 +403,10 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
         resource: kept.resource,
         ...(kept.clientSecret ? { client_secret: kept.clientSecret } : {}),
       });
-      return tokenSecrets(body, kept, Date.now());
+      return {
+        ...tokenSecrets(body, kept, Date.now()),
+        [OAUTH_SECRET.serverUrl]: String(config.url),
+      };
     },
   };
 }
@@ -435,8 +440,8 @@ export async function oauthAccessToken(
     secrets[OAUTH_SECRET.accessToken] !== undefined &&
     Date.parse(secrets[OAUTH_SECRET.expiresAt] ?? '') - REFRESH_EARLY_MS > now();
   // Tokens signed in for one address are never sent to another the connection was moved to.
-  const resource = connection.secrets[OAUTH_SECRET.resource];
-  if (resource && !sameUrl(resource, String(connection.config.url))) throw signedOut();
+  const issuedFor = connection.secrets[OAUTH_SECRET.serverUrl];
+  if (!issuedFor || !sameUrl(issuedFor, String(connection.config.url))) throw signedOut();
   if (fresh(connection.secrets)) return connection.secrets[OAUTH_SECRET.accessToken]!;
   if (!send) throw signedOut();
   let current: IConnectionSecret | undefined = connection;
@@ -476,7 +481,7 @@ export async function oauthAccessToken(
       resource: kept.resource,
       ...(kept.clientSecret ? { client_secret: kept.clientSecret } : {}),
     });
-    renewed = tokenSecrets(body, kept, now(), refresh);
+    renewed = { ...tokenSecrets(body, kept, now(), refresh), [OAUTH_SECRET.serverUrl]: issuedFor };
   } catch (error) {
     if (
       error instanceof OAuthTokenError &&
