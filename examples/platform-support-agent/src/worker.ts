@@ -15,10 +15,11 @@ import {
 } from './agent.js';
 import { serveMcp } from './mcp.js';
 import {
-  acceptsAccessToken,
+  accessTokenScopes,
   authorizationServerMetadata,
   authorize,
   challenge,
+  insufficientScope,
   kvOnce,
   memoryOnce,
   protectedResourceMetadata,
@@ -337,8 +338,10 @@ export default {
         returns,
         ...(oauth
           ? {
-              acceptsAccessToken: (value: string) => acceptsAccessToken(oauth, value),
+              accessTokenScopes: (value: string) => accessTokenScopes(oauth, value),
               challenge: challenge(oauth.origin),
+              insufficientScope: (needed: readonly string[]) =>
+                insufficientScope(oauth.origin, needed),
             }
           : {}),
       });

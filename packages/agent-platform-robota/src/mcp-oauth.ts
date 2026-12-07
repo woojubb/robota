@@ -25,7 +25,19 @@ export const OAUTH_SECRET = {
   resource: 'oauth_resource',
   /** The connection address the tokens were issued for; they are never sent anywhere else. */
   serverUrl: 'oauth_server_url',
+  /** The scopes the tokens were granted, so a request for more asks for these too. */
+  scope: 'oauth_scope',
 } as const;
+
+/** The attention a run leaves when a server asks for more consent than the tokens carry. */
+export const CONSENT_ATTENTION = 'consent';
+
+/** Scope strings joined without repeats, in the order first seen. */
+export function unionScopes(...scopes: (string | undefined)[]): string {
+  return [...new Set(scopes.flatMap((scope) => (scope ?? '').split(/\s+/)).filter(Boolean))].join(
+    ' ',
+  );
+}
 
 /** A token is refreshed this long before it would expire, so a segment never starts with a dying one. */
 const REFRESH_EARLY_MS = 60_000;
@@ -320,7 +332,10 @@ function tokenSecrets(
   kept: IKeptClient,
   now: number,
   previousRefresh?: string,
+  askedScope?: string,
 ): Record<string, string> {
+  // A token answer without `scope` granted what was asked (RFC 6749 §5.1).
+  const granted = typeof body.scope === 'string' ? body.scope : askedScope;
   if (typeof body.access_token !== 'string') throw new OAuthTokenError('no_access_token');
   const refresh = typeof body.refresh_token === 'string' ? body.refresh_token : previousRefresh;
   const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : 3_600;
@@ -332,6 +347,7 @@ function tokenSecrets(
     [OAUTH_SECRET.clientId]: kept.clientId,
     ...(kept.clientSecret ? { [OAUTH_SECRET.clientSecret]: kept.clientSecret } : {}),
     [OAUTH_SECRET.resource]: kept.resource,
+    ...(granted ? { [OAUTH_SECRET.scope]: granted } : {}),
   };
 }
 
@@ -347,13 +363,19 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
     }),
-    status(config, secretNames) {
+    status(config, secretNames, attention) {
       if (!isOAuth(config)) return 'none';
-      return secretNames.includes(OAUTH_SECRET.accessToken) ? 'signed_in' : 'needed';
+      if (!secretNames.includes(OAUTH_SECRET.accessToken)) return 'needed';
+      return attention?.reason === CONSENT_ATTENTION ? 'more_consent' : 'signed_in';
     },
-    async begin({ config, redirectUri, clientMetadataUrl, state }) {
-      const scope = typeof config.scope === 'string' ? config.scope.trim() : '';
-      const server = await discover(options.fetch, String(config.url), scope);
+    async begin({ config, redirectUri, clientMetadataUrl, state, attention }) {
+      const configured = typeof config.scope === 'string' ? config.scope.trim() : '';
+      const discovered = await discover(options.fetch, String(config.url), configured);
+      // Step-up: the consent a server asked for, together with what was granted before.
+      const server =
+        attention?.reason === CONSENT_ATTENTION && attention.detail
+          ? { ...discovered, scope: unionScopes(discovered.scope, attention.detail) }
+          : discovered;
       const client = await clientFor(
         options,
         server,
@@ -380,6 +402,7 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
           clientId: client.clientId,
           ...(client.clientSecret ? { clientSecret: client.clientSecret } : {}),
           resource: server.resource,
+          ...(server.scope ? { scope: server.scope } : {}),
         },
       };
     },
@@ -404,7 +427,7 @@ export function mcpSignIn(options: IMcpSignInOptions): IConnectionSignIn {
         ...(kept.clientSecret ? { client_secret: kept.clientSecret } : {}),
       });
       return {
-        ...tokenSecrets(body, kept, Date.now()),
+        ...tokenSecrets(body, kept, Date.now(), undefined, pending.scope),
         [OAUTH_SECRET.serverUrl]: String(config.url),
       };
     },
@@ -481,7 +504,10 @@ export async function oauthAccessToken(
       resource: kept.resource,
       ...(kept.clientSecret ? { client_secret: kept.clientSecret } : {}),
     });
-    renewed = { ...tokenSecrets(body, kept, now(), refresh), [OAUTH_SECRET.serverUrl]: issuedFor };
+    renewed = {
+      ...tokenSecrets(body, kept, now(), refresh, secrets[OAUTH_SECRET.scope]),
+      [OAUTH_SECRET.serverUrl]: issuedFor,
+    };
   } catch (error) {
     if (
       error instanceof OAuthTokenError &&

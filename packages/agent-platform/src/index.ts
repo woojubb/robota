@@ -28,6 +28,7 @@ export {
   type IAccount,
   type IApiKey,
   type IConnection,
+  type IConnectionAttention,
   type IConnectionSecret,
   type TConnectionSummary,
   type IWebhook,

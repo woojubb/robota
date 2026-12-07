@@ -15,6 +15,11 @@ import { el, field, formatDate } from '../dom.js';
 import { client, errorText, guard, navigate, say, state } from '../state.js';
 
 const NAME_PATTERN = '[a-z][a-z0-9\\-]{0,31}';
+const SIGN_IN_LABELS = {
+  needed: 'sign-in needed',
+  signed_in: 'signed in',
+  more_consent: 'more consent needed',
+} as const;
 
 /** The capabilities that take a connection of `kind` as their whole request, such as a tool listing. */
 function testersOf(kind: string): ICapabilityView[] {
@@ -119,7 +124,7 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
           ? el(
               'span',
               { class: connection.signIn === 'signed_in' ? 'pill ok' : 'pill warn' },
-              connection.signIn === 'signed_in' ? 'signed in' : 'sign-in needed',
+              SIGN_IN_LABELS[connection.signIn],
             )
           : null,
       ),
@@ -138,6 +143,18 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
             ? `${connection.secretNames.join(', ')} (hidden)`
             : 'none',
         ),
+        ...(connection.attention
+          ? [
+              el('dt', {}, 'attention'),
+              el(
+                'dd',
+                {},
+                connection.attention.reason === 'consent'
+                  ? `The server asks for more consent${connection.attention.detail ? ` (${connection.attention.detail})` : ''}. Sign in again to give it.`
+                  : `${connection.attention.reason}${connection.attention.detail ? `: ${connection.attention.detail}` : ''}`,
+              ),
+            ]
+          : []),
         el('dt', {}, 'updated'),
         el('dd', {}, formatDate(connection.updatedAt)),
       ),

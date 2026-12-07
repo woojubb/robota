@@ -80,6 +80,7 @@ export const connectionView = (connection: TConnectionSummary): IConnectionView 
   kind: connection.kind,
   config: connection.config,
   secretNames: connection.secretNames,
+  ...(connection.attention ? { attention: connection.attention } : {}),
   createdAt: connection.createdAt,
   updatedAt: connection.updatedAt,
 });

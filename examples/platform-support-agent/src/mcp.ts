@@ -5,6 +5,7 @@
  * the shop's MCP token, or an access token from the shop's authorization server. A refusal says where
  * that server is, so a client can sign in.
  */
+import { STOCK_SCOPE } from './oauth.js';
 import { CATALOG_TOOLS, runTool, type IReturnStore } from './shop.js';
 
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -25,19 +26,25 @@ export async function serveMcp(
     token: string;
     today: Date;
     returns: IReturnStore;
-    /** Whether a bearer value is an access token of the shop's authorization server. */
-    acceptsAccessToken?: (value: string) => Promise<boolean>;
+    /** The scopes of a bearer value that is an access token of the shop's authorization server. */
+    accessTokenScopes?: (value: string) => Promise<string[] | undefined>;
     /** The `WWW-Authenticate` value of a refusal, naming the authorization server. */
     challenge?: string;
+    /** The `WWW-Authenticate` value of a refusal for want of these scopes. */
+    insufficientScope?: (needed: readonly string[]) => string;
   },
 ): Promise<Response> {
   if (request.method !== 'POST')
     return new Response(null, { status: 405, headers: { allow: 'POST' } });
   const presented = bearer(request);
-  const accepted =
-    (deps.token !== '' && (await sameSecret(presented, deps.token))) ||
-    (presented !== '' && (await deps.acceptsAccessToken?.(presented)) === true);
-  if (!accepted) {
+  // The shop's own token may do everything; an access token, what its scopes allow.
+  const scopes =
+    deps.token !== '' && (await sameSecret(presented, deps.token))
+      ? undefined
+      : presented !== ''
+        ? ((await deps.accessTokenScopes?.(presented)) ?? null)
+        : null;
+  if (scopes === null) {
     const refusal = rpcError(null, -32001, 'Unauthorized', 401);
     if (deps.challenge)
       refusal.headers.set(
@@ -53,6 +60,18 @@ export async function serveMcp(
     return rpcError(null, -32700, 'Parse error', 400);
   }
   const messages = Array.isArray(body) ? body : [body];
+  // Stock levels need the stock scope: the whole request is refused, as the MCP step-up flow expects.
+  const needsStock = messages.some(
+    (message) =>
+      (message as IRpcRequest).method === 'tools/call' &&
+      ((message as IRpcRequest).params as { name?: unknown } | undefined)?.name === 'get_product',
+  );
+  if (scopes && needsStock && !scopes.includes(STOCK_SCOPE)) {
+    const refusal = rpcError(null, -32001, 'Insufficient scope', 403);
+    if (deps.insufficientScope)
+      refusal.headers.set('www-authenticate', deps.insufficientScope([...scopes, STOCK_SCOPE]));
+    return refusal;
+  }
   const replies = [];
   for (const message of messages) {
     const reply = await handle(message as IRpcRequest, deps);
