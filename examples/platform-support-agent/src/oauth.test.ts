@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { serveMcp } from './mcp.js';
-import { acceptsAccessToken, challenge, memoryOnce, SCOPE, type IOAuthDeps } from './oauth.js';
+import {
+  accessTokenScopes,
+  challenge,
+  insufficientScope,
+  memoryOnce,
+  SCOPE,
+  STOCK_SCOPE,
+  type IOAuthDeps,
+} from './oauth.js';
 import { memoryReturns, serveOAuth } from './worker.js';
 
 const ORIGIN = 'https://shop.example';
@@ -90,7 +98,7 @@ describe('the shop authorization server', () => {
       token: 'static',
       today: new Date(),
       returns: memoryReturns(),
-      acceptsAccessToken: (value) => acceptsAccessToken(d, value),
+      accessTokenScopes: (value) => accessTokenScopes(d, value),
       challenge: challenge(ORIGIN),
     });
     expect(refused.status).toBe(401);
@@ -143,7 +151,7 @@ describe('the shop authorization server', () => {
         token: 'static',
         today: new Date(),
         returns: memoryReturns(),
-        acceptsAccessToken: (value) => acceptsAccessToken(d, value),
+        accessTokenScopes: (value) => accessTokenScopes(d, value),
       },
     );
     expect(opened.status).toBe(200);
@@ -221,5 +229,58 @@ describe('the shop authorization server', () => {
     ]) {
       expect((await call(d, `/oauth/authorize?${new URLSearchParams(query)}`)).status).toBe(400);
     }
+  });
+
+  it('refuses reading stock without the stock scope, naming the scopes to ask for, and serves it after step-up', async () => {
+    const d = deps();
+    const tokenFor = async (scope: string) => {
+      const back = await consent(
+        d,
+        {
+          response_type: 'code',
+          client_id: PLATFORM_CLIENT,
+          redirect_uri: CALLBACK,
+          code_challenge: await challengeOf(VERIFIER),
+          code_challenge_method: 'S256',
+          scope,
+        },
+        'allow',
+      );
+      const granted = await exchange(d, {
+        grant_type: 'authorization_code',
+        client_id: PLATFORM_CLIENT,
+        redirect_uri: CALLBACK,
+        code: back.searchParams.get('code') ?? '',
+        code_verifier: VERIFIER,
+      });
+      expect(granted.body.scope).toBe(scope);
+      return String(granted.body.access_token);
+    };
+    const readStock = (token: string) =>
+      serveMcp(
+        new Request(`${ORIGIN}/mcp`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'get_product', arguments: { sku: 'MUG-CLASSIC-BLUE' } },
+          }),
+        }),
+        {
+          token: 'static',
+          today: new Date(),
+          returns: memoryReturns(),
+          accessTokenScopes: (value) => accessTokenScopes(d, value),
+          insufficientScope: (needed) => insufficientScope(ORIGIN, needed),
+        },
+      );
+    const refused = await readStock(await tokenFor(SCOPE));
+    expect(refused.status).toBe(403);
+    expect(refused.headers.get('www-authenticate')).toContain(
+      `error="insufficient_scope", scope="${SCOPE} ${STOCK_SCOPE}"`,
+    );
+    expect((await readStock(await tokenFor(`${SCOPE} ${STOCK_SCOPE}`))).status).toBe(200);
   });
 });

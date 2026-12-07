@@ -15,6 +15,7 @@ import {
 } from '@robota-sdk/agent-platform';
 
 import { MAX_TOOL_OUTPUT_CHARS } from './agent-run.js';
+import { watchConsent } from './consent.js';
 import { egressFetch } from './egress-fetch.js';
 import {
   MCP_TOOLS,
@@ -63,8 +64,9 @@ export async function connectMcpServers(
   egress: IMCPHttpEgress,
   signal: AbortSignal,
   run: IRunRef,
+  /** Told when a server refuses a request for want of scope (`403 insufficient_scope`). */
+  onScopeChallenge?: (server: string, scope: string) => void,
 ): Promise<IHostedTools> {
-  const adapter = createStreamableHttpAdapter({ egress });
   const sessions = new Map<string, IMCPSession>();
   const tools: IHostedTool[] = [];
   const close = async () => {
@@ -74,6 +76,13 @@ export async function connectMcpServers(
   };
   try {
     for (const server of servers) {
+      // One adapter per server, so a refusal is reported under the name of the server that made it,
+      // even when two servers share an address.
+      const adapter = createStreamableHttpAdapter({
+        egress: onScopeChallenge
+          ? watchScopeChallenges(egress, server.name, onScopeChallenge)
+          : egress,
+      });
       const admission = await adapter.admit({
         url: server.url,
         // The run's identity replaces any robota- header, so none stored or inline can stand in for it.
@@ -198,12 +207,26 @@ export class McpToolsExecutor implements ICapabilityExecutor<IMcpToolsRequest, I
       throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
         reason: 'agent.run/mcp-unsupported',
       });
+    const granted = new Map<string, string>();
     const [server] = await resolveMcpConnections(
       [request.connection],
       context,
       egressFetch(this.egress),
+      granted,
     );
-    const hosted = await connectMcpServers([server!], this.egress(), signal, context.run);
+    const consent = watchConsent(context, granted);
+    let hosted: IHostedTools;
+    try {
+      hosted = await connectMcpServers(
+        [server!],
+        this.egress(),
+        signal,
+        context.run,
+        (name, scope) => consent.onScopeChallenge(name, scope),
+      );
+    } catch (error) {
+      throw (await consent.failure()) ?? error;
+    }
     await hosted.close();
     return {
       result: {
@@ -217,4 +240,34 @@ export class McpToolsExecutor implements ICapabilityExecutor<IMcpToolsRequest, I
       usage: { units: 1, detail: {}, status: 'reported' },
     };
   }
+}
+
+/**
+ * An egress for one server that reports the scope it asks for when it refuses a request with
+ * `403` and `error="insufficient_scope"`, as the MCP authorization spec's step-up flow describes.
+ */
+function watchScopeChallenges(
+  egress: IMCPHttpEgress,
+  server: string,
+  report: (server: string, scope: string) => void,
+): IMCPHttpEgress {
+  return {
+    admit: (url) => egress.admit(url),
+    open: (endpoint) => {
+      const carrier = egress.open(endpoint);
+      return {
+        signal: carrier.signal,
+        close: () => carrier.close(),
+        fetch: async (input, init) => {
+          const response = await carrier.fetch(input, init);
+          if (response.status === 403) {
+            const header = response.headers.get('www-authenticate') ?? '';
+            const scope = /scope="([^"]*)"/.exec(header)?.[1];
+            if (/error="insufficient_scope"/.test(header) && scope) report(server, scope);
+          }
+          return response;
+        },
+      };
+    },
+  };
 }

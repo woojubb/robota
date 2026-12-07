@@ -20,12 +20,18 @@ const signedKind: IConnectionKind = {
       client_name: clientName,
       redirect_uris: [redirectUri],
     }),
-    status: (_config, secretNames) => (secretNames.includes('token') ? 'signed_in' : 'needed'),
-    async begin({ redirectUri, state, clientMetadataUrl }) {
+    status: (_config, secretNames, attention) =>
+      !secretNames.includes('token')
+        ? 'needed'
+        : attention?.reason === 'consent'
+          ? 'more_consent'
+          : 'signed_in',
+    async begin({ redirectUri, state, clientMetadataUrl, attention }) {
       const url = new URL('https://service.test/authorize');
       url.searchParams.set('state', state);
       url.searchParams.set('redirect_uri', redirectUri);
       url.searchParams.set('client_id', clientMetadataUrl);
+      if (attention?.detail) url.searchParams.set('consent', attention.detail);
       return { url: url.toString(), pending: { verifier: `v-${state}` } };
     },
     async complete({ query, pending }) {
@@ -96,6 +102,22 @@ describe('signing a connection in through the browser', () => {
     const stored = await storage.transaction((tx) => tx.getConnection(project.id, 'svc'));
     expect(JSON.stringify(stored)).not.toContain(`tok-v-${state}`);
     expect(stored?.sealedSecrets).toBeDefined();
+  });
+
+  it("reports a run's consent note as more consent and passes it to the next sign-in", async () => {
+    const project = await setup();
+    const { url, cookie } = await begin(project.id);
+    await callback({ state: url.searchParams.get('state') ?? '', code: 'good' }, cookie);
+    const ref = { projectId: project.id, runId: 'run-consent-note' };
+    await h.host.ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    await h.host.ledger.claim(ref, 'w', 45_000);
+    await h.host.ledger.flagConnection(ref, 'w', 'svc', { reason: 'consent', detail: 'more' });
+    expect((await h.client.listConnections(project.id))[0]).toMatchObject({
+      signIn: 'more_consent',
+      attention: { reason: 'consent', detail: 'more' },
+    });
+    const again = await begin(project.id);
+    expect(again.url.searchParams.get('consent')).toBe('more');
   });
 
   it('refuses a return without its cookie, with another state, after a refusal or a change', async () => {
@@ -205,5 +227,34 @@ describe.each(STORAGES)('saving refreshed secrets over %s storage', (_name, make
     expect(
       await ledger.saveConnectionSecrets(ref, 'w', 'svc', { token: 'late' }, read!.updatedAt),
     ).toBe(false);
+  });
+});
+
+describe.each(STORAGES)('notes runs leave on connections over %s storage', (_name, make) => {
+  it('lets only the run holder note a connection, shows the note, and clears it on any write', async () => {
+    const storage = make();
+    const secretBox = createSecretBox(TEST_KEYRING);
+    const directory = new Directory(storage, undefined, { secretBox });
+    const ledger = new Ledger(storage, { secretBox });
+    const project = await directory.createProject('p', { maxConcurrentRuns: 5 });
+    await directory.putConnection(project.id, 'svc', {
+      kind: 'signed',
+      config: {},
+      secrets: { token: 't' },
+    });
+    const ref = { projectId: project.id, runId: 'run-note' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    await ledger.claim(ref, 'w', 45_000);
+    const before = await ledger.connection(ref, 'w', 'svc');
+    const note = { reason: 'consent', detail: 'read write' };
+    expect(await ledger.flagConnection(ref, 'intruder', 'svc', note)).toBe(false);
+    expect(await ledger.flagConnection(ref, 'w', 'svc', note)).toBe(true);
+    const [listed] = await directory.listConnections(project.id);
+    expect(listed?.attention).toEqual(note);
+    // A note is not a new version: a renewal that read before it still saves.
+    expect((await ledger.connection(ref, 'w', 'svc'))?.updatedAt).toBe(before?.updatedAt);
+    await expect(ledger.flagConnection(ref, 'w', 'svc', { reason: '' })).rejects.toThrow();
+    await directory.putConnection(project.id, 'svc', { kind: 'signed', config: { v: 2 } });
+    expect((await directory.listConnections(project.id))[0]?.attention).toBeUndefined();
   });
 });

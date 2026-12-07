@@ -9,7 +9,7 @@ import {
   type IExecutionContext,
 } from '@robota-sdk/agent-platform';
 
-import { mcpSignIn, oauthAccessToken, type IMcpSignInOptions } from './mcp-oauth.js';
+import { OAUTH_SECRET, mcpSignIn, oauthAccessToken, type IMcpSignInOptions } from './mcp-oauth.js';
 
 /**
  * Which calls on an MCP server wait for the caller's approval, judged from what the server declares about
@@ -337,6 +337,8 @@ export async function resolveMcpConnections(
   >,
   /** How a signed-in connection's tokens are refreshed; without it an expired token fails the run. */
   send?: typeof fetch,
+  /** Filled with each signed-in connection's granted scopes, for step-up consent. */
+  granted?: Map<string, string>,
 ): Promise<IAgentMcpServer[]> {
   const servers: IAgentMcpServer[] = [];
   for (const name of names) {
@@ -346,11 +348,10 @@ export async function resolveMcpConnections(
         reason: 'agent.run/connection-missing',
       });
     }
-    servers.push(
-      connection.config.auth === 'oauth'
-        ? mcpServerOf(connection, await oauthAccessToken(connection, context, send))
-        : mcpServerOf(connection),
-    );
+    if (connection.config.auth === 'oauth') {
+      servers.push(mcpServerOf(connection, await oauthAccessToken(connection, context, send)));
+      granted?.set(name, connection.secrets[OAUTH_SECRET.scope] ?? '');
+    } else servers.push(mcpServerOf(connection));
   }
   return servers;
 }

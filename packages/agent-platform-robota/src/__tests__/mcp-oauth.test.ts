@@ -91,6 +91,7 @@ describe('signing an mcp connection in', () => {
       [OAUTH_SECRET.refreshToken]: 'rt-next',
       [OAUTH_SECRET.clientId]: 'registered-client',
       [OAUTH_SECRET.resource]: MCP,
+      [OAUTH_SECRET.scope]: 'catalog:read',
       [OAUTH_SECRET.serverUrl]: MCP,
     });
     const exchange = new URLSearchParams(asked.at(-1)?.body);

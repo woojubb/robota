@@ -336,6 +336,7 @@ function context(overrides: Partial<IExecutionContext> = {}) {
       connection: async () => undefined,
       saveConnectionSecrets: async () => false,
       claimConnectionRenewal: async () => true,
+      flagConnection: async () => undefined,
       report: async (batch: unknown[]) => (steps.push(...batch), true),
       ...overrides,
     },

@@ -82,6 +82,9 @@ export class RunWorker {
         run: ref,
         report,
         connection: (name) => this.execution.connection(ref, owner, name),
+        flagConnection: async (name, attention) => {
+          await this.execution.flagConnection(ref, owner, name, attention);
+        },
         claimConnectionRenewal: (name, ms) =>
           this.execution.claimConnectionRenewal(ref, owner, name, ms),
         saveConnectionSecrets: (name, secrets, since) =>

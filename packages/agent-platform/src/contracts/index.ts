@@ -192,8 +192,13 @@ export interface IConnectionView {
   kind: string;
   config: Record<string, unknown>;
   secretNames: string[];
-  /** For a connection whose secrets come from a person signing in: whether that has happened. */
-  signIn?: 'needed' | 'signed_in';
+  /**
+   * For a connection whose secrets come from a person signing in: whether that has happened, or whether
+   * the service asks for more consent than was given.
+   */
+  signIn?: 'needed' | 'signed_in' | 'more_consent';
+  /** A note a run left for the people who manage the connection. */
+  attention?: { reason: string; detail?: string };
   createdAt: string;
   updatedAt: string;
 }

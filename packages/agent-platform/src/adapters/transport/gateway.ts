@@ -197,7 +197,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const signInOf = (kind: string) =>
     deps.connectionKinds?.find((entry) => entry.kind === kind)?.signIn;
   const viewOf = (connection: TConnectionSummary) => {
-    const status = signInOf(connection.kind)?.status(connection.config, connection.secretNames);
+    const status = signInOf(connection.kind)?.status(
+      connection.config,
+      connection.secretNames,
+      connection.attention,
+    );
     return {
       ...connectionView(connection),
       ...(status && status !== 'none' ? { signIn: status } : {}),
@@ -385,14 +389,19 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       );
       if (!found) throw new DomainError('not_found', 'Connection not found');
       const signIn = signInOf(found.kind);
-      if (!signIn || signIn.status(found.config, found.secretNames) === 'none')
+      if (!signIn || signIn.status(found.config, found.secretNames, found.attention) === 'none')
         throw new DomainError('invalid_request', 'This connection does not sign in');
       const box = signInBox();
       const state = newSignInState();
       const endpoints = signInEndpoints(ctx);
       let started: { url: string; pending: Record<string, string> };
       try {
-        started = await signIn.begin({ ...endpoints, config: found.config, state });
+        started = await signIn.begin({
+          ...endpoints,
+          config: found.config,
+          state,
+          ...(found.attention ? { attention: found.attention } : {}),
+        });
       } catch (error) {
         if (error instanceof DomainError) throw error;
         // The kind's reasons name the service and what it lacks, never a secret.

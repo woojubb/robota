@@ -1,4 +1,5 @@
 import type { IConnectionKindView } from '../contracts/index.js';
+import type { IConnectionAttention } from './records.js';
 
 /**
  * A capability is a named, versioned kind of work. The platform admits, meters and recovers runs of any
@@ -58,9 +59,15 @@ export interface IConnectionSignIn {
   status(
     config: Record<string, unknown>,
     secretNames: readonly string[],
-  ): 'none' | 'needed' | 'signed_in';
+    attention?: IConnectionAttention,
+  ): 'none' | 'needed' | 'signed_in' | 'more_consent';
   begin(
-    input: ISignInEndpoints & { config: Record<string, unknown>; state: string },
+    input: ISignInEndpoints & {
+      config: Record<string, unknown>;
+      state: string;
+      /** A note a run left, such as the consent the service asked for. */
+      attention?: IConnectionAttention;
+    },
   ): Promise<{ url: string; pending: Record<string, string> }>;
   /**
    * The document that names this platform as the service's client, served at `clientMetadataUrl` for
