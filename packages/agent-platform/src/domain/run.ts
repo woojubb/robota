@@ -6,6 +6,7 @@
  * callers pass the instant and any new id.
  */
 import { RUN_ERROR_CODES, type IRunError, type IUsage } from '../contracts/index.js';
+import { utf8Length } from '../kernel/body.js';
 import { addMs } from '../kernel/clock.js';
 import type { IRun } from './records.js';
 
@@ -30,12 +31,16 @@ export type ISettlement =
 
 export const UNKNOWN_USAGE: IUsage = { units: 0, detail: {}, status: 'unknown' };
 
-/** Bounds on what an executor may store, checked where the data is. */
+/**
+ * Bounds on what an executor may store, checked where the data is, in UTF-8 bytes as written: a settlement
+ * stays inside one data-host command, and a whole run record inside one storage row.
+ */
 export const MAX_STEPS = 400;
-const MAX_STEP_CHARS = 32 * 1024;
-const MAX_ACTION_CHARS = 64 * 1024;
-const MAX_STATE_CHARS = 512 * 1024;
-const MAX_RESULT_CHARS = 256 * 1024;
+const MAX_STEP_BYTES = 32 * 1024;
+const MAX_STEPS_BYTES = 4 * 1024 * 1024;
+const MAX_ACTION_BYTES = 64 * 1024;
+const MAX_STATE_BYTES = 512 * 1024;
+const MAX_RESULT_BYTES = 256 * 1024;
 
 /** A queued or running run holds an executor or is about to; a waiting run does not. */
 export function isActive(run: IRun): boolean {
@@ -64,10 +69,19 @@ export function heartbeat(
   return { ...run, lease: { owner, expiresAt: addMs(now, leaseMs) } };
 }
 
-/** The lease owner appends public steps while it works. */
-export function progress(run: IRun, owner: string, steps: unknown[]): IRun | undefined {
+/** The lease owner appends public steps while it works; `bytes` is their size from `measureProgress`. */
+export function progress(
+  run: IRun,
+  owner: string,
+  steps: unknown[],
+  bytes: number,
+): IRun | undefined {
   if (run.status !== 'running' || run.lease?.owner !== owner) return undefined;
-  return { ...run, steps: [...(run.steps ?? []), ...steps] };
+  return {
+    ...run,
+    steps: [...(run.steps ?? []), ...steps],
+    stepBytes: (run.stepBytes ?? 0) + bytes,
+  };
 }
 
 /**
@@ -206,15 +220,21 @@ function validUsage(usage: unknown): usage is IUsage {
   );
 }
 
-/** Whether a value is plain JSON no longer than `max` characters once written. */
-function fitsJson(value: unknown, max: number): boolean {
-  if (value === undefined) return true;
+/** The UTF-8 size of a value written as JSON, or undefined when it is not plain JSON. */
+function jsonBytes(value: unknown): number | undefined {
   try {
     const text = JSON.stringify(value);
-    return text !== undefined && text.length <= max;
+    return text === undefined ? undefined : utf8Length(text);
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+/** Whether a value is plain JSON no longer than `max` bytes once written. */
+function fitsJson(value: unknown, max: number): boolean {
+  if (value === undefined) return true;
+  const size = jsonBytes(value);
+  return size !== undefined && size <= max;
 }
 
 /**
@@ -231,12 +251,12 @@ export function isValidSettlement(settlement: unknown): settlement is ISettlemen
     return (
       value.action !== undefined &&
       value.state !== undefined &&
-      fitsJson(value.action, MAX_ACTION_CHARS) &&
-      fitsJson(value.state, MAX_STATE_CHARS)
+      fitsJson(value.action, MAX_ACTION_BYTES) &&
+      fitsJson(value.state, MAX_STATE_BYTES)
     );
   }
   if (typeof status !== 'string' || !FINISHED.includes(status)) return false;
-  if (!fitsJson(value.result, MAX_RESULT_CHARS) || !fitsJson(value.state, MAX_STATE_CHARS))
+  if (!fitsJson(value.result, MAX_RESULT_BYTES) || !fitsJson(value.state, MAX_STATE_BYTES))
     return false;
   const error = value.error as Partial<IRunError> | null | undefined;
   if (error !== undefined) {
@@ -251,12 +271,18 @@ export function isValidSettlement(settlement: unknown): settlement is ISettlemen
   return true;
 }
 
-/** Whether a batch of steps can be appended to a run that already has `existing` of them. */
-export function isValidProgress(steps: unknown, existing: number): steps is unknown[] {
-  return (
-    Array.isArray(steps) &&
-    steps.length > 0 &&
-    existing + steps.length <= MAX_STEPS &&
-    steps.every((step) => step !== undefined && fitsJson(step, MAX_STEP_CHARS))
-  );
+/**
+ * The bytes a batch of steps adds to `run`, or undefined when the batch is malformed or would pass the
+ * bound on one step, on the number of steps or on their total size.
+ */
+export function measureProgress(steps: unknown, run: IRun): number | undefined {
+  if (!Array.isArray(steps) || steps.length === 0) return undefined;
+  if ((run.steps?.length ?? 0) + steps.length > MAX_STEPS) return undefined;
+  let added = 0;
+  for (const step of steps) {
+    const size = step === undefined ? undefined : jsonBytes(step);
+    if (size === undefined || size > MAX_STEP_BYTES) return undefined;
+    added += size;
+  }
+  return (run.stepBytes ?? 0) + added <= MAX_STEPS_BYTES ? added : undefined;
 }

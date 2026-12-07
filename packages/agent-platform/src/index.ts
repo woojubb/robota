@@ -111,7 +111,7 @@ export {
   type ICommandTargets,
   type TFace,
 } from './adapters/rpc/commands.js';
-export { createCommandHandler } from './adapters/rpc/server.js';
+export { MAX_COMMAND_BYTES, createCommandHandler } from './adapters/rpc/server.js';
 export { MemoryStorage } from './adapters/storage/memory.js';
 export { SqliteStorage, type ISqlExecutor, type TSqlValue } from './adapters/storage/sqlite.js';
 export { staticAssets, type TAssets, type TConsoleFiles } from './adapters/transport/assets.js';

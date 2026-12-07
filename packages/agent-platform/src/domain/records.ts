@@ -54,6 +54,8 @@ export interface IRun {
   lease?: { owner: string; expiresAt: string };
   /** Public, appended while the run works. */
   steps?: unknown[];
+  /** The UTF-8 size of `steps`, kept so their total bound is checked without rereading them. */
+  stepBytes?: number;
   /** What the run asks its caller, while `requires_action`. */
   action?: IRunAction;
   /**
