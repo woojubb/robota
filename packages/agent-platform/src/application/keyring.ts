@@ -37,11 +37,13 @@ export class Keyring implements IKeyring {
 
   async reseal(): Promise<IKeyringView> {
     const box = this.box();
-    const stale = (await this.sealedValues())
-      .filter((value) => sealedKeyId(value.sealed) !== box.sealingKey)
-      .slice(0, BATCH);
+    const stale = (await this.sealedValues()).filter(
+      (value) => sealedKeyId(value.sealed) !== box.sealingKey,
+    );
+    let attempted = 0;
     let resealed = 0;
     for (const value of stale) {
+      if (attempted === BATCH) break;
       const binding =
         value.kind === 'connection'
           ? connectionBinding(value.projectId, value.name)
@@ -50,9 +52,10 @@ export class Keyring implements IKeyring {
       try {
         fresh = await box.seal(await box.open(value.sealed, binding), binding);
       } catch {
-        // A key the keyring no longer holds: the value stays counted under it.
+        // A key the keyring no longer holds: the value stays counted under it, outside the batch.
         continue;
       }
+      attempted += 1;
       // Sealed outside the transaction; written only over the value read, so a secret written since is
       // never replaced by an older one (it was sealed with the sealing key anyway).
       const wrote = await this.storage.transaction(async (tx) => {
