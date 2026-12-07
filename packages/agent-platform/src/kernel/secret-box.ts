@@ -1,7 +1,8 @@
 /**
  * Seals small secret maps with AES-256-GCM for storage. A keyring holds every key that may still open
- * stored values and seals with its last one, so a deployment rotates by appending a key and resealing
- * at leisure. Each sealed value is bound to what it belongs to (its additional data), so a value copied
+ * stored values and seals with its last one, so a deployment adds a key without touching stored
+ * values. Nothing reseals on its own: a value moves to the new key when its secrets are written again,
+ * so retiring a key means writing again the secrets it sealed first. Each sealed value is bound to what it belongs to (its additional data), so a value copied
  * onto another record does not open.
  */
 
