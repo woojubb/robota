@@ -103,6 +103,11 @@ export class PlatformData extends DurableObject<IEnv> {
   override fetch(request: Request): Promise<Response> {
     return this.host.fetch(request);
   }
+
+  /** Bytes the object's database uses, against the platform's per-object storage limit. */
+  databaseSize(): number {
+    return this.ctx.storage.sql.databaseSize;
+  }
 }
 
 export class Executor extends Container<IEnv> {
@@ -175,11 +180,21 @@ export default {
     const role = roleOf(request, env);
     return role ? gateway(env, ctx, role).fetch(request) : refuse(404, 'not_found', 'Unknown host');
   },
-  scheduled: (_controller, env, ctx) => {
+  scheduled: (controller, env, ctx) => {
     ctx.waitUntil(
-      gateway(env, ctx, 'all')
-        .sweep()
-        .catch((error: unknown) => report(error, 'recovery')),
+      (async () => {
+        const swept = await gateway(env, ctx, 'all').sweep();
+        // What the sweep recovered is the platform's health signal; a quiet minute logs nothing.
+        if (Object.values(swept).some((count) => count > 0))
+          console.log(JSON.stringify({ signal: 'platform.sweep', ...swept }));
+        if (new Date(controller.scheduledTime).getUTCMinutes() === 0)
+          console.log(
+            JSON.stringify({
+              signal: 'platform.data',
+              bytes: await dataObject(env).databaseSize(),
+            }),
+          );
+      })().catch((error: unknown) => report(error, 'recovery')),
     );
   },
 } satisfies ExportedHandler<IEnv>;
