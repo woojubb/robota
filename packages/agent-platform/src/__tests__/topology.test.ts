@@ -69,7 +69,7 @@ describe('split deployment', () => {
     });
     const dispatcher: IRunDispatcher = {
       dispatch: async (ref) => {
-        const response = await executor(
+        const response = await executor.fetch(
           new Request(`http://executor.internal${EXECUTOR_DISPATCH_PATH}`, {
             method: 'POST',
             headers: { authorization: `Bearer ${DISPATCH_TOKEN}` },
@@ -427,7 +427,7 @@ describe('split deployment', () => {
 
   it('opens the executor only to a dispatcher token', async () => {
     const { executor } = build();
-    const denied = await executor(
+    const denied = await executor.fetch(
       new Request(`http://executor.internal${EXECUTOR_DISPATCH_PATH}`, {
         method: 'POST',
         body: '{}',

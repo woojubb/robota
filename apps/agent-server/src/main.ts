@@ -67,7 +67,12 @@ const webhookFetch: typeof fetch = async (input, init) => {
  */
 function bindings(config: IServerConfig) {
   const mcp = [mcpTools(mcpEgress), mcpSignInExchange(mcpEgress)];
-  if (config.executor === 'fixture') return [fixtureAgentRun(), fixtureAgentTurn(), ...mcp];
+  if (config.executor === 'fixture')
+    return [
+      fixtureAgentRun(config.fixtureDelayMs),
+      fixtureAgentTurn(config.fixtureDelayMs),
+      ...mcp,
+    ];
   const models = { models: config.models, defaultModel: config.defaultModel };
   return [
     agentRun({ ...models, provider: { ...config.provider, mcpEgress } }),
@@ -76,7 +81,13 @@ function bindings(config: IServerConfig) {
   ];
 }
 
-function compose(config: IServerConfig): (req: Request) => Promise<Response> {
+/** The served handler, and for an executor what to finish before the process stops. */
+interface IComposed {
+  fetch: (req: Request) => Promise<Response>;
+  drain?: () => Promise<void>;
+}
+
+function compose(config: IServerConfig): IComposed {
   switch (config.role) {
     case 'data':
       return createDataHost({
@@ -88,7 +99,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         webhookFetch,
         accounts: { signUp: config.signUp },
         report,
-      }).fetch;
+      });
     case 'executor':
       return createExecutorHost({
         data: httpDataLink(config.dataUrl, config.dataToken),
@@ -117,7 +128,7 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         () => void gateway.sweep().catch((error: unknown) => report(error, 'recovery')),
         30_000,
       ).unref();
-      return gateway.fetch;
+      return gateway;
     }
     default: {
       const host = createStandaloneHost({
@@ -137,14 +148,18 @@ function compose(config: IServerConfig): (req: Request) => Promise<Response> {
         () => void host.sweep().catch((error: unknown) => report(error, 'recovery')),
         30_000,
       ).unref();
-      return host.fetch;
+      return host;
     }
   }
 }
 
+/** Inside the fifteen minutes a host gives a stopping process, past the ten a segment may run. */
+const DRAIN_LIMIT_MS = 14 * 60_000;
+
 async function main(): Promise<void> {
   const config = readConfig(process.env);
-  const server = await serveFetch(compose(config), {
+  const host = compose(config);
+  const server = await serveFetch(host.fetch, {
     port: config.port,
     bind: config.bind,
     // A data host takes whole commands, such as a run's outcome, which may exceed a public request.
@@ -153,9 +168,19 @@ async function main(): Promise<void> {
   console.log(
     `robota-agent-server role=${config.role} executor=${config.executor} port=${config.port}`,
   );
+  let stopping = false;
   const stop = (): void => {
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 10_000).unref();
+    if (stopping) return;
+    stopping = true;
+    // An executor first settles the segments it took, which end within their time limit; the listener
+    // stays open meanwhile so new dispatches get its refusal rather than a dropped connection.
+    setTimeout(() => process.exit(0), DRAIN_LIMIT_MS).unref();
+    void (host.drain?.() ?? Promise.resolve())
+      .catch((error: unknown) => report(error, 'drain'))
+      .finally(() => {
+        server.close(() => process.exit(0));
+        setTimeout(() => process.exit(0), 10_000).unref();
+      });
   };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

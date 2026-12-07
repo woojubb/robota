@@ -7,6 +7,8 @@ import type { ICapabilityExecutor } from '../application/ports.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import { RunWorker } from '../application/run-worker.js';
+import { createExecutorEndpoint } from '../adapters/transport/executor-endpoint.js';
+import { EXECUTOR_DISPATCH_PATH } from '../contracts/internal.js';
 import { MemoryStorage } from '../adapters/storage/memory.js';
 
 describe('run worker', () => {
@@ -287,5 +289,40 @@ describe('run worker', () => {
     await expect(
       readJson(new Request('http://x/', { method: 'POST', body }), 400),
     ).resolves.toMatchObject({ text: HANGUL.repeat(100) });
+  });
+
+  it('drains: refuses a new dispatch before claiming it, and resolves once the runs it took settle', async () => {
+    const token = 'dispatch-token-0123456789';
+    const ran: string[] = [];
+    let release: () => void = () => undefined;
+    const worker = {
+      runOnce: async (ref: { runId: string }) => {
+        ran.push(ref.runId);
+        await new Promise<void>((resolve) => (release = resolve));
+      },
+    } as unknown as RunWorker;
+    const endpoint = createExecutorEndpoint({ worker, tokens: [token] });
+    const dispatch = (runId: string) =>
+      endpoint.fetch(
+        new Request(`http://executor.internal${EXECUTOR_DISPATCH_PATH}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({ projectId: 'p_drain001', runId }),
+        }),
+      );
+    expect((await dispatch('run-taken001')).status).toBe(202);
+    let drained = false;
+    const draining = endpoint.drain().then(() => (drained = true));
+    // A run dispatched while draining is never claimed here, so it stays queued for another executor.
+    expect((await dispatch('run-refused1')).status).toBe(503);
+    expect(ran).toEqual(['run-taken001']);
+    expect((await endpoint.fetch(new Request('http://executor.internal/healthz'))).status).toBe(
+      503,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(drained).toBe(false);
+    release();
+    await draining;
+    expect(drained).toBe(true);
   });
 });
