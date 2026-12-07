@@ -8,7 +8,7 @@
 // Needs: a clean checkout, the owner's wrangler login or CLOUDFLARE_API_TOKEN, a Docker engine that builds
 // linux/amd64 images (DOCKER_CONTEXT), and each environment's secrets file.
 //
-//   node apps/agent-server/scripts/deliver.mjs [--staging-only] [--protocol-change]
+//   node apps/agent-server/scripts/deliver.mjs [--staging-only] [--protocol-change] [--live=<sha>]
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -34,6 +34,7 @@ const TARGETS = [
 ];
 const PROTOCOL_FILE = 'packages/agent-platform/src/contracts/internal.ts';
 const RUN_TIMEOUT_MS = 180_000;
+const REQUEST_TIMEOUT_MS = 30_000;
 
 const git = (...args) => execFileSync('git', args, { cwd: app, encoding: 'utf8' }).trim();
 /** Runs the wrangler version production is deployed with; `capture` returns its output instead of showing it. */
@@ -69,6 +70,7 @@ async function smoke(target) {
   const call = async (method, path, body) => {
     const response = await fetch(target.api + path, {
       method,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       headers: {
         authorization: `Bearer ${token}`,
         ...(body ? { 'content-type': 'application/json' } : {}),
@@ -82,11 +84,14 @@ async function smoke(target) {
       );
     return reply;
   };
-  // The data object adopts a deploy's code within 30 s, and may answer an error while it does.
-  let ready = 0;
+  // The data object adopts a deploy's code within 30 s, and may answer an error while it does; a new
+  // hostname may not resolve at first either.
+  let ready = 'no answer';
   for (let attempt = 0; attempt < 12 && ready !== 200; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 5000));
-    ready = (await fetch(`${target.api}/readyz`)).status;
+    ready = await fetch(`${target.api}/readyz`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      .then((response) => response.status)
+      .catch((error) => error.message);
   }
   if (ready !== 200) throw new Error(`${target.name} is not ready (${ready})`);
   const { projects } = await call('GET', '/v1/projects');
@@ -113,10 +118,18 @@ const commit = git('rev-parse', 'HEAD');
 const targets = process.argv.includes('--staging-only') ? TARGETS.slice(0, 1) : TARGETS;
 // Given after the quiesced steps in docs/README.md, which leave no run for an old executor to settle.
 const quiesced = process.argv.includes('--protocol-change');
+// The live commit, when no listed deployment names one (secret changes push it off the short list).
+const stated = /^--live=([0-9a-f]{40})$/.exec(
+  process.argv.find((arg) => arg.startsWith('--live=')) ?? '',
+)?.[1];
 for (const target of targets) {
-  const live = liveCommit(target);
+  const live = liveCommit(target) ?? stated;
   console.log(`${target.name}: live ${live ?? 'unknown'}, delivering ${commit}`);
-  if (!quiesced && live && protocolAt(live) !== protocolAt(commit))
+  if (!quiesced && !live)
+    throw new Error(
+      `${target.name}: no deployment names the live commit; check it and rerun with --live=<sha>`,
+    );
+  if (!quiesced && protocolAt(live) !== protocolAt(commit))
     throw new Error(
       `${target.name}: the command protocol changed since ${live}; deliver it quiesced (docs/README.md)`,
     );

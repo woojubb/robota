@@ -38,7 +38,7 @@ Staging (`--env staging`) is the same server on `staging-api.robota.io` and `sta
 pnpm --filter robota-agent-server deliver
 ```
 
-The script pins the wrangler version, deploys staging, runs a model turn there as the operator, then does the same for production. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Rolling back only the Worker in the dashboard does not revert the container image. `--staging-only` stops after staging.
+The script pins the wrangler version, deploys staging, runs a model turn there as the operator, then does the same for production. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Only the last ten deployments are listed, and secret changes count; when none of them names a commit the script stops, and after checking the live commit you rerun it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image. `--staging-only` stops after staging.
 
 A deploy does three things:
 
@@ -50,7 +50,7 @@ A dispatch that reaches a container being replaced moves on to the other one, so
 
 **A change to the command protocol** (`COMMAND_PROTOCOL_VERSION`) stops the script. Executors still running the old protocol could not settle the runs they hold, so such a commit is delivered quiesced:
 
-1. Check out the commit production runs and, in `apps/agent-server`, deploy it so no run is admitted: `npx --yes wrangler@4.171.0 deploy --var MAX_ACTIVE_RUNS:0`.
+1. Check out the commit each environment runs and, in `apps/agent-server`, deploy it so no run is admitted: `npx --yes wrangler@4.171.0 deploy --var MAX_ACTIVE_RUNS:0`, and the same with `--env staging`. Runs already admitted still finish.
 2. Wait until no project has a queued or running run.
 3. Check out the new commit and deliver it with `--protocol-change`, which skips the check; its own `MAX_ACTIVE_RUNS` admits runs again.
 
