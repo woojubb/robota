@@ -107,6 +107,7 @@ describe('agent.run@1 MCP servers in the request', () => {
       { input: 'x', mcpServers: [server, server] },
       { input: 'x', mcpServers: [{ ...server, name: 'Shop' }] },
       { input: 'x', mcpServers: [{ ...server, headers }] },
+      { input: 'x', mcpServers: [{ ...server, headers: { 'robota-run-id': 'forged' } }] },
       { input: 'x', mcpServers: [{ ...server, requireApproval: 'sometimes' }] },
       {
         input: 'x',

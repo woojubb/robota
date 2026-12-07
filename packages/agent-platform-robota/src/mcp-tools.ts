@@ -75,9 +75,13 @@ export async function connectMcpServers(
     for (const server of servers) {
       const admission = await adapter.admit({
         url: server.url,
-        // The run's identity goes last, so no stored or inline header can stand in for it.
+        // The run's identity replaces any robota- header, so none stored or inline can stand in for it.
         headers: {
-          ...server.headers,
+          ...Object.fromEntries(
+            Object.entries(server.headers ?? {}).filter(
+              ([name]) => !name.toLowerCase().startsWith('robota-'),
+            ),
+          ),
           [RUN_ID_HEADER]: run.runId,
           [PROJECT_ID_HEADER]: run.projectId,
         },
