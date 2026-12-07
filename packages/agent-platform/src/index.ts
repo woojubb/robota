@@ -16,7 +16,13 @@ export {
 export { DomainError } from './kernel/errors.js';
 export { systemClock, type TClock } from './kernel/clock.js';
 
-export type { ICapability, ICapabilityContext, IConnectionKind } from './domain/capability.js';
+export type {
+  ICapability,
+  ICapabilityContext,
+  IConnectionKind,
+  IConnectionSignIn,
+  ISignInEndpoints,
+} from './domain/capability.js';
 export {
   RECORD_SCHEMA_VERSION,
   type IAccount,

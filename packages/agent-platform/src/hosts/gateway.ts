@@ -125,6 +125,8 @@ export function assembleGateway(
     }),
     capabilities,
     ...(options.connectionKinds ? { connectionKinds: options.connectionKinds } : {}),
+    ...(signIn && options.sessionSecret ? { signInSecret: options.sessionSecret } : {}),
+    ...(options.consoleTitle ? { clientName: options.consoleTitle } : {}),
     authenticator,
     ...(options.authorizer ? { authorizer: options.authorizer } : {}),
     ...(options.sweepOnTraffic === false ? {} : { sweeper }),

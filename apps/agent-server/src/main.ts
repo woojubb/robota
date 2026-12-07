@@ -15,7 +15,8 @@ import {
   agentTurnOffer,
   fixtureAgentRun,
   fixtureAgentTurn,
-  mcpConnectionKind,
+  createMcpConnectionKind,
+  egressFetch,
   mcpTools,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota';
@@ -28,11 +29,16 @@ const report = (error: unknown, context: string): void => {
 
 const CONSOLE_TITLE = 'Robota Platform';
 
-/** Projects define MCP servers once and their agent runs name them. */
-const CONNECTION_KINDS = [mcpConnectionKind];
-
 // MCP servers are reached only through the Node egress, which refuses private destinations.
 const mcpEgress = () => createNodeHttpEgress();
+
+/**
+ * Projects define MCP servers once and their agent runs name them; a server behind OAuth is signed in
+ * from the console, with discovery and token calls through the same egress.
+ */
+const CONNECTION_KINDS = [
+  createMcpConnectionKind({ signIn: { fetch: egressFetch(mcpEgress), clientName: CONSOLE_TITLE } }),
+];
 
 /** Webhook deliveries take the same egress: a project's address may not reach this host's network. */
 const webhookFetch: typeof fetch = async (input, init) => {

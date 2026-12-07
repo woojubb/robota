@@ -38,4 +38,41 @@ export interface IConnectionKind {
     config: Record<string, unknown>,
     secrets: Record<string, string> | undefined,
   ): { config: Record<string, unknown>; secrets?: Record<string, string> };
+  /** For a kind whose connections can get their secrets by a person signing in through the browser. */
+  signIn?: IConnectionSignIn;
+}
+
+/** Where a sign-in sends the person back to, and the document that names this platform as a client. */
+export interface ISignInEndpoints {
+  redirectUri: string;
+  /** An https URL serving this platform's client metadata, for services that accept one as a client id. */
+  clientMetadataUrl: string;
+}
+
+/**
+ * A browser sign-in that ends in a connection's secrets, such as an OAuth authorization. The kit keeps
+ * what `begin` returns as `pending`, sealed in a cookie only that browser holds, until `complete`.
+ */
+export interface IConnectionSignIn {
+  /** `none` when this connection's config does not sign in; otherwise whether it has signed in. */
+  status(
+    config: Record<string, unknown>,
+    secretNames: readonly string[],
+  ): 'none' | 'needed' | 'signed_in';
+  begin(
+    input: ISignInEndpoints & { config: Record<string, unknown>; state: string },
+  ): Promise<{ url: string; pending: Record<string, string> }>;
+  /**
+   * The document that names this platform as the service's client, served at `clientMetadataUrl` for
+   * services that know a client by such a document.
+   */
+  clientMetadata?(input: ISignInEndpoints & { clientName: string }): Record<string, unknown>;
+  /** The secrets to store, from what the service sent back and what `begin` kept. */
+  complete(
+    input: ISignInEndpoints & {
+      config: Record<string, unknown>;
+      pending: Record<string, string>;
+      query: Record<string, string>;
+    },
+  ): Promise<Record<string, string>>;
 }

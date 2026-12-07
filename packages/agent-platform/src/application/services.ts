@@ -116,6 +116,16 @@ export interface IRunExecution {
   progress(ref: IRunRef, owner: string, steps: unknown[]): Promise<IRun | undefined>;
   /** A connection of the run's project, for the owner holding the run only. */
   connection(ref: IRunRef, owner: string, name: string): Promise<IConnectionSecret | undefined>;
+  /** Claim the renewal of a connection's secrets; false while another run holds the claim. */
+  claimConnectionRenewal(ref: IRunRef, owner: string, name: string, ms: number): Promise<boolean>;
+  /** Replace a connection's secrets; false when it changed since `since` or the run is not held. */
+  saveConnectionSecrets(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    secrets: Record<string, string>,
+    since: string,
+  ): Promise<boolean>;
   settle(ref: IRunRef, owner: string, settlement: ISettlement): Promise<IRun | undefined>;
 }
 

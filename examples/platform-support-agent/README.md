@@ -79,6 +79,10 @@ browser ──/api/*──▶ shop Worker ──project key──▶ api.robota.
    lists the three catalog tools when the platform can reach it. The same works over the API with
    `PUT /v1/projects/:projectId/connections/catalog`.
 
+   Instead of copying a token, the connection can sign in: choose Sign-in `oauth`, save, and press
+   **Sign in**. The console sends you to this site's consent page, and the platform keeps and refreshes
+   the tokens itself.
+
 For a local run (`npx wrangler@4 dev`), put `PLATFORM_KEY` and `MCP_TOKEN` in `.dev.vars` (ignored by
 git); the platform reaches the MCP server over the internet, so the connection keeps pointing at a
 deployed copy.

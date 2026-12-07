@@ -10,7 +10,7 @@ import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-pla
 import {
   agentRunOffer,
   agentTurnOffer,
-  mcpConnectionKind,
+  createMcpConnectionKind,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota/capability';
 import { DurableObject } from 'cloudflare:workers';
@@ -143,7 +143,12 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
       agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true),
       mcpToolsOffer(() => true),
     ],
-    connectionKinds: [mcpConnectionKind],
+    // A Worker's fetch reaches only the public internet, so sign-in calls need no further guard here.
+    connectionKinds: [
+      createMcpConnectionKind({
+        signIn: { fetch: (input, init) => fetch(input, init), clientName: CONSOLE_TITLE },
+      }),
+    ],
     operatorTokens: list(env.OPERATOR_TOKENS),
     ...(env.SESSION_SECRET ? { sessionSecret: env.SESSION_SECRET } : {}),
     consoleTitle: CONSOLE_TITLE,

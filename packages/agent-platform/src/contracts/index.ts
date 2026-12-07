@@ -192,6 +192,8 @@ export interface IConnectionView {
   kind: string;
   config: Record<string, unknown>;
   secretNames: string[];
+  /** For a connection whose secrets come from a person signing in: whether that has happened. */
+  signIn?: 'needed' | 'signed_in';
   createdAt: string;
   updatedAt: string;
 }

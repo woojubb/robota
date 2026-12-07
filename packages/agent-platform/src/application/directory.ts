@@ -2,6 +2,7 @@ import { DEFAULT_LIMITS, MEMBER_LIMITS } from '../contracts/defaults.js';
 import { CONNECTION_NAME_PATTERN, type ILimits } from '../contracts/index.js';
 import {
   connectionBinding,
+  nextConnectionUpdate,
   summarizeConnection,
   type IApiKey,
   type IConnection,
@@ -204,7 +205,7 @@ export class Directory implements IDirectory {
         secretNames: secrets.secretNames,
         ...(secrets.sealedSecrets !== undefined ? { sealedSecrets: secrets.sealedSecrets } : {}),
         createdAt: existing?.createdAt ?? now,
-        updatedAt: now,
+        updatedAt: nextConnectionUpdate(now, existing?.updatedAt),
       };
       await tx.putConnection(connection);
       return summarizeConnection(connection);

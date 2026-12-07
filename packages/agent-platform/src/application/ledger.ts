@@ -1,6 +1,7 @@
 import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
 import {
   connectionBinding,
+  nextConnectionUpdate,
   type IConnectionSecret,
   type IRun,
   type IRunRef,
@@ -314,7 +315,75 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         connectionBinding(found.projectId, found.name),
       );
     }
-    return { name: found.name, kind: found.kind, config: found.config, secrets };
+    return {
+      name: found.name,
+      kind: found.kind,
+      config: found.config,
+      secrets,
+      updatedAt: found.updatedAt,
+    };
+  }
+
+  /**
+   * Claim the renewal of a connection's secrets for a run, so only one run at a time asks the service
+   * for new ones (a renewal token is often good once). False while another run holds an unexpired
+   * claim; saving the renewed secrets ends the claim.
+   */
+  async claimConnectionRenewal(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    ms: number,
+  ): Promise<boolean> {
+    guardLease(owner, ms);
+    const now = this.clock().toISOString();
+    const holder = `${owner}/${ref.runId}`;
+    return this.transact(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
+      if (run?.status !== 'running' || run.lease?.owner !== owner) return false;
+      const current = await tx.getConnection(run.projectId, name);
+      if (!current) return false;
+      if (current.renewal && current.renewal.holder !== holder && current.renewal.until > now)
+        return false;
+      await tx.putConnection({ ...current, renewal: { holder, until: addMs(now, ms) } });
+      return true;
+    });
+  }
+
+  /**
+   * Replace a connection's secrets for the executor holding a run, such as tokens it refreshed. Resolves
+   * false when the connection changed since `since`, so the executor reads it again instead of
+   * overwriting what another run or a person just stored.
+   */
+  async saveConnectionSecrets(
+    ref: IRunRef,
+    owner: string,
+    name: string,
+    secrets: Record<string, string>,
+    since: string,
+  ): Promise<boolean> {
+    if (!this.secretBox) {
+      throw new DomainError(
+        'internal',
+        'This deployment has no keyring to seal connection secrets',
+      );
+    }
+    const sealed = await this.secretBox.seal(secrets, connectionBinding(ref.projectId, name));
+    const now = this.clock().toISOString();
+    return this.transact(async (tx) => {
+      const run = await tx.getRun(ref.projectId, ref.runId);
+      if (run?.status !== 'running' || run.lease?.owner !== owner) return false;
+      const current = await tx.getConnection(run.projectId, name);
+      if (!current || current.updatedAt !== since) return false;
+      const { renewal: _done, ...rest } = current;
+      await tx.putConnection({
+        ...rest,
+        secretNames: Object.keys(secrets).sort(),
+        sealedSecrets: sealed,
+        updatedAt: nextConnectionUpdate(now, current.updatedAt),
+      });
+      return true;
+    });
   }
 
   async heartbeat(ref: IRunRef, owner: string, leaseMs: number): Promise<IRun | undefined> {

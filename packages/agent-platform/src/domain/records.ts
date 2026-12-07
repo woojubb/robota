@@ -76,6 +76,8 @@ export interface IConnection {
   secretNames: string[];
   /** The secrets sealed with the deployment's keyring and bound to this connection; absent with none. */
   sealedSecrets?: string;
+  /** Held by the run renewing its secrets, so one renews at a time; it lapses at `until`. */
+  renewal?: { holder: string; until: string };
   createdAt: string;
   updatedAt: string;
 }
@@ -84,9 +86,13 @@ export interface IConnection {
  * A connection as everyone but its executor sees it: the secrets by name only. Only this shape leaves the
  * data host for a gateway, so a gateway never holds a credential, not even sealed.
  */
-export type TConnectionSummary = Omit<IConnection, 'sealedSecrets'>;
+export type TConnectionSummary = Omit<IConnection, 'sealedSecrets' | 'renewal'>;
 
-export function summarizeConnection({ sealedSecrets, ...rest }: IConnection): TConnectionSummary {
+export function summarizeConnection({
+  sealedSecrets,
+  renewal,
+  ...rest
+}: IConnection): TConnectionSummary {
   return rest;
 }
 
@@ -96,6 +102,17 @@ export interface IConnectionSecret {
   kind: string;
   config: Record<string, unknown>;
   secrets: Record<string, string>;
+  /** When it last changed; saving refreshed secrets names it, so a newer change is not overwritten. */
+  updatedAt: string;
+}
+
+/**
+ * A connection's next `updatedAt`: now, but always after the last one, so two writes in one millisecond
+ * still differ and a save that names the version it read cannot overwrite a newer one.
+ */
+export function nextConnectionUpdate(now: string, previous?: string): string {
+  if (previous === undefined || now > previous) return now;
+  return new Date(Date.parse(previous) + 1).toISOString();
 }
 
 /** What a sealed connection secret is bound to, so a sealed value copied onto another record does not open. */
