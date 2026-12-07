@@ -9,6 +9,7 @@ import {
   type IProject,
   type IRun,
   type IRunRef,
+  type IWebhook,
 } from '../../domain/records.js';
 
 export type TSqlValue = string | number | null;
@@ -36,6 +37,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS connections (project_id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (project_id, name))',
+  'CREATE TABLE IF NOT EXISTS webhooks (project_id TEXT PRIMARY KEY, body TEXT NOT NULL)',
 ];
 
 export class SqliteStorage implements IRecordStorage {
@@ -237,6 +239,33 @@ export class SqliteStorage implements IRecordStorage {
             ...(JSON.parse(String(row.body)) as Omit<IRunEvent, 'seq'>),
             seq: Number(row.seq),
           })),
+      getWebhook: async (projectId) =>
+        one<IWebhook>(sql.all('SELECT body FROM webhooks WHERE project_id = ?', projectId)),
+      putWebhook: async (webhook) =>
+        sql.run(
+          'INSERT INTO webhooks (project_id, body) VALUES (?, ?) ON CONFLICT(project_id) DO UPDATE SET body = excluded.body',
+          webhook.projectId,
+          JSON.stringify(webhook),
+        ),
+      deleteWebhook: async (projectId) =>
+        sql.run('DELETE FROM webhooks WHERE project_id = ?', projectId),
+      listWebhooks: async () =>
+        many<IWebhook>(sql.all('SELECT body FROM webhooks ORDER BY project_id')),
+      // Events after a webhook's cursor are few, so filtering the recent tail by project is enough.
+      readProjectEvents: async (projectId, after, limit) =>
+        sql
+          .all(
+            "SELECT seq, body FROM run_events WHERE seq > ? AND json_extract(body, '$.projectId') = ? ORDER BY seq LIMIT ?",
+            after,
+            projectId,
+            limit,
+          )
+          .map((row) => ({
+            ...(JSON.parse(String(row.body)) as Omit<IRunEvent, 'seq'>),
+            seq: Number(row.seq),
+          })),
+      lastEventSeq: async () =>
+        Number(sql.all('SELECT MAX(seq) AS seq FROM run_events')[0]?.seq ?? 0),
     };
   }
 }

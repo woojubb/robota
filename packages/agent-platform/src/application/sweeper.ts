@@ -1,10 +1,15 @@
 import { systemClock, type TClock } from '../kernel/clock.js';
 import type { IRunDispatcher, TDefer, TReportError } from './ports.js';
-import type { IRunRecovery } from './services.js';
+import type { IRunRecovery, IWebhooks } from './services.js';
 
 export interface ISweeper {
-  /** Dispatch lost runs again and settle abandoned ones. */
-  sweep(): Promise<{ redispatched: number; interrupted: number; expired: number }>;
+  /** Dispatch lost runs again, settle abandoned ones and deliver webhooks that are due. */
+  sweep(): Promise<{
+    redispatched: number;
+    interrupted: number;
+    expired: number;
+    delivered: number;
+  }>;
   /** Sweep unless one ran within the minimum interval; for traffic-driven deployments without a timer. */
   sweepIfDue(): void;
 }
@@ -12,6 +17,8 @@ export interface ISweeper {
 export function createSweeper(deps: {
   recovery: IRunRecovery;
   dispatcher: IRunDispatcher;
+  /** Webhooks to deliver to on each sweep, which retries the ones that failed. */
+  webhooks?: Pick<IWebhooks, 'deliverDue'>;
   clock?: TClock;
   minIntervalMs?: number;
   batch?: number;
@@ -28,7 +35,13 @@ export function createSweeper(deps: {
         deps.dispatcher.dispatch(ref).catch((error: unknown) => deps.report?.(error, 'dispatch')),
       ),
     );
-    return { redispatched: redispatch.length, interrupted, expired };
+    const delivered = deps.webhooks
+      ? await deps.webhooks.deliverDue().catch((error: unknown) => {
+          deps.report?.(error, 'webhook');
+          return 0;
+        })
+      : 0;
+    return { redispatched: redispatch.length, interrupted, expired, delivered };
   };
   return {
     sweep,

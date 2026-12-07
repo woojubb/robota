@@ -4,6 +4,7 @@ import { createCommandHandler } from '../adapters/rpc/server.js';
 import { Accounts } from '../application/accounts.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
+import { Webhooks } from '../application/webhooks.js';
 import type {
   IAccountsOptions,
   IAdmissionPolicy,
@@ -27,6 +28,11 @@ export interface IDataHostOptions {
    * seals). Only the data host holds it; without it no connection can carry secrets.
    */
   connectionKeys?: string;
+  /**
+   * How webhook deliveries leave the data host; on a network with private addresses, one that refuses
+   * them. Webhooks also need the keyring, which seals their signing secrets.
+   */
+  webhookFetch?: typeof fetch;
   accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
   clock?: TClock;
@@ -42,6 +48,7 @@ export function createDataHost(options: IDataHostOptions): {
   directory: Directory;
   ledger: Ledger;
   accounts: Accounts;
+  webhooks: Webhooks;
 } {
   const secretBox = options.connectionKeys ? createSecretBox(options.connectionKeys) : undefined;
   const directory = new Directory(options.storage, options.clock, {
@@ -49,20 +56,35 @@ export function createDataHost(options: IDataHostOptions): {
     ...(secretBox ? { secretBox } : {}),
   });
   const accounts = new Accounts(options.storage, options.clock, options.accounts);
+  const webhooks = new Webhooks(options.storage, {
+    ...(secretBox ? { secretBox } : {}),
+    ...(options.webhookFetch ? { send: options.webhookFetch } : {}),
+    ...(options.clock ? { clock: options.clock } : {}),
+    ...(options.report ? { report: options.report } : {}),
+  });
   const ledger = new Ledger(options.storage, {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.admission ? { admission: options.admission } : {}),
     ...(secretBox ? { secretBox } : {}),
+    onEvents: (projectId) => webhooks.notify(projectId),
   });
   const grants: ICommandGrant[] = [
     { tokens: options.gatewayTokens, faces: GATEWAY_FACES },
     { tokens: options.executorTokens, faces: EXECUTOR_FACES },
   ];
   const fetch = createCommandHandler(
-    { directory, accounts, intake: ledger, execution: ledger, recovery: ledger, events: ledger },
+    {
+      directory,
+      accounts,
+      intake: ledger,
+      execution: ledger,
+      recovery: ledger,
+      events: ledger,
+      webhooks,
+    },
     { grants, ...(options.report ? { report: options.report } : {}) },
   );
-  return { fetch, directory, ledger, accounts };
+  return { fetch, directory, ledger, accounts, webhooks };
 }
 
 /** A link to a data host over HTTP, or over any fetch-compatible binding a runtime provides. */
@@ -81,8 +103,10 @@ export function httpDataLink(
 
 /** The gateway of a split deployment: stateless, it reaches data through commands and runs through a dispatcher. */
 export function createGatewayHost(options: IGatewayOptions & { data: TDataLink }): IGatewayHost {
-  const { directory, intake, recovery, events, accounts } = createCommandClients(options.data);
-  return assembleGateway({ directory, intake, recovery, events, accounts }, options);
+  const { directory, intake, recovery, events, accounts, webhooks } = createCommandClients(
+    options.data,
+  );
+  return assembleGateway({ directory, intake, recovery, events, accounts, webhooks }, options);
 }
 
 export type { TDataLink };

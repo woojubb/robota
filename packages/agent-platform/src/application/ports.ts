@@ -22,6 +22,7 @@ import type {
   IProject,
   IRun,
   IRunRef,
+  IWebhook,
 } from '../domain/records.js';
 
 // Storage. A transaction is serializable: its reads and writes are isolated from every other
@@ -92,7 +93,18 @@ export interface IAccountRecords {
   listAccounts(): Promise<IAccount[]>;
 }
 
-export type IRecordTx = IDirectoryRecords & IRunRecords & IAccountRecords;
+export interface IWebhookRecords {
+  getWebhook(projectId: string): Promise<IWebhook | undefined>;
+  putWebhook(webhook: IWebhook): Promise<void>;
+  deleteWebhook(projectId: string): Promise<void>;
+  listWebhooks(): Promise<IWebhook[]>;
+  /** One project's events after `after`, in sequence order. */
+  readProjectEvents(projectId: string, after: number, limit: number): Promise<IRunEvent[]>;
+  /** The newest event's sequence number, or 0. */
+  lastEventSeq(): Promise<number>;
+}
+
+export type IRecordTx = IDirectoryRecords & IRunRecords & IAccountRecords & IWebhookRecords;
 export type IRecordStorage = ITransactional<IRecordTx>;
 
 // Admission. The default policy enforces the project's limits; a deployment brings plans, monthly

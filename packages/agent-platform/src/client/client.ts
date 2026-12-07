@@ -9,6 +9,9 @@ import {
   type IAnswerRunBody,
   type IConnectionView,
   type IPutConnectionBody,
+  type IPutWebhookBody,
+  type IPutWebhookResult,
+  type IWebhookView,
   type ISubmitRunBody,
   type IAccountView,
   type TAccountRole,
@@ -101,6 +104,15 @@ export class PlatformClient {
   }
   async deleteConnection(projectId: string, name: string): Promise<void> {
     await this.call(ROUTES.connectionDelete, { projectId, name });
+  }
+  getWebhook(projectId: string): Promise<IWebhookView> {
+    return this.call(ROUTES.webhookGet, { projectId });
+  }
+  putWebhook(projectId: string, body: IPutWebhookBody): Promise<IPutWebhookResult> {
+    return this.call(ROUTES.webhookPut, { projectId }, body);
+  }
+  async deleteWebhook(projectId: string): Promise<void> {
+    await this.call(ROUTES.webhookDelete, { projectId });
   }
   projectUsage(projectId: string): Promise<IUsageView> {
     return this.call(ROUTES.projectUsage, { projectId });

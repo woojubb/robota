@@ -27,6 +27,7 @@ export async function startHarness(
     connectionKinds?: IConnectionKind[];
     /** Defaults to the test keyring; `null` leaves the host without one. */
     connectionKeys?: string | null;
+    webhookFetch?: typeof fetch;
     storage?: IRecordStorage;
     clock?: TClock;
     heartbeatMs?: number;
@@ -39,6 +40,7 @@ export async function startHarness(
     ...(options.connectionKeys === null
       ? {}
       : { connectionKeys: options.connectionKeys ?? TEST_KEYRING }),
+    ...(options.webhookFetch ? { webhookFetch: options.webhookFetch } : {}),
     operatorTokens: [OPERATOR],
     sessionSecret: SESSION_SECRET,
     ...(options.signUp === false ? { accounts: { signUp: false } } : {}),

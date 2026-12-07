@@ -17,6 +17,8 @@ export const state: {
   connectionKinds: IConnectionKindView[];
   /** A message to show once the next page is drawn, so navigating does not wipe it. */
   flash?: { text: string; error: boolean };
+  /** A secret just issued, shown once on the next page and then forgotten. */
+  issuedSecret?: string | undefined;
 } = {
   session: { signedIn: false, principal: 'anonymous', signIn: false, signUp: false },
   capabilities: [],

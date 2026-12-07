@@ -68,7 +68,14 @@ async function view(path: string[]): Promise<HTMLElement> {
   if (page === 'account') return accountPage();
   if (page === 'admin' && isAdmin()) return adminPage();
   if (page === 'projects' && id) {
-    const known = ['overview', 'playground', 'connections', 'keys', 'quickstart'] as const;
+    const known = [
+      'overview',
+      'playground',
+      'connections',
+      'webhook',
+      'keys',
+      'quickstart',
+    ] as const;
     return projectPage(id, known.find((name) => name === tab) ?? 'overview');
   }
   return projectList();

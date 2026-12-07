@@ -19,6 +19,7 @@ import type {
   IRunEvents,
   IRunIntake,
   IRunRecovery,
+  IWebhooks,
 } from '../application/services.js';
 import { createSweeper, type ISweeper } from '../application/sweeper.js';
 import type { TClock } from '../kernel/clock.js';
@@ -60,7 +61,7 @@ export interface IGatewayOptions {
 
 export interface IGatewayHost {
   fetch(req: Request): Promise<Response>;
-  /** For a timer or cron trigger: dispatch lost runs again and settle abandoned ones. */
+  /** For a timer or cron trigger: dispatch lost runs again, settle abandoned ones and retry webhooks. */
   sweep: ISweeper['sweep'];
 }
 
@@ -72,6 +73,7 @@ export function assembleGateway(
     recovery: IRunRecovery;
     events: IRunEvents;
     accounts?: IAccounts;
+    webhooks?: IWebhooks;
   },
   options: IGatewayOptions,
 ): IGatewayHost {
@@ -80,6 +82,7 @@ export function assembleGateway(
   const sweeper = createSweeper({
     recovery: services.recovery,
     dispatcher: options.dispatcher,
+    ...(services.webhooks ? { webhooks: services.webhooks } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.defer ? { defer: options.defer } : {}),
     ...(report ? { report } : {}),
@@ -107,6 +110,7 @@ export function assembleGateway(
     directory: services.directory,
     intake: services.intake,
     events: services.events,
+    ...(services.webhooks ? { webhooks: services.webhooks } : {}),
     runs: new RunService({
       intake: services.intake,
       connections: async (projectId) =>

@@ -7,6 +7,7 @@ import type {
   IRunExecution,
   IRunIntake,
   IRunRecovery,
+  IWebhooks,
 } from '../../application/services.js';
 import { partialLimits } from '../../contracts/schemas.js';
 
@@ -22,6 +23,7 @@ export interface ICommandTargets {
   execution: IRunExecution;
   recovery: IRunRecovery;
   events: IRunEvents;
+  webhooks: IWebhooks;
 }
 export type TFace = keyof ICommandTargets;
 
@@ -32,6 +34,7 @@ export const GATEWAY_FACES: readonly TFace[] = [
   'intake',
   'recovery',
   'events',
+  'webhooks',
 ];
 export const EXECUTOR_FACES: readonly TFace[] = ['execution'];
 
@@ -139,6 +142,19 @@ export const COMMANDS = {
   'execution.connection': op('execution', 'connection', { ref, owner, name: label }),
   'recovery.recover': op('recovery', 'recover', { limit: count }),
   'events.readEvents': op('events', 'readEvents', { after: count, limit: count }),
+  'webhooks.putWebhook': op('webhooks', 'putWebhook', {
+    projectId: id,
+    input: z
+      .object({
+        url: z.string(),
+        events: z.array(z.string()).optional(),
+        rotateSecret: z.boolean().optional(),
+      })
+      .strict(),
+  }),
+  'webhooks.getWebhook': op('webhooks', 'getWebhook', { projectId: id }),
+  'webhooks.deleteWebhook': op('webhooks', 'deleteWebhook', { projectId: id }),
+  'webhooks.deliverDue': op('webhooks', 'deliverDue'),
 } as const satisfies Record<string, { [F in TFace]: TOp<F> }[TFace]>;
 export type TCommandName = keyof typeof COMMANDS;
 
