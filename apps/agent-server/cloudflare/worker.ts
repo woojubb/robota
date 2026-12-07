@@ -64,6 +64,36 @@ function roleOf(request: Request, env: IEnv): TRole | undefined {
 const DATA_HOST = 'platform-data.internal';
 const DATA_URL = `http://${DATA_HOST}/`;
 const EXECUTOR_URL = 'http://executor.internal/';
+/**
+ * Executor instances, named so each is a stable container; `max_instances` in wrangler.jsonc must allow
+ * them. With more than one, a deploy replaces them one at a time, so one keeps taking runs.
+ */
+const EXECUTORS = 2;
+
+/**
+ * Dispatch to the executors, starting at a random one and moving to the next when one cannot take the
+ * run (stopping, starting, or failing). A refusal for any other reason is final. Trying another is safe:
+ * a run is claimed once, so a second executor handed the same run does nothing with it.
+ */
+function executorFetch(env: IEnv): typeof fetch {
+  return async (input, init) => {
+    const request = new Request(input, init);
+    const start = Math.floor(Math.random() * EXECUTORS);
+    let last: Response | undefined;
+    let failure: unknown;
+    for (let attempt = 0; attempt < EXECUTORS; attempt += 1) {
+      const name = `executor-${(start + attempt) % EXECUTORS}`;
+      try {
+        last = await getContainer(env.EXECUTOR, name).fetch(request.clone());
+        if (last.status < 500) return last;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (last) return last;
+    throw failure;
+  };
+}
 const CONSOLE_TITLE = 'Robota Platform';
 
 /** Without these the gateway refuses to serve rather than run half-configured. */
@@ -147,11 +177,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
   const models = list(env.MODELS);
   return createGatewayHost({
     data: httpDataLink(DATA_URL, first(env.GATEWAY_TOKEN), fetchThrough(dataObject(env))),
-    dispatcher: new HttpDispatcher(
-      EXECUTOR_URL,
-      first(env.DISPATCH_TOKEN),
-      fetchThrough(getContainer(env.EXECUTOR)),
-    ),
+    dispatcher: new HttpDispatcher(EXECUTOR_URL, first(env.DISPATCH_TOKEN), executorFetch(env)),
     // The executor holds the credential; a run it cannot serve settles as `unavailable`.
     capabilities: [
       agentRunOffer({ models, defaultModel: models[0] ?? '' }, () => true),
