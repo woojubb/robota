@@ -15,14 +15,14 @@
     "@robota-sdk/agent-platform/cloudflare": "../../packages/agent-platform/src/cloudflare/index.ts",
     "@robota-sdk/agent-platform-robota/capability": "../../packages/agent-platform-robota/src/capability.ts",
   },
-  // One executor instance serves every run concurrently.
+  // Two executor instances (EXECUTORS in cloudflare/worker.ts), each serving runs concurrently.
   "containers": [
     {
       "class_name": "Executor",
       "image": "../../docker/agent-server/Dockerfile",
       "image_build_context": "../..",
       "instance_type": "basic",
-      "max_instances": 1,
+      "max_instances": 2,
     },
   ],
   "durable_objects": {

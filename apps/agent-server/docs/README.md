@@ -20,7 +20,7 @@ The hosted server is `api.robota.io` (machines) and `console.robota.io` (people)
 
 - the Worker, which is the gateway;
 - the `PlatformData` Durable Object, which holds the data;
-- the `Executor` container, which runs the runs.
+- the `Executor` containers, two named instances that run the runs.
 
 `../wrangler.jsonc` describes all three. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first.
 
@@ -38,10 +38,10 @@ pnpm --filter robota-agent-server deploy:production
 `wrangler deploy` does three things:
 
 1. It builds and pushes the image, and activates the new Worker and Durable Object code. These steps are not transactional, so a failed push can leave the new Worker live.
-2. Once the Worker is active, it replaces the container.
-3. The old container is sent SIGTERM and may take up to 15 minutes to exit before the new one starts.
+2. Once the Worker is active, it replaces the containers one at a time.
+3. Each old container is sent SIGTERM and may take up to 15 minutes to exit before its replacement starts.
 
-So a run dispatched during the replacement waits for the next sweep, which is one minute plus the redispatch delay. A deploy whose image is unchanged replaces no container.
+A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. A deploy whose image is unchanged replaces no container.
 
 **Check after deploying**
 
@@ -73,4 +73,4 @@ The executor reads its environment only when its container starts, so a running 
 
 ## Signals
 
-Once a minute the cron sweep logs a `platform.sweep` line, but only when it redispatched, interrupted, expired or delivered anything. Once an hour it logs a `platform.data` line with the data object's database size. Read both in the Worker's observability logs.
+Once a minute the cron sweep logs a `platform.sweep` line, but only when it redispatched, interrupted, expired, abandoned or delivered anything. Once an hour it logs a `platform.data` line with the data object's database size. Read both in the Worker's observability logs.
