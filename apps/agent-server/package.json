@@ -10,7 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsgo --noEmit && tsgo --noEmit -p cloudflare",
     "lint": "eslint src/ --ext .ts",
-    "deploy:production": "wrangler deploy"
+    "deploy:production": "npx --yes wrangler@4.171.0 deploy"
   },
   "dependencies": {
     "@robota-sdk/agent-mcp": "workspace:^",
@@ -22,8 +22,7 @@
     "@cloudflare/workers-types": "5.20261203.1",
     "@types/node": "^22.0.0",
     "esbuild": "0.28.2",
-    "vitest": "^4.1.12",
-    "wrangler": "4.171.0"
+    "vitest": "^4.1.12"
   },
   "engines": {
     "node": ">=22.13.0"

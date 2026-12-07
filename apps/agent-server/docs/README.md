@@ -29,7 +29,7 @@ The hosted server is `api.robota.io` (machines) and `console.robota.io` (people)
 - A Cloudflare credential for the account: the owner's `wrangler login`, or `CLOUDFLARE_API_TOKEN`.
 - A Docker engine that builds `linux/amd64` images. If the default engine cannot, select one with `DOCKER_CONTEXT`.
 
-**Deploy** from a clean checkout of the commit to ship:
+**Deploy** from a clean checkout of the commit to ship. The script pins the wrangler version production is deployed with:
 
 ```bash
 pnpm --filter robota-agent-server deploy:production
