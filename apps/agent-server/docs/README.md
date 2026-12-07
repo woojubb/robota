@@ -71,7 +71,7 @@ Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-o
 
 Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated by adding the new value, moving it first, then removing the old one.
 
-The executor reads its environment only when its container starts, so a running executor keeps the old values until it is replaced.
+An executor reads its environment only when its container starts. Each minute the cron sweep checks whether a running executor started with the current values; if one did not, and no other is draining, it restarts that one and logs a `platform.executor` line. So after `wrangler secret put` the executors pick up the new value one at a time, each after the segments it is running end. Remove an old token value only after both executors have restarted.
 
 ## Signals
 
