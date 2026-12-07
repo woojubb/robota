@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DomainError } from '../kernel/errors.js';
 import { readJson } from '../kernel/body.js';
 
-import type { ICapabilityExecutor } from '../application/ports.js';
+import { ExecutionError, type ICapabilityExecutor } from '../application/ports.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import { RunWorker } from '../application/run-worker.js';
@@ -324,5 +324,67 @@ describe('run worker', () => {
     release();
     await draining;
     expect(drained).toBe(true);
+  });
+
+  it('stops a segment past its time limit and fails the run saying so, even if the capability ignores the abort', async () => {
+    const storage = new MemoryStorage();
+    const ledger = new Ledger(storage);
+    const project = await new Directory(storage).createProject('w');
+    const ref = { projectId: project.id, runId: 'run-deadline' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    const executor: ICapabilityExecutor = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      // Never settles and never looks at its signal.
+      execute: () => new Promise(() => undefined),
+    };
+    const worker = new RunWorker(ledger, [executor], {
+      owner: 'w',
+      leaseMs: 45_000,
+      heartbeatMs: 1_000,
+      segmentTimeoutMs: 20,
+    });
+    // The abort grace is a few seconds; the test waits it out.
+    await worker.runOnce(ref);
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'failed',
+        message: 'The run took longer than one segment may run, and was stopped',
+      },
+    });
+  }, 10_000);
+
+  it('keeps the usage a capability reports when it stops at the time limit', async () => {
+    const storage = new MemoryStorage();
+    const ledger = new Ledger(storage);
+    const project = await new Directory(storage).createProject('w');
+    const ref = { projectId: project.id, runId: 'run-deadline2' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    const executor: ICapabilityExecutor = {
+      capability: 'c@1',
+      isAvailable: () => true,
+      execute: (_request, signal) =>
+        new Promise((_resolve, reject) =>
+          signal.addEventListener('abort', () =>
+            reject(
+              new ExecutionError('cancelled', 'stopped', {
+                usage: { units: 8, detail: {}, status: 'reported' },
+              }),
+            ),
+          ),
+        ),
+    };
+    await new RunWorker(ledger, [executor], {
+      owner: 'w',
+      leaseMs: 45_000,
+      heartbeatMs: 1_000,
+      segmentTimeoutMs: 20,
+    }).runOnce(ref);
+    expect(await ledger.get(project.id, ref.runId)).toMatchObject({
+      status: 'failed',
+      error: { message: 'The run took longer than one segment may run, and was stopped' },
+      usage: { units: 8, status: 'reported' },
+    });
   });
 });

@@ -1,8 +1,8 @@
 /**
  * The hosted server on Cloudflare. The Worker is the gateway and answers every request; a SQLite-backed
- * Durable Object is the data host; the executor runs in a container that starts when a run is
- * dispatched and sleeps when idle. The container reaches the data host only through an outbound
- * handler, presenting the executor token, so it can claim and settle runs but read nothing else.
+ * Durable Object is the data host; executors run in containers that start when a run is dispatched
+ * and sleep when idle. A container reaches the data host only through an outbound handler, presenting
+ * the executor token, so it can claim and settle runs but read nothing else.
  */
 import { Container, getContainer } from '@cloudflare/containers';
 import {
@@ -64,6 +64,37 @@ function roleOf(request: Request, env: IEnv): TRole | undefined {
 const DATA_HOST = 'platform-data.internal';
 const DATA_URL = `http://${DATA_HOST}/`;
 const EXECUTOR_URL = 'http://executor.internal/';
+/**
+ * Executor instances, named so each is a stable container; `max_instances` in wrangler.jsonc must allow
+ * them. With more than one, a deploy replaces them one at a time, so one keeps taking runs.
+ */
+const EXECUTORS = 2;
+
+/**
+ * Dispatch to the executors, starting at a random one and moving to the next when one cannot take the
+ * run (stopping, starting, failing, or started too fast). A refusal for any other reason is final. Trying another is safe:
+ * a run is claimed once, so a second executor handed the same run does nothing with it.
+ */
+function executorFetch(env: IEnv): typeof fetch {
+  return async (input, init) => {
+    const request = new Request(input, init);
+    const start = Math.floor(Math.random() * EXECUTORS);
+    let last: Response | undefined;
+    let failure: unknown;
+    for (let attempt = 0; attempt < EXECUTORS; attempt += 1) {
+      const name = `executor-${(start + attempt) % EXECUTORS}`;
+      try {
+        last = await getContainer(env.EXECUTOR, name).fetch(request.clone());
+        // 429 is the platform refusing to start containers this fast; another may already run.
+        if (last.status < 500 && last.status !== 429) return last;
+      } catch (error) {
+        failure = error;
+      }
+    }
+    if (last) return last;
+    throw failure;
+  };
+}
 const CONSOLE_TITLE = 'Robota Platform';
 
 /** Without these the gateway refuses to serve rather than run half-configured. */
@@ -103,7 +134,7 @@ export class PlatformData extends DurableObject<IEnv> {
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
-      // One executor serves every tenant, so no tenant may take all of it.
+      // The executors serve every tenant, so no tenant may take all of them.
       admission: deploymentRunCap(Number(env.MAX_ACTIVE_RUNS ?? 16)),
       report,
     });
@@ -121,7 +152,9 @@ export class PlatformData extends DurableObject<IEnv> {
 
 export class Executor extends Container<IEnv> {
   override defaultPort = 8080;
-  override sleepAfter = '10m';
+  // Longer than a segment may run (ten minutes), because a running segment's heartbeats go out through
+  // the outbound handler and do not count as activity: an idle stop must never cut one short.
+  override sleepAfter = '15m';
 
   constructor(ctx: ConstructorParameters<typeof Container<IEnv>>[0], env: IEnv) {
     super(ctx, env);
@@ -147,11 +180,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
   const models = list(env.MODELS);
   return createGatewayHost({
     data: httpDataLink(DATA_URL, first(env.GATEWAY_TOKEN), fetchThrough(dataObject(env))),
-    dispatcher: new HttpDispatcher(
-      EXECUTOR_URL,
-      first(env.DISPATCH_TOKEN),
-      fetchThrough(getContainer(env.EXECUTOR)),
-    ),
+    dispatcher: new HttpDispatcher(EXECUTOR_URL, first(env.DISPATCH_TOKEN), executorFetch(env)),
     // The executor holds the credential; a run it cannot serve settles as `unavailable`.
     capabilities: [
       agentRunOffer({ models, defaultModel: models[0] ?? '' }, () => true),
