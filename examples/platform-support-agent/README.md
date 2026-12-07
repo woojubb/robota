@@ -83,6 +83,12 @@ browser ──/api/*──▶ shop Worker ──project key──▶ api.robota.
    **Sign in**. The console sends you to this site's consent page, and the platform keeps and refreshes
    the tokens itself.
 
+   A service may instead issue the platform a client id with a secret. This site does that when the
+   Worker secret `REGISTERED_CLIENT_SECRET` is set: the client id is `robota-platform`, and the
+   addresses it may return to are `REGISTERED_CLIENT_REDIRECTS` in `wrangler.jsonc`. Put the client id
+   in the connection's Client id and the secret as its `oauth_client_secret`; the platform keeps the
+   secret where only its executor reads it, and finishes each sign-in in a short `mcp.sign-in@1` run.
+
 For a local run (`npx wrangler@4 dev`), put `PLATFORM_KEY` and `MCP_TOKEN` in `.dev.vars` (ignored by
 git); the platform reaches the MCP server over the internet, so the connection keeps pointing at a
 deployed copy.

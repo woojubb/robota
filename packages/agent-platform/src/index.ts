@@ -22,6 +22,7 @@ export type {
   IConnectionKind,
   IConnectionSignIn,
   ISignInEndpoints,
+  ISignInOutcome,
 } from './domain/capability.js';
 export {
   RECORD_SCHEMA_VERSION,

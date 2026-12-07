@@ -1,6 +1,6 @@
 import { createRouteAuthorizer, isAdmin, readCookie } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
-import type { IConnectionKind } from '../../domain/capability.js';
+import type { IConnectionKind, ISignInOutcome } from '../../domain/capability.js';
 import type { TConnectionSummary } from '../../domain/records.js';
 import { derivedSecretBox, type ISecretBox } from '../../kernel/secret-box.js';
 import type { IAccountState } from '../../application/services.js';
@@ -399,6 +399,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         started = await signIn.begin({
           ...endpoints,
           config: found.config,
+          secretNames: found.secretNames,
           state,
           ...(found.attention ? { attention: found.attention } : {}),
         });
@@ -464,11 +465,13 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         (await sha256Hex(JSON.stringify(found.config))) !== kept.config
       )
         return back(projectId, 'changed', name);
-      let secrets: Record<string, string>;
+      let outcome: ISignInOutcome;
       try {
-        secrets = await signIn.complete({
+        outcome = await signIn.complete({
           ...signInEndpoints(ctx),
+          name,
           config: found.config,
+          secretNames: found.secretNames,
           pending: JSON.parse(kept.pending ?? '{}') as Record<string, string>,
           query,
         });
@@ -479,8 +482,29 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       await deps.directory.putConnection(projectId, name, {
         kind: found.kind,
         config: found.config,
-        secrets,
+        secrets: outcome.secrets,
+        ...(outcome.keepSecrets ? { keepSecrets: outcome.keepSecrets } : {}),
       });
+      if (outcome.finish) {
+        // The gateway may not read a stored secret, so a step that needs one runs on an executor.
+        try {
+          await deps.runs.submit(
+            await deps.directory.getProject(projectId),
+            `connection-sign-in-${newSignInState().slice(0, 32)}`,
+            outcome.finish,
+          );
+        } catch (error) {
+          deps.report?.(error, 'connection sign-in');
+          // What was stored for that run is dropped, so the connection does not wait for it.
+          await deps.directory.putConnection(projectId, name, {
+            kind: found.kind,
+            config: found.config,
+            secrets: {},
+            keepSecrets: outcome.keepSecrets ?? [],
+          });
+          return back(projectId, 'failed', name);
+        }
+      }
       return back(projectId, 'signed-in', name);
     },
     clientMetadata: (ctx) => {

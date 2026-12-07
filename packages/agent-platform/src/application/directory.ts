@@ -147,7 +147,12 @@ export class Directory implements IDirectory {
   async putConnection(
     projectId: string,
     name: string,
-    input: { kind: string; config: Record<string, unknown>; secrets?: Record<string, string> },
+    input: {
+      kind: string;
+      config: Record<string, unknown>;
+      secrets?: Record<string, string>;
+      keepSecrets?: readonly string[];
+    },
   ): Promise<TConnectionSummary> {
     if (!CONNECTION_NAME_PATTERN.test(name)) {
       throw new DomainError(
@@ -155,8 +160,55 @@ export class Directory implements IDirectory {
         'A connection name is a lowercase letter, then lowercase letters, digits or -, at most 32',
       );
     }
+    const keep = input.secrets !== undefined ? (input.keepSecrets ?? []) : [];
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      // Secrets kept from the stored ones are opened here, on the data host, and sealed again with the
+      // new ones; the save then holds only if the connection is still the version they came from.
+      const base =
+        keep.length > 0 ? await this.keptSecrets(projectId, name, input.kind, keep) : undefined;
+      const saved = await this.writeConnection(
+        projectId,
+        name,
+        input,
+        input.secrets && { ...base?.secrets, ...input.secrets },
+        base && { version: base.version },
+      );
+      if (saved) return saved;
+    }
+    throw new DomainError('internal', 'The connection kept changing while it was saved');
+  }
+
+  private async keptSecrets(
+    projectId: string,
+    name: string,
+    kind: string,
+    names: readonly string[],
+  ): Promise<{ version: string | undefined; secrets: Record<string, string> }> {
+    const existing = await this.storage.transaction((tx) => tx.getConnection(projectId, name));
+    const version = existing?.updatedAt;
+    if (existing?.kind !== kind || existing.sealedSecrets === undefined || !this.secretBox)
+      return { version, secrets: {} };
+    const opened = await this.secretBox.open(
+      existing.sealedSecrets,
+      connectionBinding(projectId, name),
+    );
+    return {
+      version,
+      secrets: Object.fromEntries(
+        names.flatMap((key) => (opened[key] !== undefined ? [[key, opened[key]]] : [])),
+      ),
+    };
+  }
+
+  /** Resolves undefined when `expected` names a version the connection has moved on from. */
+  private async writeConnection(
+    projectId: string,
+    name: string,
+    input: { kind: string; config: Record<string, unknown> },
+    given: Record<string, string> | undefined,
+    expected: { version: string | undefined } | undefined,
+  ): Promise<TConnectionSummary | undefined> {
     // Secrets are sealed before the transaction, so no plaintext reaches storage or waits inside it.
-    const given = input.secrets;
     let sealed: Pick<IConnection, 'secretNames' | 'sealedSecrets'> | undefined;
     if (given !== undefined) {
       const secretNames = Object.keys(given).sort();
@@ -177,6 +229,7 @@ export class Directory implements IDirectory {
     return this.storage.transaction(async (tx) => {
       requireProject(await tx.getProject(projectId));
       const existing = await tx.getConnection(projectId, name);
+      if (expected && existing?.updatedAt !== expected.version) return undefined;
       if (
         !existing &&
         (await tx.listConnections(projectId)).length >= this.maxConnectionsPerProject

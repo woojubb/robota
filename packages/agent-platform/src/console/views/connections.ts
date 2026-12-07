@@ -19,6 +19,7 @@ const SIGN_IN_LABELS = {
   needed: 'sign-in needed',
   signed_in: 'signed in',
   more_consent: 'more consent needed',
+  finishing: 'finishing sign-in',
 } as const;
 
 /** The capabilities that take a connection of `kind` as their whole request, such as a tool listing. */

@@ -27,9 +27,17 @@ async function challengeOf(verifier: string): Promise<string> {
     .replace(/=+$/, '');
 }
 
+const REGISTERED = {
+  id: 'robota-platform',
+  secret: 'issued sécret:1',
+  name: 'Robota Platform (registered client)',
+  redirectUris: [CALLBACK],
+};
+
 function deps(over: Partial<IOAuthDeps> = {}): IOAuthDeps {
   return {
     secret: 'oauth-secret-for-tests',
+    registered: REGISTERED,
     origin: ORIGIN,
     once: memoryOnce(),
     // The platform's client ID metadata document.
@@ -71,10 +79,14 @@ async function consent(
   return new URL(answered.headers.get('location') ?? '');
 }
 
-async function exchange(d: IOAuthDeps, fields: Record<string, string>) {
+async function exchange(
+  d: IOAuthDeps,
+  fields: Record<string, string>,
+  headers: Record<string, string> = {},
+) {
   const response = await call(d, '/oauth/token', {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
     body: new URLSearchParams(fields).toString(),
   });
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
@@ -282,5 +294,65 @@ describe('the shop authorization server', () => {
       `error="insufficient_scope", scope="${SCOPE} ${STOCK_SCOPE}"`,
     );
     expect((await readStock(await tokenFor(`${SCOPE} ${STOCK_SCOPE}`))).status).toBe(200);
+  });
+
+  it('gives the client it issued a secret tokens only for that secret, by basic credentials or the form', async () => {
+    const d = deps();
+    const codeFor = async () => {
+      const back = await consent(
+        d,
+        {
+          response_type: 'code',
+          client_id: REGISTERED.id,
+          redirect_uri: CALLBACK,
+          code_challenge: await challengeOf(VERIFIER),
+          code_challenge_method: 'S256',
+          scope: SCOPE,
+        },
+        'allow',
+      );
+      return back.searchParams.get('code') ?? '';
+    };
+    const grant = (code: string) => ({
+      grant_type: 'authorization_code',
+      redirect_uri: CALLBACK,
+      code,
+      code_verifier: VERIFIER,
+    });
+    // Each half of basic credentials is form-encoded first (RFC 6749 §2.3.1).
+    const basic = (secret: string) => {
+      const encode = (value: string) => encodeURIComponent(value).replace(/%20/g, '+');
+      const bytes = new TextEncoder().encode(`${encode(REGISTERED.id)}:${encode(secret)}`);
+      return { authorization: `Basic ${btoa(String.fromCharCode(...bytes))}` };
+    };
+    expect(
+      (await exchange(d, { ...grant(await codeFor()), client_id: REGISTERED.id })).status,
+    ).toBe(401);
+    expect((await exchange(d, grant(await codeFor()), basic('wrong'))).body.error).toBe(
+      'invalid_client',
+    );
+    const byBasic = await exchange(d, grant(await codeFor()), basic(REGISTERED.secret));
+    expect(byBasic.status).toBe(200);
+    const byForm = await exchange(d, {
+      ...grant(await codeFor()),
+      client_id: REGISTERED.id,
+      client_secret: REGISTERED.secret,
+    });
+    expect(byForm.status).toBe(200);
+    // A renewal authenticates the same way.
+    const renewed = await exchange(
+      d,
+      { grant_type: 'refresh_token', refresh_token: String(byBasic.body.refresh_token) },
+      basic(REGISTERED.secret),
+    );
+    expect(renewed.status).toBe(200);
+    expect(
+      (await call(d, '/.well-known/oauth-authorization-server').then((r) => r.json())) as Record<
+        string,
+        unknown
+      >,
+    ).toMatchObject({
+      token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+    });
   });
 });

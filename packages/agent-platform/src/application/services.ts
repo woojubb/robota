@@ -33,12 +33,17 @@ export interface IDirectory {
   listConnections(projectId: string): Promise<TConnectionSummary[]>;
   /**
    * Create or replace a connection already validated by its kind. Without `secrets`, a replaced
-   * connection keeps the ones it had.
+   * connection keeps the ones it had; with them, it keeps only the stored ones `keepSecrets` names.
    */
   putConnection(
     projectId: string,
     name: string,
-    input: { kind: string; config: Record<string, unknown>; secrets?: Record<string, string> },
+    input: {
+      kind: string;
+      config: Record<string, unknown>;
+      secrets?: Record<string, string>;
+      keepSecrets?: readonly string[];
+    },
   ): Promise<TConnectionSummary>;
   deleteConnection(projectId: string, name: string): Promise<void>;
 }

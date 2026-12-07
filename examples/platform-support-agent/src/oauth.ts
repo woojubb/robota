@@ -59,6 +59,8 @@ export interface IOAuthDeps {
   /** Reaches client ID metadata documents. */
   fetch: typeof fetch;
   now: () => Date;
+  /** A client this server issued an id and a secret to, which must present that secret for tokens. */
+  registered?: { id: string; secret: string; name: string; redirectUris: string[] };
 }
 
 interface IClient {
@@ -88,7 +90,7 @@ export function authorizationServerMetadata(origin: string): Record<string, unkn
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
-    token_endpoint_auth_methods_supported: ['none'],
+    token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
     scopes_supported: SCOPES,
     client_id_metadata_document_supported: true,
     authorization_response_iss_parameter_supported: true,
@@ -164,8 +166,15 @@ const isRedirectUri = (value: string) => {
   );
 };
 
-/** A client by its id: a metadata document it publishes, or a registration this server signed. */
+/**
+ * A client by its id: one this server issued with a secret, a metadata document it publishes, or a
+ * registration this server signed.
+ */
 async function resolveClient(deps: IOAuthDeps, clientId: string): Promise<IClient | undefined> {
+  if (deps.registered && clientId === deps.registered.id) {
+    const { id, name, redirectUris } = deps.registered;
+    return { id, name, redirectUris };
+  }
   if (clientId.startsWith('client.')) {
     const found = await unseal<{ n: string; r: string[] }>(deps.secret, 'client', clientId);
     return found ? { id: clientId, name: found.n, redirectUris: found.r } : undefined;
@@ -375,10 +384,45 @@ async function issue(deps: IOAuthDeps, clientId: string, scope: string): Promise
   );
 }
 
+/**
+ * The client a token request comes from (RFC 6749 §2.3.1): basic credentials, whose two halves are
+ * form-encoded, or the form's own fields. Undefined when the two disagree or cannot be read.
+ */
+function presentedClient(
+  request: Request,
+  form: URLSearchParams,
+): { id: string; secret?: string } | undefined {
+  const header = request.headers.get('authorization');
+  if (!header?.startsWith('Basic ')) {
+    const secret = form.get('client_secret');
+    return { id: form.get('client_id') ?? '', ...(secret !== null ? { secret } : {}) };
+  }
+  try {
+    const decoded = new TextDecoder().decode(
+      Uint8Array.from(atob(header.slice(6)), (char) => char.charCodeAt(0)),
+    );
+    const colon = decoded.indexOf(':');
+    if (colon < 0) return undefined;
+    const decode = (part: string) => decodeURIComponent(part.replace(/\+/g, ' '));
+    const id = decode(decoded.slice(0, colon));
+    const named = form.get('client_id');
+    if ((named !== null && named !== id) || form.get('client_secret') !== null) return undefined;
+    return { id, secret: decode(decoded.slice(colon + 1)) };
+  } catch {
+    return undefined;
+  }
+}
+
 export async function token(deps: IOAuthDeps, request: Request): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405 });
   const form = new URLSearchParams(await request.text());
-  const clientId = form.get('client_id') ?? '';
+  const client = presentedClient(request, form);
+  const registered =
+    deps.registered && client?.id === deps.registered.id ? deps.registered : undefined;
+  // The client issued a secret gets no token without it; the others are public and send only their id.
+  if (!client || (registered && !sameText(client.secret ?? '', registered.secret)))
+    return oauthError('invalid_client', 'The client did not authenticate', 401);
+  const clientId = client.id;
   const now = seconds(deps.now());
   const resource = form.get('resource');
   if (resource !== null && resource !== resourceOf(deps.origin))
