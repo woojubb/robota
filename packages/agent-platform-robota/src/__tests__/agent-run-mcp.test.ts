@@ -41,6 +41,7 @@ function mcpServer(options: { token?: string; status?: number } = {}) {
               name: 'lookup',
               description: 'Look a thing up',
               inputSchema: { type: 'object', properties: { q: { type: 'string' } } },
+              annotations: { readOnlyHint: true },
             },
             {
               name: 'delete_all',
@@ -98,6 +99,10 @@ describe('agent.run@1 MCP servers in the request', () => {
       { input: 'x', mcpServers: [{ ...server, requireApproval: 'sometimes' }] },
       {
         input: 'x',
+        mcpServers: [{ ...server, requireApprovalFor: ['a'], skipApprovalFor: ['a'] }],
+      },
+      {
+        input: 'x',
         mcpServers: Array.from({ length: 6 }, (_, i) => ({ ...server, name: `s${i}` })),
       },
       {
@@ -152,6 +157,19 @@ describe('agent.run@1 MCP servers in the request', () => {
         asked,
       ),
     ).toThrow(/function call/);
+    const declined = (extra: Record<string, unknown>) =>
+      answer(
+        {
+          toolResults: [
+            { toolCallId: 'm1', ...extra },
+            { toolCallId: 'f1', output: 'ok' },
+          ],
+        },
+        asked,
+      );
+    expect(declined({ approve: false, reason: 'Not on Fridays.' })).toBeDefined();
+    expect(() => declined({ approve: true, reason: 'Fine.' })).toThrow(DomainError);
+    expect(() => declined({ approve: false, reason: 'x'.repeat(501) })).toThrow(DomainError);
   });
 });
 
@@ -183,6 +201,31 @@ describe('connecting to MCP servers', () => {
     } finally {
       await hosted.close();
     }
+  });
+
+  it('marks each tool for approval from its declared effect and the server policy', async () => {
+    const approvals = async (policy: Record<string, unknown>) => {
+      const hosted = await connectMcpServers(
+        [{ name: 'shop', url: 'https://mcp.example/mcp', ...policy }],
+        createWebFetchEgress(mcpServer().fetch),
+        signal,
+      );
+      await hosted.close();
+      return hosted.tools.map((tool) => [tool.toolName, tool.requireApproval]);
+    };
+    // `lookup` declares itself read-only; `delete_all` declares nothing, so it counts as destructive.
+    expect(await approvals({})).toEqual([
+      ['lookup', false],
+      ['delete_all', true],
+    ]);
+    expect(await approvals({ requireApproval: 'always', skipApprovalFor: ['lookup'] })).toEqual([
+      ['lookup', false],
+      ['delete_all', true],
+    ]);
+    expect(await approvals({ requireApproval: 'never', requireApprovalFor: ['lookup'] })).toEqual([
+      ['lookup', true],
+      ['delete_all', false],
+    ]);
   });
 
   it('fails by server name, without its URL or credential, when it refuses or cannot be reached', async () => {
@@ -355,7 +398,12 @@ describe('the agent loop with MCP tools', () => {
   });
 
   it('asks the caller to approve a call on an approval server, then makes it or declines it', async () => {
-    for (const approve of [true, false]) {
+    for (const [approve, reason, said] of [
+      [true, undefined, undefined],
+      [false, undefined, undefined],
+      [false, 'Ask the owner first.', 'Ask the owner first.'],
+      [false, 'not on Fridays', 'not on Fridays.'],
+    ] as const) {
       const hosted = hostedTools(true);
       const model = scripted([
         {
@@ -381,17 +429,40 @@ describe('the agent loop with MCP tools', () => {
         state: asked.state,
         answer: {
           toolResults: [
-            { toolCallId: 'c1', approve },
+            { toolCallId: 'c1', approve, ...(reason ? { reason } : {}) },
             { toolCallId: 'c2', output: 'mine says hi' },
           ],
         },
       });
-      await runAgentSegment(request(), resumed.context, model.call, signal, hostedTools(true));
+      const done = await runAgentSegment(
+        request(),
+        resumed.context,
+        model.call,
+        signal,
+        hostedTools(true),
+      );
+      expect('action' in done).toBe(false);
+      // The public step carries the same text the agent read, reason included.
+      expect(resumed.steps).toContainEqual(
+        expect.objectContaining({
+          type: 'tool_result',
+          id: 'c1',
+          output: approve
+            ? 'found mugs'
+            : said
+              ? `The caller declined this call: ${said} Nothing was done.`
+              : 'The caller declined this call. Nothing was done.',
+        }),
+      );
       const tools = model.seen[1]
         ?.filter((message) => message.role === 'tool')
         .map((message) => message.content);
       expect(tools).toEqual([
-        approve ? 'found mugs' : 'Error: The caller declined this call. Nothing was done.',
+        approve
+          ? 'found mugs'
+          : said
+            ? `Error: The caller declined this call: ${said} Nothing was done.`
+            : 'Error: The caller declined this call. Nothing was done.',
         'mine says hi',
       ]);
     }
