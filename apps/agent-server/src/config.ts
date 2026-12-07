@@ -30,6 +30,8 @@ export interface IServerConfig {
   executorUrl: string;
   dispatchTokens: string[];
   executor: 'robota' | 'fixture';
+  /** With the fixture executor: how long each stand-in answer takes, to rehearse long segments. */
+  fixtureDelayMs: number;
   provider: { apiKey?: string; baseURL?: string };
   models: string[];
   defaultModel: string;
@@ -76,6 +78,7 @@ export function readConfig(env: Env): IServerConfig {
     executorUrl: env.ROBOTA_SERVER_EXECUTOR_URL ?? '',
     dispatchTokens: list(env.ROBOTA_SERVER_DISPATCH_TOKENS),
     executor,
+    fixtureDelayMs: Number(env.ROBOTA_SERVER_FIXTURE_DELAY_MS ?? 0),
     provider: {
       ...(env.ROBOTA_SERVER_PROVIDER_API_KEY ? { apiKey: env.ROBOTA_SERVER_PROVIDER_API_KEY } : {}),
       ...(env.ROBOTA_SERVER_PROVIDER_BASE_URL

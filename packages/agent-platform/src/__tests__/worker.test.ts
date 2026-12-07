@@ -3,10 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { DomainError } from '../kernel/errors.js';
 import { readJson } from '../kernel/body.js';
 
-import { ExecutionError, type ICapabilityExecutor } from '../application/ports.js';
+import {
+  ExecutionError,
+  ExecutorBusyError,
+  reportDispatchFailure,
+  type ICapabilityExecutor,
+} from '../application/ports.js';
+import { HttpDispatcher } from '../adapters/dispatch/http.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import { RunWorker } from '../application/run-worker.js';
+import { createExecutorEndpoint } from '../adapters/transport/executor-endpoint.js';
+import { EXECUTOR_DISPATCH_PATH } from '../contracts/internal.js';
 import { MemoryStorage } from '../adapters/storage/memory.js';
 
 describe('run worker', () => {
@@ -289,6 +297,41 @@ describe('run worker', () => {
     ).resolves.toMatchObject({ text: HANGUL.repeat(100) });
   });
 
+  it('drains: refuses a new dispatch before claiming it, and resolves once the runs it took settle', async () => {
+    const token = 'dispatch-token-0123456789';
+    const ran: string[] = [];
+    let release: () => void = () => undefined;
+    const worker = {
+      runOnce: async (ref: { runId: string }) => {
+        ran.push(ref.runId);
+        await new Promise<void>((resolve) => (release = resolve));
+      },
+    } as unknown as RunWorker;
+    const endpoint = createExecutorEndpoint({ worker, tokens: [token] });
+    const dispatch = (runId: string) =>
+      endpoint.fetch(
+        new Request(`http://executor.internal${EXECUTOR_DISPATCH_PATH}`, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+          body: JSON.stringify({ projectId: 'p_drain001', runId }),
+        }),
+      );
+    expect((await dispatch('run-taken001')).status).toBe(202);
+    let drained = false;
+    const draining = endpoint.drain().then(() => (drained = true));
+    // A run dispatched while draining is never claimed here, so it stays queued for another executor.
+    expect((await dispatch('run-refused1')).status).toBe(503);
+    expect(ran).toEqual(['run-taken001']);
+    expect((await endpoint.fetch(new Request('http://executor.internal/healthz'))).status).toBe(
+      503,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(drained).toBe(false);
+    release();
+    await draining;
+    expect(drained).toBe(true);
+  });
+
   it('stops a segment past its time limit and fails the run saying so, even if the capability ignores the abort', async () => {
     const storage = new MemoryStorage();
     const ledger = new Ledger(storage);
@@ -349,5 +392,22 @@ describe('run worker', () => {
       error: { message: 'The run took longer than one segment may run, and was stopped' },
       usage: { units: 8, status: 'reported' },
     });
+  });
+
+  it('treats an executor that cannot take a run now as backpressure, not as a failure to report', async () => {
+    const answering = (status: number) =>
+      new HttpDispatcher(
+        'http://executor.internal/',
+        'token',
+        async () => new Response(null, { status }),
+      );
+    const ref = { projectId: 'p_busy0001', runId: 'run-busy0001' };
+    await expect(answering(503).dispatch(ref)).rejects.toBeInstanceOf(ExecutorBusyError);
+    await expect(answering(500).dispatch(ref)).rejects.not.toBeInstanceOf(ExecutorBusyError);
+    const reported: string[] = [];
+    const report = (_error: unknown, context: string) => void reported.push(context);
+    reportDispatchFailure(report, new ExecutorBusyError());
+    reportDispatchFailure(report, new Error('connection refused'));
+    expect(reported).toEqual(['dispatch']);
   });
 });
