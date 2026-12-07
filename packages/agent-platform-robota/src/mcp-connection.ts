@@ -9,7 +9,13 @@ import {
   type IExecutionContext,
 } from '@robota-sdk/agent-platform';
 
-import { OAUTH_SECRET, mcpSignIn, oauthAccessToken, type IMcpSignInOptions } from './mcp-oauth.js';
+import {
+  MCP_SIGN_IN,
+  OAUTH_SECRET,
+  mcpSignIn,
+  oauthAccessToken,
+  type IMcpSignInOptions,
+} from './mcp-oauth.js';
 
 /**
  * Which calls on an MCP server wait for the caller's approval, judged from what the server declares about
@@ -221,7 +227,7 @@ export const mcpConnectionKind: IConnectionKind = {
     ],
     secrets: {
       label: 'Headers',
-      help: 'Request headers sent only to this server, such as its credential. Stored write-only.',
+      help: 'Request headers sent only to this server, such as its credential. For oauth, only oauth_client_secret: the secret issued with the client id. Stored write-only.',
       example: 'authorization',
     },
   }),
@@ -262,17 +268,32 @@ export const mcpConnectionKind: IConnectionKind = {
       throw new DomainError('invalid_request', 'config.clientId: at most 2048 characters of text');
     if (auth !== 'oauth' && clientId)
       throw new DomainError('invalid_request', 'config.clientId: only for oauth');
-    // A signed-in connection's tokens come from signing in, never from a form.
-    if (auth === 'oauth' && secrets && Object.keys(secrets).length > 0)
-      throw new DomainError(
-        'invalid_request',
-        'secrets: an oauth connection gets its tokens by signing in',
-      );
+    // A signed-in connection's tokens come from signing in, never from a form; the one secret a form
+    // stores is the client secret issued with the client id.
+    if (auth === 'oauth' && secrets) {
+      const names = Object.keys(secrets);
+      if (names.some((key) => key !== OAUTH_SECRET.clientSecret))
+        throw new DomainError(
+          'invalid_request',
+          `secrets: an oauth connection gets its tokens by signing in and stores only ${OAUTH_SECRET.clientSecret}`,
+        );
+      const clientSecret = secrets[OAUTH_SECRET.clientSecret];
+      if (clientSecret !== undefined && !clientId)
+        throw new DomainError(
+          'invalid_request',
+          `secrets.${OAUTH_SECRET.clientSecret}: only with config.clientId`,
+        );
+      if (clientSecret !== undefined && (clientSecret.length === 0 || clientSecret.length > 2_048))
+        throw new DomainError(
+          'invalid_request',
+          `secrets.${OAUTH_SECRET.clientSecret}: 1 to 2048 characters`,
+        );
+    }
     const allowedTools = toolListOf(config.allowedTools, 'allowedTools');
     const requireApprovalFor = toolListOf(config.requireApprovalFor, 'requireApprovalFor');
     const skipApprovalFor = toolListOf(config.skipApprovalFor, 'skipApprovalFor');
     checkApprovalLists({ requireApprovalFor, skipApprovalFor }, 'config');
-    if (secrets) checkMcpHeaders(secrets, 'secrets');
+    if (secrets && auth !== 'oauth') checkMcpHeaders(secrets, 'secrets');
     return {
       config: {
         url: config.url,
@@ -399,6 +420,45 @@ export function createMcpToolsCapability(): ICapability<IMcpToolsRequest> {
 export function mcpToolsOffer(isAvailable: () => boolean): ICapabilityOffer {
   return {
     capability: createMcpToolsCapability() as ICapabilityOffer['capability'],
+    isAvailable,
+  };
+}
+
+/**
+ * `mcp.sign-in@1` finishes signing in a connection whose client id was issued with a secret: the
+ * gateway that received the code may not read the stored secret, so it submits this run, whose executor
+ * exchanges the code for tokens. A unit is one exchange.
+ */
+export interface IMcpSignInRequest {
+  connection: string;
+}
+
+export function createMcpSignInCapability(): ICapability<IMcpSignInRequest> {
+  return {
+    id: MCP_SIGN_IN,
+    unit: 'exchange',
+    normalize(raw, context) {
+      const body = raw as Partial<IMcpSignInRequest> | null;
+      const keys = body && typeof body === 'object' ? Object.keys(body) : [];
+      if (
+        !body ||
+        typeof body.connection !== 'string' ||
+        keys.some((key) => key !== 'connection')
+      ) {
+        throw new DomainError('invalid_request', 'connection: the name of an MCP connection');
+      }
+      checkMcpConnections([body.connection], context, 'connection');
+      return { connection: body.connection };
+    },
+    // No `connectionKinds`: it is submitted by a sign-in's return, not offered as a connection's test.
+    describe: () => ({ example: { connection: 'catalog' } }),
+  };
+}
+
+/** `mcp.sign-in@1` as a gateway offers it when the executor runs elsewhere. */
+export function mcpSignInOffer(isAvailable: () => boolean): ICapabilityOffer {
+  return {
+    capability: createMcpSignInCapability() as ICapabilityOffer['capability'],
     isAvailable,
   };
 }

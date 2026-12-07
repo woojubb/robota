@@ -8,7 +8,7 @@ import { DomainError } from '../kernel/errors.js';
 import { createSecretBox } from '../kernel/secret-box.js';
 import { OPERATOR, startHarness, TEST_KEYRING, type IHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
-import { connectionReadBinding, demoConnectionKind } from './toy.js';
+import { CONNECTION_READ, connectionReadBinding, demoConnectionKind } from './toy.js';
 
 /** A kind whose connections sign in at a made-up service: the code `good` is worth a token. */
 const signedKind: IConnectionKind = {
@@ -36,7 +36,7 @@ const signedKind: IConnectionKind = {
     },
     async complete({ query, pending }) {
       if (query.code !== 'good') throw new DomainError('invalid_request', 'bad code');
-      return { token: `tok-${pending.verifier ?? ''}` };
+      return { secrets: { token: `tok-${pending.verifier ?? ''}` } };
     },
   },
 };
@@ -182,6 +182,127 @@ describe('signing a connection in through the browser', () => {
     });
     expect(refused.status).toBe(400);
     expect(project.id).toBeDefined();
+  });
+});
+
+/**
+ * A kind whose service wants a client secret with the code: the gateway may not read the stored one,
+ * so the return keeps it, stores the code, and a run finishes the sign-in.
+ */
+function finishedKind(finishCapability: string): IConnectionKind {
+  return {
+    ...demoConnectionKind,
+    kind: 'confidential',
+    signIn: {
+      status: (_config, secretNames) =>
+        secretNames.includes('code')
+          ? 'finishing'
+          : secretNames.includes('token')
+            ? 'signed_in'
+            : 'needed',
+      async begin({ state, secretNames }) {
+        const url = new URL('https://service.test/authorize');
+        url.searchParams.set('state', state);
+        url.searchParams.set('confidential', String(secretNames.includes('client_secret')));
+        return { url: url.toString(), pending: {} };
+      },
+      async complete({ name, query, secretNames }) {
+        expect(secretNames).toContain('client_secret');
+        return {
+          secrets: { code: query.code ?? '' },
+          keepSecrets: ['client_secret'],
+          finish: { capability: finishCapability, request: { name } },
+        };
+      },
+    },
+  };
+}
+
+describe('finishing a sign-in in a run', () => {
+  let h: IHarness;
+  afterEach(() => h?.close());
+
+  async function signIn(finishCapability: string) {
+    h = await startHarness({
+      capabilities: [connectionReadBinding()],
+      connectionKinds: [finishedKind(finishCapability)],
+    });
+    const project = await h.client.createProject('confidential');
+    await h.client.putConnection(project.id, 'svc', {
+      kind: 'confidential',
+      config: { endpoint: 'https://svc.example' },
+      secrets: { client_secret: 'cs', token: 'old' },
+    });
+    const started = await fetch(`${h.baseUrl}/v1/projects/${project.id}/connections/svc/sign-in`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${OPERATOR}`, 'content-type': 'application/json' },
+      body: '{}',
+    });
+    const { url } = (await started.json()) as { url: string };
+    expect(new URL(url).searchParams.get('confidential')).toBe('true');
+    const cookie = (started.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const back = await fetch(
+      `${h.baseUrl}/v1/connections/callback?${new URLSearchParams({ state: new URL(url).searchParams.get('state') ?? '', code: 'c0de' })}`,
+      { headers: { cookie }, redirect: 'manual' },
+    );
+    return { project, location: back.headers.get('location') ?? '' };
+  }
+
+  it('keeps the named secrets beside the returned ones and submits the run that finishes', async () => {
+    const { project, location } = await signIn(CONNECTION_READ);
+    expect(location).toContain('sign-in=signed-in');
+    expect((await h.client.listConnections(project.id))[0]).toMatchObject({
+      signIn: 'finishing',
+      secretNames: ['client_secret', 'code'],
+    });
+    const { runs } = await h.client.listRuns(project.id);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ capability: CONNECTION_READ });
+    expect(runs[0]?.id).toMatch(/^connection-sign-in-/);
+  });
+
+  it('drops what it stored for a run it could not submit', async () => {
+    const { project, location } = await signIn('missing.capability@1');
+    expect(location).toContain('sign-in=failed');
+    expect((await h.client.listConnections(project.id))[0]).toMatchObject({
+      signIn: 'needed',
+      secretNames: ['client_secret'],
+    });
+  });
+});
+
+describe.each(STORAGES)('keeping stored secrets beside new ones over %s storage', (_name, make) => {
+  it('keeps only the named ones, opened on the data host, and none across a change of kind', async () => {
+    const storage = make();
+    const secretBox = createSecretBox(TEST_KEYRING);
+    const directory = new Directory(storage, undefined, { secretBox });
+    const ledger = new Ledger(storage, { secretBox });
+    const project = await directory.createProject('p', { maxConcurrentRuns: 5 });
+    await directory.putConnection(project.id, 'svc', {
+      kind: 'signed',
+      config: {},
+      secrets: { client_secret: 'cs', token: 'old' },
+    });
+    await directory.putConnection(project.id, 'svc', {
+      kind: 'signed',
+      config: {},
+      secrets: { code: 'c' },
+      keepSecrets: ['client_secret', 'absent'],
+    });
+    const ref = { projectId: project.id, runId: 'run-keep' };
+    await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    await ledger.claim(ref, 'w', 45_000);
+    expect((await ledger.connection(ref, 'w', 'svc'))?.secrets).toEqual({
+      client_secret: 'cs',
+      code: 'c',
+    });
+    await directory.putConnection(project.id, 'svc', {
+      kind: 'other',
+      config: {},
+      secrets: { code: 'd' },
+      keepSecrets: ['client_secret'],
+    });
+    expect((await ledger.connection(ref, 'w', 'svc'))?.secrets).toEqual({ code: 'd' });
   });
 });
 

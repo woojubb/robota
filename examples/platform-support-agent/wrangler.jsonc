@@ -12,9 +12,13 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*", "/mcp", "/oauth/*", "/.well-known/*"],
   },
-  "vars": { "PLATFORM_URL": "https://api.robota.io" },
+  "vars": {
+    "PLATFORM_URL": "https://api.robota.io",
+    "REGISTERED_CLIENT_REDIRECTS": "https://console.robota.io/v1/connections/callback,http://127.0.0.1:8790/v1/connections/callback",
+  },
   // Secrets: PLATFORM_KEY, a project API key issued in the platform console; MCP_TOKEN, what the
-  // platform presents to this site's MCP server; OAUTH_SECRET, which signs the OAuth sign-in's tokens.
+  // platform presents to this site's MCP server; OAUTH_SECRET, which signs the OAuth sign-in's tokens;
+  // REGISTERED_CLIENT_SECRET, the secret of the client id `robota-platform`.
   "kv_namespaces": [{ "binding": "RETURNS", "id": "a3fe6c83c867499fb09730f4cf9ebbd3" }],
   "ratelimits": [
     { "name": "CHAT_LIMITER", "namespace_id": "1002", "simple": { "limit": 10, "period": 60 } },

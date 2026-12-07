@@ -194,9 +194,9 @@ export interface IConnectionView {
   secretNames: string[];
   /**
    * For a connection whose secrets come from a person signing in: whether that has happened, or whether
-   * the service asks for more consent than was given.
+   * the service asks for more consent than was given, or whether a run is finishing it.
    */
-  signIn?: 'needed' | 'signed_in' | 'more_consent';
+  signIn?: 'needed' | 'signed_in' | 'more_consent' | 'finishing';
   /** A note a run left for the people who manage the connection. */
   attention?: { reason: string; detail?: string };
   createdAt: string;

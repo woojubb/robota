@@ -11,6 +11,7 @@ import {
   agentRunOffer,
   agentTurnOffer,
   createMcpConnectionKind,
+  mcpSignInOffer,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota/capability';
 import { DurableObject } from 'cloudflare:workers';
@@ -142,6 +143,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
       agentRunOffer({ models, defaultModel: models[0] ?? '' }, () => true),
       agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true),
       mcpToolsOffer(() => true),
+      mcpSignInOffer(() => true),
     ],
     // A Worker's fetch reaches only the public internet, so sign-in calls need no further guard here.
     connectionKinds: [

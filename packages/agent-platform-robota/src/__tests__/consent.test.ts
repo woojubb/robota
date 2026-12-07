@@ -164,6 +164,7 @@ describe('step-up consent', () => {
     expect(signIn.status(config, [OAUTH_SECRET.accessToken])).toBe('signed_in');
     const { url, pending } = await signIn.begin({
       config,
+      secretNames: [OAUTH_SECRET.accessToken],
       state: 's',
       redirectUri: 'https://console.example/cb',
       clientMetadataUrl: 'https://console.example/client.json',

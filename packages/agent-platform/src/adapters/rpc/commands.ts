@@ -92,6 +92,7 @@ export const COMMANDS = {
         kind: z.string(),
         config: z.record(z.string(), z.unknown()),
         secrets: z.record(z.string(), z.string()).optional(),
+        keepSecrets: z.array(z.string()).optional(),
       })
       .strict(),
   }),
