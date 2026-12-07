@@ -96,6 +96,17 @@ export interface IConnectionSecret {
   kind: string;
   config: Record<string, unknown>;
   secrets: Record<string, string>;
+  /** When it last changed; saving refreshed secrets names it, so a newer change is not overwritten. */
+  updatedAt: string;
+}
+
+/**
+ * A connection's next `updatedAt`: now, but always after the last one, so two writes in one millisecond
+ * still differ and a save that names the version it read cannot overwrite a newer one.
+ */
+export function nextConnectionUpdate(now: string, previous?: string): string {
+  if (previous === undefined || now > previous) return now;
+  return new Date(Date.parse(previous) + 1).toISOString();
 }
 
 /** What a sealed connection secret is bound to, so a sealed value copied onto another record does not open. */

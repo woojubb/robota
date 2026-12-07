@@ -82,6 +82,8 @@ export class RunWorker {
         run: ref,
         report,
         connection: (name) => this.execution.connection(ref, owner, name),
+        saveConnectionSecrets: (name, secrets, since) =>
+          this.execution.saveConnectionSecrets(ref, owner, name, secrets, since),
       });
       settlement =
         'action' in outcome

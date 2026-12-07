@@ -31,6 +31,8 @@ import { RobotaAgentTurn, type IRobotaAgentTurnConfig } from './robota-executor.
 export * from './agent-run.js';
 export * from './agent-turn.js';
 export * from './mcp-connection.js';
+export { OAUTH_SECRET, mcpSignIn, type IMcpSignInOptions } from './mcp-oauth.js';
+export { egressFetch } from './egress-fetch.js';
 export { McpToolsExecutor } from './mcp-tools.js';
 export { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';
 export { RobotaAgentRun, type IRobotaAgentRunConfig } from './robota-agent-run.js';

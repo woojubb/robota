@@ -7,7 +7,8 @@ function bearer(req: Request): string | undefined {
   return /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1];
 }
 
-function cookie(req: Request, name: string): string | undefined {
+/** A cookie's value from a request, or undefined. */
+export function readCookie(req: Request, name: string): string | undefined {
   for (const part of (req.headers.get('cookie') ?? '').split(';')) {
     const at = part.indexOf('=');
     if (at > 0 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
@@ -114,7 +115,7 @@ export class KeyAuthenticator implements IAuthenticator, ISessions {
   }
 
   private async fromSession(req: Request): Promise<TPrincipal> {
-    const value = cookie(req, this.cookieName);
+    const value = readCookie(req, this.cookieName);
     if (!value || !this.offered || !this.accounts) return { kind: 'anonymous' };
     const [id = '', version = '', expires = '', signature = ''] = value.split('.');
     const claim = `${id}.${version}.${expires}`;

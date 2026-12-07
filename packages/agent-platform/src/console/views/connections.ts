@@ -76,6 +76,21 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
       test.onclick = () => void runTest(project, tester, connection.name, test, results);
       actions.append(test);
     }
+    if (connection.signIn) {
+      const signIn = el(
+        'button',
+        { type: 'button', class: connection.signIn === 'needed' ? 'small' : 'secondary small' },
+        connection.signIn === 'needed' ? 'Sign in' : 'Sign in again',
+      );
+      signIn.onclick = () =>
+        void guard(async () => {
+          signIn.disabled = true;
+          const { url } = await client.signInConnection(project.id, connection.name);
+          // The service's own page: the person signs in there and comes back to this tab.
+          location.assign(url);
+        });
+      actions.append(signIn);
+    }
     const edit = el('button', { type: 'button', class: 'secondary small' }, 'Edit');
     edit.onclick = () => open(connection);
     // Two clicks instead of a dialog: a blocking dialog would stop the page for everyone driving it.
@@ -100,6 +115,13 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
         { class: 'connection-head' },
         el('h3', {}, el('code', {}, connection.name)),
         el('span', { class: 'pill' }, kindTitle(connection.kind)),
+        connection.signIn
+          ? el(
+              'span',
+              { class: connection.signIn === 'signed_in' ? 'pill ok' : 'pill warn' },
+              connection.signIn === 'signed_in' ? 'signed in' : 'sign-in needed',
+            )
+          : null,
       ),
       el(
         'dl',

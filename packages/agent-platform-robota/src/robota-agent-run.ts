@@ -16,6 +16,7 @@ import {
 
 import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
 import { resolveMcpConnections } from './mcp-connection.js';
+import { egressFetch } from './egress-fetch.js';
 import { connectMcpServers } from './mcp-tools.js';
 import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
 import type { IRobotaAgentTurnConfig } from './robota-executor.js';
@@ -76,7 +77,11 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
       });
     const servers = [
       ...request.mcpServers,
-      ...(await resolveMcpConnections(connections, (name) => context.connection(name))),
+      ...(await resolveMcpConnections(
+        connections,
+        context,
+        this.config.mcpEgress ? egressFetch(this.config.mcpEgress) : undefined,
+      )),
     ];
     const hosted = await connectMcpServers(servers, this.config.mcpEgress(), signal, context.run);
     try {

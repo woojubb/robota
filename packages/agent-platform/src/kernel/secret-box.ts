@@ -89,3 +89,22 @@ export function createSecretBox(keyring: string): ISecretBox {
     },
   };
 }
+
+/**
+ * A box whose one key is derived from other secret material, such as a session secret, so a feature
+ * needs no key of its own. The derivation runs on first use.
+ */
+export function derivedSecretBox(material: string): ISecretBox {
+  let box: Promise<ISecretBox> | undefined;
+  const ready = () =>
+    (box ??= crypto.subtle.digest('SHA-256', encoder.encode(material)).then((digest) => {
+      const raw = new Uint8Array(digest);
+      let binary = '';
+      for (const byte of raw) binary += String.fromCharCode(byte);
+      return createSecretBox(`derived:${btoa(binary)}`);
+    }));
+  return {
+    seal: async (secrets, binding) => (await ready()).seal(secrets, binding),
+    open: async (sealed, binding) => (await ready()).open(sealed, binding),
+  };
+}

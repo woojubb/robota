@@ -1,6 +1,8 @@
-import { createRouteAuthorizer, isAdmin } from '../../application/authenticator.js';
+import { createRouteAuthorizer, isAdmin, readCookie } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
 import type { IConnectionKind } from '../../domain/capability.js';
+import type { TConnectionSummary } from '../../domain/records.js';
+import { derivedSecretBox, type ISecretBox } from '../../kernel/secret-box.js';
 import type { IAccountState } from '../../application/services.js';
 import type {
   IAuthenticator,
@@ -79,6 +81,13 @@ export interface IGatewayDeps {
    * accept the session it opens (the default `KeyAuthenticator` does both).
    */
   sessions?: ISessions;
+  /**
+   * Seals the cookie that carries a connection sign-in between leaving for a service and coming back;
+   * without it no connection signs in through the browser.
+   */
+  signInSecret?: string;
+  /** The name a connection sign-in shows the service, in this platform's client metadata. */
+  clientName?: string;
   /** Run traffic triggers a rate-limited recovery sweep, for deployments without a timer. */
   sweeper?: ISweeper;
   /** Resolves when the data behind the gateway answers; without it readiness equals liveness. */
@@ -101,6 +110,17 @@ interface IContext {
 type THandler = (ctx: IContext) => Promise<Response> | Response;
 
 const WAIT_MAX_SECONDS = 25;
+const SIGN_IN_COOKIE = 'platform_connection_sign_in';
+const SIGN_IN_BINDING = 'connection-sign-in';
+/** How long a person has to finish signing in at the service. */
+const SIGN_IN_MS = 10 * 60_000;
+
+function newSignInState(): string {
+  let binary = '';
+  for (const byte of crypto.getRandomValues(new Uint8Array(24)))
+    binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 const PAGE = 25;
 
 /** The public HTTP surface: it parses, authorizes and renders; every rule lives in the services it calls. */
@@ -172,6 +192,36 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     return response;
   };
   const signInOffered = (): boolean => Boolean(deps.sessions?.offered && deps.accounts);
+  const signInOf = (kind: string) =>
+    deps.connectionKinds?.find((entry) => entry.kind === kind)?.signIn;
+  const viewOf = (connection: TConnectionSummary) => {
+    const status = signInOf(connection.kind)?.status(connection.config, connection.secretNames);
+    return {
+      ...connectionView(connection),
+      ...(status && status !== 'none' ? { signIn: status } : {}),
+    };
+  };
+  let box: ISecretBox | undefined;
+  /** The cookie's key is derived from the session secret, so a deployment configures nothing new. */
+  const signInBox = (): ISecretBox => {
+    const secret = deps.signInSecret;
+    if (!secret || !signInOffered())
+      throw new DomainError('invalid_request', 'Connections cannot sign in here');
+    box ??= derivedSecretBox(`connection-sign-in\u0000${secret}`);
+    return box;
+  };
+  const signInEndpoints = (ctx: IContext) => {
+    const origin = `${ctx.url.origin}${basePath}`;
+    return {
+      redirectUri: `${origin}${MANAGEMENT_ROUTES.connectionCallback.pattern}`,
+      clientMetadataUrl: `${origin}${MANAGEMENT_ROUTES.clientMetadata.pattern}`,
+    };
+  };
+  /** Lax, unlike the session: it has to come back with the service's redirect from another site. */
+  const signInCookie = (ctx: IContext, value: string, maxAge: number): string => {
+    const secure = ctx.url.protocol === 'https:' ? '; Secure' : '';
+    return `${SIGN_IN_COOKIE}=${value}; Path=${basePath}${MANAGEMENT_ROUTES.connectionCallback.pattern}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  };
   /** Accounts for operating on them (list, roles), wherever an operator calls from. */
   const accounts = (): IAccounts => {
     if (!deps.accounts) throw new DomainError('not_found', 'Accounts are not offered here');
@@ -301,7 +351,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       json(200, { keys: (await deps.directory.listKeys(id(ctx, 'projectId'))).map(keyView) }),
     connectionList: async (ctx) => {
       const connections = await deps.directory.listConnections(id(ctx, 'projectId'));
-      return json(200, { connections: connections.map(connectionView) });
+      return json(200, { connections: connections.map(viewOf) });
     },
     connectionPut: async (ctx) => {
       const projectId = id(ctx, 'projectId');
@@ -315,7 +365,109 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         config: normalized.config,
         ...(normalized.secrets !== undefined ? { secrets: normalized.secrets } : {}),
       });
-      return json(200, connectionView(saved));
+      return json(200, viewOf(saved));
+    },
+    connectionSignIn: async (ctx) => {
+      const projectId = id(ctx, 'projectId');
+      const name = ctx.params.name ?? '';
+      const found = (await deps.directory.listConnections(projectId)).find(
+        (entry) => entry.name === name,
+      );
+      if (!found) throw new DomainError('not_found', 'Connection not found');
+      const signIn = signInOf(found.kind);
+      if (!signIn || signIn.status(found.config, found.secretNames) === 'none')
+        throw new DomainError('invalid_request', 'This connection does not sign in');
+      const box = signInBox();
+      const state = newSignInState();
+      const endpoints = signInEndpoints(ctx);
+      const { url, pending } = await signIn.begin({ ...endpoints, config: found.config, state });
+      const sealed = await box.seal(
+        {
+          state,
+          projectId,
+          name,
+          kind: found.kind,
+          config: JSON.stringify(found.config),
+          pending: JSON.stringify(pending),
+          expires: String(Date.now() + SIGN_IN_MS),
+        },
+        SIGN_IN_BINDING,
+      );
+      return withCookie(json(200, { url }), signInCookie(ctx, sealed, SIGN_IN_MS / 1000));
+    },
+    connectionCallback: async (ctx) => {
+      const back = (projectId: string | undefined, notice: string, error = false) =>
+        withCookie(
+          new Response(null, {
+            status: 302,
+            headers: {
+              location: `${basePath}/?${new URLSearchParams({ notice, ...(error ? { error: '1' } : {}) })}#/projects${projectId ? `/${projectId}/connections` : ''}`,
+              'cache-control': 'no-store',
+            },
+          }),
+          signInCookie(ctx, '', 0),
+        );
+      const query = Object.fromEntries(ctx.url.searchParams);
+      const cookie = readCookie(ctx.req, SIGN_IN_COOKIE);
+      let kept: Record<string, string> | undefined;
+      try {
+        kept = cookie ? await signInBox().open(cookie, SIGN_IN_BINDING) : undefined;
+      } catch {
+        kept = undefined;
+      }
+      // The state ties this return to the browser that left; anything else is someone else's return.
+      if (!kept || kept.state !== query.state || Number(kept.expires) < Date.now())
+        return back(
+          undefined,
+          'The sign-in expired or was started elsewhere. Start it again.',
+          true,
+        );
+      const { projectId, name } = kept as { projectId: string; name: string };
+      if (query.error)
+        return back(projectId, `Sign-in to ${name} was not completed: ${query.error}`, true);
+      const found = (await deps.directory.listConnections(projectId)).find(
+        (entry) => entry.name === name,
+      );
+      const signIn = found && signInOf(found.kind);
+      if (
+        !found ||
+        !signIn ||
+        found.kind !== kept.kind ||
+        JSON.stringify(found.config) !== kept.config
+      )
+        return back(projectId, `${name} changed while signing in. Sign in again.`, true);
+      let secrets: Record<string, string>;
+      try {
+        secrets = await signIn.complete({
+          ...signInEndpoints(ctx),
+          config: found.config,
+          pending: JSON.parse(kept.pending ?? '{}') as Record<string, string>,
+          query,
+        });
+      } catch (error) {
+        deps.report?.(error, 'connection sign-in');
+        return back(projectId, `Sign-in to ${name} failed. Try again.`, true);
+      }
+      await deps.directory.putConnection(projectId, name, {
+        kind: found.kind,
+        config: found.config,
+        secrets,
+      });
+      return back(projectId, `Signed in to ${name}`);
+    },
+    clientMetadata: (ctx) => {
+      if (!signInOffered() || !deps.signInSecret)
+        throw new DomainError('not_found', 'Sign-in is not offered here');
+      const { redirectUri, clientMetadataUrl } = signInEndpoints(ctx);
+      return json(200, {
+        client_id: clientMetadataUrl,
+        client_name: deps.clientName ?? 'Platform',
+        client_uri: new URL(clientMetadataUrl).origin,
+        redirect_uris: [redirectUri],
+        grant_types: ['authorization_code', 'refresh_token'],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'none',
+      });
     },
     connectionDelete: async (ctx) => {
       await deps.directory.deleteConnection(id(ctx, 'projectId'), ctx.params.name ?? '');

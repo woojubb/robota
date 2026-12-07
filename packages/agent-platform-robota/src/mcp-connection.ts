@@ -6,7 +6,10 @@ import {
   type ICapabilityOffer,
   type IConnectionKind,
   type IConnectionSecret,
+  type IExecutionContext,
 } from '@robota-sdk/agent-platform';
+
+import { mcpSignIn, oauthAccessToken, type IMcpSignInOptions } from './mcp-oauth.js';
 
 /**
  * Which calls on an MCP server wait for the caller's approval, judged from what the server declares about
@@ -142,6 +145,21 @@ function toolListOf(value: unknown, field: string): string[] | undefined {
   return list.length > 0 ? [...new Set(list as string[])] : undefined;
 }
 
+export const MCP_AUTH_MODES = ['headers', 'oauth'] as const;
+
+/**
+ * The `mcp` kind. With `signIn`, a connection whose `auth` is `oauth` gets its tokens by a person
+ * signing in through the server's authorization server; without it, only headers authenticate.
+ */
+export function createMcpConnectionKind(
+  options: { signIn?: IMcpSignInOptions } = {},
+): IConnectionKind {
+  return {
+    ...mcpConnectionKind,
+    ...(options.signIn ? { signIn: mcpSignIn(options.signIn) } : {}),
+  };
+}
+
 export const mcpConnectionKind: IConnectionKind = {
   kind: MCP_CONNECTION_KIND,
   describe: () => ({
@@ -155,6 +173,19 @@ export const mcpConnectionKind: IConnectionKind = {
         type: 'url',
         required: true,
         help: 'The Streamable HTTP endpoint, over https.',
+      },
+      {
+        key: 'auth',
+        label: 'Sign-in',
+        type: 'choice',
+        choices: [...MCP_AUTH_MODES],
+        help: 'headers: the headers below are the credential. oauth: save, then press Sign in to authorize through the server; the platform keeps and refreshes the tokens.',
+      },
+      {
+        key: 'scope',
+        label: 'Scope',
+        type: 'text',
+        help: 'For oauth: the scopes to ask for, space-separated. Leave empty for what the server advertises.',
       },
       {
         key: 'allowedTools',
@@ -191,6 +222,8 @@ export const mcpConnectionKind: IConnectionKind = {
   normalize(config, secrets) {
     const known = new Set([
       'url',
+      'auth',
+      'scope',
       'allowedTools',
       'requireApproval',
       'requireApprovalFor',
@@ -206,6 +239,20 @@ export const mcpConnectionKind: IConnectionKind = {
         'invalid_request',
         `config.requireApproval: ${APPROVAL_MODES.join(', ')}`,
       );
+    const auth = config.auth ?? 'headers';
+    if (!(MCP_AUTH_MODES as readonly unknown[]).includes(auth))
+      throw new DomainError('invalid_request', 'config.auth: headers or oauth');
+    const scope = typeof config.scope === 'string' ? config.scope.trim() : '';
+    if (config.scope !== undefined && (typeof config.scope !== 'string' || scope.length > 512))
+      throw new DomainError('invalid_request', 'config.scope: at most 512 characters of text');
+    if (auth !== 'oauth' && scope)
+      throw new DomainError('invalid_request', 'config.scope: only for oauth');
+    // A signed-in connection's tokens come from signing in, never from a form.
+    if (auth === 'oauth' && secrets && Object.keys(secrets).length > 0)
+      throw new DomainError(
+        'invalid_request',
+        'secrets: an oauth connection gets its tokens by signing in',
+      );
     const allowedTools = toolListOf(config.allowedTools, 'allowedTools');
     const requireApprovalFor = toolListOf(config.requireApprovalFor, 'requireApprovalFor');
     const skipApprovalFor = toolListOf(config.skipApprovalFor, 'skipApprovalFor');
@@ -214,6 +261,7 @@ export const mcpConnectionKind: IConnectionKind = {
     return {
       config: {
         url: config.url,
+        ...(auth === 'oauth' ? { auth, ...(scope ? { scope } : {}) } : {}),
         requireApproval: approval,
         ...(allowedTools ? { allowedTools } : {}),
         ...(requireApprovalFor ? { requireApprovalFor } : {}),
@@ -224,14 +272,23 @@ export const mcpConnectionKind: IConnectionKind = {
   },
 };
 
-/** The MCP server a stored `mcp` connection describes, as an agent run connects to it. */
-export function mcpServerOf(connection: IConnectionSecret): IAgentMcpServer {
+/**
+ * The MCP server a stored `mcp` connection describes, as an agent run connects to it: with its header
+ * secrets, or with the access token of a signed-in connection.
+ */
+export function mcpServerOf(connection: IConnectionSecret, accessToken?: string): IAgentMcpServer {
   const { url, allowedTools, requireApproval, requireApprovalFor, skipApprovalFor } =
     connection.config as Omit<IAgentMcpServer, 'name' | 'headers'>;
+  // Only header-shaped secrets are headers: a signed-in connection's tokens never are.
+  const headers = accessToken
+    ? { authorization: `Bearer ${accessToken}` }
+    : Object.fromEntries(
+        Object.entries(connection.secrets).filter(([name]) => HEADER_NAME.test(name)),
+      );
   return {
     name: connection.name,
     url,
-    ...(Object.keys(connection.secrets).length > 0 ? { headers: connection.secrets } : {}),
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
     ...(allowedTools ? { allowedTools } : {}),
     ...(requireApproval ? { requireApproval } : {}),
     ...(requireApprovalFor ? { requireApprovalFor } : {}),
@@ -257,17 +314,23 @@ export function checkMcpConnections(
 /** Resolves stored connections for a segment; one deleted since the run was submitted fails the run. */
 export async function resolveMcpConnections(
   names: readonly string[],
-  read: (name: string) => Promise<IConnectionSecret | undefined>,
+  context: Pick<IExecutionContext, 'connection' | 'saveConnectionSecrets'>,
+  /** How a signed-in connection's tokens are refreshed; without it an expired token fails the run. */
+  send?: typeof fetch,
 ): Promise<IAgentMcpServer[]> {
   const servers: IAgentMcpServer[] = [];
   for (const name of names) {
-    const connection = await read(name);
+    const connection = await context.connection(name);
     if (!connection || connection.kind !== MCP_CONNECTION_KIND) {
       throw new ExecutionError('failed', `The project no longer has the MCP server "${name}"`, {
         reason: 'agent.run/connection-missing',
       });
     }
-    servers.push(mcpServerOf(connection));
+    servers.push(
+      connection.config.auth === 'oauth'
+        ? mcpServerOf(connection, await oauthAccessToken(connection, context, send))
+        : mcpServerOf(connection),
+    );
   }
   return servers;
 }

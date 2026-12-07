@@ -140,6 +140,13 @@ export const COMMANDS = {
   'execution.progress': op('execution', 'progress', { ref, owner, steps: z.array(z.unknown()) }),
   'execution.settle': op('execution', 'settle', { ref, owner, settlement }),
   'execution.connection': op('execution', 'connection', { ref, owner, name: label }),
+  'execution.saveConnectionSecrets': op('execution', 'saveConnectionSecrets', {
+    ref,
+    owner,
+    name: label,
+    secrets: z.record(z.string(), z.string()),
+    since: z.string(),
+  }),
   'recovery.recover': op('recovery', 'recover', { limit: count }),
   'events.readEvents': op('events', 'readEvents', { after: count, limit: count }),
   'webhooks.putWebhook': op('webhooks', 'putWebhook', {

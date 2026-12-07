@@ -105,6 +105,10 @@ export class PlatformClient {
   async deleteConnection(projectId: string, name: string): Promise<void> {
     await this.call(ROUTES.connectionDelete, { projectId, name });
   }
+  /** Where to send the person to sign a connection in; the browser comes back to the console. */
+  signInConnection(projectId: string, name: string): Promise<{ url: string }> {
+    return this.call(ROUTES.connectionSignIn, { projectId, name }, {});
+  }
   getWebhook(projectId: string): Promise<IWebhookView> {
     return this.call(ROUTES.webhookGet, { projectId });
   }

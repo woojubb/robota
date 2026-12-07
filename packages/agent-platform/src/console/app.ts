@@ -100,6 +100,14 @@ window.addEventListener('hashchange', () => {
   void route();
 });
 
+// A connection sign-in comes back to `/?notice=…`; show it once and keep the address clean.
+const query = new URLSearchParams(location.search);
+const notice = query.get('notice');
+if (notice !== null) {
+  state.flash = { text: notice, error: query.get('error') === '1' };
+  history.replaceState(null, '', `${location.pathname}${location.hash}`);
+}
+
 void guard(async () => {
   const [session, capabilities] = await Promise.all([client.session(), client.capabilities()]);
   state.session = session;
@@ -107,4 +115,8 @@ void guard(async () => {
   state.connectionKinds = capabilities.connectionKinds;
   if (!session.signIn && !session.signedIn) say('This server offers no browser sign-in.', true);
   await route();
+  if (state.flash) {
+    say(state.flash.text, state.flash.error);
+    state.flash = undefined;
+  }
 });

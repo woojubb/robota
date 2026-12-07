@@ -15,6 +15,7 @@ import {
 } from '@robota-sdk/agent-platform';
 
 import { MAX_TOOL_OUTPUT_CHARS } from './agent-run.js';
+import { egressFetch } from './egress-fetch.js';
 import {
   MCP_TOOLS,
   PROJECT_ID_HEADER,
@@ -197,8 +198,10 @@ export class McpToolsExecutor implements ICapabilityExecutor<IMcpToolsRequest, I
       throw new ExecutionError('unavailable', 'This executor cannot reach MCP servers', {
         reason: 'agent.run/mcp-unsupported',
       });
-    const [server] = await resolveMcpConnections([request.connection], (name) =>
-      context.connection(name),
+    const [server] = await resolveMcpConnections(
+      [request.connection],
+      context,
+      egressFetch(this.egress),
     );
     const hosted = await connectMcpServers([server!], this.egress(), signal, context.run);
     await hosted.close();

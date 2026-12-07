@@ -27,6 +27,7 @@ const stored: IConnectionSecret = {
   kind: 'mcp',
   config: { url: 'https://mcp.example/mcp', requireApproval: 'never', allowedTools: ['lookup'] },
   secrets: { authorization: 'Bearer t0ken' },
+  updatedAt: '2026-12-07T00:00:00.000Z',
 };
 
 /** An MCP server behind fetch that lists two tools and checks a bearer token. */
@@ -58,6 +59,7 @@ function executionContext(found: IConnectionSecret | undefined): IExecutionConte
   return {
     run: { projectId: 'p_test', runId: 'run-tools' },
     connection: async () => found,
+    saveConnectionSecrets: async () => false,
     report: async () => true,
   };
 }
@@ -120,6 +122,8 @@ describe('the mcp connection kind', () => {
     const view = mcpConnectionKind.describe();
     expect(view.fields.map((field) => field.key)).toEqual([
       'url',
+      'auth',
+      'scope',
       'allowedTools',
       'requireApproval',
       'requireApprovalFor',
@@ -190,7 +194,7 @@ describe('agent.run@1 with project connections', () => {
   });
 
   it('turns a stored connection into the server a segment connects to, and fails once it is gone', async () => {
-    expect(await resolveMcpConnections(['catalog'], async () => stored)).toEqual([
+    expect(await resolveMcpConnections(['catalog'], executionContext(stored))).toEqual([
       {
         name: 'catalog',
         url: 'https://mcp.example/mcp',
@@ -199,7 +203,9 @@ describe('agent.run@1 with project connections', () => {
         requireApproval: 'never',
       },
     ]);
-    await expect(resolveMcpConnections(['catalog'], async () => undefined)).rejects.toMatchObject({
+    await expect(
+      resolveMcpConnections(['catalog'], executionContext(undefined)),
+    ).rejects.toMatchObject({
       reason: 'agent.run/connection-missing',
     });
   });
