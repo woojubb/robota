@@ -1,5 +1,6 @@
-// One Node bundle of the server. Every SDK import resolves from the same source tree, so the image
-// ships one file and no workspace.
+// Node bundles of the server: every role in `server.cjs`, and the executor alone in `executor.cjs` for
+// the container image. Every SDK import resolves from the same source tree, so each ships as one file
+// with no workspace.
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../packages/', import.meta.url));
 await build({
-  entryPoints: ['src/main.ts'],
-  outfile: 'dist/server.cjs',
+  entryPoints: { server: 'src/main.ts', executor: 'src/executor-main.ts' },
+  outdir: 'dist',
+  outExtension: { '.js': '.cjs' },
   format: 'cjs',
   bundle: true,
   platform: 'node',

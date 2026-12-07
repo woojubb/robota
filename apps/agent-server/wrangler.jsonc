@@ -21,6 +21,8 @@
       "class_name": "Executor",
       "image": "../../docker/agent-server/Dockerfile",
       "image_build_context": "../..",
+      // A fixed image date, so an unchanged executor builds the same image (see the Dockerfile).
+      "image_vars": { "SOURCE_DATE_EPOCH": "0" },
       "instance_type": "basic",
       "max_instances": 2,
     },
