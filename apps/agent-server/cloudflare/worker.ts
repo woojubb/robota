@@ -152,7 +152,9 @@ export class PlatformData extends DurableObject<IEnv> {
 
 export class Executor extends Container<IEnv> {
   override defaultPort = 8080;
-  override sleepAfter = '10m';
+  // Longer than a segment may run (ten minutes), because a running segment's heartbeats go out through
+  // the outbound handler and do not count as activity: an idle stop must never cut one short.
+  override sleepAfter = '15m';
 
   constructor(ctx: ConstructorParameters<typeof Container<IEnv>>[0], env: IEnv) {
     super(ctx, env);
