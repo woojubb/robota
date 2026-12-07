@@ -1,8 +1,8 @@
 /**
  * The hosted server on Cloudflare. The Worker is the gateway and answers every request; a SQLite-backed
- * Durable Object is the data host; the executor runs in a container that starts when a run is
- * dispatched and sleeps when idle. The container reaches the data host only through an outbound
- * handler, presenting the executor token, so it can claim and settle runs but read nothing else.
+ * Durable Object is the data host; executors run in containers that start when a run is dispatched
+ * and sleep when idle. A container reaches the data host only through an outbound handler, presenting
+ * the executor token, so it can claim and settle runs but read nothing else.
  */
 import { Container, getContainer } from '@cloudflare/containers';
 import {
@@ -72,7 +72,7 @@ const EXECUTORS = 2;
 
 /**
  * Dispatch to the executors, starting at a random one and moving to the next when one cannot take the
- * run (stopping, starting, or failing). A refusal for any other reason is final. Trying another is safe:
+ * run (stopping, starting, failing, or started too fast). A refusal for any other reason is final. Trying another is safe:
  * a run is claimed once, so a second executor handed the same run does nothing with it.
  */
 function executorFetch(env: IEnv): typeof fetch {
@@ -85,7 +85,8 @@ function executorFetch(env: IEnv): typeof fetch {
       const name = `executor-${(start + attempt) % EXECUTORS}`;
       try {
         last = await getContainer(env.EXECUTOR, name).fetch(request.clone());
-        if (last.status < 500) return last;
+        // 429 is the platform refusing to start containers this fast; another may already run.
+        if (last.status < 500 && last.status !== 429) return last;
       } catch (error) {
         failure = error;
       }
@@ -133,7 +134,7 @@ export class PlatformData extends DurableObject<IEnv> {
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
-      // One executor serves every tenant, so no tenant may take all of it.
+      // The executors serve every tenant, so no tenant may take all of them.
       admission: deploymentRunCap(Number(env.MAX_ACTIVE_RUNS ?? 16)),
       report,
     });
