@@ -24,32 +24,37 @@ The hosted server is `api.robota.io` (machines) and `console.robota.io` (people)
 
 `../wrangler.jsonc` describes all three. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first. The image holds only the executor bundle (`src/executor-main.ts`).
 
-**What the deploy needs**
+Staging (`--env staging`) is the same server on `staging-api.robota.io` and `staging-console.robota.io`, with its own data, secrets and executors. Its executors answer with the fixture stand-ins (`EXECUTOR_MODE`), so rehearsing a deploy there spends no provider budget.
+
+**What a delivery needs**
 
 - A Cloudflare credential for the account: the owner's `wrangler login`, or `CLOUDFLARE_API_TOKEN`.
 - A Docker engine that builds `linux/amd64` images. If the default engine cannot, select one with `DOCKER_CONTEXT`.
+- The secrets files of both environments (below).
 
-**Deploy** from a clean checkout of the commit to ship. The script pins the wrangler version production is deployed with:
+**Deliver** from a clean checkout of the commit to ship:
 
 ```bash
-pnpm --filter robota-agent-server deploy:production
+pnpm --filter robota-agent-server deliver
 ```
 
-`wrangler deploy` does three things:
+The script pins the wrangler version, deploys staging, runs a model turn there as the operator, then does the same for production. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Rolling back only the Worker in the dashboard does not revert the container image. `--staging-only` stops after staging.
 
-1. It builds and pushes the image, and activates the new Worker and Durable Object code. These steps are not transactional, so a failed push can leave the new Worker live.
-2. Once the Worker is active, it replaces the containers one at a time.
-3. Each old container is sent SIGTERM and may take up to 15 minutes to exit before its replacement starts.
+A deploy does three things:
+
+1. It builds and pushes the image, and activates the new Worker. These steps are not transactional, so a failed push can leave the new Worker live.
+2. The Durable Objects adopt the new code within 30 seconds (`code_update_strategy`). Until then the new Worker may reach objects that still run the previous code. A `wrangler secret put` deploys a version with the platform's default instead, so after one the objects may take up to five minutes.
+3. Once the Worker is active, Cloudflare replaces the containers one at a time. Each old container is sent SIGTERM and may take up to 15 minutes to exit before its replacement starts.
 
 A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. A deploy that leaves the executor unchanged builds the same image and replaces no container; wrangler then prints `no changes` for the container application.
 
-**Check after deploying**
+**A change to the command protocol** (`COMMAND_PROTOCOL_VERSION`) stops the script. Executors still running the old protocol could not settle the runs they hold, so such a commit is delivered quiesced:
 
-- `GET https://api.robota.io/readyz` answers `200`.
-- Re-open any console tab, because it loads the new console only on reload.
-- If the change touched runs, start one run through the console playground and see it finish.
+1. Check out the commit production runs and, in `apps/agent-server`, deploy it so no run is admitted: `npx --yes wrangler@4.171.0 deploy --var MAX_ACTIVE_RUNS:0`.
+2. Wait until no project has a queued or running run.
+3. Check out the new commit and deliver it with `--protocol-change`, which skips the check; its own `MAX_ACTIVE_RUNS` admits runs again.
 
-**Undo** by deploying the previous verified commit the same way. Rolling back only the Worker in the dashboard does not revert the container image.
+After any delivery, re-open console tabs, because a tab loads the new console only on reload.
 
 ## Secrets and variables
 
@@ -71,7 +76,7 @@ Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-o
 
 Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated in three steps: add the new value, move it first, then remove the old one.
 
-An executor reads its environment only when its container starts. Each minute the cron sweep checks whether a running executor started with the current values; if one did not, and no other is draining, it restarts that one and logs a `platform.executor` line. So after `wrangler secret put` the executors pick up the new value one at a time, each once the segments it is running end. Between two steps of a rotation, wait until every executor that was running has logged its restart; a stopped executor starts with the current values. An executor receives `DISPATCH_TOKEN` and presents `EXECUTOR_TOKEN`, so a step it has not picked up yet makes it refuse dispatches or be refused by the data host.
+An executor reads its environment only when its container starts. Each minute the cron sweep checks whether a running executor started with the current values; if one did not, and no other is draining, it restarts that one and logs a `platform.executor` line. So after `wrangler secret put` the executors pick up the new value one at a time, each once the segments it is running end; the first restart comes once the objects run the new version (up to five minutes). Between two steps of a rotation, wait until every executor that was running has logged its restart; a stopped executor starts with the current values. An executor receives `DISPATCH_TOKEN` and presents `EXECUTOR_TOKEN`, so a step it has not picked up yet makes it refuse dispatches or be refused by the data host.
 
 A connection key is retired in three steps: add the new key last in `CONNECTION_KEYS`; call `POST /v1/keyring/reseal` with an operator token until its `byKey` counts values under the new key only (each call moves up to 100, and `GET /v1/keyring` reads the counts); then remove the old key.
 

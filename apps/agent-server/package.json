@@ -10,7 +10,7 @@
     "test": "vitest run",
     "typecheck": "tsgo --noEmit && tsgo --noEmit -p cloudflare",
     "lint": "eslint src/ --ext .ts",
-    "deploy:production": "npx --yes wrangler@4.171.0 deploy"
+    "deliver": "node scripts/deliver.mjs"
   },
   "dependencies": {
     "@robota-sdk/agent-mcp": "workspace:^",
