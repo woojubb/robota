@@ -1,7 +1,9 @@
 /**
  * The shop's MCP server: its public catalog and policies as tools any MCP client can call, here the
  * agent on the Robota platform. It speaks the Streamable HTTP transport in its simplest form (one JSON
- * reply per JSON-RPC request, no session), and only to a client presenting the shop's MCP token.
+ * reply per JSON-RPC request, no session), and only to a client presenting a credential it accepts:
+ * the shop's MCP token, or an access token from the shop's authorization server. A refusal says where
+ * that server is, so a client can sign in.
  */
 import { CATALOG_TOOLS, runTool, type IReturnStore } from './shop.js';
 
@@ -19,12 +21,27 @@ interface IRpcRequest {
 
 export async function serveMcp(
   request: Request,
-  deps: { token: string; today: Date; returns: IReturnStore },
+  deps: {
+    token: string;
+    today: Date;
+    returns: IReturnStore;
+    /** Whether a bearer value is an access token of the shop's authorization server. */
+    acceptsAccessToken?: (value: string) => Promise<boolean>;
+    /** The `WWW-Authenticate` value of a refusal, naming the authorization server. */
+    challenge?: string;
+  },
 ): Promise<Response> {
   if (request.method !== 'POST')
     return new Response(null, { status: 405, headers: { allow: 'POST' } });
-  if (!deps.token || !(await sameSecret(bearer(request), deps.token)))
-    return rpcError(null, -32001, 'Unauthorized', 401);
+  const presented = bearer(request);
+  const accepted =
+    (deps.token !== '' && (await sameSecret(presented, deps.token))) ||
+    (presented !== '' && (await deps.acceptsAccessToken?.(presented)) === true);
+  if (!accepted) {
+    const refusal = rpcError(null, -32001, 'Unauthorized', 401);
+    if (deps.challenge) refusal.headers.set('www-authenticate', deps.challenge);
+    return refusal;
+  }
   let body: unknown;
   try {
     body = JSON.parse(await request.text());

@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest';
+
+import { serveMcp } from './mcp.js';
+import { acceptsAccessToken, challenge, memoryOnce, SCOPE, type IOAuthDeps } from './oauth.js';
+import { memoryReturns, serveOAuth } from './worker.js';
+
+const ORIGIN = 'https://shop.example';
+const PLATFORM_CLIENT = 'https://console.platform.example/oauth/client-metadata.json';
+const CALLBACK = 'https://console.platform.example/v1/connections/callback';
+const VERIFIER = 'v'.repeat(43) + '-verifier';
+
+async function challengeOf(verifier: string): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)),
+  );
+  return btoa(String.fromCharCode(...digest))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+function deps(over: Partial<IOAuthDeps> = {}): IOAuthDeps {
+  return {
+    secret: 'oauth-secret-for-tests',
+    origin: ORIGIN,
+    once: memoryOnce(),
+    // The platform's client ID metadata document.
+    fetch: async (input) =>
+      String(input) === PLATFORM_CLIENT
+        ? Response.json({
+            client_id: PLATFORM_CLIENT,
+            client_name: 'Robota Platform',
+            redirect_uris: [CALLBACK],
+          })
+        : new Response('missing', { status: 404 }),
+    now: () => new Date('2026-12-07T09:00:00.000Z'),
+    ...over,
+  };
+}
+
+async function call(d: IOAuthDeps, path: string, init?: RequestInit): Promise<Response> {
+  const response = await serveOAuth(new Request(`${ORIGIN}${path}`, init), d);
+  if (!response) throw new Error(`no route for ${path}`);
+  return response;
+}
+
+/** Walks the consent page as a person would: open it, read the ticket, press a button. */
+async function consent(
+  d: IOAuthDeps,
+  query: Record<string, string>,
+  decision: 'allow' | 'deny',
+): Promise<URL> {
+  const page = await call(d, `/oauth/authorize?${new URLSearchParams(query)}`);
+  expect(page.status).toBe(200);
+  const html = await page.text();
+  const ticket = /name="ticket" value="([^"]+)"/.exec(html)?.[1];
+  if (!ticket) throw new Error(html);
+  const form = new FormData();
+  form.set('ticket', ticket.replace(/&amp;/g, '&'));
+  form.set('decision', decision);
+  const answered = await call(d, '/oauth/authorize', { method: 'POST', body: form });
+  expect(answered.status).toBe(302);
+  return new URL(answered.headers.get('location') ?? '');
+}
+
+async function exchange(d: IOAuthDeps, fields: Record<string, string>) {
+  const response = await call(d, '/oauth/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields).toString(),
+  });
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+describe('the shop authorization server', () => {
+  it('publishes where to sign in, as the MCP authorization spec asks', async () => {
+    const d = deps();
+    expect(await (await call(d, '/.well-known/oauth-protected-resource/mcp')).json()).toMatchObject(
+      {
+        resource: `${ORIGIN}/mcp`,
+        authorization_servers: [ORIGIN],
+      },
+    );
+    expect(await (await call(d, '/.well-known/oauth-authorization-server')).json()).toMatchObject({
+      issuer: ORIGIN,
+      code_challenge_methods_supported: ['S256'],
+      client_id_metadata_document_supported: true,
+    });
+    const refused = await serveMcp(new Request(`${ORIGIN}/mcp`, { method: 'POST', body: '{}' }), {
+      token: 'static',
+      today: new Date(),
+      returns: memoryReturns(),
+      acceptsAccessToken: (value) => acceptsAccessToken(d, value),
+      challenge: challenge(ORIGIN),
+    });
+    expect(refused.status).toBe(401);
+    expect(refused.headers.get('www-authenticate')).toContain(
+      `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource"`,
+    );
+  });
+
+  it('signs a client in by its metadata document, with consent and PKCE, and its token opens the MCP server', async () => {
+    const d = deps();
+    const back = await consent(
+      d,
+      {
+        response_type: 'code',
+        client_id: PLATFORM_CLIENT,
+        redirect_uri: CALLBACK,
+        code_challenge: await challengeOf(VERIFIER),
+        code_challenge_method: 'S256',
+        state: 'st-1',
+        resource: `${ORIGIN}/mcp`,
+        scope: SCOPE,
+      },
+      'allow',
+    );
+    expect(`${back.origin}${back.pathname}`).toBe(CALLBACK);
+    expect(back.searchParams.get('state')).toBe('st-1');
+    expect(back.searchParams.get('iss')).toBe(ORIGIN);
+    const code = back.searchParams.get('code') ?? '';
+    const base = {
+      grant_type: 'authorization_code',
+      client_id: PLATFORM_CLIENT,
+      redirect_uri: CALLBACK,
+      code,
+    };
+    expect((await exchange(d, { ...base, code_verifier: 'w'.repeat(43) })).status).toBe(400);
+    const granted = await exchange(d, { ...base, code_verifier: VERIFIER });
+    expect(granted.status).toBe(200);
+    expect(granted.body).toMatchObject({ token_type: 'Bearer', expires_in: 3600, scope: SCOPE });
+    // A code works once.
+    expect((await exchange(d, { ...base, code_verifier: VERIFIER })).body.error).toBe(
+      'invalid_grant',
+    );
+    const opened = await serveMcp(
+      new Request(`${ORIGIN}/mcp`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${String(granted.body.access_token)}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      }),
+      {
+        token: 'static',
+        today: new Date(),
+        returns: memoryReturns(),
+        acceptsAccessToken: (value) => acceptsAccessToken(d, value),
+      },
+    );
+    expect(opened.status).toBe(200);
+    // The refresh token rotates: it works once and the answer carries the next one.
+    const refresh = { grant_type: 'refresh_token', client_id: PLATFORM_CLIENT };
+    const renewed = await exchange(d, {
+      ...refresh,
+      refresh_token: String(granted.body.refresh_token),
+    });
+    expect(renewed.status).toBe(200);
+    expect(renewed.body.refresh_token).not.toBe(granted.body.refresh_token);
+    expect(
+      (await exchange(d, { ...refresh, refresh_token: String(granted.body.refresh_token) })).status,
+    ).toBe(400);
+  });
+
+  it('registers a client dynamically and refuses addresses it did not register', async () => {
+    const d = deps();
+    const registered = await call(d, '/oauth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        client_name: 'Local console',
+        redirect_uris: ['http://127.0.0.1:8787/cb'],
+      }),
+    });
+    expect(registered.status).toBe(201);
+    const { client_id: clientId } = (await registered.json()) as { client_id: string };
+    const ask = {
+      response_type: 'code',
+      client_id: clientId,
+      code_challenge: await challengeOf(VERIFIER),
+      code_challenge_method: 'S256',
+    };
+    const wrong = await call(
+      d,
+      `/oauth/authorize?${new URLSearchParams({ ...ask, redirect_uri: 'https://evil.example/cb' })}`,
+    );
+    expect(wrong.status).toBe(400);
+    const denied = await consent(d, { ...ask, redirect_uri: 'http://127.0.0.1:8787/cb' }, 'deny');
+    expect(denied.searchParams.get('error')).toBe('access_denied');
+    const forged = await call(d, '/oauth/register', {
+      method: 'POST',
+      body: JSON.stringify({ redirect_uris: ['http://evil.example/cb'] }),
+    });
+    expect(forged.status).toBe(400);
+  });
+
+  it('refuses requests without PKCE, for other resources, or from unknown clients', async () => {
+    const d = deps();
+    const base = { response_type: 'code', client_id: PLATFORM_CLIENT, redirect_uri: CALLBACK };
+    for (const query of [
+      base,
+      { ...base, code_challenge: 'x', code_challenge_method: 'plain' },
+      {
+        ...base,
+        code_challenge: 'x',
+        code_challenge_method: 'S256',
+        resource: 'https://other.example/mcp',
+      },
+      {
+        ...base,
+        client_id: 'https://unknown.example/client.json',
+        code_challenge: 'x',
+        code_challenge_method: 'S256',
+      },
+    ]) {
+      expect((await call(d, `/oauth/authorize?${new URLSearchParams(query)}`)).status).toBe(400);
+    }
+  });
+});
