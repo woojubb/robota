@@ -111,6 +111,10 @@ const quiesced = process.argv.includes('--protocol-change');
 const stated = /^--live=([0-9a-f]{40})$/.exec(
   process.argv.find((arg) => arg.startsWith('--live=')) ?? '',
 )?.[1];
+if (stated && targets.length !== 1)
+  throw new Error(
+    "--live names one environment's commit; give --only=staging or --only=production",
+  );
 for (const target of targets) {
   const live = stated ?? liveCommit(target);
   console.log(`${target.name}: live ${live ?? 'unknown'}, delivering ${commit}`);
