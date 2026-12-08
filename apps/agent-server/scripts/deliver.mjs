@@ -47,7 +47,14 @@ const wrangler = (args, capture = false) =>
   });
 
 function protocolAt(commit) {
-  const source = git('show', `${commit}:${PROTOCOL_FILE}`);
+  let source;
+  try {
+    source = git('show', `${commit}:${PROTOCOL_FILE}`);
+  } catch {
+    throw new Error(
+      `${commit} is not in this checkout's history; check the live commit and deliver with --live=<sha>`,
+    );
+  }
   return /COMMAND_PROTOCOL_VERSION = (\d+)/.exec(source)?.[1];
 }
 
@@ -88,6 +95,9 @@ if (process.env.OPERATOR_TOKEN !== undefined && process.env.OPERATOR_TOKEN.trim(
   throw new Error('OPERATOR_TOKEN is empty');
 if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean checkout');
 const commit = git('rev-parse', 'HEAD');
+// The next delivery, possibly from CI's checkout, reads this commit's protocol version.
+if (git('branch', '--remotes', '--contains', commit) === '')
+  throw new Error('Deliver a commit the remote has; push it first');
 const only = /^--only=(staging|production)$/.exec(
   process.argv.find((arg) => arg.startsWith('--only=')) ?? '',
 )?.[1];
