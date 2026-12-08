@@ -32,13 +32,13 @@ Staging (`--env staging`) is the same server on `staging-api.robota.io` and `sta
 - A Docker engine that builds `linux/amd64` images. If the default engine cannot, select one with `DOCKER_CONTEXT`.
 - The secrets files of both environments (below).
 
-**Deliver** from a clean checkout of the commit to ship:
+**Deliver** from a clean checkout of the commit to ship, pushed to origin:
 
 ```bash
 pnpm --filter robota-agent-server deliver
 ```
 
-The script pins the wrangler version, deploys staging, runs a model turn there as the operator, then does the same for production. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Only the last ten deployments are listed, and secret changes count; when none of them names a commit the script stops, and after checking the live commit you rerun it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image. `--only=staging` or `--only=production` delivers one environment.
+The script pins the wrangler version, deploys staging, runs a model turn there as the operator, then does the same for production. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Only the last ten deployments are listed, and secret changes count; when none of them names a commit, or the one named is not in the checkout, the script stops, and after checking the live commit you state it with `--live=<sha>` together with `--only` for that environment. Rolling back only the Worker in the dashboard does not revert the container image. `--only=staging` or `--only=production` delivers one environment.
 
 Every commit on `main` is delivered this way by the `Platform delivery` workflow: a staging job, then a production job that runs only if staging's turn succeeded. Each job uses its GitHub environment's `CLOUDFLARE_API_TOKEN` (a token limited to this account's Workers scripts and containers, account settings read, and Workers routes on `robota.io`) and `OPERATOR_TOKEN`; both environments deploy from `main` only. To undo from CI, revert the commit on `main`; a revert across a protocol change, or a delivery whose live commit no listed deployment names, needs a local `deliver` with `--protocol-change` or `--live`.
 
