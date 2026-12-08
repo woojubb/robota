@@ -15,7 +15,8 @@ let problem;
 try {
   const waited = await checkRun({ api: API, token: key, runs: '/v1/runs' });
   console.log(`canary: a turn succeeded after waiting ${waited.toFixed(1)} s to start`);
-  if (waited > START_BUDGET_S)
+  if (!Number.isFinite(waited)) problem = 'A succeeded turn reported no start time.';
+  else if (waited > START_BUDGET_S)
     problem = `A turn waited ${waited.toFixed(1)} s to start, past the ${START_BUDGET_S} s budget.`;
 } catch (error) {
   problem = `The canary turn failed: ${error.message}`;

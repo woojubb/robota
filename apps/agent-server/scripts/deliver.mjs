@@ -78,6 +78,14 @@ async function smoke(target) {
   await checkRun({ api: target.api, token, runs: `/v1/projects/${project.id}/runs` });
 }
 
+const unknown = process.argv
+  .slice(2)
+  .find(
+    (arg) => !/^(--only=(staging|production)|--protocol-change|--live=[0-9a-f]{40})$/.test(arg),
+  );
+if (unknown) throw new Error(`Unknown option ${unknown}`);
+if (process.env.OPERATOR_TOKEN !== undefined && process.env.OPERATOR_TOKEN.trim() === '')
+  throw new Error('OPERATOR_TOKEN is empty');
 if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean checkout');
 const commit = git('rev-parse', 'HEAD');
 const only = /^--only=(staging|production)$/.exec(
