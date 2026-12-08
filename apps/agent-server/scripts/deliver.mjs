@@ -6,14 +6,17 @@
 // settle the runs they hold; such a change needs a quiesced deploy (docs/README.md).
 //
 // Needs: a clean checkout, the owner's wrangler login or CLOUDFLARE_API_TOKEN, a Docker engine that builds
-// linux/amd64 images (DOCKER_CONTEXT), and each environment's secrets file.
+// linux/amd64 images (DOCKER_CONTEXT), and each environment's operator token: OPERATOR_TOKEN (as CI
+// passes it, for the one environment `--only` names) or the environment's secrets file.
 //
-//   node apps/agent-server/scripts/deliver.mjs [--staging-only] [--protocol-change] [--live=<sha>]
+//   node apps/agent-server/scripts/deliver.mjs [--only=staging|production] [--protocol-change] [--live=<sha>]
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { caller, checkRun } from './run-check.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const secretsDir =
@@ -33,8 +36,6 @@ const TARGETS = [
   },
 ];
 const PROTOCOL_FILE = 'packages/agent-platform/src/contracts/internal.ts';
-const RUN_TIMEOUT_MS = 180_000;
-const REQUEST_TIMEOUT_MS = 30_000;
 
 const git = (...args) => execFileSync('git', args, { cwd: app, encoding: 'utf8' }).trim();
 /** Runs the wrangler version production is deployed with; `capture` returns its output instead of showing it. */
@@ -63,59 +64,36 @@ function liveCommit(target) {
   return undefined;
 }
 
-/** Starts a model turn in the environment's smoke project as its operator and waits for it to succeed. */
+/** A turn in the environment's smoke project, as its operator. */
 async function smoke(target) {
-  const secrets = JSON.parse(readFileSync(join(secretsDir, target.secrets), 'utf8'));
-  const token = String(secrets.OPERATOR_TOKENS).split(',')[0].trim();
-  const call = async (method, path, body) => {
-    const response = await fetch(target.api + path, {
-      method,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(body ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    const reply = await response.json().catch(() => ({}));
-    if (!response.ok)
-      throw new Error(
-        `${method} ${path} answered ${response.status} ${reply.error?.message ?? ''}`,
-      );
-    return reply;
-  };
-  // The data object adopts a deploy's code within 30 s, and may answer an error while it does; a new
-  // hostname may not resolve at first either.
-  let ready = 'no answer';
-  for (let attempt = 0; attempt < 12 && ready !== 200; attempt += 1) {
-    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 5000));
-    ready = await fetch(`${target.api}/readyz`, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      .then((response) => response.status)
-      .catch((error) => error.message);
-  }
-  if (ready !== 200) throw new Error(`${target.name} is not ready (${ready})`);
-  const { projects } = await call('GET', '/v1/projects');
+  const token =
+    process.env.OPERATOR_TOKEN ??
+    String(JSON.parse(readFileSync(join(secretsDir, target.secrets), 'utf8')).OPERATOR_TOKENS)
+      .split(',')[0]
+      .trim();
+  const { projects } = await caller(target.api, token)('GET', '/v1/projects');
   const project =
     projects.find((candidate) => candidate.name === 'delivery-smoke') ??
-    (await call('POST', '/v1/projects', { name: 'delivery-smoke' }));
-  const runs = `/v1/projects/${project.id}/runs/smoke-${Date.now().toString(36)}`;
-  await call('PUT', runs, {
-    capability: 'agent.turn@1',
-    request: { input: 'Reply with the single word: ok' },
-  });
-  const deadline = Date.now() + RUN_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const run = await call('GET', `${runs}?wait=20`);
-    if (run.status === 'succeeded') return;
-    if (!['queued', 'running'].includes(run.status))
-      throw new Error(`${target.name} smoke run ended ${run.status}: ${run.error?.message ?? ''}`);
-  }
-  throw new Error(`${target.name} smoke run did not finish in ${RUN_TIMEOUT_MS / 1000} s`);
+    (await caller(target.api, token)('POST', '/v1/projects', { name: 'delivery-smoke' }));
+  await checkRun({ api: target.api, token, runs: `/v1/projects/${project.id}/runs` });
 }
 
+const unknown = process.argv
+  .slice(2)
+  .find(
+    (arg) => !/^(--only=(staging|production)|--protocol-change|--live=[0-9a-f]{40})$/.test(arg),
+  );
+if (unknown) throw new Error(`Unknown option ${unknown}`);
+if (process.env.OPERATOR_TOKEN !== undefined && process.env.OPERATOR_TOKEN.trim() === '')
+  throw new Error('OPERATOR_TOKEN is empty');
 if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean checkout');
 const commit = git('rev-parse', 'HEAD');
-const targets = process.argv.includes('--staging-only') ? TARGETS.slice(0, 1) : TARGETS;
+const only = /^--only=(staging|production)$/.exec(
+  process.argv.find((arg) => arg.startsWith('--only=')) ?? '',
+)?.[1];
+const targets = only ? TARGETS.filter((target) => target.name === only) : TARGETS;
+if (process.env.OPERATOR_TOKEN && targets.length !== 1)
+  throw new Error('OPERATOR_TOKEN names one environment; give --only=staging or --only=production');
 // Given after the quiesced steps in docs/README.md, which leave no run for an old executor to settle.
 const quiesced = process.argv.includes('--protocol-change');
 // The live commit, when no listed deployment names one (secret changes push it off the short list).
