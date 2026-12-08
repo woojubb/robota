@@ -47,6 +47,13 @@ const wrangler = (args, capture = false) =>
   });
 
 function protocolAt(commit) {
+  try {
+    git('cat-file', '-e', `${commit}^{commit}`);
+  } catch {
+    throw new Error(
+      `${commit} is not in this checkout's history; check the live commit and state it with --live=<sha>`,
+    );
+  }
   const source = git('show', `${commit}:${PROTOCOL_FILE}`);
   return /COMMAND_PROTOCOL_VERSION = (\d+)/.exec(source)?.[1];
 }
@@ -88,6 +95,9 @@ if (process.env.OPERATOR_TOKEN !== undefined && process.env.OPERATOR_TOKEN.trim(
   throw new Error('OPERATOR_TOKEN is empty');
 if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean checkout');
 const commit = git('rev-parse', 'HEAD');
+// The next delivery, possibly from CI's checkout, reads this commit's protocol version.
+if (!/^\s*origin\//m.test(git('branch', '--remotes', '--contains', commit)))
+  throw new Error('Deliver a commit origin has; push it first');
 const only = /^--only=(staging|production)$/.exec(
   process.argv.find((arg) => arg.startsWith('--only=')) ?? '',
 )?.[1];
@@ -96,12 +106,17 @@ if (process.env.OPERATOR_TOKEN && targets.length !== 1)
   throw new Error('OPERATOR_TOKEN names one environment; give --only=staging or --only=production');
 // Given after the quiesced steps in docs/README.md, which leave no run for an old executor to settle.
 const quiesced = process.argv.includes('--protocol-change');
-// The live commit, when no listed deployment names one (secret changes push it off the short list).
+// The live commit as the operator checked it, used instead of what the deployments name: none may name
+// one (secret changes push it off the short list), or the one named may be missing from this checkout.
 const stated = /^--live=([0-9a-f]{40})$/.exec(
   process.argv.find((arg) => arg.startsWith('--live=')) ?? '',
 )?.[1];
+if (stated && targets.length !== 1)
+  throw new Error(
+    "--live names one environment's commit; give --only=staging or --only=production",
+  );
 for (const target of targets) {
-  const live = liveCommit(target) ?? stated;
+  const live = stated ?? liveCommit(target);
   console.log(`${target.name}: live ${live ?? 'unknown'}, delivering ${commit}`);
   if (!quiesced && !live)
     throw new Error(
