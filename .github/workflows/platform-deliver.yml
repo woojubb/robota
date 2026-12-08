@@ -1,0 +1,57 @@
+name: Platform delivery
+
+# Every commit on main is delivered to the hosted server: staging first, then production, each followed by
+# a model turn through it (apps/agent-server/scripts/deliver.mjs). A failure stops before production.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Deliveries never overlap; a newer commit waits for the running one.
+concurrency:
+  group: platform-delivery
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The live commit's protocol version is read from history.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          install: 'false'
+      - run: pnpm install --frozen-lockfile --filter robota-agent-server...
+      - run: pnpm --filter robota-agent-server deliver --only=staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          OPERATOR_TOKEN: ${{ secrets.OPERATOR_TOKEN }}
+
+  production:
+    needs: staging
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/ci-setup
+        with:
+          install: 'false'
+      - run: pnpm install --frozen-lockfile --filter robota-agent-server...
+      - run: pnpm --filter robota-agent-server deliver --only=production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          OPERATOR_TOKEN: ${{ secrets.OPERATOR_TOKEN }}

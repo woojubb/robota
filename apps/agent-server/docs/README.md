@@ -38,7 +38,9 @@ Staging (`--env staging`) is the same server on `staging-api.robota.io` and `sta
 pnpm --filter robota-agent-server deliver
 ```
 
-The script pins the wrangler version, deploys staging, runs a model turn there as the operator, then does the same for production. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Only the last ten deployments are listed, and secret changes count; when none of them names a commit the script stops, and after checking the live commit you rerun it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image. `--staging-only` stops after staging.
+The script pins the wrangler version, deploys staging, runs a model turn there as the operator, then does the same for production. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Only the last ten deployments are listed, and secret changes count; when none of them names a commit the script stops, and after checking the live commit you rerun it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image. `--only=staging` or `--only=production` delivers one environment.
+
+Every commit on `main` is delivered this way by the `Platform delivery` workflow: a staging job, then a production job that runs only if staging's turn succeeded. Each job uses its GitHub environment's `CLOUDFLARE_API_TOKEN` (a token limited to this account's Workers scripts and containers, account settings read, and Workers routes on `robota.io`) and `OPERATOR_TOKEN`; both environments deploy from `main` only. To undo from CI, revert the commit on `main`.
 
 A deploy does three things:
 
@@ -83,5 +85,7 @@ A connection key is retired in three steps: add the new key last in `CONNECTION_
 **Backup.** `GET /v1/backup` with an operator token returns the directory (accounts, projects, keys, connections, webhooks; no runs, events or usage) as one document sealed with the connection keyring, with its counts. `POST /v1/backup/restore` with that document restores it into an empty deployment that holds the same keyring and the same record schema. A backup travels whole in one request, so a directory larger than about 1 MB is refused when exported. Cloudflare's point-in-time recovery of the data object (30 days) remains the way back for everything else.
 
 ## Signals
+
+The `Platform canary` workflow runs a model turn through the production run API every hour with the `canary` project's key (`PLATFORM_CANARY_KEY`). A turn that fails, or waits more than a minute for an executor, comments on the incidents issue (`PLATFORM_INCIDENTS_ISSUE`) and fails the run.
 
 Once a minute the cron sweep logs a `platform.sweep` line, but only when it redispatched, interrupted, expired, abandoned or delivered anything. Once an hour it logs a `platform.data` line with the data object's database size. Read both in the Worker's observability logs.
