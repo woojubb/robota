@@ -1,0 +1,30 @@
+name: Platform canary
+
+# One model turn an hour through the production run API (apps/agent-server/scripts/canary.mjs); a failure
+# comments on the incidents issue.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/agent-server/scripts
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - run: node apps/agent-server/scripts/canary.mjs
+        env:
+          PLATFORM_CANARY_KEY: ${{ secrets.PLATFORM_CANARY_KEY }}
+          INCIDENTS_ISSUE: ${{ vars.PLATFORM_INCIDENTS_ISSUE }}
+          GITHUB_TOKEN: ${{ github.token }}
