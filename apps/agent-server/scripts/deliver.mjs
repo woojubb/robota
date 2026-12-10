@@ -71,6 +71,8 @@ const unknown = args.find(
   (arg) => !/^(--env=(staging|production)|--protocol-change|--live=[0-9a-f]{40})$/.test(arg),
 );
 if (unknown) throw new Error(`Unknown option ${unknown}`);
+if (new Set(args.map((arg) => arg.split('=')[0])).size !== args.length)
+  throw new Error('Give each option once');
 const name = /^--env=(staging|production)$/.exec(
   args.find((arg) => arg.startsWith('--env=')) ?? '',
 )?.[1];
