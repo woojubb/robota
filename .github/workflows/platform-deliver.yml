@@ -30,7 +30,7 @@ jobs:
         with:
           install: 'false'
       - run: pnpm install --frozen-lockfile --filter robota-agent-server...
-      - run: pnpm --filter robota-agent-server deliver --only=staging
+      - run: pnpm --filter robota-agent-server deliver --env=staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -50,7 +50,7 @@ jobs:
         with:
           install: 'false'
       - run: pnpm install --frozen-lockfile --filter robota-agent-server...
-      - run: pnpm --filter robota-agent-server deliver --only=production
+      - run: pnpm --filter robota-agent-server deliver --env=production
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
