@@ -1,40 +1,26 @@
 #!/usr/bin/env node
-// Delivers the checked-out commit to the hosted server: staging, a run through it, then production and a
-// run through it. Each deployment carries the commit in its message, so the commit live before is known
-// and is what to check out and deliver again to roll back. A change of the command protocol between the
-// live commit and this one stops the delivery, because executors still running the old protocol could not
-// settle the runs they hold; such a change needs a quiesced deploy (docs/README.md).
+// Delivers the checked-out commit to one environment of the hosted server, staging or production (staging
+// first), and runs a model turn through it. Each deployment carries the commit in its message, so the
+// commit live before is known and is what to check out and deliver again to roll back. A change of the
+// command protocol between the live commit and this one stops the delivery, because executors still
+// running the old protocol could not settle the runs they hold; such a change needs a quiesced deploy
+// (docs/README.md).
 //
 // Needs: a clean checkout, the owner's wrangler login or CLOUDFLARE_API_TOKEN, a Docker engine that builds
-// linux/amd64 images (DOCKER_CONTEXT), and each environment's operator token: OPERATOR_TOKEN (as CI
-// passes it, for the one environment `--only` names) or the environment's secrets file.
+// linux/amd64 images (DOCKER_CONTEXT), and the environment's operator token in OPERATOR_TOKEN.
 //
-//   node apps/agent-server/scripts/deliver.mjs [--only=staging|production] [--protocol-change] [--live=<sha>]
+//   node apps/agent-server/scripts/deliver.mjs --env=staging|production [--protocol-change] [--live=<sha>]
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { caller, checkRun } from './run-check.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
-const secretsDir =
-  process.env.ROBOTA_SERVER_SECRETS_DIR ?? join(homedir(), '.local/share/robota-agent-server');
-const TARGETS = [
-  {
-    name: 'staging',
-    flags: ['--env', 'staging'],
-    api: 'https://staging-api.robota.io',
-    secrets: 'cloudflare-staging-secrets.json',
-  },
-  {
-    name: 'production',
-    flags: [],
-    api: 'https://api.robota.io',
-    secrets: 'cloudflare-secrets.json',
-  },
-];
+const TARGETS = {
+  staging: { flags: ['--env', 'staging'], api: 'https://staging-api.robota.io' },
+  production: { flags: [], api: 'https://api.robota.io' },
+};
 const PROTOCOL_FILE = 'packages/agent-platform/src/contracts/internal.ts';
 
 const git = (...args) => execFileSync('git', args, { cwd: app, encoding: 'utf8' }).trim();
@@ -72,12 +58,7 @@ function liveCommit(target) {
 }
 
 /** A turn in the environment's smoke project, as its operator. */
-async function smoke(target) {
-  const token =
-    process.env.OPERATOR_TOKEN ??
-    String(JSON.parse(readFileSync(join(secretsDir, target.secrets), 'utf8')).OPERATOR_TOKENS)
-      .split(',')[0]
-      .trim();
+async function smoke(target, token) {
   const { projects } = await caller(target.api, token)('GET', '/v1/projects');
   const project =
     projects.find((candidate) => candidate.name === 'delivery-smoke') ??
@@ -85,48 +66,41 @@ async function smoke(target) {
   await checkRun({ api: target.api, token, runs: `/v1/projects/${project.id}/runs` });
 }
 
-const unknown = process.argv
-  .slice(2)
-  .find(
-    (arg) => !/^(--only=(staging|production)|--protocol-change|--live=[0-9a-f]{40})$/.test(arg),
-  );
+const args = process.argv.slice(2);
+const unknown = args.find(
+  (arg) => !/^(--env=(staging|production)|--protocol-change|--live=[0-9a-f]{40})$/.test(arg),
+);
 if (unknown) throw new Error(`Unknown option ${unknown}`);
-if (process.env.OPERATOR_TOKEN !== undefined && process.env.OPERATOR_TOKEN.trim() === '')
-  throw new Error('OPERATOR_TOKEN is empty');
+if (new Set(args.map((arg) => arg.split('=')[0])).size !== args.length)
+  throw new Error('Give each option once');
+const name = /^--env=(staging|production)$/.exec(
+  args.find((arg) => arg.startsWith('--env=')) ?? '',
+)?.[1];
+if (!name) throw new Error('Name the environment: --env=staging or --env=production');
+const target = { name, ...TARGETS[name] };
+const token = process.env.OPERATOR_TOKEN?.trim();
+if (!token) throw new Error(`Set OPERATOR_TOKEN to the ${name} operator token`);
 if (git('status', '--porcelain') !== '') throw new Error('Deliver from a clean checkout');
 const commit = git('rev-parse', 'HEAD');
 // The next delivery, possibly from CI's checkout, reads this commit's protocol version.
 if (!/^\s*origin\//m.test(git('branch', '--remotes', '--contains', commit)))
   throw new Error('Deliver a commit origin has; push it first');
-const only = /^--only=(staging|production)$/.exec(
-  process.argv.find((arg) => arg.startsWith('--only=')) ?? '',
-)?.[1];
-const targets = only ? TARGETS.filter((target) => target.name === only) : TARGETS;
-if (process.env.OPERATOR_TOKEN && targets.length !== 1)
-  throw new Error('OPERATOR_TOKEN names one environment; give --only=staging or --only=production');
 // Given after the quiesced steps in docs/README.md, which leave no run for an old executor to settle.
-const quiesced = process.argv.includes('--protocol-change');
+const quiesced = args.includes('--protocol-change');
 // The live commit as the operator checked it, used instead of what the deployments name: none may name
 // one (secret changes push it off the short list), or the one named may be missing from this checkout.
-const stated = /^--live=([0-9a-f]{40})$/.exec(
-  process.argv.find((arg) => arg.startsWith('--live=')) ?? '',
-)?.[1];
-if (stated && targets.length !== 1)
+const live =
+  /^--live=([0-9a-f]{40})$/.exec(args.find((arg) => arg.startsWith('--live=')) ?? '')?.[1] ??
+  liveCommit(target);
+console.log(`${name}: live ${live ?? 'unknown'}, delivering ${commit}`);
+if (!quiesced && !live)
   throw new Error(
-    "--live names one environment's commit; give --only=staging or --only=production",
+    `${name}: no deployment names the live commit; check it and rerun with --live=<sha>`,
   );
-for (const target of targets) {
-  const live = stated ?? liveCommit(target);
-  console.log(`${target.name}: live ${live ?? 'unknown'}, delivering ${commit}`);
-  if (!quiesced && !live)
-    throw new Error(
-      `${target.name}: no deployment names the live commit; check it and rerun with --live=<sha>`,
-    );
-  if (!quiesced && protocolAt(live) !== protocolAt(commit))
-    throw new Error(
-      `${target.name}: the command protocol changed since ${live}; deliver it quiesced (docs/README.md)`,
-    );
-  wrangler(['deploy', ...target.flags, '--message', `commit ${commit}`]);
-  await smoke(target);
-  console.log(`${target.name}: ${commit} delivered, a run succeeded`);
-}
+if (!quiesced && protocolAt(live) !== protocolAt(commit))
+  throw new Error(
+    `${name}: the command protocol changed since ${live}; deliver it quiesced (docs/README.md)`,
+  );
+wrangler(['deploy', ...target.flags, '--message', `commit ${commit}`]);
+await smoke(target, token);
+console.log(`${name}: ${commit} delivered, a run succeeded`);

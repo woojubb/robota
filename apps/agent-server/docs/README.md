@@ -30,17 +30,21 @@ Staging (`--env staging`) is the same server on `staging-api.robota.io` and `sta
 
 - A Cloudflare credential for the account: the owner's `wrangler login`, or `CLOUDFLARE_API_TOKEN`.
 - A Docker engine that builds `linux/amd64` images. If the default engine cannot, select one with `DOCKER_CONTEXT`.
-- The secrets files of both environments (below).
+- The environment's operator token in `OPERATOR_TOKEN`; the owner keeps it with the other secrets (below).
 
-**Deliver** from a clean checkout of the commit to ship, pushed to origin:
+**Deliver** from a clean checkout of the commit to ship, pushed to origin, staging first:
 
 ```bash
-pnpm --filter robota-agent-server deliver
+OPERATOR_TOKEN=<staging operator token> pnpm --filter robota-agent-server deliver --env=staging
 ```
 
-The script pins the wrangler version, deploys staging, runs a model turn there as the operator, then does the same for production. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Only the last ten deployments are listed, and secret changes count; when none of them names a commit, or the one named is not in the checkout, the script stops, and after checking the live commit you state it with `--live=<sha>` together with `--only` for that environment. Rolling back only the Worker in the dashboard does not revert the container image. `--only=staging` or `--only=production` delivers one environment.
+```bash
+OPERATOR_TOKEN=<production operator token> pnpm --filter robota-agent-server deliver --env=production
+```
 
-Every commit on `main` is delivered this way by the `Platform delivery` workflow: a staging job, then a production job that runs only if staging's turn succeeded. Each job uses its GitHub environment's `CLOUDFLARE_API_TOKEN` (a token limited to this account's Workers scripts and containers, account settings read, and Workers routes on `robota.io`) and `OPERATOR_TOKEN`; both environments deploy from `main` only. To undo from CI, revert the commit on `main`; a revert across a protocol change, or a delivery whose live commit no listed deployment names, needs a local `deliver` with `--protocol-change` or `--live`.
+The script pins the wrangler version, deploys the environment, and runs a model turn there as the operator. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Only the last ten deployments are listed, and secret changes count; when none of them names a commit, or the one named is not in the checkout, the script stops, and after checking the live commit you state it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image.
+
+Every commit on `main` is delivered this way by the `Platform delivery` workflow: a staging job, then a production job that runs only if staging's turn succeeded. Each job uses its GitHub environment's `CLOUDFLARE_API_TOKEN` (a token limited to this account's Workers scripts and containers, account settings read, and Workers routes on `robota.io`) and `OPERATOR_TOKEN`; both environments deploy from `main` only. To undo from CI, revert the commit on `main`; a revert across a protocol change, or a delivery whose live commit no listed deployment names, needs a local `deliver` with `--protocol-change` or `--live`. While a release freezes `main`, nothing lands there, not even a revert, because a release publishes only the commit `main` points at; production is then undone by delivering its previous live commit locally.
 
 A deploy does three things:
 
@@ -64,7 +68,7 @@ Plain variables are in `wrangler.jsonc` (`vars`): `MODELS`, `PROVIDER_BASE_URL`,
 
 Sign-up is closed on the hosted server. An operator token or an admin account creates each account with `POST /v1/accounts`, and the person changes the password after signing in.
 
-Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-only, and the owner keeps the only readable copy outside Cloudflare in `~/.local/share/robota-agent-server/cloudflare-secrets.json`.
+Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-only, and the owner keeps the only readable copy outside Cloudflare in their secret manager.
 
 | Secret             | What it is                                                                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -72,7 +76,7 @@ Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-o
 | `GATEWAY_TOKEN`    | The token the gateway presents to the data host.                                                                                           |
 | `EXECUTOR_TOKEN`   | The token the executor presents to the data host.                                                                                          |
 | `DISPATCH_TOKEN`   | The token the gateway presents to the executor.                                                                                            |
-| `PROVIDER_API_KEY` | The model provider key.                                                                                                                    |
+| `PROVIDER_API_KEY` | The model provider key. The provider caps its spend each month, so a runaway stops there.                                                  |
 | `SESSION_SECRET`   | Signs console sessions; at least 32 characters.                                                                                            |
 | `CONNECTION_KEYS`  | The keyring that seals connection and webhook secrets (`id:base64key`, comma-separated). The last key seals. See below for retiring a key. |
 
