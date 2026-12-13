@@ -45,7 +45,8 @@ pending state, never an unbounded runner wait.
 
 Before tagging, check every prerequisite that could force a second pass: each package's trusted publisher
 (`npm view <package> _npmUser` names GitHub Actions), the npm login when a first publication is needed, the version
-plan read from `pnpm run version`, and installed-CLI acceptance on the release branch head. From the tags until the
+plan read from `pnpm run version`, for each package whose changesets remove or rename an export its
+`publish-packages.sh --dry-run`, and installed-CLI acceptance, both on the release branch head. From the tags until the
 last publish, main is frozen: no promotion or merge to main, because `publish.yml` requires the tag, the workflow
 SHA and main to be one commit; tell every session when the tags are pushed.
 

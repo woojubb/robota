@@ -133,6 +133,10 @@ and coordinated changes can be checked against packed SDK artifacts in an isolat
 - **No fallback for required capabilities** — Terminal failures stay terminal.
 - **Platform-neutral libraries** — A library's main entry runs wherever its consumer runs; host
   code sits behind a Node-only subpath and is injected (see Runtime platforms).
+- **Releases are consistent with themselves** — A change deletes what it replaces: no deprecated
+  alias, shim or staged removal, and no release is held to the exports of the one before it. An SDK
+  publication is refused only when a maintained dependent that does not ship with it (a published
+  sibling, or an artifact a product pins from outside the workspace) imports something it removed.
 
 ## Runtime platforms
 
