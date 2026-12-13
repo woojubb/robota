@@ -140,13 +140,18 @@ describe('Groq on-demand Chat Completions list price', () => {
     { extraBody: { compound_custom: {} } },
     { message: { executed_tools: [{ type: 'search' }] } },
     { responseUsage: { ...usage, prompt_tokens_details: undefined } },
-    { responseUsage: { ...usage, prompt_tokens_details: { cached_tokens: promptTokens + 1 } } },
     { responseUsage: { ...usage, prompt_tokens_details: { cached_tokens: '600' } } },
   ];
   it.each(unpricedRoutesAndUsage)('keeps the shared slug unpriced for unverified route or usage (%j)', async (options) => {
     const { provider } = createProvider(options);
-    // Unpriced either as an attested call without an estimate or as usage that is not complete.
-    expect(verifiedProviderCallUsage(await provider.chat(messages)).estimatedCostUsd ?? null).toBeNull();
+    expect(verifiedProviderCallUsage(await provider.chat(messages))).toMatchObject({ estimatedCostUsd: null });
+  });
+
+  it('reports usage whose cached tokens exceed the prompt as partial, so nothing can price it', async () => {
+    const { provider } = createProvider({
+      responseUsage: { ...usage, prompt_tokens_details: { cached_tokens: promptTokens + 1 } },
+    });
+    expect(verifiedProviderCallUsage(await provider.chat(messages))).toEqual({ provenance: 'partial' });
   });
 
   it.each(['standard', 'native'] as const)('settles the %s terminal usage in streamed chat and the iterator', async (streamUsage) => {
