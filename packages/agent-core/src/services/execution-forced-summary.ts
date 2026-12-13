@@ -2,6 +2,7 @@ import { announceAppend, observeExecutionCleanup } from './execution-event-helpe
 import { captureExecutionCheckpoint } from './execution-checkpoint';
 import { callJournaledProvider } from './execution-journal';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
+import { ExecutionRefusedError } from '../utils/execution-refused-error';
 import { callProviderWithIdleTimeout } from './execution-round-provider';
 import { PROVIDER_CALL_EVENTS, PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
 import {
@@ -166,7 +167,7 @@ export async function forceSummaryCall(
     let providerOutcome: 'success' | 'failure' | 'interrupted' = 'failure';
     let forceResponse: TUniversalMessage | undefined;
     let settlement: IProviderCallSettlement | undefined;
-    let journalFailure: ExecutionJournalError | undefined;
+    let journalFailure: ExecutionJournalError | ExecutionRefusedError | undefined;
     try {
       forceResponse = await callProviderWithIdleTimeout(
         (messages, options) =>
@@ -217,7 +218,8 @@ export async function forceSummaryCall(
       );
       providerOutcome = 'success';
     } catch (error) {
-      if (error instanceof ExecutionJournalError) journalFailure = error;
+      if (error instanceof ExecutionJournalError || error instanceof ExecutionRefusedError)
+        journalFailure = error;
       else if (isAbortFailure(error, fullContext.signal)) providerOutcome = 'interrupted';
       throw error;
     } finally {
@@ -288,7 +290,8 @@ export async function forceSummaryCall(
       round: roundState.currentRound,
     });
   } catch (forceErr) {
-    if (forceErr instanceof ExecutionJournalError) throw forceErr;
+    if (forceErr instanceof ExecutionJournalError || forceErr instanceof ExecutionRefusedError)
+      throw forceErr;
     // The summary is already the turn's answer; only announcing it failed.
     if (committed) {
       logger.warn('Forced summary announcement failed', {

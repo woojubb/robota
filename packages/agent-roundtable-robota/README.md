@@ -297,7 +297,7 @@ await agent.run(prompt, { signal: execOptions.signal, executionJournal: metered 
 ```
 
 Every `model-request` record is admitted through `services.admitModelCall` before it reaches the
-inner journal — a rejected admission stops the call before it is dispatched — and every
+inner journal — a rejected admission stops the call before it is dispatched, and a limit or unbounded-call rejection reaches the run as an `ExecutionRefusedError` carrying its code — and every
 `model-response`/`model-failure`/`model-cache-hit` is reported through `services.recordUsage` once
 it settles. A `Session`-backed, checkpoint-resumable journal uses `meterRecoverableJournal` from
 `@robota-sdk/agent-roundtable-robota/session` instead, which adds a passed-through `read`.

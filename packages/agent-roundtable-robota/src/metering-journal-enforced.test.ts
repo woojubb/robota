@@ -127,7 +127,7 @@ describe('meterJournal with enforcement', () => {
     const { inner } = innerJournal();
     await expect(
       meterJournal(inner, svc, enforcement).append(modelRequest(options)),
-    ).rejects.toMatchObject({ code: 'unbounded-call' });
+    ).rejects.toMatchObject({ code: 'EXECUTION_REFUSED', refusal: { code: 'unbounded-call' } });
     expect(svc.admitModelCall).not.toHaveBeenCalled();
     expect(inner.append).not.toHaveBeenCalled();
   });
@@ -145,13 +145,13 @@ describe('meterJournal with enforcement', () => {
     } as TUniversalMessage;
     await expect(
       meterJournal(inner, svc, enforcement).append(modelRequest({ maxTokens: 5 }, [image])),
-    ).rejects.toMatchObject({ code: 'unbounded-call' });
+    ).rejects.toMatchObject({ code: 'EXECUTION_REFUSED', refusal: { code: 'unbounded-call' } });
     await expect(
       meterJournal(inner, svc, {
         ...enforcement,
         requestOverheadTokens: Number.MAX_SAFE_INTEGER,
       }).append(modelRequest({ maxTokens: 5 })),
-    ).rejects.toMatchObject({ code: 'unbounded-call' });
+    ).rejects.toMatchObject({ code: 'EXECUTION_REFUSED', refusal: { code: 'unbounded-call' } });
     expect(svc.admitModelCall).not.toHaveBeenCalled();
     expect(inner.append).not.toHaveBeenCalled();
   });
@@ -161,7 +161,8 @@ describe('meterJournal with enforcement', () => {
     const { inner, appended } = innerJournal();
     const metered = meterJournal(inner, svc, enforcement);
     await expect(metered.append(toolEffect('mystery'))).rejects.toMatchObject({
-      code: 'unbounded-call',
+      code: 'EXECUTION_REFUSED',
+      refusal: { code: 'unbounded-call' },
       message: expect.stringContaining('mystery'),
     });
     expect(appended).toHaveLength(0);
@@ -253,7 +254,8 @@ describe('meterJournal with enforcement', () => {
     await metered.append(modelRequest({ maxTokens: 9 }));
     expect(svc.admitted[0]?.bound?.maxOutputTokens).toBe(9);
     await expect(metered.append(modelRequest({}))).rejects.toMatchObject({
-      code: 'unbounded-call',
+      code: 'EXECUTION_REFUSED',
+      refusal: { code: 'unbounded-call' },
     });
     expect(await metered.read('exec-1')).toBe(appended);
   });

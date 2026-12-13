@@ -1,4 +1,8 @@
-import { collectAssistantUsageMetadata, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import {
+  collectAssistantUsageMetadata,
+  ExecutionRefusedError,
+  verifiedProviderCallUsage,
+} from '@robota-sdk/agent-core';
 import type {
   IExecutionJournal,
   IRecoverableExecutionJournal,
@@ -141,6 +145,28 @@ export function effectReport(callId: string, tokens: number, succeeded: boolean)
   };
 }
 
+/** The rejections that mean the host declined the call or effect, not that something broke. */
+const REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'budget-limit',
+  'model-call-limit',
+  'unbounded-call',
+]);
+
+/**
+ * Runs the checks that announce a boundary; a limit or unbounded-call rejection from them becomes a
+ * refusal that ends the run, while any other failure stays an ordinary journal failure.
+ */
+async function refusing<T>(boundary: () => Promise<T> | T): Promise<T> {
+  try {
+    return await boundary();
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    if (error instanceof Error && typeof code === 'string' && REFUSAL_CODES.has(code))
+      throw new ExecutionRefusedError({ code, message: error.message }, { cause: error });
+    throw error;
+  }
+}
+
 /**
  * The metering behaviour shared by `meterJournal` and `meterRecoverableJournal`.
  *
@@ -166,36 +192,40 @@ async function meteredAppend(
       'An enforced runtime cannot take a managed frame: its calls are not bounded by a request',
     );
   if (enforcement && record.kind === 'tool-effect-start') {
-    if (!isDeclaredTool(enforcement, record.toolName))
-      throw new RuntimeParticipantError(
-        'unbounded-call',
-        `An enforced runtime must declare every tool free or paid: ${record.toolName}`,
-      );
-    const tokens = enforcement.paidTools.get(record.toolName);
-    if (tokens !== undefined) {
-      // Admitted before the start record reaches the inner journal, so a refusal means the effect
-      // never starts. A denied approval writes no start record and so is never charged.
-      const callId = await effectCalls.claim(record);
-      await services.admitToolEffect({ callId, toolName: record.toolName, tokens });
-      started.set(record.actionId, { callId, tokens });
-    }
+    await refusing(async () => {
+      if (!isDeclaredTool(enforcement, record.toolName))
+        throw new RuntimeParticipantError(
+          'unbounded-call',
+          `An enforced runtime must declare every tool free or paid: ${record.toolName}`,
+        );
+      const tokens = enforcement.paidTools.get(record.toolName);
+      if (tokens !== undefined) {
+        // Admitted before the start record reaches the inner journal, so a refusal means the effect
+        // never starts. A denied approval writes no start record and so is never charged.
+        const callId = await effectCalls.claim(record);
+        await services.admitToolEffect({ callId, toolName: record.toolName, tokens });
+        started.set(record.actionId, { callId, tokens });
+      }
+    });
     await inner.append(record);
     return;
   }
   if (record.kind === 'model-request') {
-    if (enforcement && record.callId.startsWith(TOOL_EFFECT_CALL_PREFIX))
-      throw new RuntimeParticipantError(
-        'unbounded-call',
-        'An enforced runtime reserves the tool-effect call id prefix for paid tool effects',
-      );
-    // The bound is taken before the inner journal or admission, so a request whose bound cannot be
-    // established is refused before anything is recorded or sent.
-    const bound = enforcement ? requestBound(record, enforcement) : undefined;
-    await services.admitModelCall({
-      callId: record.callId,
-      providerId: record.providerId,
-      modelId: record.modelId,
-      ...(bound ? { bound } : {}),
+    await refusing(async () => {
+      if (enforcement && record.callId.startsWith(TOOL_EFFECT_CALL_PREFIX))
+        throw new RuntimeParticipantError(
+          'unbounded-call',
+          'An enforced runtime reserves the tool-effect call id prefix for paid tool effects',
+        );
+      // The bound is taken before the inner journal or admission, so a request whose bound cannot be
+      // established is refused before anything is recorded or sent.
+      const bound = enforcement ? requestBound(record, enforcement) : undefined;
+      await services.admitModelCall({
+        callId: record.callId,
+        providerId: record.providerId,
+        modelId: record.modelId,
+        ...(bound ? { bound } : {}),
+      });
     });
     await inner.append(record);
     return;

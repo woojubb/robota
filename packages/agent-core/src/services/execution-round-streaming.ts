@@ -10,6 +10,7 @@ import { resolveProviderCallTraceContext } from './execution-trace-context';
 import { PROVIDER_CALL_EVENTS, PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
 import { moveModelRoute, openModelRoute, routeModel, routeProvider } from './execution-model-route';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
+import { ExecutionRefusedError } from '../utils/execution-refused-error';
 import type { IExecutionRoundCheckpoint } from '../interfaces/execution-journal';
 
 import type { IAssembledProviderRequest } from './execution-round-provider';
@@ -116,7 +117,7 @@ export async function callRoundProviderWithEvents(
     disposition: 'preflight-refused',
   };
   let settlement: IProviderCallSettlement | undefined;
-  let journalFailure: ExecutionJournalError | undefined;
+  let journalFailure: ExecutionJournalError | ExecutionRefusedError | undefined;
   let outcome: 'success' | 'failure' | 'interrupted' = 'failure';
   let assembled: IAssembledProviderRequest | undefined;
   const announceRequest = (request: IAssembledProviderRequest): void => {
@@ -294,7 +295,10 @@ export async function callRoundProviderWithEvents(
     outcome = 'success';
     return response;
   } catch (providerError) {
-    if (providerError instanceof ExecutionJournalError) {
+    if (
+      providerError instanceof ExecutionJournalError ||
+      providerError instanceof ExecutionRefusedError
+    ) {
       journalFailure = providerError;
       conversationStore.discardPending();
       throw providerError;

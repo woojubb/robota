@@ -13,6 +13,7 @@ import type { TUniversalMessage } from '../interfaces/messages';
 import type { IChatOptions } from '../interfaces/provider';
 import { createAbortError } from '../utils/abort-classification';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
+import { ExecutionRefusedError } from '../utils/execution-refused-error';
 
 type TProviderChat = (
   messages: TUniversalMessage[],
@@ -121,7 +122,8 @@ export async function callProviderWithIdleTimeout(
         () => {},
         (error: unknown) => {
           // Cancellation must not turn failed persistence into a successful interrupted result.
-          if (error instanceof ExecutionJournalError) throw error;
+          if (error instanceof ExecutionJournalError || error instanceof ExecutionRefusedError)
+            throw error;
         },
       );
   }
