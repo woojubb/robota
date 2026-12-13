@@ -150,7 +150,8 @@ describe('focus input filter', () => {
       const again = proxy.deferInput();
       source.emit('data', Buffer.from('d'));
       await settle();
-      expect(chunks.length).toBeLessThan(3);
+      // The first hand-over step ran before the new wait; every later step sees it.
+      expect(text(chunks)).toEqual(['a']);
 
       again();
       await arrives(chunks, ['a', 'b', 'c', 'd']);

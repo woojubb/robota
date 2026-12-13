@@ -1,8 +1,8 @@
 /**
  * Keys and pastes are listened for through `key-input.ts` only.
  *
- * Ink's own `useInput` and `usePaste` attach a listener after the frame that shows its component, so a
- * surface that used them directly would miss the key typed at its first frame. The wrappers in
+ * Ink's own `useInput` and `usePaste` attach a listener in a pass after the commit that shows its
+ * component, so a surface that used them directly would miss the key typed at its first frame. The wrappers in
  * `key-input.ts` close that gap, and this scan fails on any other source file that takes the Ink hooks,
  * by name or with the whole module. Comments are removed first, so a word or a quote in one neither
  * hides an import nor names an innocent file. A dynamic import is lint's to refuse. Precedent:
