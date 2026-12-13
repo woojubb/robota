@@ -1,4 +1,4 @@
-import type { IExecutor, TProviderOptionValueBase } from '@robota-sdk/agent-core';
+import type { IExecutor, TProviderOptionValueBase, TStatedModels } from '@robota-sdk/agent-core';
 
 /**
  * Valid provider option value types
@@ -10,6 +10,7 @@ export type TGeminiProviderOptionValue =
   | undefined
   | null
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TGeminiProviderOptionValue[]
   | { [key: string]: TGeminiProviderOptionValue };
@@ -36,6 +37,12 @@ export interface IGeminiProviderOptions {
    * Additional provider-specific options
    */
   [key: string]: TGeminiProviderOptionValue;
+
+  /**
+   * Limits and prices stated for models, by model ID. A stated member wins over the vendor's table, and a
+   * model the table does not list is described only by what is stated here.
+   */
+  models?: TStatedModels;
 
   /** Google AI API key */
   apiKey: string;

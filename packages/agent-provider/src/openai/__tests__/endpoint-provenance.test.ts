@@ -20,7 +20,7 @@ import {
 import OpenAI from 'openai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { OPENAI_MODEL_EFFORT_TABLE } from '../model-effort-table';
+import { OPENAI_TABLES } from '../models';
 import { OpenAIProvider } from '../provider';
 
 import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
@@ -55,9 +55,7 @@ describe('OpenAI native effort endpoint', () => {
 
   it('offers the verified table on the SDK default endpoint for Responses only', () => {
     vi.stubEnv('OPENAI_BASE_URL', undefined);
-    expect(new OpenAIProvider({ apiKey: 'test-key' }).effortTable()).toBe(
-      OPENAI_MODEL_EFFORT_TABLE,
-    );
+    expect(new OpenAIProvider({ apiKey: 'test-key' }).effortTable()).toBe(OPENAI_TABLES.effort);
     const chatCompletions = new OpenAIProvider({
       apiKey: 'test-key',
       apiSurface: 'chat-completions',

@@ -17,8 +17,8 @@ import {
   chatWithOpenAIChatCompletions,
 } from './chat-completions-chat';
 import { servesOpenAIEndpoint } from './endpoint';
-import { OPENAI_MODEL_EFFORT_TABLE } from './model-effort-table';
 import { registerOpenAIModelPrices } from './model-prices.js';
+import { OPENAI_TABLES } from './models.js';
 import {
   assertParallelToolCallsExecutor,
   parseOpenAIParallelToolCalls,
@@ -35,6 +35,8 @@ import type {
   IAssistantMessage,
   IProviderCapabilities,
   IProviderModelEffortTable,
+  IProviderModelLimitsTable,
+  IProviderModelPriceTable,
   IProviderNativeWebToolCapability,
   IToolSchemaProjectionProfile,
   TTextDeltaCallback,
@@ -72,7 +74,7 @@ export class OpenAIProvider extends AbstractAIProvider {
   onTextDelta?: TTextDeltaCallback;
 
   constructor(options: IOpenAIProviderOptions) {
-    super(options.logger || SilentLogger);
+    super(options.logger || SilentLogger, options.models);
     registerOpenAIModelPrices();
     this.options = options;
     this.parallelToolCalls = parseOpenAIParallelToolCalls(
@@ -281,8 +283,24 @@ export class OpenAIProvider extends AbstractAIProvider {
 
   override effortTable(): IProviderModelEffortTable | undefined {
     return this.apiSurface === 'responses' && this.servesVendorEndpoint()
-      ? OPENAI_MODEL_EFFORT_TABLE
+      ? OPENAI_TABLES.effort
       : undefined;
+  }
+
+  /** Facts the vendor published are the model's own, so they answer on any endpoint. */
+  protected override limitsTable(): IProviderModelLimitsTable | undefined {
+    return OPENAI_TABLES.limits;
+  }
+
+  /** The table is the standard tier's list price: a selected service tier has no price here. */
+  protected override priceTable(): IProviderModelPriceTable | undefined {
+    return this.selectsNonStandardServiceTier() ? undefined : OPENAI_TABLES.price;
+  }
+
+  /** The tier is chosen through the extra request body; unset, null and `default` are the standard tier. */
+  private selectsNonStandardServiceTier(): boolean {
+    const tier = this.extraBody?.['service_tier'];
+    return tier !== undefined && tier !== null && tier !== 'default';
   }
 
   private resolveEffortOptions(options: IChatOptions | undefined): IChatOptions | undefined {

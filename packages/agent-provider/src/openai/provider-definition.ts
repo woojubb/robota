@@ -1,4 +1,4 @@
-import { readNativeWebSearchOption } from '@robota-sdk/agent-core';
+import { readNativeWebSearchOption, readStatedModelsOption } from '@robota-sdk/agent-core';
 import { parseExtraBody, probeOpenAICompatibleProfile } from '../openai-compatible/index';
 
 import { registerOpenAIModelPrices } from './model-prices.js';
@@ -75,6 +75,7 @@ export function createOpenAIProviderDefinition(): IProviderDefinition {
       const extraBody = parseExtraBody(config.options?.extraBody);
       const apiSurface = readApiSurface(config.options);
       const webSearch = readNativeWebSearchOption('openai', config.options);
+      const models = readStatedModelsOption('openai', config.options);
       if (webSearch && !runsOpenAIHostedTools(config)) {
         throw new Error(
           "Provider openai profile uses an OpenAI-compatible endpoint or Chat Completions; hosted web search runs only on OpenAI's own Responses API. Connect an MCP server that offers web search.",
@@ -90,6 +91,7 @@ export function createOpenAIProviderDefinition(): IProviderDefinition {
         ...(webSearch && { nativeWebTools: { webSearch: true } }),
         ...(config.options?.durableOperations === true && { durableOperations: true }),
         defaultModel: config.model,
+        ...(models !== undefined && { models }),
       });
     },
   };
