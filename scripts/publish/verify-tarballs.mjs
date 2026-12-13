@@ -20,8 +20,8 @@
  * - `./package.json` is exported (a strict `exports` map otherwise hides it from
  *   `require('<package>/package.json')`), and the package's README.md (npm's package page) and
  *   CHANGELOG.md ship with it.
- * - SDK publication keeps the named Node ESM and TypeScript exports of the previous compatible
- *   npm release and checks imports in each latest maintained published consumer in range.
+ * - SDK publication follows ARCHITECTURE.md "Releases are consistent with themselves", through the
+ *   release rule in `release-consistency.mjs`.
  *
  * Usage: node scripts/publish/verify-tarballs.mjs <directory-with-tgz-files>
  */
@@ -32,8 +32,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { listWorkspacePackageDirs } from '../harness/workspace-packages.mjs';
-import { publishedCompatibilityProblems } from './public-api-compat.mjs';
-import { publishedConsumerProblems } from './published-consumers.mjs';
+import {
+  npmReleaseRegistry,
+  readReleaseWorkspace,
+  releaseConsistency,
+} from './release-consistency.mjs';
 
 function declaredPaths(manifest) {
   const paths = [];
@@ -184,7 +187,8 @@ function runTool(name, tarball, extraArgs = []) {
   }
 }
 
-export async function verifyTarball(tarball, { comparePublished = false } = {}) {
+/** `release` holds the release rule's ports, `{ registry, workspace }`, for an SDK publication. */
+export async function verifyTarball(tarball, release) {
   const files = new Set(
     execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
       .split('\n')
@@ -210,11 +214,16 @@ export async function verifyTarball(tarball, { comparePublished = false } = {}) 
   if (!NODE_FLOOR || manifest.engines?.node !== NODE_FLOOR)
     problems.push(`declares engines.node ${manifest.engines?.node ?? '(none)'}, not ${NODE_FLOOR}`);
   problems.push(...requireProblems(tarball, manifest));
-  if (comparePublished && problems.length === 0)
-    problems.push(...publishedCompatibilityProblems(tarball, manifest));
-  if (comparePublished && problems.length === 0)
-    problems.push(...await publishedConsumerProblems(tarball, manifest));
-  return { name: manifest.name, problems };
+  const notes = [];
+  if (release && problems.length === 0) {
+    const result = await releaseConsistency(tarball, manifest, release.registry, release.workspace);
+    problems.push(...result.problems);
+    for (const { name, version, latest } of result.shipsAfter)
+      notes.push(`${name}@${version} ships in this release after it (registry latest ${latest})`);
+    for (const { name, version, pinnedBy } of result.notAdmitting)
+      notes.push(`${name}@${version}, pinned by ${pinnedBy.join(', ')}, does not admit it`);
+  }
+  return { name: manifest.name, problems, notes };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
@@ -224,11 +233,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
     process.exit(1);
   }
   const tarballs = readdirSync(directory).filter((file) => file.endsWith('.tgz'));
+  const sdk = process.env.RELEASE_COMPONENT === 'sdk';
+  const scope = process.env.PRODUCT_PACKAGE_SCOPE;
+  const registry = process.env.PROJECT_NPM_REGISTRY_URL;
+  if (sdk && (!scope || !registry?.startsWith('https://'))) {
+    process.stderr.write(
+      'SDK publication requires PRODUCT_PACKAGE_SCOPE and an HTTPS PROJECT_NPM_REGISTRY_URL.\n',
+    );
+    process.exit(1);
+  }
+  const release = sdk
+    ? { registry: npmReleaseRegistry(registry), workspace: readReleaseWorkspace(ROOT, scope) }
+    : undefined;
   let failed = 0;
   for (const file of tarballs) {
-    const { name, problems } = await verifyTarball(path.join(directory, file), {
-      comparePublished: process.env.RELEASE_COMPONENT === 'sdk',
-    });
+    const { name, problems, notes } = await verifyTarball(path.join(directory, file), release);
+    for (const note of notes) process.stdout.write(`ℹ️  ${name}: ${note}\n`);
     for (const problem of problems) process.stderr.write(`❌ ${name}: ${problem}\n`);
     if (problems.length) failed += 1;
   }
