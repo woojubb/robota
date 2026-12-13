@@ -3,6 +3,8 @@ import { createManagedToolExecutor } from './execution-managed-host';
 import { appendExecutionRecord } from './execution-journal';
 import { finalizeExecution } from './execution-pipeline';
 import { initializeConversationStore } from './execution-service-helpers';
+import { collectCommittedUsageMetadata, providerUsageMetadata } from './execution-usage';
+import type { ICommittedUsageMetadata } from './execution-usage';
 import { userMessageMetadata } from './execution-user-message';
 import { callPluginHook, type TPluginWithHooks } from './plugin-hook-dispatcher';
 import { pluginRunIdentity } from './plugin-provider-cost';
@@ -22,7 +24,7 @@ import type {
   TManagedTurnResult,
 } from '../interfaces/managed-provider';
 import type { IToolManager } from '../interfaces/manager';
-import type { TUniversalMessage } from '../interfaces/messages';
+import type { IAssistantMessage, TUniversalMessage } from '../interfaces/messages';
 import type { ITokenUsageWithPromptCache } from '../interfaces/provider';
 import type { TMetadata } from '../interfaces/types';
 import type { ConversationHistory } from '../managers/conversation-history-manager';
@@ -171,6 +173,7 @@ function checkedUsage(value: ITokenUsageWithPromptCache): ITokenUsageWithPromptC
     usage.promptTokens < 0 ||
     !Number.isSafeInteger(usage.completionTokens) ||
     usage.completionTokens < 0 ||
+    !Number.isSafeInteger(usage.totalTokens) ||
     usage.totalTokens !== usage.promptTokens + usage.completionTokens ||
     invalidCacheCount(usage.cacheReadTokens) ||
     invalidCacheCount(usage.cacheWriteTokens) ||
@@ -178,6 +181,28 @@ function checkedUsage(value: ITokenUsageWithPromptCache): ITokenUsageWithPromptC
   )
     throw unavailable('Managed provider emitted invalid usage');
   return usage;
+}
+
+/** A report counts once it has tokens or names a cache portion; an all-zero one carries nothing. */
+function reported(
+  usage: ITokenUsageWithPromptCache | undefined,
+): ITokenUsageWithPromptCache | undefined {
+  return usage !== undefined &&
+    (usage.totalTokens > 0 ||
+      usage.cacheReadTokens !== undefined ||
+      usage.cacheWriteTokens !== undefined)
+    ? usage
+    : undefined;
+}
+
+/** A reply commits only its own native request's usage, by the rule every assistant commit uses. */
+function requestUsage(
+  reply: IAssistantMessage,
+  usage: ITokenUsageWithPromptCache | undefined,
+): ICommittedUsageMetadata {
+  return collectCommittedUsageMetadata(
+    usage === undefined ? reply : { ...reply, metadata: providerUsageMetadata(usage) },
+  );
 }
 
 /** Execute a fresh managed turn under the Session claim and its recoverable host journal. */
@@ -312,6 +337,10 @@ export async function executeManagedRun(input: {
     const controller = new AbortController();
     const turnSignal = context.signal!;
     const signal = AbortSignal.any([turnSignal, controller.signal]);
+    // Each native request's usage, by the identity of the frame or reply it produced.
+    const usageByFrame = new Map<string, ITokenUsageWithPromptCache>();
+    // A frame's usage precedes its submission; the executor journals the frame with that report.
+    const submittedFrames = new Set<string>();
     const currentExecutor = createManagedToolExecutor({
       journal,
       store,
@@ -321,7 +350,10 @@ export async function executeManagedRun(input: {
       tools: projectedTools,
       state: roundState,
       deps: { toolExecutionService, plugins, logger, eventEmitter },
-      usageEventsOnly: true,
+      claimFrameUsage: (frameId) => {
+        submittedFrames.add(frameId);
+        return reported(usageByFrame.get(frameId));
+      },
       earlierFrameIds: context.managedTurn!.binding.frameIds,
     });
     executor = currentExecutor;
@@ -330,12 +362,6 @@ export async function executeManagedRun(input: {
     let closed = false;
     let attemptedTools = false;
     let attestedFailure: { messageId: string; error: Error } | undefined;
-    let usage: ITokenUsageWithPromptCache = {
-      promptTokens: 0,
-      completionTokens: 0,
-      totalTokens: 0,
-    };
-    const usageByFrame = new Map<string, ITokenUsageWithPromptCache>();
     const latch = (error: unknown): void => {
       if (!hostFailed) {
         hostFailed = true;
@@ -361,6 +387,8 @@ export async function executeManagedRun(input: {
           context.onThinkingDelta?.(saved.text);
         else if (saved.kind === 'usage') {
           const value = checkedUsage(saved.usage);
+          if (submittedFrames.has(saved.frameId))
+            throw unavailable('Managed provider reported usage for a frame it already submitted');
           const previous = usageByFrame.get(saved.frameId);
           if (previous) {
             if (
@@ -370,28 +398,10 @@ export async function executeManagedRun(input: {
               previous.cacheReadTokens !== value.cacheReadTokens ||
               previous.cacheWriteTokens !== value.cacheWriteTokens
             )
-              throw unavailable('Managed frame usage changed after settlement');
+              throw unavailable('Managed frame usage changed between two reports');
             return;
           }
           usageByFrame.set(saved.frameId, value);
-          usage = {
-            ...usage,
-            promptTokens: usage.promptTokens + value.promptTokens,
-            completionTokens: usage.completionTokens + value.completionTokens,
-            totalTokens: usage.totalTokens + value.totalTokens,
-            ...(value.cacheReadTokens !== undefined && {
-              cacheReadTokens: (usage.cacheReadTokens ?? 0) + value.cacheReadTokens,
-            }),
-            ...(value.cacheWriteTokens !== undefined && {
-              cacheWriteTokens: (usage.cacheWriteTokens ?? 0) + value.cacheWriteTokens,
-            }),
-          };
-          if (
-            !Number.isSafeInteger(usage.promptTokens) ||
-            !Number.isSafeInteger(usage.completionTokens) ||
-            !Number.isSafeInteger(usage.totalTokens)
-          )
-            throw unavailable('Managed provider usage exceeded the supported range');
           // These native usage events do not attest the settled model or its billing terms.
           if (plugins.some((plugin) => plugin.afterProviderCallCost))
             await callPluginHook(plugins, 'afterProviderCallCost', {
@@ -501,13 +511,21 @@ export async function executeManagedRun(input: {
             'Managed interrupted reply reused a committed message identity',
           );
         const indexBeforePartial = store.getMessages().length;
-        store.addMessage({
+        const cutOff: IAssistantMessage = {
           id: partial.id,
           role: 'assistant',
           content: partial.content,
           timestamp: new Date(),
           state: 'interrupted',
-          metadata: { executionId, providerId: provider.name, modelId: selected.model },
+        };
+        store.addMessage({
+          ...cutOff,
+          metadata: {
+            executionId,
+            providerId: provider.name,
+            modelId: selected.model,
+            ...requestUsage(cutOff, reported(usageByFrame.get(partial.id))),
+          },
         });
         const savedPartial = store.getMessages().at(-1)!;
         context.onExecutionEvent?.('history_mutation', {
@@ -555,17 +573,21 @@ export async function executeManagedRun(input: {
       });
       assertManagedRunPreflight([], context, config);
       const index = store.getMessages().length;
-      store.addMessage({
+      const failed: IAssistantMessage = {
         id: messageId,
         role: 'assistant',
         content: error.message,
         timestamp: new Date(),
         state: 'complete',
+      };
+      store.addMessage({
+        ...failed,
         metadata: {
           executionId,
           providerId: provider.name,
           modelId: selected.model,
           managedTurnOutcome: 'settled-failure',
+          ...requestUsage(failed, reported(usageByFrame.get(messageId))),
         },
       });
       const message = store.getMessages().at(-1)!;
@@ -594,17 +616,14 @@ export async function executeManagedRun(input: {
         'Managed final frame reused a committed message identity',
       );
     const indexBeforeFinal = store.getMessages().length;
+    const reply: IAssistantMessage = { ...final, role: 'assistant', state: 'complete' };
     store.addMessage({
-      ...final,
-      role: 'assistant',
-      state: 'complete',
+      ...reply,
       metadata: {
         executionId,
         providerId: provider.name,
         modelId: selected.model,
-        ...((usage.totalTokens > 0 ||
-          usage.cacheReadTokens !== undefined ||
-          usage.cacheWriteTokens !== undefined) && { usage: { ...usage } }),
+        ...requestUsage(reply, reported(usageByFrame.get(final.id))),
       },
     });
     const savedFinal = store.getMessages().at(-1)!;

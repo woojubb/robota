@@ -1,6 +1,7 @@
 import type { TAgentExecutionConfig } from '../interfaces/agent';
 import type { IRecoverableExecutionJournal } from '../interfaces/execution-journal';
 import type { IManagedToolReceipt, TManagedToolBatch } from '../interfaces/managed-provider';
+import type { ITokenUsageWithPromptCache } from '../interfaces/provider';
 import type { IToolSchema } from '../interfaces/tool-schema';
 import type { ConversationStore } from '../managers/conversation-store';
 import { createAbortError } from '../utils/abort-classification';
@@ -13,6 +14,7 @@ import { hasRoundCapacity, resolveMaxExecutionRounds } from './execution-pipelin
 import { restoreJournaledRound } from './execution-resume';
 import type { IRoundDependencies } from './execution-round-types';
 import type { IExecutionContext, IExecutionRoundState } from './execution-types';
+import { providerUsageMetadata } from './execution-usage';
 
 /** Exercise the host-owned tool boundary without enabling a managed production route. */
 export function createManagedToolExecutor(input: {
@@ -24,8 +26,11 @@ export function createManagedToolExecutor(input: {
   tools: readonly IToolSchema[];
   state: IExecutionRoundState;
   deps: IRoundDependencies;
-  /** Keep managed usage in host events so a tool frame cannot be counted twice. */
-  usageEventsOnly?: boolean;
+  /**
+   * Usage arrives only as host events, so a frame cannot carry its own. Each newly submitted frame
+   * claims the report of the native request that produced it, which the journaled frame records.
+   */
+  claimFrameUsage?: (frameId: string) => ITokenUsageWithPromptCache | undefined;
   /** Frame identities a live connection committed in earlier turns; history does not keep them. */
   earlierFrameIds?: readonly string[];
 }): {
@@ -80,7 +85,10 @@ export function createManagedToolExecutor(input: {
     return Promise.reject(error);
   };
 
-  async function perform(frame: TManagedToolBatch): Promise<readonly IManagedToolReceipt[]> {
+  async function perform(
+    frame: TManagedToolBatch,
+    usage: ITokenUsageWithPromptCache | undefined,
+  ): Promise<readonly IManagedToolReceipt[]> {
     signal.throwIfAborted();
     if (context.executionId.length === 0 || context.conversationId !== conversationId)
       throw conflict('Managed turn identity differs from its host');
@@ -103,6 +111,12 @@ export function createManagedToolExecutor(input: {
       maxRounds,
       deps.toolExecutionService.getLoadedDeferredTools(),
     );
+    // The journal records the request's usage as a model-step response carries it, so recovery
+    // commits it by the same rule; the provider's own frame stays the key for replay equality.
+    const journaled: TManagedToolBatch =
+      usage === undefined
+        ? frame
+        : { ...frame, metadata: { ...frame.metadata, ...providerUsageMetadata(usage) } };
     const committed = await commitManagedToolFrame(
       journal,
       {
@@ -113,7 +127,7 @@ export function createManagedToolExecutor(input: {
         checkpoint,
         tools,
       },
-      frame,
+      journaled,
     );
     signal.throwIfAborted();
     const restored = await restoreJournaledRound(
@@ -137,7 +151,7 @@ export function createManagedToolExecutor(input: {
     state = restored.state;
     stopped = restored.stop;
     const receipts = structuredClone(restored.receipts);
-    settled.set(committed.id, { frame: committed, receipts });
+    settled.set(frame.id, { frame, receipts });
     return structuredClone(receipts);
   }
 
@@ -153,7 +167,7 @@ export function createManagedToolExecutor(input: {
     if (failed) return Promise.reject(failure);
     if (closed) return Promise.reject(conflict('Managed turn has ended'));
     if (
-      input.usageEventsOnly &&
+      input.claimFrameUsage &&
       ('usage' in snapshot ||
         [
           'usage',
@@ -191,8 +205,10 @@ export function createManagedToolExecutor(input: {
         return rejectAndLatch(conflict('Managed assistant frame replay changed'));
       return Promise.resolve(structuredClone(prior.receipts));
     }
+    // Claimed at submission: a report the provider sends for this frame afterwards is refused.
+    const usage = input.claimFrameUsage?.(snapshot.id);
     const promise = Promise.resolve()
-      .then(() => perform(snapshot))
+      .then(() => perform(snapshot, usage))
       .catch((error: unknown) => {
         if (!failed) {
           failed = true;

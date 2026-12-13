@@ -3,6 +3,7 @@ import {
   FunctionTool,
   ManagedHelperProviderError,
   ManagedTurnInterruptedError,
+  sumMessagesUsage,
 } from '@robota-sdk/agent-core';
 import type {
   IAIProvider,
@@ -15,6 +16,7 @@ import type {
   IManagedTurnInput,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
+import { AUTO_COMPACT_THRESHOLD } from '../context-window-tracker.js';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
 import { MANAGED_AUTO_REFUSAL } from '../managed-helper.js';
@@ -300,10 +302,11 @@ describe('managed Session turn', () => {
       'tool',
       'assistant',
     ]);
-    expect(f.session.getHistory().at(-1)?.metadata?.['usage']).toEqual({
-      promptTokens: 3,
-      completionTokens: 2,
+    expect(f.session.getHistory().at(-1)?.metadata).toMatchObject({
+      inputTokens: 3,
+      outputTokens: 2,
       totalTokens: 5,
+      usageProvenance: 'complete',
     });
     await expect(retained(frame('late-frame', [['late-call', 4]]))).rejects.toBeDefined();
     expect(f.effect).toHaveBeenCalledTimes(3);
@@ -1015,6 +1018,45 @@ describe('refusals before native input', () => {
     });
     expect(seen).toHaveLength(1);
     await f.session.runRecoverable('third', { executionJournal: f.journal });
+    expect(seen[1].binding).toMatchObject({
+      connectionId: seen[0].binding.connectionId,
+      revision: 1,
+    });
+  });
+
+  it('admits the next turn on the context of the last request after a long tool turn', async () => {
+    const seen: IManagedTurnInput[] = [];
+    const usage = { promptTokens: 20_000, completionTokens: 100, totalTokens: 20_100 };
+    const f = fixture(
+      async (input, host) => {
+        seen.push(input);
+        if (seen.length === 1)
+          for (let index = 1; index <= 10; index += 1) {
+            await host.emit({ kind: 'usage', frameId: `long-frame-${index}`, usage });
+            await host.execute(frame(`long-frame-${index}`, [[`long-call-${index}`, index]]));
+          }
+        const reply = finalFrame(`long-final-${seen.length}`, `answer-${seen.length}`);
+        await host.emit({ kind: 'usage', frameId: reply.id, usage });
+        return reply;
+      },
+      {
+        checkpointHistory: () => {},
+        contextMaxTokens: 200_000,
+        autoCompactThreshold: AUTO_COMPACT_THRESHOLD,
+      },
+      'live-process',
+    );
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    // The turn spent eleven requests; the context holds only the last one.
+    expect(sumMessagesUsage(f.session.getHistory())).toMatchObject({
+      promptTokens: 220_000,
+      completionTokens: 1_100,
+    });
+    expect(f.session.getContextState().usedTokens).toBe(20_100);
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({ status: 'completed', response: 'answer-2' });
+    expect(seen).toHaveLength(2);
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
       revision: 1,
