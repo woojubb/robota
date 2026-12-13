@@ -118,11 +118,11 @@ const perToken: PricePolicy = {
   version: 'per-token',
   cost: (record) => {
     const tokens = record.status === 'settled' ? record.tokens : undefined;
-    return { currency: 'USD', minorUnits: String((tokens?.input ?? 0) + (tokens?.output ?? 0)) };
+    return { currency: 'USD', micros: String((tokens?.input ?? 0) + (tokens?.output ?? 0)) };
   },
   bound: (call) => ({
     currency: 'USD',
-    minorUnits: String(call.bound.inputTokens + call.bound.maxOutputTokens),
+    micros: String(call.bound.inputTokens + call.bound.maxOutputTokens),
   }),
 };
 
@@ -438,7 +438,7 @@ describe('paid tool effects against a real ledger', () => {
       },
     };
     const first = harness(settle(40), {
-      budget: { cost: { currency: 'USD', minorUnits: '1000' } },
+      budget: { cost: { currency: 'USD', micros: '1000' } },
       pricing: priced,
     });
     await first.room.run();
@@ -446,7 +446,7 @@ describe('paid tool effects against a real ledger', () => {
     expect(kinds).toContain('tool-effect');
     expect(toolRecords(first.room)[0]!.reservation).toMatchObject({
       tokens: 40,
-      cost: { currency: 'USD', minorUnits: '40' },
+      cost: { currency: 'USD', micros: '40' },
     });
     await first.room.dispose();
 
@@ -468,7 +468,7 @@ describe('paid tool effects against a real ledger', () => {
         );
         await metered.append(toolEffectStart('paid'));
       },
-      { budget: { cost: { currency: 'USD', minorUnits: '1000' } }, pricing: unpriceable },
+      { budget: { cost: { currency: 'USD', micros: '1000' } }, pricing: unpriceable },
     );
     await second.room.run();
     expect(second.failure()).toMatchObject({ code: 'invalid-config' });

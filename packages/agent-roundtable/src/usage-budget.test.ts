@@ -5,18 +5,18 @@ import type { UsageRecord } from './usage-types';
 const tokenBudget: StoredBudget = { tokens: 100, cost: null, mode: 'strict' };
 const costBudget: StoredBudget = {
   tokens: null,
-  cost: { currency: 'USD', minorUnits: '1000' },
+  cost: { currency: 'USD', micros: '1000' },
   mode: 'strict',
 };
 const bothBudget: StoredBudget = {
   tokens: 100,
-  cost: { currency: 'USD', minorUnits: '1000' },
+  cost: { currency: 'USD', micros: '1000' },
   mode: 'strict',
 };
 
-const usd = (minorUnits: string) => ({ currency: 'USD', minorUnits });
+const usd = (micros: string) => ({ currency: 'USD', micros });
 
-/** A record that has only been admitted, reserving 50 tokens and 500 minor units. */
+/** A record that has only been admitted, reserving 50 tokens and 500 micros. */
 function reserved(overrides: Partial<UsageRecord> = {}): UsageRecord {
   return {
     callId: 'c',
@@ -154,7 +154,7 @@ describe('what a record counts against a budget', () => {
 
   it('keeps the bound when the price is in another currency than the budget', () => {
     const foreign = settled({
-      price: { version: 'v1', cost: { currency: 'EUR', minorUnits: '1' } },
+      price: { version: 'v1', cost: { currency: 'EUR', micros: '1' } },
     });
     expect(recordCharge(foreign, costBudget)).toEqual({ tokens: 50n, cost: 500n });
   });

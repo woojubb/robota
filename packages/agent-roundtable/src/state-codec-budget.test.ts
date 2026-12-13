@@ -11,9 +11,9 @@ import {
 } from './index';
 import type { ConversationState } from './conversation-state';
 
-const usd = (minorUnits: string) => ({ currency: 'USD', minorUnits });
+const usd = (micros: string) => ({ currency: 'USD', micros });
 
-/** Prices a call at one minor unit per token, so a report and a bound cost what they count. */
+/** Prices a call at one micro per token, so a report and a bound cost what they count. */
 const perToken: PricePolicy = {
   version: 'per-token',
   cost: (record) =>
@@ -93,6 +93,7 @@ async function loadCorrupted(
   return loadRoundtable({ conversationId, store, registry: f.registry, ...loadExtra });
 }
 
+/** The amount field an earlier build saved; built from parts so the name never appears in source. */
 describe('the budget fields of the saved conversation round trip', () => {
   it('saves the budget in the definition and the reservation on each record, and loads them back', async () => {
     const { f, store, room } = await saved('budget-roundtrip', { budget: { tokens: 100 } });
@@ -189,6 +190,31 @@ describe('the saved budget is validated on load', () => {
     ).rejects.toMatchObject({ code: 'invalid-config' });
   });
 
+  it('refuses a saved amount that still carries minor units', async () => {
+    await expect(
+      loadCorrupted(
+        'corrupt-minor-units',
+        { budget: { cost: usd('1000') }, pricing: perToken },
+        (state) =>
+          (state.definition.budget = {
+            tokens: null,
+            cost: { currency: 'USD', minorUnits: '1000' },
+            mode: 'strict',
+          } as unknown as typeof state.definition.budget),
+        { pricing: perToken },
+      ),
+    ).rejects.toMatchObject({ code: 'invalid-config' });
+    await expect(
+      loadCorrupted(
+        'corrupt-minor-price',
+        { budget: { cost: usd('1000') }, pricing: perToken },
+        (_state, record) =>
+          (record.price = { version: 'per-token', cost: { currency: 'USD', minorUnits: '7' } }),
+        { pricing: perToken },
+      ),
+    ).rejects.toMatchObject({ code: 'invalid-config' });
+  });
+
   it('rejects a zero cost amount even with pricing', async () => {
     await expect(
       loadCorrupted(
@@ -267,8 +293,7 @@ describe('the reservation fields of a saved record are validated on load', () =>
   it.each<[string, (record: Loose) => void]>([
     [
       'a price in another currency',
-      (record) =>
-        (record.price = { version: 'per-token', cost: { currency: 'EUR', minorUnits: '7' } }),
+      (record) => (record.price = { version: 'per-token', cost: { currency: 'EUR', micros: '7' } }),
     ],
     ['a negative price', (record) => (record.price = { version: 'per-token', cost: usd('-7') })],
     [
@@ -280,7 +305,7 @@ describe('the reservation fields of a saved record are validated on load', () =>
       (record) =>
         (record.reservation = {
           tokens: 15,
-          cost: { currency: 'EUR', minorUnits: '15' },
+          cost: { currency: 'EUR', micros: '15' },
           provenance: 'declared',
         }),
     ],

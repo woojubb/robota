@@ -283,7 +283,7 @@ policy: it is shown the whole transcript.
 ## Budget
 
 `budget: { tokens?, cost?, mode? }` puts a ceiling over the whole conversation: a positive token amount,
-a `cost` (`{ currency, minorUnits }` with a positive integer amount), or both. Tokens count
+a `cost` (`{ currency, micros }`, a positive integer count of millionths of one currency unit as a decimal string), or both. Tokens count
 `input + output` (cache and reasoning counts are parts of those, so a reporter folds them into `input`).
 A cost amount needs `pricing`, and a strict one needs `pricing.bound(call)`, which returns the most a
 call can cost given its declared bound (or `null` when it cannot be priced). The amounts are saved with

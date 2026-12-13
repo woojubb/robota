@@ -77,10 +77,13 @@ export interface UsageReport {
   final: boolean;
 }
 
-/** An integer amount in the currency's smallest unit; never summed across currencies. */
+/**
+ * An integer count of millionths of one unit of a named currency, as a decimal string so it never
+ * loses precision. Amounts in different currencies are never combined.
+ */
 export interface Money {
   currency: string;
-  minorUnits: string;
+  micros: string;
 }
 
 export type UsagePrincipal = { kind: 'participant' | 'selector'; id: string };
@@ -222,6 +225,11 @@ export interface UsageSummary {
   toolEffects: number;
   /** Model calls recovery proved never dispatched; they cost nothing but are inside the counters above. */
   notDispatchedCalls: number;
+  /**
+   * Settled model calls that reached a provider and whose stored price is null under a pricing policy.
+   * `cost` does not include them, so a nonzero count means `cost` understates the spend.
+   */
+  unpricedCalls: number;
 }
 
 /** Aggregates a ledger slice for display; callers filter records (by run, participant, ...) first. */
@@ -240,6 +248,7 @@ export function summarizeUsage(records: readonly UsageRecord[]): UsageSummary {
   let totalCalls = 0;
   let toolEffects = 0;
   let notDispatchedCalls = 0;
+  let unpricedCalls = 0;
   for (const record of records) {
     const model = record.kind === 'model';
     if (model) totalCalls++;
@@ -251,6 +260,9 @@ export function summarizeUsage(records: readonly UsageRecord[]): UsageSummary {
     if (model) settledCalls++;
     if (model && record.outcome === 'not-dispatched') notDispatchedCalls++;
     if (model && record.provenance === 'unknown') unknownCalls++;
+    const reachedProvider = record.outcome !== 'not-dispatched' && record.outcome !== 'cache-hit';
+    if (model && reachedProvider && record.price !== null && record.price.cost === null)
+      unpricedCalls++;
     if (record.tokens) {
       for (const key of Object.keys(tokens) as (keyof UsageTokens)[]) {
         const value = record.tokens[key];
@@ -258,8 +270,8 @@ export function summarizeUsage(records: readonly UsageRecord[]): UsageSummary {
       }
     }
     if (record.price?.cost) {
-      const { currency, minorUnits } = record.price.cost;
-      costByCurrency.set(currency, (costByCurrency.get(currency) ?? 0n) + BigInt(minorUnits));
+      const { currency, micros } = record.price.cost;
+      costByCurrency.set(currency, (costByCurrency.get(currency) ?? 0n) + BigInt(micros));
     }
   }
   return {
@@ -268,11 +280,12 @@ export function summarizeUsage(records: readonly UsageRecord[]): UsageSummary {
     settledCalls,
     unknownCalls,
     tokens,
-    cost: [...costByCurrency].map(([currency, minorUnits]) => ({
+    cost: [...costByCurrency].map(([currency, micros]) => ({
       currency,
-      minorUnits: minorUnits.toString(),
+      micros: micros.toString(),
     })),
     toolEffects,
     notDispatchedCalls,
+    unpricedCalls,
   };
 }

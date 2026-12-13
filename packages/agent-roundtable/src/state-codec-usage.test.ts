@@ -72,7 +72,7 @@ describe('the persisted usage ledger is validated on load', () => {
       record.groupId = null;
     }
     if (corruption === 'bad-cost') {
-      record.price = { version: 'v1', cost: { currency: 'USD', minorUnits: '1.5' } };
+      record.price = { version: 'v1', cost: { currency: 'USD', micros: '1.5' } };
     }
     if (corruption === 'reserved-with-report-fields') {
       Object.assign(record, { outcome: 'completed', provenance: 'reported', final: true });

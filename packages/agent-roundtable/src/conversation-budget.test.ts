@@ -22,7 +22,7 @@ const bound = (inputTokens: number, maxOutputTokens = 0): ModelCallBound => ({
   inputTokens,
   maxOutputTokens,
 });
-const usd = (minorUnits: number | string) => ({ currency: 'USD', minorUnits: String(minorUnits) });
+const usd = (micros: number | string) => ({ currency: 'USD', micros: String(micros) });
 const admit = (services: TurnServices, callId: string, callBound?: ModelCallBound) =>
   services.admitModelCall({
     callId,
@@ -53,7 +53,7 @@ function enforced(id: string, run: Run): AgentParticipant {
 
 const speak = (content = 'ok'): ParticipantOutcome => ({ kind: 'speak', content });
 
-/** Prices a call at one minor unit per token, so a bound and a report cost what they count. */
+/** Prices a call at one micro per token, so a bound and a report cost what they count. */
 const perToken: PricePolicy = {
   version: 'per-token',
   cost: (record) =>
@@ -259,7 +259,7 @@ describe('a token budget admits a call only while its bound fits beside what is 
 });
 
 describe('a cost budget counts the price of each call at its bound', () => {
-  it('admits a bound that exactly fills the budget and refuses one minor unit more', async () => {
+  it('admits a bound that exactly fills the budget and refuses one micro more', async () => {
     const errors: unknown[] = [];
     const { room } = await scripted(
       { budget: { cost: usd(100) }, pricing: perToken },
@@ -312,8 +312,8 @@ describe('a cost budget counts the price of each call at its bound', () => {
 
   it('refuses a settlement priced in another currency or below zero, keeping the bound counted', async () => {
     for (const price of [
-      { currency: 'EUR', minorUnits: '1' },
-      { currency: 'USD', minorUnits: '-1' },
+      { currency: 'EUR', micros: '1' },
+      { currency: 'USD', micros: '-1' },
     ]) {
       const errors: unknown[] = [];
       const { room } = await scripted(
@@ -343,9 +343,9 @@ describe('a cost budget counts the price of each call at its bound', () => {
   });
 
   it.each([
-    ['in another currency', { currency: 'EUR', minorUnits: '5' }],
-    ['below zero', { currency: 'USD', minorUnits: '-5' }],
-    ['not an integer amount', { currency: 'USD', minorUnits: '1.5' }],
+    ['in another currency', { currency: 'EUR', micros: '5' }],
+    ['below zero', { currency: 'USD', micros: '-5' }],
+    ['not an integer amount', { currency: 'USD', micros: '1.5' }],
   ])('refuses a pricing bound %s', async (_label, price) => {
     const errors: unknown[] = [];
     const { room } = await scripted(
@@ -853,7 +853,7 @@ describe('the host reconciles a call whose usage was never fully reported', () =
     await room.run();
     for (const input of [
       { callId: 'lost', tokens: 1 },
-      { callId: 'lost', tokens: 1, cost: { currency: 'EUR', minorUnits: '1' } },
+      { callId: 'lost', tokens: 1, cost: { currency: 'EUR', micros: '1' } },
       { callId: 'lost', tokens: 1, cost: usd(-1) },
     ])
       await expect(room.reconcileUsage(input)).rejects.toMatchObject({ code: 'invalid-config' });
@@ -917,7 +917,7 @@ describe('a budget configuration no admission could satisfy is refused at constr
     ['unsafe tokens', { budget: { tokens: 2 ** 53 } }],
     [
       'a cost without a currency',
-      { budget: { cost: { currency: '', minorUnits: '5' } }, pricing: perToken },
+      { budget: { cost: { currency: '', micros: '5' } }, pricing: perToken },
     ],
     ['a zero cost', { budget: { cost: usd(0) }, pricing: perToken }],
     ['a negative cost', { budget: { cost: usd(-5) }, pricing: perToken }],
@@ -1225,6 +1225,7 @@ describe('the usage summary counts tool effects apart from model calls', () => {
       reservedCalls: 0,
       settledCalls: 1,
       unknownCalls: 0,
+      unpricedCalls: 0,
       toolEffects: 2,
       tokens: { input: 17, output: 5 },
     });
