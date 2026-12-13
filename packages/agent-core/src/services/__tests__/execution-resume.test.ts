@@ -4,9 +4,9 @@ import { AbstractPlugin } from '../../abstracts/abstract-plugin';
 import { ObservableEventService } from '../../event-service/event-service';
 import { TOOL_EVENTS, TOOL_EVENT_PREFIX } from '../tool-execution-constants';
 import { createScriptedProvider } from '../../testing/scripted-provider';
+import { createScriptedManagedProvider } from '../../testing/scripted-managed-provider';
 import { FunctionTool } from '../../tool-registry';
 import type { TExecutionJournalRecord } from '../../interfaces/execution-journal';
-import type { IManagedRunProvider } from '../../interfaces/managed-provider';
 import type { TUniversalMessage } from '../../interfaces/messages';
 import type { IAgentConfig } from '../../interfaces/agent';
 import type {
@@ -109,13 +109,7 @@ describe('provider-free journal continuation', () => {
   it('keeps the selected provider stable while saved tool calls are recovered', async () => {
     const saved = await stoppedAt('model-response', true);
     const fresh = fixture();
-    const managed: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed-test',
-      version: 'test',
-      run: vi.fn(),
-      validateConfig: () => true,
-    };
+    const { provider: managed, runs } = createScriptedManagedProvider([], { name: 'managed-test' });
     fresh.agent.swapDefaultProvider(managed, 'test-model');
     fresh.agent.setModel({ provider: fresh.provider.name, model: 'test-model' });
     let enter!: () => void;
@@ -147,7 +141,7 @@ describe('provider-free journal continuation', () => {
     await resuming;
     expect(fresh.effect).toHaveBeenCalledTimes(2);
     expect(fresh.agent.getModel().provider).toBe(fresh.provider.name);
-    expect(managed.run).not.toHaveBeenCalled();
+    expect(runs).toHaveLength(0);
   });
 
   it('restores a saved response without another provider call or ephemeral instructions', async () => {

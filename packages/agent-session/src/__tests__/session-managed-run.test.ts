@@ -16,6 +16,11 @@ import type {
   IManagedTurnInput,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
+import {
+  createScriptedManagedProvider,
+  managedFinalReply as finalFrame,
+  managedToolFrame as frame,
+} from '@robota-sdk/agent-core/testing';
 import { CONSECUTIVE_BLOCK_LIMIT } from '../auto-mode-gate.js';
 import { AUTO_COMPACT_THRESHOLD } from '../context-window-tracker.js';
 import { Session } from '../session.js';
@@ -27,21 +32,6 @@ const sessions: Session[] = [];
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((session) => session.shutdown()));
 });
-
-function frame(id: string, calls: Array<[string, number]>): TManagedToolBatch {
-  return {
-    id,
-    role: 'assistant',
-    content: '',
-    state: 'complete',
-    timestamp: new Date(),
-    toolCalls: calls.map(([callId, value]) => ({
-      id: callId,
-      type: 'function' as const,
-      function: { name: 'act', arguments: JSON.stringify({ value }) },
-    })) as TManagedToolBatch['toolCalls'],
-  };
-}
 
 function fixture(
   run: IManagedRunProvider['run'],
@@ -77,15 +67,13 @@ function fixture(
       structuredClone(records.filter((record) => record.executionId === executionId)),
     ),
   };
-  const provider: IManagedRunProvider = {
-    kind: 'managed-run',
+  const { provider } = createScriptedManagedProvider([run], {
     name: 'managed-fixture',
     version: 'fixture',
-    ...(continuation ? { continuation } : {}),
-    ...(isolatesHelperRequests ? { isolatesHelperRequests } : {}),
-    validateConfig: () => true,
-    run: vi.fn(run),
-  };
+    continuation,
+    isolatesHelperRequests,
+  });
+  vi.spyOn(provider, 'run');
   const effect = vi.fn(async (value: number) => `effect:${value}`);
   const session = new Session({
     cwd: '/tmp',
@@ -155,13 +143,7 @@ describe('managed Session turn', () => {
       async (input, host) => {
         seen.push(input);
         if (seen.length === 1) await host.execute(frame('live-frame', [['live-call', 1]]));
-        return {
-          id: `live-final-${seen.length}`,
-          role: 'assistant',
-          content: `answer-${seen.length}`,
-          timestamp: new Date(),
-          state: 'complete',
-        };
+        return finalFrame(`live-final-${seen.length}`, `answer-${seen.length}`);
       },
       { checkpointHistory: () => {} },
       'live-process',
@@ -199,13 +181,7 @@ describe('managed Session turn', () => {
 
   it('refuses a reconstructed Session without the live connection', async () => {
     const f = fixture(
-      async () => ({
-        id: 'live-answer',
-        role: 'assistant',
-        content: 'done',
-        timestamp: new Date(),
-        state: 'complete',
-      }),
+      async () => finalFrame('live-answer', 'done'),
       { checkpointHistory: () => {} },
       'live-process',
     );
@@ -233,13 +209,7 @@ describe('managed Session turn', () => {
       async () => {
         calls += 1;
         if (calls === 2) throw new Error('native process lost');
-        return {
-          id: 'first-live-answer',
-          role: 'assistant',
-          content: 'done',
-          timestamp: new Date(),
-          state: 'complete',
-        };
+        return finalFrame('first-live-answer', 'done');
       },
       { checkpointHistory: () => {} },
       'live-process',
@@ -277,13 +247,7 @@ describe('managed Session turn', () => {
       });
       const second = await host.execute(frame('second-frame', [['third-call', 3]]));
       expect(second[0].result.result).toBe('effect:3');
-      return {
-        id: 'final-frame',
-        role: 'assistant',
-        content: 'done',
-        state: 'complete',
-        timestamp: new Date(),
-      };
+      return finalFrame('final-frame', 'done');
     });
     const result = await f.session.runRecoverable('perform actions', {
       executionJournal: f.journal,
@@ -328,13 +292,7 @@ describe('managed Session turn', () => {
       } catch {
         // The fixture intentionally swallows its host error.
       }
-      return {
-        id: 'final-frame',
-        role: 'assistant',
-        content: 'false success',
-        state: 'complete',
-        timestamp: new Date(),
-      };
+      return finalFrame('final-frame', 'false success');
     });
     await expect(
       f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
@@ -348,13 +306,7 @@ describe('managed Session turn', () => {
     const f = fixture(
       async (_input, host) => {
         await host.execute(frame('first-frame', [['first-call', 1]]));
-        return {
-          id: 'final-frame',
-          role: 'assistant',
-          content: 'done',
-          state: 'complete',
-          timestamp: new Date(),
-        };
+        return finalFrame('final-frame', 'done');
       },
       { checkpointHistory: () => void saved.push(structuredClone(f.session.getHistory())) },
     );
@@ -390,13 +342,7 @@ describe('managed Session turn', () => {
   it('rejects a final frame that reuses a committed tool-frame identity', async () => {
     const f = fixture(async (_input, host) => {
       await host.execute(frame('shared-frame', [['first-call', 1]]));
-      return {
-        id: 'shared-frame',
-        role: 'assistant',
-        content: 'ambiguous final',
-        state: 'complete',
-        timestamp: new Date(),
-      };
+      return finalFrame('shared-frame', 'ambiguous final');
     });
     await expect(
       f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
@@ -455,13 +401,7 @@ describe('managed Session turn', () => {
     const gate = new Promise<void>((resolve) => (release = resolve));
     const f = fixture(async (_input, host) => {
       await host.execute(frame('first-frame', [['first-call', 1]]));
-      return {
-        id: 'final-frame',
-        role: 'assistant',
-        content: 'should not finish',
-        state: 'complete',
-        timestamp: new Date(),
-      };
+      return finalFrame('final-frame', 'should not finish');
     });
     f.effect.mockImplementation(async (value) => {
       entered();
@@ -491,13 +431,7 @@ describe('managed Session turn', () => {
     const f = fixture(async (_input, host) => {
       void host.execute(frame('first-frame', [['first-call', 1]])).catch(() => {});
       await started;
-      return {
-        id: 'final-frame',
-        role: 'assistant',
-        content: 'premature',
-        state: 'complete',
-        timestamp: new Date(),
-      };
+      return finalFrame('final-frame', 'premature');
     });
     f.effect.mockImplementation(async (value) => {
       entered();
@@ -537,13 +471,7 @@ describe('managed Session turn', () => {
         .catch(() => {});
       release();
       await pending.catch(() => {});
-      return {
-        id: 'final-frame',
-        role: 'assistant',
-        content: 'false success',
-        state: 'complete',
-        timestamp: new Date(),
-      };
+      return finalFrame('final-frame', 'false success');
     });
     f.effect.mockImplementation(async (value) => {
       if (value === 1) {
@@ -573,13 +501,7 @@ describe('managed Session turn', () => {
             text: 'partial',
           } as unknown as TManagedTurnEvent)
           .catch(() => {});
-        return {
-          id: 'final-frame',
-          role: 'assistant',
-          content: 'false success',
-          state: 'complete',
-          timestamp: new Date(),
-        };
+        return finalFrame('final-frame', 'false success');
       },
       { onTextDelta },
     );
@@ -601,13 +523,7 @@ describe('managed Session turn', () => {
           usage: { promptTokens: 2, completionTokens: 1, totalTokens: 3 },
         })
         .catch(() => {});
-      return {
-        id: 'final-frame',
-        role: 'assistant',
-        content: 'false success',
-        state: 'complete',
-        timestamp: new Date(),
-      };
+      return finalFrame('final-frame', 'false success');
     });
     await expect(
       f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
@@ -624,13 +540,7 @@ describe('managed Session turn', () => {
     let providerReturned = false;
     const f = fixture(async () => {
       providerReturned = true;
-      return {
-        id: 'final-frame',
-        role: 'assistant',
-        content: 'must not commit',
-        state: 'complete',
-        timestamp: new Date(),
-      };
+      return finalFrame('final-frame', 'must not commit');
     });
     const read = f.journal.read.getMockImplementation()!;
     f.journal.read.mockImplementation(async (executionId) => {
@@ -771,10 +681,6 @@ describe('managed Session turn', () => {
     });
   });
 });
-
-function finalFrame(id: string, content: string): TManagedTurnResult {
-  return { id, role: 'assistant', content, timestamp: new Date(), state: 'complete' };
-}
 
 describe('managed continuation binding', () => {
   const live = (run: IManagedRunProvider['run']) =>
@@ -1087,7 +993,8 @@ describe('managed helper isolation', () => {
     ({ name: 'helper', version: 'h', chat: vi.fn(), validateConfig: () => true }) as never;
 
   it('refuses a managed provider as the helper with a typed error', () => {
-    const managedHelper = { kind: 'managed-run', name: 'other-managed' } as never;
+    const managedHelper = createScriptedManagedProvider([], { name: 'other-managed' })
+      .provider as never;
     expect(() =>
       fixture(async () => finalFrame('x', 'y'), { helperProvider: managedHelper }),
     ).toThrow(ManagedHelperProviderError);

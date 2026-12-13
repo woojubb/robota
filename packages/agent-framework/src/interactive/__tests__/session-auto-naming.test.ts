@@ -8,6 +8,7 @@ import {
   createAssistantMessage,
   registerModelPrices,
 } from '@robota-sdk/agent-core';
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
@@ -290,13 +291,7 @@ describe('InteractiveSession auto-naming under a managed provider', () => {
   it('sends only the typed question to the helper and uses it for the local naming fallback', async () => {
     const helper = fakeProvider('!');
     const runtime = runtimeSession(fakeProvider('unused'));
-    const managedProvider = {
-      kind: 'managed-run',
-      name: 'managed',
-      version: 'test',
-      validateConfig: () => true,
-      run: vi.fn(),
-    };
+    const managedProvider = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const session = new InteractiveSession({
       host: testHost,
       session: {
@@ -349,13 +344,7 @@ describe('InteractiveSession auto-naming under a managed provider', () => {
   });
 
   it('says once that the session stays unnamed when no helper is configured', async () => {
-    const managedProvider = {
-      kind: 'managed-run',
-      name: 'managed',
-      version: 'test',
-      validateConfig: () => true,
-      run: vi.fn(),
-    };
+    const managedProvider = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const session = new InteractiveSession({
       host: testHost,
       session: {
@@ -517,13 +506,9 @@ describe('SessionAutoNaming', () => {
   });
 
   describe('under a managed provider', () => {
-    const managedProvider = {
-      kind: 'managed-run',
+    const managedProvider: TExecutionProvider = createScriptedManagedProvider([], {
       name: 'managed',
-      version: 'test',
-      validateConfig: () => true,
-      run: vi.fn(),
-    } as unknown as TExecutionProvider;
+    }).provider;
 
     function managedNaming(helper: IAIProvider | undefined) {
       const events = bus();
