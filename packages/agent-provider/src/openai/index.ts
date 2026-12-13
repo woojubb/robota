@@ -15,8 +15,6 @@ export * from './provider-definition';
 // Export payload logging interfaces only (implementations are in separate subpaths)
 export type { IPayloadLogger, IPayloadLoggerOptions } from './interfaces/payload-logger';
 
-// Export modular components (optional - for advanced users)
-
 /** Select the operation contract requested by a managed workload launcher. */
 export function usesManagedModelOperations(mode: string | undefined): boolean {
   if (mode === undefined || mode === 'off') return false;
