@@ -352,11 +352,16 @@ export class Session extends SessionBase {
         if (managedProvider?.continuation === 'live-process')
           releaseToolProjection = this.managedContinuation.claimToolProjection();
       });
-      let restartCheckpoint: Awaited<ReturnType<typeof loadManagedRestartCheckpoint>>;
+      let restartLoad: Awaited<ReturnType<typeof loadManagedRestartCheckpoint>> | undefined;
       if (managedProvider) {
         const tools = this.agent.getOfferedToolSchemas();
-        if (checkpointNativeRestart && this.managedContinuation.hasRestoredPrefix())
-          restartCheckpoint = await loadManagedRestartCheckpoint({
+        // A position verified by an earlier turn that never reached the native process is held.
+        if (
+          checkpointNativeRestart &&
+          this.managedContinuation.hasRestoredPrefix() &&
+          !this.managedContinuation.hasHeldRestart()
+        )
+          restartLoad = await loadManagedRestartCheckpoint({
             host: restartHost,
             snapshot: this.getConversationSnapshot(),
             provider: managedProvider,
@@ -371,7 +376,14 @@ export class Session extends SessionBase {
           history: this.agent.getHistory(),
           tools,
           hasStore: !!(this.checkpointHistoryCallback || this.sessionStore),
-          restart: restartCheckpoint,
+          restart:
+            restartLoad?.status === 'verified'
+              ? {
+                  status: 'verified',
+                  binding: restartLoad.checkpoint.binding,
+                  position: restartLoad.checkpoint.position,
+                }
+              : restartLoad,
         });
       }
       const hostJournal = options?.executionJournal
@@ -432,8 +444,9 @@ export class Session extends SessionBase {
                 restartHost.assertWriter(this.sessionId);
                 await seal(checkpoint);
               }
-            } catch {
+            } catch (error) {
               // A saved turn can continue live when its restart position cannot be attested.
+              this.logRestartAttestationFailure(error);
             }
           }
         };
@@ -448,7 +461,9 @@ export class Session extends SessionBase {
           ? {
               binding: fence!.binding,
               ...(checkpointNativeRestart ? { checkpointNativeRestart: true as const } : {}),
-              ...(fence!.restartPosition === undefined ? {} : { restartPosition: fence!.restartPosition }),
+              ...(fence!.restartPosition === undefined
+                ? {}
+                : { restartPosition: fence!.restartPosition }),
               beforeNativeInput: () => {
                 signal.throwIfAborted();
                 if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
@@ -487,7 +502,11 @@ export class Session extends SessionBase {
         restartHost
           ? () => {
               if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
-              revokeManagedRestartCheckpoint(restartHost, this.sessionId, restartCheckpoint?.executionId);
+              revokeManagedRestartCheckpoint(
+                restartHost,
+                this.sessionId,
+                restartLoad?.status === 'verified' ? restartLoad.checkpoint.executionId : undefined,
+              );
             }
           : undefined,
       );
@@ -852,6 +871,19 @@ export class Session extends SessionBase {
 
   private log(event: string, data: TSessionLogData): void {
     this.sessionLogger?.log(this.sessionId, event, data);
+  }
+
+  /** The turn is already committed, so a restart position that could not be saved is only reported. */
+  private logRestartAttestationFailure(error: unknown): void {
+    try {
+      this.log('error', {
+        message: `Managed restart position could not be saved: ${error instanceof Error ? error.message : String(error)}`,
+        stack: error instanceof Error ? (error.stack ?? '') : '',
+        historyLength: this.agent.getHistory().length,
+      });
+    } catch {
+      // allow-fallback: a diagnostic failure must never undo a committed turn.
+    }
   }
 
   private persistSessionInternal(strict = false): void {

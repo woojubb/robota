@@ -16,6 +16,25 @@ interface ILiveContinuation {
   binding: IManagedConnectionBinding;
 }
 
+/** A verified restart position held until a native input consumes it, with what it was verified against. */
+interface IHeldRestart {
+  provider: IManagedRunProvider;
+  model: string;
+  history: TUniversalMessage[];
+  tools: IToolSchema[];
+  binding: IManagedConnectionBinding;
+  position: IManagedRestartPosition;
+}
+
+/** The outcome of loading a saved restart position: verified, or the reason it was refused. */
+export type TManagedRestartAdmission =
+  | {
+      status: 'verified';
+      binding: IManagedConnectionBinding;
+      position: IManagedRestartPosition;
+    }
+  | { status: 'refused'; reason: string };
+
 /** What a managed turn was admitted against; used to fence the provider input and the commit. */
 export interface IManagedTurnFence {
   binding: IManagedConnectionBinding;
@@ -34,9 +53,13 @@ const POISONED =
 const ENDED =
   'This conversation cannot continue: its native process is no longer running, and a new process ' +
   'cannot rebuild it from the saved history. Start a new conversation to keep working.';
-const RESTART_UNAVAILABLE =
-  'No verified native restart position is available for this saved conversation. ' +
-  'Start a new conversation to keep working.';
+function restartUnavailable(reason?: string): string {
+  return (
+    'No verified native restart position is available for this saved conversation' +
+    (reason === undefined ? '. ' : `: ${reason}. `) +
+    'Start a new conversation to keep working.'
+  );
+}
 const HISTORY_CHANGED =
   'This conversation cannot continue: its history changed outside a turn, so it no longer matches ' +
   'what its native process holds. Start a new conversation to keep working.';
@@ -60,6 +83,7 @@ export class ManagedContinuation {
   private epoch = 0;
   private projectingTools = false;
   private restoredPrefix = false;
+  private held: IHeldRestart | undefined;
 
   /** Keep the tools fixed from live-turn admission until the Session releases the turn. */
   claimToolProjection(): () => void {
@@ -76,8 +100,14 @@ export class ManagedContinuation {
   /** End continuation because history, provider, model or code state moved outside a turn. */
   end(): void {
     this.live = undefined;
+    this.held = undefined;
     this.restoredPrefix = false;
     this.epoch += 1;
+  }
+
+  /** Whether a verified restart position is waiting for a native input to consume it. */
+  hasHeldRestart(): boolean {
+    return this.held !== undefined;
   }
 
   markRestored(): void {
@@ -96,10 +126,7 @@ export class ManagedContinuation {
     history: TUniversalMessage[];
     tools: IToolSchema[];
     hasStore: boolean;
-    restart?: {
-      binding: IManagedConnectionBinding;
-      position: IManagedRestartPosition;
-    };
+    restart?: TManagedRestartAdmission;
   }): IManagedTurnFence {
     const { provider, model, history, tools } = input;
     const liveProvider = provider.continuation === 'live-process';
@@ -122,6 +149,7 @@ export class ManagedContinuation {
     });
     if (!history.some((entry) => entry.role !== 'system')) {
       this.live = undefined;
+      this.held = undefined;
       this.poisoned = false;
       this.restoredPrefix = false;
       return fence(fresh);
@@ -130,11 +158,8 @@ export class ManagedContinuation {
     if (this.poisoned) throw refuse(POISONED);
     const prior = this.live;
     if (!prior) {
-      if (this.restoredPrefix && provider.restartFromCheckpoint === true) {
-        if (input.restart)
-          return { ...fence(input.restart.binding), restartPosition: input.restart.position };
-        throw refuse(RESTART_UNAVAILABLE);
-      }
+      if (this.restoredPrefix && provider.restartFromCheckpoint === true)
+        return this.admitRestart(fence, provider, model, history, tools, input.restart);
       throw refuse(ENDED);
     }
     if (prior.provider !== provider)
@@ -143,6 +168,47 @@ export class ManagedContinuation {
     if (!isUniversalValueEqual(prior.history, history)) throw refuse(HISTORY_CHANGED);
     if (!isUniversalValueEqual(prior.tools, tools)) throw refuse(TOOLS_CHANGED);
     return fence(prior.binding);
+  }
+
+  /** Use the held restart position, or hold the one just verified; a held one is rechecked. */
+  private admitRestart(
+    fence: (binding: IManagedConnectionBinding) => IManagedTurnFence,
+    provider: IManagedRunProvider,
+    model: string,
+    history: TUniversalMessage[],
+    tools: IToolSchema[],
+    restart: TManagedRestartAdmission | undefined,
+  ): IManagedTurnFence {
+    const held = this.held;
+    if (held) {
+      const changed =
+        held.provider !== provider
+          ? 'the native provider changed'
+          : held.model !== model
+            ? 'the model changed'
+            : !isUniversalValueEqual(held.tools, tools)
+              ? 'the tools changed'
+              : !isUniversalValueEqual(held.history, history)
+                ? 'the conversation changed'
+                : undefined;
+      if (changed !== undefined) {
+        this.held = undefined;
+        throw refuse(restartUnavailable(`${changed} since the position was verified`));
+      }
+      return { ...fence(structuredClone(held.binding)), restartPosition: held.position };
+    }
+    if (restart?.status === 'verified') {
+      this.held = {
+        provider,
+        model,
+        history: structuredClone(history),
+        tools: structuredClone(tools),
+        binding: structuredClone(restart.binding),
+        position: structuredClone(restart.position),
+      };
+      return { ...fence(restart.binding), restartPosition: restart.position };
+    }
+    throw refuse(restartUnavailable(restart?.reason));
   }
 
   isCurrent(binding: IManagedConnectionBinding): boolean {
@@ -154,6 +220,7 @@ export class ManagedContinuation {
     if (provider.continuation !== 'live-process') return;
     if (fence.epoch !== this.epoch) throw refuse(HISTORY_CHANGED);
     this.live = undefined;
+    this.held = undefined;
     this.restoredPrefix = false;
     this.poisoned = true;
   }
