@@ -68,28 +68,34 @@ Plain variables are in `wrangler.jsonc` (`vars`): `MODELS`, `PROVIDER_BASE_URL`,
 
 Sign-up is closed on the hosted server. An operator token or an admin account creates each account with `POST /v1/accounts`, and the person changes the password after signing in.
 
-Secrets are set with `wrangler secret put <NAME>`. Cloudflare holds them write-only, and the owner keeps the only readable copy outside Cloudflare in their secret manager.
+Secrets are set with `wrangler secret put <NAME>`, which reads the value from standard input. Cloudflare holds them write-only, and the Worker refuses to serve while a required one is missing, logging a `platform.config` line that names it.
 
-| Secret             | What it is                                                                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `OPERATOR_TOKENS`  | Operator bearer tokens, comma-separated so they can be rotated.                                                                            |
-| `GATEWAY_TOKEN`    | The token the gateway presents to the data host.                                                                                           |
-| `EXECUTOR_TOKEN`   | The token the executor presents to the data host.                                                                                          |
-| `DISPATCH_TOKEN`   | The token the gateway presents to the executor.                                                                                            |
-| `PROVIDER_API_KEY` | The model provider key. The provider caps its spend each month, so a runaway stops there.                                                  |
-| `SESSION_SECRET`   | Signs console sessions; at least 32 characters.                                                                                            |
-| `CONNECTION_KEYS`  | The keyring that seals connection and webhook secrets (`id:base64key`, comma-separated). The last key seals. See below for retiring a key. |
+| Secret             | What it is                                                                                                   | Kept outside the host                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `OPERATOR_TOKENS`  | Operator bearer tokens.                                                                                      | Yes: a person presents it.                  |
+| `GATEWAY_TOKEN`    | The token the gateway presents to the data host.                                                             | Yes: a rotation writes the old value again. |
+| `EXECUTOR_TOKEN`   | The token the executor presents to the data host.                                                            | Yes, likewise.                              |
+| `DISPATCH_TOKEN`   | The token the gateway presents to the executor.                                                              | Yes, likewise.                              |
+| `PROVIDER_API_KEY` | The model provider key, this deployment's own.                                                               | No: a fresh key replaces it.                |
+| `SESSION_SECRET`   | Signs console sessions; at least 32 characters. Replacing it signs everyone out.                             | No: a fresh value replaces it.              |
+| `CONNECTION_KEYS`  | The keyring that seals connection and webhook secrets (`id:base64key`, comma-separated; the last key seals). | Yes, twice: nothing issues it again.        |
 
-Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated in three steps: add the new value, move it first, then remove the old one.
+**What the operator keeps.** A value has a readable copy outside the host only where a later write must present the old value or a person presents it; every other secret is replaced by writing a fresh one. Each kept value is its own item in the operator's secret store, so replacing a token never rewrites the keyring. A value is written to the store first and to the host from the store, so a host write that fails is repeated from the store, and it moves through standard input or the environment of one command, never as an argument, into a log or into a file in the checkout. The keyring is the one value nothing can issue again: a second, encrypted copy belongs away from the machine that holds the store.
+
+Each token takes a comma-separated list. The receiver accepts every value and the sender presents the first, so a token is rotated in three steps: add the new value, move it first, then remove the old one. A leaked operator token is replaced outright, since nothing is sealed under it. Internal tokens whose kept copy is in doubt are replaced together instead: deploy with `--var MAX_ACTIVE_RUNS:0`, wait until no run is queued or running, write three fresh values with one `wrangler secret bulk`, and deliver again; API calls may be refused until every host has the new values.
 
 An executor reads its environment only when its container starts. Each minute the cron sweep checks whether a running executor started with the current values; if one did not, and no other is draining, it restarts that one and logs a `platform.executor` line. So after `wrangler secret put` the executors pick up the new value one at a time, each once the segments it is running end; the first restart comes once the objects run the new version (up to five minutes). Between two steps of a rotation, wait until every executor that was running has logged its restart; a stopped executor starts with the current values. An executor receives `DISPATCH_TOKEN` and presents `EXECUTOR_TOKEN`, so a step it has not picked up yet makes it refuse dispatches or be refused by the data host.
 
-A connection key is retired in three steps: add the new key last in `CONNECTION_KEYS`; call `POST /v1/keyring/reseal` with an operator token until its `byKey` counts values under the new key only (each call moves up to 100, and `GET /v1/keyring` reads the counts); then remove the old key.
+A connection key is retired in three steps: add the new key last in `CONNECTION_KEYS`; call `POST /v1/keyring/reseal` with an operator token until its `byKey` counts values under the new key only (each call moves up to 100, and `GET /v1/keyring` reads the counts); then remove the old key. Before any keyring write, prove the kept copy with a restore drill: export `GET /v1/backup` and restore it into a local standalone server started with the kept keyring. A keyring that cannot open the backup is refused by name, and the same drill rehearses recovery.
+
+**Spend.** The provider's monthly cap on `PROVIDER_API_KEY` is the only money ceiling; project limits (`PUT /v1/projects/<id>/limits`) slow spending and do not bound it. A model call the provider refuses ends the run with a reason naming the kind of failure, such as a spent budget or a refused key. Nothing retries or falls back, so production runs fail with that reason until the operator raises the cap or replaces the key.
+
+**After a leak or a lost machine.** A leaked deploy credential can deploy any code and so read every Worker secret: reissue it, replace every secret, check the deployments for one whose message names no delivered commit, and compare the directory with an earlier backup. A leaked operator token: replace it and make the same comparison. A lost machine: revoke its sessions with the code host, the deploy host and the provider first, check `main` for commits nobody made, then replace everything its store held.
 
 **Backup.** `GET /v1/backup` with an operator token returns the directory (accounts, projects, keys, connections, webhooks; no runs, events or usage) as one document sealed with the connection keyring, with its counts. `POST /v1/backup/restore` with that document restores it into an empty deployment that holds the same keyring and the same record schema. A backup travels whole in one request, so a directory larger than about 1 MB is refused when exported. Cloudflare's point-in-time recovery of the data object (30 days) remains the way back for everything else.
 
 ## Signals
 
-The `Platform canary` workflow runs a model turn through the production run API every hour with the `canary` project's key (`PLATFORM_CANARY_KEY`). A turn that fails, or waits more than a minute for an executor, comments on the incidents issue (`PLATFORM_INCIDENTS_ISSUE`) and fails the run.
+The `Platform canary` workflow runs a model turn through the production run API every hour with the `canary` project's key (`PLATFORM_CANARY_KEY`). A turn that fails, or waits more than a minute for an executor, comments on the incidents issue (`PLATFORM_INCIDENTS_ISSUE`) with the run's reason and fails the run.
 
 Once a minute the cron sweep logs a `platform.sweep` line, but only when it redispatched, interrupted, expired, abandoned or delivered anything. Once an hour it logs a `platform.data` line with the data object's database size. Read both in the Worker's observability logs.

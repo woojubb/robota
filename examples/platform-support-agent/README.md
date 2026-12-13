@@ -67,6 +67,9 @@ browser ──/api/*──▶ shop Worker ──project key──▶ api.robota.
    `OAUTH_SECRET` signs the sign-in's client ids, codes and tokens; without it the MCP server accepts
    only `MCP_TOKEN`.
 
+   Nothing needs a copy of these three: after a leak, issue a new project key and revoke the old one,
+   write fresh random values for the other two, and update the connection that presents `MCP_TOKEN`.
+
 4. Change the hostname in `wrangler.jsonc` to one in your own Cloudflare zone, then deploy:
 
    ```bash
