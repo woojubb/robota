@@ -50,8 +50,6 @@ export function createAnthropicProviderDefinition(): IProviderDefinition {
     description: 'Claude series — strong at coding tasks. API key required.',
     category: 'cloud-paid',
     nativeWebTools: () => ['webSearch'],
-    // Interim provider-level cost, migrated from the former llm-text-anthropic node.
-    costPerTokenUsd: 0.003,
     defaults: {
       model: DEFAULT_ANTHROPIC_PROVIDER_MODEL,
       apiKey: DEFAULT_ANTHROPIC_PROVIDER_API_KEY_REFERENCE,

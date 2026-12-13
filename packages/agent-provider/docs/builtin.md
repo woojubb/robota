@@ -1,8 +1,8 @@
 # @robota-sdk/agent-provider/builtin
 
 Robota's default provider set. This package gathers the provider definitions of every built-in chat
-provider into one list, supplies the two default media providers (Gemini image generation and
-Seedance video generation), and holds Robota's default role-to-model mapping. A host that lets its
+provider into one list and supplies the two default media providers (Gemini image generation and
+Seedance video generation). A host that lets its
 users pick a provider by name, such as `@robota-sdk/agent-cli`, reads this package instead of
 importing each provider subpath itself.
 
@@ -128,46 +128,6 @@ const result = await imageProvider.generateImage({
 if (result.ok) console.log(result.value.outputs);
 ```
 
-## Default role-to-model mapping
-
-`DEFAULT_ROLE_MODELS` maps a role to an ordered fallback chain of `{ provider, model }` targets,
-primary first. Its type, `TRoleModelMap` from `@robota-sdk/agent-core`, fixes no role names; this
-constant is Robota's default set:
-
-| Role       | Primary                           | Fallback            |
-| ---------- | --------------------------------- | ------------------- |
-| `planner`  | `anthropic` / `claude-opus-4-5`   | `openai` / `o3`     |
-| `editor`   | `anthropic` / `claude-sonnet-4-5` | `openai` / `gpt-4o` |
-| `reviewer` | `anthropic` / `claude-sonnet-4-5` | `openai` / `gpt-4o` |
-
-The map is plain data. The routing helpers that read it live in `@robota-sdk/agent-framework`:
-
-- `resolveRoleModel(map, role)` returns a role's primary target, or `undefined` for an unmapped role.
-- `resolveRoleFallbackChain(map, role)` returns the whole chain (empty for an unmapped role).
-- `runWithRoleFallback(chain, run, shouldRetry?)` calls `run` with each target in order until one
-  succeeds, and rethrows the last error when the chain runs out.
-- `createSubagentSession({ roleModels, ... })` gives a subagent without an explicit `model` the first
-  model in its role's chain whose provider matches the session's provider. The role is the agent
-  definition's `role`, or its `name`.
-
-Nothing passes this map by default: the reference CLI's subagents run on the session's model unless
-their agent definition names one. A host opts in to role routing by passing a map as `roleModels`.
-
-To change a role, build your own map from the default:
-
-```typescript
-import type { TRoleModelMap } from '@robota-sdk/agent-core';
-import { DEFAULT_ROLE_MODELS } from '@robota-sdk/agent-provider/builtin';
-import { resolveRoleModel } from '@robota-sdk/agent-framework';
-
-const roleModels: TRoleModelMap = {
-  ...DEFAULT_ROLE_MODELS,
-  reviewer: [{ provider: 'gemini', model: 'gemini-3-flash-preview' }],
-};
-
-resolveRoleModel(roleModels, 'planner'); // { provider: 'anthropic', model: 'claude-opus-4-5' }
-```
-
 ## Exports
 
 - `createDefaultProviderDefinitions()`: the built-in chat provider definitions.
@@ -176,7 +136,6 @@ resolveRoleModel(roleModels, 'planner'); // { provider: 'anthropic', model: 'cla
   `createSeedanceVideoProviderDefinition()`, and the type constants
   `GEMINI_IMAGE_MEDIA_PROVIDER_TYPE` (`'gemini-image'`) and `SEEDANCE_VIDEO_MEDIA_PROVIDER_TYPE`
   (`'seedance-video'`).
-- `DEFAULT_ROLE_MODELS`: the default role-to-model mapping.
 
 ## Offline verification
 

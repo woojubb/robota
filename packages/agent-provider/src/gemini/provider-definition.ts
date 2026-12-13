@@ -41,8 +41,6 @@ export function createGeminiProviderDefinition(): IProviderDefinition {
     category: 'cloud-free',
     // Google Search is not declared for a host's default, though a profile can ask for it: Google's
     // terms attach conditions to showing and storing grounded results that only the host can meet.
-    // Interim provider-level cost, migrated from the former llm-text-gemini node.
-    costPerTokenUsd: 0.0005,
     defaults: {
       model: DEFAULT_GEMINI_PROVIDER_MODEL,
       apiKey: DEFAULT_GEMINI_PROVIDER_API_KEY_REFERENCE,
