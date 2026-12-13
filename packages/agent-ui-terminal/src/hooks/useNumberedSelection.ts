@@ -6,7 +6,6 @@
  * `useInput` block. Inactive when the mode is off, so the arrow-key handlers keep the terminal.
  */
 
-import { useInput } from 'ink';
 import { useCallback, useRef, useState } from 'react';
 
 import {
@@ -14,6 +13,7 @@ import {
   createNumericSelectionState,
   type INumericSelectionState,
 } from '../flows/selection-flow.js';
+import { useKeyInput } from '../key-input.js';
 
 export interface IUseNumberedSelectionInputs {
   /** Screen-reader mode. Off ⇒ the hook reads nothing. */
@@ -67,7 +67,7 @@ export function useNumberedSelection(inputs: IUseNumberedSelectionInputs): INumb
     [itemCount, cancellable, multi, repeatable, onSelect, onCancel, onConfirm],
   );
 
-  useInput(
+  useKeyInput(
     (input, key) => {
       // Pasted or fast-typed input can arrive as one chunk ("2\r"): Ink then reports it as plain
       // text with no return key. Replay it as the keystrokes it contains so the Enter is not lost,

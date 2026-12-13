@@ -12,7 +12,7 @@
  */
 
 import chalk from 'chalk';
-import { Box, usePaste } from 'ink';
+import { Box } from 'ink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -29,6 +29,7 @@ import {
   type IDeferSubmitState,
 } from './flows/defer-submit.js';
 import { useRealCursorPosition } from './hooks/useRealCursorPosition.js';
+import { usePasteInput } from './key-input.js';
 import { useKeybindingActions } from './keybindings/keybindings-context.js';
 import { RenderedText } from './SafeText.js';
 import { sanitizeTerminalText } from './sanitize-terminal-text.js';
@@ -176,7 +177,7 @@ function mutatesComposerText(
 
 function useCjkTextInputHandlers(options: IInputHandlerOptions): void {
   const pacing = useScreenReaderPacing();
-  usePaste(
+  usePasteInput(
     (text) => {
       pacing.armEchoRelease();
       applyCjkFlowSafely(options, () =>

@@ -1,6 +1,7 @@
 /**
  * The app tells the renderer when keys can be delivered: once the channel's start has settled,
  * whether it succeeded or failed, because after a failure the person still has to be able to leave.
+ * It asks for no wait of its own, so only the start the renderer waited for holds keys.
  */
 import React from 'react';
 import { render } from 'ink-testing-library';
@@ -19,14 +20,20 @@ function channelStarting(start: () => Promise<void>): ITuiAppChannelPort {
   } as unknown as ITuiAppChannelPort;
 }
 
+let retry: () => void = () => undefined;
+
 function Probe({ channel }: { channel: ITuiAppChannelPort }): null {
-  useAppLifecycleState(channel);
+  retry = useAppLifecycleState(channel).retryStart;
   return null;
 }
 
-function mount(channel: ITuiAppChannelPort, onReady: () => void) {
+function mount(
+  channel: ITuiAppChannelPort,
+  onReady: () => void,
+  deferInput = vi.fn(() => vi.fn()),
+) {
   return render(
-    <InputReadinessProvider onReady={onReady}>
+    <InputReadinessProvider input={{ deferInput }} onReady={onReady}>
       <Probe channel={channel} />
     </InputReadinessProvider>,
   );
@@ -55,6 +62,26 @@ describe('useAppLifecycleState input readiness', () => {
       onReady,
     );
     await vi.waitFor(() => expect(onReady).toHaveBeenCalled());
+    view.unmount();
+  });
+
+  it('asks for no wait of its own, at the first start or at a retried one', async () => {
+    const starts: Array<() => void> = [];
+    const onReady = vi.fn();
+    const deferInput = vi.fn(() => vi.fn());
+    const view = mount(
+      channelStarting(() => new Promise<void>((resolve) => starts.push(resolve))),
+      onReady,
+      deferInput,
+    );
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    starts[0]?.();
+    await vi.waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
+
+    retry();
+    await vi.waitFor(() => expect(starts).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(deferInput).not.toHaveBeenCalled();
     view.unmount();
   });
 });

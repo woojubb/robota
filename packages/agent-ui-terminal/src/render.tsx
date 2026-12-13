@@ -703,9 +703,9 @@ async function renderStartedApp(
     onFocusOut: () => attention.focusOut(),
     onKeystroke: () => attention.keystroke(),
   });
-  // Ink reads the proxy from its first commit on, but the composer listens only after a later one, and a
-  // key read in between reaches no one. Keys wait in the proxy until the app says its start has settled.
-  stdin.deferInput();
+  // Until the app's first channel start has settled no screen takes a prompt, and a person types as soon
+  // as the program is up. Keys wait in the proxy from here until the app says the start has settled.
+  const startSettled = stdin.deferInput();
   // Registered once the proxy exists, because a handover holds it: what is typed while another
   // program has the terminal never reaches the composer.
   handoffController.setTerminalModeHooks(
@@ -765,7 +765,7 @@ async function renderStartedApp(
     </ProductDisplayNameProvider>
   );
   const instance = render(
-    <InputReadinessProvider onReady={() => stdin.openInput()}>
+    <InputReadinessProvider input={stdin} onReady={startSettled}>
       {pacingPort === undefined ? (
         tree
       ) : (
