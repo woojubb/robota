@@ -1,26 +1,55 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AbstractPlugin } from '../../abstracts/abstract-plugin';
+import { estimateContextTokensFromMessages } from '../../context/estimation';
+import { readTokenUsageFromMessage } from '../../context/token-usage';
 import { DEFAULT_ABSTRACT_EVENT_SERVICE } from '../../event-service';
 import type { TAgentExecutionConfig } from '../../interfaces/agent';
 import type { TExecutionJournalRecord } from '../../interfaces/execution-journal';
 import {
   ManagedTurnInterruptedError,
   type IManagedRunProvider,
+  type IManagedToolReceipt,
   type IManagedTurnAdmission,
   type IManagedTurnHost,
   type IManagedTurnInput,
+  type TManagedToolBatch,
   type TManagedTurnResult,
 } from '../../interfaces/managed-provider';
+import type { IToolSchema } from '../../interfaces/tool-schema';
 import { ConversationHistory } from '../../managers/conversation-history-manager';
 import { Tools } from '../../managers/tool-manager';
 import { SilentLogger } from '../../utils/logger';
 import { ExecutionEventEmitter } from '../execution-event-emitter';
 import { executeManagedRun } from '../execution-managed-run';
+import { assertManagedFrameHistory } from '../execution-recovery-history';
+import { recoverToolBatch } from '../execution-recovery-state';
+import { sumMessagesUsage } from '../execution-usage';
 import { ToolExecutionService } from '../tool-execution-service';
 import type { IExecutionContext } from '../execution-types';
 import type { TPluginWithHooks } from '../plugin-hook-dispatcher';
 
 type TRun = (input: IManagedTurnInput, host: IManagedTurnHost) => Promise<TManagedTurnResult>;
+
+const schema: IToolSchema = {
+  name: 'act',
+  description: 'Record a fixture action',
+  parameters: { type: 'object', properties: { value: { type: 'number' } } },
+};
+
+function toolFrame(id: string, calls: Array<[string, number]>): TManagedToolBatch {
+  return {
+    id,
+    role: 'assistant',
+    content: '',
+    timestamp: new Date(),
+    state: 'complete',
+    toolCalls: calls.map(([callId, value]) => ({
+      id: callId,
+      type: 'function' as const,
+      function: { name: 'act', arguments: JSON.stringify({ value }) },
+    })) as TManagedToolBatch['toolCalls'],
+  };
+}
 
 function setup(run: TRun, plugins: TPluginWithHooks[] = []) {
   const records: TExecutionJournalRecord[] = [];
@@ -74,7 +103,12 @@ function setup(run: TRun, plugins: TPluginWithHooks[] = []) {
     validateConfig: () => true,
     run,
   };
+  const effects = vi.fn(async (value: number) => `effect:${value}`);
   const tools = new Tools({ resolveToolSearchMode: () => 'off' });
+  tools.addTool(schema, async (parameters, toolContext) => {
+    await toolContext!.beforeToolEffect!(parameters);
+    return effects(Number(parameters.value));
+  });
   const conversationHistory = new ConversationHistory();
   const execute = () =>
     executeManagedRun({
@@ -97,6 +131,7 @@ function setup(run: TRun, plugins: TPluginWithHooks[] = []) {
     onSettledFailure,
     events,
     records,
+    effects,
     execute,
     history: () => conversationHistory.getConversationStore('conversation').getMessages(),
   };
@@ -146,6 +181,29 @@ describe('settled managed API rejections', () => {
     ]);
   });
 
+  it('commits the usage of the rejected request on the settled-failure message', async () => {
+    const f = setup(async (_input, host) => {
+      if (!host.settleFailure) throw new Error('Expected a terminal failure host');
+      await host.emit({
+        kind: 'usage',
+        frameId: rejection.messageId,
+        usage: { promptTokens: 7, completionTokens: 0, totalTokens: 7 },
+      });
+      throw host.settleFailure({ ...rejection, status: 400 });
+    });
+    await f.execute();
+    expect(f.history().at(-1)).toMatchObject({
+      id: rejection.messageId,
+      metadata: {
+        managedTurnOutcome: 'settled-failure',
+        inputTokens: 7,
+        outputTokens: 0,
+        totalTokens: 7,
+        usageProvenance: 'complete',
+      },
+    });
+  });
+
   it.each([
     { status: 401 },
     { status: 429 },
@@ -187,26 +245,49 @@ describe('settled managed API rejections', () => {
 describe('managed frame usage', () => {
   const triple = { promptTokens: 8, completionTokens: 2, totalTokens: 10 };
 
-  it('records the cache portions of each frame once, including an explicitly reported zero', async () => {
+  it('commits each native request usage on the message that request produced', async () => {
     const f = setup(async (_input, host) => {
-      const usage = { ...triple, cacheReadTokens: 3, cacheWriteTokens: 0 };
-      await host.emit({ kind: 'usage', frameId: 'first', usage });
-      await host.emit({ kind: 'usage', frameId: 'first', usage });
-      await host.emit({ kind: 'usage', frameId: 'second', usage: triple });
+      const caches = [{ cacheReadTokens: 3, cacheWriteTokens: 0 }, {}, { cacheReadTokens: 5 }];
+      for (const [index, cache] of caches.entries()) {
+        const id = `frame-${index + 1}`;
+        const event = { kind: 'usage', frameId: id, usage: { ...triple, ...cache } } as const;
+        await host.emit(event);
+        await host.emit(event);
+        await host.execute(toolFrame(id, [[`call-${index + 1}`, index + 1]]));
+      }
       await host.emit({
         kind: 'usage',
-        frameId: 'third',
-        usage: { ...triple, cacheReadTokens: 5 },
+        frameId: 'final-frame',
+        usage: { promptTokens: 5, completionTokens: 1, totalTokens: 6 },
       });
       return finalReply();
     });
     await expect(f.execute()).resolves.toMatchObject({ success: true });
-    expect(f.history().at(-1)?.metadata?.usage).toEqual({
-      promptTokens: 24,
-      completionTokens: 6,
-      totalTokens: 30,
+    const turn = f.history();
+    const assistants = turn.filter((message) => message.role === 'assistant');
+    expect(assistants.map((message) => readTokenUsageFromMessage(message))).toEqual([
+      { inputTokens: 8, outputTokens: 2, totalTokens: 10, cacheReadTokens: 3, cacheWriteTokens: 0 },
+      { inputTokens: 8, outputTokens: 2, totalTokens: 10 },
+      { inputTokens: 8, outputTokens: 2, totalTokens: 10, cacheReadTokens: 5 },
+      { inputTokens: 5, outputTokens: 1, totalTokens: 6 },
+    ]);
+    expect(assistants.map((message) => message.metadata?.usageProvenance)).toEqual([
+      'complete',
+      'complete',
+      'complete',
+      'complete',
+    ]);
+    expect(sumMessagesUsage(turn)).toEqual({
+      promptTokens: 29,
+      completionTokens: 7,
+      totalTokens: 36,
       cacheReadTokens: 8,
       cacheWriteTokens: 0,
+    });
+    // The context is the size of the last request, not the turn's spend.
+    expect(estimateContextTokensFromMessages(turn)).toMatchObject({
+      providerTokens: 6,
+      usedTokens: 6,
     });
   });
 
@@ -239,14 +320,134 @@ describe('managed frame usage', () => {
   ])('preserves the %s usage convention when the token total is zero', async (_kind, cache) => {
     const usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, ...cache };
     const f = setup(async (_input, host) => {
-      await host.emit({ kind: 'usage', frameId: 'first', usage });
+      await host.emit({ kind: 'usage', frameId: 'final-frame', usage });
       return finalReply();
     });
     await expect(f.execute()).resolves.toMatchObject({ success: true });
-    expect(f.history().at(-1)?.metadata?.usage).toEqual(
-      Object.keys(cache).length ? usage : undefined,
+    expect(readTokenUsageFromMessage(f.history().at(-1)!)).toEqual(
+      Object.keys(cache).length
+        ? { inputTokens: 0, outputTokens: 0, totalTokens: 0, ...cache }
+        : undefined,
     );
   });
+
+  it('replays an identical frame from its saved receipts while the journal records its usage', async () => {
+    const replies: Array<readonly IManagedToolReceipt[]> = [];
+    const f = setup(async (_input, host) => {
+      await host.emit({ kind: 'usage', frameId: 'frame-1', usage: triple });
+      const submitted = toolFrame('frame-1', [['call-1', 1]]);
+      replies.push(
+        ...(await Promise.all([host.execute(submitted), host.execute(structuredClone(submitted))])),
+      );
+      replies.push(await host.execute(structuredClone(submitted)));
+      return finalReply();
+    });
+    await expect(f.execute()).resolves.toMatchObject({ success: true });
+    expect(f.effects).toHaveBeenCalledOnce();
+    expect(replies).toHaveLength(3);
+    expect(replies[1]).toEqual(replies[0]);
+    expect(replies[2]).toEqual(replies[0]);
+    const saved = f.records.find((record) => record.kind === 'managed-frame');
+    expect(saved?.kind === 'managed-frame' && saved.response.metadata).toEqual({
+      inputTokens: 8,
+      outputTokens: 2,
+      usageProvenance: 'complete',
+    });
+  });
+
+  it('keeps the usage of a frame submitted in the same step that reported it', async () => {
+    const observeCost = vi.fn();
+    class CostObserver extends AbstractPlugin {
+      name = 'cost-observer';
+      version = 'fixture';
+      override afterProviderCallCost = observeCost;
+    }
+    const f = setup(
+      async (_input, host) => {
+        // A provider may submit a frame without awaiting its usage report; the report counts
+        // from its call, even with an observer that the host awaits on each report.
+        const reported = host.emit({ kind: 'usage', frameId: 'frame-1', usage: triple });
+        const receipts = host.execute(toolFrame('frame-1', [['call-1', 1]]));
+        await Promise.all([reported, receipts]);
+        return finalReply();
+      },
+      [new CostObserver()],
+    );
+    await expect(f.execute()).resolves.toMatchObject({ success: true });
+    const frame = f
+      .history()
+      .find((message) => message.role === 'assistant' && message.toolCalls?.length);
+    expect(frame && readTokenUsageFromMessage(frame)).toEqual({
+      inputTokens: 8,
+      outputTokens: 2,
+      totalTokens: 10,
+    });
+    expect(observeCost).toHaveBeenCalledOnce();
+  });
+
+  it.each(['after its receipts', 'while it awaits its receipts'])(
+    'refuses usage reported for a submitted frame %s',
+    async (moment) => {
+      const f = setup(async (_input, host) => {
+        const receipts = host.execute(toolFrame('frame-1', [['call-1', 1]]));
+        if (moment === 'after its receipts') await receipts;
+        const refusal = host
+          .emit({ kind: 'usage', frameId: 'frame-1', usage: triple })
+          .then(finalReply);
+        refusal.catch(() => {});
+        // The refusal stops a frame still awaiting its receipts before any effect.
+        await receipts.catch(() => {});
+        return refusal;
+      });
+      await expect(f.execute()).rejects.toMatchObject({
+        code: 'EXECUTION_RECOVERY_REQUIRED',
+        message: 'Managed provider reported usage for a frame it already submitted',
+      });
+      expect(f.effects).toHaveBeenCalledTimes(moment === 'after its receipts' ? 1 : 0);
+      expect(f.history().some((message) => message.id === 'final-frame')).toBe(false);
+    },
+  );
+
+  it.each([
+    {
+      size: 'near the window',
+      usage: { promptTokens: 190_000, completionTokens: 1_000, totalTokens: 191_000 },
+      omitted: true,
+    },
+    { size: 'small', usage: triple, omitted: false },
+  ])(
+    'floors the tool results of a frame whose usage is $size identically on replay',
+    async ({ usage, omitted }) => {
+      const f = setup(async (_input, host) => {
+        await host.emit({ kind: 'usage', frameId: 'frame-1', usage });
+        await host.execute(
+          toolFrame('frame-1', [
+            ['call-1', 1],
+            ['call-2', 2],
+          ]),
+        );
+        await host.execute(toolFrame('frame-2', [['call-3', 3]]));
+        return finalReply();
+      });
+      await expect(f.execute()).resolves.toMatchObject({ success: true });
+      const isOmitted = (message: { metadata?: Record<string, unknown> }) =>
+        message.metadata?.resultOmitted === true;
+      const results = f.history().filter((message) => message.role === 'tool');
+      expect(results.map(isOmitted)).toEqual([false, omitted, false]);
+      // The next frame's commit re-derives the settled results from the saved first frame.
+      const next = f.records.findIndex(
+        (record) => record.kind === 'managed-frame' && record.response.id === 'frame-2',
+      );
+      const first = f.records[0];
+      const second = f.records[next];
+      if (first?.kind !== 'managed-frame' || second?.kind !== 'managed-frame')
+        throw new Error('Expected two journaled frames');
+      const settled = second.checkpoint.messages.filter((message) => message.role === 'tool');
+      expect(settled.map(isOmitted)).toEqual([false, omitted]);
+      const batch = recoverToolBatch(f.records.slice(0, next), 'execution', first.callId);
+      expect(() => assertManagedFrameHistory(batch, second.checkpoint.messages)).not.toThrow();
+    },
+  );
 
   it.each([
     { cacheReadTokens: -1 },
@@ -278,7 +479,7 @@ describe('managed frame usage', () => {
       return finalReply();
     });
     await expect(f.execute()).rejects.toMatchObject({
-      message: 'Managed frame usage changed after settlement',
+      message: 'Managed frame usage changed between two reports',
     });
   });
 });
@@ -316,6 +517,44 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
         (event.data as { message: { id: string } }).message.id === 'partial-1',
     );
     expect(appended).toHaveLength(1);
+  });
+
+  it('keeps the usage of frames committed before the cancel and the cut-off reply own usage', async () => {
+    const triple = { promptTokens: 8, completionTokens: 2, totalTokens: 10 };
+    const f = setup(async (_input, host) => {
+      for (const [index, id] of ['frame-1', 'frame-2'].entries()) {
+        await host.emit({ kind: 'usage', frameId: id, usage: triple });
+        await host.execute(toolFrame(id, [[`call-${index + 1}`, index + 1]]));
+      }
+      await host.emit({
+        kind: 'usage',
+        frameId: 'partial-1',
+        usage: { promptTokens: 3, completionTokens: 1, totalTokens: 4 },
+      });
+      f.abort.abort();
+      throw new ManagedTurnInterruptedError('managed-provider', {
+        id: 'partial-1',
+        content: 'half an answ',
+      });
+    });
+    const result = await f.execute();
+    expect(result.error).toMatchObject({ name: 'AbortError' });
+    const frames = f
+      .history()
+      .filter((message) => message.role === 'assistant' && message.state === 'complete');
+    expect(frames).toHaveLength(2);
+    expect(sumMessagesUsage(frames)).toEqual({
+      promptTokens: 16,
+      completionTokens: 4,
+      totalTokens: 20,
+    });
+    const cutOff = f.history().at(-1)!;
+    expect(cutOff).toMatchObject({ id: 'partial-1', state: 'interrupted' });
+    expect(readTokenUsageFromMessage(cutOff)).toEqual({
+      inputTokens: 3,
+      outputTokens: 1,
+      totalTokens: 4,
+    });
   });
 
   it('appends nothing for a blank cut-off reply but still reports the interruption', async () => {
