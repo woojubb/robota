@@ -235,7 +235,5 @@ Bytedance (ModelArk) video-generation provider implementing `IVideoGenerationPro
 ### Purpose
 
 Composition leaf that aggregates the built-in provider definitions a host composes: the chat
-provider definitions, the media provider definitions (image and video generation), and a default
-per-role model map (`DEFAULT_ROLE_MODELS`) — an app-workflow opinion that the neutral role-model
-contract in `agent-core` deliberately does not embed. Video generation is a media provider, so the
-chat definitions leave it out.
+provider definitions and the media provider definitions (image and video generation). Video
+generation is a media provider, so the chat definitions leave it out.

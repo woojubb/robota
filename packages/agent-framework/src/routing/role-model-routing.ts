@@ -4,8 +4,8 @@
  * Pure resolution + fallback-walking over a `TRoleModelMap` (opaque role id → ordered fallback chain).
  * No provider coupling: the caller injects `run(ref)` which performs execution against the given
  * `{ provider, model }` using whatever provider the DIP resolves — so cross-provider fallback rides the
- * existing DIP with NO new provider→provider edge. The concrete role vocabulary lives in the product /
- * default layer, never here.
+ * existing DIP with NO new provider→provider edge. The concrete role vocabulary belongs to the host
+ * that passes the map, never here.
  */
 
 import type { TRoleModelMap, IModelRef } from '@robota-sdk/agent-core';
