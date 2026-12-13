@@ -52,15 +52,15 @@ console.log(await agent.run('Hello!'));
 `createDefaultProviderDefinitions()` returns one `IProviderDefinition` (the provider contract from
 `@robota-sdk/agent-core`) per built-in chat provider:
 
-| `type`                    | Provider subpath                       | `defaults.model`                | `defaults.apiKey`                                                    |
-| ------------------------- | -------------------------------------- | ------------------------------- | -------------------------------------------------------------------- |
-| `anthropic`               | `@robota-sdk/agent-provider/anthropic` | `claude-sonnet-4-6`             | `$ENV:ANTHROPIC_API_KEY`                                             |
-| `openai`                  | `@robota-sdk/agent-provider/openai`    | none (a profile names one)      | `$ENV:OPENAI_API_KEY`                                                |
-| `gemini` (alias `google`) | `@robota-sdk/agent-provider/gemini`    | `gemini-3-flash-preview`        | `$ENV:GEMINI_API_KEY`                                                |
-| `gemma`                   | `@robota-sdk/agent-provider/gemma`     | `supergemma4-26b-uncensored-v2` | none (a local server at `http://localhost:1234/v1`; no key required) |
-| `qwen`                    | `@robota-sdk/agent-provider/qwen`      | `qwen-plus`                     | `$ENV:DASHSCOPE_API_KEY`                                             |
-| `deepseek`                | `@robota-sdk/agent-provider/deepseek`  | `deepseek-v4-flash`             | `$ENV:DEEPSEEK_API_KEY`                                              |
-| `openrouter`              | `@robota-sdk/agent-provider/openai`    | `anthropic/claude-sonnet-4.6`   | `$ENV:OPENROUTER_API_KEY`                                            |
+| `type`                    | Provider subpath                        | `defaults.model`                | `defaults.apiKey`                                                    |
+| ------------------------- | --------------------------------------- | ------------------------------- | -------------------------------------------------------------------- |
+| `anthropic`               | `@robota-sdk/agent-provider/anthropic`  | `claude-sonnet-4-6`             | `$ENV:ANTHROPIC_API_KEY`                                             |
+| `openai`                  | `@robota-sdk/agent-provider/openai`     | none (a profile names one)      | `$ENV:OPENAI_API_KEY`                                                |
+| `gemini` (alias `google`) | `@robota-sdk/agent-provider/gemini`     | `gemini-3-flash-preview`        | `$ENV:GEMINI_API_KEY`                                                |
+| `gemma`                   | `@robota-sdk/agent-provider/gemma`      | `supergemma4-26b-uncensored-v2` | none (a local server at `http://localhost:1234/v1`; no key required) |
+| `qwen`                    | `@robota-sdk/agent-provider/qwen`       | `qwen-plus`                     | `$ENV:DASHSCOPE_API_KEY`                                             |
+| `deepseek`                | `@robota-sdk/agent-provider/deepseek`   | `deepseek-v4-flash`             | `$ENV:DEEPSEEK_API_KEY`                                              |
+| `openrouter`              | `@robota-sdk/agent-provider/openrouter` | `anthropic/claude-sonnet-4.6`   | `$ENV:OPENROUTER_API_KEY`                                            |
 
 A definition describes a provider for setup and configuration: its `type` and `aliases`, display
 name, `defaults` (model, API-key reference, base URL), model catalog and setup steps. Its
@@ -78,8 +78,10 @@ hosted web tools a host may turn on by default.
 OpenRouter exposes browser and API-key connection methods to the host. Both build the same
 Chat Completions client at `https://openrouter.ai/api/v1`, with `anthropic/claude-sonnet-4.6` as the
 default model; browser authorization and credential storage belong to the CLI/App host, rather than
-this definition package. `createOpenRouterProviderDefinition()` builds its provider through the
-OpenAI definition.
+this definition package. The definition builds `OpenRouterProvider` from
+`@robota-sdk/agent-provider/openrouter`, which is OpenRouter's own provider: its calls are recorded
+under provider id `openrouter`, and it reads the charge OpenRouter debits. It refuses
+`durableOperations` and native web search.
 
 The ByteDance video provider is not in this list: it is a media provider (see below).
 
@@ -131,7 +133,6 @@ if (result.ok) console.log(result.value.outputs);
 ## Exports
 
 - `createDefaultProviderDefinitions()`: the built-in chat provider definitions.
-- `createOpenRouterProviderDefinition()`: the OpenRouter definition, also part of that list.
 - `createDefaultMediaProviderDefinitions()`, `createGeminiImageProviderDefinition()`,
   `createSeedanceVideoProviderDefinition()`, and the type constants
   `GEMINI_IMAGE_MEDIA_PROVIDER_TYPE` (`'gemini-image'`) and `SEEDANCE_VIDEO_MEDIA_PROVIDER_TYPE`

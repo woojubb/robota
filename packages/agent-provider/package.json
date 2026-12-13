@@ -94,6 +94,17 @@
         "default": "./dist/deepseek/index.cjs"
       }
     },
+    "./openrouter": {
+      "source": "./src/openrouter/index.ts",
+      "import": {
+        "types": "./dist/openrouter/index.d.ts",
+        "default": "./dist/openrouter/index.js"
+      },
+      "require": {
+        "types": "./dist/openrouter/index.d.cts",
+        "default": "./dist/openrouter/index.cjs"
+      }
+    },
     "./qwen": {
       "source": "./src/qwen/index.ts",
       "import": {

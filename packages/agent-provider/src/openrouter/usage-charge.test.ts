@@ -1,11 +1,8 @@
-import {
-  createUserMessage,
-  verifiedProviderCallUsage,
-} from '@robota-sdk/agent-core';
+import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 
-import { OpenAIProvider } from '../provider';
+import { OpenRouterProvider } from './provider';
 
 const baseURL = 'https://openrouter.ai/api/v1';
 const model = 'vendor/routed-model';
@@ -19,19 +16,24 @@ const usage = {
 };
 const charge = 0.0003;
 
-function createProvider(options: {
-  baseUrl?: string;
-  responseUrl?: string;
-  cost?: unknown;
-  stream?: boolean;
-  includeUsage?: boolean;
-} = {}): OpenAIProvider {
+function createProvider(
+  options: {
+    baseUrl?: string;
+    responseUrl?: string;
+    redirected?: boolean;
+    cost?: unknown;
+    stream?: boolean;
+    includeUsage?: boolean;
+  } = {},
+): OpenRouterProvider {
   const { includeUsage = true } = options;
   const cost = Object.hasOwn(options, 'cost') ? options.cost : charge;
   const completion = {
     ...fixture,
     object: 'chat.completion',
-    choices: [{ index: 0, message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }],
+    choices: [
+      { index: 0, message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' },
+    ],
     usage: { ...usage, cost },
   };
   const text = {
@@ -51,6 +53,7 @@ function createProvider(options: {
         )
       : Response.json(completion);
     Object.defineProperty(response, 'url', { value: options.responseUrl ?? target });
+    if (options.redirected) Object.defineProperty(response, 'redirected', { value: true });
     return response;
   };
   const client = new OpenAI({
@@ -59,25 +62,39 @@ function createProvider(options: {
     fetch,
     maxRetries: 0,
   });
-  return new OpenAIProvider({ client, defaultModel: model, apiSurface: 'chat-completions' });
+  return new OpenRouterProvider({ client, defaultModel: model });
 }
 
 describe('OpenRouter Chat Completions charges', () => {
-  it.each([charge, 0])('attests the reported charge (%s) for the official endpoint', async (cost) => {
-    const reply = await createProvider({ cost }).chat(messages);
-    expect(verifiedProviderCallUsage(reply)).toMatchObject({ billedCostUsd: cost, totalTokens: 5 });
-    expect(verifiedProviderCallUsage(structuredClone(reply))).not.toHaveProperty('billedCostUsd');
-  });
+  it.each([charge, 0])(
+    'attests the reported charge (%s) for the official endpoint',
+    async (cost) => {
+      const reply = await createProvider({ cost }).chat(messages);
+      expect(verifiedProviderCallUsage(reply)).toMatchObject({
+        billedCostUsd: cost,
+        totalTokens: 5,
+      });
+      expect(verifiedProviderCallUsage(structuredClone(reply))).not.toHaveProperty('billedCostUsd');
+    },
+  );
 
   it.each([
-    ['https://lookalike.example/api/v1', undefined, undefined],
-    ['http://openrouter.ai/api/v1', undefined, undefined],
-    ['https://openrouter.ai/other', undefined, undefined],
-    [baseURL, 'https://lookalike.example/api/v1/chat/completions', null],
-    [baseURL, '', null],
-  ])('rejects an unverified configured or response URL (%s, %s)', async (baseUrl, responseUrl, cost) => {
-    const reply = await createProvider({ baseUrl, responseUrl }).chat(messages);
-    expect(verifiedProviderCallUsage(reply).billedCostUsd).toBe(cost);
+    ['https://lookalike.example/api/v1', undefined],
+    ['http://openrouter.ai/api/v1', undefined],
+    ['https://openrouter.ai/other', undefined],
+    [baseURL, 'https://lookalike.example/api/v1/chat/completions'],
+    [baseURL, ''],
+  ])(
+    'states an unknown charge for an unverified configured or response URL (%s, %s)',
+    async (baseUrl, responseUrl) => {
+      const reply = await createProvider({ baseUrl, responseUrl }).chat(messages);
+      expect(verifiedProviderCallUsage(reply).billedCostUsd).toBeNull();
+    },
+  );
+
+  it('states an unknown charge for a redirected response', async () => {
+    const reply = await createProvider({ redirected: true }).chat(messages);
+    expect(verifiedProviderCallUsage(reply).billedCostUsd).toBeNull();
   });
 
   it.each([undefined, null, -1, '0.3'])('does not attest an invalid charge (%s)', async (cost) => {
@@ -88,9 +105,16 @@ describe('OpenRouter Chat Completions charges', () => {
   it('charges the full assembled reply and one usage chunk when streaming', async () => {
     const provider = createProvider({ stream: true });
     let text = '';
-    const reply = await provider.chat(messages, { onTextDelta: (delta) => { text += delta; } });
+    const reply = await provider.chat(messages, {
+      onTextDelta: (delta) => {
+        text += delta;
+      },
+    });
     expect(text).toBe('Hello');
-    expect(verifiedProviderCallUsage(reply)).toMatchObject({ billedCostUsd: charge, totalTokens: 5 });
+    expect(verifiedProviderCallUsage(reply)).toMatchObject({
+      billedCostUsd: charge,
+      totalTokens: 5,
+    });
 
     const charges: number[] = [];
     for await (const chunk of provider.chatStream(messages)) {

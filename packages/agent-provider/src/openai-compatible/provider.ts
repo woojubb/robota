@@ -7,11 +7,13 @@ import {
   traceHeadersFor,
 } from '@robota-sdk/agent-core';
 
+import { isOnEndpoint, readClientBaseUrl } from './call-billing';
 import { completeOpenAICompatibleChat, streamOpenAICompatibleChat } from './chat-call';
 import { parseExtraBody } from './extra-body';
 import { parseParallelToolCalls } from './parallel-tool-policy';
 import { buildOpenAICompatibleRequestParams } from './request-builder';
 
+import type { IOpenAICompatibleCharge } from './call-billing';
 import type { IOpenAICompatibleChatCall } from './chat-call';
 import type { TOpenAICompatibleExtraBody } from './extra-body';
 import type { TSharedOpenAICompatibleRequestParams } from './request-builder';
@@ -49,6 +51,11 @@ export interface IOpenAICompatibleProviderSpec {
   readonly structuredOutput?: 'declared-only' | 'as-asked';
   /** Ask a streamed call for its terminal usage chunk. */
   readonly streamUsage?: boolean;
+  /**
+   * The provider's own cost reading for calls its endpoints answered; meaningful only with
+   * `endpoints`. See the cost rule in `call-billing.ts`.
+   */
+  readonly charge?: IOpenAICompatibleCharge;
 }
 
 export interface IOpenAICompatibleProviderOptions {
@@ -218,10 +225,7 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
   protected override servesVendorEndpoint(): boolean {
     const endpoints = this.spec.endpoints;
     const effective = this.executor ? undefined : this.effectiveBaseUrl();
-    if (!endpoints || effective === undefined) return false;
-    return endpoints.some(
-      (endpoint) => trimTrailingSlashes(endpoint) === trimTrailingSlashes(effective),
-    );
+    return endpoints !== undefined && isOnEndpoint(effective, endpoints);
   }
 
   /** Vendor request fields; the default adds none. */
@@ -296,12 +300,14 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(options),
       logger: this.logger,
+      ...(this.spec.endpoints && {
+        billing: { endpoints: this.spec.endpoints, charge: this.spec.charge },
+      }),
     };
   }
 
   private effectiveBaseUrl(): string | undefined {
-    const baseURL: unknown = (this.client as { baseURL?: unknown } | undefined)?.baseURL;
-    return typeof baseURL === 'string' && baseURL.length > 0 ? baseURL : undefined;
+    return readClientBaseUrl(this.client);
   }
 
   private traceRequestHeaders(options: IChatOptions | undefined): Readonly<Record<string, string>> {
@@ -318,8 +324,4 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
 
     return this.client;
   }
-}
-
-function trimTrailingSlashes(url: string): string {
-  return url.replace(/\/+$/, '');
 }

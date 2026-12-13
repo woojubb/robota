@@ -1,6 +1,8 @@
 import { toProviderError } from '@robota-sdk/agent-core';
 
 import { streamWithAbort } from './abortable-stream';
+import { readClientBaseUrl } from './call-billing';
+import { beginCallSettlement, withStreamUsageEvidence } from './call-settlement';
 import { observeProviderNativeRawPayloadStream } from './native-payload-observer';
 import {
   awaitWithProviderRequestId,
@@ -11,6 +13,8 @@ import { openAICompatibleRequestOptions } from './request-options';
 import { OpenAICompatibleResponseParser } from './response-parser';
 import { assembleOpenAICompatibleStream } from './stream-assembler';
 
+import type { IOpenAICompatibleBilling } from './call-billing';
+import type { ICallSettlement } from './call-settlement';
 import type { TSharedOpenAICompatibleRequestParams } from './request-builder';
 import type {
   IChatOptions,
@@ -35,6 +39,8 @@ export interface IOpenAICompatibleChatCall {
   readonly onTextDelta?: TTextDeltaCallback;
   readonly requestHeaders?: Readonly<Record<string, string>>;
   readonly logger?: ILogger;
+  /** Where the provider's own calls are billed; the cost rule of `call-billing.ts` applies to it. */
+  readonly billing?: IOpenAICompatibleBilling;
 }
 
 const API_SURFACE = 'chat-completions';
@@ -42,7 +48,7 @@ const API_SURFACE = 'chat-completions';
 /**
  * One reply. A call that carries a text-delta callback is streamed and assembled; any other is a
  * single response. Order: raw request event, one `create()`, response facts, then each payload goes
- * to the raw-payload observer before the parser or assembler sees it.
+ * to the charge observer, then the raw-payload observer, then the parser or assembler.
  */
 export async function completeOpenAICompatibleChat(
   call: IOpenAICompatibleChatCall,
@@ -51,26 +57,42 @@ export async function completeOpenAICompatibleChat(
   const streamed = onTextDelta !== undefined;
   try {
     if (streamed) {
-      const { stream, providerRequestId } = await openStream(call);
+      const { stream, providerRequestId, settlement } = await openStream(call);
       const assembled = await assembleOpenAICompatibleStream({
-        stream: observe(call, stream),
+        stream: observe(call, stream, settlement),
         onTextDelta,
         signal: call.chatOptions?.signal,
       });
-      return withProviderRequestId(assembled, providerRequestId);
+      return settle(call, settlement, withProviderRequestId(assembled, providerRequestId));
     }
 
     emitRaw(call, 'request', call.request);
-    const { data: response, providerRequestId } = await awaitWithProviderRequestId(
-      create<OpenAI.Chat.ChatCompletion>(call, call.request),
-    );
+    const {
+      data: response,
+      providerRequestId,
+      responseUrl,
+      responseRedirected,
+    } = await awaitWithProviderRequestId(create<OpenAI.Chat.ChatCompletion>(call, call.request));
+    const settlement = beginCallSettlement({
+      billing: call.billing,
+      clientBaseUrl: readClientBaseUrl(call.client),
+      request: call.request as unknown as OpenAI.Chat.ChatCompletionCreateParams,
+      signal: call.chatOptions?.signal,
+      responseUrl,
+      responseRedirected,
+    });
+    settlement?.observeCompletion(response);
     emitRaw(call, 'response', response);
     const parsed = new OpenAICompatibleResponseParser({ logger: call.logger }).parseResponse(
       response,
     );
-    return withModel(
-      withProviderRequestId(parsed, providerRequestId ?? readOpenAICompatibleRequestId(response)),
-      response.model,
+    return settle(
+      call,
+      settlement,
+      withModel(
+        withProviderRequestId(parsed, providerRequestId ?? readOpenAICompatibleRequestId(response)),
+        response.model,
+      ),
     );
   } catch (error) {
     throw toProviderError(
@@ -81,25 +103,53 @@ export async function completeOpenAICompatibleChat(
   }
 }
 
-/** The reply as parsed frames, as they arrive. An abort ends the stream. */
+/**
+ * The reply as parsed frames, as they arrive. An abort ends the stream. When the cost rule states a
+ * cost, the final usage frame is held until the stream ends and carries the call's one cost; a usage
+ * frame a later frame replaced is released with its cost unknown.
+ */
 export async function* streamOpenAICompatibleChat(
   call: IOpenAICompatibleChatCall,
 ): AsyncIterable<TUniversalMessage> {
   try {
     const parser = new OpenAICompatibleResponseParser({ logger: call.logger });
-    const { stream, providerRequestId } = await openStream(call);
-    for await (const chunk of streamWithAbort(observe(call, stream), call.chatOptions?.signal)) {
+    const { stream, providerRequestId, settlement } = await openStream(call);
+    let held: TUniversalMessage | undefined;
+    for await (const chunk of streamWithAbort(
+      observe(call, stream, settlement),
+      call.chatOptions?.signal,
+    )) {
       const message = parser.parseStreamingChunk(chunk);
-      if (message) yield withProviderRequestId(message, providerRequestId);
+      if (!message) continue;
+      const reply = withProviderRequestId(message, providerRequestId);
+      if (held && settlement) {
+        yield settlement.supersede(held);
+        held = undefined;
+      }
+      if (settlement && chunk.usage) held = withStreamUsageEvidence(reply, chunk);
+      else yield reply;
+    }
+    if (held && settlement) {
+      yield await settlement.settle(held, call.chatOptions?.signal?.aborted === true);
     }
   } catch (error) {
     throw toProviderError(error, call.provider, `${call.label} stream failed`);
   }
 }
 
+/** The reply with the call's cost stated by the rule; unchanged when the rule states nothing. */
+async function settle(
+  call: IOpenAICompatibleChatCall,
+  settlement: ICallSettlement | undefined,
+  reply: TUniversalMessage,
+): Promise<TUniversalMessage> {
+  return settlement ? settlement.settle(reply, call.chatOptions?.signal?.aborted === true) : reply;
+}
+
 async function openStream(call: IOpenAICompatibleChatCall): Promise<{
   stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>;
   providerRequestId?: string;
+  settlement?: ICallSettlement;
 }> {
   const body = {
     ...call.request,
@@ -107,16 +157,35 @@ async function openStream(call: IOpenAICompatibleChatCall): Promise<{
     ...(call.streamUsage && { stream_options: { include_usage: true } }),
   };
   emitRaw(call, 'request', body);
-  const { data, providerRequestId } = await awaitWithProviderRequestId(
-    create<AsyncIterable<OpenAI.Chat.ChatCompletionChunk>>(call, body),
-  );
-  return { stream: data, ...(providerRequestId !== undefined && { providerRequestId }) };
+  const { data, providerRequestId, responseUrl, responseRedirected } =
+    await awaitWithProviderRequestId(
+      create<AsyncIterable<OpenAI.Chat.ChatCompletionChunk>>(call, body),
+    );
+  const settlement = beginCallSettlement({
+    billing: call.billing,
+    clientBaseUrl: readClientBaseUrl(call.client),
+    request: body as unknown as OpenAI.Chat.ChatCompletionCreateParams,
+    signal: call.chatOptions?.signal,
+    responseUrl,
+    responseRedirected,
+  });
+  return {
+    stream: data,
+    ...(providerRequestId !== undefined && { providerRequestId }),
+    ...(settlement && { settlement }),
+  };
 }
 
 function create<T>(
   call: IOpenAICompatibleChatCall,
   body: Record<string, unknown>,
-): PromiseLike<T> & { withResponse?: () => Promise<{ data: T; request_id?: string | null }> } {
+): PromiseLike<T> & {
+  withResponse?: () => Promise<{
+    data: T;
+    request_id?: string | null;
+    response?: { url: string; redirected?: boolean };
+  }>;
+} {
   const requestOptions = openAICompatibleRequestOptions(
     call.chatOptions?.signal,
     call.requestHeaders,
@@ -129,11 +198,19 @@ function create<T>(
   ) as never;
 }
 
+/** Each chunk reaches the charge observer first, then the raw-payload observer, then the consumer. */
 function observe(
   call: IOpenAICompatibleChatCall,
   stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>,
+  settlement: ICallSettlement | undefined,
 ): AsyncIterable<OpenAI.Chat.ChatCompletionChunk> {
-  return observeProviderNativeRawPayloadStream(stream, {
+  async function* charged(): AsyncIterable<OpenAI.Chat.ChatCompletionChunk> {
+    for await (const chunk of stream) {
+      settlement?.observeChunk(chunk);
+      yield chunk;
+    }
+  }
+  return observeProviderNativeRawPayloadStream(settlement ? charged() : stream, {
     provider: call.provider,
     apiSurface: API_SURFACE,
     onProviderNativeRawPayload: call.chatOptions?.onProviderNativeRawPayload,

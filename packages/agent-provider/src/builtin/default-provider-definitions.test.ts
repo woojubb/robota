@@ -20,6 +20,22 @@ describe('createDefaultProviderDefinitions (golden)', () => {
     ]);
   });
 
+  it('offers OpenRouter as its own service with browser and key setup', () => {
+    const definitions = createDefaultProviderDefinitions();
+    const router = definitions.find((definition) => definition.type === 'openrouter');
+    expect(definitions.filter((d) => d.type.startsWith('openrouter'))).toHaveLength(1);
+    expect(router?.connectionMethods).toEqual(['api-key', 'browser']);
+    expect(router?.defaults?.baseURL).toBe('https://openrouter.ai/api/v1');
+    expect(router?.setupSteps?.some((step) => step.key === 'baseURL')).toBe(false);
+    const provider = router?.createProvider({
+      name: 'openrouter',
+      model: 'anthropic/claude-sonnet-4.6',
+      apiKey: 'fixture-key',
+    });
+    expect(provider?.name).toBe('openrouter');
+    expect(provider?.endpointIsVendorDefault?.()).toBe(false);
+  });
+
   it('every definition exposes a createProvider factory', () => {
     for (const definition of createDefaultProviderDefinitions()) {
       expect(typeof definition.createProvider).toBe('function');

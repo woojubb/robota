@@ -176,6 +176,11 @@ compatibility alias.
 
 A provider that speaks the OpenAI wire protocol is built on the base's one provider class and makes its Chat Completions calls through the base's one shared call, so cancellation, raw-payload observation, request identity and origin evidence are the same for every provider built on it. Such a provider contributes only what is its own: request fields, reply projection, a capability table and a charge source. Admitted observations, call identity and host source attribution are preserved without treating the wire role of native vision data as contributor authority.
 
+### Cost
+
+- A service with behaviour of its own is its own provider, even when it speaks another vendor's protocol.
+- A provider of the OpenAI wire family states a call's cost only for a call its own endpoint answered: the client is pointed at that endpoint and the response came from it without a redirect. On any other endpoint it is a plain protocol client and the cost is unknown, because billing is not inferred from protocol compatibility.
+
 ### Executor delegation
 
 When a DeepSeek, Qwen, or Gemma provider is configured with an executor, the provider unwraps the
