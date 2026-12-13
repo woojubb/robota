@@ -53,6 +53,7 @@ const gemma = new GemmaProvider({ apiKey: 'lm-studio', baseURL: 'http://localhos
 | -------------------- | --------------------------------------- | ----------------------- | ------------------------------------------------------- |
 | `DeepSeekProvider`   | `@robota-sdk/agent-provider/deepseek`   | `'deepseek'`            | `https://api.deepseek.com`                              |
 | `OpenRouterProvider` | `@robota-sdk/agent-provider/openrouter` | `'openrouter'`          | `https://openrouter.ai/api/v1`                          |
+| `GroqProvider`       | `@robota-sdk/agent-provider/groq`       | `'groq'`                | `https://api.groq.com/openai/v1`                        |
 | `QwenProvider`       | `@robota-sdk/agent-provider/qwen`       | `'qwen'`                | DashScope OpenAI-compatible endpoint (Singapore region) |
 | `GemmaProvider`      | `@robota-sdk/agent-provider/gemma`      | `'gemma'`               | None: set `baseURL` to the server hosting the model     |
 
@@ -63,6 +64,11 @@ Each provider adds a few options and behaviors of its own:
 - **OpenRouter:** its own provider, not an OpenAI endpoint: it forwards a request to other vendors'
   models and reads the charge OpenRouter debits for the call (`usage.cost`, billed). It refuses
   `durableOperations` and native web search by name.
+- **Groq:** its own provider on Groq's endpoint. It estimates the on-demand list price of
+  `openai/gpt-oss-20b` from a dated table, with core's estimate function, only for plain token calls its
+  endpoint answered; any other model, tier or response shape is unknown. Groq's stream usage nested in
+  `x_groq` is folded into the standard usage field, for every model. It refuses `durableOperations` and
+  native web search by name.
 - **Qwen:** turning on `builtInWebTools.webSearch` or `builtInWebTools.webFetch` switches requests to
   DashScope's Responses endpoint with its server-side web search and web extractor tools;
   `builtInWebTools.enableThinking` is sent as `enable_thinking` on those requests. `responsesBaseURL`
@@ -98,7 +104,7 @@ constructor throws otherwise.
 | `executor`     | `IExecutor` | Delegates chat calls to an executor instead of calling the API directly.                      |
 | `logger`       | `ILogger`   | Logger for internal provider messages (silent by default).                                    |
 
-A provider built on `OpenAICompatibleProvider` (DeepSeek and OpenRouter today) also accepts `extraBody`, extra request-body
+A provider built on `OpenAICompatibleProvider` (DeepSeek, OpenRouter and Groq today) also accepts `extraBody`, extra request-body
 fields forwarded unchanged below every field the provider writes, and `parallelToolCalls`; both are refused
 together with an `executor`.
 
@@ -118,6 +124,8 @@ Streaming calls map failures the same way. An aborted call rethrows the abort un
   `DEFAULT_DEEPSEEK_PROVIDER_MODEL`, `DEFAULT_DEEPSEEK_PROVIDER_BASE_URL`).
 - `@robota-sdk/agent-provider/openrouter`: `OpenRouterProvider`, `createOpenRouterProviderDefinition()`,
   `OPENROUTER_USAGE_CHARGE` and the default constants.
+- `@robota-sdk/agent-provider/groq`: `GroqProvider`, `createGroqProviderDefinition()`, `GROQ_LIST_PRICE_CHARGE`,
+  the price and limits tables and the default constants.
 - `@robota-sdk/agent-provider/qwen`: `QwenProvider`, its option types,
   `createQwenProviderDefinition()` and the default constants, including the regional endpoint tables.
 - `@robota-sdk/agent-provider/gemma`: `GemmaProvider`, its option types,

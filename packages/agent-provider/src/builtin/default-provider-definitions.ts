@@ -3,6 +3,7 @@ import { createGeminiProviderDefinition } from '../gemini/index';
 import { createOpenAIProviderDefinition } from '../openai/index';
 import { createDeepSeekProviderDefinition } from '../deepseek/index';
 import { createGemmaProviderDefinition } from '../gemma/index';
+import { createGroqProviderDefinition } from '../groq/index';
 import { createOpenRouterProviderDefinition } from '../openrouter/index';
 import { createQwenProviderDefinition } from '../qwen/index';
 
@@ -17,5 +18,6 @@ export function createDefaultProviderDefinitions(): readonly IProviderDefinition
     createQwenProviderDefinition(),
     createDeepSeekProviderDefinition(),
     createOpenRouterProviderDefinition(),
+    createGroqProviderDefinition(),
   ];
 }

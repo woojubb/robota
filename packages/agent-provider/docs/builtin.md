@@ -61,6 +61,7 @@ console.log(await agent.run('Hello!'));
 | `qwen`                    | `@robota-sdk/agent-provider/qwen`       | `qwen-plus`                     | `$ENV:DASHSCOPE_API_KEY`                                             |
 | `deepseek`                | `@robota-sdk/agent-provider/deepseek`   | `deepseek-v4-flash`             | `$ENV:DEEPSEEK_API_KEY`                                              |
 | `openrouter`              | `@robota-sdk/agent-provider/openrouter` | `anthropic/claude-sonnet-4.6`   | `$ENV:OPENROUTER_API_KEY`                                            |
+| `groq`                    | `@robota-sdk/agent-provider/groq`       | none (a profile names one)      | `$ENV:GROQ_API_KEY`                                                  |
 
 A definition describes a provider for setup and configuration: its `type` and `aliases`, display
 name, `defaults` (model, API-key reference, base URL), model catalog and setup steps. Its
@@ -82,6 +83,9 @@ this definition package. The definition builds `OpenRouterProvider` from
 `@robota-sdk/agent-provider/openrouter`, which is OpenRouter's own provider: its calls are recorded
 under provider id `openrouter`, and it reads the charge OpenRouter debits. It refuses
 `durableOperations` and native web search.
+
+Groq builds `GroqProvider` from `@robota-sdk/agent-provider/groq` at `https://api.groq.com/openai/v1`;
+its calls are recorded under provider id `groq`, and it refuses `durableOperations` and native web search.
 
 The ByteDance video provider is not in this list: it is a media provider (see below).
 

@@ -14,7 +14,7 @@ import { parseParallelToolCalls } from './parallel-tool-policy';
 import { buildOpenAICompatibleRequestParams } from './request-builder';
 
 import type { IOpenAICompatibleCharge } from './call-billing';
-import type { IOpenAICompatibleChatCall } from './chat-call';
+import type { IOpenAICompatibleChatCall, TOpenAICompatibleChunkNormalizer } from './chat-call';
 import type { TOpenAICompatibleExtraBody } from './extra-body';
 import type { TSharedOpenAICompatibleRequestParams } from './request-builder';
 import type {
@@ -56,6 +56,11 @@ export interface IOpenAICompatibleProviderSpec {
    * `endpoints`. See the cost rule in `call-billing.ts`.
    */
   readonly charge?: IOpenAICompatibleCharge;
+  /**
+   * Folds a vendor's own streamed chunk shape into the standard one (for example usage carried in a
+   * vendor field). It runs after the charge and raw-payload observers, so they still see the wire frame.
+   */
+  readonly normalizeChunk?: TOpenAICompatibleChunkNormalizer;
 }
 
 export interface IOpenAICompatibleProviderOptions {
@@ -296,6 +301,7 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
       label: this.spec.label,
       request,
       streamUsage: this.spec.streamUsage,
+      ...(this.spec.normalizeChunk && { normalizeChunk: this.spec.normalizeChunk }),
       chatOptions: options,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(options),
