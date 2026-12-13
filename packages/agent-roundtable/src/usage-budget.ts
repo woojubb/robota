@@ -23,7 +23,7 @@ import {
 
 export type StoredBudget = NonNullable<ConversationState['definition']['budget']>;
 
-/** What a record counts against a budget, in token and minor-unit sums that never lose precision. */
+/** What a record counts against a budget, in token and micro sums that never lose precision. */
 export interface BudgetCharge {
   tokens: bigint;
   cost: bigint;
@@ -33,8 +33,8 @@ function invalid(message: string): never {
   throw new RoundtableError('invalid-config', message);
 }
 
-function minor(cost: Money | null | undefined): bigint {
-  return cost ? BigInt(cost.minorUnits) : 0n;
+function microsOf(cost: Money | null | undefined): bigint {
+  return cost ? BigInt(cost.micros) : 0n;
 }
 
 /**
@@ -60,7 +60,7 @@ export function normalizeBudget(
     invalid('A token budget must be a positive safe integer');
   if (
     budget.cost !== undefined &&
-    !(validBudgetCost(budget.cost) && BigInt(budget.cost.minorUnits) > 0n)
+    !(validBudgetCost(budget.cost) && BigInt(budget.cost.micros) > 0n)
   )
     invalid('A cost budget must be a named currency with a positive integer amount');
   if (budget.cost !== undefined) {
@@ -77,7 +77,7 @@ export function normalizeBudget(
     cost:
       budget.cost === undefined
         ? null
-        : { currency: budget.cost.currency, minorUnits: BigInt(budget.cost.minorUnits).toString() },
+        : { currency: budget.cost.currency, micros: BigInt(budget.cost.micros).toString() },
     mode,
   };
 }
@@ -112,7 +112,7 @@ function knownUsage(record: UsageRecord, budget: StoredBudget): BudgetCharge | n
   if (budget.cost !== null) {
     const priced = record.price?.cost;
     if (!priced || priced.currency !== budget.cost.currency) return null;
-    cost = minor(priced);
+    cost = microsOf(priced);
   }
   return { tokens, cost };
 }
@@ -120,13 +120,13 @@ function knownUsage(record: UsageRecord, budget: StoredBudget): BudgetCharge | n
 /** What a record whose usage is not fully known keeps counting: the larger of its bound and its report. */
 function retainedBound(record: UsageRecord, budget: StoredBudget): BudgetCharge {
   let tokens = BigInt(record.reservation?.tokens ?? 0);
-  let cost = budget.cost === null ? 0n : minor(record.reservation?.cost);
+  let cost = budget.cost === null ? 0n : microsOf(record.reservation?.cost);
   if (record.status === 'settled') {
     const shown = BigInt(record.tokens?.input ?? 0) + BigInt(record.tokens?.output ?? 0);
     if (shown > tokens) tokens = shown;
     const priced = record.price?.cost;
     if (budget.cost !== null && priced && priced.currency === budget.cost.currency)
-      cost = minor(priced) > cost ? minor(priced) : cost;
+      cost = microsOf(priced) > cost ? microsOf(priced) : cost;
   }
   return { tokens, cost };
 }
@@ -141,7 +141,7 @@ export function recordCharge(record: UsageRecord, budget: StoredBudget): BudgetC
   if (record.reconciled)
     return {
       tokens: BigInt(record.reconciled.tokens),
-      cost: budget.cost === null ? 0n : minor(record.reconciled.cost),
+      cost: budget.cost === null ? 0n : microsOf(record.reconciled.cost),
     };
   const known = knownUsage(record, budget);
   if (known) return known;
@@ -149,7 +149,8 @@ export function recordCharge(record: UsageRecord, budget: StoredBudget): BudgetC
     const priced = record.price?.cost;
     return {
       tokens: 0n,
-      cost: budget.cost !== null && priced?.currency === budget.cost.currency ? minor(priced) : 0n,
+      cost:
+        budget.cost !== null && priced?.currency === budget.cost.currency ? microsOf(priced) : 0n,
     };
   }
   return retainedBound(record, budget);
@@ -172,7 +173,7 @@ export function budgetExhausted(records: readonly UsageRecord[], budget: StoredB
   const spent = budgetSpent(records, budget);
   return (
     (budget.tokens !== null && spent.tokens >= BigInt(budget.tokens)) ||
-    (budget.cost !== null && spent.cost >= minor(budget.cost))
+    (budget.cost !== null && spent.cost >= microsOf(budget.cost))
   );
 }
 
@@ -258,7 +259,7 @@ export function admitUnderBudget(
   const spent = budgetSpent(records, budget);
   if (budget.tokens !== null && spent.tokens + BigInt(reservation.tokens) > BigInt(budget.tokens))
     throw new RoundtableError('budget-limit', 'Token budget would be exceeded');
-  if (budget.cost !== null && spent.cost + minor(reservation.cost) > minor(budget.cost))
+  if (budget.cost !== null && spent.cost + microsOf(reservation.cost) > microsOf(budget.cost))
     throw new RoundtableError('budget-limit', 'Cost budget would be exceeded');
 }
 
@@ -266,7 +267,7 @@ function sameAmount(a: UsageAmount, b: UsageAmount): boolean {
   return (
     a.tokens === b.tokens &&
     (a.cost?.currency ?? null) === (b.cost?.currency ?? null) &&
-    (a.cost?.minorUnits ?? null) === (b.cost?.minorUnits ?? null)
+    (a.cost?.micros ?? null) === (b.cost?.micros ?? null)
   );
 }
 
@@ -293,7 +294,7 @@ function planReconciliation(
     cost:
       input.cost === undefined
         ? null
-        : { currency: input.cost.currency, minorUnits: BigInt(input.cost.minorUnits).toString() },
+        : { currency: input.cost.currency, micros: BigInt(input.cost.micros).toString() },
   };
   const usage = state.snapshot.usage;
   const index = usage.findIndex((record) => record.callId === input.callId);

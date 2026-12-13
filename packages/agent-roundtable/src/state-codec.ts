@@ -59,7 +59,7 @@ export function decodeConversation(
         (budget.tokens === null || integer(budget.tokens, 1)) &&
         (budget.cost === null ||
           (validUsageCost(budget.cost) &&
-            BigInt(record(budget.cost).minorUnits as string) > 0n &&
+            BigInt(record(budget.cost).micros as string) > 0n &&
             definition.pricingVersion !== null)) &&
         (budget.tokens !== null || budget.cost !== null) &&
         (budget.mode === 'strict' || budget.mode === 'estimated'),
