@@ -115,8 +115,8 @@ export function readConfig(env: Env): IServerConfig {
     );
   if (role === 'gateway')
     need(
-      config.executorUrl !== '' && config.dispatchTokens.length === 1,
-      'The gateway role needs ROBOTA_SERVER_EXECUTOR_URL and one ROBOTA_SERVER_DISPATCH_TOKENS value',
+      config.executorUrl !== '' && config.dispatchTokens.length > 0,
+      'The gateway role needs ROBOTA_SERVER_EXECUTOR_URL and ROBOTA_SERVER_DISPATCH_TOKENS',
     );
   if (role === 'executor')
     need(

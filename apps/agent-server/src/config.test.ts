@@ -59,4 +59,19 @@ describe('server configuration', () => {
       }).role,
     ).toBe('gateway');
   });
+
+  it('takes a list of dispatch tokens for the gateway and requires at least one', () => {
+    const gateway = {
+      ...base,
+      ROBOTA_SERVER_ROLE: 'gateway',
+      ROBOTA_SERVER_DATA_URL: 'http://data.internal/',
+      ROBOTA_SERVER_DATA_TOKEN: 'data-token-0123456789',
+      ROBOTA_SERVER_EXECUTOR_URL: 'http://exec.internal',
+    };
+    expect(
+      readConfig({ ...gateway, ROBOTA_SERVER_DISPATCH_TOKENS: 'new-token, old-token' })
+        .dispatchTokens,
+    ).toEqual(['new-token', 'old-token']);
+    expect(() => readConfig(gateway)).toThrow(/ROBOTA_SERVER_DISPATCH_TOKENS/);
+  });
 });
