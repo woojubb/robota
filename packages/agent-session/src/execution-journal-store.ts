@@ -12,7 +12,7 @@ import type {
 export type TExecutionSealReason = 'completed' | 'failed' | 'abandoned';
 
 export interface IManagedRestartCheckpoint {
-  readonly version: 1 | 2;
+  readonly version: 2;
   /** A verified failure or interruption has its own native boundary. */
   readonly outcome?: 'settled-failure' | 'interrupted';
   readonly executionId: string;

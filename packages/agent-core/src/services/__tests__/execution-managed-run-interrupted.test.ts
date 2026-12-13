@@ -148,8 +148,7 @@ describe('settled managed API rejections', () => {
   const rejection = { kind: 'api-rejected', messageId: 'native-rejection' } as const;
 
   it.each([
-    { name: 'legacy HTTP 400', failure: rejection, status: 400 },
-    { name: 'explicit HTTP 400', failure: { ...rejection, status: 400 as const }, status: 400 },
+    { name: 'HTTP 400', failure: { ...rejection, status: 400 as const }, status: 400 },
     { name: 'HTTP 403', failure: { ...rejection, status: 403 as const }, status: 403 },
     { name: 'HTTP 422', failure: { ...rejection, status: 422 as const }, status: 422 },
   ])('records $name with the fixed host message', async ({ failure, status }) => {
@@ -204,6 +203,7 @@ describe('settled managed API rejections', () => {
   });
 
   it.each([
+    {},
     { status: 401 },
     { status: 429 },
     { status: '403' },
@@ -233,9 +233,11 @@ describe('settled managed API rejections', () => {
     });
     const f = setup(async (_input, host) => {
       if (!host.settleFailure) throw new Error('Expected a terminal failure host');
-      throw host.settleFailure(reported);
+      throw host.settleFailure(reported as never);
     });
-    await expect(f.execute()).rejects.toThrow('Managed provider reported an invalid terminal failure');
+    await expect(f.execute()).rejects.toThrow(
+      'Managed provider reported an invalid terminal failure',
+    );
     expect(getter).not.toHaveBeenCalled();
     expect(f.records).toEqual([]);
   });

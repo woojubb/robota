@@ -118,7 +118,7 @@ function captureFinal(value: TManagedTurnResult): { id: string; content: string;
 /** Read only the provider's own data fields, without invoking accessors or echoing its output. */
 function captureTerminalFailure(
   failure: unknown,
-): { messageId: string; status: NonNullable<IManagedTurnFailure['status']> } | undefined {
+): { messageId: string; status: IManagedTurnFailure['status'] } | undefined {
   try {
     if (
       typeof failure !== 'object' ||
@@ -129,15 +129,15 @@ function captureTerminalFailure(
     const fields = Object.getOwnPropertyDescriptors(failure);
     const { kind, messageId: identity, status: reportedStatus } = fields;
     const messageId: unknown = identity?.value;
-    const status: unknown = reportedStatus === undefined ? 400 : reportedStatus.value;
+    const status: unknown = reportedStatus?.value;
     if (
-      Reflect.ownKeys(fields).length !== (reportedStatus === undefined ? 2 : 3) ||
+      Reflect.ownKeys(fields).length !== 3 ||
       kind?.enumerable !== true ||
       kind.value !== 'api-rejected' ||
       identity?.enumerable !== true ||
       typeof messageId !== 'string' ||
       !/^[a-zA-Z0-9_-]{1,96}$/u.test(messageId) ||
-      (reportedStatus !== undefined && !reportedStatus.enumerable) ||
+      reportedStatus?.enumerable !== true ||
       (status !== 400 && status !== 403 && status !== 422)
     )
       return undefined;
@@ -380,9 +380,7 @@ export async function executeManagedRun(input: {
         const saved = structuredClone(event);
         if (!saved || typeof saved.frameId !== 'string' || saved.frameId.length === 0)
           throw unavailable('Managed provider emitted an invalid frame event');
-        if ((saved as { kind: string }).kind === 'text-delta')
-          throw unavailable('Managed text streaming requires interrupted-frame persistence');
-        else if (saved.kind === 'thinking-delta' && typeof saved.text === 'string')
+        if (saved.kind === 'thinking-delta' && typeof saved.text === 'string')
           context.onThinkingDelta?.(saved.text);
         else if (saved.kind === 'usage') {
           const value = checkedUsage(saved.usage);
