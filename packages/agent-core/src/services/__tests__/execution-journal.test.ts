@@ -445,6 +445,57 @@ describe('awaited execution journal through public ConversationAgent runs', () =
     },
   );
 
+  it.each([false, true])(
+    'reports the usage of a response whose journal write failed (forced summary=%s)',
+    async (forcedSummary) => {
+      const usage = { inputTokens: 12, outputTokens: 3, provenance: 'complete' as const };
+      const { agent, provider } = fixture(
+        forcedSummary
+          ? [
+              { toolCalls: [{ name: 'act', args: {} }], usage },
+              { text: 'unpersisted answer', usage },
+            ]
+          : [{ text: 'unpersisted answer', usage }],
+      );
+      const chat = provider.chat.bind(provider);
+      let calls = 0;
+      provider.chat = async (messages, options) => {
+        const response = await chat(messages, options);
+        calls += 1;
+        response.metadata = { ...response.metadata, providerRequestId: `request-${calls}` };
+        return response;
+      };
+      const completed: Record<string, unknown>[] = [];
+      await expect(
+        agent.run('test', {
+          ...(forcedSummary && { maxExecutionRounds: 1 }),
+          executionJournal: {
+            append: async (record) => {
+              if (
+                record.kind === 'model-response' &&
+                record.response.content === 'unpersisted answer'
+              )
+                throw new Error('response write failed');
+            },
+          },
+          onExecutionEvent: (event, data) => {
+            if (event === 'provider_call_completed') completed.push(data);
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'EXECUTION_JOURNAL_FAILED', kind: 'model-response' });
+      // The provider settled, and charged, the request whose record could not be stored.
+      expect(completed).toHaveLength(forcedSummary ? 2 : 1);
+      expect(completed.at(-1)).toMatchObject({
+        disposition: 'invoked',
+        providerRequestId: forcedSummary ? 'request-2' : 'request-1',
+        usageProvenance: 'complete',
+        promptTokens: 12,
+        completionTokens: 3,
+        totalTokens: 15,
+      });
+    },
+  );
+
   it('assigns distinct action ids when a provider reuses a tool-call id across model rounds', async () => {
     const { agent, provider } = fixture([
       { toolCalls: [{ name: 'act', args: {} }] },

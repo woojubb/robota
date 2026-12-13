@@ -5,4 +5,4 @@
 '@robota-sdk/agent-framework': patch
 ---
 
-Carry verified route-specific list-price estimates into session cost and run budgets. Estimate eligible Groq on-demand GPT-OSS 20B calls using their reported cache usage.
+Carry verified route-specific list-price estimates into session cost. Estimate eligible Groq on-demand GPT-OSS 20B calls using their reported cache usage.
