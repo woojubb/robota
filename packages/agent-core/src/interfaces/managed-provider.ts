@@ -1,4 +1,5 @@
 import type { IAssistantMessage, IToolCall, TUniversalMessage } from './messages';
+import type { IModelFactsPort } from './model-facts';
 import type { IAIProvider, IChatOptions, ITokenUsageWithPromptCache } from './provider';
 import type { IToolExecutionResult } from './tool';
 import type { IToolSchema } from './tool-schema';
@@ -129,7 +130,7 @@ export interface IManagedTurnAdmission {
 }
 
 /** A provider that owns its native run and submits each complete tool batch to the host. */
-export interface IManagedRunProvider {
+export interface IManagedRunProvider extends IModelFactsPort {
   readonly kind: 'managed-run';
   readonly name: string;
   readonly version: string;
