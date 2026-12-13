@@ -196,11 +196,11 @@ describe('Vercel AI Gateway Chat Completions charges', () => {
     expect(requests.map((request) => request.method)).toEqual(['POST', 'GET', 'POST', 'GET']);
   });
 
-  it('keeps the same-model Groq list estimate independent from the billed debit', async () => {
+  it('states nothing for the same model at another vendor\'s URL', async () => {
     const { provider, requests } = wireProvider({ configuredUrl: 'https://api.groq.com/openai/v1' });
     const reply = await provider.chat(messages);
     const bill = verifiedProviderCallUsage(reply);
-    expect(bill.estimatedCostUsd).toBeCloseTo(0.00000134, 12);
+    expect(bill).not.toHaveProperty('estimatedCostUsd');
     expect(bill).not.toHaveProperty('billedCostUsd');
     expect(requests.map((request) => request.method)).toEqual(['POST']);
   });

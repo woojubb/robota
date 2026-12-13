@@ -9,6 +9,7 @@ export * from './native-payload-observer';
 export * from './endpoint-probe';
 export * from './tool-choice';
 export { OpenAICompatibleProvider } from './provider';
+export type { TOpenAICompatibleChunkNormalizer } from './chat-call';
 export type { IOpenAICompatibleProviderOptions, IOpenAICompatibleProviderSpec } from './provider';
 export * from './tool-schema-profile';
 export type {

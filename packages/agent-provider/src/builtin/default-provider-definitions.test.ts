@@ -7,7 +7,7 @@ import { createDefaultProviderDefinitions } from './default-provider-definitions
  * ByteDance is a media/video provider and remains outside the chat provider set.
  */
 describe('createDefaultProviderDefinitions (golden)', () => {
-  it('appends OpenRouter while preserving the original chat provider order', () => {
+  it('appends OpenRouter and Groq while preserving the original chat provider order', () => {
     const types = createDefaultProviderDefinitions().map((d) => d.type);
     expect(types).toEqual([
       'anthropic',
@@ -17,7 +17,26 @@ describe('createDefaultProviderDefinitions (golden)', () => {
       'qwen',
       'deepseek',
       'openrouter',
+      'groq',
     ]);
+  });
+
+  it('offers Groq as its own service and leaves the model to the profile', () => {
+    const groq = createDefaultProviderDefinitions().find(
+      (definition) => definition.type === 'groq',
+    );
+    expect(groq?.defaults?.model).toBeUndefined();
+    expect(groq?.defaults?.baseURL).toBe('https://api.groq.com/openai/v1');
+    expect(groq?.setupSteps?.find((step) => step.key === 'model')).toMatchObject({
+      required: true,
+    });
+    const provider = groq?.createProvider({
+      name: 'groq',
+      model: 'openai/gpt-oss-20b',
+      apiKey: 'fixture-key',
+    });
+    expect(provider?.name).toBe('groq');
+    expect(provider?.endpointIsVendorDefault?.()).toBe(true);
   });
 
   it('offers OpenRouter as its own service with browser and key setup', () => {

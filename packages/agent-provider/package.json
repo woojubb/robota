@@ -105,6 +105,17 @@
         "default": "./dist/openrouter/index.cjs"
       }
     },
+    "./groq": {
+      "source": "./src/groq/index.ts",
+      "import": {
+        "types": "./dist/groq/index.d.ts",
+        "default": "./dist/groq/index.js"
+      },
+      "require": {
+        "types": "./dist/groq/index.d.cts",
+        "default": "./dist/groq/index.cjs"
+      }
+    },
     "./qwen": {
       "source": "./src/qwen/index.ts",
       "import": {
