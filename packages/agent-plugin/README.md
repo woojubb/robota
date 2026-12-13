@@ -1,7 +1,7 @@
 # @robota-sdk/agent-plugin
 
 Ready-made plugins for the Robota SDK: conversation history, error handling, execution analytics,
-limits, logging, performance metrics, usage tracking and webhooks. Each plugin extends
+logging, performance metrics, usage tracking and webhooks. Each plugin extends
 `AbstractPlugin` from `@robota-sdk/agent-core` and receives the agent's lifecycle hooks (before and
 after a run, on error, and so on).
 

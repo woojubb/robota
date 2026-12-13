@@ -13,7 +13,7 @@ description: Observe and extend a Robota agent with runtime plugins, use the rea
 | **CLI plugin**     | A folder of skills, commands, agent definitions, hooks and MCP declarations                | The `__PRODUCT_CLI_NAME__` CLI, installed from a marketplace |
 
 Runtime plugins are for cross-cutting concerns in code you write: logging, usage and cost tracking,
-limits, notifications, audit trails. CLI plugins extend the `__PRODUCT_CLI_NAME__` assistant for its users. The
+notifications, audit trails. CLI plugins extend the `__PRODUCT_CLI_NAME__` assistant for its users. The
 rest of this page covers runtime plugins first, then CLI plugins.
 
 ---

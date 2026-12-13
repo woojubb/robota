@@ -196,7 +196,7 @@ notarized; the Windows binary is unsigned, so Windows may warn.
 - **Devices and remote control** — link your own devices, send messages and files between
   sessions, hand a session off to another device, and co-drive a session from a browser over
   pairing-gated peer-to-peer WebRTC. [Devices and remote](./content/guide/devices-and-remote.md)
-- **Plugins and events** — lifecycle plugins for conversation history, logging, usage, limits,
+- **Plugins and events** — lifecycle plugins for conversation history, logging, usage,
   performance, error handling, execution analytics and webhooks, on the same plugin contract you can
   implement yourself. [Plugins guide](./content/guide/plugins.md)
 
@@ -245,7 +245,7 @@ The [packages index](https://docs.robota.io/en/packages/) on the docs site cover
 | [`@robota-sdk/agent-executor`](https://www.npmjs.com/package/@robota-sdk/agent-executor)                   | Background task lifecycle, queueing and cancellation; subagent job orchestration                                                                                                      |
 | [`@robota-sdk/agent-subagent-runner`](https://www.npmjs.com/package/@robota-sdk/agent-subagent-runner)     | Optional runner that executes subagents in child processes                                                                                                                            |
 | [`@robota-sdk/agent-mcp`](https://www.npmjs.com/package/@robota-sdk/agent-mcp)                             | MCP client: server definitions, activation, connections, tool catalog, OAuth sign-in                                                                                                  |
-| [`@robota-sdk/agent-plugin`](https://www.npmjs.com/package/@robota-sdk/agent-plugin)                       | Lifecycle plugins: history, logging, usage, limits, performance, errors, analytics, webhooks                                                                                          |
+| [`@robota-sdk/agent-plugin`](https://www.npmjs.com/package/@robota-sdk/agent-plugin)                       | Lifecycle plugins: history, logging, usage, performance, errors, analytics, webhooks                                                                                                  |
 | [`@robota-sdk/agent-session-analytics`](https://www.npmjs.com/package/@robota-sdk/agent-session-analytics) | Session-log timing and usage analysis and reports                                                                                                                                     |
 | [`@robota-sdk/agent-telemetry-otel`](https://www.npmjs.com/package/@robota-sdk/agent-telemetry-otel)       | OpenTelemetry spans and GenAI metrics for agent runs and live prompt traces, GenAI or `agent.*` names                                                                                 |
 | [`@robota-sdk/agent-os`](https://www.npmjs.com/package/@robota-sdk/agent-os)                               | Node host primitives, one subpath per primitive: bounded root-relative file reads (`./file-authority`), operation locks (`./node-lock`), child-process tree termination (`./process`) |
