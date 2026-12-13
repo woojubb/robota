@@ -216,10 +216,12 @@ it.skipIf(process.platform === 'win32')(
         await tui.waitFor(/WIRE_REPLAY_OK[\s\S]*Type a message or \/help/u);
         await tui.type('/cost');
         const cost = await tui.waitFor(/Tokens:[\s\S]*Type a message or \/help/u);
+        // The replay endpoint is reached through an environment-redirected base URL, which is not
+        // Anthropic's own endpoint, so the request carries no cache markers there.
         expect(
           cacheMarkersSent,
-          'The streamed request should mark the cacheable prompt prefix',
-        ).toBe(true);
+          "A request to an endpoint other than Anthropic's own should carry no cache markers",
+        ).toBe(false);
         expect(cost).toMatch(/Tokens:\s*10,000 input\s*\/\s*200 output/u);
         expect(cost).toMatch(/Cost:\s*\$0\.0092\b/u);
         await exit(tui);

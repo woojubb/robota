@@ -26,7 +26,7 @@ import { AnthropicProvider } from '../provider';
 const { APIError, APIUserAbortError, APIConnectionError } =
   await vi.importActual<typeof import('@anthropic-ai/sdk')>('@anthropic-ai/sdk');
 
-const MODEL = 'claude-3-opus-20240229';
+const MODEL = 'claude-sonnet-4-6';
 const messages: TUniversalMessage[] = [
   { id: '1', role: 'user', content: 'hi', state: 'complete', timestamp: new Date() },
 ];

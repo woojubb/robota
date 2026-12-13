@@ -29,7 +29,7 @@ function makeDeltaStream(
       type: 'message_start',
       message: {
         usage: { input_tokens: 100, output_tokens: 0 },
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
       },
     },
     { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
@@ -95,7 +95,7 @@ describe('AnthropicProvider abort streaming', () => {
 
     const result = await provider.chat(userMsg, {
       signal: controller.signal,
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
     });
 
     const content = result.content as string;
@@ -118,7 +118,7 @@ describe('AnthropicProvider abort streaming', () => {
 
     const result = await provider.chat(userMsg, {
       signal: controller.signal,
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
     });
     expect(result.metadata?.stopReason).toBe('aborted');
   });
@@ -137,7 +137,7 @@ describe('AnthropicProvider abort streaming', () => {
     await provider.chat(userMsg, {
       signal: controller.signal,
       onTextDelta: (d: string) => deltas.push(d),
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
     });
 
     // X was processed. Y triggered abort — may not have been delivered to onTextDelta.
@@ -157,7 +157,7 @@ describe('AnthropicProvider abort streaming', () => {
 
     const result = await provider.chat(userMsg, {
       signal: controller.signal,
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
     });
     const content = result.content as string;
     expect(content).not.toContain('Should');
@@ -177,7 +177,7 @@ describe('AnthropicProvider abort streaming', () => {
 
     const result = await provider.chat(userMsg, {
       signal: controller.signal,
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
       onTextDelta: (d: string) => receivedDeltas.push(d),
     });
 
@@ -193,7 +193,7 @@ describe('AnthropicProvider abort streaming', () => {
     const stream = makeDeltaStream(chunks);
     mockClient.messages.create.mockResolvedValue(stream);
 
-    const result = await provider.chat(userMsg, { model: 'claude-3-opus-20240229' });
+    const result = await provider.chat(userMsg, { model: 'claude-sonnet-4-6' });
     expect(result.content).toBe('Hello World');
   });
 });
@@ -212,14 +212,14 @@ describe('AnthropicProvider run AbortSignal on the wire', () => {
     [
       'chat() without a delta callback',
       async (provider, signal) => {
-        await provider.chat(userMsg, { model: 'claude-3-opus-20240229', signal });
+        await provider.chat(userMsg, { model: 'claude-sonnet-4-6', signal });
       },
     ],
     [
       'chat() with a delta callback',
       async (provider, signal) => {
         await provider.chat(userMsg, {
-          model: 'claude-3-opus-20240229',
+          model: 'claude-sonnet-4-6',
           signal,
           onTextDelta: () => undefined,
         });
@@ -229,7 +229,7 @@ describe('AnthropicProvider run AbortSignal on the wire', () => {
       'chatStream()',
       async (provider, signal) => {
         for await (const _chunk of provider.chatStream(userMsg, {
-          model: 'claude-3-opus-20240229',
+          model: 'claude-sonnet-4-6',
           signal,
         })) {
           // drain

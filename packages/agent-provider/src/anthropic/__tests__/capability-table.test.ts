@@ -10,7 +10,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ANTHROPIC_CAPABILITY_TABLE } from '../capability-table';
-import { ANTHROPIC_MODEL_EFFORT_TABLE } from '../model-effort-table';
+import { ANTHROPIC_TABLES } from '../models';
 import { AnthropicProvider } from '../provider';
 
 describe('Anthropic endpoint provenance', () => {
@@ -44,7 +44,7 @@ describe('Anthropic native effort endpoint', () => {
   it('offers the verified table on the SDK default endpoint', () => {
     vi.stubEnv('ANTHROPIC_BASE_URL', undefined);
     expect(new AnthropicProvider({ apiKey: 'test-key' }).effortTable()).toBe(
-      ANTHROPIC_MODEL_EFFORT_TABLE,
+      ANTHROPIC_TABLES.effort,
     );
   });
 
