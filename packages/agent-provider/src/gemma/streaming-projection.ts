@@ -3,31 +3,28 @@ import { isAssistantMessage } from '@robota-sdk/agent-core';
 import { createStreamTextMessage, createStreamToolCallMessage } from './message-factory';
 import { GemmaReasoningProjector } from './reasoning-projector';
 import { createGemmaToolCallProjector } from './tool-call-projector';
-import { OpenAICompatibleResponseParser } from '../openai-compatible/index.js';
 
 import type { IOpenAICompatibleToolCallTextProjector } from '../openai-compatible/index.js';
-import type { ILogger, IToolSchema, TUniversalMessage } from '@robota-sdk/agent-core';
+import type { IToolSchema, TUniversalMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 export interface IGemmaStreamProjectionState {
   reasoningProjector: GemmaReasoningProjector;
-  responseParser: OpenAICompatibleResponseParser;
   toolCallProjector?: IOpenAICompatibleToolCallTextProjector;
 }
 
 export function createGemmaStreamProjectionState(
-  logger: ILogger,
   tools: readonly IToolSchema[] | undefined,
 ): IGemmaStreamProjectionState {
   return {
     reasoningProjector: new GemmaReasoningProjector(),
-    responseParser: new OpenAICompatibleResponseParser({ logger }),
     ...(tools && { toolCallProjector: createGemmaToolCallProjector(tools) }),
   };
 }
 
 export function projectGemmaStreamChunk(
   chunk: OpenAI.Chat.ChatCompletionChunk,
+  parsed: TUniversalMessage | null,
   state: IGemmaStreamProjectionState,
 ): TUniversalMessage[] {
   const choice = chunk.choices?.[0];
@@ -35,11 +32,8 @@ export function projectGemmaStreamChunk(
     return [];
   }
 
-  const nativeToolCallMessage = state.responseParser.parseStreamingChunk(chunk);
-  if (nativeToolCallMessage && isAssistantMessage(nativeToolCallMessage)) {
-    if (nativeToolCallMessage.toolCalls?.length) {
-      return [nativeToolCallMessage];
-    }
+  if (parsed && isAssistantMessage(parsed) && parsed.toolCalls?.length) {
+    return [parsed];
   }
 
   return projectGemmaTextDelta(choice.delta.content || '', choice.finish_reason, state);

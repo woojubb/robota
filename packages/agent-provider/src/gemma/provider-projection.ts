@@ -1,23 +1,15 @@
 import { projectGemmaReasoningText } from './reasoning-projector';
-import { createGemmaToolCallProjector } from './tool-call-projector';
-import { OpenAICompatibleResponseParser } from '../openai-compatible/index.js';
 
-import type { IChatOptions, ILogger, TUniversalMessage } from '@robota-sdk/agent-core';
-import type OpenAI from 'openai';
+import type { TUniversalMessage } from '@robota-sdk/agent-core';
 
-export function parseGemmaChatCompletion(
-  response: OpenAI.Chat.ChatCompletion,
-  logger: ILogger,
-  options: IChatOptions | undefined,
+/**
+ * A parsed response whose reasoning text is removed from the reply. `rawContent` is what the wire
+ * carried, kept on the reply when reasoning was removed.
+ */
+export function projectGemmaCompletedReply(
+  parsed: TUniversalMessage,
+  rawContent: string,
 ): TUniversalMessage {
-  const rawContent = response.choices?.[0]?.message.content || '';
-  const parser = new OpenAICompatibleResponseParser({
-    logger,
-    ...(options?.tools && {
-      toolCallTextProjector: createGemmaToolCallProjector(options.tools),
-    }),
-  });
-  const parsed = parser.parseResponse(response);
   const projection = projectGemmaReasoningText(parsed.content ?? '');
 
   return withGemmaProjectionMetadata(
