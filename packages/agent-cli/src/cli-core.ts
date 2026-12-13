@@ -15,10 +15,7 @@ import {
   createRefusalReporter,
   type ITuiExternalEventGrants,
 } from './external-events/tui-external-event-grants.js';
-import {
-  createExternalEventHttpHost,
-  type IExternalEventHttpHost,
-} from './external-events/external-event-http-host.js';
+import { createExternalEventHttpHost } from './external-events/external-event-http-host.js';
 
 import type {
   IInteractiveSession,
@@ -86,6 +83,7 @@ import {
 import { createSettingsReporter } from './product/settings-reporter.js';
 import { createRemoteControlController } from './remote-control/index.js';
 import { createDeviceMeshHost, startDeviceListReissue } from './devices/index.js';
+import { createRunScope } from './startup/run-scope.js';
 import { createCliUsageTransportRegistry } from './usage/usage-transport-registry.js';
 import { driverListenerPort, resolveServeObserverOptions } from './utils/serve-observer-args.js';
 import {
@@ -662,6 +660,8 @@ async function runCliCore(
       approvalStore: mcpApprovalStore,
     });
   }
+  // What this run builds registers its closer here, where it is built; every exit path closes the scope.
+  const scope = createRunScope();
   const mcp = mcpWillCompose
     ? await composeMcpClientForStartup({
         productRuntime,
@@ -692,12 +692,16 @@ async function runCliCore(
         reportDiagnostic: (message) => terminal.writeError(message),
       })
     : undefined;
-  if (mcp !== undefined) startupOptions.mcpActivationAdapter = mcp.activationAdapter;
+  if (mcp !== undefined) {
+    startupOptions.mcpActivationAdapter = mcp.activationAdapter;
+    scope.add('MCP connections', () => mcp.shutdown());
+  }
   // The device mesh: opened only by an interactive session whose user settings turn it on.
   const deviceMesh = createDeviceMeshHost({
     productRuntime,
     report: (message) => terminal.writeError(message),
   });
+  scope.add('Device mesh', () => deviceMesh.close());
   const {
     commandHostAdapters,
     outputStyleRegistry,
@@ -727,6 +731,7 @@ async function runCliCore(
     keyCustody?.commands,
     reportedCredentialNames,
   );
+  scope.add('Provider connection host', () => providerConnectionHost.shutdown());
   // A process that died without running its exit handlers leaves its scratch directories behind.
   sweepStaleEphemeralState(productRuntime);
   for (const { file, error } of outputStyleLoadErrors) {
@@ -807,9 +812,10 @@ async function runCliCore(
       process.exit(1);
     }
     commandHostAdapters.externalEvents = tuiExternalEvents.adapter;
+    const grants = tuiExternalEvents;
+    scope.add('External event grants', () => grants.close());
   }
   // The grants' endpoint listens for the whole TUI run and delivers to whichever session is bound.
-  let tuiEventEndpoint: IExternalEventHttpHost | undefined;
   if (tuiExternalEvents !== undefined) {
     const grantsForEndpoint = tuiExternalEvents;
     try {
@@ -823,7 +829,7 @@ async function runCliCore(
           : {}),
         audit: createRefusalReporter((line) => terminal.writeLine(line)),
       });
-      tuiEventEndpoint = endpoint;
+      scope.add('External event endpoint', () => endpoint.stop());
       await startListener(SECURE_SURFACES['external-events'], productSecureMode(productRuntime), () => endpoint.start());
     } catch (error) {
       process.stderr.write(
@@ -885,7 +891,7 @@ async function runCliCore(
     orgPolicy,
   });
   if (projectSetup.handled) {
-    providerConnectionHost.shutdown();
+    await scope.close();
     return;
   }
   // No usable provider, but this is `--serve` (a daemon's child is too) — continue with a
@@ -977,6 +983,37 @@ async function runCliCore(
       transports: transportRegistry,
     }),
   );
+  // Built before the provider so the run closes the provider first and the telemetry port after it,
+  // flushing whatever the provider's last work emitted.
+  const livePromptTracePort = createConfiguredNodeOtlpLiveTelemetryPort(
+    telemetryEnvironment,
+    () =>
+      process.stderr.write(
+        `${productRuntime.config.identity.displayName} telemetry export failed.\n`,
+      ),
+    undefined,
+    {
+      serviceVersion: version,
+      telemetryServiceName: productRuntime.config.identity.telemetryServiceName,
+      envPrefix: productRuntime.config.identity.envPrefix,
+      surface: resolveLiveTelemetrySurface(args, mcpServe, acp),
+    },
+    (message) => process.stderr.write(`${message}\n`),
+    createCliLiveContentRedaction({
+      cwd,
+      projectAccess: workspaceComposition.projectAccess,
+      // The startup layers and the user layers a mid-session provider switch reads.
+      settingsSources: [
+        ...workspaceComposition.settingsSources,
+        ...createProductUserSettingsSources(productRuntime),
+      ],
+      providerDefinitions,
+      env: productRuntime.environment,
+      startupCredentials: [providerSettings.apiKey],
+      resolvedCredentialSecrets: providerConnectionHost.getResolvedSecrets,
+    }),
+  );
+  scope.add('Live telemetry', () => livePromptTracePort?.shutdown());
   // A replayed session answers from its log, so there is nothing to fall back from; a setup-mode
   // placeholder is not a provider a fallback chain could validate either.
   const provider =
@@ -1136,39 +1173,9 @@ async function runCliCore(
     args.screenReader,
     productRuntime.environment,
   );
-  const livePromptTracePort = createConfiguredNodeOtlpLiveTelemetryPort(
-    telemetryEnvironment,
-    () =>
-      process.stderr.write(
-        `${productRuntime.config.identity.displayName} telemetry export failed.\n`,
-      ),
-    undefined,
-    {
-      serviceVersion: version,
-      telemetryServiceName: productRuntime.config.identity.telemetryServiceName,
-      envPrefix: productRuntime.config.identity.envPrefix,
-      surface: resolveLiveTelemetrySurface(args, mcpServe, acp),
-    },
-    (message) => process.stderr.write(`${message}\n`),
-    createCliLiveContentRedaction({
-      cwd,
-      projectAccess: workspaceComposition.projectAccess,
-      // The startup layers and the user layers a mid-session provider switch reads.
-      settingsSources: [
-        ...workspaceComposition.settingsSources,
-        ...createProductUserSettingsSources(productRuntime),
-      ],
-      providerDefinitions,
-      env: productRuntime.environment,
-      startupCredentials: [providerSettings.apiKey],
-      resolvedCredentialSecrets: providerConnectionHost.getResolvedSecrets,
-    }),
-  );
-
   // The provider is built once per run and shared by every session of the surface, so the sessions
-  // borrow it and the surface closes it, once, when it ends.
-  let providerClosed: Promise<void> | undefined;
-  const closeProvider = (): Promise<void> => (providerClosed ??= closeRunProvider(provider));
+  // borrow it and the run scope closes it, once, when the run ends.
+  scope.add('Provider', () => closeRunProvider(provider));
 
   // Every surface composes the managed-run journal and helper the same way.
   const composeSurfaceManagedRun = async (): Promise<Omit<IManagedRunComposition, 'notice'>> => {
@@ -1185,6 +1192,7 @@ async function runCliCore(
       ],
       providerDefinitions,
       resolveProviderCredential: providerConnectionHost.resolveCredential,
+      scope,
     });
     if (notice !== undefined) process.stderr.write(`${notice}\n`);
     return managedRun;
@@ -1210,11 +1218,7 @@ async function runCliCore(
       { model: modelId, ...presetSurface },
       memorySessionOptions,
       workspaceComposition.projectAccess,
-      async () => {
-        await closeProvider();
-        await livePromptTracePort?.shutdown();
-        if (mcp !== undefined) await mcp.shutdown();
-      },
+      () => scope.close(),
       orgPolicy,
       providerErrorGuidance,
       safeMode ? [] : productRuntime.layout.agentDefinitionRoots,
@@ -1237,10 +1241,7 @@ async function runCliCore(
     try {
       await printRun;
     } finally {
-      providerConnectionHost.shutdown();
-      await closeProvider();
-      await livePromptTracePort?.shutdown();
-      if (mcp !== undefined) await mcp.shutdown();
+      await scope.close();
     }
     return;
   }
@@ -1325,10 +1326,7 @@ async function runCliCore(
         );
       }
     } finally {
-      providerConnectionHost.shutdown();
-      await closeProvider();
-      await livePromptTracePort?.shutdown();
-      if (mcp !== undefined) await mcp.shutdown();
+      await scope.close();
     }
     return;
   }
@@ -1408,10 +1406,7 @@ async function runCliCore(
     try {
       await serveRun;
     } finally {
-      providerConnectionHost.shutdown();
-      await closeProvider();
-      await livePromptTracePort?.shutdown();
-      if (mcp !== undefined) await mcp.shutdown();
+      await scope.close();
     }
     return;
   }
@@ -1565,13 +1560,7 @@ async function runCliCore(
   try {
     await tuiRun;
   } finally {
-    providerConnectionHost.shutdown();
-    await closeProvider();
-    deviceMesh.close();
-    await tuiEventEndpoint?.stop();
-    externalEvents?.close();
-    await livePromptTracePort?.shutdown();
-    if (mcp !== undefined) await mcp.shutdown();
+    await scope.close();
   }
   process.exit(0);
 }

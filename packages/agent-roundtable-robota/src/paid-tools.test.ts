@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
-import { FunctionTool, clearRegisteredToolProfiles } from '@robota-sdk/agent-core';
+import {
+  ConversationAgent,
+  ExecutionRefusedError,
+  FunctionTool,
+  clearRegisteredToolProfiles,
+} from '@robota-sdk/agent-core';
 import type { TExecutionJournalRecord, TUniversalMessage } from '@robota-sdk/agent-core';
 import {
   createRoundtable,
@@ -118,11 +123,11 @@ const perToken: PricePolicy = {
   version: 'per-token',
   cost: (record) => {
     const tokens = record.status === 'settled' ? record.tokens : undefined;
-    return { currency: 'USD', minorUnits: String((tokens?.input ?? 0) + (tokens?.output ?? 0)) };
+    return { currency: 'USD', micros: String((tokens?.input ?? 0) + (tokens?.output ?? 0)) };
   },
   bound: (call) => ({
     currency: 'USD',
-    minorUnits: String(call.bound.inputTokens + call.bound.maxOutputTokens),
+    micros: String(call.bound.inputTokens + call.bound.maxOutputTokens),
   }),
 };
 
@@ -240,7 +245,8 @@ describe('meterJournal: paid tool effects', () => {
     );
     const metered = meterJournal(f.inner, f.services, enforcement);
     await expect(metered.append(toolEffectStart('model'))).rejects.toMatchObject({
-      code: 'budget-limit',
+      code: 'EXECUTION_REFUSED',
+      refusal: { code: 'budget-limit' },
     });
     expect(f.inner.append).not.toHaveBeenCalled();
     // The result of an effect that never started charges nothing either.
@@ -270,7 +276,8 @@ describe('meterJournal: paid tool effects', () => {
     await expect(
       meterJournal(f.inner, f.services, enforcement).append(toolEffectStart('mystery')),
     ).rejects.toMatchObject({
-      code: 'unbounded-call',
+      code: 'EXECUTION_REFUSED',
+      refusal: { code: 'unbounded-call' },
       message: expect.stringContaining('mystery'),
     });
     expect(f.inner.append).not.toHaveBeenCalled();
@@ -318,7 +325,8 @@ describe('meterJournal: paid tool effects', () => {
       expect.objectContaining({ callId: expect.stringMatching(/^tool-effect:/) }),
     );
     await expect(metered.append(modelRequest('tool-effect:x'))).rejects.toMatchObject({
-      code: 'unbounded-call',
+      code: 'EXECUTION_REFUSED',
+      refusal: { code: 'unbounded-call' },
     });
   });
 
@@ -421,7 +429,10 @@ describe('paid tool effects against a real ledger', () => {
       { budget: { tokens: 999 } },
     );
     const result = await room.run();
-    expect(failure()).toMatchObject({ code: 'budget-limit' });
+    expect(failure()).toMatchObject({
+      code: 'EXECUTION_REFUSED',
+      refusal: { code: 'budget-limit' },
+    });
     expect(started).toEqual([]);
     expect(toolRecords(room)).toHaveLength(0);
     expect(result).toMatchObject({ status: 'limited', reason: 'budget' });
@@ -438,7 +449,7 @@ describe('paid tool effects against a real ledger', () => {
       },
     };
     const first = harness(settle(40), {
-      budget: { cost: { currency: 'USD', minorUnits: '1000' } },
+      budget: { cost: { currency: 'USD', micros: '1000' } },
       pricing: priced,
     });
     await first.room.run();
@@ -446,7 +457,7 @@ describe('paid tool effects against a real ledger', () => {
     expect(kinds).toContain('tool-effect');
     expect(toolRecords(first.room)[0]!.reservation).toMatchObject({
       tokens: 40,
-      cost: { currency: 'USD', minorUnits: '40' },
+      cost: { currency: 'USD', micros: '40' },
     });
     await first.room.dispose();
 
@@ -468,7 +479,7 @@ describe('paid tool effects against a real ledger', () => {
         );
         await metered.append(toolEffectStart('paid'));
       },
-      { budget: { cost: { currency: 'USD', minorUnits: '1000' } }, pricing: unpriceable },
+      { budget: { cost: { currency: 'USD', micros: '1000' } }, pricing: unpriceable },
     );
     await second.room.run();
     expect(second.failure()).toMatchObject({ code: 'invalid-config' });
@@ -604,5 +615,38 @@ describe('a Session with a paid tool', () => {
     expect(admitted).toEqual([]);
     await lease.release();
     await f.room.dispose();
+  });
+});
+
+describe('a model call a cost budget cannot admit', () => {
+  it('is refused before the provider runs, ends the run with a refusal and limits the conversation', async () => {
+    const scripted = createScriptedProvider([{ text: 'never sent' }]);
+    const agent = new ConversationAgent({
+      name: 'refused',
+      aiProviders: [scripted.provider],
+      defaultModel: { provider: scripted.provider.name, model: 'test-model', maxTokens: 64 },
+    });
+    let error: unknown;
+    const { room } = harness(
+      async (services) => {
+        try {
+          await agent.run('hello', {
+            executionJournal: meterJournal({ append: async () => {} }, services, exact),
+          });
+        } catch (caught) {
+          error = caught;
+          throw caught;
+        }
+      },
+      { budget: { cost: { currency: 'USD', micros: '1' } }, pricing: perToken },
+    );
+    const result = await room.run();
+    expect(error).toBeInstanceOf(ExecutionRefusedError);
+    expect(error).toMatchObject({ code: 'EXECUTION_REFUSED', refusal: { code: 'budget-limit' } });
+    expect(scripted.requests).toHaveLength(0);
+    expect(JSON.stringify(agent.getHistory())).not.toContain('Request failed');
+    expect(result).toMatchObject({ status: 'limited', reason: 'budget' });
+    await room.dispose();
+    await agent.destroy();
   });
 });

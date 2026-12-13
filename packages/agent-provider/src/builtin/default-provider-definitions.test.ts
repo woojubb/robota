@@ -26,18 +26,6 @@ describe('createDefaultProviderDefinitions (golden)', () => {
     }
   });
 
-  it('carries the interim per-provider cost migrated from the former llm-text vendor nodes', () => {
-    const costByType = Object.fromEntries(
-      createDefaultProviderDefinitions().map((d) => [d.type, d.costPerTokenUsd]),
-    );
-    // Migrated verbatim from each deleted llm-text-<vendor> node's COST_PER_TOKEN_USD scalar.
-    expect(costByType.anthropic).toBe(0.003);
-    expect(costByType.openai).toBe(0.001);
-    expect(costByType.gemini).toBe(0.0005);
-    expect(costByType.deepseek).toBe(0.0001);
-    expect(costByType.qwen).toBe(0.0002);
-  });
-
   it('declares native web search exactly where a profile can switch it on', () => {
     // A host reads `nativeWebTools` to decide where it may set the profile option; a declaration the
     // provider does not honour, or an honoured option it does not declare, would let them drift.

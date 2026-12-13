@@ -33,9 +33,7 @@ export function validUsageTokens(tokens: unknown): boolean {
 export function validUsageCost(cost: unknown): boolean {
   if (cost === null || typeof cost !== 'object' || Array.isArray(cost)) return false;
   const money = cost as Record<string, unknown>;
-  return (
-    text(money.currency) && typeof money.minorUnits === 'string' && /^-?\d+$/.test(money.minorUnits)
-  );
+  return text(money.currency) && typeof money.micros === 'string' && /^-?\d+$/.test(money.micros);
 }
 
 /** Whether a value is promise-like; a hostile `then` accessor counts as not being one. */
@@ -76,7 +74,7 @@ export function validModelCallBound(bound: unknown): boolean {
 export function validBudgetCost(cost: unknown, currency?: string): boolean {
   return (
     validUsageCost(cost) &&
-    !(cost as { minorUnits: string }).minorUnits.startsWith('-') &&
+    !(cost as { micros: string }).micros.startsWith('-') &&
     (currency === undefined || (cost as { currency: string }).currency === currency)
   );
 }

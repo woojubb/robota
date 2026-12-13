@@ -11,9 +11,9 @@ import {
   type UsageReport,
 } from './usage-types';
 
-const usd = (minorUnits: string) => ({ currency: 'USD', minorUnits });
+const usd = (micros: string) => ({ currency: 'USD', micros });
 
-/** One minor unit per token, so a bound and a report price exactly what they count. */
+/** One micro per token, so a bound and a report price exactly what they count. */
 const perToken: PricePolicy = {
   version: 'per-token',
   cost: (record) =>
@@ -219,6 +219,28 @@ describe('a call settled from the journal', () => {
     expect(budgetSpent(state.snapshot.usage, bothBudget)).toEqual({ tokens: 10n, cost: 10n });
   });
 
+  it('counts a settled call the policy could not price as unpriced, not in the cost', () => {
+    const state = stateOf(null);
+    admit(state, 'c1');
+    admit(state, 'c2');
+    admit(state, 'c3');
+    const unpriced: PricePolicy = { ...perToken, cost: () => null };
+    applyCallSettlement(
+      state,
+      2,
+      ctx,
+      { kind: 'settled', callId: 'c1', report: completed },
+      unpriced,
+    );
+    applyCallSettlement(state, 2, ctx, { kind: 'not-dispatched', callId: 'c2' }, unpriced);
+    settle(state, { kind: 'settled', callId: 'c3', report: { ...completed, callId: 'c3' } });
+    expect(summarizeUsage(state.snapshot.usage)).toMatchObject({
+      settledCalls: 3,
+      unpricedCalls: 1,
+      cost: [usd('10')],
+    });
+  });
+
   it('keeps the bound when the journal usage is only partial', () => {
     const state = stateOf(tokenBudget);
     admit(state, 'c1');
@@ -387,6 +409,7 @@ describe('summaries of a ledger with recovered calls', () => {
       cost: [],
       toolEffects: 1,
       notDispatchedCalls: 1,
+      unpricedCalls: 0,
     });
   });
 });

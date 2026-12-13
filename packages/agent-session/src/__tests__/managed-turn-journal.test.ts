@@ -21,12 +21,14 @@ import type {
 import { abandonUnresolvedExecutions, runJournaledTurn } from '../managed-turn-journal.js';
 import {
   isManagedRestartCheckpoint,
+  loadManagedRestartCheckpoint,
   managedConversationDigest,
 } from '../managed-restart-checkpoint.js';
 import { NodeExecutionJournalStore, NodeSessionStore } from '../node.js';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
 import type { ISessionOptions } from '../session-types.js';
+import type { ISessionLogger } from '../session-logger.js';
 
 const SESSION_ID = 'managed-session';
 const sessions: Session[] = [];
@@ -71,11 +73,23 @@ function answer(content: string): TManagedTurnResult {
 function process_(
   run: IManagedRunProvider['run'],
   options: Partial<
-    Pick<ISessionOptions, 'permissions' | 'checkpointHistory' | 'sessionStore'>
+    Pick<
+      ISessionOptions,
+      | 'permissions'
+      | 'checkpointHistory'
+      | 'sessionStore'
+      | 'model'
+      | 'tools'
+      | 'hooks'
+      | 'hookTypeExecutors'
+      | 'sessionLogger'
+    >
   > = {},
-  managed: Pick<
-    IManagedRunProvider,
-    'continuation' | 'restartFromCheckpoint' | 'captureRestartPosition'
+  managed: Partial<
+    Pick<
+      IManagedRunProvider,
+      'continuation' | 'restartFromCheckpoint' | 'captureRestartPosition' | 'version'
+    >
   > = {},
 ) {
   const provider: IManagedRunProvider = {
@@ -962,5 +976,186 @@ describe('a managed turn through the durable journal', () => {
       code: 'EXECUTION_RECOVERY_REQUIRED',
     });
     expect(await p.journal.unresolved()).toEqual(['exec_wait']);
+  });
+});
+
+describe('a restored managed conversation that cannot restart', () => {
+  const position = { nativeSessionId: 'native-session', nativeMessageId: 'native-boundary' };
+  const writer = { assertManagedRestartWriter: () => undefined };
+  const managed = {
+    continuation: 'live-process',
+    restartFromCheckpoint: true,
+    captureRestartPosition: () => position,
+  } as const;
+
+  /** A completed turn whose restart position was sealed, saved by a process that has since ended. */
+  async function savedTurn() {
+    const sessionStore = new NodeSessionStore(baseDir, { sealing: 'plain' });
+    const first = process_(async () => answer('done'), { sessionStore }, managed);
+    await runJournaledTurn(first.session, first.journal, 'go', writer);
+    const saved = sessionStore.load(SESSION_ID);
+    if (saved.status !== 'valid') throw new Error('Expected saved conversation');
+    const executionId = saved.record.messages.at(-1)?.metadata?.executionId;
+    if (typeof executionId !== 'string') throw new Error('Expected journal identity');
+    const sealPath = join(
+      baseDir,
+      'journals',
+      SESSION_ID,
+      `${Buffer.from(executionId).toString('hex')}.sealed`,
+    );
+    return { sessionStore, record: saved.record, sealPath };
+  }
+
+  interface IRestartRefusalScenario {
+    change: string;
+    reason: string;
+    managed?: { version: string };
+    options?: { model?: string; tools?: FunctionTool[] };
+    record?: (record: { messages: Array<{ content?: unknown }> }) => object;
+    seal?: (seal: { managedCheckpoint: object }) => object;
+  }
+
+  const otherTool = new FunctionTool(
+    { name: 'other', description: 'Another tool', parameters: { type: 'object', properties: {} } },
+    async () => 'other',
+  );
+
+  it.each<IRestartRefusalScenario>([
+    {
+      change: 'provider version',
+      reason: 'native provider version changed',
+      managed: { version: 'upgraded' },
+    },
+    { change: 'model', reason: 'model changed', options: { model: 'another-model' } },
+    { change: 'tools', reason: 'tools changed', options: { tools: [otherTool] } },
+    {
+      change: 'conversation',
+      reason: 'conversation changed',
+      record: (record: { messages: Array<{ content?: unknown }> }) => ({
+        ...record,
+        messages: record.messages.map((message, index) =>
+          index === 1 ? { ...message, content: 'rewritten' } : message,
+        ),
+      }),
+    },
+    {
+      change: 'journal',
+      reason: 'execution journal does not match',
+      seal: (seal: { managedCheckpoint: object }) => ({
+        ...seal,
+        managedCheckpoint: { ...seal.managedCheckpoint, journalDigest: 'b'.repeat(64) },
+      }),
+    },
+  ])('says the $change changed in the refusal', async (scenario) => {
+    const saved = await savedTurn();
+    if (scenario.seal) {
+      const seal = JSON.parse(readFileSync(saved.sealPath, 'utf8')) as {
+        managedCheckpoint: object;
+      };
+      writeFileSync(saved.sealPath, JSON.stringify(scenario.seal(seal)));
+    }
+    const following = process_(
+      async () => answer('should not run'),
+      { sessionStore: saved.sessionStore, ...scenario.options },
+      { ...managed, ...scenario.managed },
+    );
+    following.session.restoreConversation(
+      scenario.record ? (scenario.record(saved.record) as never) : saved.record,
+    );
+    await expect(
+      runJournaledTurn(following.session, following.journal, 'again', writer),
+    ).rejects.toThrow(
+      new RegExp(`No verified native restart position is available.*${scenario.reason}`, 'u'),
+    );
+    expect(following.provider.run).not.toHaveBeenCalled();
+  });
+
+  it('says the seal reason differs when a seal disagrees with its restart position', async () => {
+    const saved = await savedTurn();
+    const reopened = process_(async () => answer('unused'), {}, managed);
+    reopened.session.restoreConversation(saved.record);
+    const snapshot = reopened.session.getConversationSnapshot();
+    const executionId = saved.record.messages.at(-1)?.metadata?.executionId as string;
+    const seal = reopened.journal.managedRestart!.checkpointOf(executionId)!;
+    const loaded = await loadManagedRestartCheckpoint({
+      host: {
+        assertWriter: () => undefined,
+        journal: {
+          unresolved: () => reopened.journal.unresolved(),
+          read: (id: string) => reopened.journal.read(id),
+          managedRestart: { checkpointOf: () => ({ ...seal, reason: 'failed' }) },
+        } as never,
+      },
+      snapshot,
+      provider: reopened.provider,
+      model: 'fixture-model',
+      tools: [],
+    });
+    expect(loaded).toEqual({
+      status: 'refused',
+      reason: expect.stringContaining('sealed with a different reason'),
+    });
+  });
+
+  it('keeps the verified position when a turn is cancelled before it reaches the native process', async () => {
+    const saved = await savedTurn();
+    const controller = new AbortController();
+    let cancelled = false;
+    const following = process_(
+      async () => answer('follow-up'),
+      {
+        sessionStore: saved.sessionStore,
+        hooks: { UserPromptSubmit: [{ matcher: '', hooks: [{ type: 'command', command: 'x' }] }] },
+        hookTypeExecutors: [
+          {
+            type: 'command',
+            execute: async () => {
+              if (!cancelled) {
+                cancelled = true;
+                controller.abort();
+              }
+              return { outcome: 'allow', source: 'command', stdout: '' };
+            },
+          },
+        ],
+      },
+      managed,
+    );
+    following.session.restoreConversation(saved.record);
+    await expect(
+      runJournaledTurn(following.session, following.journal, 'cancelled', {
+        ...writer,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow();
+    expect(following.provider.run).not.toHaveBeenCalled();
+
+    await expect(
+      runJournaledTurn(following.session, following.journal, 'again', writer),
+    ).resolves.toBe('follow-up');
+    expect(vi.mocked(following.provider.run).mock.calls[0]?.[0].restartPosition).toEqual(position);
+  });
+
+  it('logs once a restart position that cannot be saved and still commits the turn', async () => {
+    const log = vi.fn<ISessionLogger['log']>();
+    const p = process_(
+      async () => answer('done'),
+      { checkpointHistory: () => undefined, sessionLogger: { log } },
+      managed,
+    );
+    await expect(
+      p.session.runRecoverable('go', {
+        executionJournal: p.journal,
+        managedRestartHost: { journal: p.journal, assertWriter: () => undefined },
+        sealManagedCheckpoint: async () => {
+          throw new Error('seal refused');
+        },
+      }),
+    ).resolves.toMatchObject({ status: 'completed' });
+    const failures = log.mock.calls.filter(([, , data]) =>
+      String(data.message).includes('restart position could not be saved'),
+    );
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.[2].message).toContain('seal refused');
   });
 });

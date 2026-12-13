@@ -615,7 +615,7 @@ describe('per-turn usage services and the admission ledger', () => {
     const store = new MemoryConversationStore();
     const pricing: PricePolicy = {
       version: 'v1',
-      cost: (record) => (record.status === 'settled' ? { currency: 'USD', minorUnits: '5' } : null),
+      cost: (record) => (record.status === 'settled' ? { currency: 'USD', micros: '5' } : null),
     };
     const factory: ParticipantFactory = {
       modelCalls: 'metered',
@@ -649,7 +649,7 @@ describe('per-turn usage services and the admission ledger', () => {
     const [record] = room.snapshot().usage;
     expect(record.status === 'settled' && record.price).toEqual({
       version: 'v1',
-      cost: { currency: 'USD', minorUnits: '5' },
+      cost: { currency: 'USD', micros: '5' },
     });
     await room.dispose();
 
@@ -884,7 +884,7 @@ describe('per-turn usage services and the admission ledger', () => {
   it('rejects a settlement whose pricing cost is not an integer amount string, before it is stored, and summarizeUsage still never throws', async () => {
     const pricing: PricePolicy = {
       version: 'v1',
-      cost: () => ({ currency: 'USD', minorUnits: '1.5' }),
+      cost: () => ({ currency: 'USD', micros: '1.5' }),
     };
     const room = createRoundtable({
       conversationId: 'bad-pricing-cost',

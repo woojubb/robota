@@ -98,4 +98,5 @@ credentials, project files or storage locations, import a concrete provider, or 
 persona, billing or user-interface policy. It does not guarantee exactly-once effects at external
 services. Pricing policy is the host's, and a recorded call count, token count, cost or reserved amount
 reflects what a participant or selector reported or declared rather than a provider's eventual invoice
-amount.
+amount. Money is an integer count of millionths of one named currency unit, and amounts in different
+currencies are never combined; a call a pricing policy could not price is counted as unpriced rather than as free.
