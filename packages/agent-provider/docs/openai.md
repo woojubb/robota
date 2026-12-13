@@ -178,7 +178,7 @@ required; the constructor throws otherwise.
 | `timeout`                   | `number`                                   | Request timeout in milliseconds.                                                                                |
 | `strictTools`               | `boolean`                                  | Closes tool object schemas and requests OpenAI strict function calling (see above).                             |
 | `parallelToolCalls`         | `boolean`                                  | Captured native parallel function-call generation policy; omitted by default and incompatible with executors.   |
-| `extraBody`                 | `TOpenAIExtraBody`                         | JSON fields merged into every request body; provider-managed fields are rejected (see above).                   |
+| `extraBody`                 | `TOpenAICompatibleExtraBody`               | JSON fields merged into every request body; provider-managed fields are rejected (see above).                   |
 | `responseFormat`            | `'text' \| 'json_object' \| 'json_schema'` | Response format; `'json_schema'` uses `jsonSchema`.                                                             |
 | `jsonSchema`                | `IOpenAIJsonSchemaDefinition`              | Schema for Structured Outputs when `responseFormat` is `'json_schema'`.                                         |
 | `reasoning`                 | `IOpenAIResponsesReasoningOptions`         | Responses API reasoning controls (`effort`, `summary`).                                                         |

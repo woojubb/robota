@@ -8,9 +8,12 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { completeOpenAICompatibleChat, streamOpenAICompatibleChat } from './chat-call';
+import { parseExtraBody } from './extra-body';
+import { parseParallelToolCalls } from './parallel-tool-policy';
 import { buildOpenAICompatibleRequestParams } from './request-builder';
 
 import type { IOpenAICompatibleChatCall } from './chat-call';
+import type { TOpenAICompatibleExtraBody } from './extra-body';
 import type { TSharedOpenAICompatibleRequestParams } from './request-builder';
 import type {
   IChatOptions,
@@ -56,6 +59,14 @@ export interface IOpenAICompatibleProviderOptions {
   client?: OpenAI;
   executor?: IExecutor;
   logger?: ILogger;
+  /**
+   * JSON fields sent as top-level fields of every request, below every field the provider writes.
+   * Copied at construction; fields the provider manages and non-JSON values are rejected, and it
+   * cannot be used with an executor.
+   */
+  extraBody?: TOpenAICompatibleExtraBody;
+  /** The parallel tool-call policy sent with tools; it cannot be used with an executor. */
+  parallelToolCalls?: boolean;
 }
 
 /**
@@ -69,6 +80,8 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
   private readonly client?: OpenAI;
   private readonly spec: IOpenAICompatibleProviderSpec;
   private readonly options: IOpenAICompatibleProviderOptions;
+  private readonly extraBody: TOpenAICompatibleExtraBody | undefined;
+  private readonly parallelToolCalls: boolean | undefined;
 
   onTextDelta?: TTextDeltaCallback;
   /** Defined only when the spec names endpoints. */
@@ -85,8 +98,15 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
     this.spec = spec;
     this.name = spec.name;
     this.options = options;
+    this.extraBody = parseExtraBody(options.extraBody);
+    this.parallelToolCalls = parseParallelToolCalls(options.parallelToolCalls);
 
     if (options.executor) {
+      if (this.extraBody !== undefined || this.parallelToolCalls !== undefined) {
+        throw new ConfigurationError(
+          `${spec.label} extraBody and parallelToolCalls cannot be used with an executor`,
+        );
+      }
       this.executor = options.executor;
     }
 
@@ -254,6 +274,8 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
         defaultModel: this.options.defaultModel,
         capabilityTable: this.spec.capabilityTable,
         structuredOutput: this.spec.structuredOutput,
+        extraBody: this.extraBody,
+        parallelToolCalls: this.parallelToolCalls,
       }),
       options,
     );

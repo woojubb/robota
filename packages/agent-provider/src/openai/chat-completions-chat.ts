@@ -1,10 +1,9 @@
 import { attestProviderBilledCost, toProviderError } from '@robota-sdk/agent-core';
 import {
+  buildOpenAICompatibleRequestParams,
   observeProviderNativeRawPayloadStream,
-  toOpenAICompatibleToolChoice,
 } from '../openai-compatible/index';
 
-import { extraBodyWire } from './extra-body';
 import {
   attestGroqListPrice,
   createGroqStreamUsage,
@@ -13,10 +12,8 @@ import {
   isTerminalGroqChunk,
   readGroqListPriceUsage,
 } from './groq-list-price';
-import { convertToOpenAIMessages, convertToOpenAITools } from './message-converter';
 import { buildOpenAIChatResponseFormat, mergeChatResponseFormat } from './openai-request-format';
 import { openRouterChargeReader } from './openrouter-charge';
-import { parallelToolCallsWire } from './parallel-tool-policy';
 import {
   awaitWithProviderRequestId,
   readOpenAIRequestId,
@@ -28,8 +25,9 @@ import { vercelChatCharge } from './vercel-generation-charge';
 
 import type { IPayloadLogger } from './interfaces/payload-logger';
 import type { OpenAIResponseParser } from './parsers/response-parser';
-import type { IOpenAIProviderOptions, TOpenAIExtraBody } from './types';
+import type { IOpenAIProviderOptions } from './types';
 import type { IOpenAILogData } from './types/api-types';
+import type { TOpenAICompatibleExtraBody } from '../openai-compatible/index';
 import type { IChatOptions, TTextDeltaCallback, TUniversalMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
@@ -39,7 +37,7 @@ export interface IOpenAIChatCompletionsOptions {
   chatOptions?: IChatOptions;
   providerOptions: IOpenAIProviderOptions;
   parallelToolCalls?: boolean;
-  extraBody?: TOpenAIExtraBody;
+  extraBody?: TOpenAICompatibleExtraBody;
   payloadLogger?: IPayloadLogger;
   responseParser: OpenAIResponseParser;
   onTextDelta?: TTextDeltaCallback;
@@ -272,33 +270,25 @@ function buildStreamOptions(
   return { stream_options: { include_usage: true } };
 }
 
+/**
+ * The shared builder writes everything the wire family has in common. The provider-level response
+ * format, which may carry a schema description and strict flag, is this provider's own and replaces
+ * the per-call format the builder would have sent.
+ */
 function buildChatRequestParams(
   input: IOpenAIChatCompletionsOptions,
 ): OpenAI.Chat.ChatCompletionCreateParamsNonStreaming {
-  const openaiMessages = convertToOpenAIMessages(input.messages);
-  const model = input.chatOptions?.model ?? input.providerOptions.defaultModel;
-  if (!model) {
-    throw new Error(
-      'Model is required in chat options. Please specify a model in defaultModel configuration.',
-    );
-  }
-
   const responseFormat = buildOpenAIChatResponseFormat(
     mergeChatResponseFormat(input.providerOptions, input.chatOptions?.responseFormat),
   );
   return {
-    ...extraBodyWire(input.extraBody),
-    model,
-    messages: openaiMessages,
-    ...(input.chatOptions?.temperature !== undefined && {
-      temperature: input.chatOptions.temperature,
-    }),
-    ...(input.chatOptions?.maxTokens !== undefined && { max_tokens: input.chatOptions.maxTokens }),
-    // The policy only constrains tool calls; Chat Completions may reject it without `tools`.
-    ...(input.chatOptions?.tools && {
-      tools: convertToOpenAITools(input.chatOptions.tools, input.providerOptions.strictTools),
-      tool_choice: toOpenAICompatibleToolChoice(input.chatOptions.toolChoice),
-      ...parallelToolCallsWire(input.parallelToolCalls),
+    ...buildOpenAICompatibleRequestParams({
+      messages: input.messages,
+      options: { ...input.chatOptions, responseFormat: undefined },
+      defaultModel: input.providerOptions.defaultModel,
+      extraBody: input.extraBody,
+      parallelToolCalls: input.parallelToolCalls,
+      strictTools: input.providerOptions.strictTools,
     }),
     ...(responseFormat !== undefined && { response_format: responseFormat }),
   } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming;

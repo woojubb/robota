@@ -1,13 +1,13 @@
 import { toProviderError, randomId } from '@robota-sdk/agent-core';
 
 import {
+  extraBodyWire,
   observeProviderNativeRawPayloadStream,
+  parallelToolCallsWire,
   toOpenAIResponsesToolChoice,
 } from '../openai-compatible/index';
 
-import { extraBodyWire } from './extra-body';
 import { buildOpenAIResponsesTextConfig } from './openai-request-format';
-import { parallelToolCallsWire } from './parallel-tool-policy';
 import { resolveOpenAIReasoningOptions } from './reasoning-effort';
 import {
   awaitWithProviderRequestId,
@@ -28,7 +28,8 @@ import type {
   TOpenAIResponsesStreamEvent,
   TOpenAIResponsesTool,
 } from './responses-types';
-import type { IOpenAIProviderOptions, TOpenAIExtraBody } from './types';
+import type { IOpenAIProviderOptions } from './types';
+import type { TOpenAICompatibleExtraBody } from '../openai-compatible/index';
 import type { IChatOptions, TTextDeltaCallback, TUniversalMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
@@ -38,7 +39,7 @@ export interface IOpenAIResponsesChatOptions {
   chatOptions?: IChatOptions;
   providerOptions: IOpenAIProviderOptions;
   parallelToolCalls?: boolean;
-  extraBody?: TOpenAIExtraBody;
+  extraBody?: TOpenAICompatibleExtraBody;
   onTextDelta?: TTextDeltaCallback;
   /** Per-request headers (trusted `traceparent`), sent after the raw request payload is captured. */
   requestHeaders?: Readonly<Record<string, string>>;
