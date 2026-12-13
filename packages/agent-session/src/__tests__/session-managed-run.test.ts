@@ -16,6 +16,7 @@ import type {
   IManagedTurnInput,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
+import { CONSECUTIVE_BLOCK_LIMIT } from '../auto-mode-gate.js';
 import { AUTO_COMPACT_THRESHOLD } from '../context-window-tracker.js';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
@@ -1141,6 +1142,32 @@ describe('managed helper isolation', () => {
       response: 'done',
     });
     expect(classify).toHaveBeenCalledTimes(1);
+    expect(f.effect).toHaveBeenCalledOnce();
+  });
+
+  it('resumes the paused classifier after an approval answered in place', async () => {
+    const classify = vi.fn(async () => undefined as never);
+    const handler = vi.fn(async () => true);
+    const f = fixture(
+      async (_input, host) => {
+        for (let index = 1; index <= CONSECUTIVE_BLOCK_LIMIT + 2; index += 1)
+          await host.execute(frame(`paused-frame-${index}`, [[`paused-call-${index}`, index]]));
+        return finalFrame('paused-final', 'done');
+      },
+      {
+        permissions: { allow: [], deny: [], ask: [] },
+        permissionClassifier: { classify } as never,
+        permissionClassifierFromHelper: true,
+        permissionHandler: handler,
+      },
+      undefined,
+      true,
+    );
+    f.session.setPermissionMode('auto');
+    await f.session.runRecoverable('go', { executionJournal: f.journal });
+    // The unusable answers pause the gate; the next call goes to the person, who approves in place.
+    expect(classify).toHaveBeenCalledTimes(CONSECUTIVE_BLOCK_LIMIT + 1);
+    expect(handler).toHaveBeenCalledOnce();
     expect(f.effect).toHaveBeenCalledOnce();
   });
 
