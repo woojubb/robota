@@ -41,7 +41,7 @@ const VERCEL_AI_GATEWAY_PROVIDER_CAPABILITIES: IProviderCapabilities = {
 
 /**
  * The gateway routes a request to other vendors' models and debits the account for it, so its
- * endpoint is never a vendor default. The debit is read from the generation receipt it keeps.
+ * endpoint is never a vendor default. The debit is the charge it states in each reply's usage.
  */
 const VERCEL_AI_GATEWAY_SPEC: IOpenAICompatibleProviderSpec = {
   name: VERCEL_AI_GATEWAY_PROVIDER_NAME,

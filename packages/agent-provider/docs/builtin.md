@@ -90,7 +90,7 @@ its calls are recorded under provider id `groq`, and it refuses `durableOperatio
 
 The Vercel AI Gateway builds `VercelAIGatewayProvider` from `@robota-sdk/agent-provider/vercel-ai-gateway` at
 `https://ai-gateway.vercel.sh/v1`, with a gateway model ID chosen by the profile; its calls are recorded under
-provider id `vercel-ai-gateway`, it reads the charge the gateway debits from the generation receipt, and it
+provider id `vercel-ai-gateway`, it records the charge the gateway states in each reply's usage, and it
 refuses `durableOperations` and native web search.
 
 The ByteDance video provider is not in this list: it is a media provider (see below).

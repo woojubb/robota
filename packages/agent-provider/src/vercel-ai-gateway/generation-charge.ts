@@ -1,5 +1,3 @@
-import { lookUpGenerationCharge } from './generation-receipt';
-
 import type {
   IOpenAICompatibleCharge,
   IOpenAICompatibleChargeObserver,
@@ -8,17 +6,19 @@ import type OpenAI from 'openai';
 
 const GENERATION_ID = /^gen_[0-7][0-9A-HJKMNP-TV-Z]{25}$/u;
 
-interface ITokenCounts {
+interface IStatedUsage {
   prompt: number;
   completion: number;
   total: number;
+  /** The charge the gateway states in this usage; null for a bring-your-own-key or unreadable cost. */
+  cost: number | null;
 }
 
 /**
- * The gateway debits an account per generation and states the amount only in a receipt it keeps
- * under the generation's ID. The charge trusts the ID and the token counts only when the response
- * or stream the call itself received carried them consistently for the model that was asked for,
- * so no later payload observer can supply or change them.
+ * The gateway states each call's charge in the usage of the reply itself. The charge trusts that
+ * cost only when the response or stream the call itself received carried one generation ID, the
+ * model that was asked for and consistent token counts, so no later payload observer can supply or
+ * change them. A bring-your-own-key call is not the gateway's debit and stays unknown.
  */
 export const VERCEL_AI_GATEWAY_GENERATION_CHARGE: IOpenAICompatibleCharge = {
   basis: 'billed',
@@ -26,7 +26,7 @@ export const VERCEL_AI_GATEWAY_GENERATION_CHARGE: IOpenAICompatibleCharge = {
     const model = call.request.model;
     let valid = true;
     let id: string | undefined;
-    let counts: ITokenCounts | undefined;
+    let stated: IStatedUsage | undefined;
     let firstChoiceSeen = false;
 
     return {
@@ -36,7 +36,7 @@ export const VERCEL_AI_GATEWAY_GENERATION_CHARGE: IOpenAICompatibleCharge = {
           return;
         }
         id = response.id;
-        counts = readTokenCounts(response.usage);
+        stated = readStatedUsage(response.usage);
       },
       observeChunk(chunk) {
         if (chunk.id != null) {
@@ -53,37 +53,40 @@ export const VERCEL_AI_GATEWAY_GENERATION_CHARGE: IOpenAICompatibleCharge = {
           firstChoiceSeen = true;
           if (!isGenerationId(chunk.id) || chunk.model !== model) valid = false;
         }
-        if (counts && !hasOnlyTerminalMetadata(chunk.choices)) valid = false;
+        if (stated && !hasOnlyTerminalMetadata(chunk.choices)) valid = false;
 
         if (chunk.usage == null) return;
-        const next = readTokenCounts(chunk.usage);
+        const next = readStatedUsage(chunk.usage);
         if (
           !firstChoiceSeen ||
           !chunk.choices.every((choice) => typeof choice.finish_reason === 'string') ||
           next === undefined ||
-          (counts && (next.prompt !== counts.prompt || next.completion !== counts.completion))
+          (stated &&
+            (next.prompt !== stated.prompt ||
+              next.completion !== stated.completion ||
+              next.cost !== stated.cost))
         ) {
           valid = false;
         }
-        counts = next;
+        stated = next;
       },
       async settle(reply) {
         const usage = reply.usage;
         if (
           !valid ||
           id === undefined ||
-          counts === undefined ||
+          stated === undefined ||
           reply.aborted ||
           call.signal?.aborted ||
           reply.model !== model ||
           usage.provenance !== 'complete' ||
-          usage.promptTokens !== counts.prompt ||
-          usage.completionTokens !== counts.completion ||
-          usage.totalTokens !== counts.total
+          usage.promptTokens !== stated.prompt ||
+          usage.completionTokens !== stated.completion ||
+          usage.totalTokens !== stated.total
         ) {
           return null;
         }
-        return lookUpGenerationCharge(call.client, { id, model }, call.signal);
+        return stated.cost;
       },
     };
   },
@@ -107,15 +110,21 @@ function isGenerationId(value: unknown): value is string {
   return typeof value === 'string' && GENERATION_ID.test(value);
 }
 
-function readTokenCounts(usage: OpenAI.CompletionUsage | undefined): ITokenCounts | undefined {
+function readStatedUsage(usage: OpenAI.CompletionUsage | undefined): IStatedUsage | undefined {
   if (!usage) return undefined;
   const { prompt_tokens: prompt, completion_tokens: completion, total_tokens: total } = usage;
-  return Number.isSafeInteger(prompt) &&
-    prompt >= 0 &&
-    Number.isSafeInteger(completion) &&
-    completion >= 0 &&
-    Number.isSafeInteger(total) &&
-    total === prompt + completion
-    ? { prompt, completion, total }
-    : undefined;
+  if (
+    !Number.isSafeInteger(prompt) ||
+    prompt < 0 ||
+    !Number.isSafeInteger(completion) ||
+    completion < 0 ||
+    !Number.isSafeInteger(total) ||
+    total !== prompt + completion
+  ) {
+    return undefined;
+  }
+  const { cost, is_byok: byok } = usage as { cost?: unknown; is_byok?: unknown };
+  const charged =
+    byok === false && typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : null;
+  return { prompt, completion, total, cost: charged };
 }

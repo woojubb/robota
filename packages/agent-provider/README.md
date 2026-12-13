@@ -21,7 +21,7 @@ The vendor SDKs are optional peer dependencies (`@anthropic-ai/sdk` `^0.114.0`, 
 | `@robota-sdk/agent-provider/deepseek`          | DeepSeek                                           | `openai`              |
 | `@robota-sdk/agent-provider/openrouter`        | OpenRouter, reading the charge it debits           | `openai`              |
 | `@robota-sdk/agent-provider/groq`              | Groq, with its on-demand list price                | `openai`              |
-| `@robota-sdk/agent-provider/vercel-ai-gateway` | Vercel AI Gateway, reading its generation receipts | `openai`              |
+| `@robota-sdk/agent-provider/vercel-ai-gateway` | Vercel AI Gateway, recording its stated charge     | `openai`              |
 | `@robota-sdk/agent-provider/qwen`              | Qwen (Alibaba DashScope)                           | `openai`              |
 | `@robota-sdk/agent-provider/gemma`             | Gemma and local OpenAI-compatible servers          | `openai`              |
 | `@robota-sdk/agent-provider/bytedance`         | ByteDance ModelArk video generation                | nothing               |

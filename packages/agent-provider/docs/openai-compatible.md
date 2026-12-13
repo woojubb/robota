@@ -71,11 +71,10 @@ Each provider adds a few options and behaviors of its own:
   `x_groq` is folded into the standard usage field, for every model. It refuses `durableOperations` and
   native web search by name.
 - **Vercel AI Gateway:** its own provider, not an OpenAI endpoint: it forwards a request to other vendors'
-  models and reads the charge the gateway debits for the call from the generation receipt the gateway keeps
-  (billed). The receipt is requested only for a call the gateway's own endpoint answered, whose response
-  and stream carry one consistent generation ID and token counts; a receipt for another generation or
-  model, from another URL, or for a bring-your-own-key call leaves the cost unknown. The lookup counts
-  toward the call's idle window. It refuses `durableOperations` and native web search by name.
+  models and records the charge the gateway states in each reply's usage (billed), with no further
+  request. The charge is taken only from a call the gateway's own endpoint answered, whose response or
+  stream carries one consistent generation ID and token counts for the requested model; a
+  bring-your-own-key call is not the gateway's debit and stays unknown. It refuses `durableOperations` and native web search by name.
 - **Qwen:** turning on `builtInWebTools.webSearch` or `builtInWebTools.webFetch` switches requests to
   DashScope's Responses endpoint with its server-side web search and web extractor tools;
   `builtInWebTools.enableThinking` is sent as `enable_thinking` on those requests. `responsesBaseURL`
