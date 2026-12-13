@@ -1,6 +1,11 @@
 import type { TOpenAICompatibleExtraBody } from '../openai-compatible/index';
 import type { IPayloadLogger } from './interfaces/payload-logger';
-import type { IExecutor, ILogger, TProviderOptionValueBase } from '@robota-sdk/agent-core';
+import type {
+  IExecutor,
+  ILogger,
+  TProviderOptionValueBase,
+  TStatedModels,
+} from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 export type TOpenAIApiSurface = 'responses' | 'chat-completions';
@@ -39,6 +44,7 @@ export type TOpenAIProviderOptionValue =
   | IPayloadLogger
   | ILogger
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TOpenAIProviderOptionValue[]
   | { [key: string]: TOpenAIProviderOptionValue };
@@ -53,6 +59,12 @@ export interface IOpenAIProviderOptions {
    * Additional provider-specific options
    */
   [key: string]: TOpenAIProviderOptionValue;
+
+  /**
+   * Limits and prices stated for models, by model ID. A stated member wins over the vendor's table, and a
+   * model the table does not list is described only by what is stated here.
+   */
+  models?: TStatedModels;
 
   /**
    * OpenAI API key (required when client is not provided)
