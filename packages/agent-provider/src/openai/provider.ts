@@ -22,7 +22,6 @@ import {
   assertParallelToolCallsExecutor,
   parseOpenAIParallelToolCalls,
 } from './parallel-tool-policy';
-import { OpenAIResponseParser } from './parsers/response-parser';
 import { chatStreamWithOpenAIResponsesApi, chatWithOpenAIResponsesApi } from './responses-chat';
 import { modelOffersWebSearch } from './responses-web-search';
 
@@ -58,7 +57,6 @@ export class OpenAIProvider extends AbstractAIProvider {
   private readonly parallelToolCalls: boolean | undefined;
   private readonly extraBody: TOpenAICompatibleExtraBody | undefined;
   private readonly payloadLogger: IPayloadLogger | undefined;
-  private readonly responseParser: OpenAIResponseParser;
   // A reply's items belong to the account that made them and OpenAI keeps them for a limited time,
   // so only the instance that recorded them sends them back, which also leaves out a process that
   // restarted.
@@ -105,7 +103,6 @@ export class OpenAIProvider extends AbstractAIProvider {
       }
     }
 
-    this.responseParser = new OpenAIResponseParser(this.logger);
     this.payloadLogger = options.payloadLogger;
   }
 
@@ -159,7 +156,7 @@ export class OpenAIProvider extends AbstractAIProvider {
       parallelToolCalls: this.parallelToolCalls,
       extraBody: this.extraBody,
       payloadLogger: this.payloadLogger,
-      responseParser: this.responseParser,
+      logger: this.logger,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(resolvedOptions),
     });
@@ -233,7 +230,7 @@ export class OpenAIProvider extends AbstractAIProvider {
       parallelToolCalls: this.parallelToolCalls,
       extraBody: this.extraBody,
       payloadLogger: this.payloadLogger,
-      responseParser: this.responseParser,
+      logger: this.logger,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(resolvedOptions),
     });

@@ -11,14 +11,14 @@ import { buildOpenAIResponsesTextConfig } from './openai-request-format';
 import { resolveOpenAIReasoningOptions } from './reasoning-effort';
 import {
   awaitWithProviderRequestId,
-  readOpenAIRequestId,
+  readOpenAICompatibleRequestId,
   withProviderRequestId,
-} from './request-id';
+} from '../openai-compatible/request-id';
+import { openAICompatibleRequestOptions } from '../openai-compatible/request-options';
 import {
   convertToOpenAIResponsesInput,
   convertToOpenAIResponsesTools,
 } from './responses-converter';
-import { openAIRequestOptions } from './request-options';
 import { assembleOpenAIResponsesStream, parseOpenAIResponsesResponse } from './responses-parser';
 import { includesHostedWebSearch } from './responses-web-search';
 
@@ -90,7 +90,7 @@ export async function chatWithOpenAIResponsesApi(
     });
     const response = await input.client.responses.create(
       requestParams as OpenAI.Responses.ResponseCreateParamsNonStreaming,
-      openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders),
+      openAICompatibleRequestOptions(input.chatOptions?.signal, input.requestHeaders),
     );
     input.chatOptions?.onProviderNativeRawPayload?.({
       provider: 'openai',
@@ -100,7 +100,7 @@ export async function chatWithOpenAIResponsesApi(
     });
     return withProviderRequestId(
       parseOpenAIResponsesResponse(response, { hostedWebSearch, replayScope }),
-      readOpenAIRequestId(response),
+      readOpenAICompatibleRequestId(response),
     );
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI responses failed');
@@ -151,7 +151,7 @@ async function chatWithOpenAIResponsesStreamingAssembly(
     const { data: stream, providerRequestId } = await awaitWithProviderRequestId(
       input.client.responses.create(
         requestParams as OpenAI.Responses.ResponseCreateParamsStreaming,
-        openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders),
+        openAICompatibleRequestOptions(input.chatOptions?.signal, input.requestHeaders),
       ),
     );
     const assembled = await assembleOpenAIResponsesStream({

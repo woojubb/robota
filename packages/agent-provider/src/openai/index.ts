@@ -16,7 +16,6 @@ export * from './provider-definition';
 export type { IPayloadLogger, IPayloadLoggerOptions } from './interfaces/payload-logger';
 
 // Export modular components (optional - for advanced users)
-// export { OpenAIResponseParser } from './parsers/response-parser';
 
 /** Select the operation contract requested by a managed workload launcher. */
 export function usesManagedModelOperations(mode: string | undefined): boolean {
