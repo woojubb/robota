@@ -222,4 +222,16 @@ describe('buildOpenAICompatibleRequestParams — response_format', () => {
       expect(build(JSON_OBJECT_OPTIONS)).not.toHaveProperty('response_format');
     });
   });
+
+  describe('structured output as asked', () => {
+    it('sends the field the caller asked for without a declaration', () => {
+      const params = buildOpenAICompatibleRequestParams({
+        messages: MESSAGES,
+        options: JSON_OBJECT_OPTIONS,
+        defaultModel: 'm',
+        structuredOutput: 'as-asked',
+      });
+      expect(params.response_format).toEqual({ type: 'json_object' });
+    });
+  });
 });
