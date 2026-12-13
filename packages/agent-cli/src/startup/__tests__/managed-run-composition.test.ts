@@ -15,6 +15,7 @@ import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { createRunScope } from '../run-scope.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import {
   commandModulesForProvider,
@@ -107,6 +108,7 @@ function input(overrides: Partial<IManagedRunCompositionInput> = {}): IManagedRu
     orgPolicy: null,
     settingsSources: [createNodeHostSettingsSource('user', settingsPath)],
     providerDefinitions,
+    scope: createRunScope(),
     ...overrides,
   };
 }
@@ -184,6 +186,30 @@ describe('the helper provider setting', () => {
   it('names the provider profile a managed session sends its side requests to', async () => {
     const { helperProvider } = await composeManagedRun(input({ userSettings: named }));
     expect(helperProvider).toMatchObject({ model: 'helper-model' });
+  });
+
+  it('is closed with the run scope, and only the helper that was built', async () => {
+    const closed: string[] = [];
+    const definitionsWithClose = ['vendor-a', 'vendor-b'].map((type) => ({
+      type,
+      createProvider: (config: IProviderDefinitionConfig) =>
+        ({
+          name: config.name,
+          close: async () => void closed.push(config.name),
+        }) as unknown as IAIProvider,
+    }));
+    const scope = createRunScope();
+    await composeManagedRun(
+      input({ userSettings: named, providerDefinitions: definitionsWithClose, scope }),
+    );
+    expect(closed).toEqual([]);
+    await scope.close();
+    expect(closed).toEqual(['vendor-b']);
+
+    const without = createRunScope();
+    await composeManagedRun(input({ providerDefinitions: definitionsWithClose, scope: without }));
+    await without.close();
+    expect(closed).toEqual(['vendor-b']);
   });
 
   it('is never inferred: with no setting a managed session has no helper', async () => {
