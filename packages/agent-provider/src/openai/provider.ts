@@ -16,6 +16,7 @@ import {
   chatStreamWithOpenAIChatCompletions,
   chatWithOpenAIChatCompletions,
 } from './chat-completions-chat';
+import { servesOpenAIEndpoint } from './endpoint';
 import { OPENAI_MODEL_EFFORT_TABLE } from './model-effort-table';
 import { registerOpenAIModelPrices } from './model-prices.js';
 import {
@@ -247,7 +248,12 @@ export class OpenAIProvider extends AbstractAIProvider {
    * the one where a structured request is least likely to be enforced by whatever is on the far end.
    */
   endpointIsVendorDefault(): boolean {
-    return this.options.baseURL === undefined;
+    return this.servesVendorEndpoint();
+  }
+
+  /** The one endpoint condition: the cost rule, the effort table and the vendor-default answers share it. */
+  protected override servesVendorEndpoint(): boolean {
+    return servesOpenAIEndpoint(this.client, this.executor !== undefined);
   }
 
   /**
@@ -274,9 +280,7 @@ export class OpenAIProvider extends AbstractAIProvider {
   }
 
   override effortTable(): IProviderModelEffortTable | undefined {
-    return !this.executor &&
-      this.apiSurface === 'responses' &&
-      this.effectiveBaseUrl() === 'https://api.openai.com/v1'
+    return this.apiSurface === 'responses' && this.servesVendorEndpoint()
       ? OPENAI_MODEL_EFFORT_TABLE
       : undefined;
   }

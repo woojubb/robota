@@ -7,6 +7,9 @@ import {
   toOpenAIResponsesToolChoice,
 } from '../openai-compatible/index';
 
+import { readClientBaseUrl, stateCostOffEndpoint } from '../openai-compatible/call-billing';
+
+import { OPENAI_BILLING } from './endpoint';
 import { buildOpenAIResponsesTextConfig } from './openai-request-format';
 import { resolveOpenAIReasoningOptions } from './reasoning-effort';
 import {
@@ -98,9 +101,13 @@ export async function chatWithOpenAIResponsesApi(
       payloadKind: 'response',
       payload: response,
     });
-    return withProviderRequestId(
-      parseOpenAIResponsesResponse(response, { hostedWebSearch, replayScope }),
-      readOpenAICompatibleRequestId(response),
+    return stateCostOffEndpoint(
+      withProviderRequestId(
+        parseOpenAIResponsesResponse(response, { hostedWebSearch, replayScope }),
+        readOpenAICompatibleRequestId(response),
+      ),
+      OPENAI_BILLING,
+      readClientBaseUrl(input.client),
     );
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI responses failed');
@@ -125,7 +132,7 @@ export async function* chatStreamWithOpenAIResponsesApi(
     .then((result) => finishStreamQueue(queue, result))
     .catch((error) => failStreamQueue(queue, toError(error)));
 
-  yield* drainResponsesStreamQueue(queue);
+  yield* drainResponsesStreamQueue(queue, readClientBaseUrl(input.client));
   await assembly;
 }
 
@@ -169,7 +176,11 @@ async function chatWithOpenAIResponsesStreamingAssembly(
       hostedWebSearch,
       replayScope,
     });
-    return withProviderRequestId(assembled, providerRequestId);
+    return stateCostOffEndpoint(
+      withProviderRequestId(assembled, providerRequestId),
+      OPENAI_BILLING,
+      readClientBaseUrl(input.client),
+    );
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI responses stream failed');
   }
@@ -262,6 +273,7 @@ function createStreamDeltaMessage(delta: string): TUniversalMessage {
 
 async function* drainResponsesStreamQueue(
   queue: IResponsesStreamMessageQueue,
+  clientBaseUrl: string | undefined,
 ): AsyncIterable<TUniversalMessage> {
   while (true) {
     const next = queue.deltas.shift();
@@ -273,7 +285,12 @@ async function* drainResponsesStreamQueue(
       throw queue.error;
     }
     if (queue.finalMessage !== undefined) {
-      yield createFinalStreamMessage(queue.finalMessage);
+      // The final copy is a new message, so the cost the assembly stated is stated again on it.
+      yield stateCostOffEndpoint(
+        createFinalStreamMessage(queue.finalMessage),
+        OPENAI_BILLING,
+        clientBaseUrl,
+      );
       return;
     }
     await waitForStreamQueue(queue);

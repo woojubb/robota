@@ -6,6 +6,7 @@ import {
 } from '../openai-compatible/chat-call';
 import { buildOpenAICompatibleRequestParams } from '../openai-compatible/index';
 
+import { OPENAI_BILLING } from './endpoint';
 import { buildOpenAIChatResponseFormat, mergeChatResponseFormat } from './openai-request-format';
 
 import type { IPayloadLogger } from './interfaces/payload-logger';
@@ -79,6 +80,7 @@ function buildCall(
     onTextDelta: input.onTextDelta,
     requestHeaders: input.requestHeaders,
     logger: input.logger,
+    billing: OPENAI_BILLING,
   };
 }
 

@@ -117,7 +117,7 @@ A tool schema the projector rejects (non-object root, a prototype-key property n
 
 This package declares no per-model capability table for OpenAI, since none has been verified — inventing one would be a fabricated claim. The framework's miss policy already handles this silence correctly: a provider that declares nothing is sent a structured request unchanged.
 
-It does declare whether the configured endpoint is the vendor default, as a boolean rather than a capability-table field, so a provider with no table can still answer that question. This matters because setting a custom base URL also switches the API surface to Chat Completions, which is the surface least likely to honor a structured-output parameter; a structured request through such a gateway is reported with an "unverified endpoint" provenance rather than being claimed as enforced.
+It does declare whether the configured endpoint is the vendor default, as a boolean rather than a capability-table field, so a provider with no table can still answer that question. One condition answers it, the cost rule and the effort table alike: not behind an executor, and the base URL the client sends to is OpenAI's. Pointed at any other endpoint, the `openai` provider is a plain protocol client: the cost is unknown and the vendor's list prices, effort table and vendor-default answers do not apply. Setting a custom base URL also switches the API surface to Chat Completions, the surface least likely to honor a structured-output parameter, so a structured request through such an endpoint is reported with an "unverified endpoint" provenance rather than being claimed as enforced.
 
 #### Log file permissions
 

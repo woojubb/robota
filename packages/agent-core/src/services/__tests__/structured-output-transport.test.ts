@@ -103,7 +103,12 @@ describe('resolveStructuredOutputCapability', () => {
         model: 'any',
         endpointIsVendorDefault: false,
       }),
-    ).toMatchObject({ mechanism: 'response_schema', provenance: 'unverified-endpoint' });
+    ).toMatchObject({
+      mechanism: 'response_schema',
+      provenance: 'unverified-endpoint',
+      reason:
+        'the provider is not on its vendor endpoint, so the vendor capability table describes the protocol but not necessarily the endpoint serving it',
+    });
   });
 
   it('reports a gateway even when the provider declares no table at all', () => {
@@ -117,7 +122,12 @@ describe('resolveStructuredOutputCapability', () => {
         model: 'gpt-x',
         endpointIsVendorDefault: false,
       }),
-    ).toMatchObject({ mechanism: 'response_schema', provenance: 'unverified-endpoint' });
+    ).toMatchObject({
+      mechanism: 'response_schema',
+      provenance: 'unverified-endpoint',
+      reason:
+        'the provider is not on its vendor endpoint and declares no capability table, so nothing here can claim the endpoint enforces the schema',
+    });
   });
 });
 

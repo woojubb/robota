@@ -36,7 +36,7 @@ export type TStructuredOutputProvenance =
   /** The provider declares no capability table, so nothing is known about this model. */
   | 'undeclared'
   /**
-   * A `baseURL` points somewhere this package cannot identify, so the vendor's own guarantees do not
+   * The provider is not on its vendor's endpoint, so the vendor's own guarantees do not
    * necessarily hold — a gateway may accept the parameter and forward a request that ignores it.
    *
    * The mechanism is still reported: the request is still worth sending the declared way. What
