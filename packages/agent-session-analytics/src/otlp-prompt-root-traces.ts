@@ -1,5 +1,3 @@
-import { estimateLegacyExactModelCost } from './legacy-provider-prices.js';
-
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
 const MAX_UINT64 = (1n << 64n) - 1n;
@@ -85,9 +83,6 @@ export interface IAcceptedProviderCallMetrics {
   readonly billedCostUsd: number;
   readonly billedCalls: number;
   readonly unknownCost: number;
-  readonly exactPriceMatches: number;
-  /** @deprecated Family guesses have been removed. This field is always zero. */
-  readonly familyPriceMatches: number;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -258,17 +253,11 @@ function enrichProviderSpan(
     }
     return { ...span, attributes: attrs };
   }
-  const model = data['modelId'];
-  const recorded = data['estimatedCostUsd'];
-  const estimated = recorded === undefined && typeof model === 'string' && model.length > 0 &&
-    model.length <= 128 && [...model].every((char) => char.charCodeAt(0) >= 32)
-    ? estimateLegacyExactModelCost(model, input, output)
-    : recorded;
+  const estimated = data['estimatedCostUsd'];
   if (typeof estimated !== 'number' || !Number.isFinite(estimated) || estimated < 0) {
     metrics.unknownCost += 1;
   } else {
     metrics.estimatedCostUsd += estimated;
-    metrics.exactPriceMatches += 1;
     attrs.push({ key: 'agent.provider.cost.usd.estimated', value: { doubleValue: estimated } });
   }
   return { ...span, attributes: attrs };
@@ -365,7 +354,6 @@ export function createOtlpPromptRootTraces(
   const callMetrics = {
     invoked: 0, completeUsage: 0, inputTokens: 0, outputTokens: 0,
     estimatedCostUsd: 0, billedCostUsd: 0, billedCalls: 0, unknownCost: 0,
-    exactPriceMatches: 0, familyPriceMatches: 0,
   };
   for (const child of children) {
     const { span } = child;
