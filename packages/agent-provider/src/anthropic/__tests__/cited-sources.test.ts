@@ -37,7 +37,7 @@ async function replyFrom(
   async function* stream(): AsyncIterable<Record<string, unknown>> {
     yield {
       type: 'message_start',
-      message: { usage: { input_tokens: 1, output_tokens: 0 }, model: 'claude-test' },
+      message: { usage: { input_tokens: 1, output_tokens: 0 }, model: 'claude-sonnet-4-6' },
     };
     yield { type: 'content_block_start', content_block: { type: 'text' } };
     yield* events;
@@ -54,7 +54,7 @@ async function replyFrom(
   });
   const deltas: string[] = [];
   const result = await provider.chat(messages, {
-    model: 'claude-test',
+    model: 'claude-sonnet-4-6',
     onTextDelta: (delta) => deltas.push(delta),
   });
   return { content: result.content ?? '', deltas };

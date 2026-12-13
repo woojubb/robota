@@ -11,15 +11,15 @@ import {
 
 import { cachedSystem, withTailBreakpoint } from './cache-breakpoints';
 import { ANTHROPIC_CAPABILITY_TABLE } from './capability-table';
-import { resolveAnthropicMaxTokens } from './claude-models.js';
+import { registerClaudeModels } from './claude-models.js';
 import { rethrowAnthropicError, withAnthropicStreamErrors } from './errors';
 import {
   convertToAnthropicFormat,
   convertToolsToAnthropicFormat,
   toAnthropicToolChoice,
 } from './message-converter';
-import { ANTHROPIC_MODEL_EFFORT_TABLE } from './model-effort-table';
 import { registerAnthropicModelPrices } from './model-prices.js';
+import { ANTHROPIC_TABLES } from './models.js';
 import { buildOutputConfig } from './output-schema.js';
 import { anthropicProviderCapabilities } from './provider-capabilities';
 import { awaitWithProviderRequestId, withProviderRequestId } from './provider-request-id';
@@ -34,11 +34,16 @@ import type {
   IProviderCapabilityTable,
   IProviderCapabilities,
   IProviderModelEffortTable,
+  IProviderModelLimitsTable,
+  IProviderModelPriceTable,
   IToolSchemaProjectionProfile,
   TUniversalMessage,
   IChatOptions,
   TTextDeltaCallback,
 } from '@robota-sdk/agent-core';
+
+/** The origin whose model tables this adapter publishes; any other endpoint is a gateway or a stand-in. */
+const ANTHROPIC_VENDOR_ORIGIN = 'https://api.anthropic.com';
 
 /**
  * Anthropic provider implementation for the agent runtime
@@ -79,7 +84,8 @@ export class AnthropicProvider extends AbstractAIProvider {
   onServerToolUse?: (toolName: string, input: Record<string, string>) => void;
 
   constructor(options: IAnthropicProviderOptions) {
-    super();
+    super(undefined, options.models);
+    registerClaudeModels();
     registerAnthropicModelPrices();
     this.options = options;
     this.enableWebTools = options.enableWebTools === true;
@@ -156,11 +162,11 @@ export class AnthropicProvider extends AbstractAIProvider {
 
     // Prompt-cache breakpoints go only to the vendor endpoint: a gateway's accepted request fields
     // are not the vendor's, and a rejected marker would fail a call that works without it.
-    const cache = this.endpointIsVendorDefault();
+    const cache = this.servesVendorEndpoint();
     const baseParams: Anthropic.MessageCreateParamsNonStreaming = {
       model: resolvedOptions.model,
       messages: cache ? withTailBreakpoint(anthropicMessages) : anthropicMessages,
-      max_tokens: resolveAnthropicMaxTokens(resolvedOptions.model, resolvedOptions.maxTokens),
+      max_tokens: this.resolveMaxTokens(resolvedOptions.model, resolvedOptions.maxTokens),
       ...(systemPrompt && {
         system: cache && systemPrompt.trim().length > 0 ? cachedSystem(systemPrompt) : systemPrompt,
       }),
@@ -240,7 +246,7 @@ export class AnthropicProvider extends AbstractAIProvider {
     const requestParams: Anthropic.MessageCreateParamsStreaming = {
       model: resolvedOptions.model,
       messages: anthropicMessages,
-      max_tokens: resolveAnthropicMaxTokens(resolvedOptions.model, resolvedOptions.maxTokens),
+      max_tokens: this.resolveMaxTokens(resolvedOptions.model, resolvedOptions.maxTokens),
       stream: true,
       ...buildOutputConfig(resolvedOptions),
     };
@@ -311,15 +317,43 @@ export class AnthropicProvider extends AbstractAIProvider {
     return ANTHROPIC_CAPABILITY_TABLE;
   }
 
-  override effortTable(): IProviderModelEffortTable | undefined {
-    return !this.executor && this.effectiveBaseUrl() === 'https://api.anthropic.com'
-      ? ANTHROPIC_MODEL_EFFORT_TABLE
-      : undefined;
+  /** Facts the vendor published are the model's own, so they answer on any endpoint. */
+  protected override limitsTable(): IProviderModelLimitsTable | undefined {
+    return ANTHROPIC_TABLES.limits;
   }
 
-  /** A configured `baseURL` is a gateway, whose guarantees are not the vendor's. */
+  protected override priceTable(): IProviderModelPriceTable | undefined {
+    return ANTHROPIC_TABLES.price;
+  }
+
+  /**
+   * True only with no executor and a client whose effective base URL is the vendor origin. The SDK has
+   * already applied a constructor option or `ANTHROPIC_BASE_URL`, so an environment-redirected URL, an
+   * executor and an injected client whose base URL cannot be read are all non-vendor endpoints.
+   */
+  protected override servesVendorEndpoint(): boolean {
+    if (this.executor) return false;
+    return this.effectiveBaseUrl()?.replace(/\/$/, '') === ANTHROPIC_VENDOR_ORIGIN;
+  }
+
+  override effortTable(): IProviderModelEffortTable | undefined {
+    return this.servesVendorEndpoint() ? ANTHROPIC_TABLES.effort : undefined;
+  }
+
+  /** A gateway, an executor or an unreadable client gives guarantees that are not the vendor's. */
   endpointIsVendorDefault(): boolean {
-    return this.options.baseURL === undefined;
+    return this.servesVendorEndpoint();
+  }
+
+  /** The request's limit, else the model's published output limit; never a guessed default. */
+  private resolveMaxTokens(model: string, requested: number | undefined): number {
+    const maxOutput = requested || this.modelLimits(model)?.maxOutput;
+    if (maxOutput === undefined) {
+      throw new ConfigurationError(
+        `Anthropic model ${model} has no known maximum output; set maxTokens on the request or state the model's maxOutput in options.models`,
+      );
+    }
+    return maxOutput;
   }
 
   /**
