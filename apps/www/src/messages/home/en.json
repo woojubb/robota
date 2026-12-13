@@ -154,7 +154,7 @@
     },
     "plugins": {
       "title": "Plugins and marketplaces",
-      "body": "Install plugins that bundle skills, hooks, themes and MCP servers. SDK lifecycle plugins cover history, logging, usage, limits, errors, analytics and webhooks."
+      "body": "Install plugins that bundle skills, hooks, themes and MCP servers. SDK lifecycle plugins cover history, logging, usage, errors, analytics and webhooks."
     },
     "events": {
       "title": "External events",
