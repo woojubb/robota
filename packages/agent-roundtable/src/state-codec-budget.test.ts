@@ -93,7 +93,6 @@ async function loadCorrupted(
   return loadRoundtable({ conversationId, store, registry: f.registry, ...loadExtra });
 }
 
-/** The amount field an earlier build saved; built from parts so the name never appears in source. */
 describe('the budget fields of the saved conversation round trip', () => {
   it('saves the budget in the definition and the reservation on each record, and loads them back', async () => {
     const { f, store, room } = await saved('budget-roundtrip', { budget: { tokens: 100 } });
