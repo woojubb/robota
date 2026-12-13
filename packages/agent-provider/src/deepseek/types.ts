@@ -2,7 +2,12 @@ import type {
   IOpenAICompatibleProviderOptions,
   TOpenAICompatibleExtraBody,
 } from '../openai-compatible/index.js';
-import type { IExecutor, ILogger, TProviderOptionValueBase } from '@robota-sdk/agent-core';
+import type {
+  IExecutor,
+  ILogger,
+  TProviderOptionValueBase,
+  TStatedModels,
+} from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 export type TDeepSeekThinkingMode = 'enabled' | 'disabled';
@@ -23,6 +28,7 @@ export type TDeepSeekProviderOptionValue =
   | OpenAI
   | ILogger
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TDeepSeekProviderOptionValue[]
   | { [key: string]: TDeepSeekProviderOptionValue };

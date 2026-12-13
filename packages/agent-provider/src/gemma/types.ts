@@ -1,4 +1,9 @@
-import type { IExecutor, ILogger, TProviderOptionValueBase } from '@robota-sdk/agent-core';
+import type {
+  IExecutor,
+  ILogger,
+  TProviderOptionValueBase,
+  TStatedModels,
+} from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 export type TGemmaProviderOptionValue =
@@ -10,6 +15,7 @@ export type TGemmaProviderOptionValue =
   | OpenAI
   | ILogger
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TGemmaProviderOptionValue[]
   | { [key: string]: TGemmaProviderOptionValue };
@@ -29,4 +35,6 @@ export interface IGemmaProviderOptions {
   client?: OpenAI;
   executor?: IExecutor;
   logger?: ILogger;
+  /** Limits and prices stated for models, by model ID; this provider has no table of its own. */
+  models?: TStatedModels;
 }

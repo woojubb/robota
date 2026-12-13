@@ -3,6 +3,7 @@ import OpenAI from 'openai';
 import { DEEPSEEK_PROVIDER_CAPABILITIES } from './capabilities';
 import { DEEPSEEK_CAPABILITY_TABLE } from './capability-table';
 import { DEFAULT_DEEPSEEK_PROVIDER_BASE_URL } from './defaults';
+import { DEEPSEEK_TABLES } from './models';
 import { OpenAICompatibleProvider } from '../openai-compatible/index.js';
 
 import type { IDeepSeekProviderOptions, TDeepSeekReasoningEffort } from './types';
@@ -10,7 +11,11 @@ import type {
   IOpenAICompatibleProviderSpec,
   TSharedOpenAICompatibleRequestParams,
 } from '../openai-compatible/index.js';
-import type { IChatOptions, IProviderCapabilityTable } from '@robota-sdk/agent-core';
+import type {
+  IChatOptions,
+  IProviderCapabilityTable,
+  IProviderModelLimitsTable,
+} from '@robota-sdk/agent-core';
 
 /**
  * DeepSeek does support function calling, which is all a provider-granular answer can honestly say;
@@ -36,6 +41,11 @@ export class DeepSeekProvider extends OpenAICompatibleProvider {
     super(DEEPSEEK_SPEC, options, (init) => new OpenAI(init));
     this.thinking = options.thinking;
     this.reasoningEffort = options.reasoningEffort;
+  }
+
+  /** Limits the vendor published are the model's own, so they answer on any endpoint. */
+  protected override limitsTable(): IProviderModelLimitsTable | undefined {
+    return DEEPSEEK_TABLES.limits;
   }
 
   protected override extendRequest(

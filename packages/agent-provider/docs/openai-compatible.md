@@ -28,7 +28,7 @@ const provider = new DeepSeekProvider({ apiKey: process.env.DEEPSEEK_API_KEY });
 const agent = new ConversationAgent({
   name: 'MyAgent',
   aiProviders: [provider],
-  defaultModel: { provider: 'deepseek', model: 'deepseek-v4-flash' },
+  defaultModel: { provider: 'deepseek', model: 'deepseek-flash' },
 });
 
 const response = await agent.run('Hello!');
