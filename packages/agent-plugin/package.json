@@ -1,7 +1,7 @@
 {
   "name": "@robota-sdk/agent-plugin",
   "version": "3.2.4",
-  "description": "Lifecycle plugins for the Robota SDK: history, logging, usage, limits, performance, errors, analytics and webhooks",
+  "description": "Lifecycle plugins for the Robota SDK: history, logging, usage, performance, errors, analytics and webhooks",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

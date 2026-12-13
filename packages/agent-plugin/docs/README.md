@@ -1,8 +1,8 @@
 # agent-plugin Docs
 
 `@robota-sdk/agent-plugin` owns the ready-made plugins of the Robota SDK: `ConversationHistoryPlugin`,
-`ErrorHandlingPlugin`, `ExecutionAnalyticsPlugin`, `LimitsPlugin`, `LoggingPlugin`,
-`PerformancePlugin`, `UsagePlugin` and `WebhookPlugin`. Each extends `AbstractPlugin` from
+`ErrorHandlingPlugin`, `ExecutionAnalyticsPlugin`, `LoggingPlugin`, `PerformancePlugin`, `UsagePlugin` and
+`WebhookPlugin`. Each extends `AbstractPlugin` from
 `@robota-sdk/agent-core`; the plugin host and lifecycle belong to `agent-core`.
 
 ```typescript

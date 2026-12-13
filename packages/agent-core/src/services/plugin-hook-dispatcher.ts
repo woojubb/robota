@@ -18,8 +18,8 @@ type TPluginHookHandler = (plugin: TPluginWithHooks, context: IPluginContext) =>
 
 /**
  * The execution-level context the official plugins consume. Built from the
- * dispatcher's `executionContext` (string ids) plus the conversation messages, so `LimitsPlugin`,
- * `WebhookPlugin` and friends are reached by the production dispatcher rather than only by tests.
+ * dispatcher's `executionContext` (string ids) plus the conversation messages, so `WebhookPlugin`
+ * and friends are reached by the production dispatcher rather than only by tests.
  */
 function toExecutionContext(context: IPluginContext): IPluginExecutionContext {
   const execution: IPluginExecutionContext = {};

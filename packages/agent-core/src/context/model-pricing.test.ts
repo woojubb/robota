@@ -9,7 +9,6 @@ vi.mock('../utils/logger', () => ({
 import {
   calculateModelCost,
   clearRegisteredModelPrices,
-  estimateBlendedCostPer1000,
   lookupModelPrice,
   registerModelPrices,
 } from './model-pricing.js';
@@ -55,7 +54,6 @@ describe('an unregistered model', () => {
     expect(lookupModelPrice('test-model')).toBeUndefined();
     expect(lookupModelPrice('constructor')).toBeUndefined();
     expect(calculateModelCost('test-model', 1_000, 1_000)).toBeUndefined();
-    expect(estimateBlendedCostPer1000('test-model')).toBeUndefined();
   });
 });
 
@@ -89,11 +87,6 @@ describe('a registered model', () => {
       (100_001 / 1_000_000) * 0.5 + (10_000 / 1_000_000) * 2.5,
       8,
     );
-  });
-
-  it('blends at the base rates, ignoring the tier', () => {
-    expect(estimateBlendedCostPer1000('test-model')).toBeCloseTo(0.006, 10);
-    expect(estimateBlendedCostPer1000('tiered-model')).toBeCloseTo((0.1 + 0.5) / 2 / 1000, 10);
   });
 });
 

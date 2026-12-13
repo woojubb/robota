@@ -90,8 +90,8 @@ The provider now uses Google's `@google/genai` SDK. Check your options against
 ### Moved out of `@robota-sdk/agents`
 
 **Plugins** moved to `@robota-sdk/agent-plugin`: `ConversationHistoryPlugin`, `ErrorHandlingPlugin`,
-`ExecutionAnalyticsPlugin`, `LimitsPlugin`, `LoggingPlugin`, `PerformancePlugin`, `UsagePlugin`,
-`WebhookPlugin`, their option and stats types (`ILoggingPluginOptions`, `TLimitsStrategy`,
+`ExecutionAnalyticsPlugin`, `LoggingPlugin`, `PerformancePlugin`, `UsagePlugin`,
+`WebhookPlugin`, their option and stats types (`ILoggingPluginOptions`,
 `TErrorHandlingStrategy`, `TWebhookEventName`, …), the usage and performance storages
 (`MemoryUsageStorage`, `FileUsageStorage`, `RemoteUsageStorage`, `SilentUsageStorage`,
 `MemoryPerformanceStorage`) and `aggregateUsageStats`; `NodeSystemMetricsCollector` is on

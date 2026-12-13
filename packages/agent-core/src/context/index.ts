@@ -31,5 +31,4 @@ export {
   clearRegisteredModelPrices,
   lookupModelPrice,
   calculateModelCost,
-  estimateBlendedCostPer1000,
 } from './model-pricing.js';

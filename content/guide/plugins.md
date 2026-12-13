@@ -20,14 +20,13 @@ rest of this page covers runtime plugins first, then CLI plugins.
 
 ## Ready-made runtime plugins
 
-`@robota-sdk/agent-plugin` ships eight plugins for the `Robota` class:
+`@robota-sdk/agent-plugin` ships seven plugins for the `Robota` class:
 
 | Plugin class                | Concern                                          |
 | --------------------------- | ------------------------------------------------ |
 | `ConversationHistoryPlugin` | Persist and restore conversation history         |
 | `ErrorHandlingPlugin`       | Error classification, retries and recovery stats |
 | `ExecutionAnalyticsPlugin`  | Per-execution analytics                          |
-| `LimitsPlugin`              | Token, request and cost limits                   |
 | `LoggingPlugin`             | Structured logging of agent activity             |
 | `PerformancePlugin`         | Timing and performance metrics                   |
 | `UsagePlugin`               | Token usage accounting                           |
@@ -41,7 +40,7 @@ Plugins are passed to the `Robota` constructor in its `plugins` array:
 
 ```typescript
 import { ConversationAgent, type IAIProvider } from '@robota-sdk/agent-core';
-import { LimitsPlugin, LoggingPlugin, UsagePlugin } from '@robota-sdk/agent-plugin';
+import { LoggingPlugin, UsagePlugin } from '@robota-sdk/agent-plugin';
 
 declare const provider: IAIProvider;
 
@@ -49,16 +48,12 @@ const agent = new ConversationAgent({
   name: 'my-agent',
   aiProviders: [provider],
   defaultModel: { provider: 'anthropic', model: 'claude-sonnet-4-6' },
-  plugins: [
-    new LoggingPlugin({ strategy: 'console' }),
-    new UsagePlugin({ strategy: 'memory' }),
-    new LimitsPlugin({ strategy: 'token-bucket', maxTokens: 100_000 }),
-  ],
+  plugins: [new LoggingPlugin({ strategy: 'console' }), new UsagePlugin({ strategy: 'memory' })],
 });
 ```
 
 Each plugin's options type is exported next to it (`ILoggingPluginOptions`, `IUsagePluginOptions`,
-`ILimitsPluginOptions`, `IWebhookPluginOptions` and so on), and most take a `strategy` that selects
+`IWebhookPluginOptions` and so on), and most take a `strategy` that selects
 where data goes (for example `'console' | 'file' | 'remote' | 'silent'` for logging). See the
 [agent-plugin SPEC](../../packages/agent-plugin/docs/SPEC.md) for each plugin's contract.
 

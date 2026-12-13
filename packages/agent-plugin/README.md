@@ -25,7 +25,6 @@ Requires Node.js 22.12 or later.
 | `ConversationHistoryPlugin` | Persistent conversation history (Memory / File / Database) |
 | `ErrorHandlingPlugin`       | Error recovery and retry strategies                        |
 | `ExecutionAnalyticsPlugin`  | Execution metrics and analytics aggregation                |
-| `LimitsPlugin`              | Rate limiting and quota enforcement                        |
 | `LoggingPlugin`             | Multi-backend logging (Console / File / Remote / Silent)   |
 | `PerformancePlugin`         | System performance metrics collection                      |
 | `UsagePlugin`               | Token usage and cost tracking (Memory / File / Remote)     |
@@ -102,17 +101,6 @@ new PerformancePlugin({ strategy: 'memory', metricsCollector: new NodeSystemMetr
 `ConfigurationError` at construction. With a `metricsCollector`, memory and CPU monitoring are on
 unless `monitorMemory` or `monitorCPU` is `false`. Without one, no system metrics are recorded, and turning `monitorMemory`, `monitorCPU`
 or `monitorNetwork` on throws a `ConfigurationError` at construction.
-
-### LimitsPlugin
-
-Enforces rate limits and usage quotas.
-
-```typescript
-import { LimitsPlugin } from '@robota-sdk/agent-plugin';
-
-// strategy: 'token-bucket' | 'sliding-window' | 'fixed-window' | 'none'
-new LimitsPlugin({ strategy: 'token-bucket', maxTokens: 100000, maxRequests: 60 });
-```
 
 ### WebhookPlugin
 
