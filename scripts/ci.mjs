@@ -9,6 +9,8 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { listWorkspacePackageDirs } from './harness/workspace-packages.mjs';
+
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
 function command(executable, args, cwd, capture = false, timeout = 60_000) {
   const result = spawnSync(executable, args, {
@@ -49,10 +51,14 @@ const NATIVE_WORKSPACES = new Set([
 const SDK_WINDOWS_WORKSPACES = new Set(['agent-executor', 'agent-keyring', 'agent-organization-host',
   'agent-os', 'agent-tools', 'agent-transport', 'agent-ui-terminal'].map((name) => `packages/${name}`));
 const WINDOWS_WORKSPACES = new Set([...NATIVE_WORKSPACES, ...SDK_WINDOWS_WORKSPACES, 'packages/agent-local-host']);
-// The source launcher exercises workspace SDK packages even when the product pins their published versions.
-const CLI_WIRE_WORKSPACES = new Set(['agent-cli', 'agent-core', 'agent-executor', 'agent-framework',
-  'agent-interface', 'agent-local-host', 'agent-product', 'agent-provider', 'agent-session',
-  'agent-tools', 'agent-ui-terminal'].map((name) => 'packages/' + name));
+// The source launcher exercises the workspace copy of every SDK package the CLI pins by npm alias.
+export function cliSourceWorkspaces(root) {
+  const read = (dir) => JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  const specs = Object.values({ ...read(path.join(root, 'packages/agent-cli')).dependencies, ...read(path.join(root, 'packages/agent-cli')).devDependencies });
+  const pinned = new Set(specs.map((spec) => /^npm:(.+)@[^@]+$/u.exec(spec)?.[1]));
+  return new Set(['packages/agent-cli', ...listWorkspacePackageDirs(root).filter((dir) => pinned.has(read(dir).name))
+    .map((dir) => path.relative(root, dir).split(path.sep).join('/'))]);
+}
 const PRODUCT_WORKSPACES = new Set(['agent-cli', 'agent-gui-web', 'agent-local-host',
   'agent-provider-replay'].map((name) => `packages/${name}`));
 // Root inputs outside every workspace that no binary build reads; any other unmapped input (shared tsconfig, npm and
@@ -309,7 +315,8 @@ async function main() {
     try {
       followup = process.env.CI_EVENT !== 'push' || !/\n  schedule:\s*\n/.test(git(cwd, 'show', 'refs/remotes/origin/main:.github/workflows/native-windows-ci.yml'));
     } catch { /* Keep develop validation until the schedule is available on main. */ }
-    plan.cliWireReplay = plan.checks.some((dir) => CLI_WIRE_WORKSPACES.has(dir));
+    const cliSource = cliSourceWorkspaces(cwd);
+    plan.cliWireReplay = plan.checks.some((dir) => cliSource.has(dir));
     appendFileSync(
       process.env.GITHUB_OUTPUT,
       `plan=${JSON.stringify(plan)}\nnative=${needsNative(plan)}\nwindows=${needsWindows(plan)}\nsdk_windows=${needsSdkWindows(plan)}\nfollowup=${followup}\ndeveloper_docs=${plan.developerDocs}\nreuse_main=${plan.reuseMain === true}\n`,
