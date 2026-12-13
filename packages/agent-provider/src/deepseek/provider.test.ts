@@ -319,14 +319,11 @@ describe('DeepSeekProvider', () => {
       onTextDelta,
     });
 
-    expect(client.chat.completions.create).toHaveBeenCalledWith(
-      {
-        model: 'deepseek-v4-flash',
-        messages: [{ role: 'user', content: 'Hello' }],
-        stream: true,
-      },
-      undefined,
-    );
+    expect(client.chat.completions.create).toHaveBeenCalledWith({
+      model: 'deepseek-v4-flash',
+      messages: [{ role: 'user', content: 'Hello' }],
+      stream: true,
+    });
     expect(onTextDelta).toHaveBeenNthCalledWith(1, 'Hello');
     expect(onTextDelta).toHaveBeenNthCalledWith(2, ' from ');
     expect(onTextDelta).toHaveBeenNthCalledWith(3, 'DeepSeek');
@@ -456,10 +453,7 @@ describe('DeepSeekProvider', () => {
   it('carries the server-returned request ID onto the assembled streaming message when withResponse is available', async () => {
     const provider = new DeepSeekProvider({ apiKey: 'deepseek-key' });
     const client = getClient(provider);
-    const stream = asyncIterableFrom([
-      createChunk('Hello'),
-      createChunk(' from DeepSeek', 'stop'),
-    ]);
+    const stream = asyncIterableFrom([createChunk('Hello'), createChunk(' from DeepSeek', 'stop')]);
     client.chat.completions.create.mockReturnValue({
       then: (resolve: (value: unknown) => void) => resolve(stream),
       withResponse: async () => ({ data: stream, request_id: 'req_deepseek_assembly' }),
@@ -497,5 +491,58 @@ describe('DeepSeekProvider', () => {
     await expect(
       provider.chat([createUserMessage('Hello')], { model: 'deepseek-v4-flash' }),
     ).rejects.toThrow('DeepSeek chat failed: Invalid API key');
+  });
+
+  it('names the model that answered on a non-streamed reply', async () => {
+    const provider = new DeepSeekProvider({ apiKey: 'deepseek-key' });
+    getClient(provider).chat.completions.create.mockResolvedValue({
+      id: 'chatcmpl-test',
+      object: 'chat.completion',
+      created: 1,
+      model: 'deepseek-v4-pro',
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', content: 'hi', refusal: null },
+          finish_reason: 'stop',
+          logprobs: null,
+        },
+      ],
+    } satisfies OpenAI.Chat.ChatCompletion);
+
+    const result = await provider.chat([createUserMessage('Hello')], {
+      model: 'deepseek-v4-flash',
+    });
+
+    expect(result.metadata?.['model']).toBe('deepseek-v4-pro');
+  });
+
+  describe('endpointIsVendorDefault', () => {
+    function withBaseUrl(baseURL: string): OpenAI {
+      return { baseURL, chat: { completions: { create: vi.fn() } } } as unknown as OpenAI;
+    }
+
+    it('is true on the DeepSeek endpoint', () => {
+      const provider = new DeepSeekProvider({
+        client: withBaseUrl(DEFAULT_DEEPSEEK_PROVIDER_BASE_URL),
+      });
+      expect(provider.endpointIsVendorDefault?.()).toBe(true);
+    });
+
+    it('is false on a client whose base URL is not DeepSeek', () => {
+      const provider = new DeepSeekProvider({ client: withBaseUrl('https://gateway.example/v1') });
+      expect(provider.endpointIsVendorDefault?.()).toBe(false);
+    });
+
+    it('is false on a client whose base URL cannot be read', () => {
+      const provider = new DeepSeekProvider({ apiKey: 'deepseek-key' });
+      expect(provider.endpointIsVendorDefault?.()).toBe(false);
+    });
+
+    it('is false behind an executor', () => {
+      const executor = { name: 'e', version: '1' } as unknown as IExecutor;
+      const provider = new DeepSeekProvider({ executor });
+      expect(provider.endpointIsVendorDefault?.()).toBe(false);
+    });
   });
 });

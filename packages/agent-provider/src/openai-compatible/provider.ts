@@ -1,0 +1,303 @@
+import {
+  AbstractAIProvider,
+  ConfigurationError,
+  PERMISSIVE_TOOL_SCHEMA_PROFILE,
+  SilentLogger,
+  toProviderError,
+  traceHeadersFor,
+} from '@robota-sdk/agent-core';
+
+import { completeOpenAICompatibleChat, streamOpenAICompatibleChat } from './chat-call';
+import { buildOpenAICompatibleRequestParams } from './request-builder';
+
+import type { IOpenAICompatibleChatCall } from './chat-call';
+import type { TSharedOpenAICompatibleRequestParams } from './request-builder';
+import type {
+  IChatOptions,
+  IExecutor,
+  ILogger,
+  IProviderCapabilities,
+  IProviderCapabilityTable,
+  IToolSchemaProjectionProfile,
+  TToolSchemaProjectionProfileBase,
+  TTextDeltaCallback,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
+import type OpenAI from 'openai';
+
+/** What one provider of the OpenAI wire protocol states about itself; the base invents none of it. */
+export interface IOpenAICompatibleProviderSpec {
+  /** `IAIProvider.name`, the definition type, and the id on raw-payload events and typed errors. */
+  readonly name: string;
+  /** The provider's spelling in failure text. */
+  readonly label: string;
+  /**
+   * The provider's own published base URLs; the first is the client default. Absent: the provider
+   * has no endpoint of its own.
+   */
+  readonly endpoints?: readonly string[];
+  /** Its endpoint forwards to other vendors' models. */
+  readonly forwardsToOtherVendors?: boolean;
+  readonly capabilities: IProviderCapabilities;
+  readonly capabilityTable?: IProviderCapabilityTable;
+  /** Tool-schema wire constraints; core's permissive profile when absent. */
+  readonly toolSchema?: TToolSchemaProjectionProfileBase;
+  /** Whether a structured-output field is sent only for a model that declares it. Default `declared-only`. */
+  readonly structuredOutput?: 'declared-only' | 'as-asked';
+  /** Ask a streamed call for its terminal usage chunk. */
+  readonly streamUsage?: boolean;
+}
+
+export interface IOpenAICompatibleProviderOptions {
+  apiKey?: string;
+  baseURL?: string;
+  timeout?: number;
+  defaultModel?: string;
+  client?: OpenAI;
+  executor?: IExecutor;
+  logger?: ILogger;
+}
+
+/**
+ * A provider of the OpenAI wire protocol: the spec says what it is, the shared call makes its
+ * Chat Completions requests. A subclass adds only request fields (`extendRequest`).
+ */
+export class OpenAICompatibleProvider extends AbstractAIProvider {
+  override readonly name: string;
+  override readonly version = '1.0.0';
+
+  private readonly client?: OpenAI;
+  private readonly spec: IOpenAICompatibleProviderSpec;
+  private readonly options: IOpenAICompatibleProviderOptions;
+
+  onTextDelta?: TTextDeltaCallback;
+  /** Defined only when the spec names endpoints. */
+  endpointIsVendorDefault?: () => boolean;
+  /** Defined only when the spec declares a table. */
+  capabilityTable?: () => IProviderCapabilityTable;
+
+  constructor(
+    spec: IOpenAICompatibleProviderSpec,
+    options: IOpenAICompatibleProviderOptions,
+    createClient: (init: { apiKey: string; baseURL?: string; timeout?: number }) => OpenAI,
+  ) {
+    super(options.logger || SilentLogger);
+    this.spec = spec;
+    this.name = spec.name;
+    this.options = options;
+
+    if (options.executor) {
+      this.executor = options.executor;
+    }
+
+    if (!this.executor) {
+      if (options.client) {
+        this.client = options.client;
+      } else if (options.apiKey) {
+        const baseURL = options.baseURL ?? spec.endpoints?.[0];
+        this.client = createClient({
+          apiKey: options.apiKey,
+          ...(baseURL !== undefined && { baseURL }),
+          ...(options.timeout !== undefined && { timeout: options.timeout }),
+        });
+      } else {
+        throw new ConfigurationError(
+          `Either ${spec.label} client, apiKey, or executor is required`,
+        );
+      }
+    }
+
+    if (spec.endpoints) {
+      this.endpointIsVendorDefault = () =>
+        this.servesVendorEndpoint() && !spec.forwardsToOtherVendors;
+    }
+    const table = spec.capabilityTable;
+    if (table) {
+      this.capabilityTable = () => table;
+    }
+  }
+
+  override async chat(
+    messages: TUniversalMessage[],
+    options?: IChatOptions,
+  ): Promise<TUniversalMessage> {
+    this.validateMessages(messages);
+    this.validateNativeWebTools(options?.nativeWebTools);
+
+    if (this.executor) {
+      try {
+        return (await this.executeViaExecutorOrDirect(messages, options)).message;
+      } catch (error) {
+        this.logger.error(
+          `${this.spec.label} Provider executor chat error:`,
+          error instanceof Error ? error.message : String(error),
+        );
+        throw error;
+      }
+    }
+
+    const client = this.getClient();
+    let request: IOpenAICompatibleChatCall['request'];
+    try {
+      request = this.buildRequest(messages, options);
+    } catch (error) {
+      throw toProviderError(error, this.name, `${this.spec.label} chat failed`);
+    }
+    return completeOpenAICompatibleChat(this.chatCall(client, request, options));
+  }
+
+  override async *chatStream(
+    messages: TUniversalMessage[],
+    options?: IChatOptions,
+  ): AsyncIterable<TUniversalMessage> {
+    this.validateMessages(messages);
+    this.validateNativeWebTools(options?.nativeWebTools);
+
+    if (this.executor) {
+      try {
+        for await (const event of this.executeStreamViaExecutorOrDirect(messages, options)) {
+          if (event.kind === 'message') yield event.message;
+        }
+        return;
+      } catch (error) {
+        this.logger.error(
+          `${this.spec.label} Provider executor stream error:`,
+          error instanceof Error ? error.message : String(error),
+        );
+        throw error;
+      }
+    }
+
+    const client = this.getClient();
+    let request: IOpenAICompatibleChatCall['request'];
+    try {
+      request = this.buildRequest(messages, options);
+    } catch (error) {
+      throw toProviderError(error, this.name, `${this.spec.label} stream failed`);
+    }
+    yield* streamOpenAICompatibleChat(this.chatCall(client, request, options));
+  }
+
+  override getCapabilities(): IProviderCapabilities {
+    return this.spec.capabilities;
+  }
+
+  /**
+   * The client's own base URL is the origin every request goes to (the SDK has already applied a
+   * constructor option or the spec's first endpoint). An executor sends elsewhere, and an injected
+   * client whose base URL cannot be read gives no origin to compare, so neither can propagate.
+   */
+  canPropagateTraceContext(): boolean {
+    return !this.executor && this.effectiveBaseUrl() !== undefined;
+  }
+
+  /**
+   * Compared against the endpoints the provider publishes rather than merely checked for presence:
+   * passing the vendor's own URL explicitly is not a gateway, and a client pointed anywhere else is.
+   */
+  protected override servesVendorEndpoint(): boolean {
+    const endpoints = this.spec.endpoints;
+    const effective = this.executor ? undefined : this.effectiveBaseUrl();
+    if (!endpoints || effective === undefined) return false;
+    return endpoints.some(
+      (endpoint) => trimTrailingSlashes(endpoint) === trimTrailingSlashes(effective),
+    );
+  }
+
+  /** Vendor request fields; the default adds none. */
+  protected extendRequest(
+    request: TSharedOpenAICompatibleRequestParams & Record<string, unknown>,
+    options: IChatOptions | undefined,
+  ): TSharedOpenAICompatibleRequestParams & Record<string, unknown> {
+    void options;
+    return request;
+  }
+
+  override validateConfig(): boolean {
+    return !!this.client && !!this.options;
+  }
+
+  override async dispose(): Promise<void> {
+    // OpenAI-compatible clients do not need explicit cleanup.
+  }
+
+  protected override projectionProfile(): IToolSchemaProjectionProfile | undefined {
+    return {
+      ...(this.spec.toolSchema ?? PERMISSIVE_TOOL_SCHEMA_PROFILE),
+      providerName: this.spec.name,
+    };
+  }
+
+  /**
+   * Project `options.tools` before the shared request builder reaches them; `options.tools` itself
+   * is never mutated.
+   */
+  private projectChatOptions(options: IChatOptions | undefined): IChatOptions | undefined {
+    if (!options?.tools) {
+      return options;
+    }
+    const model = options.model ?? this.options.defaultModel ?? '';
+    const projected = this.projectTools(options.tools, model);
+    return { ...options, tools: projected && projected.length > 0 ? projected : undefined };
+  }
+
+  private buildRequest(
+    messages: TUniversalMessage[],
+    options: IChatOptions | undefined,
+  ): IOpenAICompatibleChatCall['request'] {
+    this.validateTools(options?.tools);
+
+    return this.extendRequest(
+      buildOpenAICompatibleRequestParams({
+        messages,
+        options: this.projectChatOptions(options),
+        defaultModel: this.options.defaultModel,
+        capabilityTable: this.spec.capabilityTable,
+        structuredOutput: this.spec.structuredOutput,
+      }),
+      options,
+    );
+  }
+
+  private chatCall(
+    client: OpenAI,
+    request: IOpenAICompatibleChatCall['request'],
+    options: IChatOptions | undefined,
+  ): IOpenAICompatibleChatCall {
+    return {
+      client,
+      provider: this.name,
+      label: this.spec.label,
+      request,
+      streamUsage: this.spec.streamUsage,
+      chatOptions: options,
+      onTextDelta: this.onTextDelta,
+      requestHeaders: this.traceRequestHeaders(options),
+      logger: this.logger,
+    };
+  }
+
+  private effectiveBaseUrl(): string | undefined {
+    const baseURL: unknown = (this.client as { baseURL?: unknown } | undefined)?.baseURL;
+    return typeof baseURL === 'string' && baseURL.length > 0 ? baseURL : undefined;
+  }
+
+  private traceRequestHeaders(options: IChatOptions | undefined): Readonly<Record<string, string>> {
+    if (!this.canPropagateTraceContext()) return {};
+    return traceHeadersFor(this.effectiveBaseUrl(), options?.outboundTraceContext);
+  }
+
+  private getClient(): OpenAI {
+    if (!this.client) {
+      throw new Error(
+        `${this.spec.label} client not available. Either provide a client/apiKey or use an executor.`,
+      );
+    }
+
+    return this.client;
+  }
+}
+
+function trimTrailingSlashes(url: string): string {
+  return url.replace(/\/+$/, '');
+}
