@@ -13,7 +13,7 @@ npm environment. Use one release PR; do not create a separate version-bump PR or
    Generate versions with the repository command, never by hand. Open this branch's PR against main.
    Changesets may warn about the product's exact npm aliases; keep those pins until an explicit SDK upgrade.
    Reuse recorded source checks; run only checks needed by changed source. For a CLI release, record the
-   installed CLI's normal prompt and slash-command result with disposable HOME/product state.
+   installed CLI's normal prompt and its `/cost` result with disposable HOME/product state.
 2. Merge the release PR. A CLI version bump tags its exact main commit and starts native and desktop builds.
    For each changed public SDK package, create `sdk-<package directory>-<configured release prefix><package version>`
    at that same main commit. If only the app version changed, create
