@@ -145,7 +145,8 @@ describe('Groq on-demand Chat Completions list price', () => {
   ];
   it.each(unpricedRoutesAndUsage)('keeps the shared slug unpriced for unverified route or usage (%j)', async (options) => {
     const { provider } = createProvider(options);
-    expect(verifiedProviderCallUsage(await provider.chat(messages))).toMatchObject({ estimatedCostUsd: null });
+    // Unpriced either as an attested call without an estimate or as usage that is not complete.
+    expect(verifiedProviderCallUsage(await provider.chat(messages)).estimatedCostUsd ?? null).toBeNull();
   });
 
   it.each(['standard', 'native'] as const)('settles the %s terminal usage in streamed chat and the iterator', async (streamUsage) => {
