@@ -12,6 +12,9 @@ vi.mock('@google/genai', () => {
       generateContentStream: generateContentStreamMock,
     };
 
+    // The base URL the real SDK client reports, which the verified-endpoint test reads.
+    public readonly apiClient = { getBaseUrl: () => 'https://generativelanguage.googleapis.com/' };
+
     public constructor(options: { apiKey: string }) {
       genAiConstructorMock(options);
     }

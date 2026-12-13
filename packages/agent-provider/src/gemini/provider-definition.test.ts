@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GeminiProvider } from './provider';
 import { resolveGeminiEffortOptions } from './model-effort';
+import { GEMINI_TABLES } from './models';
 import {
   DEFAULT_GEMINI_PROVIDER_API_KEY_REFERENCE,
   DEFAULT_GEMINI_PROVIDER_MODEL,
@@ -66,7 +67,11 @@ describe('createGeminiProviderDefinition', () => {
       'gemini-3.1-pro-preview',
     ]);
     expect(
-      resolveGeminiEffortOptions({ effort: 'medium' }, 'gemini-3.1-pro-preview'),
+      resolveGeminiEffortOptions(
+        { effort: 'medium' },
+        'gemini-3.1-pro-preview',
+        GEMINI_TABLES.effort,
+      ),
     ).toMatchObject({
       effortResolution: { effective: 'medium', disposition: 'exact' },
     });

@@ -13,18 +13,17 @@ import { executeDirect, executeDirectStream } from './execution-helpers';
 import { geminiProviderCapabilities } from './google-search';
 import { mapImageInputSourceToPart } from './image-operations';
 import { runImageRequest } from './image-request';
-import {
-  GEMINI_MODEL_EFFORT_TABLE,
-  resolveGeminiEffortOptions,
-  withGeminiTextDeltaCallback,
-} from './model-effort';
+import { resolveGeminiEffortOptions, withGeminiTextDeltaCallback } from './model-effort';
 import { registerGeminiModelPrices } from './model-prices.js';
+import { GEMINI_TABLES } from './models.js';
 
 import type { IGeminiProviderOptions } from './types';
 import type {
   IProviderCapabilities,
   IProviderCapabilityTable,
   IProviderModelEffortTable,
+  IProviderModelLimitsTable,
+  IProviderModelPriceTable,
   TUniversalMessage,
   IChatOptions,
   TTextDeltaCallback,
@@ -96,7 +95,7 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
   private readonly options: IGeminiProviderOptions;
 
   constructor(options: IGeminiProviderOptions) {
-    super();
+    super(undefined, options.models);
     registerGeminiModelPrices();
     this.options = options;
     this.enableWebTools = options.enableWebTools === true;
@@ -117,7 +116,11 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
   ): Promise<TUniversalMessage> {
     this.validateMessages(messages);
     this.validateNativeWebTools(options?.nativeWebTools);
-    const resolvedOptions = resolveGeminiEffortOptions(options, this.options.defaultModel);
+    const resolvedOptions = resolveGeminiEffortOptions(
+      options,
+      this.options.defaultModel,
+      this.effortTable(),
+    );
 
     if (this.executor) {
       try {
@@ -162,7 +165,11 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
   ): AsyncIterable<TUniversalMessage> {
     this.validateMessages(messages);
     this.validateNativeWebTools(options?.nativeWebTools);
-    const resolvedOptions = resolveGeminiEffortOptions(options, this.options.defaultModel);
+    const resolvedOptions = resolveGeminiEffortOptions(
+      options,
+      this.options.defaultModel,
+      this.effortTable(),
+    );
     if (this.executor) {
       try {
         let executorOutcomeSeen = false;
@@ -385,7 +392,20 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
   }
 
   override effortTable(): IProviderModelEffortTable | undefined {
-    return this.usesVerifiedGeminiEndpoint() ? GEMINI_MODEL_EFFORT_TABLE : undefined;
+    return this.usesVerifiedGeminiEndpoint() ? GEMINI_TABLES.effort : undefined;
+  }
+
+  /** Facts the vendor published are the model's own, so they answer on any endpoint. */
+  protected override limitsTable(): IProviderModelLimitsTable | undefined {
+    return GEMINI_TABLES.limits;
+  }
+
+  protected override priceTable(): IProviderModelPriceTable | undefined {
+    return GEMINI_TABLES.price;
+  }
+
+  protected override servesVendorEndpoint(): boolean {
+    return this.usesVerifiedGeminiEndpoint();
   }
 
   override supportsTools(): boolean {

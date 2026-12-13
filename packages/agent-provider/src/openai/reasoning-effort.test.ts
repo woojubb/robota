@@ -5,7 +5,7 @@ import {
   mapEffortToOpenAIReasoningEffort,
   resolveOpenAIReasoningOptions,
 } from './reasoning-effort';
-import { OPENAI_MODEL_EFFORT_TABLE } from './model-effort-table';
+import { OPENAI_TABLES } from './models';
 
 import {
   resolveModelEffort,
@@ -84,7 +84,7 @@ describe('reasoning-effort wiring', () => {
       expect(
         resolveOpenAIReasoningOptions(
           { summary: 'auto' },
-          resolveModelEffort(OPENAI_MODEL_EFFORT_TABLE, 'gpt-5.1', 'max'),
+          resolveModelEffort(OPENAI_TABLES.effort, 'gpt-5.1', 'max'),
         ),
       ).toEqual({
         summary: 'auto',
@@ -96,13 +96,13 @@ describe('reasoning-effort wiring', () => {
       expect(
         resolveOpenAIReasoningOptions(
           undefined,
-          resolveModelEffort(OPENAI_MODEL_EFFORT_TABLE, 'gpt-5.1', 'auto'),
+          resolveModelEffort(OPENAI_TABLES.effort, 'gpt-5.1', 'auto'),
         ),
       ).toBeUndefined();
       expect(() =>
         resolveOpenAIReasoningOptions(
           { effort: 'low' },
-          resolveModelEffort(OPENAI_MODEL_EFFORT_TABLE, 'gpt-5.1', 'high'),
+          resolveModelEffort(OPENAI_TABLES.effort, 'gpt-5.1', 'high'),
         ),
       ).toThrow('conflicts with static reasoning.effort');
     });
@@ -111,7 +111,7 @@ describe('reasoning-effort wiring', () => {
       expect(() =>
         resolveOpenAIReasoningOptions(
           { effort: 'low', summary: 'concise' },
-          resolveModelEffort(OPENAI_MODEL_EFFORT_TABLE, 'gpt-5.1', 'auto'),
+          resolveModelEffort(OPENAI_TABLES.effort, 'gpt-5.1', 'auto'),
         ),
       ).toThrow('provider-default selection');
     });
