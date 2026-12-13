@@ -90,6 +90,10 @@ export interface IOpenAIProviderOptions {
    * A service with a provider of its own is reached through that provider, which also knows what
    * the service charges.
    *
+   * Pointed at any endpoint other than OpenAI's, this provider is a plain protocol client: the
+   * cost of a call is unknown, and the vendor's list prices, effort table and vendor-default
+   * answers do not apply.
+   *
    * Setting `baseURL` switches the default {@link apiSurface} to
    * `'chat-completions'` for broad endpoint compatibility (official OpenAI calls
    * default to the Responses API). Model slugs are passed through verbatim, so

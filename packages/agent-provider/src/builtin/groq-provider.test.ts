@@ -62,22 +62,26 @@ describe('an openai provider pointed at the Groq URL', () => {
     apiSurface: 'chat-completions',
   });
 
-  it('adds no estimate, even for the exact priced shape', async () => {
+  it('states the cost unknown, even for the exact priced shape', async () => {
     const bill = verifiedProviderCallUsage(await provider.chat(messages));
-    expect(bill).toMatchObject({ promptTokens: 1_000, cacheReadTokens: 600 });
-    expect(bill).not.toHaveProperty('estimatedCostUsd');
+    expect(bill).toMatchObject({
+      promptTokens: 1_000,
+      cacheReadTokens: 600,
+      estimatedCostUsd: null,
+    });
+    expect(bill).not.toHaveProperty('billedCostUsd');
   });
 
-  it('adds no veto: an ineligible request states nothing either', async () => {
+  it('adds no veto: an ineligible request is unknown too', async () => {
     const flex = new OpenAIProvider({
       client: client(),
       defaultModel: model,
       apiSurface: 'chat-completions',
       extraBody: { service_tier: 'flex' },
     });
-    expect(verifiedProviderCallUsage(await flex.chat(messages))).not.toHaveProperty(
-      'estimatedCostUsd',
-    );
+    expect(verifiedProviderCallUsage(await flex.chat(messages))).toMatchObject({
+      estimatedCostUsd: null,
+    });
   });
 
   it('does not fold the nested stream usage into the chunk', async () => {
