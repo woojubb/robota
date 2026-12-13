@@ -83,9 +83,12 @@ export interface IOpenAIProviderOptions {
    * Point this at ANY OpenAI-compatible endpoint — this provider is a protocol
    * client, not an OpenAI-vendor lock:
    *
-   * - AI gateways: Vercel AI Gateway, LiteLLM, OpenRouter, …
-   * - Hosted compatibles: Azure OpenAI, Groq, Together, …
+   * - Self-hosted gateways such as LiteLLM, which serve other vendors' models
+   * - Hosted compatibles: Azure OpenAI, Together, …
    * - Local/self-hosted: vLLM, Ollama, LM Studio, …
+   *
+   * A service with a provider of its own is reached through that provider, which also knows what
+   * the service charges.
    *
    * Setting `baseURL` switches the default {@link apiSurface} to
    * `'chat-completions'` for broad endpoint compatibility (official OpenAI calls
@@ -96,10 +99,10 @@ export interface IOpenAIProviderOptions {
    *
    * @example
    * ```ts
-   * // Vercel AI Gateway with a non-OpenAI model slug
+   * // A gateway serving a non-OpenAI model slug
    * new OpenAIProvider({
-   *   apiKey: process.env.AI_GATEWAY_API_KEY,
-   *   baseURL: 'https://ai-gateway.vercel.sh/v1',
+   *   apiKey: process.env.GATEWAY_API_KEY,
+   *   baseURL: 'https://gateway.example.com/v1',
    *   defaultModel: 'anthropic/claude-sonnet-4-5',
    * });
    * ```

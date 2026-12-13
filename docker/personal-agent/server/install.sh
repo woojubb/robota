@@ -8,8 +8,9 @@
 #   sudo sh install.sh
 #
 # Every answer can be given ahead as an environment variable (PERSONAL_AGENT_DOMAIN,
-# PERSONAL_AGENT_ACME_EMAIL, PERSONAL_AGENT_PROVIDER, PERSONAL_AGENT_MODEL, PERSONAL_AGENT_BASE_URL,
-# PERSONAL_AGENT_API_KEY_ENV, and the key itself under the name PERSONAL_AGENT_API_KEY_ENV gives).
+# PERSONAL_AGENT_ACME_EMAIL, PERSONAL_AGENT_PROVIDER, PERSONAL_AGENT_MODEL,
+# PERSONAL_AGENT_BASE_URL (kept from an earlier install, never asked), PERSONAL_AGENT_API_KEY_ENV,
+# and the key itself under the name PERSONAL_AGENT_API_KEY_ENV gives).
 # Before you start, point the domain's DNS A (and AAAA) record at this server and open ports 80 and 443.
 set -eu
 
@@ -67,9 +68,8 @@ if [ -f "$bundle/.env" ]; then
 fi
 ask PERSONAL_AGENT_DOMAIN 'Domain people will open (its DNS must point here)'
 ask PERSONAL_AGENT_ACME_EMAIL 'Email for the HTTPS certificate'
-ask PERSONAL_AGENT_PROVIDER 'Model provider type' openai
+ask PERSONAL_AGENT_PROVIDER 'Model provider type' vercel-ai-gateway
 ask PERSONAL_AGENT_MODEL 'Model' deepseek/deepseek-v4.1-flash
-ask PERSONAL_AGENT_BASE_URL 'Provider base URL' https://ai-gateway.vercel.sh/v1
 ask PERSONAL_AGENT_API_KEY_ENV 'Name of the key variable' AI_GATEWAY_API_KEY
 case "$PERSONAL_AGENT_API_KEY_ENV" in
   *[!A-Za-z0-9_]* | [0-9]*) fail 'the key variable name must be letters, digits and underscores' ;;
@@ -81,7 +81,7 @@ PERSONAL_AGENT_DOMAIN=$PERSONAL_AGENT_DOMAIN
 PERSONAL_AGENT_ACME_EMAIL=$PERSONAL_AGENT_ACME_EMAIL
 PERSONAL_AGENT_PROVIDER=$PERSONAL_AGENT_PROVIDER
 PERSONAL_AGENT_MODEL=$PERSONAL_AGENT_MODEL
-PERSONAL_AGENT_BASE_URL=$PERSONAL_AGENT_BASE_URL
+PERSONAL_AGENT_BASE_URL=${PERSONAL_AGENT_BASE_URL:-}
 PERSONAL_AGENT_API_KEY_ENV=$PERSONAL_AGENT_API_KEY_ENV
 EOF
 
