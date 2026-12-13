@@ -94,6 +94,16 @@ export function leadingSystem(messages: readonly TUniversalMessage[]): {
 }
 
 /**
+ * Whether what a turn sends is text. The native runtime is sent the leading system text and the
+ * final user message only; every message between them is the host's record of what the native
+ * conversation already holds, so parts there (a tool result with attribution) are not sent.
+ */
+export function sendsTextOnly(messages: readonly TUniversalMessage[]): boolean {
+  const sent = [...messages.slice(0, leadingSystem(messages).count), messages.at(-1)];
+  return sent.every((message) => (message?.parts?.length ?? 0) === 0);
+}
+
+/**
  * What a cancelled turn left on the process. The host's own binding is the authority for what the
  * host recorded, so the next turn is accepted against these bounds instead of an exact prefix.
  */
@@ -305,8 +315,7 @@ export class NativeConnection implements INativeTurnConnection {
       refuse('the committed frames or actions differ from what the native connection recorded');
     if (input.model !== this.#setup.model)
       refuse('the native connection was started with a different model');
-    if (messages.some((message) => (message.parts?.length ?? 0) > 0))
-      refuse('the native runtime receives text messages only');
+    if (!sendsTextOnly(messages)) refuse('the native runtime receives text messages only');
     const last = messages.at(-1);
     if (last === undefined || last.role !== 'user')
       return refuse('a managed turn must end with the user message');
