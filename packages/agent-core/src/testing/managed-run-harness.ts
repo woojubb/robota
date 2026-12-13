@@ -73,11 +73,11 @@ export function createManagedRunHarness(
     managedTurn,
     onExecutionEvent: (name: string, data: unknown) => events.push({ name, data }),
   } as unknown as IExecutionContext;
-  const effects: number[] = [];
+  const toolEffects: number[] = [];
   const tools = new Tools({ resolveToolSearchMode: () => 'off' });
   tools.addTool(HARNESS_TOOL, async (parameters, toolContext) => {
     await toolContext!.beforeToolEffect!(parameters);
-    effects.push(Number(parameters.value));
+    toolEffects.push(Number(parameters.value));
     return `effect:${parameters.value}`;
   });
   const conversationHistory = new ConversationHistory();
@@ -102,7 +102,7 @@ export function createManagedRunHarness(
     settledFailures,
     events,
     records,
-    effects,
+    toolEffects,
     execute,
     history: () => conversationHistory.getConversationStore('conversation').getMessages(),
   };

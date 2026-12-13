@@ -91,7 +91,7 @@ async function submitsOneFrameAtATime(violation?: TManagedViolation): Promise<vo
     { violation },
   );
   assert.equal((await f.execute()).success, true);
-  assert.deepEqual(f.effects, [1, 2, 3]);
+  assert.deepEqual(f.toolEffects, [1, 2, 3]);
   assert.deepEqual(
     f.history().map((message) => message.role),
     ['user', 'assistant', 'tool', 'tool', 'assistant', 'tool', 'assistant'],
@@ -114,7 +114,7 @@ async function submitsFreshFrameIdentities(violation?: TManagedViolation): Promi
   const steps = [{ execute: managedToolFrame('new-frame', [['new-call', 2]]) }];
   const f = createManagedRunHarness(steps, { violation, earlier });
   assert.equal((await f.execute()).success, true);
-  assert.deepEqual(f.effects, [2]);
+  assert.deepEqual(f.toolEffects, [2]);
 }
 
 async function reportsOnlyAttestedRejections(violation?: TManagedViolation): Promise<void> {

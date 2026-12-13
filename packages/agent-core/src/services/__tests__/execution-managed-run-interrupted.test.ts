@@ -161,7 +161,7 @@ describe('managed frame usage', () => {
       },
     ]);
     await expect(f.execute()).resolves.toMatchObject({ success: true });
-    expect(f.effects).toHaveLength(1);
+    expect(f.toolEffects).toHaveLength(1);
     expect(replies).toHaveLength(3);
     expect(replies[1]).toEqual(replies[0]);
     expect(replies[2]).toEqual(replies[0]);
@@ -214,7 +214,7 @@ describe('managed frame usage', () => {
         code: 'EXECUTION_RECOVERY_REQUIRED',
         message: 'Managed provider reported usage for a frame it already submitted',
       });
-      expect(f.effects).toHaveLength(moment === 'after its receipts' ? 1 : 0);
+      expect(f.toolEffects).toHaveLength(moment === 'after its receipts' ? 1 : 0);
       expect(f.history().some((message) => message.id === 'final-frame')).toBe(false);
     },
   );
