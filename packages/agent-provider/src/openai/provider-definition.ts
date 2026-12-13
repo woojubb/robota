@@ -1,10 +1,9 @@
 import { readNativeWebSearchOption } from '@robota-sdk/agent-core';
-import { probeOpenAICompatibleProfile } from '../openai-compatible/index';
+import { parseExtraBody, probeOpenAICompatibleProfile } from '../openai-compatible/index';
 
-import { parseExtraBody } from './extra-body';
 import { registerOpenAIModelPrices } from './model-prices.js';
 import { OpenAIProvider } from './provider';
-import { parseParallelToolCalls } from './parallel-tool-policy';
+import { parseOpenAIParallelToolCalls } from './parallel-tool-policy';
 
 import type { TOpenAIApiSurface } from './types';
 import type {
@@ -69,7 +68,7 @@ export function createOpenAIProviderDefinition(): IProviderDefinition {
     nativeWebTools: (profile, environment) =>
       runsOpenAIHostedTools(profile) && !environment['OPENAI_BASE_URL'] ? ['webSearch'] : [],
     createProvider: (config) => {
-      const parallelToolCalls = parseParallelToolCalls(
+      const parallelToolCalls = parseOpenAIParallelToolCalls(
         config.options?.parallelToolCalls,
         config.options?.apiSurface,
       );

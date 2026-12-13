@@ -1,4 +1,14 @@
-import type { TOpenAIExtraBody, TOpenAIExtraBodyValue } from './types';
+/** A JSON value sent as part of an extra request-body field. */
+export type TOpenAICompatibleExtraBodyValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly TOpenAICompatibleExtraBodyValue[]
+  | { readonly [key: string]: TOpenAICompatibleExtraBodyValue };
+
+/** Top-level request-body fields a provider sends below every field it manages. */
+export type TOpenAICompatibleExtraBody = Readonly<Record<string, TOpenAICompatibleExtraBodyValue>>;
 
 // Fields either request builder writes, plus other spellings of the same concerns: overriding one
 // would bypass tool projection, the parallel policy, stream assembly, or the effort-outcome and
@@ -34,7 +44,7 @@ const PROVIDER_MANAGED_FIELDS: ReadonlySet<string> = new Set([
   'store',
 ]);
 
-export function parseExtraBody(value: unknown): TOpenAIExtraBody | undefined {
+export function parseExtraBody(value: unknown): TOpenAICompatibleExtraBody | undefined {
   if (value === undefined) return undefined;
   if (!isPlainObject(value)) {
     throw new Error('extraBody must be a plain JSON object');
@@ -49,7 +59,7 @@ export function parseExtraBody(value: unknown): TOpenAIExtraBody | undefined {
 }
 
 export function assertExtraBodyExecutor(
-  extraBody: TOpenAIExtraBody | undefined,
+  extraBody: TOpenAICompatibleExtraBody | undefined,
   hasExecutor: boolean,
 ): void {
   if (extraBody !== undefined && hasExecutor) {
@@ -59,8 +69,8 @@ export function assertExtraBodyExecutor(
 
 /** A fresh copy per request, so a raw-payload observer cannot change later requests. */
 export function extraBodyWire(
-  extraBody: TOpenAIExtraBody | undefined,
-): Record<string, TOpenAIExtraBodyValue> {
+  extraBody: TOpenAICompatibleExtraBody | undefined,
+): Record<string, TOpenAICompatibleExtraBodyValue> {
   return extraBody === undefined ? {} : copyJsonObject(extraBody, new Set());
 }
 
@@ -72,7 +82,7 @@ function isPlainObject(value: unknown): value is object {
 
 // Accepts exactly what JSON serialization keeps unchanged; anything it would drop, alter or throw
 // on is rejected instead.
-function copyJsonValue(value: unknown, ancestors: Set<object>): TOpenAIExtraBodyValue {
+function copyJsonValue(value: unknown, ancestors: Set<object>): TOpenAICompatibleExtraBodyValue {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (Array.isArray(value)) return copyJsonArray(value, ancestors);
@@ -80,10 +90,13 @@ function copyJsonValue(value: unknown, ancestors: Set<object>): TOpenAIExtraBody
   throw invalidJsonData();
 }
 
-function copyJsonArray(value: unknown[], ancestors: Set<object>): TOpenAIExtraBodyValue[] {
+function copyJsonArray(
+  value: unknown[],
+  ancestors: Set<object>,
+): TOpenAICompatibleExtraBodyValue[] {
   enter(value, ancestors);
   if (Object.keys(value).length !== value.length) throw invalidJsonData();
-  const copy: TOpenAIExtraBodyValue[] = [];
+  const copy: TOpenAICompatibleExtraBodyValue[] = [];
   for (let index = 0; index < value.length; index += 1) {
     if (!(index in value)) throw invalidJsonData();
     copy.push(copyJsonValue(value[index], ancestors));
@@ -95,9 +108,9 @@ function copyJsonArray(value: unknown[], ancestors: Set<object>): TOpenAIExtraBo
 function copyJsonObject(
   value: object,
   ancestors: Set<object>,
-): Record<string, TOpenAIExtraBodyValue> {
+): Record<string, TOpenAICompatibleExtraBodyValue> {
   enter(value, ancestors);
-  const entries = Reflect.ownKeys(value).map((key): [string, TOpenAIExtraBodyValue] => {
+  const entries = Reflect.ownKeys(value).map((key): [string, TOpenAICompatibleExtraBodyValue] => {
     if (typeof key !== 'string' || !Object.prototype.propertyIsEnumerable.call(value, key)) {
       throw invalidJsonData();
     }

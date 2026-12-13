@@ -1,3 +1,4 @@
+import type { TOpenAICompatibleExtraBody } from '../openai-compatible/index';
 import type { IPayloadLogger } from './interfaces/payload-logger';
 import type { IExecutor, ILogger, TProviderOptionValueBase } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
@@ -21,18 +22,6 @@ export interface IOpenAINativeWebToolsOptions {
   webFetch?: boolean;
 }
 
-/** A JSON value sent through {@link IOpenAIProviderOptions.extraBody}. */
-export type TOpenAIExtraBodyValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly TOpenAIExtraBodyValue[]
-  | { readonly [key: string]: TOpenAIExtraBodyValue };
-
-/** Top-level request-body fields sent through {@link IOpenAIProviderOptions.extraBody}. */
-export type TOpenAIExtraBody = Readonly<Record<string, TOpenAIExtraBodyValue>>;
-
 /**
  * Valid provider option value types
  */
@@ -45,7 +34,7 @@ export type TOpenAIProviderOptionValue =
   | IOpenAIJsonSchemaDefinition
   | IOpenAINativeWebToolsOptions
   | IOpenAIResponsesReasoningOptions
-  | TOpenAIExtraBody
+  | TOpenAICompatibleExtraBody
   | OpenAI
   | IPayloadLogger
   | ILogger
@@ -191,7 +180,7 @@ export interface IOpenAIProviderOptions {
    * options). Copied at construction; an empty object is the same as omitting it. Fields the
    * provider manages and non-JSON values are rejected, and it cannot be used with an executor.
    */
-  readonly extraBody?: TOpenAIExtraBody;
+  readonly extraBody?: TOpenAICompatibleExtraBody;
 
   /**
    * Hosted web search on OpenAI's own Responses API: `{ webSearch: true }` adds a `web_search` tool

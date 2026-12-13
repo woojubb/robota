@@ -84,6 +84,10 @@ constructor throws otherwise.
 | `executor`     | `IExecutor` | Delegates chat calls to an executor instead of calling the API directly.                      |
 | `logger`       | `ILogger`   | Logger for internal provider messages (silent by default).                                    |
 
+A provider built on `OpenAICompatibleProvider` (DeepSeek today) also accepts `extraBody`, extra request-body
+fields forwarded unchanged below every field the provider writes, and `parallelToolCalls`; both are refused
+together with an `executor`.
+
 ## Errors
 
 A failed API call throws a typed error from `@robota-sdk/agent-core`: `RateLimitError` (with
