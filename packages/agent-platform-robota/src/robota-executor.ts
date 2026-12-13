@@ -5,6 +5,7 @@ import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 import { ExecutionError, type ICapabilityExecutor, type IUsage } from '@robota-sdk/agent-platform';
 
 import { AGENT_TURN, type IAgentTurnResult, type IAgentTurnRunRequest } from './agent-turn.js';
+import { modelFailure } from './model-failure.js';
 
 export interface IRobotaAgentTurnConfig {
   /** OpenAI-compatible Chat Completions base URL, including its API prefix. */
@@ -95,7 +96,19 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       await session.whenInitialized();
-      const result = await (await session.submit(request.input)).completed;
+      const turn = await session.submit(request.input);
+      const result = await turn.completed.catch((error: unknown) => {
+        if (signal.aborted)
+          throw new ExecutionError('cancelled', 'The run was cancelled', { usage: spent() });
+        const failure = modelFailure('agent.turn', error);
+        // A turn can reject for causes that are not the model, so only a recognized kind names it.
+        throw failure.known
+          ? new ExecutionError('failed', 'The model call failed', {
+              reason: failure.reason,
+              usage: spent(),
+            })
+          : new ExecutionError('failed', 'The agent run did not complete', { usage: spent() });
+      });
       if (signal.aborted)
         throw new ExecutionError('cancelled', 'The run was cancelled', { usage: spent() });
       if (failed || result.interrupted) {

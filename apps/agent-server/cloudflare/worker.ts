@@ -36,12 +36,12 @@ export interface IEnv {
   PROVIDER_BASE_URL: string;
   /** Comma-separated; the first is the default. */
   MODELS: string;
-  /** Signs account sessions (at least 32 characters); without it the console offers no sign-in. */
-  SESSION_SECRET?: string;
+  /** Signs account sessions (at least 32 characters). */
+  SESSION_SECRET: string;
   /** `open` (default) lets anyone sign up; `closed` leaves account creation to operators. */
   SIGN_UP?: string;
   /** The keyring sealing connection secrets (`id:base64key`, comma-separated, the last one seals). */
-  CONNECTION_KEYS?: string;
+  CONNECTION_KEYS: string;
   /** Runs queued or running at once across every project; 16 when unset. */
   MAX_ACTIVE_RUNS?: string;
   /** `fixture` makes the executors answer with deterministic stand-ins, spending no provider budget. */
@@ -101,14 +101,23 @@ function executorFetch(env: IEnv): typeof fetch {
 }
 const CONSOLE_TITLE = 'Robota Platform';
 
-/** Without these the gateway refuses to serve rather than run half-configured. */
+/** Without these the gateway refuses to serve, and the cron trigger does not sweep, rather than run half-configured. */
 const REQUIRED = [
   'OPERATOR_TOKENS',
   'GATEWAY_TOKEN',
   'EXECUTOR_TOKEN',
   'DISPATCH_TOKEN',
   'MODELS',
+  'SESSION_SECRET',
+  'CONNECTION_KEYS',
 ] as const;
+
+/** Names only: a value never reaches the log. */
+function missingConfig(env: IEnv): string[] {
+  const missing = REQUIRED.filter((name) => !env[name]);
+  if (missing.length > 0) console.error(JSON.stringify({ signal: 'platform.config', missing }));
+  return missing;
+}
 
 const list = (value: string | undefined): string[] =>
   (value ?? '')
@@ -134,7 +143,7 @@ export class PlatformData extends DurableObject<IEnv> {
     this.host = createDurableObjectDataHost(ctx.storage, {
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
-      ...(env.CONNECTION_KEYS ? { connectionKeys: env.CONNECTION_KEYS } : {}),
+      connectionKeys: env.CONNECTION_KEYS,
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: (env.SIGN_UP ?? 'open') === 'open' },
@@ -258,7 +267,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
       }),
     ],
     operatorTokens: list(env.OPERATOR_TOKENS),
-    ...(env.SESSION_SECRET ? { sessionSecret: env.SESSION_SECRET } : {}),
+    sessionSecret: env.SESSION_SECRET,
     consoleTitle: CONSOLE_TITLE,
     ...(env.API_HOST ? { consoleApiUrl: `https://${env.API_HOST}` } : {}),
     // Machines get no console and no sign-in; people get no key-based run API.
@@ -276,12 +285,13 @@ const refuse = (status: number, code: string, message: string): Promise<Response
 
 export default {
   fetch: (request, env, ctx) => {
-    if (!REQUIRED.every((name) => env[name]))
+    if (missingConfig(env).length > 0)
       return refuse(503, 'internal', 'The server is not configured');
     const role = roleOf(request, env);
     return role ? gateway(env, ctx, role).fetch(request) : refuse(404, 'not_found', 'Unknown host');
   },
   scheduled: (controller, env, ctx) => {
+    if (missingConfig(env).length > 0) return;
     // What the sweep recovered is the platform's health signal; a quiet minute logs nothing.
     ctx.waitUntil(
       gateway(env, ctx, 'all')

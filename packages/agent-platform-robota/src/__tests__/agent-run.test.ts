@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { toProviderError } from '@robota-sdk/agent-core';
 import {
   createStandaloneHost,
   DomainError,
@@ -322,16 +323,55 @@ describe('the agent loop', () => {
     });
   });
 
-  it('keeps what it spent when the model fails or the run is cancelled', async () => {
-    const failing = async (): Promise<IModelReply> => {
-      throw new Error('upstream 500');
+  it('names why the model call failed, and blames the model for no other throw', async () => {
+    const failsOnSecondCall = (error: Error) => {
+      let calls = 0;
+      return async (): Promise<IModelReply> => {
+        if (calls++ > 0) throw error;
+        return { content: null, toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }], usage };
+      };
     };
-    await expect(
-      runAgentSegment(request(), context().context, failing, signal),
-    ).rejects.toMatchObject({
-      code: 'failed',
-      reason: 'agent.run/model-error',
+    const refused = toProviderError(
+      Object.assign(new Error('vendor-own-words'), { status: 402 }),
+      'stub',
+      'chat',
+    );
+    for (const [error, reason] of [
+      [refused, 'agent.run/model-billing'],
+      [new Error('upstream 500'), 'agent.run/model-error'],
+    ] as const) {
+      await expect(
+        runAgentSegment(request(), context().context, failsOnSecondCall(error), signal),
+      ).rejects.toMatchObject({
+        code: 'failed',
+        message: 'The model call failed',
+        reason,
+        usage: { units: 15 },
+      });
+    }
+
+    const reporting = context({
+      report: async () => {
+        throw new Error('steps could not be stored');
+      },
     });
+    const answering = scripted([{ content: 'Hello.', toolCalls: [], usage }]);
+    const elsewhere = await runAgentSegment(
+      request(),
+      reporting.context,
+      answering.call,
+      signal,
+    ).catch((error: unknown) => error);
+    expect(elsewhere).toBeInstanceOf(ExecutionError);
+    expect(elsewhere).toMatchObject({
+      code: 'failed',
+      message: 'The agent run failed',
+      usage: { units: 15 },
+    });
+    expect((elsewhere as ExecutionError).reason).toBeUndefined();
+  });
+
+  it('keeps what it spent when the run is cancelled', async () => {
     const controller = new AbortController();
     const model = scripted([
       { content: null, toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }], usage },
