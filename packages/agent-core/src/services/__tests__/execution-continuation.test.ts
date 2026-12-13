@@ -111,6 +111,19 @@ describe('no-input execution continuation', () => {
     );
   });
 
+  it('saves a session id in the checkpoint only when the run has one', async () => {
+    const source = fixture([{ text: 'first' }, { text: 'second' }]);
+    const savedSessionIds = async (options: IRunOptions) => {
+      const { records, journal } = journalFixture();
+      await source.agent.run('input', { ...options, executionJournal: journal });
+      return records.flatMap((record) =>
+        record.kind === 'model-request' ? [record.checkpoint?.continuation?.options.sessionId] : [],
+      );
+    };
+    await expect(savedSessionIds({})).resolves.toEqual([undefined]);
+    await expect(savedSessionIds({ sessionId: 'session-A' })).resolves.toEqual(['session-A']);
+  });
+
   it('refuses a new model call if a recovery observer injects unrelated history', async () => {
     const saved = await interrupted();
     const fresh = fixture([{ text: 'must not call' }]);
