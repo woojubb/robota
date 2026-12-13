@@ -4,6 +4,7 @@ import {
   readModelFallbackNotice,
   createLogger,
   isModelEffort,
+  isTokenCount,
   runHooks,
   traceEnvFor,
 } from '@robota-sdk/agent-core';
@@ -197,10 +198,6 @@ export function createRunObservers(
   };
 }
 
-function isCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
 /**
  * The token counts of a call whose usage the agent core attested as complete. The cache read and
  * write are subsets of the prompt: each is forwarded only when both are safe counts that together
@@ -222,16 +219,16 @@ function forwardedCompleteUsage(
     observation;
   if (
     observation['usageProvenance'] !== 'complete' ||
-    !isCount(promptTokens) ||
-    !isCount(completionTokens) ||
-    !isCount(totalTokens) ||
+    !isTokenCount(promptTokens) ||
+    !isTokenCount(completionTokens) ||
+    !isTokenCount(totalTokens) ||
     totalTokens !== promptTokens + completionTokens
   ) {
     return {};
   }
   const cacheOk =
-    (cacheReadTokens === undefined || isCount(cacheReadTokens)) &&
-    (cacheWriteTokens === undefined || isCount(cacheWriteTokens)) &&
+    (cacheReadTokens === undefined || isTokenCount(cacheReadTokens)) &&
+    (cacheWriteTokens === undefined || isTokenCount(cacheWriteTokens)) &&
     ((cacheReadTokens as number | undefined) ?? 0) + ((cacheWriteTokens as number | undefined) ?? 0) <=
       promptTokens;
   const { billedCostUsd, estimatedCostUsd } = observation;

@@ -32,3 +32,14 @@ export {
   lookupModelPrice,
   calculateModelCost,
 } from './model-pricing.js';
+
+// Settled-call value kit
+export type { TCostTotal } from './call-cost.js';
+export {
+  estimateCallCost,
+  foldCosts,
+  isMicroUsdAmount,
+  isTokenCount,
+  readCallUsage,
+  readCostTotal,
+} from './call-cost.js';

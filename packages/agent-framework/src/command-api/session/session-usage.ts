@@ -35,13 +35,19 @@ export function readSessionUsageRecords(history: readonly IHistoryEntry[]): ISes
       source?: IUsageSource;
     };
     const { costUsd, costStatus } = data;
+    // A stored cost that is not a finite number >= 0 is never summed, and the record no longer
+    // claims a price it does not carry.
+    const storedCost = typeof costUsd === 'number';
+    const validCost = storedCost && Number.isFinite(costUsd) && costUsd >= 0;
     records.push({
       promptTokens: count(data.promptTokens),
       completionTokens: count(data.completionTokens),
-      ...(typeof costUsd === 'number' && Number.isFinite(costUsd) ? { costUsd } : {}),
-      ...(costStatus === 'unknown' || costStatus === 'estimated' || costStatus === 'exact'
-        ? { costStatus }
-        : {}),
+      ...(validCost ? { costUsd } : {}),
+      ...(storedCost && !validCost
+        ? { costStatus: 'unknown' as const }
+        : costStatus === 'unknown' || costStatus === 'estimated' || costStatus === 'exact'
+          ? { costStatus }
+          : {}),
       ...(data.source !== undefined ? { source: data.source } : {}),
     });
   }

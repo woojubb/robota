@@ -1,3 +1,5 @@
+import { isTokenCount, readCallUsage } from '../context/call-cost';
+
 import type { TUniversalMessage } from '../interfaces/messages';
 
 export type TProviderUsageProvenance = 'complete' | 'partial' | 'absent';
@@ -59,10 +61,6 @@ export function captureProviderCallSettlement(message: TUniversalMessage): IProv
   };
 }
 
-function safeCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
 /** Keep billing/telemetry stricter than context-window heuristics: only adapter-attested totals count. */
 export function verifiedProviderCallUsage(message: TUniversalMessage | undefined): IVerifiedProviderCallUsage {
   const marker = message?.metadata?.['usageProvenance'];
@@ -70,57 +68,36 @@ export function verifiedProviderCallUsage(message: TUniversalMessage | undefined
   if (message === undefined || marker !== 'complete') return { provenance: 'absent' };
 
   const topLevel = (message as TUniversalMessage & {
-    usage?: {
-      promptTokens?: unknown;
-      completionTokens?: unknown;
-      totalTokens?: unknown;
-      cacheReadTokens?: unknown;
-      cacheWriteTokens?: unknown;
-    };
+    usage?: Record<string, unknown>;
   }).usage;
   const metadata = message.metadata;
   const promptTokens = topLevel?.promptTokens ?? metadata?.['promptTokens'] ?? metadata?.['inputTokens'];
   const completionTokens = topLevel?.completionTokens ?? metadata?.['completionTokens'] ?? metadata?.['outputTokens'];
   const totalTokens = topLevel?.totalTokens ?? metadata?.['totalTokens'];
-  const cacheReadTokens = topLevel?.cacheReadTokens ?? metadata?.['cacheReadTokens'];
-  const cacheWriteTokens = topLevel?.cacheWriteTokens ?? metadata?.['cacheWriteTokens'];
-  if (
-    typeof promptTokens !== 'number' || !Number.isSafeInteger(promptTokens) || promptTokens < 0 ||
-    typeof completionTokens !== 'number' || !Number.isSafeInteger(completionTokens) || completionTokens < 0 ||
-    !Number.isSafeInteger(promptTokens + completionTokens) ||
-    (totalTokens !== undefined && totalTokens !== promptTokens + completionTokens)
-  ) return { provenance: 'absent' };
+  // An adapter may omit the total of a consistent pair; the stated total, when present, must agree.
+  const stated = readCallUsage({
+    promptTokens,
+    completionTokens,
+    totalTokens:
+      totalTokens === undefined && isTokenCount(promptTokens) && isTokenCount(completionTokens)
+        ? promptTokens + completionTokens
+        : totalTokens,
+    cacheReadTokens: topLevel?.cacheReadTokens ?? metadata?.['cacheReadTokens'],
+    cacheWriteTokens: topLevel?.cacheWriteTokens ?? metadata?.['cacheWriteTokens'],
+  });
+  // Counts that disagree are never forwarded: the call is partial, as the marker `partial` is.
+  if (stated.provenance !== 'complete') return { provenance: 'partial' };
 
   const billedCostUsd = billedCosts.get(message);
   const estimatedCostUsd = estimatedCosts.get(message);
   return {
     provenance: 'complete',
-    promptTokens,
-    completionTokens,
-    totalTokens: promptTokens + completionTokens,
+    promptTokens: stated.promptTokens,
+    completionTokens: stated.completionTokens,
+    totalTokens: stated.totalTokens,
     ...(billedCostUsd !== undefined && { billedCostUsd }),
     ...(estimatedCostUsd !== undefined && { estimatedCostUsd }),
-    ...attestedCacheCounts(promptTokens, cacheReadTokens, cacheWriteTokens),
-  };
-}
-
-/**
- * Cache reads and writes are subsets of the prompt. Each must be a safe integer >= 0 and together
- * they must fit in the prompt; an inconsistent pair is dropped whole, keeping the rest of the usage.
- */
-function attestedCacheCounts(
-  promptTokens: number,
-  cacheReadTokens: unknown,
-  cacheWriteTokens: unknown,
-): { cacheReadTokens?: number; cacheWriteTokens?: number } {
-  const readOk = cacheReadTokens === undefined || safeCount(cacheReadTokens);
-  const writeOk = cacheWriteTokens === undefined || safeCount(cacheWriteTokens);
-  if (!readOk || !writeOk) return {};
-  const read = (cacheReadTokens as number | undefined) ?? 0;
-  const write = (cacheWriteTokens as number | undefined) ?? 0;
-  if (read + write > promptTokens) return {};
-  return {
-    ...(cacheReadTokens !== undefined && { cacheReadTokens: cacheReadTokens as number }),
-    ...(cacheWriteTokens !== undefined && { cacheWriteTokens: cacheWriteTokens as number }),
+    ...(stated.cacheReadTokens !== undefined && { cacheReadTokens: stated.cacheReadTokens }),
+    ...(stated.cacheWriteTokens !== undefined && { cacheWriteTokens: stated.cacheWriteTokens }),
   };
 }

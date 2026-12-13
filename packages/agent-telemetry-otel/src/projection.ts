@@ -4,6 +4,8 @@ import type {
   IToolBodyTraceEntry,
 } from '@robota-sdk/agent-interface/analytics';
 
+import { isOpaqueTelemetryId, isTelemetryLabel, isTokenCount } from '@robota-sdk/agent-core';
+
 import { timingAttributes } from './timing.js';
 
 /**
@@ -47,10 +49,6 @@ export interface IOtelTraceProjection {
 /** The GenAI semantic-convention version the `gen_ai` names follow. */
 export const GEN_AI_SCHEMA_URL = 'https://opentelemetry.io/schemas/gen-ai-dev/1.42.0-dev';
 
-/** The same opaque-ID shape the framework's live-prompt-trace boundary allows through. */
-const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/u;
-/** The same label shape the framework allows for provider and model labels. */
-const LABEL = /^[A-Za-z0-9._:/-]{1,128}$/u;
 
 /**
  * Robota provider IDs whose GenAI provider name is certain. A Gemini client can point at either the
@@ -66,10 +64,10 @@ const GEN_AI_PROVIDER_NAMES: Readonly<Record<string, string>> = {
 };
 
 const opaqueId = (value: unknown): string | undefined =>
-  typeof value === 'string' && OPAQUE_ID.test(value) ? value : undefined;
+  isOpaqueTelemetryId(value) ? value : undefined;
 /** A model or tool name only in the label shape the framework allows; anything else is dropped. */
 export const label = (value: unknown): string | undefined =>
-  typeof value === 'string' && LABEL.test(value) ? value : undefined;
+  isTelemetryLabel(value) ? value : undefined;
 /** Own keys only: an inherited property such as `constructor` is not a provider. */
 export const genAiProviderName = (providerId: string | undefined): string | undefined =>
   providerId !== undefined && Object.hasOwn(GEN_AI_PROVIDER_NAMES, providerId) ? GEN_AI_PROVIDER_NAMES[providerId] : undefined;
@@ -120,8 +118,7 @@ function providerAttributes(trace: IProviderCallTraceEntry, mode: TOtelProjectio
     trace.disposition === 'invoked' && complete &&
     typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0 &&
     promptTokens !== undefined && completionTokens !== undefined &&
-    Number.isSafeInteger(promptTokens) && Number.isSafeInteger(completionTokens) &&
-    promptTokens >= 0 && completionTokens >= 0 &&
+    isTokenCount(promptTokens) && isTokenCount(completionTokens) &&
     totalTokens === promptTokens + completionTokens && Number.isSafeInteger(totalTokens);
 
   const agentOnly = mode !== 'gen_ai';
