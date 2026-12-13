@@ -2,10 +2,9 @@
 
 ## Overview
 
-The official AI provider implementations of the Robota SDK in one package, one subpath per vendor:
-`./anthropic`, `./openai`, `./gemini` (with `./google`, a compatibility alias), `./bytedance`, `./deepseek`,
-`./qwen`, `./gemma` and `./builtin`. `./openai-compatible` is the OpenAI wire-protocol base that `./openai`,
-`./deepseek`, `./qwen` and `./gemma` share, and that the author of another OpenAI-compatible provider can build on.
+The official AI provider implementations of the Robota SDK in one package, one subpath per vendor or
+service. `./openai-compatible` is the OpenAI wire-protocol base that every provider speaking that
+protocol builds on, and that the author of another OpenAI-compatible provider can build on.
 
 The contracts a provider implements (`IAIProvider`, `AbstractAIProvider`, provider definitions and capability
 types) stay in `@robota-sdk/agent-core`; this package does not re-export them. A user who needs a provider not
@@ -25,8 +24,8 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
   vendor whose billing is not a fixed per-token rate registers none.
 - Among framework packages this package depends on `@robota-sdk/agent-core` only; `agent-framework`,
   `agent-session` and every higher-layer package must never be imported. A vendor subpath imports no other vendor
-  subpath, except that `./openai`, `./deepseek`, `./qwen` and `./gemma` build on `./openai-compatible`,
-  `./google` extends `./gemini`, and `./builtin` composes the others; `./builtin` belongs at a composition root.
+  subpath. A provider that speaks the OpenAI wire protocol builds on `./openai-compatible`, `./google` extends
+  `./gemini`, and `./builtin` composes the others; `./builtin` belongs at a composition root.
 
 ## Design decisions
 

@@ -30,33 +30,27 @@ module.exports = {
       name: 'provider-vendors-are-isolated',
       severity: 'error',
       comment:
-        'A vendor subpath of agent-provider imports no other vendor subpath, so a consumer that imports one ' +
-        'vendor never bundles another vendor or its SDK. Only the OpenAI-compatible base is shared (below), ' +
-        'google is the alias of gemini, and builtin composes the others.',
-      from: { path: '^packages/agent-provider/src/(anthropic|bytedance|gemini|openai-compatible)/' },
+        'A vendor subpath of agent-provider imports only itself and the OpenAI-compatible base, so a ' +
+        'consumer that imports one vendor never bundles another. builtin composes the others.',
+      from: {
+        path: '^packages/agent-provider/src/([^/]+)/',
+        pathNot: '^packages/agent-provider/src/(builtin|google)/',
+      },
       to: {
-        path: '^packages/agent-provider/src/(anthropic|bytedance|gemini|google|openai|deepseek|qwen|gemma|openai-compatible|builtin)/',
-        pathNot: '^packages/agent-provider/src/$1/',
+        path: '^packages/agent-provider/src/[^/]+/',
+        pathNot: '^packages/agent-provider/src/($1|openai-compatible)/',
       },
     },
     {
-      name: 'provider-openai-family-shares-only-the-base',
+      name: 'provider-own-sdk-vendors-take-no-base',
       severity: 'error',
       comment:
-        'openai, deepseek, qwen and gemma build on the OpenAI-compatible protocol base and import no other vendor.',
-      from: { path: '^packages/agent-provider/src/(openai|deepseek|qwen|gemma)/' },
+        'A vendor on its own SDK never loads the OpenAI-compatible base or the SDK behind it; ' +
+        'google is the alias of gemini.',
+      from: { path: '^packages/agent-provider/src/(anthropic|bytedance|gemini|google)/' },
       to: {
-        path: '^packages/agent-provider/src/(anthropic|bytedance|gemini|google|openai|deepseek|qwen|gemma|builtin)/',
-        pathNot: '^packages/agent-provider/src/$1/',
-      },
-    },
-    {
-      name: 'provider-google-alias-imports-only-gemini',
-      severity: 'error',
-      comment: 'The google subpath is the deprecated alias of gemini and imports nothing else.',
-      from: { path: '^packages/agent-provider/src/google/' },
-      to: {
-        path: '^packages/agent-provider/src/(anthropic|bytedance|openai|deepseek|qwen|gemma|openai-compatible|builtin)/',
+        path: '^packages/agent-provider/src/[^/]+/',
+        pathNot: '^packages/agent-provider/src/($1|gemini)/',
       },
     },
 
