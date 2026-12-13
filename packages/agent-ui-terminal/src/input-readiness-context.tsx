@@ -1,14 +1,15 @@
 /**
  * How the tree and the renderer agree on when typed keys can be delivered.
  *
- * Ink hands each key to the listeners attached at the moment it reads it, and it attaches and detaches
- * a component's listeners in passive effects: after the commit that shows or removes the component
- * and, when no key caused the commit, on a later turn of the event loop. A key read in between would go
- * to the listeners of the frame before. The renderer's stdin proxy keeps keys while anyone waits, and
- * hands them over, in order, once nobody does. Two things wait: the renderer itself, from the moment it
- * owns stdin until the app says its start has settled, and every key listener, from the commit that
- * changes whether it is attached until Ink has changed it. Outside a provider (a test that renders a
- * component alone, or the supervised-session view, which renders its own tree) nothing waits.
+ * Ink hands each key to the listeners attached at the moment it reads it, and it attaches and
+ * detaches a component's listeners in passive effects, which run after the commit that shows or
+ * removes the component and, when no key caused the commit, on a later turn of the event loop. A
+ * key read in between would go to the listeners of the frame before. The renderer's stdin proxy
+ * keeps keys while anyone waits, and hands them over, in order, once nobody does. Two things wait:
+ * the renderer itself, from the moment it owns stdin until the app says its start has settled, and
+ * every key listener, from the commit that changes whether it is attached until Ink has changed it.
+ * Outside a provider (a test that renders a component alone, or the supervised-session view, which
+ * renders its own tree) nothing waits.
  *
  * A listener's wait is taken inside the commit, in a layout effect, so no key is read between the
  * commit and the wait. It is released in the passive pass, the one in which Ink attaches and detaches
