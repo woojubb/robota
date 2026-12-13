@@ -6,6 +6,7 @@ import {
   getQwenBuiltInWebToolNames,
 } from './responses-converter';
 import { assembleQwenResponsesStream, parseQwenResponsesResponse } from './responses-parser';
+import { readClientBaseUrl, stateCostOffEndpoint } from '../openai-compatible/call-billing.js';
 import {
   observeProviderNativeRawPayloadStream,
   toOpenAIResponsesToolChoice,
@@ -23,6 +24,7 @@ import type {
   IQwenResponsesRequestStreaming,
   TQwenResponsesStreamEvent,
 } from './types';
+import type { IOpenAICompatibleBilling } from '../openai-compatible/call-billing.js';
 import type { IChatOptions, TTextDeltaCallback, TUniversalMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
@@ -35,6 +37,15 @@ export interface IQwenResponsesChatOptions {
   onTextDelta?: TTextDeltaCallback;
   /** Per-request headers (trusted `traceparent`), sent after the raw request payload is captured. */
   requestHeaders?: Readonly<Record<string, string>>;
+  /** The Responses endpoints Qwen bills; a client off them has an unknown cost. */
+  billing?: IOpenAICompatibleBilling;
+}
+
+function withCostStated(
+  reply: TUniversalMessage,
+  input: IQwenResponsesChatOptions,
+): TUniversalMessage {
+  return stateCostOffEndpoint(reply, input.billing, readClientBaseUrl(input.client));
 }
 
 function enabledBuiltInWebTools(
@@ -55,13 +66,16 @@ export async function chatWithQwenResponsesApi(
 ): Promise<TUniversalMessage> {
   const textDeltaCb = input.chatOptions?.onTextDelta ?? input.onTextDelta;
   if (textDeltaCb) {
-    return chatWithQwenResponsesStreamingAssembly({
-      ...input,
-      chatOptions: {
-        ...input.chatOptions,
-        onTextDelta: textDeltaCb,
-      },
-    });
+    return withCostStated(
+      await chatWithQwenResponsesStreamingAssembly({
+        ...input,
+        chatOptions: {
+          ...input.chatOptions,
+          onTextDelta: textDeltaCb,
+        },
+      }),
+      input,
+    );
   }
 
   if (!input.client) {
@@ -86,11 +100,14 @@ export async function chatWithQwenResponsesApi(
       payloadKind: 'response',
       payload: response,
     });
-    return withProviderRequestId(
-      parseQwenResponsesResponse(response, {
-        enabledBuiltInTools: enabledBuiltInWebTools(input),
-      }),
-      readOpenAICompatibleRequestId(response),
+    return withCostStated(
+      withProviderRequestId(
+        parseQwenResponsesResponse(response, {
+          enabledBuiltInTools: enabledBuiltInWebTools(input),
+        }),
+        readOpenAICompatibleRequestId(response),
+      ),
+      input,
     );
   } catch (error) {
     throw toProviderError(error, 'qwen', 'Qwen responses failed');
@@ -115,15 +132,18 @@ export async function* chatStreamWithQwenResponsesApi(
   for (const delta of deltas) {
     yield delta;
   }
-  yield {
-    ...result,
-    content: '',
-    metadata: {
-      ...result.metadata,
-      isStreamChunk: true,
-      isComplete: true,
+  yield withCostStated(
+    {
+      ...result,
+      content: '',
+      metadata: {
+        ...result.metadata,
+        isStreamChunk: true,
+        isComplete: true,
+      },
     },
-  };
+    input,
+  );
 }
 
 async function chatWithQwenResponsesStreamingAssembly(
