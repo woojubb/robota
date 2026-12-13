@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
 import { OpenAICompatibleResponseParser } from './index';
 
@@ -284,5 +284,146 @@ describe('OpenAICompatibleResponseParser', () => {
 
     expect(result?.content).toBe('Visible');
     expect(result?.metadata?.['isStreamChunk']).toBe(true);
+  });
+
+  function textCompletion(
+    message: Record<string, unknown>,
+    finishReason = 'stop',
+  ): OpenAI.Chat.ChatCompletion {
+    return {
+      id: 'chatcmpl-extra',
+      object: 'chat.completion',
+      created: 1,
+      model: 'local-model',
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', content: null, refusal: null, ...message },
+          finish_reason: finishReason,
+          logprobs: null,
+        },
+      ],
+    } as OpenAI.Chat.ChatCompletion;
+  }
+
+  function chunkWith(choice: Record<string, unknown> | undefined): OpenAI.Chat.ChatCompletionChunk {
+    return {
+      id: 'chunk-extra',
+      object: 'chat.completion.chunk',
+      created: 1,
+      model: 'local-model',
+      choices: choice ? [{ index: 0, finish_reason: null, logprobs: null, ...choice }] : [],
+    } as unknown as OpenAI.Chat.ChatCompletionChunk;
+  }
+
+  it('parses null content as an empty string and adds no usage when none is reported', () => {
+    const result = new OpenAICompatibleResponseParser().parseResponse(textCompletion({}));
+    expect(result.content).toBe('');
+    expect(result).not.toHaveProperty('usage');
+  });
+
+  it('keeps every native tool call of a response in order', () => {
+    const result = new OpenAICompatibleResponseParser().parseResponse(
+      textCompletion(
+        {
+          tool_calls: [
+            { id: 'call_1', type: 'function', function: { name: 'fn1', arguments: '{}' } },
+            { id: 'call_2', type: 'function', function: { name: 'fn2', arguments: '{"x":1}' } },
+          ],
+        },
+        'tool_calls',
+      ),
+    ) as { toolCalls: Array<{ id: string }> };
+    expect(result.toolCalls.map((call) => call.id)).toEqual(['call_1', 'call_2']);
+  });
+
+  it('rejects a response without choices and logs the failure', () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), log: vi.fn() };
+    const parser = new OpenAICompatibleResponseParser({ logger });
+    expect(() =>
+      parser.parseResponse({ ...textCompletion({}), choices: [] } as OpenAI.Chat.ChatCompletion),
+    ).toThrow(
+      'OpenAI-compatible response parsing failed: No choices found in OpenAI-compatible response',
+    );
+    expect(logger.error).toHaveBeenCalled();
+  });
+
+  it('parses a content chunk as an incomplete stream chunk', () => {
+    const result = new OpenAICompatibleResponseParser().parseStreamingChunk(
+      chunkWith({ delta: { content: 'Hi' } }),
+    );
+    expect(result?.content).toBe('Hi');
+    expect(result?.metadata?.['isStreamChunk']).toBe(true);
+    expect(result?.metadata?.['isComplete']).toBe(false);
+  });
+
+  it('returns nothing for a chunk without choices or usage', () => {
+    expect(
+      new OpenAICompatibleResponseParser().parseStreamingChunk(chunkWith(undefined)),
+    ).toBeNull();
+  });
+
+  it('treats an empty or missing delta as empty text', () => {
+    const parser = new OpenAICompatibleResponseParser();
+    expect(parser.parseStreamingChunk(chunkWith({ delta: { content: '' } }))?.content).toBe('');
+    expect(parser.parseStreamingChunk(chunkWith({ delta: {} }))?.content).toBe('');
+  });
+
+  it('marks a chunk complete on a stop or tool_calls finish reason', () => {
+    const parser = new OpenAICompatibleResponseParser();
+    for (const finish_reason of ['stop', 'tool_calls']) {
+      const result = parser.parseStreamingChunk(
+        chunkWith({ delta: { content: '' }, finish_reason }),
+      );
+      expect(result?.metadata?.['isComplete']).toBe(true);
+    }
+  });
+
+  it('parses streamed tool-call deltas and fills absent fields with empty strings', () => {
+    const parser = new OpenAICompatibleResponseParser();
+    const full = parser.parseStreamingChunk(
+      chunkWith({
+        delta: {
+          tool_calls: [
+            {
+              index: 0,
+              id: 'call_s',
+              type: 'function',
+              function: { name: 'search', arguments: '{"q":1}' },
+            },
+          ],
+        },
+      }),
+    ) as unknown as { toolCalls: Array<{ id: string; function: { name: string } }> };
+    expect(full.toolCalls[0].id).toBe('call_s');
+    expect(full.toolCalls[0].function.name).toBe('search');
+
+    const bare = parser.parseStreamingChunk(
+      chunkWith({ delta: { tool_calls: [{ index: 0 }] } }),
+    ) as unknown as {
+      toolCalls: Array<{ id: string; function: { name: string; arguments: string } }>;
+    };
+    expect(bare.toolCalls[0]).toEqual({
+      id: '',
+      type: 'function',
+      function: { name: '', arguments: '' },
+    });
+  });
+
+  it('rejects an unreadable chunk with a descriptive error and logs it', () => {
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), log: vi.fn() };
+    const parser = new OpenAICompatibleResponseParser({ logger });
+    const bad = {
+      choices: [
+        {
+          get delta(): never {
+            throw new Error('Access error');
+          },
+          finish_reason: null,
+        },
+      ],
+    } as unknown as OpenAI.Chat.ChatCompletionChunk;
+    expect(() => parser.parseStreamingChunk(bad)).toThrow('OpenAI-compatible chunk parsing failed');
+    expect(logger.error).toHaveBeenCalled();
   });
 });

@@ -1202,7 +1202,6 @@ describe('OpenAIProvider', () => {
           ]),
           tool_choice: 'auto',
         }),
-        undefined,
       );
     });
   });
@@ -1306,7 +1305,6 @@ describe('OpenAIProvider', () => {
       expect(result.content).toBe('Hello world');
       expect(client.chat.completions.create).toHaveBeenCalledWith(
         expect.objectContaining({ model: 'gpt-4', stream: true }),
-        undefined,
       );
     });
 
@@ -1373,7 +1371,6 @@ describe('OpenAIProvider', () => {
 
       expect(getCreateMock(provider)).toHaveBeenCalledWith(
         expect.objectContaining({ stream: true, stream_options: { include_usage: true } }),
-        undefined,
       );
     });
 
@@ -1478,7 +1475,6 @@ describe('OpenAIProvider', () => {
       expect(result.content).toBe('Hello world');
       expect(client.chat.completions.create).toHaveBeenCalledWith(
         expect.objectContaining({ model: 'gpt-4', stream: true }),
-        undefined,
       );
     });
 
