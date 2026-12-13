@@ -83,8 +83,8 @@ export type TManagedTurnResult = Pick<IAssistantMessage, 'id' | 'role' | 'timest
 export interface IManagedTurnFailure {
   readonly kind: 'api-rejected';
   readonly messageId: string;
-  /** The verified terminal HTTP status. Omit it for the legacy HTTP 400 report. */
-  readonly status?: 400 | 403 | 422;
+  /** The verified terminal HTTP status. */
+  readonly status: 400 | 403 | 422;
 }
 
 /** Host-owned operations available only while the session turn is active. */
@@ -144,7 +144,9 @@ export interface IManagedRunProvider {
    * Optionally identify the native prefix matching this newly committed host binding. Called only
    * after the host's conversation save is acknowledged. Omit a position the adapter cannot prove.
    */
-  captureRestartPosition?(committed: IManagedConnectionBinding): IManagedRestartPosition | undefined;
+  captureRestartPosition?(
+    committed: IManagedConnectionBinding,
+  ): IManagedRestartPosition | undefined;
   /**
    * Declares that the native process never carries, observes or alters the host's separate
    * helper requests (permission classification, naming): they run on an explicit model-step

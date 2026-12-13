@@ -479,7 +479,7 @@ class SessionJournal implements ISessionExecutionJournal {
       );
     const first = this.#seal(executionId);
     if (first !== undefined) return this.#sameSeal(first, outcome, executionId);
-    if (managedCheckpoint?.version === 2 && typeof this.#restartExecutionId() === 'string')
+    if (managedCheckpoint !== undefined && typeof this.#restartExecutionId() === 'string')
       throw new ExecutionJournalStoreError(
         'conflict',
         'The prior managed restart position is still current',
@@ -517,7 +517,7 @@ class SessionJournal implements ISessionExecutionJournal {
     this.#entrySynced.add(`s:${executionId}`);
     this.#flushEntries(`s:${executionId}`, false);
     this.#loaded.delete(executionId);
-    if (managedCheckpoint?.version === 2) this.#writeRestartCursor(hex(executionId));
+    if (managedCheckpoint !== undefined) this.#writeRestartCursor(hex(executionId));
     return seal;
   }
 
