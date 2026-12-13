@@ -1,5 +1,7 @@
 import type { ILivePromptTraceBatch, IProviderCallTraceEntry } from '@robota-sdk/agent-interface/analytics';
 
+import { isTokenCount } from '@robota-sdk/agent-core';
+
 import { genAiProviderName, label } from './projection.js';
 import type { TOtelAttributes, TOtelProjectionMode } from './projection.js';
 
@@ -42,7 +44,7 @@ const seconds = (startedAt: string, endedAt: string): number | undefined => {
   return Number.isFinite(value) && value >= 0 ? value : undefined;
 };
 const tokenCount = (value: unknown): number | undefined =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+  isTokenCount(value) ? value : undefined;
 
 function providerCallSamples(trace: IProviderCallTraceEntry, mode: IOtelMetricSampleOptions['mode']): IOtelMetricSample[] {
   const providerName = genAiProviderName(trace.providerId);

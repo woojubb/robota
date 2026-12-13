@@ -7,6 +7,7 @@
 import {
   collectAssistantUsageMetadata,
   isAbortFailure,
+  isTokenCount,
   randomId,
   SPAN_EVENTS,
   PROVIDER_CALL_EVENTS,
@@ -398,9 +399,7 @@ function forwardedCacheCounts(
 ): { cacheReadTokens?: number; cacheWriteTokens?: number } {
   const read = data['cacheReadTokens'];
   const write = data['cacheWriteTokens'];
-  const isCount = (value: unknown): value is number =>
-    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-  if ((read !== undefined && !isCount(read)) || (write !== undefined && !isCount(write))) return {};
+  if ((read !== undefined && !isTokenCount(read)) || (write !== undefined && !isTokenCount(write))) return {};
   if ((read ?? 0) + (write ?? 0) > promptTokens) return {};
   return {
     ...(read !== undefined && { cacheReadTokens: read }),
@@ -478,8 +477,8 @@ function estimateVerifiedCallCost(
     invoked += 1;
     if (
       call.usageProvenance !== 'complete' ||
-      !Number.isSafeInteger(call.promptTokens) || (call.promptTokens ?? -1) < 0 ||
-      !Number.isSafeInteger(call.completionTokens) || (call.completionTokens ?? -1) < 0 ||
+      !isTokenCount(call.promptTokens) ||
+      !isTokenCount(call.completionTokens) ||
       call.totalTokens !== (call.promptTokens ?? 0) + (call.completionTokens ?? 0)
     ) return { tokensMatch: false };
     input += call.promptTokens!;

@@ -26,6 +26,8 @@ export * from './periodic-task';
 export {
   buildTraceparent,
   isMintedSpanId,
+  isOpaqueTelemetryId,
+  isTelemetryLabel,
   outboundTraceContextFor,
   providerCallSpanId,
   spanIdFromMintedId,
