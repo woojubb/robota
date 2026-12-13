@@ -332,6 +332,58 @@ describe('a managed turn through the durable journal', () => {
     ).rejects.toMatchObject({ code: 'sealed' });
   });
 
+  it('creates and loads a restart position over frames that record their own usage', async () => {
+    const position = { nativeSessionId: 'native-session', nativeMessageId: 'native-boundary' };
+    const sessionStore = new NodeSessionStore(baseDir, { sealing: 'plain' });
+    const writer = { assertManagedRestartWriter: () => undefined };
+    const managed = { continuation: 'live-process', restartFromCheckpoint: true } as const;
+    const usage = { promptTokens: 8, completionTokens: 2, totalTokens: 10 };
+    const first = process_(
+      async (_input, host) => {
+        for (const [index, id] of ['frame-1', 'frame-2'].entries()) {
+          await host.emit({ kind: 'usage', frameId: id, usage });
+          await host.execute(frame(id, `call-${index + 1}`, index + 1));
+        }
+        await host.emit({
+          kind: 'usage',
+          frameId: 'final-done',
+          usage: { promptTokens: 5, completionTokens: 1, totalTokens: 6 },
+        });
+        return answer('done');
+      },
+      { sessionStore },
+      { ...managed, captureRestartPosition: () => position },
+    );
+    await expect(runJournaledTurn(first.session, first.journal, 'go', writer)).resolves.toBe(
+      'done',
+    );
+    const saved = sessionStore.load(SESSION_ID);
+    if (saved.status !== 'valid') throw new Error('Expected saved conversation');
+    const replies = saved.record.messages.filter((message) => message.role === 'assistant');
+    expect(replies.map((message) => message.metadata)).toEqual([
+      expect.objectContaining({ inputTokens: 8, outputTokens: 2, usageProvenance: 'complete' }),
+      expect.objectContaining({ inputTokens: 8, outputTokens: 2, usageProvenance: 'complete' }),
+      expect.objectContaining({ inputTokens: 5, outputTokens: 1, usageProvenance: 'complete' }),
+    ]);
+    const executionId = replies.at(-1)?.metadata?.executionId;
+    if (typeof executionId !== 'string') throw new Error('Expected journal identity');
+    expect(await first.journal.sealOf(executionId)).toMatchObject({
+      reason: 'completed',
+      managedCheckpoint: { position, binding: { frameIds: ['frame-1', 'frame-2'] } },
+    });
+
+    const following = process_(
+      async () => answer('follow-up'),
+      { sessionStore },
+      { ...managed, captureRestartPosition: () => undefined },
+    );
+    following.session.restoreConversation(saved.record);
+    await expect(
+      runJournaledTurn(following.session, following.journal, 'again', writer),
+    ).resolves.toBe('follow-up');
+    expect(vi.mocked(following.provider.run).mock.calls[0]?.[0].restartPosition).toEqual(position);
+  });
+
   it.each([
     'verified',
     'mismatched host reply',

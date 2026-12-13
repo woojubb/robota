@@ -90,6 +90,12 @@ export interface IManagedTurnFailure {
 /** Host-owned operations available only while the session turn is active. */
 export interface IManagedTurnHost {
   readonly signal: AbortSignal;
+  /**
+   * Report a turn event. A usage event's `frameId` is the frame or reply its native request
+   * produced; report it before submitting that frame, which the host journals with it. The host
+   * records the report when `emit` is called, so the provider need not await it first; a report for
+   * a frame already submitted is refused and ends the turn.
+   */
   emit(event: TManagedTurnEvent): Promise<void>;
   /**
    * Report a positively verified terminal native rejection before any tool work. Throw the returned

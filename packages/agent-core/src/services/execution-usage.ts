@@ -4,7 +4,11 @@ import { randomId } from '../utils/random-id';
 import { verifiedProviderCallUsage } from './provider-call-usage';
 
 import type { TProviderUsageProvenance } from './provider-call-usage';
-import type { IHistoryEntry, TUniversalMessage } from '../interfaces/messages';
+import type {
+  IHistoryEntry,
+  TUniversalMessage,
+  TUniversalMessageMetadata,
+} from '../interfaces/messages';
 import type { ITokenUsage, ITokenUsageWithPromptCache } from '../interfaces/provider';
 
 /**
@@ -157,5 +161,23 @@ export function collectCommittedUsageMetadata(message: TUniversalMessage): IComm
     ...usage,
     totalTokens: usage.inputTokens + usage.outputTokens,
     usageProvenance: provenance === 'complete' ? 'complete' : 'partial',
+  };
+}
+
+/**
+ * The metadata a model-step response carries for the usage its provider reported. A managed
+ * provider reports each native request's usage as a host event instead; recording that report in
+ * this shape on the message the request produced lets {@link collectCommittedUsageMetadata} commit
+ * it by the same rule.
+ */
+export function providerUsageMetadata(
+  usage: ITokenUsageWithPromptCache,
+): TUniversalMessageMetadata {
+  return {
+    inputTokens: usage.promptTokens,
+    outputTokens: usage.completionTokens,
+    ...(usage.cacheReadTokens !== undefined && { cacheReadTokens: usage.cacheReadTokens }),
+    ...(usage.cacheWriteTokens !== undefined && { cacheWriteTokens: usage.cacheWriteTokens }),
+    usageProvenance: 'complete',
   };
 }
