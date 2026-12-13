@@ -320,12 +320,12 @@ const sentiment = await agent.run('Classify: "The new API is confusing."', {
 
 ## Plugins
 
-Plugins add cross-cutting behavior — logging, usage tracking, limits, webhooks — by overriding
+Plugins add cross-cutting behavior — logging, usage tracking, webhooks — by overriding
 lifecycle hooks.
 
 ### Using plugins
 
-`EventEmitterPlugin` is built into `agent-core`. `@robota-sdk/agent-plugin` provides eight more:
+`EventEmitterPlugin` is built into `agent-core`. `@robota-sdk/agent-plugin` provides seven more:
 
 | Plugin                      | Purpose                                              |
 | --------------------------- | ---------------------------------------------------- |
@@ -334,7 +334,6 @@ lifecycle hooks.
 | `PerformancePlugin`         | Performance metrics                                  |
 | `ExecutionAnalyticsPlugin`  | Execution statistics                                 |
 | `ErrorHandlingPlugin`       | Error handling strategies                            |
-| `LimitsPlugin`              | Rate, token and cost limits                          |
 | `ConversationHistoryPlugin` | Persisting conversation history                      |
 | `WebhookPlugin`             | HTTP notifications on agent events                   |
 

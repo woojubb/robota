@@ -41,8 +41,6 @@ export interface IPromptCacheUsage {
 }
 
 const TOKENS_PER_MILLION = 1_000_000;
-const TOKENS_PER_THOUSAND = 1_000;
-const BLEND_DIVISOR = 2;
 
 /** A price contributed for one API model ID. */
 export interface IModelPriceDefinition extends IModelPrice {
@@ -135,16 +133,4 @@ export function calculateModelCost(
       outputTokens * rates.outputPerMillion) /
     TOKENS_PER_MILLION
   );
-}
-
-/**
- * Blended USD-per-1000-tokens rate for budget estimation when an input/output split is not
- * available (e.g. rate limiting). Averages the input and output per-million prices. Returns
- * undefined if the model is unknown so callers can apply their own fallback rate. Uses the base
- * rates only (a prompt-length tier is ignored): it is a budget estimate without a request split.
- */
-export function estimateBlendedCostPer1000(modelId: string): number | undefined {
-  const price = lookupModelPrice(modelId);
-  if (!price) return undefined;
-  return (price.inputPerMillion + price.outputPerMillion) / BLEND_DIVISOR / TOKENS_PER_THOUSAND;
 }

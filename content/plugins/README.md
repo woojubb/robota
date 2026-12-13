@@ -15,7 +15,7 @@ CLI plugins, the folders with a `.claude-plugin/plugin.json` manifest that you i
 
 ## Official Plugins
 
-These plugins are maintained by the Robota team. The eight cross-cutting lifecycle plugins ship
+These plugins are maintained by the Robota team. The seven cross-cutting lifecycle plugins ship
 consolidated in `@robota-sdk/agent-plugin`; the pub/sub `EventEmitterPlugin` is part of the core
 runtime in `@robota-sdk/agent-core`. All are registered in the `plugins` option of `ConversationAgent`.
 
@@ -23,7 +23,6 @@ runtime in `@robota-sdk/agent-core`. All are registered in the `plugins` option 
 | --------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `LoggingPlugin`             | `@robota-sdk/agent-plugin` | Structured logging of agent activity                                                                                      |
 | `UsagePlugin`               | `@robota-sdk/agent-plugin` | Token usage accounting                                                                                                    |
-| `LimitsPlugin`              | `@robota-sdk/agent-plugin` | Token, request and cost limits                                                                                            |
 | `ErrorHandlingPlugin`       | `@robota-sdk/agent-plugin` | Error recovery (logging, circuit breaker or exponential backoff) with retry / recovery stats                              |
 | `ExecutionAnalyticsPlugin`  | `@robota-sdk/agent-plugin` | Per-execution analytics                                                                                                   |
 | `PerformancePlugin`         | `@robota-sdk/agent-plugin` | Timing and performance metrics                                                                                            |
@@ -33,7 +32,7 @@ runtime in `@robota-sdk/agent-core`. All are registered in the `plugins` option 
 
 ```typescript
 import { ConversationAgent, type IAIProvider } from '@robota-sdk/agent-core';
-import { LoggingPlugin, UsagePlugin, LimitsPlugin } from '@robota-sdk/agent-plugin';
+import { LoggingPlugin, UsagePlugin } from '@robota-sdk/agent-plugin';
 
 declare const provider: IAIProvider;
 
@@ -41,11 +40,7 @@ const agent = new ConversationAgent({
   name: 'my-agent',
   aiProviders: [provider],
   defaultModel: { provider: 'anthropic', model: 'claude-sonnet-4-6' },
-  plugins: [
-    new LoggingPlugin({ strategy: 'console' }),
-    new UsagePlugin({ strategy: 'memory' }),
-    new LimitsPlugin({ strategy: 'token-bucket', maxTokens: 100_000 }),
-  ],
+  plugins: [new LoggingPlugin({ strategy: 'console' }), new UsagePlugin({ strategy: 'memory' })],
 });
 ```
 

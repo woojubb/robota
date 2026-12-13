@@ -395,7 +395,6 @@ export {
   clearRegisteredModelPrices,
   lookupModelPrice,
   calculateModelCost,
-  estimateBlendedCostPer1000,
 } from './context/index.js';
 
 // Hooks

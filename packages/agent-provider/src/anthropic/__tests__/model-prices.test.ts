@@ -134,10 +134,6 @@ describe('Anthropic model prices', () => {
         (100_000 / 1_000_000) * 0.1 + (10_000 / 1_000_000) * 0.5,
         8,
       );
-      expect(core.estimateBlendedCostPer1000('claude-haiku-5-5')).toBeCloseTo(
-        (0.1 + 0.5) / 2 / 1000,
-        10,
-      );
     });
 
     it('prices Haiku 5.5 at the long-prompt rates above the boundary', async () => {

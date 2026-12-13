@@ -25,7 +25,6 @@ export enum PluginCategory {
   SECURITY = 'security',
   PERFORMANCE = 'performance',
   ERROR_HANDLING = 'error_handling',
-  LIMITS = 'limits',
   EVENT_PROCESSING = 'event_processing',
   CUSTOM = 'custom',
 }
