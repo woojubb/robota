@@ -7,8 +7,8 @@
  * the listeners of the frame before. The renderer's stdin proxy keeps keys while anyone waits, and
  * hands them over, in order, once nobody does. Two things wait: the renderer itself, from the moment it
  * owns stdin until the app says its start has settled, and every key listener, from the commit that
- * changes whether it is attached until Ink has changed it. Outside a provider (every test that renders
- * a component alone) nothing waits.
+ * changes whether it is attached until Ink has changed it. Outside a provider (a test that renders a
+ * component alone, or the supervised-session view, which renders its own tree) nothing waits.
  *
  * A listener's wait is taken inside the commit, in a layout effect, so no key is read between the
  * frame and the wait. It is released in the passive pass, the one in which Ink attaches and detaches

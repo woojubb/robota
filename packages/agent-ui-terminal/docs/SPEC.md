@@ -177,16 +177,17 @@ survive a restart.
 
 ### Keys and the frame on screen
 
-In the app this package renders, a key typed at a frame is never taken by the key listeners of an
-earlier frame. Ink hands each key to the listeners attached when it reads it, and changes a surface's
-listeners only after the frame that shows or removes it is written, so a key read in between would go
-to a surface that has left, or to no one. The composer's stdin proxy keeps such keys until the
-listeners have caught up with the screen, so a key goes to the frame it was typed at, or to the one
-that replaced it if the screen changed again meanwhile; it hands them over in order, as the separate
-reads they were but without the pauses between them. Keys typed before the first channel start has
-settled, whether it succeeded or failed, are kept the same way for the screen that follows. Nothing
-else holds keys, so a composer hidden during a turn or a session switch never queues typing, and
-Ctrl+C is never held back, so a start that never settles can still be interrupted.
+In the session app this package renders, a key typed at a frame is never taken by the key listeners
+of an earlier frame; the supervised-session view renders its own tree and keeps Ink's timing. Ink
+hands each key to the listeners attached when it reads it, and changes a surface's listeners only
+after the frame that shows or removes it is written, so a key read in between would go to a surface
+that has left, or to no one. The composer's stdin proxy keeps such keys until the listeners have
+caught up with the screen, so a key goes to the frame it was typed at, or to the one that replaced
+it if the screen changed again meanwhile; it hands them over in order, as the separate reads they
+were but without the pauses between them. Keys typed before the first channel start has settled,
+whether it succeeded or failed, are kept the same way for the screen that follows. Nothing else
+holds keys, so a composer hidden during a turn or a session switch never queues typing, and Ctrl+C
+is never held back, so a start that never settles can still be interrupted.
 
 ### Prompt history search
 

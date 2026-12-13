@@ -64,7 +64,8 @@ export function useAppLifecycleState(
 ): IAppLifecycleState {
   const channelLifecycle = useChannelLifecycle(channel);
   // The start has settled, success or failure: what was typed during it can go to the screen this
-  // commit shows. Only the first signal of a process ends a wait; a later start holds nothing.
+  // commit shows. Only the first signal of a rendered app ends a wait; a retried start and a later
+  // session view hold nothing.
   const signalInputReady = useSignalInputReady();
   const { startPending } = channelLifecycle;
   useEffect(() => {
