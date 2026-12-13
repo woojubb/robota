@@ -189,10 +189,10 @@ function beginProjection(
   });
 }
 
-/** A projection reads text; the usage is the wire's. */
 /**
  * A usage frame the cost rule settles keeps the wire's usage: a projection may reshape the frames of
  * a chunk, but it can neither drop the frame that carries the call's usage nor change its counts.
+ * A frame kept for the usage alone carries no text, so text the projection held back stays held.
  */
 function settledFrames(
   frames: readonly TUniversalMessage[],
@@ -200,10 +200,11 @@ function settledFrames(
   settles: boolean,
 ): readonly TUniversalMessage[] {
   if (!settles || !wire) return frames;
-  if (frames.length === 0) return [wire];
+  if (frames.length === 0) return [{ ...wire, content: '' } as TUniversalMessage];
   return [...frames.slice(0, -1), withWireUsage(wire, frames[frames.length - 1]!)];
 }
 
+/** A projection reads text; the usage is the wire's. */
 function withWireUsage(wire: TUniversalMessage, projected: TUniversalMessage): TUniversalMessage {
   const { usage: _projectedUsage, ...rest } = projected as unknown as Record<string, unknown>;
   const { usage } = wire as { usage?: unknown };
