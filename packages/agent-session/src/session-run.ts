@@ -109,7 +109,12 @@ export async function executeRun(
     ...(ephemeralSystemContext?.trim() ? [createSystemMessage(ephemeralSystemContext)] : []),
   ];
   ctx.contextTracker.updateFromHistory(ctx.agent.getHistory());
-  if (ctx.contextTracker.shouldAutoCompact([...ctx.agent.getHistory(), ...pendingMessages])) {
+  // A managed provider holds its own context and cannot be compacted, so the trigger stays off
+  // for it: tripping it would refuse every later turn while the context is still reported.
+  if (
+    !isManagedRunProvider(ctx.aiProvider) &&
+    ctx.contextTracker.shouldAutoCompact([...ctx.agent.getHistory(), ...pendingMessages])
+  ) {
     if (runOptions?.executionJournal) {
       await ctx.compact(abortSignal, hookTraceEnv, runOptions.executionJournal);
     } else {

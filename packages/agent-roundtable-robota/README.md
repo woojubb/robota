@@ -377,8 +377,8 @@ The bound each call is admitted with comes from the request about to be sent: th
 size of its messages, tools, response format and tool choice plus `requestOverheadTokens`, and the
 output is its output cap, both times `providerAttempts`. A token costs at least one byte, so the encoded
 size is a ceiling on billed input, while the overhead covers text the provider adds and the attempts cover
-a client that bills retries inside one call. Cache reads are part of input already, so a host prices
-input at the highest input rate it may be charged. When `providerAttempts` is greater than one, usage
+a client that bills retries inside one call. Cache reads and writes are part of input already, so a host
+prices input at the highest input rate it may be charged. When `providerAttempts` is greater than one, usage
 the provider attests settles as `partial`, not `reported`, because it may describe only one attempt: the
 bound stays counted until the host settles the call with `reconcileUsage`.
 

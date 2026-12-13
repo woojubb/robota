@@ -399,7 +399,7 @@ export class NativeConnection implements INativeTurnConnection {
         const error: unknown = host.settleFailure({
           kind: 'api-rejected',
           messageId: outcome.position.nativeMessageId,
-          ...(outcome.status === 400 ? {} : { status: outcome.status }),
+          status: outcome.status,
         });
         if (!(error instanceof Error))
           throw refusal(this.#setup.provider, 'the host did not accept the native API failure');

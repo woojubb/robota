@@ -13,7 +13,7 @@ npm environment. Use one release PR; do not create a separate version-bump PR or
    Generate versions with the repository command, never by hand. Open this branch's PR against main.
    Changesets may warn about the product's exact npm aliases; keep those pins until an explicit SDK upgrade.
    Reuse recorded source checks; run only checks needed by changed source. For a CLI release, record the
-   installed CLI's normal prompt and slash-command result with disposable HOME/product state.
+   installed CLI's normal prompt and its `/cost` result with disposable HOME/product state.
 2. Merge the release PR. A CLI version bump tags its exact main commit and starts native and desktop builds.
    For each changed public SDK package, create `sdk-<package directory>-<configured release prefix><package version>`
    at that same main commit. If only the app version changed, create
@@ -45,7 +45,8 @@ pending state, never an unbounded runner wait.
 
 Before tagging, check every prerequisite that could force a second pass: each package's trusted publisher
 (`npm view <package> _npmUser` names GitHub Actions), the npm login when a first publication is needed, the version
-plan read from `pnpm run version`, and installed-CLI acceptance on the release branch head. From the tags until the
+plan read from `pnpm run version`, for each package whose changesets remove or rename an export its
+`publish-packages.sh --dry-run`, and installed-CLI acceptance, both on the release branch head. From the tags until the
 last publish, main is frozen: no promotion or merge to main, because `publish.yml` requires the tag, the workflow
 SHA and main to be one commit; tell every session when the tags are pushed.
 

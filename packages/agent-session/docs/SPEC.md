@@ -148,7 +148,9 @@ round trip — a local round trip must be lossless.
   (default `0.835`), or `false` to disable it for an embedding runtime that manages compaction
   externally; it can be changed after construction and takes effect on the next `run()`. The
   window and summarization model follow the active model, while an explicit host context budget
-  and its automatic-compaction policy survive model changes.
+  and its automatic-compaction policy survive model changes. A managed provider holds its own
+  context and cannot be compacted, so the trigger does not run for it; its context state is still
+  reported, and the provider's own limit is the bound.
 - Compaction-event metadata carries one `trigger` value (`manual` by default for an explicit
   call, `auto` for auto-compaction) that flows unchanged into the hook system, the session log,
   and the caller's own callback — nothing along that path re-derives the trigger independently.

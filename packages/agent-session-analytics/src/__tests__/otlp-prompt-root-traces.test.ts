@@ -239,7 +239,7 @@ describe('content-free OTLP prompt root trace projection', () => {
       },
     });
     const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');
-    expect(result.callMetrics).toMatchObject({ invoked: 1, completeUsage: 1, inputTokens: 100, outputTokens: 50, estimatedCostUsd: 0.00075, exactPriceMatches: 1 });
+    expect(result.callMetrics).toMatchObject({ invoked: 1, completeUsage: 1, inputTokens: 100, outputTokens: 50, estimatedCostUsd: 0.00075 });
     expect(spans(result)[1]?.attributes).toContainEqual({ key: 'agent.provider.usage.input_tokens', value: { intValue: '100' } });
     expect(spans(result)[1]?.attributes).toContainEqual({ key: 'agent.provider.cost.usd.estimated', value: { doubleValue: 0.00075 } });
     expect(JSON.stringify(result.payload)).not.toMatch(/secret|priced-model|callId|modelId|providerId/);
@@ -270,7 +270,6 @@ describe('content-free OTLP prompt root trace projection', () => {
       billedCostUsd: valid ? billedCostUsd : 0,
       billedCalls: valid ? 1 : 0,
       unknownCost: valid ? 0 : 1,
-      exactPriceMatches: 0,
       estimatedCostUsd: 0,
     });
     const attributes = spans(result)[1]?.attributes ?? [];
@@ -296,14 +295,13 @@ describe('content-free OTLP prompt root trace projection', () => {
     });
     const cached = createOtlpPromptRootTraces([session], 'test-version', 'agent');
     expect(cached.callMetrics.estimatedCostUsd).toBeCloseTo(expected, 10);
-    expect(cached.callMetrics.exactPriceMatches).toBe(1);
 
     (session.history![1]!.data as Record<string, unknown>)['estimatedCostUsd'] = -1;
     const ignored = createOtlpPromptRootTraces([session], 'test-version', 'agent');
     expect(ignored.callMetrics).toMatchObject({ estimatedCostUsd: 0, unknownCost: 1 });
   });
 
-  it('exports recorded costs and preserves exact historical estimates without a provider', () => {
+  it('exports only recorded costs and counts a call without a recorded cost as unknown', () => {
     const session = record('session', [root()]);
     const providerCall = {
       traceId: TRACE_ID, parentSpanId: SPAN_ID,
@@ -325,10 +323,29 @@ describe('content-free OTLP prompt root trace projection', () => {
 
     const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');
     expect(result.callMetrics).toMatchObject({
-      estimatedCostUsd: 0.001, exactPriceMatches: 2, familyPriceMatches: 0, unknownCost: 2,
+      estimatedCostUsd: 0.00025, unknownCost: 3,
     });
     registerModelPrices({ id: 'gpt-4o', inputPerMillion: 100, outputPerMillion: 300 });
     expect(createOtlpPromptRootTraces([session], 'test-version', 'agent')).toEqual(result);
+  });
+
+  it('counts a complete call stored without a recorded cost as unknown cost and adds no estimate', () => {
+    const session = record('session', [root()]);
+    session.history!.push({
+      id: 'provider', timestamp: new Date('2026-09-24T00:01:00.000Z'), category: 'event',
+      type: 'provider-call-trace', data: {
+        traceId: TRACE_ID, parentSpanId: SPAN_ID, spanId: 'abcdef1234567890',
+        startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
+        outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
+        modelId: 'claude-sonnet-4-5', promptTokens: 100, completionTokens: 50, totalTokens: 150,
+      },
+    });
+    const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');
+    expect(result.callMetrics).toMatchObject({
+      invoked: 1, completeUsage: 1, estimatedCostUsd: 0, billedCostUsd: 0, unknownCost: 1,
+    });
+    const attributes = spans(result)[1]?.attributes ?? [];
+    expect(attributes.find(({ key }) => key === 'agent.provider.cost.usd.estimated')).toBeUndefined();
   });
 
   it('does not export cache or preflight refusals as provider calls or completion logs', () => {

@@ -16,6 +16,7 @@ import type {
   IManagedTurnInput,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
+import { CONSECUTIVE_BLOCK_LIMIT } from '../auto-mode-gate.js';
 import { AUTO_COMPACT_THRESHOLD } from '../context-window-tracker.js';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
@@ -997,7 +998,7 @@ describe('managed continuation binding', () => {
 });
 
 describe('refusals before native input', () => {
-  it('keeps the connection after automatic compaction is refused', async () => {
+  it('admits a turn past the automatic compaction threshold and still refuses compaction', async () => {
     const seen: IManagedTurnInput[] = [];
     const f = fixture(
       async (input) => {
@@ -1008,19 +1009,16 @@ describe('refusals before native input', () => {
       'live-process',
     );
     await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await expect(
-      f.session.runRecoverable('long '.repeat(400), { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
-      code: 'MANAGED_RUN_UNAVAILABLE',
-      message: expect.stringContaining(
-        'Managed execution is not available for provider managed-fixture: compaction would replace',
-      ),
-    });
-    expect(seen).toHaveLength(1);
-    await f.session.runRecoverable('third', { executionJournal: f.journal });
+    await f.session.runRecoverable('long '.repeat(400), { executionJournal: f.journal });
+    expect(seen).toHaveLength(2);
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
       revision: 1,
+    });
+    expect(f.session.getContextState().usedTokens).toBeGreaterThan(300);
+    await expect(f.session.compact()).rejects.toMatchObject({
+      code: 'MANAGED_RUN_UNAVAILABLE',
+      message: expect.stringContaining('compaction would replace'),
     });
   });
 
@@ -1144,6 +1142,32 @@ describe('managed helper isolation', () => {
       response: 'done',
     });
     expect(classify).toHaveBeenCalledTimes(1);
+    expect(f.effect).toHaveBeenCalledOnce();
+  });
+
+  it('resumes the paused classifier after an approval answered in place', async () => {
+    const classify = vi.fn(async () => undefined as never);
+    const handler = vi.fn(async () => true);
+    const f = fixture(
+      async (_input, host) => {
+        for (let index = 1; index <= CONSECUTIVE_BLOCK_LIMIT + 2; index += 1)
+          await host.execute(frame(`paused-frame-${index}`, [[`paused-call-${index}`, index]]));
+        return finalFrame('paused-final', 'done');
+      },
+      {
+        permissions: { allow: [], deny: [], ask: [] },
+        permissionClassifier: { classify } as never,
+        permissionClassifierFromHelper: true,
+        permissionHandler: handler,
+      },
+      undefined,
+      true,
+    );
+    f.session.setPermissionMode('auto');
+    await f.session.runRecoverable('go', { executionJournal: f.journal });
+    // The unusable answers pause the gate; the next call goes to the person, who approves in place.
+    expect(classify).toHaveBeenCalledTimes(CONSECUTIVE_BLOCK_LIMIT + 1);
+    expect(handler).toHaveBeenCalledOnce();
     expect(f.effect).toHaveBeenCalledOnce();
   });
 

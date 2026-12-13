@@ -105,7 +105,7 @@ lets, for example, every transport accept a session without depending on `agent-
 | `agent-provider/openai-compatible`           | The shared OpenAI-compatible protocol layer that `openai`, `deepseek`, `qwen` and `gemma` build on                                                              |
 | `agent-tools`                                | Tool factories (`createZodFunctionTool`, `createFunctionTool`) and the built-in tools                                                                           |
 | `agent-mcp`                                  | Model Context Protocol client: server definitions, activation, OAuth sign-in                                                                                    |
-| `agent-plugin`                               | Eight ready-made plugins (logging, usage, limits, webhooks, and more)                                                                                           |
+| `agent-plugin`                               | Seven ready-made plugins (logging, usage, webhooks, and more)                                                                                                   |
 | `agent-os`                                   | Node host primitives, one subpath each: rooted file access (`file-authority`), a nonblocking operation lock (`node-lock`), process-tree termination (`process`) |
 | `agent-keyring`                              | Key custody and public-key sealing for secure conversations (`node:crypto` only)                                                                                |
 | `agent-session-analytics`                    | Session-log timing and usage analysis, reports and OTLP export                                                                                                  |
@@ -253,7 +253,7 @@ checks and hooks, `ContextWindowTracker` tracks token usage and the auto-compact
 
 ## Plugins
 
-`agent-core` defines `AbstractPlugin`; `@robota-sdk/agent-plugin` provides eight implementations.
+`agent-core` defines `AbstractPlugin`; `@robota-sdk/agent-plugin` provides seven implementations.
 A plugin overrides the lifecycle hooks it cares about, such as `beforeRun`, `afterRun`,
 `beforeProviderCall`, `afterProviderCall` and `onError`. A failing hook is logged and does not fail
 the run. The hook list and examples are in [Building Agents](./building-agents.md#plugins).

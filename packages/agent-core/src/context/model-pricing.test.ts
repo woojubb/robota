@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MODEL_PRICES } from '../index.js';
+import * as core from '../index.js';
 
 const warn = vi.hoisted(() => vi.fn());
 vi.mock('../utils/logger', () => ({
@@ -9,7 +9,6 @@ vi.mock('../utils/logger', () => ({
 import {
   calculateModelCost,
   clearRegisteredModelPrices,
-  estimateBlendedCostPer1000,
   lookupModelPrice,
   registerModelPrices,
 } from './model-pricing.js';
@@ -55,7 +54,6 @@ describe('an unregistered model', () => {
     expect(lookupModelPrice('test-model')).toBeUndefined();
     expect(lookupModelPrice('constructor')).toBeUndefined();
     expect(calculateModelCost('test-model', 1_000, 1_000)).toBeUndefined();
-    expect(estimateBlendedCostPer1000('test-model')).toBeUndefined();
   });
 });
 
@@ -66,11 +64,8 @@ describe('a registered model', () => {
     expect(lookupModelPrice('test-model')).toEqual(PLAIN);
   });
 
-  it('exposes exact registrations through the older SDK export', () => {
-    expect(Object.hasOwn(MODEL_PRICES, PLAIN.id)).toBe(true);
-    expect(MODEL_PRICES[PLAIN.id]).toEqual(PLAIN);
-    clearRegisteredModelPrices();
-    expect(Object.hasOwn(MODEL_PRICES, PLAIN.id)).toBe(false);
+  it('is read only through the lookup: the entry exposes no price registry', () => {
+    expect(Object.hasOwn(core, 'MODEL_PRICES')).toBe(false);
   });
 
   it('computes input and output cost', () => {
@@ -92,11 +87,6 @@ describe('a registered model', () => {
       (100_001 / 1_000_000) * 0.5 + (10_000 / 1_000_000) * 2.5,
       8,
     );
-  });
-
-  it('blends at the base rates, ignoring the tier', () => {
-    expect(estimateBlendedCostPer1000('test-model')).toBeCloseTo(0.006, 10);
-    expect(estimateBlendedCostPer1000('tiered-model')).toBeCloseTo((0.1 + 0.5) / 2 / 1000, 10);
   });
 });
 

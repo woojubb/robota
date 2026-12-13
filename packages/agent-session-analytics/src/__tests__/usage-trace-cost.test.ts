@@ -136,8 +136,7 @@ describe('analytics stays a pure read-model (no cap enforcement)', () => {
   it('the reducer source imports no runtime plugin and enforces no budget (placement)', () => {
     const source = readFileSync(new URL('../usage.ts', import.meta.url), 'utf8');
     expect(source).not.toContain('@robota-sdk/agent-plugin');
-    // no enforcement authority here — the cap lives in LimitsPlugin, not this reducer
-    expect(source.toLowerCase()).not.toContain('limitsplugin');
+    // no enforcement authority here: this reducer only reads recorded cost
     expect(source).not.toMatch(/throw new .*budget/i);
   });
 });

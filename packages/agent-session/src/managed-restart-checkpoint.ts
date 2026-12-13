@@ -99,10 +99,10 @@ export function isManagedRestartCheckpoint(
   if (outcome !== undefined && outcome !== 'settled-failure' && outcome !== 'interrupted')
     return false;
   return (
+    value.version === 2 &&
     (outcome === undefined
       ? Object.keys(value).length === 11 && !Object.hasOwn(value, 'outcome')
-      : value.version === 2 && Object.keys(value).length === 12) &&
-    (value.version === 1 || value.version === 2) &&
+      : Object.keys(value).length === 12) &&
     value.executionId === executionId &&
     typeof value.cwd === 'string' &&
     typeof value.provider === 'string' &&
@@ -250,7 +250,6 @@ export async function loadManagedRestartCheckpoint(input: {
     !isManagedRestartCheckpoint(checkpoint, executionId, snapshot.id) ||
     seal.reason !== managedRestartSealReason(checkpoint) ||
     checkpoint.outcome !== outcome ||
-    checkpoint.version !== 2 ||
     checkpoint.cwd !== snapshot.cwd ||
     checkpoint.provider !== provider.name ||
     checkpoint.providerVersion !== provider.version ||

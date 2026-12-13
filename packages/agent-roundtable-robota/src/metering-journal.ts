@@ -35,9 +35,11 @@ function usageTokens(
   const input = roundedTokenCount(usage.inputTokens);
   const output = roundedTokenCount(usage.outputTokens);
   const cacheRead = roundedTokenCount(usage.cacheReadTokens);
+  const cacheWrite = roundedTokenCount(usage.cacheWriteTokens);
   if (input !== undefined) tokens.input = input;
   if (output !== undefined) tokens.output = output;
   if (cacheRead !== undefined) tokens.cacheRead = cacheRead;
+  if (cacheWrite !== undefined) tokens.cacheWrite = cacheWrite;
   return Object.keys(tokens).length > 0 ? tokens : undefined;
 }
 

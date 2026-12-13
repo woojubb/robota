@@ -283,7 +283,7 @@ agent-cli             ← the reference host
 
 - Built-in tools (Shell, Read, Edit, …): `@robota-sdk/agent-tools/node`; the default tool set:
   `@robota-sdk/agent-tools/defaults`
-- Ready-made plugins (logging, usage, limits, …): `@robota-sdk/agent-plugin`
+- Ready-made plugins (logging, usage, webhooks, …): `@robota-sdk/agent-plugin`
 - MCP servers and tools: `@robota-sdk/agent-mcp`
 - Sessions with permissions, hooks and compaction: `@robota-sdk/agent-session`
 

@@ -330,6 +330,32 @@ describe('a managed turn through the durable journal', () => {
         },
       }),
     ).rejects.toMatchObject({ code: 'sealed' });
+
+    const written = JSON.parse(readFileSync(sealPath, 'utf8')) as Record<string, unknown>;
+    expect(isManagedRestartCheckpoint(saved!.managedCheckpoint, executionId, SESSION_ID)).toBe(
+      true,
+    );
+    expect(
+      isManagedRestartCheckpoint(
+        { ...saved!.managedCheckpoint, version: 1 },
+        executionId,
+        SESSION_ID,
+      ),
+    ).toBe(false);
+    writeFileSync(
+      sealPath,
+      JSON.stringify({
+        ...written,
+        managedCheckpoint: { ...saved!.managedCheckpoint, version: 1 },
+      }),
+    );
+    const staleStore = new NodeExecutionJournalStore(baseDir, { sealing: 'plain' }).forSession(
+      SESSION_ID,
+    );
+    await expect(staleStore.sealOf(executionId)).rejects.toMatchObject({
+      code: 'corrupt-record',
+      message: 'The execution seal is unreadable',
+    });
   });
 
   it('creates and loads a restart position over frames that record their own usage', async () => {
@@ -555,7 +581,11 @@ describe('a managed turn through the durable journal', () => {
       async (input, host) => {
         if (input.binding.revision === 0) {
           if (!host.settleFailure) throw new Error('Host does not accept terminal failures');
-          throw host.settleFailure({ kind: 'api-rejected', messageId: position.nativeMessageId });
+          throw host.settleFailure({
+            kind: 'api-rejected',
+            messageId: position.nativeMessageId,
+            status: 400,
+          });
         }
         return continuation(input);
       },
@@ -650,7 +680,7 @@ describe('a managed turn through the durable journal', () => {
       async (_input, host) => {
         await host.execute(frame('frame-1', 'call-1', 1));
         if (!host.settleFailure) throw new Error('Host does not accept terminal failures');
-        throw host.settleFailure({ kind: 'api-rejected', messageId: 'native-error' });
+        throw host.settleFailure({ kind: 'api-rejected', messageId: 'native-error', status: 400 });
       },
       { checkpointHistory: () => undefined },
       { continuation: 'live-process', restartFromCheckpoint: true, captureRestartPosition },

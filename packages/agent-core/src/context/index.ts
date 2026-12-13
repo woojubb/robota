@@ -27,10 +27,8 @@ export {
 // Model pricing registry
 export type { IModelPrice, IModelPriceDefinition, IModelRates, IPromptCacheUsage } from './model-pricing.js';
 export {
-  MODEL_PRICES,
   registerModelPrices,
   clearRegisteredModelPrices,
   lookupModelPrice,
   calculateModelCost,
-  estimateBlendedCostPer1000,
 } from './model-pricing.js';

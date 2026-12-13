@@ -13,21 +13,20 @@ description: Observe and extend a Robota agent with runtime plugins, use the rea
 | **CLI plugin**     | A folder of skills, commands, agent definitions, hooks and MCP declarations                | The `__PRODUCT_CLI_NAME__` CLI, installed from a marketplace |
 
 Runtime plugins are for cross-cutting concerns in code you write: logging, usage and cost tracking,
-limits, notifications, audit trails. CLI plugins extend the `__PRODUCT_CLI_NAME__` assistant for its users. The
+notifications, audit trails. CLI plugins extend the `__PRODUCT_CLI_NAME__` assistant for its users. The
 rest of this page covers runtime plugins first, then CLI plugins.
 
 ---
 
 ## Ready-made runtime plugins
 
-`@robota-sdk/agent-plugin` ships eight plugins for the `Robota` class:
+`@robota-sdk/agent-plugin` ships seven plugins for the `Robota` class:
 
 | Plugin class                | Concern                                          |
 | --------------------------- | ------------------------------------------------ |
 | `ConversationHistoryPlugin` | Persist and restore conversation history         |
 | `ErrorHandlingPlugin`       | Error classification, retries and recovery stats |
 | `ExecutionAnalyticsPlugin`  | Per-execution analytics                          |
-| `LimitsPlugin`              | Token, request and cost limits                   |
 | `LoggingPlugin`             | Structured logging of agent activity             |
 | `PerformancePlugin`         | Timing and performance metrics                   |
 | `UsagePlugin`               | Token usage accounting                           |
@@ -41,7 +40,7 @@ Plugins are passed to the `Robota` constructor in its `plugins` array:
 
 ```typescript
 import { ConversationAgent, type IAIProvider } from '@robota-sdk/agent-core';
-import { LimitsPlugin, LoggingPlugin, UsagePlugin } from '@robota-sdk/agent-plugin';
+import { LoggingPlugin, UsagePlugin } from '@robota-sdk/agent-plugin';
 
 declare const provider: IAIProvider;
 
@@ -49,16 +48,12 @@ const agent = new ConversationAgent({
   name: 'my-agent',
   aiProviders: [provider],
   defaultModel: { provider: 'anthropic', model: 'claude-sonnet-4-6' },
-  plugins: [
-    new LoggingPlugin({ strategy: 'console' }),
-    new UsagePlugin({ strategy: 'memory' }),
-    new LimitsPlugin({ strategy: 'token-bucket', maxTokens: 100_000 }),
-  ],
+  plugins: [new LoggingPlugin({ strategy: 'console' }), new UsagePlugin({ strategy: 'memory' })],
 });
 ```
 
 Each plugin's options type is exported next to it (`ILoggingPluginOptions`, `IUsagePluginOptions`,
-`ILimitsPluginOptions`, `IWebhookPluginOptions` and so on), and most take a `strategy` that selects
+`IWebhookPluginOptions` and so on), and most take a `strategy` that selects
 where data goes (for example `'console' | 'file' | 'remote' | 'silent'` for logging). See the
 [agent-plugin SPEC](../../packages/agent-plugin/docs/SPEC.md) for each plugin's contract.
 

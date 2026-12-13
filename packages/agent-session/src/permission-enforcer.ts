@@ -494,7 +494,8 @@ export class PermissionEnforcer {
     // A hook's `ask` reaches a person whatever the mode or a remembered consent would allow, since
     // the hook asks again on every call.
     if (scope.hookDecision === 'ask') {
-      return this.promptForApproval(toolName, toolArgs, signal, interaction, true, scope);
+      return (await this.promptForApproval(toolName, toolArgs, signal, interaction, true, scope))
+        .allowed;
     }
     if (decision === 'auto') return true;
 
@@ -517,7 +518,8 @@ export class PermissionEnforcer {
     // A hook's `allow` answers the person's prompt, not the classifier and not an ask that must
     // reach a person.
     if (scope.hookDecision === 'allow' && !fresh && policy?.askAll !== true) return true;
-    return this.promptForApproval(toolName, toolArgs, signal, interaction, fresh, scope);
+    return (await this.promptForApproval(toolName, toolArgs, signal, interaction, fresh, scope))
+      .allowed;
   }
 
   private async decideInAutoMode(
@@ -537,7 +539,7 @@ export class PermissionEnforcer {
       return true;
     }
     if (gate.isPaused()) {
-      const allowed = await this.promptForApproval(
+      const answer = await this.promptForApproval(
         toolName,
         toolArgs,
         signal,
@@ -545,9 +547,9 @@ export class PermissionEnforcer {
         true,
         scope,
       );
-      if (allowed && !this.checkpointedApprovals && !hasCheckpointedApproval(scope.continuation))
-        gate.resume();
-      return allowed;
+      // Only a person answering now ends the pause; a saved answer replayed on resume does not.
+      if (answer.allowed && answer.answeredLive) gate.resume();
+      return answer.allowed;
     }
     const judgement = await gate.judge({ toolName, toolArgs, cwd: this.cwd }, signal);
     if (signal?.aborted === true) return false;
@@ -563,7 +565,9 @@ export class PermissionEnforcer {
   /**
    * The human-approval path: session-scoped allow list → custom handler → injected approval fn → fail-closed
    * deny. Every `approve` decision comes here, whoever the caller, so every ask fails closed identically
-   * when no approver is attached (e.g. a detached background task).
+   * when no approver is attached (e.g. a detached background task). `answeredLive` says whether a
+   * person was asked now rather than a saved answer replayed; only such an answer is remembered as
+   * consent or ends a classifier pause.
    */
   private async promptForApproval(
     toolName: string,
@@ -572,12 +576,13 @@ export class PermissionEnforcer {
     interaction: IToolExecutionContext['permissionInteraction'] = 'interactive',
     fresh = false,
     { continuation, executionId }: IDecisionScope = {},
-  ): Promise<boolean> {
+  ): Promise<{ allowed: boolean; answeredLive: boolean }> {
     const alreadyAllowed =
       !fresh && matchesAnyPattern(toolName, toolArgs, [...this.sessionAllowedTools]);
     const consentScope = consentScopeFor(toolName, toolArgs);
     if ((this.checkpointedApprovals && !alreadyAllowed) || hasCheckpointedApproval(continuation)) {
-      if (signal?.aborted || interaction !== 'interactive') return false;
+      if (signal?.aborted || interaction !== 'interactive')
+        return { allowed: false, answeredLive: false };
       let answerInPlace: TApprovalOutcome | undefined;
       const allowed = await checkpointedApproval(
         {
@@ -609,10 +614,10 @@ export class PermissionEnforcer {
       if (answerInPlace !== undefined) {
         signal?.throwIfAborted();
         this.rememberApproval(consentScope, fresh, answerInPlace);
-      } else if (allowed !== true) {
-        this.denials.record(toolName, toolArgs, 'user');
+        return { allowed: allowed === true, answeredLive: true };
       }
-      return allowed === true;
+      if (allowed !== true) this.denials.record(toolName, toolArgs, 'user');
+      return { allowed: allowed === true, answeredLive: false };
     }
     const outcome = await this.askPerson(
       toolName,
@@ -623,7 +628,7 @@ export class PermissionEnforcer {
       executionId,
     );
     this.rememberApproval(consentScope, fresh, outcome);
-    return outcome.allowed;
+    return { allowed: outcome.allowed, answeredLive: true };
   }
 
   /**

@@ -196,7 +196,7 @@ describe('a positively identified native API rejection', () => {
       expect(settleFailure).toHaveBeenCalledExactlyOnceWith({
         kind: 'api-rejected',
         messageId: failureId,
-        ...(status === 400 ? {} : { status }),
+        status,
       });
       await vi.waitFor(() => expect(acknowledged).toHaveBeenCalledOnce());
       await expect(

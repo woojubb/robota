@@ -137,23 +137,3 @@ export interface ILocalExecutorConfig {
   enableLogging?: boolean;
 }
 
-/**
- * Configuration options for a remote executor.
- *
- * @deprecated ConversationAgent ships no remote executor, so nothing reads this type. It stays exported only
- * so existing imports keep compiling; describe your own executor's options instead.
- */
-export interface IRemoteExecutorConfig {
-  /** Remote server URL */
-  serverUrl: string;
-  /** User authentication token */
-  userApiKey: string;
-  /** Timeout for HTTP requests in milliseconds */
-  timeout?: number;
-  /** Maximum number of retry attempts */
-  maxRetries?: number;
-  /** Whether to enable WebSocket for streaming */
-  enableWebSocket?: boolean;
-  /** Custom headers to include in requests */
-  headers?: Record<string, string>;
-}

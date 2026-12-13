@@ -3,7 +3,7 @@
 ## Purpose
 
 Owns the official plugin implementations for the Robota SDK: history persistence, logging,
-usage/cost tracking, rate limiting, error handling, execution analytics, performance monitoring,
+usage/cost tracking, error handling, execution analytics, performance monitoring,
 and webhook notifications. Each plugin extends `AbstractPlugin` from `agent-core` and encapsulates a
 single cross-cutting concern. This package does not own the plugin host, the event
 bus, or any provider or tool infrastructure — those, and hook dispatch on a real turn, belong to
@@ -18,6 +18,9 @@ bus, or any provider or tool infrastructure — those, and hook dispatch on a re
   tree-shakeable so an unused plugin is excluded from a consumer's bundle.
 - Does not perform provider calls or tool execution (owned by the `agent-core` execution loop), and
   does not own session/conversation runtime state (owned by `agent-session`).
+- Does not enforce limits or budgets. A plugin's hooks are advisory and cannot refuse work, so a
+  limit placed in one could not stop anything; spend is admitted where a call is recorded in the
+  execution journal.
 
 ## Contract Guarantees
 
@@ -30,9 +33,7 @@ bus, or any provider or tool infrastructure — those, and hook dispatch on a re
 - `PerformancePlugin`'s monitoring-strategy type includes values with no backing implementation
   (only `memory` is implemented); selecting any other throws a `ConfigurationError` at construction
   rather than accepting metrics it cannot keep.
-- `LimitsPlugin` exposes a rate limiter (tokens/requests/cost) and an orthogonal per-run
-  cumulative cost budget, tracked independently and reset independently of each other.
-- Storage and rate-limiting behavior is injected via option objects rather than requiring
+- Storage behavior is injected via option objects rather than requiring
   subclassing, so a consumer supplies a custom backend without extending plugin internals.
 - `WebhookPlugin` signs outgoing payloads (HMAC) using a browser-compatible signing library kept
   isolated to the webhook submodule — no other plugin depends on it.
@@ -43,7 +44,7 @@ bus, or any provider or tool infrastructure — those, and hook dispatch on a re
 
 ## Design Decisions
 
-- **Strategy pattern for storage/rate-limiting.** Injected via option objects rather than
+- **Strategy pattern for storage.** Injected via option objects rather than
   subclassing, so a custom backend (e.g. a consumer's own database or remote store) is a plain
   implementation of the relevant storage interface, not a subclass of plugin internals.
 - **Facade for multi-component plugins.** `WebhookPlugin` and `ErrorHandlingPlugin` coordinate

@@ -109,6 +109,29 @@ describe('meterJournal (non-recoverable)', () => {
     ]);
   });
 
+  it('records the prompt-cache read and write a model-response reports', async () => {
+    const svc = services();
+    const inner: IExecutionJournal = { append: vi.fn(async () => {}) };
+    const metered = meterJournal(inner, svc);
+    await metered.append({
+      ...modelIdentity(),
+      kind: 'model-response',
+      response: response({
+        metadata: {
+          usageProvenance: 'complete',
+          inputTokens: 100,
+          outputTokens: 5,
+          cacheReadTokens: 60,
+          cacheWriteTokens: 30,
+        },
+      }),
+    });
+    expect(svc.recorded[0]).toMatchObject({
+      provenance: 'reported',
+      tokens: { input: 100, output: 5, cacheRead: 60, cacheWrite: 30 },
+    });
+  });
+
   it('records unknown usage, with no token fields, on a model-failure', async () => {
     const svc = services();
     const inner: IExecutionJournal = { append: vi.fn(async () => {}) };
