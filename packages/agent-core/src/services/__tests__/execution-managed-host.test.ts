@@ -4,13 +4,19 @@ import type { TAgentExecutionConfig } from '../../interfaces/agent';
 import type { TExecutionJournalRecord } from '../../interfaces/execution-journal';
 import type {
   IManagedRunProvider,
+  IManagedTurnHost,
   TManagedToolBatch,
-  TManagedTurnResult,
 } from '../../interfaces/managed-provider';
 import type { TUniversalMessage } from '../../interfaces/messages';
 import type { IToolSchema } from '../../interfaces/tool-schema';
 import { assertManagedRunPreflight } from '../execution-managed-run';
 import { ConversationStore } from '../../managers/conversation-store';
+import {
+  createScriptedManagedProvider,
+  managedFinalReply,
+  managedToolFrame as frame,
+  managedTurnInput,
+} from '../../testing';
 import { Tools } from '../../managers/tool-manager';
 import { SilentLogger } from '../../utils/logger';
 import { ExecutionEventEmitter } from '../execution-event-emitter';
@@ -23,20 +29,15 @@ const schema: IToolSchema = {
   parameters: { type: 'object', properties: { value: { type: 'number' } } },
 };
 
-function frame(id: string, calls: Array<[string, number]>): TManagedToolBatch {
-  return {
-    id,
-    role: 'assistant',
-    content: '',
-    timestamp: new Date('2026-01-01T00:00:01.000Z'),
-    state: 'complete',
-    toolCalls: calls.map(([callId, value]) => ({
-      id: callId,
-      type: 'function' as const,
-      function: { name: 'act', arguments: JSON.stringify({ value }) },
-    })) as TManagedToolBatch['toolCalls'],
-  };
-}
+const runWith = (
+  { run }: IManagedRunProvider,
+  f: { controller: AbortController; execute: IManagedTurnHost['execute'] },
+) =>
+  run(managedTurnInput({ tools: [schema] }), {
+    signal: f.controller.signal,
+    emit: async () => {},
+    execute: f.execute,
+  });
 
 function fixture(options?: {
   maxRounds?: number;
@@ -126,53 +127,30 @@ function fixture(options?: {
 describe('managed host tool boundary', () => {
   it('runs a scripted provider through two complete frames and returns only durable receipts', async () => {
     const f = fixture();
-    const provider: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed-provider',
-      version: 'fixture',
-      validateConfig: () => true,
-      run: async (_input, host): Promise<TManagedTurnResult> => {
-        const first = await host.execute(
-          frame('frame-one', [
-            ['call-one', 1],
-            ['call-two', 2],
-          ]),
-        );
-        expect(first.map((receipt) => receipt.result.result)).toEqual(['effect:1', 'effect:2']);
-        expect(f.records.filter((record) => record.kind === 'tool-result')).toHaveLength(2);
-        const second = await host.execute(
-          frame('frame-two', [
-            ['call-three', 3],
-            ['call-four', 4],
-          ]),
-        );
-        expect(second.map((receipt) => receipt.result.result)).toEqual(['effect:3', 'effect:4']);
-        return {
-          id: 'final-answer',
-          role: 'assistant',
-          content: 'done',
-          timestamp: new Date('2026-01-01T00:00:02.000Z'),
-          state: 'complete',
-        };
-      },
-    };
-    const result = await provider.run(
-      {
-        messages: [],
-        tools: [schema],
-        model: 'managed-model',
-        options: {},
-        binding: {
-          version: 1,
-          sessionId: 'session',
-          connectionId: 'connection',
-          revision: 0,
-          actionFrontier: [],
-          frameIds: [],
+    const { provider } = createScriptedManagedProvider(
+      [
+        async (_input, host) => {
+          const first = await host.execute(
+            frame('frame-one', [
+              ['call-one', 1],
+              ['call-two', 2],
+            ]),
+          );
+          expect(first.map((receipt) => receipt.result.result)).toEqual(['effect:1', 'effect:2']);
+          expect(f.records.filter((record) => record.kind === 'tool-result')).toHaveLength(2);
+          const second = await host.execute(
+            frame('frame-two', [
+              ['call-three', 3],
+              ['call-four', 4],
+            ]),
+          );
+          expect(second.map((receipt) => receipt.result.result)).toEqual(['effect:3', 'effect:4']);
+          return managedFinalReply('final-answer');
         },
-      },
-      { signal: f.controller.signal, emit: async () => {}, execute: f.execute },
+      ],
+      { name: 'managed-provider' },
     );
+    const result = await runWith(provider, f);
     expect(result.content).toBe('done');
     f.assertHealthy();
     expect(f.effects).toHaveBeenCalledTimes(4);
@@ -425,43 +403,17 @@ describe('managed host tool boundary', () => {
       if (record.kind === 'tool-result') throw new Error('storage unavailable');
       await append(record);
     });
-    const provider: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed-provider',
-      version: 'fixture',
-      validateConfig: () => true,
-      run: async (_input, host) => {
+    const { provider } = createScriptedManagedProvider([
+      async (_input, host) => {
         try {
           await host.execute(frame('frame-one', [['call-one', 1]]));
         } catch {
           // A native runtime may still report a final success after the host callback failed.
         }
-        return {
-          id: 'false-success',
-          role: 'assistant',
-          content: 'done',
-          timestamp: new Date('2026-01-01T00:00:02.000Z'),
-          state: 'complete',
-        };
+        return managedFinalReply('false-success');
       },
-    };
-    const reported = await provider.run(
-      {
-        messages: [],
-        tools: [schema],
-        model: 'managed-model',
-        options: {},
-        binding: {
-          version: 1,
-          sessionId: 'session',
-          connectionId: 'connection',
-          revision: 0,
-          actionFrontier: [],
-          frameIds: [],
-        },
-      },
-      { signal: f.controller.signal, emit: async () => {}, execute: f.execute },
-    );
+    ]);
+    const reported = await runWith(provider, f);
     expect(reported.content).toBe('done');
     expect(() => f.assertHealthy()).toThrow(/Execution journal failed at tool-result/);
   });
@@ -558,14 +510,7 @@ describe('managed continuation identity', () => {
           sessionId: 'session',
           signal: controller.signal,
           managedTurn: {
-            binding: {
-              version: 1,
-              sessionId: bindingSessionId,
-              connectionId: 'connection',
-              revision: 0,
-              actionFrontier: [],
-              frameIds: [],
-            },
+            binding: { ...managedTurnInput().binding, sessionId: bindingSessionId },
             assertActive: () => {},
             beforeNativeInput: () => {},
             assertHistory: () => {},

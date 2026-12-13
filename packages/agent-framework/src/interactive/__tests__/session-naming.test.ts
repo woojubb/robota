@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { generateSessionName } from '../session-naming.js';
 import koreanText from '../../__tests__/__fixtures__/korean-text.json';
-import type { IAIProvider, IManagedRunProvider } from '@robota-sdk/agent-core';
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
+import type { IAIProvider } from '@robota-sdk/agent-core';
 
 function makeProvider(responseContent: string): IAIProvider {
   return {
@@ -15,18 +16,11 @@ function makeProvider(responseContent: string): IAIProvider {
 
 describe('generateSessionName', () => {
   it('visibly refuses a managed provider rather than starting another run for naming', async () => {
-    const run = vi.fn<IManagedRunProvider['run']>();
-    const provider: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed',
-      version: 'test',
-      run,
-      validateConfig: () => true,
-    };
+    const { provider, runs } = createScriptedManagedProvider([], { name: 'managed' });
     await expect(generateSessionName(provider, 'first message')).rejects.toMatchObject({
       code: 'MANAGED_RUN_UNAVAILABLE',
     });
-    expect(run).not.toHaveBeenCalled();
+    expect(runs).toHaveLength(0);
   });
   it('returns sanitized name from provider response', async () => {
     const provider = makeProvider('refactor-auth-middleware');

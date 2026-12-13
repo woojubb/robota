@@ -11,7 +11,12 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FunctionTool } from '@robota-sdk/agent-core';
-import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import {
+  createScriptedManagedProvider,
+  createScriptedProvider,
+  managedFinalReply,
+  managedToolFrame,
+} from '@robota-sdk/agent-core/testing';
 import type {
   IManagedConnectionBinding,
   IManagedRunProvider,
@@ -48,16 +53,7 @@ afterEach(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
-function frame(): TManagedToolBatch {
-  return {
-    id: 'frame-1',
-    role: 'assistant',
-    content: '',
-    state: 'complete',
-    timestamp: new Date(),
-    toolCalls: [{ id: 'call-1', type: 'function', function: { name: 'Act', arguments: '{}' } }],
-  } as TManagedToolBatch;
-}
+const frame = () => managedToolFrame('frame-1', [['call-1']], 'Act');
 
 function managedProvider(
   options: {
@@ -67,33 +63,26 @@ function managedProvider(
   } = {},
 ) {
   const effect = vi.fn(async () => 'effect');
-  const provider: IManagedRunProvider = {
-    kind: 'managed-run',
-    name: 'managed-fixture',
-    version: 'fixture',
-    validateConfig: () => true,
-    ...(options.restart
-      ? {
-          continuation: 'live-process' as const,
-          restartFromCheckpoint: true as const,
-          captureRestartPosition: (binding: IManagedConnectionBinding) => ({
-            nativeSessionId: 'native-conversation',
-            nativeMessageId: `native-frame-${binding.revision}`,
-          }),
-        }
-      : {}),
-    run: vi.fn(async (input, host) => {
-      options.beforeRun?.(input);
-      if (options.frames) await host.execute(frame());
-      return {
-        id: `final-${input.options.executionId}`,
-        role: 'assistant' as const,
-        content: 'managed answer',
-        timestamp: new Date(),
-        state: 'complete' as const,
-      };
-    }),
-  };
+  const { provider } = createScriptedManagedProvider(
+    [
+      (input) => options.beforeRun?.(input),
+      ...(options.frames ? [{ execute: frame() }] : []),
+      (input) => managedFinalReply(`final-${input.options.executionId}`, 'managed answer'),
+    ],
+    {
+      name: 'managed-fixture',
+      version: 'fixture',
+      ...(options.restart && {
+        continuation: 'live-process' as const,
+        restartFromCheckpoint: true as const,
+        captureRestartPosition: (binding: IManagedConnectionBinding) => ({
+          nativeSessionId: 'native-conversation',
+          nativeMessageId: `native-frame-${binding.revision}`,
+        }),
+      }),
+    },
+  );
+  vi.spyOn(provider, 'run');
   const tool = new FunctionTool(
     { name: 'Act', description: 'Fixture', parameters: { type: 'object', properties: {} } },
     effect,

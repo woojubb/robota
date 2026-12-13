@@ -18,6 +18,11 @@ import type {
   TManagedTurnResult,
 } from '@robota-sdk/agent-core';
 
+import {
+  createScriptedManagedProvider,
+  managedFinalReply,
+  managedToolFrame,
+} from '@robota-sdk/agent-core/testing';
 import { abandonUnresolvedExecutions, runJournaledTurn } from '../managed-turn-journal.js';
 import {
   isManagedRestartCheckpoint,
@@ -42,32 +47,9 @@ afterEach(async () => {
   rmSync(baseDir, { recursive: true, force: true });
 });
 
-function frame(id: string, callId: string, value: number): TManagedToolBatch {
-  return {
-    id,
-    role: 'assistant',
-    content: '',
-    state: 'complete',
-    timestamp: new Date(),
-    toolCalls: [
-      {
-        id: callId,
-        type: 'function' as const,
-        function: { name: 'act', arguments: JSON.stringify({ value }) },
-      },
-    ],
-  } as TManagedToolBatch;
-}
-
-function answer(content: string): TManagedTurnResult {
-  return {
-    id: `final-${content}`,
-    role: 'assistant',
-    content,
-    timestamp: new Date(),
-    state: 'complete',
-  };
-}
+const frame = (id: string, callId: string, value: number) =>
+  managedToolFrame(id, [[callId, value]]);
+const answer = (content: string) => managedFinalReply(`final-${content}`, content);
 
 /** A process: a fresh Session and a fresh store instance over the same directory. */
 function process_(
@@ -92,14 +74,12 @@ function process_(
     >
   > = {},
 ) {
-  const provider: IManagedRunProvider = {
-    kind: 'managed-run',
+  const { provider } = createScriptedManagedProvider([run], {
     name: 'managed-fixture',
     version: 'fixture',
-    validateConfig: () => true,
-    run: vi.fn(run),
     ...managed,
-  };
+  });
+  vi.spyOn(provider, 'run');
   const effect = vi.fn(async (value: number) => `effect:${value}`);
   const session = new Session({
     cwd: '/tmp',

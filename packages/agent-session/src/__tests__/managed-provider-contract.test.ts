@@ -1,20 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
-import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import {
+  createScriptedManagedProvider,
+  createScriptedProvider,
+} from '@robota-sdk/agent-core/testing';
 import { FunctionTool } from '@robota-sdk/agent-core';
-import type { IManagedRunProvider } from '@robota-sdk/agent-core';
 import type { ISessionOptions } from '../session-types.js';
+
+const terminal: ISessionOptions['terminal'] = {
+  write: vi.fn(),
+  writeLine: vi.fn(),
+  writeMarkdown: vi.fn(),
+  writeError: vi.fn(),
+  prompt: vi.fn(async () => ''),
+  select: vi.fn(async () => 0),
+  spinner: vi.fn(() => ({ stop: vi.fn(), update: vi.fn() })),
+};
 
 describe('managed provider session boundary', () => {
   it('keeps the admitted provider while a turn is in flight', async () => {
-    const managed: IManagedRunProvider = {
-      kind: 'managed-run',
+    const { provider: managed, runs } = createScriptedManagedProvider([], {
       name: 'managed-test',
-      version: 'test',
-      run: vi.fn(),
-      validateConfig: () => true,
-    };
+    });
     const step = createScriptedProvider([{ text: 'completed' }]);
     const hook = vi.fn(async () => ({
       outcome: 'allow' as const,
@@ -37,15 +45,7 @@ describe('managed provider session boundary', () => {
         }
         return tools;
       },
-      terminal: {
-        write: vi.fn(),
-        writeLine: vi.fn(),
-        writeMarkdown: vi.fn(),
-        writeError: vi.fn(),
-        prompt: vi.fn(async () => ''),
-        select: vi.fn(async () => 0),
-        spinner: vi.fn(() => ({ stop: vi.fn(), update: vi.fn() })),
-      },
+      terminal,
     };
     expect(options.provider.supportsTools()).toBe(true);
     const session = new Session(options);
@@ -54,7 +54,7 @@ describe('managed provider session boundary', () => {
       expect(() => session.swapProvider(managed, 'test-model')).toThrow(SessionBusyError);
       await expect(turn).resolves.toBe('completed');
       expect(hook).toHaveBeenCalledOnce();
-      expect(managed.run).not.toHaveBeenCalled();
+      expect(runs).toHaveLength(0);
       expect(session.getProvider()).toBe(step.provider);
       session.swapProvider(managed, 'test-model');
       await expect(session.run('later')).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
@@ -73,14 +73,7 @@ describe('managed provider session boundary', () => {
   });
 
   it('refuses a turn and a helper compaction without invoking the provider or changing history', async () => {
-    const run = vi.fn<IManagedRunProvider['run']>();
-    const provider: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed-test',
-      version: 'test',
-      run,
-      validateConfig: () => true,
-    };
+    const { provider, runs } = createScriptedManagedProvider([], { name: 'managed-test' });
     const hook = vi.fn(async () => ({
       outcome: 'allow' as const,
       source: 'command' as const,
@@ -97,15 +90,7 @@ describe('managed provider session boundary', () => {
         UserPromptSubmit: [{ matcher: '', hooks: [{ type: 'command', command: 'test' }] }],
         PreCompact: [{ matcher: '', hooks: [{ type: 'command', command: 'test' }] }],
       },
-      terminal: {
-        write: vi.fn(),
-        writeLine: vi.fn(),
-        writeMarkdown: vi.fn(),
-        writeError: vi.fn(),
-        prompt: vi.fn(async () => ''),
-        select: vi.fn(async () => 0),
-        spinner: vi.fn(() => ({ stop: vi.fn(), update: vi.fn() })),
-      },
+      terminal,
     });
     session.injectRawMessage({
       id: 'existing',
@@ -121,7 +106,7 @@ describe('managed provider session boundary', () => {
       await expect(session.run('hello')).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
       await expect(session.compact()).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
       expect(session.getHistory()).toEqual(before);
-      expect(run).not.toHaveBeenCalled();
+      expect(runs).toHaveLength(0);
       expect(hook).not.toHaveBeenCalled();
     } finally {
       await session.shutdown();
