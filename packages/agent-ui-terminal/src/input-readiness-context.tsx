@@ -15,10 +15,10 @@
  * listeners, and never earlier: a release in a layout cleanup would let the first key through to the
  * listeners of the frame before.
  *
- * The release relies on React running a passive pass after every layout cleanup. A Suspense boundary
- * that hides content it already showed, or a hidden Activity, runs the layout cleanup and keeps the
- * passive effect, so a key listener under one would hold keys until Ctrl+C. No key listener may sit
- * under either.
+ * The release relies on React running this passive cleanup after every layout cleanup. A Suspense
+ * boundary that hides content it already showed runs the layout cleanup but keeps the passive effect,
+ * so a key listener under one would hold keys until Ctrl+C. No key listener may sit under such a
+ * boundary.
  */
 
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef } from 'react';
