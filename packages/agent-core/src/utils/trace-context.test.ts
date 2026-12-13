@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { randomId } from './random-id';
 import {
   buildTraceparent,
+  isOpaqueTelemetryId,
+  isTelemetryLabel,
   outboundTraceContextFor,
   providerCallSpanId,
   spanIdFromMintedId,
@@ -99,4 +101,43 @@ describe('traceHeadersFor', () => {
     expect(outboundTraceContextFor({ traceId: 'bad', parentSpanId: 'b7ad6b7169203331', allowedOrigins: ['https://a.example'] }, randomId()))
       .toBeUndefined();
   });
+});
+
+describe('isTelemetryLabel', () => {
+  it.each(['openai', 'gpt-4.1', 'anthropic/claude-sonnet-4:latest', 'a_b.c-d', 'x'.repeat(128)])(
+    'accepts %s',
+    (value) => {
+      expect(isTelemetryLabel(value)).toBe(true);
+    },
+  );
+
+  it.each([
+    '',
+    'x'.repeat(129),
+    'has space',
+    'new\nline',
+    'nul\u0000byte',
+    'caf\u00e9',
+    'a?b',
+    'a#b',
+    7,
+    null,
+    undefined,
+    {},
+  ])('rejects %j', (value) => {
+    expect(isTelemetryLabel(value)).toBe(false);
+  });
+});
+
+describe('isOpaqueTelemetryId', () => {
+  it.each(['call_abc123', 'toolu-01A', 'req_2f9c', 'x'.repeat(128)])('accepts %s', (value) => {
+    expect(isOpaqueTelemetryId(value)).toBe(true);
+  });
+
+  it.each(['', 'x'.repeat(129), 'a.b', 'a:b', 'a/b', 'a b', 'tab\there', 'caf\u00e9', 7, null, undefined])(
+    'rejects %j',
+    (value) => {
+      expect(isOpaqueTelemetryId(value)).toBe(false);
+    },
+  );
 });

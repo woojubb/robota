@@ -7,16 +7,14 @@ import type {
   IToolPermissionDecisionEntry,
   ILivePromptQueueSummary,
 } from '@robota-sdk/agent-interface/analytics';
-import { utf8ByteLength } from '@robota-sdk/agent-core';
+import { isOpaqueTelemetryId, isTelemetryLabel, isTokenCount } from '@robota-sdk/agent-core';
 import { isSafeSessionId } from '@robota-sdk/agent-session';
 
 import type { TSubprocessTraceClass } from '@robota-sdk/agent-core';
 
 const MAX_CHILDREN = 256;
-const ID = /^[A-Za-z0-9_-]{1,128}$/u;
 const TRACE_ID = /^(?!0{32}$)[0-9a-f]{32}$/u;
 const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/u;
-const LABEL = /^[A-Za-z0-9._:/-]+$/u;
 
 export interface ILivePromptTracePort {
   /** Synchronously enqueue only. The framework never waits for transport or delivery. */
@@ -85,12 +83,7 @@ function validInterval(startedAt: unknown, endedAt: unknown): startedAt is strin
 }
 
 function safeLabel(value: unknown): string | undefined {
-  return typeof value === 'string' && utf8ByteLength(value) <= 128 &&
-    LABEL.test(value) ? value : undefined;
-}
-
-function safeTokens(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  return isTelemetryLabel(value) ? value : undefined;
 }
 
 function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntry | undefined {
@@ -100,25 +93,25 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
     (trace.outcome !== 'success' && trace.outcome !== 'failure' && trace.outcome !== 'interrupted')) return undefined;
   const { promptTokens, completionTokens, totalTokens, billedCostUsd, estimatedCostUsd } = trace;
   const complete = trace.usageProvenance === 'complete' &&
-    safeTokens(promptTokens) && safeTokens(completionTokens) &&
-    safeTokens(totalTokens) && promptTokens + completionTokens === totalTokens;
+    isTokenCount(promptTokens) && isTokenCount(completionTokens) &&
+    isTokenCount(totalTokens) && promptTokens + completionTokens === totalTokens;
   // Cache reads and writes are subsets of the prompt: each a safe count, together within it.
   const cacheFits = complete &&
-    (trace.cacheReadTokens === undefined || safeTokens(trace.cacheReadTokens)) &&
-    (trace.cacheWriteTokens === undefined || safeTokens(trace.cacheWriteTokens)) &&
+    (trace.cacheReadTokens === undefined || isTokenCount(trace.cacheReadTokens)) &&
+    (trace.cacheWriteTokens === undefined || isTokenCount(trace.cacheWriteTokens)) &&
     (trace.cacheReadTokens ?? 0) + (trace.cacheWriteTokens ?? 0) <= (trace.promptTokens as number);
   const usageProvenance = trace.usageProvenance === 'complete' && !complete
     ? 'partial' : trace.usageProvenance;
   const providerId = safeLabel(trace.providerId);
   const modelId = safeLabel(trace.modelId);
-  const callId = typeof trace.callId === 'string' && ID.test(trace.callId) ? trace.callId : undefined;
+  const callId = isOpaqueTelemetryId(trace.callId) ? trace.callId : undefined;
   // A provider-returned request ID is only ever attested for an invoked call. An unsafe value or one
   // arriving on a non-invoked disposition is dropped like any other unsafe label (`providerId`,
   // `modelId`) — a gateway ID outside the opaque-ID shape must not withhold usage/cost for the whole
   // child, unlike the tool-call-ID rule this otherwise mirrors.
   const invoked = trace.disposition === 'invoked';
   const providerRequestId = invoked &&
-    typeof trace.providerRequestId === 'string' && ID.test(trace.providerRequestId)
+    isOpaqueTelemetryId(trace.providerRequestId)
     ? trace.providerRequestId : undefined;
   return {
     traceId: trace.traceId,
@@ -159,7 +152,7 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
 function projectTool(trace: IToolBodyTraceEntry): IToolBodyTraceEntry | undefined {
   if (!TRACE_ID.test(trace.traceId) || !SPAN_ID.test(trace.parentSpanId) ||
     !SPAN_ID.test(trace.spanId) || !validInterval(trace.startedAt, trace.endedAt) ||
-    (trace.toolCallId !== undefined && (typeof trace.toolCallId !== 'string' || !ID.test(trace.toolCallId))) ||
+    (trace.toolCallId !== undefined && !isOpaqueTelemetryId(trace.toolCallId)) ||
     (trace.outcome !== 'success' && trace.outcome !== 'failure' && trace.outcome !== 'interrupted')) return undefined;
   // An unsafe tool name is dropped like an unsafe provider or model label; it never drops the child.
   const toolName = safeLabel(trace.toolName);
@@ -178,7 +171,7 @@ function projectTool(trace: IToolBodyTraceEntry): IToolBodyTraceEntry | undefine
 function projectPermission(value: IToolPermissionDecisionEntry): IToolPermissionDecisionEntry | undefined {
   if (!TRACE_ID.test(value.traceId) || !SPAN_ID.test(value.parentSpanId) ||
     !canonicalTime(value.decidedAt) ||
-    (value.toolCallId !== undefined && (typeof value.toolCallId !== 'string' || !ID.test(value.toolCallId))) ||
+    (value.toolCallId !== undefined && !isOpaqueTelemetryId(value.toolCallId)) ||
     (value.decision !== 'allowed' && value.decision !== 'denied' && value.decision !== 'hook-blocked')) return undefined;
   return {
     ...(value.toolCallId !== undefined ? { toolCallId: value.toolCallId } : {}),
@@ -255,7 +248,7 @@ export class LivePromptTraceAccumulator {
     turnId: string;
     root: ILivePromptTraceBatch['root'];
   }): ILivePromptTraceBatch {
-    if (!isSafeSessionId(input.sessionId) || !ID.test(input.turnId) ||
+    if (!isSafeSessionId(input.sessionId) || !isOpaqueTelemetryId(input.turnId) ||
       !TRACE_ID.test(input.root.traceId) || !SPAN_ID.test(input.root.spanId) ||
       !validInterval(input.root.startedAt, input.root.endedAt) ||
       (input.root.outcome !== 'success' && input.root.outcome !== 'failure' &&

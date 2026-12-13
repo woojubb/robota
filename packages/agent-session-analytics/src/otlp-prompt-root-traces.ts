@@ -1,3 +1,5 @@
+import { isTokenCount } from '@robota-sdk/agent-core';
+
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
 const MAX_UINT64 = (1n << 64n) - 1n;
@@ -190,10 +192,6 @@ function childIdentity(data: unknown): string | undefined {
     : undefined;
 }
 
-function validToken(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
 function enrichProviderSpan(
   span: IOtlpSpan,
   data: unknown,
@@ -224,7 +222,7 @@ function enrichProviderSpan(
   const output = data['completionTokens'];
   const total = data['totalTokens'];
   if (
-    provenance !== 'complete' || !validToken(input) || !validToken(output) ||
+    provenance !== 'complete' || !isTokenCount(input) || !isTokenCount(output) ||
     !Number.isSafeInteger(input + output) || total !== input + output
   ) {
     usageCoverage.invalid += 1;

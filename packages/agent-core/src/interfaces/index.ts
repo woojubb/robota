@@ -87,6 +87,11 @@ export type {
   TProviderOptionValueBase,
 } from './provider';
 export type {
+  TProviderCallCost,
+  TProviderCallUsage,
+  TProviderCostUnknownReason,
+} from './provider-settlement';
+export type {
   TManagedToolBatch,
   IManagedToolReceipt,
   IManagedTurnInput,

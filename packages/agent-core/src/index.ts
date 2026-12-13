@@ -395,7 +395,14 @@ export {
   clearRegisteredModelPrices,
   lookupModelPrice,
   calculateModelCost,
+  estimateCallCost,
+  foldCosts,
+  isMicroUsdAmount,
+  isTokenCount,
+  readCallUsage,
+  readCostTotal,
 } from './context/index.js';
+export type { TCostTotal } from './context/index.js';
 
 // Hooks
 export type {
