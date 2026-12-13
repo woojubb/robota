@@ -997,7 +997,7 @@ describe('managed continuation binding', () => {
 });
 
 describe('refusals before native input', () => {
-  it('keeps the connection after automatic compaction is refused', async () => {
+  it('admits a turn past the automatic compaction threshold and still refuses compaction', async () => {
     const seen: IManagedTurnInput[] = [];
     const f = fixture(
       async (input) => {
@@ -1008,19 +1008,16 @@ describe('refusals before native input', () => {
       'live-process',
     );
     await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await expect(
-      f.session.runRecoverable('long '.repeat(400), { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
-      code: 'MANAGED_RUN_UNAVAILABLE',
-      message: expect.stringContaining(
-        'Managed execution is not available for provider managed-fixture: compaction would replace',
-      ),
-    });
-    expect(seen).toHaveLength(1);
-    await f.session.runRecoverable('third', { executionJournal: f.journal });
+    await f.session.runRecoverable('long '.repeat(400), { executionJournal: f.journal });
+    expect(seen).toHaveLength(2);
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
       revision: 1,
+    });
+    expect(f.session.getContextState().usedTokens).toBeGreaterThan(300);
+    await expect(f.session.compact()).rejects.toMatchObject({
+      code: 'MANAGED_RUN_UNAVAILABLE',
+      message: expect.stringContaining('compaction would replace'),
     });
   });
 
