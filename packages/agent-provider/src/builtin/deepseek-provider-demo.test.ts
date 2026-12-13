@@ -29,7 +29,7 @@ it('verifies real offline definitions/composition and reports a catalog mismatch
       `
     import { createDeepSeekProviderDefinition } from '@robota-sdk/agent-provider/deepseek';
     const catalog = createDeepSeekProviderDefinition().modelCatalog;
-    const entry = catalog.entries.find((value) => value.id === 'deepseek-v4-flash');
+    const entry = catalog.entries.find((value) => value.id === 'deepseek-flash');
     entry.lifecycle = 'deprecated';
     await import(${JSON.stringify(example.href)});
   `,
@@ -38,6 +38,6 @@ it('verifies real offline definitions/composition and reports a catalog mismatch
   );
   expect(failure.error).toBeUndefined();
   expect(failure.status, failure.stderr || failure.stdout).toBe(1);
-  expect(failure.stdout).toContain('model catalog has active deepseek-v4-flash: NO ✗');
+  expect(failure.stdout).toContain('model catalog has active deepseek-flash: NO ✗');
   expect(failure.stdout).toContain('FAIL — one or more scenarios did not pass.');
 });

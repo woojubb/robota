@@ -1,9 +1,11 @@
+import { readStatedModelsOption } from '@robota-sdk/agent-core';
+
 import {
   DEFAULT_DEEPSEEK_PROVIDER_API_KEY_REFERENCE,
   DEFAULT_DEEPSEEK_PROVIDER_BASE_URL,
   DEFAULT_DEEPSEEK_PROVIDER_MODEL,
 } from './defaults';
-import { DEEPSEEK_MODEL_CATALOG } from './model-catalog';
+import { DEEPSEEK_MODELS, DEEPSEEK_TABLES } from './models';
 import { DeepSeekProvider } from './provider';
 import { probeOpenAICompatibleProfile } from '../openai-compatible/index.js';
 
@@ -34,7 +36,12 @@ export function createDeepSeekProviderDefinition(): IProviderDefinition {
       apiKey: DEFAULT_DEEPSEEK_PROVIDER_API_KEY_REFERENCE,
       baseURL: DEFAULT_DEEPSEEK_PROVIDER_BASE_URL,
     },
-    modelCatalog: DEEPSEEK_MODEL_CATALOG,
+    modelCatalog: {
+      status: 'fallback',
+      sourceUrl: DEEPSEEK_MODELS.sources.models.sourceUrl,
+      lastVerifiedAt: DEEPSEEK_MODELS.sources.models.verifiedAt,
+      entries: DEEPSEEK_TABLES.catalog,
+    },
     setupHelpLinks: DEEPSEEK_SETUP_HELP_LINKS,
     setupSteps: [
       {
@@ -61,6 +68,7 @@ export function createDeepSeekProviderDefinition(): IProviderDefinition {
     destinationEnvironment: ['OPENAI_BASE_URL', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID'],
     createProvider: (config) => {
       const options = parseDeepSeekProviderOptions(config.options);
+      const models = readStatedModelsOption('deepseek', config.options);
       return new DeepSeekProvider({
         apiKey: requireApiKey(config.apiKey),
         ...(config.baseURL !== undefined && { baseURL: config.baseURL }),
@@ -68,6 +76,7 @@ export function createDeepSeekProviderDefinition(): IProviderDefinition {
         ...(options.thinking !== undefined && { thinking: options.thinking }),
         ...(options.reasoningEffort !== undefined && { reasoningEffort: options.reasoningEffort }),
         defaultModel: config.model,
+        ...(models !== undefined && { models }),
       });
     },
   };

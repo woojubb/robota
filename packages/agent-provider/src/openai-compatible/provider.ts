@@ -25,6 +25,7 @@ import type {
   IProviderCapabilities,
   IProviderCapabilityTable,
   IToolSchemaProjectionProfile,
+  TStatedModels,
   TToolSchemaProjectionProfileBase,
   TTextDeltaCallback,
   TUniversalMessage,
@@ -86,6 +87,8 @@ export interface IOpenAICompatibleProviderOptions {
   extraBody?: TOpenAICompatibleExtraBody;
   /** The parallel tool-call policy sent with tools; it cannot be used with an executor. */
   parallelToolCalls?: boolean;
+  /** Limits and prices stated for models, by model ID; a stated member wins over the provider's own table. */
+  models?: TStatedModels;
 }
 
 /**
@@ -113,7 +116,7 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
     options: IOpenAICompatibleProviderOptions,
     createClient: (init: { apiKey: string; baseURL?: string; timeout?: number }) => OpenAI,
   ) {
-    super(options.logger || SilentLogger);
+    super(options.logger || SilentLogger, options.models);
     this.spec = spec;
     this.name = spec.name;
     this.options = options;

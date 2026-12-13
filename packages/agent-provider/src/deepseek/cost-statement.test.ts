@@ -10,14 +10,14 @@ function providerOn(baseURL: string | undefined): DeepSeekProvider {
     id: 'c1',
     object: 'chat.completion',
     created: 0,
-    model: 'deepseek-v4-flash',
+    model: 'deepseek-flash',
     choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 },
   });
   const client = { ...(baseURL !== undefined && { baseURL }), chat: { completions: { create } } };
   return new DeepSeekProvider({
     client: client as unknown as OpenAI,
-    defaultModel: 'deepseek-v4-flash',
+    defaultModel: 'deepseek-flash',
   });
 }
 

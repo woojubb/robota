@@ -3,6 +3,7 @@ import type {
   ILogger,
   IToolSchema,
   TProviderOptionValueBase,
+  TStatedModels,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
@@ -210,6 +211,7 @@ export type TQwenProviderOptionValue =
   | OpenAI
   | ILogger
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TQwenProviderOptionValue[]
   | { [key: string]: TQwenProviderOptionValue };
@@ -231,4 +233,6 @@ export interface IQwenProviderOptions {
   client?: OpenAI;
   executor?: IExecutor;
   logger?: ILogger;
+  /** Limits and prices stated for models, by model ID. A stated member wins over the vendor's table. */
+  models?: TStatedModels;
 }

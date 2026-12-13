@@ -59,7 +59,7 @@ console.log(await agent.run('Hello!'));
 | `gemini` (alias `google`) | `@robota-sdk/agent-provider/gemini`            | `gemini-3-flash-preview`        | `$ENV:GEMINI_API_KEY`                                                |
 | `gemma`                   | `@robota-sdk/agent-provider/gemma`             | `supergemma4-26b-uncensored-v2` | none (a local server at `http://localhost:1234/v1`; no key required) |
 | `qwen`                    | `@robota-sdk/agent-provider/qwen`              | `qwen-plus`                     | `$ENV:DASHSCOPE_API_KEY`                                             |
-| `deepseek`                | `@robota-sdk/agent-provider/deepseek`          | `deepseek-v4-flash`             | `$ENV:DEEPSEEK_API_KEY`                                              |
+| `deepseek`                | `@robota-sdk/agent-provider/deepseek`          | `deepseek-flash`                | `$ENV:DEEPSEEK_API_KEY`                                              |
 | `openrouter`              | `@robota-sdk/agent-provider/openrouter`        | `anthropic/claude-sonnet-4.6`   | `$ENV:OPENROUTER_API_KEY`                                            |
 | `groq`                    | `@robota-sdk/agent-provider/groq`              | none (a profile names one)      | `$ENV:GROQ_API_KEY`                                                  |
 | `vercel-ai-gateway`       | `@robota-sdk/agent-provider/vercel-ai-gateway` | none (a profile names one)      | `$ENV:AI_GATEWAY_API_KEY`                                            |

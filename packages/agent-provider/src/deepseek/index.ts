@@ -6,12 +6,6 @@ export {
   DEFAULT_DEEPSEEK_PROVIDER_BASE_URL,
   DEFAULT_DEEPSEEK_PROVIDER_MODEL,
 } from './defaults';
-export {
-  DEEPSEEK_DEPRECATED_ALIAS_RETIREMENT_DATE,
-  DEEPSEEK_MODEL_CATALOG_SOURCE_URL,
-  DEEPSEEK_MODEL_LAST_VERIFIED_AT,
-  DEEPSEEK_MODEL_LIST_SOURCE_URL,
-} from './model-catalog';
 export type {
   IDeepSeekProviderOptions,
   IDeepSeekThinkingConfig,

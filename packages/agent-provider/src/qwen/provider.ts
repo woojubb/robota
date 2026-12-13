@@ -7,6 +7,7 @@ import {
   QWEN_PROVIDER_BASE_URLS,
   QWEN_PROVIDER_RESPONSES_BASE_URLS,
 } from './defaults';
+import { QWEN_TABLES } from './models';
 import { getQwenProviderCapabilities } from './provider-capabilities';
 import { chatStreamWithQwenResponsesApi, chatWithQwenResponsesApi } from './responses-chat';
 import { hasQwenBuiltInWebTools } from './responses-converter';
@@ -18,6 +19,7 @@ import type { IOpenAICompatibleProviderSpec } from '../openai-compatible/index.j
 import type {
   IChatOptions,
   IProviderCapabilityTable,
+  IProviderModelLimitsTable,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
@@ -58,6 +60,11 @@ export class QwenProvider extends OpenAICompatibleProvider {
           ...(options.timeout !== undefined && { timeout: options.timeout }),
         });
     }
+  }
+
+  /** Limits the vendor published are the model's own, so they answer on any endpoint. */
+  protected override limitsTable(): IProviderModelLimitsTable | undefined {
+    return QWEN_TABLES.limits;
   }
 
   override async chat(

@@ -1,10 +1,11 @@
+import { readStatedModelsOption } from '@robota-sdk/agent-core';
+
 import {
   DEFAULT_QWEN_PROVIDER_API_KEY_REFERENCE,
   DEFAULT_QWEN_PROVIDER_BASE_URL,
   DEFAULT_QWEN_PROVIDER_MODEL,
-  QWEN_MODEL_LAST_VERIFIED_AT,
-  QWEN_MODEL_SOURCE_URL,
 } from './defaults';
+import { QWEN_MODELS, QWEN_TABLES } from './models';
 import { QwenProvider } from './provider';
 import { probeOpenAICompatibleProfile } from '../openai-compatible/index.js';
 
@@ -24,38 +25,6 @@ const QWEN_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLinks']> 
     lastVerifiedAt: QWEN_SETUP_LAST_VERIFIED_AT,
   },
 ];
-const QWEN_MODEL_CATALOG: NonNullable<IProviderDefinition['modelCatalog']> = {
-  status: 'fallback',
-  sourceUrl: QWEN_MODEL_SOURCE_URL,
-  lastVerifiedAt: QWEN_MODEL_LAST_VERIFIED_AT,
-  entries: [
-    {
-      id: DEFAULT_QWEN_PROVIDER_MODEL,
-      displayName: 'Qwen Plus',
-      capabilities: ['tools', 'reasoning', 'native_web', 'streaming'],
-      lifecycle: 'active',
-      sourceUrl: QWEN_MODEL_SOURCE_URL,
-      lastVerifiedAt: QWEN_MODEL_LAST_VERIFIED_AT,
-    },
-    {
-      id: 'qwen-max',
-      displayName: 'Qwen Max',
-      capabilities: ['tools', 'reasoning', 'native_web', 'streaming'],
-      lifecycle: 'active',
-      sourceUrl: QWEN_MODEL_SOURCE_URL,
-      lastVerifiedAt: QWEN_MODEL_LAST_VERIFIED_AT,
-    },
-    {
-      id: 'qwen-flash',
-      displayName: 'Qwen Flash',
-      capabilities: ['tools', 'native_web', 'streaming'],
-      lifecycle: 'active',
-      sourceUrl: QWEN_MODEL_SOURCE_URL,
-      lastVerifiedAt: QWEN_MODEL_LAST_VERIFIED_AT,
-    },
-  ],
-};
-
 export {
   DEFAULT_QWEN_PROVIDER_API_KEY_ENV,
   DEFAULT_QWEN_PROVIDER_API_KEY_REFERENCE,
@@ -78,7 +47,12 @@ export function createQwenProviderDefinition(): IProviderDefinition {
       apiKey: DEFAULT_QWEN_PROVIDER_API_KEY_REFERENCE,
       baseURL: DEFAULT_QWEN_PROVIDER_BASE_URL,
     },
-    modelCatalog: QWEN_MODEL_CATALOG,
+    modelCatalog: {
+      status: 'fallback',
+      sourceUrl: QWEN_MODELS.sources.models.sourceUrl,
+      lastVerifiedAt: QWEN_MODELS.sources.models.verifiedAt,
+      entries: QWEN_TABLES.catalog,
+    },
     setupHelpLinks: QWEN_SETUP_HELP_LINKS,
     setupSteps: [
       {
@@ -105,6 +79,7 @@ export function createQwenProviderDefinition(): IProviderDefinition {
     destinationEnvironment: ['OPENAI_BASE_URL', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID'],
     createProvider: (config) => {
       const qwenOptions = parseQwenProviderOptions(config.options);
+      const models = readStatedModelsOption('qwen', config.options);
       return new QwenProvider({
         apiKey: requireApiKey(config.apiKey),
         ...(config.baseURL !== undefined && { baseURL: config.baseURL }),
@@ -116,6 +91,7 @@ export function createQwenProviderDefinition(): IProviderDefinition {
           builtInWebTools: qwenOptions.builtInWebTools,
         }),
         defaultModel: config.model,
+        ...(models !== undefined && { models }),
       });
     },
   };

@@ -9,9 +9,11 @@
  * already made.
  */
 
-import { QWEN_MODEL_LAST_VERIFIED_AT, QWEN_MODEL_SOURCE_URL } from './defaults';
-
 import type { IProviderCapabilityTable } from '@robota-sdk/agent-core';
+
+const QWEN_MODEL_SOURCE_URL =
+  'https://www.alibabacloud.com/help/en/model-studio/compatibility-of-openai-with-dashscope';
+const QWEN_MODEL_LAST_VERIFIED_AT = '2026-05-04';
 
 export const QWEN_CAPABILITY_TABLE: IProviderCapabilityTable = {
   vendorDefault: ['tools', 'reasoning', 'native_web', 'streaming'],
