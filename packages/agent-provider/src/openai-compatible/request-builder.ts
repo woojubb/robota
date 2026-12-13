@@ -43,6 +43,11 @@ export interface IOpenAICompatibleRequestInput {
    * means no emission.
    */
   capabilityTable?: IProviderCapabilityTable;
+  /**
+   * `declared-only` (the default) gates the field on the table as above. `as-asked` sends the
+   * field the caller asked for, for a provider whose endpoint is known to accept it.
+   */
+  structuredOutput?: 'declared-only' | 'as-asked';
 }
 
 /**
@@ -63,6 +68,7 @@ export function buildOpenAICompatibleRequestParams({
   options,
   defaultModel,
   capabilityTable,
+  structuredOutput,
 }: IOpenAICompatibleRequestInput): TSharedOpenAICompatibleRequestParams {
   const model = options?.model ?? defaultModel;
   if (!model) {
@@ -80,7 +86,7 @@ export function buildOpenAICompatibleRequestParams({
       tools: convertToOpenAICompatibleTools(options.tools),
       tool_choice: toOpenAICompatibleToolChoice(options.toolChoice),
     }),
-    ...buildResponseFormat(options?.responseFormat, model, capabilityTable),
+    ...buildResponseFormat(options?.responseFormat, model, capabilityTable, structuredOutput),
   };
 
   return requestParams as TSharedOpenAICompatibleRequestParams;
@@ -106,11 +112,14 @@ function buildResponseFormat(
   responseFormat: IChatOptions['responseFormat'],
   model: string,
   capabilityTable: IProviderCapabilityTable | undefined,
+  structuredOutput: 'declared-only' | 'as-asked' = 'declared-only',
 ): { response_format?: OpenAI.Chat.ChatCompletionCreateParams['response_format'] } {
   if (!responseFormat) return {};
-  const declaresSchema = modelDeclaresCapability(capabilityTable, model, 'json_schema') === true;
+  const asAsked = structuredOutput === 'as-asked';
+  const declaresSchema =
+    asAsked || modelDeclaresCapability(capabilityTable, model, 'json_schema') === true;
   const declaresJsonObject =
-    modelDeclaresCapability(capabilityTable, model, 'json_object') === true;
+    asAsked || modelDeclaresCapability(capabilityTable, model, 'json_object') === true;
 
   if (responseFormat.type === 'json_schema') {
     // allow-fallback: a model that does not DECLARE `json_schema` keeps the documented universal

@@ -170,14 +170,11 @@ compatibility alias.
   provider has no `baseURL` option because the vendor SDK embeds its endpoint, and no setup, persistence or
   provider-construction path reads `endpoint`.
 
-## DeepSeek, Qwen and Gemma, and the OpenAI-compatible protocol base (`./deepseek`, `./qwen`, `./gemma` and `./openai-compatible`)
+## The OpenAI-compatible family (`./openai-compatible` and the providers built on it)
 
 ### Purpose
 
-OpenAI-compatible providers (DeepSeek, Qwen, Gemma) and the shared protocol implementation used by
-them and by `./openai` preserve admitted observations, call identity
-and host source attribution without treating the wire role of native vision data as contributor
-authority.
+A provider that speaks the OpenAI wire protocol is built on the base's one provider class and makes its Chat Completions calls through the base's one shared call, so cancellation, raw-payload observation, request identity and origin evidence are the same for every provider built on it. Such a provider contributes only what is its own: request fields, reply projection, a capability table and a charge source. Admitted observations, call identity and host source attribution are preserved without treating the wire role of native vision data as contributor authority.
 
 ### Executor delegation
 
