@@ -41,7 +41,14 @@ export interface IOpenAICompatibleChatCall {
   readonly logger?: ILogger;
   /** Where the provider's own calls are billed; the cost rule of `call-billing.ts` applies to it. */
   readonly billing?: IOpenAICompatibleBilling;
+  /** Rewrites each streamed chunk after the charge and raw-payload observers saw it, before it is parsed. */
+  readonly normalizeChunk?: TOpenAICompatibleChunkNormalizer;
 }
+
+/** A vendor's streamed chunk reshaped to the standard Chat Completions chunk. */
+export type TOpenAICompatibleChunkNormalizer = (
+  chunk: OpenAI.Chat.ChatCompletionChunk,
+) => OpenAI.Chat.ChatCompletionChunk;
 
 const API_SURFACE = 'chat-completions';
 
@@ -198,7 +205,10 @@ function create<T>(
   ) as never;
 }
 
-/** Each chunk reaches the charge observer first, then the raw-payload observer, then the consumer. */
+/**
+ * Each chunk reaches the charge observer first, then the raw-payload observer, then the provider's
+ * normalizer, then the consumer.
+ */
 function observe(
   call: IOpenAICompatibleChatCall,
   stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>,
@@ -210,11 +220,16 @@ function observe(
       yield chunk;
     }
   }
-  return observeProviderNativeRawPayloadStream(settlement ? charged() : stream, {
+  const observed = observeProviderNativeRawPayloadStream(settlement ? charged() : stream, {
     provider: call.provider,
     apiSurface: API_SURFACE,
     onProviderNativeRawPayload: call.chatOptions?.onProviderNativeRawPayload,
   });
+  const normalize = call.normalizeChunk;
+  if (!normalize) return observed;
+  return (async function* normalized(): AsyncIterable<OpenAI.Chat.ChatCompletionChunk> {
+    for await (const chunk of observed) yield normalize(chunk);
+  })();
 }
 
 function emitRaw(

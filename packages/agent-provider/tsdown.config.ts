@@ -20,6 +20,7 @@ export default defineConfig({
     'openai/node': 'src/openai/node.ts',
     'deepseek/index': 'src/deepseek/index.ts',
     'openrouter/index': 'src/openrouter/index.ts',
+    'groq/index': 'src/groq/index.ts',
     'qwen/index': 'src/qwen/index.ts',
     'gemma/index': 'src/gemma/index.ts',
     'openai-compatible/index': 'src/openai-compatible/index.ts',
