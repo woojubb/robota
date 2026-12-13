@@ -1,4 +1,4 @@
-import { attestProviderBilledCost, toProviderError } from '@robota-sdk/agent-core';
+import { toProviderError } from '@robota-sdk/agent-core';
 import {
   buildOpenAICompatibleRequestParams,
   observeProviderNativeRawPayloadStream,
@@ -12,7 +12,6 @@ import {
 } from './request-id';
 import { openAIRequestOptions } from './request-options';
 import { assembleOpenAIStream } from './streaming/stream-assembler';
-import { vercelChatCharge } from './vercel-generation-charge';
 
 import type { IPayloadLogger } from './interfaces/payload-logger';
 import type { OpenAIResponseParser } from './parsers/response-parser';
@@ -59,18 +58,12 @@ export async function chatWithOpenAIChatCompletions(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const baseUrl = client.baseURL;
-    const requestedModel = requestParams.model;
     const requestOptions = openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders);
-    const { data: response, responseUrl, responseRedirected, providerRequestId } = await awaitWithProviderRequestId(
+    const { data: response, providerRequestId } = await awaitWithProviderRequestId(
       requestOptions
         ? client.chat.completions.create(requestParams, requestOptions)
         : client.chat.completions.create(requestParams),
     );
-    const vercel = vercelChatCharge(
-      client, { baseUrl, responseUrl, responseRedirected, model: requestedModel }, input.chatOptions,
-    );
-    vercel?.observeCompletion(response);
     input.chatOptions?.onProviderNativeRawPayload?.({
       provider: 'openai',
       apiSurface: 'chat-completions',
@@ -92,7 +85,7 @@ export async function chatWithOpenAIChatCompletions(
       },
       providerRequestId ?? readOpenAIRequestId(response),
     );
-    return vercel ? await vercel.attest(reply) : reply;
+    return reply;
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI chat failed');
   }
@@ -117,57 +110,20 @@ export async function* chatStreamWithOpenAIChatCompletions(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const { stream, providerRequestId, vercel } = await startChatCompletionStream(
+    const { stream, providerRequestId } = await startChatCompletionStream(
       client,
       input,
       requestParams,
     );
 
-    let settlement: { reply: TUniversalMessage; chunk: OpenAI.Chat.ChatCompletionChunk } | undefined;
     for await (const chunk of stream) {
       const message = input.responseParser.parseStreamingChunk(chunk);
       if (!message) continue;
-      if (settlement) {
-        yield attestProviderBilledCost(
-          withStreamUsageProvenance(settlement.reply, settlement.chunk, requestParams.model), null,
-        );
-        settlement = undefined;
-      }
-      const reply = withProviderRequestId(message, providerRequestId);
-      if (vercel?.isUsageChunk(chunk)) {
-        settlement = { reply, chunk };
-        continue;
-      }
-      yield reply;
-    }
-    if (settlement && vercel) {
-      const reply = withStreamUsageProvenance(settlement.reply, settlement.chunk, requestParams.model);
-      yield await vercel.attest(reply);
+      yield withProviderRequestId(message, providerRequestId);
     }
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI stream failed');
   }
-}
-
-function withStreamUsageProvenance(
-  reply: TUniversalMessage,
-  chunk: OpenAI.Chat.ChatCompletionChunk,
-  requestedModel: string,
-): TUniversalMessage {
-  const usage = chunk.usage;
-  return {
-    ...reply,
-    metadata: {
-      ...reply.metadata,
-      model: chunk.model || requestedModel,
-      usageProvenance:
-        usage?.prompt_tokens !== undefined &&
-        usage.completion_tokens !== undefined &&
-        usage.total_tokens !== undefined
-          ? 'complete'
-          : 'partial',
-    },
-  };
 }
 
 async function startChatCompletionStream(
@@ -175,32 +131,20 @@ async function startChatCompletionStream(
   input: IOpenAIChatCompletionsOptions,
   requestParams: OpenAI.Chat.ChatCompletionCreateParamsStreaming,
 ) {
-  const baseUrl = client.baseURL;
-  const requestedModel = requestParams.model;
-  const { data, providerRequestId, responseUrl, responseRedirected } = await awaitWithProviderRequestId(
+  const { data, providerRequestId } = await awaitWithProviderRequestId(
     client.chat.completions.create(
       requestParams,
       openAIRequestOptions(input.chatOptions?.signal, input.requestHeaders),
     ),
   );
 
-  const vercel = vercelChatCharge(
-    client, { baseUrl, responseUrl, responseRedirected, model: requestedModel }, input.chatOptions,
-  );
-  async function* captureTerminalUsage() {
-    for await (const chunk of data) {
-      vercel?.observeChunk(chunk);
-      yield chunk;
-    }
-  }
-
-  const stream = observeProviderNativeRawPayloadStream(vercel ? captureTerminalUsage() : data, {
+  const stream = observeProviderNativeRawPayloadStream(data, {
     provider: 'openai',
     apiSurface: 'chat-completions',
     onProviderNativeRawPayload: input.chatOptions?.onProviderNativeRawPayload,
   });
 
-  return { stream, providerRequestId, vercel };
+  return { stream, providerRequestId };
 }
 
 /**
@@ -253,7 +197,7 @@ async function chatWithStreamingAssembly(
       payloadKind: 'request',
       payload: requestParams,
     });
-    const { stream, providerRequestId, vercel } = await startChatCompletionStream(
+    const { stream, providerRequestId } = await startChatCompletionStream(
       client,
       input,
       requestParams,
@@ -263,8 +207,7 @@ async function chatWithStreamingAssembly(
       onTextDelta: input.chatOptions?.onTextDelta ?? input.onTextDelta,
       signal: input.chatOptions?.signal,
     });
-    const reply = withProviderRequestId(assembled, providerRequestId);
-    return vercel ? await vercel.attest(reply) : reply;
+    return withProviderRequestId(assembled, providerRequestId);
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI stream failed');
   }

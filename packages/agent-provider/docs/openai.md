@@ -3,9 +3,10 @@
 OpenAI provider for the Robota SDK, built on the official `openai` SDK. `OpenAIProvider` implements
 the `@robota-sdk/agent-core` provider contract, so a `ConversationAgent` agent can run on OpenAI models with
 streaming and tool calling. It is a protocol client rather than a vendor lock: set `baseURL` and the
-same provider talks to any OpenAI-compatible endpoint (AI gateways such as Vercel AI Gateway,
-LiteLLM or OpenRouter, Azure OpenAI, vLLM, Ollama, LM Studio), with model ids passed through
-verbatim.
+same provider talks to any OpenAI-compatible endpoint (a self-hosted gateway such as LiteLLM, Azure
+OpenAI, vLLM, Ollama, LM Studio), with model ids passed through verbatim. A service that has a provider
+of its own, such as OpenRouter, Groq or the Vercel AI Gateway, is reached through that provider, which
+also reads what the service charges.
 
 ## Installation
 
@@ -42,8 +43,8 @@ import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
 // An OpenAI-protocol gateway serving a non-OpenAI model
 const provider = new OpenAIProvider({
-  apiKey: process.env.AI_GATEWAY_API_KEY,
-  baseURL: 'https://ai-gateway.vercel.sh/v1',
+  apiKey: process.env.GATEWAY_API_KEY,
+  baseURL: 'https://gateway.example.com/v1',
 });
 // then: defaultModel: { provider: 'openai', model: 'anthropic/claude-sonnet-4-5' }
 // (a gateway model slug, passed through to the gateway as written)

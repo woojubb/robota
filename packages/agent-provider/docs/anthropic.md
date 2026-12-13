@@ -101,8 +101,9 @@ Any other key or value is an error rather than a silently disabled search.
 | `executor`       | `IExecutor` | Delegates chat calls to an executor instead of calling the API directly.                                               |
 | `enableWebTools` | `boolean`   | Attach Anthropic's server-side `web_search` tool to requests (default: off). See above.                                |
 
-For OpenAI-protocol gateways (Vercel AI Gateway, LiteLLM, OpenRouter), use
-`@robota-sdk/agent-provider/openai` with the gateway's `baseURL` and model slug instead.
+For OpenAI-protocol gateways, use the service's own provider (for example
+`@robota-sdk/agent-provider/vercel-ai-gateway`), or `@robota-sdk/agent-provider/openai` with the gateway's
+`baseURL` and model slug, instead.
 
 ## Errors
 
