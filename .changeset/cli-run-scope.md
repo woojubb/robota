@@ -2,4 +2,4 @@
 '@robota-sdk/agent-cli': patch
 ---
 
-A print-mode run now closes the provider connection host and the helper provider when it exits, as the other run modes already did.
+A CLI run now closes the managed run's helper provider when it ends, and a print-mode run also closes the provider connection host on exit.
