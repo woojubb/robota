@@ -41,13 +41,6 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
 
 Anthropic Claude provider implementation, built on the `@anthropic-ai/sdk`.
 
-### Module ordering
-
-Within the package, the shared source-URL/verification-date constants used by both the provider
-definition and the capability table have a single owner module, and the definition re-exports them
-rather than the capability table depending on the definition — so importing the definition first as
-native ESM cannot read an uninitialized value through that path.
-
 ### Diagnostic endpoint
 
 The provider definition declares a diagnostic endpoint (the vendor SDK's embedded host/port), stated

@@ -261,7 +261,7 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
    * Project `options.tools` before the shared request builder reaches them; `options.tools` itself
    * is never mutated.
    */
-  private projectChatOptions(options: IChatOptions | undefined): IChatOptions | undefined {
+  protected projectChatOptions(options: IChatOptions | undefined): IChatOptions | undefined {
     if (!options?.tools) {
       return options;
     }

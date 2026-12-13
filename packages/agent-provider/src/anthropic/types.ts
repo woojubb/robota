@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import type { IExecutor, TProviderOptionValueBase } from '@robota-sdk/agent-core';
+import type { IExecutor, TProviderOptionValueBase, TStatedModels } from '@robota-sdk/agent-core';
 
 /**
  * Valid provider option value types
@@ -12,6 +12,7 @@ export type TAnthropicProviderOptionValue =
   | null
   | Anthropic
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TAnthropicProviderOptionValue[]
   | { [key: string]: TAnthropicProviderOptionValue };
@@ -59,6 +60,12 @@ export interface IAnthropicProviderOptions {
    * `baseURL` with a gateway model slug, instead.
    */
   baseURL?: string;
+
+  /**
+   * Limits and prices stated for models, by model ID. A stated member wins over the vendor's table, and a
+   * model the table does not list can be used without `maxTokens` once its `maxOutput` is stated here.
+   */
+  models?: TStatedModels;
 
   /**
    * Anthropic client instance (optional: will be created from apiKey if not provided)

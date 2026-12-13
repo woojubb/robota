@@ -356,14 +356,11 @@ describe('QwenProvider', () => {
       onTextDelta,
     });
 
-    expect(client.chat.completions.create).toHaveBeenCalledWith(
-      {
-        model: 'qwen-plus',
-        messages: [{ role: 'user', content: 'Hello' }],
-        stream: true,
-      },
-      undefined,
-    );
+    expect(client.chat.completions.create).toHaveBeenCalledWith({
+      model: 'qwen-plus',
+      messages: [{ role: 'user', content: 'Hello' }],
+      stream: true,
+    });
     expect(onTextDelta).toHaveBeenNthCalledWith(1, 'Hello');
     expect(onTextDelta).toHaveBeenNthCalledWith(2, ' from ');
     expect(onTextDelta).toHaveBeenNthCalledWith(3, 'Qwen');

@@ -56,7 +56,7 @@ function makeToolUseResponse(
         input,
       },
     ],
-    model: 'claude-3-opus-20240229',
+    model: 'claude-sonnet-4-6',
     stop_reason: 'tool_use',
     stop_sequence: null,
     usage: { input_tokens: 15, output_tokens: 25 },
@@ -274,12 +274,12 @@ describe('AnthropicProvider', () => {
       .mockResolvedValueOnce(makeStreamEvents(makeTextResponse('ok')));
 
     await provider.chat(messages, {
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
       nativeWebTools: { webSearch: true },
       toolChoice: 'none',
     });
     for await (const _chunk of provider.chatStream(messages, {
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
       nativeWebTools: { webSearch: true },
       toolChoice: 'none',
     })) {
@@ -368,13 +368,13 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const options: IChatOptions = { model: 'claude-3-opus-20240229', maxTokens: 1024 };
+      const options: IChatOptions = { model: 'claude-sonnet-4-6', maxTokens: 1024 };
 
       const result = await provider.chat(messages, options);
 
       expect(mockClient.messages.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          model: 'claude-3-opus-20240229',
+          model: 'claude-sonnet-4-6',
           max_tokens: 1024,
           messages: [
             {
@@ -408,7 +408,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       expect(result.metadata?.providerRequestId).toBe('req_abc123');
     });
@@ -425,7 +425,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       expect(result.metadata?.providerRequestId).toBeUndefined();
     });
@@ -565,7 +565,7 @@ describe('AnthropicProvider', () => {
         required: ['title'],
       };
       await provider.chat(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
         responseFormat: { type: 'json_schema', name: 'report', schema },
       });
 
@@ -617,7 +617,7 @@ describe('AnthropicProvider', () => {
         required: ['choice'],
       };
       await provider.chat(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
         responseFormat: { type: 'json_schema', name: 'choice', schema },
       });
 
@@ -664,7 +664,7 @@ describe('AnthropicProvider', () => {
         required: ['title'],
       };
       await provider.chat(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
         responseFormat: { type: 'json_schema', name: 'report', schema },
       });
 
@@ -696,7 +696,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       const params = mockClient.messages.create.mock.calls[0][0] as Record<string, unknown>;
       expect(params).not.toHaveProperty('output_config');
@@ -718,7 +718,7 @@ describe('AnthropicProvider', () => {
           },
         ],
         {
-          model: 'claude-3-opus-20240229',
+          model: 'claude-sonnet-4-6',
           onProviderNativeRawPayload: (event) => events.push(event),
         },
       );
@@ -728,7 +728,7 @@ describe('AnthropicProvider', () => {
           provider: 'anthropic',
           apiSurface: 'anthropic-messages',
           payloadKind: 'request',
-          payload: expect.objectContaining({ model: 'claude-3-opus-20240229', stream: true }),
+          payload: expect.objectContaining({ model: 'claude-sonnet-4-6', stream: true }),
         }),
       );
       expect(events.slice(1).map((event) => event.payloadKind)).toEqual([
@@ -754,7 +754,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      // claude-sonnet-4-6 has maxOutput: 128000 in CLAUDE_MODELS
+      // claude-sonnet-4-6 states maxOutput: 128000 in the Anthropic model rows
       await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       expect(mockClient.messages.create).toHaveBeenCalledWith(
@@ -763,9 +763,7 @@ describe('AnthropicProvider', () => {
       );
     });
 
-    it('should use DEFAULT_MAX_OUTPUT for unknown models', async () => {
-      mockClient.messages.create.mockResolvedValue(makeStreamEvents(makeTextResponse('ok')));
-
+    it('refuses a model with no known maximum output before any request', async () => {
       const messages: TUniversalMessage[] = [
         {
           id: 'msg-1',
@@ -775,13 +773,10 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      await provider.chat(messages, { model: 'unknown-model' });
-
-      // DEFAULT_MAX_OUTPUT = 16384
-      expect(mockClient.messages.create).toHaveBeenCalledWith(
-        expect.objectContaining({ max_tokens: 16384 }),
-        undefined,
+      await expect(provider.chat(messages, { model: 'unknown-model' })).rejects.toThrow(
+        /unknown-model.*maxTokens.*options\.models/,
       );
+      expect(mockClient.messages.create).not.toHaveBeenCalled();
     });
 
     it('should include temperature when specified', async () => {
@@ -796,7 +791,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      await provider.chat(messages, { model: 'claude-3-opus-20240229', temperature: 0.5 });
+      await provider.chat(messages, { model: 'claude-sonnet-4-6', temperature: 0.5 });
 
       expect(mockClient.messages.create).toHaveBeenCalledWith(
         expect.objectContaining({ temperature: 0.5 }),
@@ -823,7 +818,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      await provider.chat(messages, { model: 'claude-3-opus-20240229', tools });
+      await provider.chat(messages, { model: 'claude-sonnet-4-6', tools });
 
       const callArgs = mockClient.messages.create.mock.calls[0][0];
       expect(callArgs.tools).toEqual([
@@ -848,7 +843,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       expect(result.role).toBe('assistant');
       expect(result.content).toBe('');
@@ -871,7 +866,7 @@ describe('AnthropicProvider', () => {
         type: 'message',
         role: 'assistant',
         content: [],
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
         stop_reason: 'end_turn',
         stop_sequence: null,
         usage: { input_tokens: 0, output_tokens: 0 },
@@ -887,7 +882,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
       expect(result.role).toBe('assistant');
       expect(result.content).toBe('');
     });
@@ -899,7 +894,7 @@ describe('AnthropicProvider', () => {
         type: 'message',
         role: 'assistant',
         content: [{ type: 'image', data: 'base64...' }],
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
         stop_reason: 'end_turn',
         stop_sequence: null,
         usage: { input_tokens: 0, output_tokens: 0 },
@@ -915,7 +910,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
       expect(result.role).toBe('assistant');
       expect(result.content).toBe('');
     });
@@ -933,7 +928,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
       expect(result.metadata?.stopReason).toBe('end_turn');
     });
 
@@ -951,7 +946,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
       expect(result.metadata?.stopReason).toBeUndefined();
     });
   });
@@ -978,7 +973,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       const sentMessages = mockClient.messages.create.mock.calls[0][0].messages;
       expect(sentMessages).toEqual([
@@ -1006,7 +1001,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       const params = mockClient.messages.create.mock.calls[0][0];
       expect(params.system).toEqual([
@@ -1047,7 +1042,7 @@ describe('AnthropicProvider', () => {
           ],
         },
       ];
-      await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       const sentMessages = mockClient.messages.create.mock.calls[0][0].messages;
       expect(sentMessages[1]).toEqual({
@@ -1088,7 +1083,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       const sentMessages = mockClient.messages.create.mock.calls[0][0].messages;
       expect(sentMessages[1]).toEqual({ role: 'assistant', content: 'Hello!' });
@@ -1104,7 +1099,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       const sentMessages = mockClient.messages.create.mock.calls[0][0].messages;
       expect(sentMessages[0].content).toBe('');
@@ -1142,12 +1137,12 @@ describe('AnthropicProvider', () => {
         },
       ];
 
-      const result = await provider.chat(messages, { model: 'claude-3-opus-20240229' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
       expect(result).toBe(expectedResponse);
       expect(executor.executeChat).toHaveBeenCalledWith(
         expect.objectContaining({
           provider: 'anthropic',
-          model: 'claude-3-opus-20240229',
+          model: 'claude-sonnet-4-6',
         }),
       );
     });
@@ -1173,7 +1168,7 @@ describe('AnthropicProvider', () => {
         },
       ];
 
-      await expect(provider.chat(messages, { model: 'claude-3-opus-20240229' })).rejects.toThrow(
+      await expect(provider.chat(messages, { model: 'claude-sonnet-4-6' })).rejects.toThrow(
         'executor failed',
       );
     });
@@ -1191,7 +1186,7 @@ describe('AnthropicProvider', () => {
     });
 
     it('should throw when messages array is empty', async () => {
-      const gen = provider.chatStream([], { model: 'claude-3-opus-20240229' });
+      const gen = provider.chatStream([], { model: 'claude-sonnet-4-6' });
       await expect(gen[Symbol.asyncIterator]().next()).rejects.toThrow(
         'Messages array cannot be empty',
       );
@@ -1245,7 +1240,7 @@ describe('AnthropicProvider', () => {
 
       const chunks: TUniversalMessage[] = [];
       for await (const chunk of provider.chatStream(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
       })) {
         chunks.push(chunk);
       }
@@ -1278,7 +1273,7 @@ describe('AnthropicProvider', () => {
 
       const chunks: TUniversalMessage[] = [];
       for await (const chunk of provider.chatStream(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
       })) {
         chunks.push(chunk);
       }
@@ -1309,7 +1304,7 @@ describe('AnthropicProvider', () => {
 
       const chunks: TUniversalMessage[] = [];
       for await (const chunk of provider.chatStream(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
       })) {
         chunks.push(chunk);
       }
@@ -1338,7 +1333,7 @@ describe('AnthropicProvider', () => {
 
       const chunks: TUniversalMessage[] = [];
       for await (const chunk of provider.chatStream(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
       })) {
         chunks.push(chunk);
       }
@@ -1371,7 +1366,7 @@ describe('AnthropicProvider', () => {
 
       // Consume the stream
       for await (const _chunk of provider.chatStream(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
         temperature: 0.7,
         tools,
       })) {
@@ -1408,7 +1403,7 @@ describe('AnthropicProvider', () => {
       ];
 
       for await (const _chunk of searchingProvider.chatStream(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
         nativeWebTools: { webSearch: true },
       })) {
         // just consume
@@ -1444,7 +1439,7 @@ describe('AnthropicProvider', () => {
       ];
 
       for await (const _chunk of searchingProvider.chatStream(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
         nativeWebTools: { webSearch: false, webFetch: false },
       })) {
         // just consume
@@ -1503,7 +1498,7 @@ describe('AnthropicProvider', () => {
 
       const collected: TUniversalMessage[] = [];
       for await (const chunk of provider.chatStream(messages, {
-        model: 'claude-3-opus-20240229',
+        model: 'claude-sonnet-4-6',
       })) {
         collected.push(chunk);
       }
@@ -1581,7 +1576,7 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'test' });
+      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
 
       expect(result.content).toBe('Hello world');
       expect(textDeltas).toEqual(['Hello', ' world']);
@@ -1626,7 +1621,7 @@ describe('AnthropicProvider', () => {
             timestamp: new Date(),
           },
         ],
-        { model: 'test' },
+        { model: 'claude-sonnet-4-6' },
       );
 
       const msg = result as IAssistantMessage;
@@ -1651,8 +1646,14 @@ describe('AnthropicProvider', () => {
               name: 'web_search',
             },
           },
-          { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"query":"Next.js ' } },
-          { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: 'latest"}' } },
+          {
+            type: 'content_block_delta',
+            delta: { type: 'input_json_delta', partial_json: '{"query":"Next.js ' },
+          },
+          {
+            type: 'content_block_delta',
+            delta: { type: 'input_json_delta', partial_json: 'latest"}' },
+          },
           { type: 'content_block_stop' },
           {
             type: 'content_block_start',
@@ -1700,7 +1701,7 @@ describe('AnthropicProvider', () => {
             timestamp: new Date(),
           },
         ],
-        { model: 'test' },
+        { model: 'claude-sonnet-4-6' },
       );
 
       // Should contain search label + results + answer text
@@ -1727,16 +1728,31 @@ describe('AnthropicProvider', () => {
     ])('uses a bare marker and empty query for %s', async (_case, fragments) => {
       mockClient.messages.create.mockResolvedValue(
         makeStream([
-          { type: 'content_block_start', content_block: { type: 'server_tool_use', name: 'web_search' } },
-          ...fragments.map((partial_json) => ({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json } })),
+          {
+            type: 'content_block_start',
+            content_block: { type: 'server_tool_use', name: 'web_search' },
+          },
+          ...fragments.map((partial_json) => ({
+            type: 'content_block_delta',
+            delta: { type: 'input_json_delta', partial_json },
+          })),
           { type: 'content_block_stop' },
         ]),
       );
       const callbacks: Array<{ name: string; query: string }> = [];
-      provider.onServerToolUse = (name, input) => callbacks.push({ name, query: input.query ?? '' });
+      provider.onServerToolUse = (name, input) =>
+        callbacks.push({ name, query: input.query ?? '' });
       const result = await provider.chat(
-        [{ id: 'msg-1', state: 'complete', role: 'user', content: 'search', timestamp: new Date() }],
-        { model: 'test' },
+        [
+          {
+            id: 'msg-1',
+            state: 'complete',
+            role: 'user',
+            content: 'search',
+            timestamp: new Date(),
+          },
+        ],
+        { model: 'claude-sonnet-4-6' },
       );
       expect(result.content).toBe('\n🔍 [web_search]\n');
       expect(textDeltas).toEqual(['\n🔍 [web_search]\n']);
@@ -1746,19 +1762,39 @@ describe('AnthropicProvider', () => {
     it('handles separate server searches without leaking arguments between blocks', async () => {
       mockClient.messages.create.mockResolvedValue(
         makeStream([
-          { type: 'content_block_start', content_block: { type: 'server_tool_use', name: 'web_search' } },
-          { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"query":"first"}' } },
+          {
+            type: 'content_block_start',
+            content_block: { type: 'server_tool_use', name: 'web_search' },
+          },
+          {
+            type: 'content_block_delta',
+            delta: { type: 'input_json_delta', partial_json: '{"query":"first"}' },
+          },
           { type: 'content_block_stop' },
-          { type: 'content_block_start', content_block: { type: 'server_tool_use', name: 'web_search' } },
-          { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"query":"second"}' } },
+          {
+            type: 'content_block_start',
+            content_block: { type: 'server_tool_use', name: 'web_search' },
+          },
+          {
+            type: 'content_block_delta',
+            delta: { type: 'input_json_delta', partial_json: '{"query":"second"}' },
+          },
           { type: 'content_block_stop' },
         ]),
       );
       const queries: string[] = [];
       provider.onServerToolUse = (_name, input) => queries.push(input.query ?? '');
       const result = await provider.chat(
-        [{ id: 'msg-1', state: 'complete', role: 'user', content: 'search', timestamp: new Date() }],
-        { model: 'test' },
+        [
+          {
+            id: 'msg-1',
+            state: 'complete',
+            role: 'user',
+            content: 'search',
+            timestamp: new Date(),
+          },
+        ],
+        { model: 'claude-sonnet-4-6' },
       );
       expect(result.content).toBe('\n🔍 Searching: "first"\n\n🔍 Searching: "second"\n');
       expect(queries).toEqual(['first', 'second']);
@@ -1784,7 +1820,10 @@ describe('AnthropicProvider', () => {
               name: 'web_search',
             },
           },
-          { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{"query":"test"}' } },
+          {
+            type: 'content_block_delta',
+            delta: { type: 'input_json_delta', partial_json: '{"query":"test"}' },
+          },
           { type: 'content_block_stop' },
           {
             type: 'content_block_start',
@@ -1823,7 +1862,7 @@ describe('AnthropicProvider', () => {
             timestamp: new Date(),
           },
         ],
-        { model: 'test' },
+        { model: 'claude-sonnet-4-6' },
       );
 
       // Text parts present
@@ -1842,7 +1881,7 @@ describe('AnthropicProvider', () => {
         makeStream([
           {
             type: 'message_start',
-            message: { usage: { input_tokens: 5, output_tokens: 0 }, model: 'test' },
+            message: { usage: { input_tokens: 5, output_tokens: 0 }, model: 'claude-sonnet-4-6' },
           },
           {
             type: 'message_delta',
@@ -1862,7 +1901,7 @@ describe('AnthropicProvider', () => {
             timestamp: new Date(),
           },
         ],
-        { model: 'test' },
+        { model: 'claude-sonnet-4-6' },
       );
 
       expect(result.content).toBe('');
