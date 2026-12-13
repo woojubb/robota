@@ -46,7 +46,7 @@ export function captureExecutionCheckpoint(
         toolChoice: context.toolChoice ?? config.defaultModel.toolChoice,
         withholdHostedTools: context.withholdHostedTools ?? false,
         ephemeralSystemContext: context.ephemeralSystemContext,
-        sessionId: context.budgetSessionId ?? context.sessionId ?? context.conversationId,
+        sessionId: context.sessionId,
         userId: context.userId,
         metadata: context.metadata,
       },

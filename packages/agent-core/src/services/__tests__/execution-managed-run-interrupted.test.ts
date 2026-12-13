@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AbstractPlugin } from '../../abstracts/abstract-plugin';
 import { estimateContextTokensFromMessages } from '../../context/estimation';
 import { readTokenUsageFromMessage } from '../../context/token-usage';
 import { DEFAULT_ABSTRACT_EVENT_SERVICE } from '../../event-service';
@@ -291,26 +290,45 @@ describe('managed frame usage', () => {
     });
   });
 
-  it('observes each unique managed frame as unpriced without assuming a selected model rate', async () => {
-    const observeCost = vi.fn();
-    class CostObserver extends AbstractPlugin {
-      name = 'cost-observer';
-      version = 'fixture';
-      override afterProviderCallCost = observeCost;
-    }
-    const f = setup(async (_input, host) => {
-      const event = { kind: 'usage', frameId: 'first', usage: { ...triple, cacheReadTokens: 3 } } as const;
-      await host.emit(event);
-      await host.emit(event);
-      await host.emit({ ...event, frameId: 'second' });
-      return finalReply();
-    }, [new CostObserver()]);
+  it('calls no plugin hook for a usage report', async () => {
+    const calls: string[] = [];
+    // Answers every hook name the host looks up, so a hook reached by a usage report is recorded.
+    const identity: Record<string, unknown> = { name: 'hook-recorder', version: 'fixture' };
+    const recorder = new Proxy(identity, {
+      get: (target, key) =>
+        typeof key === 'symbol' || key in target
+          ? Reflect.get(target, key)
+          : () => {
+              calls.push(key);
+            },
+    }) as unknown as TPluginWithHooks;
+    let beforeUsage: string[] = [];
+    let afterUsage: string[] = [];
+    const f = setup(
+      async (_input, host) => {
+        beforeUsage = [...calls];
+        const event = {
+          kind: 'usage',
+          frameId: 'final-frame',
+          usage: { ...triple, cacheReadTokens: 3 },
+        } as const;
+        await host.emit(event);
+        await host.emit(event);
+        afterUsage = [...calls];
+        return finalReply();
+      },
+      [recorder],
+    );
 
     await expect(f.execute()).resolves.toMatchObject({ success: true });
-    expect(observeCost.mock.calls).toEqual([
-      [{ executionId: 'execution', sessionId: 'session' }, { status: 'unknown' }],
-      [{ executionId: 'execution', sessionId: 'session' }, { status: 'unknown' }],
-    ]);
+    expect(beforeUsage).toContain('beforeProviderCall');
+    expect(afterUsage).toEqual(beforeUsage);
+    expect(readTokenUsageFromMessage(f.history().at(-1)!)).toEqual({
+      inputTokens: 8,
+      outputTokens: 2,
+      totalTokens: 10,
+      cacheReadTokens: 3,
+    });
   });
 
   it.each([
@@ -356,23 +374,14 @@ describe('managed frame usage', () => {
   });
 
   it('keeps the usage of a frame submitted in the same step that reported it', async () => {
-    const observeCost = vi.fn();
-    class CostObserver extends AbstractPlugin {
-      name = 'cost-observer';
-      version = 'fixture';
-      override afterProviderCallCost = observeCost;
-    }
-    const f = setup(
-      async (_input, host) => {
-        // A provider may submit a frame without awaiting its usage report; the report counts
-        // from its call, even with an observer that the host awaits on each report.
-        const reported = host.emit({ kind: 'usage', frameId: 'frame-1', usage: triple });
-        const receipts = host.execute(toolFrame('frame-1', [['call-1', 1]]));
-        await Promise.all([reported, receipts]);
-        return finalReply();
-      },
-      [new CostObserver()],
-    );
+    const f = setup(async (_input, host) => {
+      // A provider may submit a frame without awaiting its usage report; the report counts
+      // from its call.
+      const reported = host.emit({ kind: 'usage', frameId: 'frame-1', usage: triple });
+      const receipts = host.execute(toolFrame('frame-1', [['call-1', 1]]));
+      await Promise.all([reported, receipts]);
+      return finalReply();
+    });
     await expect(f.execute()).resolves.toMatchObject({ success: true });
     const frame = f
       .history()
@@ -382,7 +391,6 @@ describe('managed frame usage', () => {
       outputTokens: 2,
       totalTokens: 10,
     });
-    expect(observeCost).toHaveBeenCalledOnce();
   });
 
   it.each(['after its receipts', 'while it awaits its receipts'])(

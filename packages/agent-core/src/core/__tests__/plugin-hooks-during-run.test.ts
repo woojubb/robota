@@ -14,7 +14,7 @@ import { FunctionTool } from '../../tool-registry/function-tool';
 import { ExecutionRecoveryError } from '../../utils/execution-recovery-error';
 import { ConversationAgent } from '../conversation-agent';
 
-import type { IPluginExecutionContext } from '../../abstracts/abstract-plugin-types';
+import type { IPluginExecutionContext, IPluginHooks } from '../../abstracts/abstract-plugin-types';
 import type { IAgentConfig, IToolMessage } from '../../interfaces/agent';
 import type { TUniversalMessage } from '../../interfaces/messages';
 import type { IAIProvider, IChatOptions } from '../../interfaces/provider';
@@ -415,5 +415,43 @@ describe('plugin hooks during a run', () => {
     expect(toolIds.get(`${EVENT_EMITTER_EVENTS.TOOL_SUCCESS}:works`)).toBe(callIds[0]);
     expect(toolIds.get(`${EVENT_EMITTER_EVENTS.TOOL_ERROR}:breaks`)).toBe(callIds[1]);
     expect(callIds[0]).not.toBe('');
+  });
+});
+
+describe('plugin hooks cannot refuse a turn', () => {
+  it('runs a turn that a plugin offers to refuse, without asking the plugin', async () => {
+    const checkExecutionAdmission = vi.fn(() => ({ error: new Error('Refused by a plugin') }));
+    class Refusing extends AbstractPlugin {
+      readonly name = 'refusing';
+      readonly version = '1';
+      readonly checkExecutionAdmission = checkExecutionAdmission;
+    }
+    const agent = agentWith(
+      [new Refusing()],
+      createScriptedProvider([{ text: 'answered' }]).provider,
+    );
+    try {
+      await expect(agent.run('go')).resolves.toBe('answered');
+      expect(checkExecutionAdmission).not.toHaveBeenCalled();
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it('declares no hook that admits a turn or prices a provider request', () => {
+    // Plugin hooks are advisory, so spend is admitted where the run is journaled. If either hook is
+    // declared again, these excess-property errors disappear and `pnpm typecheck` goes red.
+    const admission: IPluginHooks = {
+      // @ts-expect-error — no plugin hook admits or refuses a turn
+      checkExecutionAdmission: () => ({ error: new Error('Refused by a plugin') }),
+    };
+    const pricing: IPluginHooks = {
+      // @ts-expect-error — no plugin hook receives the price of a provider request
+      afterProviderCallCost: () => undefined,
+    };
+    expect(Object.keys({ ...admission, ...pricing })).toEqual([
+      'checkExecutionAdmission',
+      'afterProviderCallCost',
+    ]);
   });
 });
