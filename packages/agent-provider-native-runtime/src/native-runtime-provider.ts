@@ -9,7 +9,7 @@ import type {
 } from '@robota-sdk/agent-core';
 
 import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
-import { leadingSystem, NativeConnection } from './native-connection.js';
+import { leadingSystem, NativeConnection, sendsTextOnly } from './native-connection.js';
 import {
   checkedDestination,
   createNativeLauncher,
@@ -88,7 +88,7 @@ function freshTurn(
       provider,
       'a new native conversation starts from the system prompt and one user message; earlier conversation cannot be rebuilt',
     );
-  if ([...messages].some((message) => (message.parts?.length ?? 0) > 0))
+  if (!sendsTextOnly(messages))
     throw refusal(provider, 'the native runtime receives text messages only');
   return {
     system: leadingSystem(messages).system,
@@ -128,7 +128,7 @@ function resumedTurn(
         'the saved interrupted reply differs from the native restart position',
       );
   }
-  if (messages.some((message) => (message.parts?.length ?? 0) > 0))
+  if (!sendsTextOnly(messages))
     throw refusal(provider, 'the native runtime receives text messages only');
   return {
     system: leadingSystem(messages).system,
