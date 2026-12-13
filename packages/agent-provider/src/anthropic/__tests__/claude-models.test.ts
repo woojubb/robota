@@ -62,8 +62,8 @@ describe('registration with the core registry', () => {
    * `provider.ts` asks for `max_tokens` and the answer comes from the core registry, so the models
    * must be registered wherever the provider is reachable. The first shape imported the table only
    * from the definition module, and the provider's own test caught it: Sonnet received the 16 384
-   * default instead of its own limit. The fix routes the question through the owner
-   * (`resolveAnthropicMaxTokens`), so asking it necessarily brings the answers.
+   * default instead of its own limit. The provider now registers the table itself when it is
+   * constructed, so asking it necessarily brings the answers.
    */
   it('is reachable from the provider module itself, not only from the definition module', async () => {
     vi.resetModules();
