@@ -27,6 +27,13 @@ import type { IExecutor, IExecutorChatResult, TExecutorStreamEvent } from '../in
 import type { TUniversalMessage } from '../interfaces/messages';
 import type { IProviderModelEffortTable } from '../interfaces/model-effort-capability';
 import type {
+  IModelLimits,
+  IProviderModelLimitsTable,
+  IProviderModelPriceTable,
+  TStatedModels,
+} from '../interfaces/model-facts';
+import type { IModelPrice } from '../context/model-pricing';
+import type {
   IAIProvider,
   IToolSchema,
   IChatOptions,
@@ -84,6 +91,11 @@ export interface IExecutorAwareProviderConfig {
   [key: string]: string | number | boolean | IExecutor | undefined;
 }
 
+/** A table entry for exactly this model ID; inherited keys such as `constructor` are never entries. */
+function ownEntry<T>(table: Readonly<Record<string, T>> | undefined, model: string): T | undefined {
+  return table !== undefined && Object.hasOwn(table, model) ? table[model] : undefined;
+}
+
 /**
  * Base AI provider implementation with proper type constraints.
  * All AI providers should extend this class.
@@ -99,6 +111,8 @@ export abstract class AbstractAIProvider<TConfig = IProviderRuntimeConfig> imple
   protected config?: TConfig;
   protected executor?: IExecutor;
   protected readonly logger: ILogger;
+  /** What whoever built this provider states about its models at its own endpoint. It answers first. */
+  protected readonly statedModels: TStatedModels | undefined;
 
   /**
    * Per-tool quarantine memo — instance-scoped (never a module singleton), so one provider
@@ -107,8 +121,9 @@ export abstract class AbstractAIProvider<TConfig = IProviderRuntimeConfig> imple
    */
   private readonly quarantinedToolSchemas = new Map<string, true>();
 
-  constructor(logger: ILogger = SilentLogger) {
+  constructor(logger: ILogger = SilentLogger, statedModels?: TStatedModels) {
     this.logger = logger;
+    this.statedModels = statedModels;
   }
 
   /**
@@ -175,6 +190,45 @@ export abstract class AbstractAIProvider<TConfig = IProviderRuntimeConfig> imple
     messages: TUniversalMessage[],
     options?: IChatOptions,
   ): AsyncIterable<TUniversalMessage>;
+
+  /** Adapter-owned limits the vendor published, by exact model ID. Default: none. */
+  protected limitsTable(): IProviderModelLimitsTable | undefined {
+    return undefined;
+  }
+
+  /** Adapter-owned list prices the vendor published, by exact model ID. Default: none. */
+  protected priceTable(): IProviderModelPriceTable | undefined {
+    return undefined;
+  }
+
+  /**
+   * True only when this provider has no executor and its client's effective base URL is the origin
+   * the vendor publishes its tables for. An unreadable base URL is false.
+   */
+  protected servesVendorEndpoint(): boolean {
+    return false;
+  }
+
+  /** Stated limits win per field over the limits table; undefined when neither says anything. */
+  modelLimits(model: string): IModelLimits | undefined {
+    const stated = ownEntry(this.statedModels, model);
+    const table = ownEntry(this.limitsTable()?.models, model);
+    const contextWindow = stated?.contextWindow ?? table?.contextWindow;
+    const maxOutput = stated?.maxOutput ?? table?.maxOutput;
+    if (contextWindow === undefined && maxOutput === undefined) return undefined;
+    return {
+      ...(contextWindow !== undefined ? { contextWindow } : {}),
+      ...(maxOutput !== undefined ? { maxOutput } : {}),
+    };
+  }
+
+  /** The stated price, else the vendor's table price only while this provider serves the vendor endpoint. */
+  modelPrice(model: string): IModelPrice | undefined {
+    const stated = ownEntry(this.statedModels, model)?.price;
+    if (stated) return stated;
+    if (!this.servesVendorEndpoint()) return undefined;
+    return ownEntry(this.priceTable()?.models, model);
+  }
 
   /** Optional adapter-owned effort capability data. */
   effortTable?(): IProviderModelEffortTable | undefined;

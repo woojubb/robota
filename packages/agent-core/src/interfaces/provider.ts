@@ -1,4 +1,5 @@
 import type { TUniversalMessage, IToolCall } from './messages';
+import type { IModelFactsPort } from './model-facts';
 import type { IProviderCapabilityTable } from './model-capability';
 import type { TModelFallbackCallback } from './model-fallback';
 import type {
@@ -226,7 +227,7 @@ export interface IChatOptions extends IProviderSpecificOptions {
  * Provider-agnostic AI Provider interface
  * This interface uses only TUniversalMessage types and avoids provider-specific types
  */
-export interface IAIProvider {
+export interface IAIProvider extends IModelFactsPort {
   /** Provider identifier */
   readonly name: string;
   /** Provider version */
