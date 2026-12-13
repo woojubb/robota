@@ -16,6 +16,7 @@ import { buildOpenAICompatibleRequestParams } from './request-builder';
 import type { IOpenAICompatibleCharge } from './call-billing';
 import type { IOpenAICompatibleChatCall, TOpenAICompatibleChunkNormalizer } from './chat-call';
 import type { TOpenAICompatibleExtraBody } from './extra-body';
+import type { IOpenAICompatibleReplyProjection } from './reply-projection';
 import type { TSharedOpenAICompatibleRequestParams } from './request-builder';
 import type {
   IChatOptions,
@@ -61,6 +62,12 @@ export interface IOpenAICompatibleProviderSpec {
    * vendor field). It runs after the charge and raw-payload observers, so they still see the wire frame.
    */
   readonly normalizeChunk?: TOpenAICompatibleChunkNormalizer;
+  /**
+   * Projects reply text the provider's servers return in text forms (reasoning, tool calls) into
+   * proper messages. It runs after the charge and raw-payload observers and leaves usage and the
+   * provider request id as the wire gave them.
+   */
+  readonly replyProjection?: IOpenAICompatibleReplyProjection;
 }
 
 export interface IOpenAICompatibleProviderOptions {
@@ -302,6 +309,7 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
       request,
       streamUsage: this.spec.streamUsage,
       ...(this.spec.normalizeChunk && { normalizeChunk: this.spec.normalizeChunk }),
+      ...(this.spec.replyProjection && { replyProjection: this.spec.replyProjection }),
       chatOptions: options,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(options),

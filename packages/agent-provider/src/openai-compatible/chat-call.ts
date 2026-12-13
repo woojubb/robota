@@ -15,6 +15,10 @@ import { assembleOpenAICompatibleStream } from './stream-assembler';
 
 import type { IOpenAICompatibleBilling } from './call-billing';
 import type { ICallSettlement } from './call-settlement';
+import type {
+  IOpenAICompatibleReplyProjection,
+  IOpenAICompatibleReplyProjector,
+} from './reply-projection';
 import type { TSharedOpenAICompatibleRequestParams } from './request-builder';
 import type {
   IChatOptions,
@@ -43,6 +47,8 @@ export interface IOpenAICompatibleChatCall {
   readonly billing?: IOpenAICompatibleBilling;
   /** Rewrites each streamed chunk after the charge and raw-payload observers saw it, before it is parsed. */
   readonly normalizeChunk?: TOpenAICompatibleChunkNormalizer;
+  /** Projects the reply after the charge and raw-payload observers; usage and request id stay as the wire gave them. */
+  readonly replyProjection?: IOpenAICompatibleReplyProjection;
 }
 
 /** A vendor's streamed chunk reshaped to the standard Chat Completions chunk. */
@@ -62,6 +68,7 @@ export async function completeOpenAICompatibleChat(
 ): Promise<TUniversalMessage> {
   const onTextDelta = call.chatOptions?.onTextDelta ?? call.onTextDelta;
   const streamed = onTextDelta !== undefined;
+  const projector = beginProjection(call);
   try {
     if (streamed) {
       const { stream, providerRequestId, settlement } = await openStream(call);
@@ -69,8 +76,16 @@ export async function completeOpenAICompatibleChat(
         stream: observe(call, stream, settlement),
         onTextDelta,
         signal: call.chatOptions?.signal,
+        ...(projector?.textProjector && { textProjector: projector.textProjector }),
+        ...(projector?.textProjectorFlush && { textProjectorFlush: projector.textProjectorFlush }),
+        ...(projector?.toolCallTextProjector && {
+          toolCallTextProjector: projector.toolCallTextProjector,
+        }),
       });
-      return settle(call, settlement, withProviderRequestId(assembled, providerRequestId));
+      const projected = projector
+        ? withWireUsage(assembled, projector.projectAssembled(assembled))
+        : assembled;
+      return settle(call, settlement, withProviderRequestId(projected, providerRequestId));
     }
 
     emitRaw(call, 'request', call.request);
@@ -90,14 +105,23 @@ export async function completeOpenAICompatibleChat(
     });
     settlement?.observeCompletion(response);
     emitRaw(call, 'response', response);
-    const parsed = new OpenAICompatibleResponseParser({ logger: call.logger }).parseResponse(
-      response,
-    );
+    const parsed = new OpenAICompatibleResponseParser({
+      logger: call.logger,
+      ...(projector?.toolCallTextProjector && {
+        toolCallTextProjector: projector.toolCallTextProjector,
+      }),
+    }).parseResponse(response);
+    const projected = projector
+      ? withWireUsage(parsed, projector.projectReply(parsed, response))
+      : parsed;
     return settle(
       call,
       settlement,
       withModel(
-        withProviderRequestId(parsed, providerRequestId ?? readOpenAICompatibleRequestId(response)),
+        withProviderRequestId(
+          projected,
+          providerRequestId ?? readOpenAICompatibleRequestId(response),
+        ),
         response.model,
       ),
     );
@@ -120,6 +144,7 @@ export async function* streamOpenAICompatibleChat(
 ): AsyncIterable<TUniversalMessage> {
   try {
     const parser = new OpenAICompatibleResponseParser({ logger: call.logger });
+    const projector = beginProjection(call);
     const { stream, providerRequestId, settlement } = await openStream(call);
     let held: TUniversalMessage | undefined;
     for await (const chunk of streamWithAbort(
@@ -127,14 +152,24 @@ export async function* streamOpenAICompatibleChat(
       call.chatOptions?.signal,
     )) {
       const message = parser.parseStreamingChunk(chunk);
-      if (!message) continue;
-      const reply = withProviderRequestId(message, providerRequestId);
-      if (held && settlement) {
-        yield settlement.supersede(held);
-        held = undefined;
+      const frames = settledFrames(
+        projector ? projector.projectFrame(chunk, message) : message ? [message] : [],
+        message,
+        settlement !== undefined && chunk.usage != null,
+      );
+      for (const [index, frame] of frames.entries()) {
+        const reply = withProviderRequestId(frame, providerRequestId);
+        if (held && settlement) {
+          yield settlement.supersede(held);
+          held = undefined;
+        }
+        if (settlement && chunk.usage && index === frames.length - 1) {
+          held = withStreamUsageEvidence(reply, chunk);
+        } else yield reply;
       }
-      if (settlement && chunk.usage) held = withStreamUsageEvidence(reply, chunk);
-      else yield reply;
+    }
+    for (const frame of projector?.flushFrames() ?? []) {
+      yield withProviderRequestId(frame, providerRequestId);
     }
     if (held && settlement) {
       yield await settlement.settle(held, call.chatOptions?.signal?.aborted === true);
@@ -142,6 +177,38 @@ export async function* streamOpenAICompatibleChat(
   } catch (error) {
     throw toProviderError(error, call.provider, `${call.label} stream failed`);
   }
+}
+
+function beginProjection(
+  call: IOpenAICompatibleChatCall,
+): IOpenAICompatibleReplyProjector | undefined {
+  return call.replyProjection?.begin({
+    tools: call.chatOptions?.tools,
+    logger: call.logger,
+    onThinkingDelta: call.chatOptions?.onThinkingDelta,
+  });
+}
+
+/**
+ * A usage frame the cost rule settles keeps the wire's usage: a projection may reshape the frames of
+ * a chunk, but it can neither drop the frame that carries the call's usage nor change its counts.
+ * A frame kept for the usage alone carries no text, so text the projection held back stays held.
+ */
+function settledFrames(
+  frames: readonly TUniversalMessage[],
+  wire: TUniversalMessage | null | undefined,
+  settles: boolean,
+): readonly TUniversalMessage[] {
+  if (!settles || !wire) return frames;
+  if (frames.length === 0) return [{ ...wire, content: '' } as TUniversalMessage];
+  return [...frames.slice(0, -1), withWireUsage(wire, frames[frames.length - 1]!)];
+}
+
+/** A projection reads text; the usage is the wire's. */
+function withWireUsage(wire: TUniversalMessage, projected: TUniversalMessage): TUniversalMessage {
+  const { usage: _projectedUsage, ...rest } = projected as unknown as Record<string, unknown>;
+  const { usage } = wire as { usage?: unknown };
+  return (usage === undefined ? rest : { ...rest, usage }) as unknown as TUniversalMessage;
 }
 
 /** The reply with the call's cost stated by the rule; unchanged when the rule states nothing. */

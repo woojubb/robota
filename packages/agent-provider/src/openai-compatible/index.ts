@@ -18,3 +18,8 @@ export type {
   IOpenAICompatibleChargeObserver,
   IOpenAICompatibleReplyFacts,
 } from './call-billing';
+export type {
+  IOpenAICompatibleReplyProjection,
+  IOpenAICompatibleReplyProjectionCall,
+  IOpenAICompatibleReplyProjector,
+} from './reply-projection';
