@@ -157,14 +157,13 @@ under `offers the same provider surface`.
 ## Related packages
 
 - [`@robota-sdk/agent-core`](../../agent-core/README.md): the provider and media provider definition
-  contracts, `TRoleModelMap`, and the lookup and factory helpers used above.
+  contracts, and the lookup and factory helpers used above.
 - [`@robota-sdk/agent-provider/anthropic`](./anthropic.md),
   [`@robota-sdk/agent-provider/openai`](./openai.md),
   [`@robota-sdk/agent-provider/gemini`](./gemini.md),
   [`deepseek`, `qwen` and `gemma`](./openai-compatible.md) and
   [`@robota-sdk/agent-provider/bytedance`](./bytedance.md): the providers these
   definitions build.
-- [`@robota-sdk/agent-framework`](../../agent-framework/README.md): the role routing helpers.
 - [`@robota-sdk/agent-cli`](../../agent-cli/README.md): uses these definitions for provider setup and
   startup.
 
