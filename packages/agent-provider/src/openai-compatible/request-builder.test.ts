@@ -233,5 +233,112 @@ describe('buildOpenAICompatibleRequestParams — response_format', () => {
       });
       expect(params.response_format).toEqual({ type: 'json_object' });
     });
+
+    it('sends a schema with no capability table', () => {
+      const params = buildOpenAICompatibleRequestParams({
+        messages: MESSAGES,
+        options: SCHEMA_OPTIONS,
+        defaultModel: 'm',
+        structuredOutput: 'as-asked',
+      });
+      expect(params.response_format).toEqual({
+        type: 'json_schema',
+        json_schema: { name: 'Answer', schema: { type: 'object' } },
+      });
+    });
+
+    it('emits nothing for text, even for a model that declares json_schema', () => {
+      const params = buildOpenAICompatibleRequestParams({
+        messages: MESSAGES,
+        options: TEXT_OPTIONS,
+        defaultModel: 'm',
+        capabilityTable: DECLARING as never,
+        structuredOutput: 'as-asked',
+      });
+      expect(params).not.toHaveProperty('response_format');
+    });
+
+    it('still gates declared-only on the table', () => {
+      const params = buildOpenAICompatibleRequestParams({
+        messages: MESSAGES,
+        options: SCHEMA_OPTIONS,
+        defaultModel: 'm',
+        capabilityTable: SILENT as never,
+        structuredOutput: 'declared-only',
+      });
+      expect(params).not.toHaveProperty('response_format');
+    });
+  });
+});
+
+describe('buildOpenAICompatibleRequestParams — request options', () => {
+  const FULL_OPTIONS = {
+    temperature: 0.5,
+    maxTokens: 16,
+    tools: TOOLS,
+    toolChoice: 'required',
+  } as unknown as IChatOptions;
+
+  it('writes the extra body below every field the builder writes', () => {
+    const params = buildOpenAICompatibleRequestParams({
+      messages: MESSAGES,
+      options: FULL_OPTIONS,
+      defaultModel: 'm',
+      parallelToolCalls: true,
+      extraBody: {
+        model: 'other',
+        messages: [],
+        temperature: 9,
+        max_tokens: 9,
+        tools: [],
+        tool_choice: 'none',
+        parallel_tool_calls: false,
+        seed: 1,
+      },
+    }) as unknown as Record<string, unknown>;
+
+    expect(params.model).toBe('m');
+    expect(params.messages).toHaveLength(1);
+    expect(params.temperature).toBe(0.5);
+    expect(params.max_tokens).toBe(16);
+    expect(params.tools).toHaveLength(1);
+    expect(params.tool_choice).toBe('required');
+    expect(params.parallel_tool_calls).toBe(true);
+    expect(params.seed).toBe(1);
+  });
+
+  it('sends the parallel policy only with tools', () => {
+    const withTools = buildOpenAICompatibleRequestParams({
+      messages: MESSAGES,
+      options: { tools: TOOLS } as IChatOptions,
+      defaultModel: 'm',
+      parallelToolCalls: false,
+    }) as unknown as Record<string, unknown>;
+    const withoutTools = buildOpenAICompatibleRequestParams({
+      messages: MESSAGES,
+      options: undefined,
+      defaultModel: 'm',
+      parallelToolCalls: false,
+    });
+
+    expect(withTools.parallel_tool_calls).toBe(false);
+    expect(withoutTools).not.toHaveProperty('parallel_tool_calls');
+  });
+
+  it('declares each function strict only when asked', () => {
+    const strict = buildOpenAICompatibleRequestParams({
+      messages: MESSAGES,
+      options: { tools: TOOLS } as IChatOptions,
+      defaultModel: 'm',
+      strictTools: true,
+    });
+    const plain = buildOpenAICompatibleRequestParams({
+      messages: MESSAGES,
+      options: { tools: TOOLS } as IChatOptions,
+      defaultModel: 'm',
+    });
+
+    expect(strict.tools?.[0]).toMatchObject({ function: { strict: true } });
+    expect(plain.tools?.[0]).not.toMatchObject({ function: { strict: true } });
   });
 });

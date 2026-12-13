@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { OpenAIProvider } from '../provider';
 
-import type { TOpenAIExtraBody } from '../types';
+import type { TOpenAICompatibleExtraBody } from '../../openai-compatible/index';
 
 const groqBaseUrl = 'https://api.groq.com/openai/v1';
 const openRouterBaseUrl = 'https://openrouter.ai/api/v1';
@@ -25,7 +25,7 @@ interface IProviderFixtureOptions {
   baseUrl?: string;
   responseUrl?: string;
   requestedModel?: string;
-  extraBody?: TOpenAIExtraBody;
+  extraBody?: TOpenAICompatibleExtraBody;
   response?: Record<string, unknown>;
   message?: Record<string, unknown>;
   tail?: Record<string, unknown>[];
