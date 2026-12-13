@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManagedTurnInterruptedError } from '@robota-sdk/agent-core';
 import type { IManagedTurnInput, TUniversalMessage } from '@robota-sdk/agent-core';
 
+import type { INativeRestartInput } from '../native-restart.js';
 import { NativeRuntimeProvider } from '../native-runtime-provider.js';
 import {
   ACT_TOOL,
@@ -88,6 +89,25 @@ const call = (id: string, value: number, extra: object = {}) => ({
   name: 'mcp__host__act',
   input: { value },
   ...extra,
+});
+
+/** A committed tool result as the host stores it for a tool that declares provenance. */
+const attributedToolResult = (toolCallId: string): TUniversalMessage => ({
+  id: `t-${toolCallId}`,
+  role: 'tool',
+  toolCallId,
+  content: '1',
+  parts: [
+    { type: 'text', text: 'Source: host act' },
+    { type: 'text', text: '1' },
+  ],
+  timestamp: new Date(),
+  state: 'complete',
+});
+
+const withParts = (message: TUniversalMessage): TUniversalMessage => ({
+  ...message,
+  parts: [{ type: 'text', text: 'x' }],
 });
 
 describe('a positively identified native API rejection', () => {
@@ -596,6 +616,81 @@ describe('NativeRuntimeProvider', () => {
     expect(fake.queries).toEqual([]);
   });
 
+  it('refuses parts on the system text or the prompt of a first turn before starting a process', async () => {
+    const { provider: native, fake } = provider({ frames: [], final: 'Done.' });
+    const input = turnInput();
+    for (const index of [0, 1]) {
+      const messages = input.messages.map((message, at) =>
+        at === index ? withParts(message) : message,
+      );
+      await expect(native.run({ ...input, messages }, fakeHost().host)).rejects.toThrow(
+        'the native runtime receives text messages only',
+      );
+    }
+    expect(fake.queries).toEqual([]);
+  });
+
+  describe('resuming a conversation from its saved position', () => {
+    const connectionId = '00000000-0000-4000-8000-000000000001';
+    const resumable = () => {
+      const userRoot = join(scratchRoot, 'user');
+      mkdirSync(join(userRoot, 'sessions'), { recursive: true });
+      const fake = fakeNativeRuntime({ frames: [], final: 'Done.' });
+      const native = new NativeRuntimeProvider(
+        {
+          name: 'native-runtime',
+          credential: 'synthetic-credential',
+          credentialReference: ['synthetic-reference'],
+          nativeRoot: '/fake/root',
+          scratchRoot,
+          restartStorage: { userRoot, sessions: join(userRoot, 'sessions') },
+        },
+        fake.dependencies,
+      );
+      created.push(native);
+      return native;
+    };
+    const resumed = (last: TUniversalMessage): INativeRestartInput => {
+      const input = turnInput({
+        binding: {
+          version: 1,
+          sessionId: 'session',
+          connectionId,
+          revision: 1,
+          actionFrontier: ['action_toolu_1'],
+          frameIds: ['msg_1'],
+        },
+      });
+      return {
+        ...input,
+        messages: [
+          ...input.messages,
+          attributedToolResult('toolu_1'),
+          text('assistant', 'First.', 'a1'),
+          last,
+        ],
+        checkpointNativeRestart: true,
+        restartPosition: {
+          nativeSessionId: 'native-session',
+          nativeMessageId: 'native-message',
+          nativeTranscriptDigest: 'digest',
+        },
+      };
+    };
+
+    it('admits a history holding a tool result with parts and goes on to verify the transcript', async () => {
+      await expect(
+        resumable().run(resumed(text('user', 'Next', 'u1')), fakeHost().host),
+      ).rejects.toThrow('the private native transcript no longer matches the saved position');
+    });
+
+    it('still refuses a prompt with parts', async () => {
+      await expect(
+        resumable().run(resumed(withParts(text('user', 'Next', 'u1'))), fakeHost().host),
+      ).rejects.toThrow('the native runtime receives text messages only');
+    });
+  });
+
   describe('continuing a conversation on its live process', () => {
     const later = [{ frames: [[call('toolu_2', 2)]], final: 'Second.' }];
     const script = (extra: Partial<IFakeScript> = {}): IFakeScript => ({
@@ -628,6 +723,19 @@ describe('NativeRuntimeProvider', () => {
       expect(fake.launches).toHaveLength(1);
       expect(fake.userMessages).toEqual(['Do it', 'Next', 'Last']);
       expect(fake.launches[0]!.terminate.aborted).toBe(false);
+    });
+
+    it('continues after a committed tool result with parts and sends only the new user text', async () => {
+      const { provider: native, fake } = provider(script());
+      await native.run(first, fakeHost().host);
+      const valid = continuing(first, { ...afterFirst, content: 'Next' });
+      const messages = [
+        ...valid.messages.slice(0, -2),
+        attributedToolResult('toolu_1'),
+        ...valid.messages.slice(-2),
+      ];
+      expect((await native.run({ ...valid, messages }, fakeHost().host)).content).toBe('Second.');
+      expect(fake.userMessages).toEqual(['Do it', 'Next']);
     });
 
     it('verifies the tool inventory again when the process reports it again', async () => {

@@ -63,8 +63,9 @@ export function useAppLifecycleState(
   startupUpdateNotice?: Promise<string | undefined>,
 ): IAppLifecycleState {
   const channelLifecycle = useChannelLifecycle(channel);
-  // A child's effects run first: the composer, or the screen that stands in for it, has attached its
-  // key listeners by now, so keys typed during the start are delivered to it instead of being read and dropped.
+  // The start has settled, success or failure: what was typed during it can go to the screen this
+  // commit shows. Only the first signal of a rendered app ends a wait; a retried start and a later
+  // session view hold nothing.
   const signalInputReady = useSignalInputReady();
   const { startPending } = channelLifecycle;
   useEffect(() => {

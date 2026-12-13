@@ -250,6 +250,9 @@ function createSession(
   const startedAt: number[] = [];
   let active = 0;
   let maxActive = 0;
+  // Declares provenance as every MCP tool does, so the host commits its results with an
+  // attribution part and the next turn of the conversation follows such a result.
+  const actProvenance = { sourceId: 'qualification', component: 'act', origin: 'host' };
   const act = new FunctionTool(
     {
       name: 'act',
@@ -275,6 +278,7 @@ function createSession(
       return `effect:${value}`;
     },
   );
+  Object.assign(act, { provenance: actProvenance });
   const fail = new FunctionTool(
     {
       name: 'fail',
@@ -849,25 +853,34 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         }),
       ).toEqual({ status: 'completed', response: 'Recorded the first value.' });
       turnOneEnd = nativeMessages.length;
-      // The idle process sends nothing: the stream is quiet until the next turn's input.
+      // The idle process sends at most the lifecycle acknowledgement of the turn's result, then
+      // stays quiet until the next turn's input.
       await new Promise((resolve) => setTimeout(resolve, 1500));
-      expect(nativeMessages).toHaveLength(turnOneEnd);
+      const idle = nativeMessages.slice(turnOneEnd).map((entry) => entry.type);
+      expect(idle.length).toBeLessThanOrEqual(1);
+      expect(idle.every((type) => type === 'command_lifecycle')).toBe(true);
       expect(
         await session.runRecoverable('What did that action return?', {
           executionJournal: journal,
         }),
       ).toEqual({ status: 'completed', response: 'The earlier action returned effect:5.' });
+      // The second turn followed a committed tool result that carries the host's attribution part.
+      const committed = session.getHistory().find((message) => message.role === 'tool');
+      expect(JSON.stringify(committed?.parts)).toContain('attribution only');
     } finally {
       await session.shutdown();
     }
-    // Observed: the executable ends a turn with its result, says nothing while idle, and opens each
-    // later turn with a new `system/init`, which the turn verifies against the host's tools again.
+    // Observed: the executable ends a turn with its result, says nothing else while idle, and opens
+    // each later turn with a new `system/init`, which the turn verifies against the host's tools again.
     const inits = nativeMessages.filter(
       (entry) => entry.type === 'system' && entry.subtype === 'init',
     );
     expect(inits).toHaveLength(2);
     expect(nativeMessages[turnOneEnd - 1]).toMatchObject({ type: 'result' });
-    expect(nativeMessages[turnOneEnd]).toMatchObject({ type: 'system', subtype: 'init' });
+    // The next turn opens with its own lifecycle notices and then a new `system/init`.
+    expect(
+      nativeMessages.slice(turnOneEnd).find((entry) => entry.type !== 'command_lifecycle'),
+    ).toMatchObject({ type: 'system', subtype: 'init' });
     expect(hostEffects).toEqual([{ tool: 'act', value: 5 }]);
     // One native process served both turns.
     expect(spawnedPids).toHaveLength(1);
