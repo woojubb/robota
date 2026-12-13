@@ -11,12 +11,10 @@
  * so nothing could read it at call time.
  */
 
-import {
-  DEEPSEEK_MODEL_CATALOG_SOURCE_URL,
-  DEEPSEEK_MODEL_LAST_VERIFIED_AT,
-} from './model-catalog';
-
 import type { IProviderCapabilityTable } from '@robota-sdk/agent-core';
+
+const DEEPSEEK_MODEL_CATALOG_SOURCE_URL = 'https://api-docs.deepseek.com/quick_start/pricing';
+const DEEPSEEK_MODEL_LAST_VERIFIED_AT = '2026-05-07';
 
 export const DEEPSEEK_CAPABILITY_TABLE: IProviderCapabilityTable = {
   /**

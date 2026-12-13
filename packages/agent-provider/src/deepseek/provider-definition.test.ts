@@ -66,16 +66,9 @@ describe('createDeepSeekProviderDefinition', () => {
       },
     ]);
     expect(definition.modelCatalog?.entries?.map((entry) => entry.id)).toEqual([
-      'deepseek-v4-flash',
+      'deepseek-flash',
       'deepseek-v4-pro',
-      'deepseek-chat',
-      'deepseek-reasoner',
     ]);
-    expect(definition.modelCatalog?.entries?.[2]).toMatchObject({
-      id: 'deepseek-chat',
-      lifecycle: 'deprecated',
-      aliases: ['deepseek-v4-flash'],
-    });
   });
 
   it('creates a DeepSeekProvider from a resolved provider profile', () => {
@@ -103,7 +96,7 @@ describe('createDeepSeekProviderDefinition', () => {
     expect(() =>
       definition.createProvider({
         name: 'deepseek',
-        model: 'deepseek-v4-flash',
+        model: 'deepseek-flash',
       }),
     ).toThrow('Provider deepseek requires apiKey');
   });

@@ -38,7 +38,7 @@ console.log(`  modelCatalog.entries: ${def.modelCatalog?.entries?.map((e) => e.i
 
 check('type === "deepseek"', def.type === 'deepseek');
 check('displayName === "DeepSeek"', def.displayName === 'DeepSeek');
-check('defaults.model === "deepseek-v4-flash"', def.defaults?.model === 'deepseek-v4-flash');
+check('defaults.model === "deepseek-flash"', def.defaults?.model === 'deepseek-flash');
 check(
   'defaults.apiKey references DEEPSEEK_API_KEY',
   def.defaults?.apiKey?.includes('DEEPSEEK_API_KEY'),
@@ -51,12 +51,12 @@ check('requiresApiKey === true', def.requiresApiKey === true);
 
 const entries = def.modelCatalog?.entries ?? [];
 const activeIds = entries.filter((e) => e.lifecycle === 'active').map((e) => e.id);
-const deprecatedIds = entries.filter((e) => e.lifecycle === 'deprecated').map((e) => e.id);
+const offeredIds = entries.map((e) => e.id);
 
-check('model catalog has active deepseek-v4-flash', activeIds.includes('deepseek-v4-flash'));
+check('model catalog has active deepseek-flash', activeIds.includes('deepseek-flash'));
 check('model catalog has active deepseek-v4-pro', activeIds.includes('deepseek-v4-pro'));
-check('deprecated alias deepseek-chat present', deprecatedIds.includes('deepseek-chat'));
-check('deprecated alias deepseek-reasoner present', deprecatedIds.includes('deepseek-reasoner'));
+check('discontinued deepseek-chat is not offered', !offeredIds.includes('deepseek-chat'));
+check('discontinued deepseek-reasoner is not offered', !offeredIds.includes('deepseek-reasoner'));
 
 // ── Scenario 2: DeepSeek in the public built-in default composition ────────────
 console.log('\n=== Scenario 2: DeepSeek is in the built-in default definitions ===\n');
