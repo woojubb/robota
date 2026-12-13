@@ -17,6 +17,7 @@ import {
   type TAgentStep,
 } from './agent-run.js';
 import type { IHostedTools } from './mcp-tools.js';
+import { modelFailure } from './model-failure.js';
 
 /** The conversation as the loop keeps it between segments and runs: plain JSON, no provider objects. */
 export type TLoopMessage =
@@ -130,7 +131,16 @@ export async function runAgentSegment(
       }
       // The last allowed call is made without tools, so the agent answers with what it has.
       const lastCall = modelCalls === request.maxModelCalls - 1;
-      const reply = await callModel(messages, { tools: lastCall ? [] : offered, signal });
+      let reply: IModelReply;
+      try {
+        reply = await callModel(messages, { tools: lastCall ? [] : offered, signal });
+      } catch (error) {
+        if (error instanceof ExecutionError || signal.aborted) throw error;
+        // Named here, at the call, so no other throw in the loop is mistaken for the model's.
+        throw new ExecutionError('failed', 'The model call failed', {
+          reason: modelFailure('agent.run', error).reason,
+        });
+      }
       modelCalls += 1;
       usage = add(usage, reply.usage);
       const toolCalls = lastCall ? [] : reply.toolCalls;
@@ -223,10 +233,7 @@ export async function runAgentSegment(
       throw new ExecutionError('cancelled', 'The run was cancelled', {
         usage: usage ?? UNKNOWN_USAGE,
       });
-    throw new ExecutionError('failed', 'The model call failed', {
-      reason: 'agent.run/model-error',
-      usage: usage ?? UNKNOWN_USAGE,
-    });
+    throw new ExecutionError('failed', 'The agent run failed', { usage: usage ?? UNKNOWN_USAGE });
   }
 }
 
