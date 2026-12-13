@@ -1,10 +1,11 @@
 // One end-to-end check of the hosted server, shared by delivery and the canary: readiness, then a model
-// turn that must succeed. It resolves to how long the turn waited before an executor started it.
+// turn that must succeed, submitted with a project key. It resolves to how long the turn waited before an
+// executor started it.
 const RUN_TIMEOUT_MS = 180_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 /** A JSON call with a bearer token that throws on any refusal, naming the route and the answer. */
-export function caller(api, token) {
+function caller(api, token) {
   return async (method, path, body) => {
     const response = await fetch(api + path, {
       method,
@@ -24,11 +25,7 @@ export function caller(api, token) {
   };
 }
 
-/**
- * `runs` is where runs are submitted with `token`: `/v1/runs` for a project key, or a project's
- * `/v1/projects/<id>/runs` for an operator.
- */
-export async function checkRun({ api, token, runs }) {
+export async function checkRun(api, key) {
   // A data object adopts a deploy's code within 30 s, and may answer an error while it does; a new
   // hostname may not resolve at first either.
   let ready = 'no answer';
@@ -39,8 +36,8 @@ export async function checkRun({ api, token, runs }) {
       .catch((error) => error.message);
   }
   if (ready !== 200) throw new Error(`${api} is not ready (${ready})`);
-  const call = caller(api, token);
-  const run = `${runs}/check-${Date.now().toString(36)}`;
+  const call = caller(api, key);
+  const run = `/v1/runs/check-${Date.now().toString(36)}`;
   await call('PUT', run, {
     capability: 'agent.turn@1',
     request: { input: 'Reply with the single word: ok' },
@@ -50,8 +47,10 @@ export async function checkRun({ api, token, runs }) {
     const state = await call('GET', `${run}?wait=20`);
     if (state.status === 'succeeded')
       return (Date.parse(state.startedAt) - Date.parse(state.createdAt)) / 1000;
-    if (!['queued', 'running'].includes(state.status))
-      throw new Error(`the run ended ${state.status}: ${state.error?.message ?? ''}`);
+    if (!['queued', 'running'].includes(state.status)) {
+      const why = [state.error?.reason, state.error?.message].filter(Boolean).join(', ');
+      throw new Error(`the run ended ${state.status}: ${why}`);
+    }
   }
   throw new Error(`the run did not finish in ${RUN_TIMEOUT_MS / 1000} s`);
 }
