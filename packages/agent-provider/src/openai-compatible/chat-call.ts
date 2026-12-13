@@ -152,7 +152,11 @@ export async function* streamOpenAICompatibleChat(
       call.chatOptions?.signal,
     )) {
       const message = parser.parseStreamingChunk(chunk);
-      const frames = projector ? projector.projectFrame(chunk, message) : message ? [message] : [];
+      const frames = settledFrames(
+        projector ? projector.projectFrame(chunk, message) : message ? [message] : [],
+        message,
+        settlement !== undefined && chunk.usage != null,
+      );
       for (const [index, frame] of frames.entries()) {
         const reply = withProviderRequestId(frame, providerRequestId);
         if (held && settlement) {
@@ -186,6 +190,20 @@ function beginProjection(
 }
 
 /** A projection reads text; the usage is the wire's. */
+/**
+ * A usage frame the cost rule settles keeps the wire's usage: a projection may reshape the frames of
+ * a chunk, but it can neither drop the frame that carries the call's usage nor change its counts.
+ */
+function settledFrames(
+  frames: readonly TUniversalMessage[],
+  wire: TUniversalMessage | null | undefined,
+  settles: boolean,
+): readonly TUniversalMessage[] {
+  if (!settles || !wire) return frames;
+  if (frames.length === 0) return [wire];
+  return [...frames.slice(0, -1), withWireUsage(wire, frames[frames.length - 1]!)];
+}
+
 function withWireUsage(wire: TUniversalMessage, projected: TUniversalMessage): TUniversalMessage {
   const { usage: _projectedUsage, ...rest } = projected as unknown as Record<string, unknown>;
   const { usage } = wire as { usage?: unknown };

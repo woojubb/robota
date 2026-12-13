@@ -1,3 +1,4 @@
+import { verifiedProviderCallUsage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { completeOpenAICompatibleChat, streamOpenAICompatibleChat } from './chat-call';
@@ -133,5 +134,36 @@ describe('a reply projection', () => {
     for await (const frame of streamOpenAICompatibleChat(callWith(create))) out.push(frame);
 
     expect(out.map((frame) => frame.content)).toEqual(['WI', 'RE', 'FLUSH']);
+  });
+
+  it('keeps the usage frame a settled stream needs, whatever the projection returns', async () => {
+    const wire = [chunk('wi'), chunk('', { choices: [], usage: completion.usage })];
+    const create = vi.fn().mockResolvedValue(frames(wire));
+    // Drops frames without text and zeroes the usage of the rest, like a projection that only
+    // passes visible text through.
+    const dropping: IOpenAICompatibleReplyProjection = {
+      begin: () => ({
+        projectReply: (parsed) => parsed,
+        projectAssembled: (assembled) => assembled,
+        projectFrame: (_chunk, parsed) =>
+          parsed?.content ? [{ ...parsed, usage: ZERO_USAGE } as unknown as TUniversalMessage] : [],
+        flushFrames: () => [],
+      }),
+    };
+    const call = callWith(create, {
+      replyProjection: dropping,
+      // Off its own endpoint, so the cost rule settles the call as unknown on its usage frame.
+      billing: { endpoints: ['https://vendor.example/v1'] },
+      client: {
+        baseURL: 'https://elsewhere.example/v1',
+        chat: { completions: { create } },
+      } as unknown as OpenAI,
+    });
+    const out: TUniversalMessage[] = [];
+    for await (const frame of streamOpenAICompatibleChat(call)) out.push(frame);
+
+    const settled = out.at(-1)!;
+    expect(usageOf(settled)).toEqual({ promptTokens: 2, completionTokens: 3, totalTokens: 5 });
+    expect(verifiedProviderCallUsage(settled).estimatedCostUsd).toBeNull();
   });
 });
