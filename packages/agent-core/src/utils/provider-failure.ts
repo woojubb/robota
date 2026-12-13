@@ -2,8 +2,9 @@
  * Provider failures, read from what the vendor reported rather than from message prose.
  *
  * `toProviderError` is what an adapter's catch block uses so the HTTP status and the vendor's
- * error type survive the adapter boundary. `classifyProviderFailure` answers one question from
- * those facts: could the same request plausibly succeed on a different model?
+ * error type survive the adapter boundary. `classifyProviderFailure` names the kind of failure from
+ * those facts, for callers to report and branch on; whether the same request could plausibly succeed
+ * on a different model is one question answered from that kind.
  */
 
 import { isAbortFailure } from './abort-classification';
@@ -129,7 +130,10 @@ export function scrubSecrets(text: string): string {
     .replace(/\bAIza[0-9A-Za-z_-]{35}\b/g, '[REDACTED]');
 }
 
-/** Why a provider call failed, as far as switching models is concerned. */
+/**
+ * The kind of failure a provider call ended in, for callers to report and branch on; whether to
+ * switch models is one question answered from it.
+ */
 export type TProviderFailureReason =
   | 'overloaded'
   | 'service-unavailable'

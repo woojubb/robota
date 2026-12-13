@@ -1,12 +1,19 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import { createStandaloneHost, DomainError } from '@robota-sdk/agent-platform';
+import { toProviderError, type IAIProvider } from '@robota-sdk/agent-core';
+import { createStandaloneHost, DomainError, ExecutionError } from '@robota-sdk/agent-platform';
 import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { serveFetch } from '@robota-sdk/agent-platform/node';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { AGENT_TURN, createAgentTurnCapability, fixtureAgentTurn, runAgentTurn } from '../index.js';
+import {
+  AGENT_TURN,
+  createAgentTurnCapability,
+  fixtureAgentTurn,
+  RobotaAgentTurn,
+  runAgentTurn,
+} from '../index.js';
 
 const CTX = { projectId: 'p_test', connections: [] };
 
@@ -36,6 +43,56 @@ describe('agent.turn@1 capability', () => {
       example: { input: expect.any(String) },
     });
     expect(() => createAgentTurnCapability({ models: ['a'], defaultModel: 'z' })).toThrow();
+  });
+});
+
+describe('agent.turn@1 on a Robota session whose model call fails', () => {
+  const VENDOR_TEXT = 'vendor-own-words about this account';
+  /** Runs the real session on a provider that only throws, and returns what the executor threw. */
+  const failWith = (error: Error): Promise<unknown> => {
+    const provider: IAIProvider = {
+      name: 'stub',
+      version: 'test',
+      chat: async () => {
+        throw error;
+      },
+      generateResponse: async () => ({ content: '' }),
+      supportsTools: () => true,
+      validateConfig: () => true,
+    };
+    return new RobotaAgentTurn({ createProvider: () => provider })
+      .execute({ input: 'hi', model: 'a' }, new AbortController().signal)
+      .catch((thrown: unknown) => thrown);
+  };
+  /** The typed error an adapter's catch block builds from a vendor response with this status. */
+  const vendorFailure = (status: number): Error =>
+    toProviderError(Object.assign(new Error(VENDOR_TEXT), { status }), 'stub', 'chat');
+
+  it.each([
+    [402, 'agent.turn/model-billing'],
+    [401, 'agent.turn/model-authentication'],
+  ])('names the kind of a failure with status %i and none of its text', async (status, reason) => {
+    const thrown = await failWith(vendorFailure(status));
+    expect(thrown).toBeInstanceOf(ExecutionError);
+    expect(thrown).toMatchObject({
+      code: 'failed',
+      message: 'The model call failed',
+      reason,
+      usage: { status: expect.any(String) },
+    });
+    expect(String(thrown)).not.toContain(VENDOR_TEXT);
+  });
+
+  it('names no reason when the failure says nothing of its kind', async () => {
+    const thrown = await failWith(new Error(VENDOR_TEXT));
+    expect(thrown).toBeInstanceOf(ExecutionError);
+    expect(thrown).toMatchObject({
+      code: 'failed',
+      message: 'The agent run did not complete',
+      usage: { status: expect.any(String) },
+    });
+    expect((thrown as ExecutionError).reason).toBeUndefined();
+    expect(String(thrown)).not.toContain(VENDOR_TEXT);
   });
 });
 
