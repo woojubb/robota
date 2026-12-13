@@ -1,8 +1,9 @@
-import { Box, render, useApp, useInput, useStdout } from 'ink';
+import { Box, render, useApp, useStdout } from 'ink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import stringWidth from 'string-width';
 
 import { useNumberedSelection } from './hooks/useNumberedSelection.js';
+import { useKeyInput } from './key-input.js';
 import { formatNumberedSelectionPrompt, numberedRowPrefix } from './numbered-list.js';
 import { Text } from './SafeText.js';
 import {
@@ -417,7 +418,7 @@ export default function SupervisedSessionView({
     );
   }, [ordered]);
 
-  useInput((input, key) => {
+  useKeyInput((input, key) => {
     if (stoppingRef.current) return;
     if (
       openingPrRef.current &&

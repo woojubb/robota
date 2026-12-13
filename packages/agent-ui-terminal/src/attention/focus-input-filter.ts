@@ -80,14 +80,14 @@ export class FocusReportingStdin extends Readable {
   /** Set while the terminal is handed over: whatever arrives then is not the composer's. */
   private held = false;
 
-  /**
-   * Bytes read while no key consumer is ready yet, or still being handed over, in order; `undefined`
-   * once input flows directly.
-   */
-  private deferred: Buffer[] | undefined;
+  /** One entry for every caller of {@link deferInput} that has not released yet. */
+  private readonly waits = new Set<symbol>();
 
-  /** Whether {@link openInput} has been called: the deferred bytes are being handed over. */
-  private opened = false;
+  /** Bytes read while a caller waited, or not handed over yet, in the order they were read. */
+  private readonly deferred: Buffer[] = [];
+
+  /** Whether a {@link handOver} step is queued for a later turn of the event loop. */
+  private handOverQueued = false;
 
   private readonly onData = (data: Buffer | string): void => {
     if (this.held) return;
@@ -97,25 +97,36 @@ export class FocusReportingStdin extends Readable {
     for (let i = 0; i < result.focusIn; i += 1) this.hooks.onFocusIn();
     if (result.forwarded.length === 0) return;
     this.hooks.onKeystroke();
-    if (this.deferred === undefined) {
+    if (this.waits.size === 0 && this.deferred.length === 0) {
       this.push(result.forwarded);
       return;
     }
     this.deferred.push(result.forwarded);
-    // A person who interrupts a start that never becomes ready must still be heard.
-    if (result.forwarded.includes(END_OF_TEXT)) this.openInput();
+    // A person who interrupts must be heard even if what the keys wait for never comes.
+    if (result.forwarded.includes(END_OF_TEXT)) {
+      this.waits.clear();
+      this.queueHandOver();
+    }
   };
 
-  /** One chunk per turn of the event loop, so Ink reads each as the separate keystroke it was. */
-  private readonly handOver = (): void => {
-    const queued = this.deferred;
-    const next = queued?.shift();
-    if (queued === undefined || next === undefined) {
-      this.deferred = undefined;
+  private queueHandOver(): void {
+    if (this.handOverQueued || this.held || this.waits.size > 0 || this.deferred.length === 0)
       return;
-    }
-    this.push(next);
+    this.handOverQueued = true;
     setImmediate(this.handOver);
+  }
+
+  /**
+   * One chunk per turn of the event loop, so Ink reads each as the separate keystroke it was, and
+   * never while a caller waits or the terminal is handed over.
+   */
+  private readonly handOver = (): void => {
+    this.handOverQueued = false;
+    if (this.held || this.waits.size > 0) return;
+    const next = this.deferred.shift();
+    if (next === undefined) return;
+    this.push(next);
+    this.queueHandOver();
   };
 
   constructor(
@@ -157,25 +168,19 @@ export class FocusReportingStdin extends Readable {
   }
 
   /**
-   * Keep what is typed from now until {@link openInput}. Ink reads this stream as soon as its first
-   * frame is committed and hands each key to whoever is listening at that moment; the composer
-   * listens only after a later commit, so a key typed in between is read and dropped. Deferring the
-   * bytes here keeps them in order until the screen that takes them has its listeners attached.
+   * Keep what is typed until the returned release is called. Ink hands each key to whoever is
+   * listening at the moment it reads it, so a key read while the listeners of the frame on screen are
+   * not attached yet reaches the wrong ones, or no one. Any number of callers may wait at once; when
+   * the last has released, the kept bytes are handed to Ink in order, one chunk per turn and starting
+   * on a later turn, so a release and a new wait inside one commit let nothing through, and `/exit`
+   * and Enter read as typing and a submit, not as pasted text. A release is idempotent.
    */
-  deferInput(): void {
-    this.deferred ??= [];
-  }
-
-  /**
-   * Hand the deferred bytes to Ink, in order and one chunk at a time, and forward every later byte
-   * directly once they are all delivered. Ink reads whatever has accumulated as one string, so handing
-   * `/exit` and Enter over together would read as pasted text rather than as typing and a submit.
-   * Idempotent.
-   */
-  openInput(): void {
-    if (this.deferred === undefined || this.opened) return;
-    this.opened = true;
-    this.handOver();
+  deferInput(): () => void {
+    const wait = Symbol('wait');
+    this.waits.add(wait);
+    return () => {
+      if (this.waits.delete(wait)) this.queueHandOver();
+    };
   }
 
   /**
@@ -191,6 +196,7 @@ export class FocusReportingStdin extends Readable {
   /** Forward again after {@link hold}. */
   release(): void {
     this.held = false;
+    this.queueHandOver();
   }
 
   /** Detach from the underlying stdin; the proxy emits nothing afterwards. */

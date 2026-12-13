@@ -3,7 +3,7 @@
  * Used by model change, permission prompts, and other yes/no confirmations.
  */
 
-import { Box, useInput } from 'ink';
+import { Box } from 'ink';
 import React, { useState, useRef, useCallback } from 'react';
 
 import {
@@ -20,6 +20,7 @@ import {
   SELECTION_INDICATOR_NONE,
   type IKeyHint,
 } from './key-hint-footer.js';
+import { useKeyInput } from './key-input.js';
 import { useKeybindingActions, useKeybindingHints } from './keybindings/keybindings-context.js';
 import { Text } from './SafeText.js';
 import { useScreenReader } from './screen-reader-context.js';
@@ -79,7 +80,7 @@ export default function ConfirmPrompt({
   const [typed, setTyped] = useState<ITypedConfirmState>(createTypedConfirmState);
   const typedRef = useRef(typed);
 
-  useInput(
+  useKeyInput(
     (input, key) => {
       const result = applyTypedConfirmInput(typedRef.current, input, key);
       typedRef.current = result.state;

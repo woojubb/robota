@@ -1,4 +1,4 @@
-import { Box, useInput } from 'ink';
+import { Box } from 'ink';
 import { attachKind } from '@robota-sdk/agent-framework';
 import React from 'react';
 
@@ -11,6 +11,7 @@ import {
   SELECTION_INDICATOR_NONE,
   type IKeyHint,
 } from './key-hint-footer.js';
+import { useKeyInput } from './key-input.js';
 import { useKeybindingActions, useKeybindingHints } from './keybindings/keybindings-context.js';
 import { formatNumberedSelectionPrompt, numberedRowPrefix } from './numbered-list.js';
 import { Text } from './SafeText.js';
@@ -102,7 +103,7 @@ export default function ExecutionWorkspaceSwitcher({
     },
     { isActive: !screenReader },
   );
-  useInput(
+  useKeyInput(
     (input, key) => {
       if (key.ctrl && input === 'a' && canAttach && focusedEntry) {
         onAttach(focusedEntry);

@@ -1,7 +1,8 @@
-import { useApp, useInput } from 'ink';
+import { useApp } from 'ink';
 import { attachKind } from '@robota-sdk/agent-framework';
 import { useEffect } from 'react';
 
+import { useKeyInput } from '../key-input.js';
 import { useKeybindingActions } from '../keybindings/keybindings-context.js';
 import { useScreenReader } from '../screen-reader-context.js';
 import { handleInterrupt } from '../shutdown-signal.js';
@@ -130,7 +131,7 @@ function useShutdownBindings(options: IOptions): void {
       graceful: () => void options.shutdown(reason).finally(() => exit()),
     });
   };
-  useInput((input, key) => {
+  useKeyInput((input, key) => {
     if (key.ctrl && input === 'c') requestShutdown('prompt_input_exit');
     // Ctrl-] is the attach client's detach key. On a terminal running its own session there is
     // nothing to detach from, and quitting that session is left to Ctrl-C and `/exit`.
