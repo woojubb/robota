@@ -80,66 +80,146 @@ describe('focus input filter', () => {
         onKeystroke: vi.fn(),
       };
       const proxy = new FocusReportingStdin(source, hooks);
-      proxy.deferInput();
-      return { source, hooks, proxy, chunks: collect(proxy) };
+      const release = proxy.deferInput();
+      return { source, hooks, proxy, release, chunks: collect(proxy) };
     }
+    /** Long enough to say that nothing is on its way. */
     const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const text = (chunks: Buffer[]) => chunks.map((chunk) => chunk.toString());
+    /** A hand-over takes a turn of the event loop per chunk, so what arrives is awaited, not timed. */
+    const arrives = async (chunks: Buffer[], expected: string[]) => {
+      await vi.waitFor(() => expect(text(chunks)).toEqual(expected));
+      await settle();
+      expect(text(chunks)).toEqual(expected);
+    };
 
-    it('keeps what is typed, in order, until input is opened, then forwards directly', async () => {
-      const { source, proxy, chunks } = deferred();
+    it('keeps what is typed, in order, until the wait is released, then forwards directly', async () => {
+      const { source, release, chunks } = deferred();
       source.emit('data', Buffer.from('/'));
       source.emit('data', Buffer.from('ex'));
       await settle();
       expect(chunks).toEqual([]);
 
-      proxy.openInput();
+      release();
       source.emit('data', Buffer.from('it'));
-      await settle();
       // Each keystroke stays its own chunk, so Ink reads typing and Enter as typing and Enter.
-      expect(chunks.map((chunk) => chunk.toString())).toEqual(['/', 'ex', 'it']);
+      await arrives(chunks, ['/', 'ex', 'it']);
     });
 
     it('still reports focus and keystrokes while input is deferred, and never forwards the focus sequences', async () => {
-      const { source, hooks, proxy, chunks } = deferred();
+      const { source, hooks, release, chunks } = deferred();
       source.emit('data', Buffer.from('\x1b[Ia\x1b[O'));
       await settle();
       expect(hooks.onFocusIn).toHaveBeenCalledTimes(1);
       expect(hooks.onFocusOut).toHaveBeenCalledTimes(1);
       expect(hooks.onKeystroke).toHaveBeenCalledTimes(1);
 
-      proxy.openInput();
-      await settle();
-      expect(Buffer.concat(chunks).toString()).toBe('a');
+      release();
+      await arrives(chunks, ['a']);
     });
 
-    it('opens on Ctrl+C so a start that never becomes ready can still be interrupted', async () => {
-      const { source, chunks } = deferred();
+    it('forwards only when every caller has released', async () => {
+      const { source, proxy, release, chunks } = deferred();
+      const second = proxy.deferInput();
+      source.emit('data', Buffer.from('a'));
+      release();
+      await settle();
+      expect(chunks).toEqual([]);
+
+      second();
+      await arrives(chunks, ['a']);
+    });
+
+    it('lets nothing through between a release and a wait taken in the same turn', async () => {
+      const { source, proxy, release, chunks } = deferred();
+      source.emit('data', Buffer.from('a'));
+      release();
+      const next = proxy.deferInput();
+      await settle();
+      expect(chunks).toEqual([]);
+
+      next();
+      await arrives(chunks, ['a']);
+    });
+
+    it('stops handing over when a caller waits again, and resumes in order', async () => {
+      const { source, proxy, release, chunks } = deferred();
+      for (const key of ['a', 'b', 'c']) source.emit('data', Buffer.from(key));
+      release();
+      await new Promise((resolve) => setImmediate(resolve));
+      const again = proxy.deferInput();
+      source.emit('data', Buffer.from('d'));
+      await settle();
+      expect(chunks.length).toBeLessThan(3);
+
+      again();
+      await arrives(chunks, ['a', 'b', 'c', 'd']);
+    });
+
+    it('ends every wait on Ctrl+C, so what the keys wait for need never come', async () => {
+      const { source, proxy, chunks } = deferred();
+      proxy.deferInput();
       source.emit('data', Buffer.from('ab'));
       source.emit('data', Buffer.from('\x03'));
+      source.emit('data', Buffer.from('\x03'));
+      await arrives(chunks, ['ab', '\x03', '\x03']);
+    });
+
+    it('holds again for a caller that waits after Ctrl+C ended the earlier waits', async () => {
+      const { source, proxy, release, chunks } = deferred();
+      source.emit('data', Buffer.from('\x03'));
+      await arrives(chunks, ['\x03']);
+      const later = proxy.deferInput();
+      release();
+      source.emit('data', Buffer.from('a'));
       await settle();
-      expect(Buffer.concat(chunks).toString()).toBe('ab\x03');
+      expect(text(chunks)).toEqual(['\x03']);
+
+      later();
+      await arrives(chunks, ['\x03', 'a']);
+    });
+
+    it('hands nothing over while the terminal is handed over, and resumes when it is back', async () => {
+      const { source, proxy, release, chunks } = deferred();
+      source.emit('data', Buffer.from('a'));
+      proxy.hold();
+      release();
+      await settle();
+      expect(chunks).toEqual([]);
+
+      proxy.release();
+      await arrives(chunks, ['a']);
+    });
+
+    it('keeps a paste and a split escape sequence as the bytes they were', async () => {
+      const { source, release, chunks } = deferred();
+      source.emit('data', Buffer.from('\x1b[200~two\rlines'));
+      source.emit('data', Buffer.from(' more\x1b[201~'));
+      await settle();
+      expect(chunks).toEqual([]);
+
+      release();
+      await arrives(chunks, ['\x1b[200~two\rlines', ' more\x1b[201~']);
     });
 
     it('drops what is typed while the terminal is handed over, deferred or not', async () => {
-      const { source, proxy, chunks } = deferred();
+      const { source, proxy, release, chunks } = deferred();
       source.emit('data', Buffer.from('a'));
       proxy.hold();
       source.emit('data', Buffer.from('b'));
       proxy.release();
-      proxy.openInput();
+      release();
       source.emit('data', Buffer.from('c'));
-      await settle();
-      expect(Buffer.concat(chunks).toString()).toBe('ac');
+      await arrives(chunks, ['a', 'c']);
     });
 
-    it('opens once and forwards nothing twice', async () => {
-      const { source, proxy, chunks } = deferred();
+    it('releases once and forwards nothing twice', async () => {
+      const { source, release, chunks } = deferred();
       source.emit('data', Buffer.from('a'));
-      proxy.openInput();
-      proxy.openInput();
+      release();
+      release();
       source.emit('data', Buffer.from('b'));
-      await settle();
-      expect(Buffer.concat(chunks).toString()).toBe('ab');
+      await arrives(chunks, ['a', 'b']);
     });
   });
 

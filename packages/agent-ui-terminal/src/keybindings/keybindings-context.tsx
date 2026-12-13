@@ -1,6 +1,6 @@
-import { useInput } from 'ink';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 
+import { useKeyInput } from '../key-input.js';
 import {
   createEmptyChordState,
   keybindingHints,
@@ -80,7 +80,7 @@ export function useKeybindingActions<
     stateRef.current = createEmptyChordState();
     fallbackStateRef.current = createEmptyChordState();
   }, [context, fallbackContext, snapshot.generation]);
-  useInput(
+  useKeyInput(
     (input, key) => {
       const result = resolveKeybindingInput({
         snapshot,
