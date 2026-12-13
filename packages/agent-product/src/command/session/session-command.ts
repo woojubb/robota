@@ -11,7 +11,7 @@ import {
   validateCommandSessionReplayLog,
 } from '@robota-sdk/agent-framework';
 
-import { calculateCost, formatTokens, formatUsd } from './model-pricing.js';
+import { formatTokens, formatUsd } from './model-pricing.js';
 import { registeredUnlockCommand } from '../key-custody/registered-unlock-command.js';
 
 import type {
@@ -143,9 +143,8 @@ interface ICostTotals {
 }
 
 /**
- * Total the session's usage records. A record priced on its own model (the advisor's) keeps that
- * price. Older main-thread records without pricing status may still use the session's model. An
- * explicitly unpriced turn has no reliable per-request split for a fallback estimate.
+ * Total the session's usage records by the cost each one was recorded with. A record without a
+ * recorded cost is never priced here, so it leaves the total partial.
  */
 function totalSessionUsage(
   records: readonly ISessionUsageRecord[],
@@ -160,11 +159,7 @@ function totalSessionUsage(
     totals.inputTokens += record.promptTokens;
     totals.outputTokens += record.completionTokens;
     const consulted = record.source?.scope === 'tool';
-    const recordCost =
-      record.costUsd ??
-      (!consulted && record.costStatus === undefined && modelId
-        ? calculateCost(modelId, record.promptTokens, record.completionTokens)
-        : undefined);
+    const recordCost = record.costUsd;
     if (recordCost === undefined) {
       totals.partial = true;
       continue;

@@ -1,7 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ArtifactLockedError,
-  calculateModelCost,
   clearRegisteredModelPrices,
   registerModelPrices,
 } from '@robota-sdk/agent-core';
@@ -70,11 +69,6 @@ function createCommandContext() {
 }
 
 describe('createSessionCommandModule', () => {
-  beforeEach(() => {
-    registerModelPrices({ id: 'main-model', inputPerMillion: 3, outputPerMillion: 15 });
-  });
-  afterEach(() => clearRegisteredModelPrices());
-
   it('provides clear metadata and user-only executable command from one module owner', () => {
     const module = createSessionCommandModule();
     const command = module.systemCommands?.find((item) => item.name === 'clear');
@@ -468,8 +462,8 @@ describe('createSessionCommandModule', () => {
     source: { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' },
   };
 
-  it('shows token counts and estimated cost when session has usage data', async () => {
-    const result = await cost([{ promptTokens: 45_000, completionTokens: 12_000 }]);
+  it('shows token counts and the recorded cost when session has usage data', async () => {
+    const result = await cost([{ promptTokens: 45_000, completionTokens: 12_000, costUsd: 0.5 }]);
 
     expect(result?.success).toBe(true);
     expect(result?.message).toContain('45,000');
@@ -477,32 +471,50 @@ describe('createSessionCommandModule', () => {
     expect(result?.message).toContain('$');
     expect((result?.data as Record<string, unknown>)?.inputTokens).toBe(45_000);
     expect((result?.data as Record<string, unknown>)?.outputTokens).toBe(12_000);
-    expect((result?.data as Record<string, unknown>)?.estimatedCostUsd).toBeDefined();
+    expect((result?.data as Record<string, unknown>)?.estimatedCostUsd).toBe(0.5);
   });
 
-  it('totals main and advisor usage, pricing the advisor on its own model', async () => {
-    const own = calculateModelCost('main-model', 40_000, 10_000)!;
-    const result = await cost([{ promptTokens: 40_000, completionTokens: 10_000 }, advisorRecord]);
+  it('totals the recorded costs of main and advisor usage', async () => {
+    const result = await cost([
+      { promptTokens: 40_000, completionTokens: 10_000, costUsd: 0.25 },
+      advisorRecord,
+    ]);
     const data = result?.data as Record<string, unknown>;
 
     expect(data.inputTokens).toBe(45_000);
     expect(data.outputTokens).toBe(12_000);
-    expect(data.estimatedCostUsd).toBeCloseTo(own + 1.5, 10);
+    expect(data.estimatedCostUsd).toBeCloseTo(1.75, 10);
     expect(result?.message).toContain('mixed: main-model, Advisor (big-model)');
   });
 
-  it('keeps the advisor price when the main model has none, and says the total is partial', async () => {
-    const result = await cost(
-      [{ promptTokens: 40_000, completionTokens: 10_000 }, advisorRecord],
-      'unpriced-model',
+  describe('usage recorded without a cost', () => {
+    afterEach(() => clearRegisteredModelPrices());
+
+    it.each(['main-model', 'unpriced-model'])(
+      'leaves the total partial, whatever model %s the session is on',
+      async (modelId) => {
+        registerModelPrices({ id: 'main-model', inputPerMillion: 3, outputPerMillion: 15 });
+        const result = await cost(
+          [{ promptTokens: 40_000, completionTokens: 10_000 }, advisorRecord],
+          modelId,
+        );
+        const data = result?.data as Record<string, unknown>;
+        expect(data.estimatedCostUsd).toBe(1.5);
+        expect(data.costPartial).toBe(true);
+        expect(result?.message).toContain('some usage could not be priced');
+      },
     );
-    const data = result?.data as Record<string, unknown>;
-    expect(data.estimatedCostUsd).toBe(1.5);
-    expect(data.costPartial).toBe(true);
-    expect(result?.message).toContain('some usage could not be priced');
   });
 
-  it('keeps explicitly unknown turn costs out of the total even for a priced session model', async () => {
+  it('reports no cost when no usage carries one', async () => {
+    const result = await cost([{ promptTokens: 40_000, completionTokens: 10_000 }]);
+    const data = result?.data as Record<string, unknown>;
+    expect(data.inputTokens).toBe(40_000);
+    expect(data.estimatedCostUsd).toBeUndefined();
+    expect(result?.message).not.toContain('Cost:');
+  });
+
+  it('keeps explicitly unknown turn costs out of the total', async () => {
     const result = await cost([
       { promptTokens: 40_000, completionTokens: 10_000, costStatus: 'unknown' },
       advisorRecord,
@@ -513,18 +525,6 @@ describe('createSessionCommandModule', () => {
       estimatedCostUsd: 1.5,
       costPartial: true,
     });
-  });
-
-  it('does not price an unpriced advisor model at the main model rate', async () => {
-    const own = calculateModelCost('main-model', 40_000, 10_000)!;
-    const { costUsd: _price, ...unpricedAdvisor } = advisorRecord;
-    const result = await cost([
-      { promptTokens: 40_000, completionTokens: 10_000 },
-      unpricedAdvisor,
-    ]);
-    const data = result?.data as Record<string, unknown>;
-    expect(data.estimatedCostUsd).toBeCloseTo(own, 10);
-    expect(data.costPartial).toBe(true);
   });
 
   /**
