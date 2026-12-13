@@ -6,7 +6,9 @@ streaming and tool calling. It is a protocol client rather than a vendor lock: s
 same provider talks to any OpenAI-compatible endpoint (a self-hosted gateway such as LiteLLM, Azure
 OpenAI, vLLM, Ollama, LM Studio), with model ids passed through verbatim. A service that has a provider
 of its own, such as OpenRouter, Groq or the Vercel AI Gateway, is reached through that provider, which
-also reads what the service charges.
+also reads what the service charges. Pointed at any other endpoint, the `openai` provider is a plain
+protocol client: the cost is unknown, and the vendor's list prices, effort table and vendor-default
+answers do not apply.
 
 ## Installation
 

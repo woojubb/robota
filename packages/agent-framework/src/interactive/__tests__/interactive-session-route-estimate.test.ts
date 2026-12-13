@@ -90,4 +90,43 @@ describe('InteractiveSession request-route estimates', () => {
       rmSync(cwd, { recursive: true, force: true });
     }
   });
+
+  it('records no cost and accrues nothing for a provider off its vendor endpoint', async () => {
+    // A registered price exists for the model, yet the provider attests an unknown cost: the
+    // session must not fall back to the list price, so no run budget can accrue from the turn.
+    const model = 'off-endpoint-fixture';
+    registerModelPrices({ id: model, inputPerMillion: 1, outputPerMillion: 1 });
+    const cwd = mkdtempSync(join(tmpdir(), 'robota-off-endpoint-'));
+    const usage = { inputTokens: 2_000, outputTokens: 3_000, provenance: 'complete' as const };
+    const { provider } = createScriptedProvider([{ text: 'A fixture response', usage }]);
+    const chat = provider.chat.bind(provider);
+    provider.chat = async (messages, options) => {
+      const response = await chat(messages, options);
+      response.metadata = { ...response.metadata, model };
+      return attestProviderEstimatedCost(response, null);
+    };
+    const session = new InteractiveSession({
+      host: createTestFrameworkHost(),
+      cwd,
+      provider,
+      model,
+      bare: true,
+      defaultTools: [],
+    });
+
+    try {
+      await (await session.submit('A fixture prompt')).completed;
+      const [turnUsage] = session.getSessionUsage();
+      expect(turnUsage).toMatchObject({ costStatus: 'unknown', completionTokens: 3_000 });
+      expect(turnUsage?.costUsd).toBeUndefined();
+      const summary = summarizeUsageBySource({
+        id: 'off-endpoint',
+        history: session.getFullHistory(),
+      });
+      expect(summary.costUsd ?? 0).toBe(0);
+    } finally {
+      await session.shutdown();
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
 });

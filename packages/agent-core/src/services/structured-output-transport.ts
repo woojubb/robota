@@ -82,7 +82,7 @@ export function resolveStructuredOutputCapability(
         mechanism: 'response_schema',
         provenance: 'unverified-endpoint',
         reason:
-          'a custom baseURL is configured and the provider declares no capability table, so nothing here can claim the endpoint enforces the schema',
+          'the provider is not on its vendor endpoint and declares no capability table, so nothing here can claim the endpoint enforces the schema',
       };
     }
     return {
@@ -101,7 +101,7 @@ export function resolveStructuredOutputCapability(
       mechanism,
       provenance: 'unverified-endpoint',
       reason:
-        'a custom baseURL is configured, so the vendor capability table describes the protocol but not necessarily the endpoint serving it',
+        'the provider is not on its vendor endpoint, so the vendor capability table describes the protocol but not necessarily the endpoint serving it',
     };
   }
 
