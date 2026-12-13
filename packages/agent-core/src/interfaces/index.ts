@@ -120,6 +120,16 @@ export type {
   ISubprocessTraceEnv,
   TSubprocessTraceClass,
 } from './trace-context';
+export { readStatedModelsOption } from './model-facts';
+export type {
+  IModelFactsPort,
+  IModelLimits,
+  IProviderModelLimitsTable,
+  IProviderModelPriceTable,
+  ISourceDated,
+  IStatedModelFacts,
+  TStatedModels,
+} from './model-facts';
 export { createModelEffortOutcome, resolveModelEffort } from './model-effort-capability';
 export type {
   IModelEffortCapability,

@@ -18,6 +18,8 @@ import type { IDeferredToolCatalog } from '../interfaces/tool-search';
 import type { IRunTraceContext } from '../interfaces/trace-context';
 import type { TMetadata } from '../interfaces/types';
 import type { IExecutionJournal } from '../interfaces/execution-journal';
+import type { IModelLimits } from '../interfaces/model-facts';
+import type { IModelPrice } from '../context/model-pricing';
 import type { IManagedTurnAdmission } from '../interfaces/managed-provider';
 
 /** Preview length for general content truncation */
@@ -79,6 +81,9 @@ export interface IResolvedProviderInfo {
     canPropagateTraceContext?: () => boolean;
     /** Where a request for a model goes first in a run. See `IAIProvider`. */
     resolveModelRoute?: (model: string, executionId?: string) => IModelRef;
+    /** What this provider states about the model a request goes to. See `IModelFactsPort`. */
+    modelLimits?: (model: string, executionId?: string) => IModelLimits | undefined;
+    modelPrice?: (model: string, executionId?: string) => IModelPrice | undefined;
   };
   currentInfo: { provider: string };
   aiProviderInfo: {
