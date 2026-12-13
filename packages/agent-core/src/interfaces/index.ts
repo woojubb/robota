@@ -79,7 +79,6 @@ export type {
   IProviderRequest,
   IRawProviderResponse,
   ITokenUsage,
-  ITokenUsageWithCacheRead,
   ITokenUsageWithPromptCache,
   IProviderSpecificOptions,
   TProviderConfigValue,
@@ -309,7 +308,6 @@ export type {
   IExecutorStreamTerminalEvent,
   TExecutorStreamEvent,
   ILocalExecutorConfig,
-  IRemoteExecutorConfig,
 } from './executor';
 
 export type {
