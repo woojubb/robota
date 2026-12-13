@@ -7,7 +7,7 @@ import { createDefaultProviderDefinitions } from './default-provider-definitions
  * ByteDance is a media/video provider and remains outside the chat provider set.
  */
 describe('createDefaultProviderDefinitions (golden)', () => {
-  it('appends OpenRouter and Groq while preserving the original chat provider order', () => {
+  it('appends OpenRouter, Groq and the Vercel AI Gateway while preserving the original chat provider order', () => {
     const types = createDefaultProviderDefinitions().map((d) => d.type);
     expect(types).toEqual([
       'anthropic',
@@ -18,6 +18,7 @@ describe('createDefaultProviderDefinitions (golden)', () => {
       'deepseek',
       'openrouter',
       'groq',
+      'vercel-ai-gateway',
     ]);
   });
 
@@ -37,6 +38,36 @@ describe('createDefaultProviderDefinitions (golden)', () => {
     });
     expect(provider?.name).toBe('groq');
     expect(provider?.endpointIsVendorDefault?.()).toBe(true);
+  });
+
+  it('offers the Vercel AI Gateway as its own service and leaves the model to the profile', () => {
+    const gateway = createDefaultProviderDefinitions().find(
+      (definition) => definition.type === 'vercel-ai-gateway',
+    );
+    expect(gateway?.defaults?.model).toBeUndefined();
+    expect(gateway?.defaults?.baseURL).toBe('https://ai-gateway.vercel.sh/v1');
+    expect(gateway?.defaults?.apiKey).toBe('$ENV:AI_GATEWAY_API_KEY');
+    expect(gateway?.setupSteps?.find((step) => step.key === 'model')).toMatchObject({
+      required: true,
+    });
+    expect(() =>
+      gateway?.createProvider({ name: 'vercel-ai-gateway', model: 'openai/gpt-oss-20b' }),
+    ).toThrow('Provider vercel-ai-gateway requires apiKey');
+    expect(() =>
+      gateway?.createProvider({
+        name: 'vercel-ai-gateway',
+        model: 'openai/gpt-oss-20b',
+        apiKey: 'fixture-key',
+        options: { durableOperations: {} },
+      }),
+    ).toThrow('does not support durableOperations');
+    const provider = gateway?.createProvider({
+      name: 'vercel-ai-gateway',
+      model: 'openai/gpt-oss-20b',
+      apiKey: 'fixture-key',
+    });
+    expect(provider?.name).toBe('vercel-ai-gateway');
+    expect(provider?.endpointIsVendorDefault?.()).toBe(false);
   });
 
   it('offers OpenRouter as its own service with browser and key setup', () => {

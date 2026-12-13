@@ -82,6 +82,7 @@ export async function completeOpenAICompatibleChat(
     } = await awaitWithProviderRequestId(create<OpenAI.Chat.ChatCompletion>(call, call.request));
     const settlement = beginCallSettlement({
       billing: call.billing,
+      client: call.client,
       clientBaseUrl: readClientBaseUrl(call.client),
       request: call.request as unknown as OpenAI.Chat.ChatCompletionCreateParams,
       signal: call.chatOptions?.signal,
@@ -170,6 +171,7 @@ async function openStream(call: IOpenAICompatibleChatCall): Promise<{
     );
   const settlement = beginCallSettlement({
     billing: call.billing,
+    client: call.client,
     clientBaseUrl: readClientBaseUrl(call.client),
     request: body as unknown as OpenAI.Chat.ChatCompletionCreateParams,
     signal: call.chatOptions?.signal,

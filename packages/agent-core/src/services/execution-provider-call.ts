@@ -45,7 +45,6 @@ export async function callProviderWithIdleTimeout(
   const controller = new AbortController();
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let settled = false;
-  let inferenceComplete = false;
   let providerCall: Promise<TUniversalMessage> | undefined;
   let rejectGuard: ((reason: Error) => void) | undefined;
 
@@ -64,7 +63,7 @@ export async function callProviderWithIdleTimeout(
   };
 
   const resetIdleTimer = (): void => {
-    if (normalizedTimeoutMs === undefined || settled || inferenceComplete) return;
+    if (normalizedTimeoutMs === undefined || settled) return;
     clearIdleTimer();
     idleTimer = setTimeout(() => {
       failWith(new Error(`Provider call idle timeout after ${normalizedTimeoutMs}ms`));
@@ -94,12 +93,6 @@ export async function callProviderWithIdleTimeout(
     onThinkingDelta: (delta: string): void => {
       resetIdleTimer();
       originalOnThinkingDelta?.(delta);
-    },
-    onInferenceComplete: (): void => {
-      if (inferenceComplete || settled) return;
-      inferenceComplete = true;
-      clearIdleTimer();
-      options.onInferenceComplete?.();
     },
   };
 

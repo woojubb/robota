@@ -32,6 +32,8 @@ export interface IOpenAICompatibleCharge {
 }
 
 export interface IOpenAICompatibleChargedCall {
+  /** The client that sent the call, for a charge that must ask the same service for a receipt. */
+  readonly client: OpenAI;
   /** The body as sent, stream fields included. */
   readonly request: Readonly<OpenAI.Chat.ChatCompletionCreateParams>;
   readonly signal?: AbortSignal;

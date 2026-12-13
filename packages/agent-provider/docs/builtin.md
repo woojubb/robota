@@ -52,16 +52,17 @@ console.log(await agent.run('Hello!'));
 `createDefaultProviderDefinitions()` returns one `IProviderDefinition` (the provider contract from
 `@robota-sdk/agent-core`) per built-in chat provider:
 
-| `type`                    | Provider subpath                        | `defaults.model`                | `defaults.apiKey`                                                    |
-| ------------------------- | --------------------------------------- | ------------------------------- | -------------------------------------------------------------------- |
-| `anthropic`               | `@robota-sdk/agent-provider/anthropic`  | `claude-sonnet-4-6`             | `$ENV:ANTHROPIC_API_KEY`                                             |
-| `openai`                  | `@robota-sdk/agent-provider/openai`     | none (a profile names one)      | `$ENV:OPENAI_API_KEY`                                                |
-| `gemini` (alias `google`) | `@robota-sdk/agent-provider/gemini`     | `gemini-3-flash-preview`        | `$ENV:GEMINI_API_KEY`                                                |
-| `gemma`                   | `@robota-sdk/agent-provider/gemma`      | `supergemma4-26b-uncensored-v2` | none (a local server at `http://localhost:1234/v1`; no key required) |
-| `qwen`                    | `@robota-sdk/agent-provider/qwen`       | `qwen-plus`                     | `$ENV:DASHSCOPE_API_KEY`                                             |
-| `deepseek`                | `@robota-sdk/agent-provider/deepseek`   | `deepseek-v4-flash`             | `$ENV:DEEPSEEK_API_KEY`                                              |
-| `openrouter`              | `@robota-sdk/agent-provider/openrouter` | `anthropic/claude-sonnet-4.6`   | `$ENV:OPENROUTER_API_KEY`                                            |
-| `groq`                    | `@robota-sdk/agent-provider/groq`       | none (a profile names one)      | `$ENV:GROQ_API_KEY`                                                  |
+| `type`                    | Provider subpath                               | `defaults.model`                | `defaults.apiKey`                                                    |
+| ------------------------- | ---------------------------------------------- | ------------------------------- | -------------------------------------------------------------------- |
+| `anthropic`               | `@robota-sdk/agent-provider/anthropic`         | `claude-sonnet-4-6`             | `$ENV:ANTHROPIC_API_KEY`                                             |
+| `openai`                  | `@robota-sdk/agent-provider/openai`            | none (a profile names one)      | `$ENV:OPENAI_API_KEY`                                                |
+| `gemini` (alias `google`) | `@robota-sdk/agent-provider/gemini`            | `gemini-3-flash-preview`        | `$ENV:GEMINI_API_KEY`                                                |
+| `gemma`                   | `@robota-sdk/agent-provider/gemma`             | `supergemma4-26b-uncensored-v2` | none (a local server at `http://localhost:1234/v1`; no key required) |
+| `qwen`                    | `@robota-sdk/agent-provider/qwen`              | `qwen-plus`                     | `$ENV:DASHSCOPE_API_KEY`                                             |
+| `deepseek`                | `@robota-sdk/agent-provider/deepseek`          | `deepseek-v4-flash`             | `$ENV:DEEPSEEK_API_KEY`                                              |
+| `openrouter`              | `@robota-sdk/agent-provider/openrouter`        | `anthropic/claude-sonnet-4.6`   | `$ENV:OPENROUTER_API_KEY`                                            |
+| `groq`                    | `@robota-sdk/agent-provider/groq`              | none (a profile names one)      | `$ENV:GROQ_API_KEY`                                                  |
+| `vercel-ai-gateway`       | `@robota-sdk/agent-provider/vercel-ai-gateway` | none (a profile names one)      | `$ENV:AI_GATEWAY_API_KEY`                                            |
 
 A definition describes a provider for setup and configuration: its `type` and `aliases`, display
 name, `defaults` (model, API-key reference, base URL), model catalog and setup steps. Its
@@ -86,6 +87,11 @@ under provider id `openrouter`, and it reads the charge OpenRouter debits. It re
 
 Groq builds `GroqProvider` from `@robota-sdk/agent-provider/groq` at `https://api.groq.com/openai/v1`;
 its calls are recorded under provider id `groq`, and it refuses `durableOperations` and native web search.
+
+The Vercel AI Gateway builds `VercelAIGatewayProvider` from `@robota-sdk/agent-provider/vercel-ai-gateway` at
+`https://ai-gateway.vercel.sh/v1`, with a gateway model ID chosen by the profile; its calls are recorded under
+provider id `vercel-ai-gateway`, it reads the charge the gateway debits from the generation receipt, and it
+refuses `durableOperations` and native web search.
 
 The ByteDance video provider is not in this list: it is a media provider (see below).
 

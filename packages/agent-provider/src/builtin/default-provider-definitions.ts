@@ -6,6 +6,7 @@ import { createGemmaProviderDefinition } from '../gemma/index';
 import { createGroqProviderDefinition } from '../groq/index';
 import { createOpenRouterProviderDefinition } from '../openrouter/index';
 import { createQwenProviderDefinition } from '../qwen/index';
+import { createVercelAIGatewayProviderDefinition } from '../vercel-ai-gateway/index';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 
@@ -19,5 +20,6 @@ export function createDefaultProviderDefinitions(): readonly IProviderDefinition
     createDeepSeekProviderDefinition(),
     createOpenRouterProviderDefinition(),
     createGroqProviderDefinition(),
+    createVercelAIGatewayProviderDefinition(),
   ];
 }

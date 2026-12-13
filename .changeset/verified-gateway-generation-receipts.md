@@ -1,6 +1,5 @@
 ---
 '@robota-sdk/agent-provider': patch
-'@robota-sdk/agent-core': patch
 ---
 
-Use a matched Vercel AI Gateway generation receipt for Chat Completions charges. Bound receipt size and lookup time independently from generation idleness. Leave billing unknown when the gateway cannot confirm the charge or the generation uses bring-your-own-key billing.
+`./vercel-ai-gateway` charges a call from the matched Vercel AI Gateway generation receipt. The receipt is requested only for a call the gateway's own endpoint answered, whose response or stream carried one consistent generation ID and token counts for the requested model. Receipt size and lookup time are bounded independently of generation idleness. Billing stays unknown when the gateway cannot confirm the charge, the receipt belongs to another generation or model, or the generation uses bring-your-own-key billing.

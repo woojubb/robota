@@ -20,6 +20,7 @@ export interface ICallSettlement {
 
 export interface IBeginCallSettlementInput {
   readonly billing: IOpenAICompatibleBilling | undefined;
+  readonly client: OpenAI;
   readonly clientBaseUrl: string | undefined;
   readonly request: Readonly<OpenAI.Chat.ChatCompletionCreateParams>;
   readonly signal?: AbortSignal;
@@ -51,6 +52,7 @@ export function beginCallSettlement(input: IBeginCallSettlementInput): ICallSett
     return unknown;
   }
   const observer = charge.begin({
+    client: input.client,
     request: input.request,
     ...(input.signal !== undefined && { signal: input.signal }),
   });

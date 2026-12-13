@@ -162,9 +162,10 @@ describe('the cost rule', () => {
 
   it('states the reader amount for a call its endpoint answered, with the body as sent', async () => {
     const { charge, begin } = scriptedCharge();
-    const reply = await completeOpenAICompatibleChat(call(client(completion, answered), charge));
+    const sender = client(completion, answered);
+    const reply = await completeOpenAICompatibleChat(call(sender, charge));
     expect(verifiedProviderCallUsage(reply)).toMatchObject({ billedCostUsd: 0.5, totalTokens: 5 });
-    expect(begin).toHaveBeenCalledExactlyOnceWith({ request });
+    expect(begin).toHaveBeenCalledExactlyOnceWith({ client: sender, request });
   });
 
   it('states unknown for a declined call, a null amount and an aborted call', async () => {
