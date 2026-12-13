@@ -223,6 +223,15 @@ function failureIsJournaled(
   );
 }
 
+/** A verified restart position, or the short reason the saved one cannot be used. */
+export type TManagedRestartLoad =
+  | { readonly status: 'verified'; readonly checkpoint: IManagedRestartCheckpoint }
+  | { readonly status: 'refused'; readonly reason: string };
+
+function refused(reason: string): TManagedRestartLoad {
+  return { status: 'refused', reason };
+}
+
 /** Select the checkpoint of the restored final assistant, verified against its sealed journal. */
 export async function loadManagedRestartCheckpoint(input: {
   readonly host: IManagedRestartHost;
@@ -230,11 +239,12 @@ export async function loadManagedRestartCheckpoint(input: {
   readonly provider: IManagedRunProvider;
   readonly model: string;
   readonly tools: readonly IToolSchema[];
-}): Promise<IManagedRestartCheckpoint | undefined> {
+}): Promise<TManagedRestartLoad> {
   const { host, snapshot, provider, model, tools } = input;
   const settled = finalManagedExecution(snapshot);
-  if (!host.journal.managedRestart || settled === undefined || snapshot.pendingExecution)
-    return undefined;
+  if (!host.journal.managedRestart) return refused('this host keeps no restart positions');
+  if (settled === undefined || snapshot.pendingExecution)
+    return refused('its last turn did not end in a settled state');
   const { executionId, message, outcome } = settled;
   host.assertWriter(snapshot.id);
   const unresolved = await host.journal.unresolved();
@@ -245,34 +255,41 @@ export async function loadManagedRestartCheckpoint(input: {
     );
   const seal = host.journal.managedRestart.checkpointOf(executionId);
   const checkpoint = seal?.managedCheckpoint;
-  if (
-    !seal ||
-    !isManagedRestartCheckpoint(checkpoint, executionId, snapshot.id) ||
-    seal.reason !== managedRestartSealReason(checkpoint) ||
-    checkpoint.outcome !== outcome ||
-    checkpoint.cwd !== snapshot.cwd ||
-    checkpoint.provider !== provider.name ||
-    checkpoint.providerVersion !== provider.version ||
-    checkpoint.model !== model ||
-    message.metadata?.providerId !== provider.name ||
-    message.metadata?.modelId !== model ||
-    checkpoint.conversationDigest !== managedConversationDigest(snapshot) ||
-    checkpoint.toolDigest !== fingerprint(tools)
-  )
-    return undefined;
+  if (!seal || checkpoint === undefined) return refused('no restart position was saved');
+  if (!isManagedRestartCheckpoint(checkpoint, executionId, snapshot.id))
+    return refused('the saved restart position is not valid');
+  if (seal.reason !== managedRestartSealReason(checkpoint))
+    return refused('its last turn was sealed with a different reason than its restart position');
+  if (checkpoint.outcome !== outcome)
+    return refused('the saved restart position does not match how its last turn ended');
+  if (checkpoint.cwd !== snapshot.cwd) return refused('the working directory changed');
+  if (checkpoint.provider !== provider.name)
+    return refused('the native provider changed since the position was saved');
+  if (checkpoint.providerVersion !== provider.version)
+    return refused('the native provider version changed since the position was saved');
+  if (checkpoint.model !== model) return refused('the model changed since the position was saved');
+  if (message.metadata?.providerId !== provider.name || message.metadata?.modelId !== model)
+    return refused('its last reply came from a different provider or model');
+  if (checkpoint.conversationDigest !== managedConversationDigest(snapshot))
+    return refused('the conversation changed since the position was saved');
+  if (checkpoint.toolDigest !== fingerprint(tools))
+    return refused('the tools changed since the position was saved');
   const records = await host.journal.read(executionId);
   host.assertWriter(snapshot.id);
+  if (seal.records !== records.length || checkpoint.journalDigest !== fingerprint(records))
+    return refused('the execution journal does not match the saved restart position');
   if (
-    seal.records !== records.length ||
-    checkpoint.journalDigest !== fingerprint(records) ||
-    (outcome === 'settled-failure' &&
-      (checkpoint.position.nativeMessageId !== message.id ||
-        !failureIsJournaled(records, executionId, message.id, provider.name, model))) ||
-    (settled.outcome === 'interrupted' &&
-      (records.length !== 0 || !interruptionMatches(checkpoint.position, settled.user, message)))
+    outcome === 'settled-failure' &&
+    (checkpoint.position.nativeMessageId !== message.id ||
+      !failureIsJournaled(records, executionId, message.id, provider.name, model))
   )
-    return undefined;
-  return structuredClone(checkpoint);
+    return refused('the saved failure is not backed by its execution journal');
+  if (
+    settled.outcome === 'interrupted' &&
+    (records.length !== 0 || !interruptionMatches(checkpoint.position, settled.user, message))
+  )
+    return refused('the saved interruption is not backed by matching evidence');
+  return { status: 'verified', checkpoint: structuredClone(checkpoint) };
 }
 
 /** Retire the last saved position before later work can invalidate its prefix. */
