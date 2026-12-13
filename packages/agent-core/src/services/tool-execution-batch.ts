@@ -1,5 +1,6 @@
 import { ValidationError } from '../utils/errors';
 import type { ExecutionJournalError } from '../utils/execution-journal-error';
+import type { ExecutionRefusedError } from '../utils/execution-refused-error';
 import {
   isExecutionControlError,
   prioritizeExecutionError,
@@ -49,7 +50,11 @@ interface IParallelExecutionState {
   resultsByIndex: Array<IToolExecutionResult | undefined>;
   errorsByIndex: Array<Error | undefined>;
   nextRequestIndex: number;
-  fatalError?: ExecutionJournalError | ExecutionSuspendedError | ExecutionRecoveryError;
+  fatalError?:
+    | ExecutionJournalError
+    | ExecutionRefusedError
+    | ExecutionSuspendedError
+    | ExecutionRecoveryError;
   abort: AbortController;
   pending?: Set<number>;
   active?: Set<number>;

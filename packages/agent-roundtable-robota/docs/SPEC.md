@@ -18,8 +18,9 @@ quoted, never authority, and a summary a host built from it stays data too.
 A conversation's purpose is announced to a runtime once, on the turn that opens it, never repeated.
 
 Every provider call a wrapped runtime makes is admitted and reported through that turn's own bound
-services before it reaches the provider; a call an admission rejects is never dispatched, so a spent
-limit stops a runtime before it produces a result nothing asked for. A runtime configured, through
+services before it reaches the provider; a call an admission rejects is never dispatched and a limit or
+unbounded-call rejection ends the run as a refusal carrying its code, so a spent limit stops a runtime
+before it produces a result nothing asked for. A runtime configured, through
 what the adapter can see (its provider options, a routing or managed provider, a model-backed hook),
 to reach a provider by another path or to carry one admitted call on to other models is refused
 before its first call, because no limit can count calls it never sees. An enforced runtime gives each call a bound taken from the request it is about to send, large enough for every attempt the provider may bill; a call whose bound cannot be established is refused rather than sent, and a call that may have been billed more than once keeps its bound counted until the host reconciles it. A paid tool effect is admitted against the budget before it starts, under a call id of its own for each admission, and is refused, never started, when the budget or its price cannot admit it; it is settled when its result arrives and, because what a tool spent is the host's to say, a model-backed one keeps its bound counted until the host reconciles it. A cache hit costs nothing to

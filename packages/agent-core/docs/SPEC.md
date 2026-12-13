@@ -311,7 +311,9 @@ boundary whose loss would leave that ambiguous is awaited before the runtime cro
 events or observations never stand in for it. A tool's effect is recorded with the arguments it
 actually runs with, since wrappers may change them after dispatch. A rejected write fails the run instead of becoming
 a model-visible or retryable tool failure, because a retried effect could run twice; further
-dispatch stops while effects already running settle.
+dispatch stops while effects already running settle. A host refuses the boundary a record announces
+by rejecting its write with a refusal, which ends the run as a refusal rather than a persistence
+failure.
 
 Continuation resumes a compatible execution from its latest settled model response without new
 input, reusing every durable settlement instead of repeating it and keeping the limits and tool
