@@ -13,7 +13,7 @@ if (!key) throw new Error('PLATFORM_CANARY_KEY is required');
 
 let problem;
 try {
-  const waited = await checkRun({ api: API, token: key, runs: '/v1/runs' });
+  const waited = await checkRun(API, key);
   console.log(`canary: a turn succeeded after waiting ${waited.toFixed(1)} s to start`);
   if (!Number.isFinite(waited)) problem = 'A succeeded turn reported no start time.';
   else if (waited > START_BUDGET_S)

@@ -30,21 +30,23 @@ Staging (`--env staging`) is the same server on `staging-api.robota.io` and `sta
 
 - A Cloudflare credential for the account: the owner's `wrangler login`, or `CLOUDFLARE_API_TOKEN`.
 - A Docker engine that builds `linux/amd64` images. If the default engine cannot, select one with `DOCKER_CONTEXT`.
-- The environment's operator token in `OPERATOR_TOKEN`; the owner keeps it with the other secrets (below).
+- A key of the environment's `delivery-smoke` project in `DELIVERY_KEY`. The turn after a deploy runs as that project, so a delivery holds no operating power; an operator issues the key (`POST /v1/projects/<id>/keys`) and revokes it by id.
 
 **Deliver** from a clean checkout of the commit to ship, pushed to origin, staging first:
 
 ```bash
-OPERATOR_TOKEN=<staging operator token> pnpm --filter robota-agent-server deliver --env=staging
+DELIVERY_KEY=<a key of staging's delivery project> pnpm --filter robota-agent-server deliver --env=staging
 ```
 
 ```bash
-OPERATOR_TOKEN=<production operator token> pnpm --filter robota-agent-server deliver --env=production
+DELIVERY_KEY=<a key of production's delivery project> pnpm --filter robota-agent-server deliver --env=production
 ```
 
-The script pins the wrangler version, deploys the environment, and runs a model turn there as the operator. It stops at the first failure. Each deployment's message names its commit, and the script prints the commit each environment ran before, so **undo** means checking out that commit and delivering it again. Only the last ten deployments are listed, and secret changes count; when none of them names a commit, or the one named is not in the checkout, the script stops, and after checking the live commit you state it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image.
+The script pins the wrangler version, deploys the environment, and runs a model turn there. It stops at the first failure, and a failed turn names its reason. Each deployment's message names its commit, and the script prints the commit each environment ran before. Only the last ten deployments are listed, and secret changes count; when none of them names a commit, or the one named is not in the checkout, the script stops, and after checking the live commit you state it with `--live=<sha>`. Rolling back only the Worker in the dashboard does not revert the container image.
 
-Every commit on `main` is delivered this way by the `Platform delivery` workflow: a staging job, then a production job that runs only if staging's turn succeeded. Each job uses its GitHub environment's `CLOUDFLARE_API_TOKEN` (a token limited to this account's Workers scripts and containers, account settings read, and Workers routes on `robota.io`) and `OPERATOR_TOKEN`; both environments deploy from `main` only. To undo from CI, revert the commit on `main`; a revert across a protocol change, or a delivery whose live commit no listed deployment names, needs a local `deliver` with `--protocol-change` or `--live`. While a release freezes `main`, nothing lands there, not even a revert, because a release publishes only the commit `main` points at; production is then undone by delivering its previous live commit locally.
+Every commit on `main` is delivered this way by the `Platform delivery` workflow: a staging job, then a production job that runs only if staging's turn succeeded. Each job uses its GitHub environment's `CLOUDFLARE_API_TOKEN` (a token limited to this account's Workers scripts and containers, account settings read, and Workers routes on `robota.io`) and `DELIVERY_KEY`; both environments deploy from `main` only.
+
+**Undo** by dispatching the workflow with the commit to go back to, which must be a commit of `main`: `gh workflow run platform-deliver.yml -f commit=<sha>`. It delivers that commit again with that commit's own script, staging then production, and moves neither `main` nor a tag, so it also works while a release freezes `main`. Watch the run to its `delivering <sha>` line: only one run waits behind a running delivery, so a push that arrives meanwhile replaces a waiting dispatch, which is then dispatched again. The revert on `main` is the lasting undo and lands next; until it does, any other commit that lands there delivers the undone change again. A commit across a protocol change, a delivery whose live commit no listed deployment names, and any delivery while CI is down need a local `deliver`.
 
 A deploy does three things:
 
