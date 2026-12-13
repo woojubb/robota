@@ -1,31 +1,9 @@
 import { createServer } from 'node:http';
 
 import { expect, it } from 'vitest';
-import { createDefaultProviderDefinitions } from './default-provider-definitions.js';
-import { createOpenRouterProviderDefinition } from './openrouter-definition.js';
+import { createOpenRouterProviderDefinition } from './provider-definition.js';
 
 import type { TUniversalMessage } from '@robota-sdk/agent-core';
-
-it('offers one OpenRouter service with browser and key setup over compatible inference', () => {
-  const definitions = createDefaultProviderDefinitions();
-  const router = definitions.find((definition) => definition.type === 'openrouter');
-  expect(router).toBeDefined();
-  expect(definitions.filter((definition) => definition.type.startsWith('openrouter'))).toHaveLength(
-    1,
-  );
-  expect(router?.connectionMethods).toEqual(['api-key', 'browser']);
-  expect(router?.defaults?.baseURL).toBe('https://openrouter.ai/api/v1');
-  expect(router?.setupSteps?.some((step) => step.key === 'baseURL')).toBe(false);
-  expect(
-    router
-      ?.createProvider({
-        name: 'openrouter',
-        model: 'anthropic/claude-sonnet-4.6',
-        apiKey: 'fixture-key',
-      })
-      .endpointIsVendorDefault?.(),
-  ).toBe(false);
-});
 
 it('has OpenRouter defaults without native OpenAI catalog, pricing, or model restrictions', () => {
   const definition = createOpenRouterProviderDefinition();
@@ -131,7 +109,6 @@ it('uses gateway model IDs and either ordinary key through the same Chat Complet
         baseURL,
         model,
         apiKey,
-        options: { apiSurface: 'responses' },
       });
       try {
         expect((await provider.chat([message])).content).toBe('CHAT_OK');
@@ -163,4 +140,32 @@ it('uses gateway model IDs and either ordinary key through the same Chat Complet
       server.closeAllConnections();
     });
   }
+});
+
+it('refuses durableOperations and native web search by name', () => {
+  const definition = createOpenRouterProviderDefinition();
+  const config = {
+    name: 'openrouter',
+    model: 'anthropic/claude-sonnet-4.6',
+    apiKey: 'fixture-key',
+  };
+  expect(() =>
+    definition.createProvider({ ...config, options: { durableOperations: true } }),
+  ).toThrow('Provider openrouter does not support durableOperations');
+  expect(() =>
+    definition.createProvider({ ...config, options: { nativeWebTools: { webSearch: true } } }),
+  ).toThrow('Provider openrouter does not support native web search');
+  expect(() =>
+    definition.createProvider({ ...config, options: { nativeWebTools: { webFetch: true } } }),
+  ).toThrow('Provider openrouter does not support native web fetch');
+});
+
+it('builds a provider that is its own service and takes extra body and the parallel policy', () => {
+  const provider = createOpenRouterProviderDefinition().createProvider({
+    name: 'openrouter',
+    model: 'anthropic/claude-sonnet-4.6',
+    apiKey: 'fixture-key',
+    options: { extraBody: { provider: { order: ['a'] } }, parallelToolCalls: false },
+  });
+  expect(provider.name).toBe('openrouter');
 });

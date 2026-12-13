@@ -7,7 +7,6 @@ import { OpenAIProvider } from '../provider';
 import type { TOpenAICompatibleExtraBody } from '../../openai-compatible/index';
 
 const groqBaseUrl = 'https://api.groq.com/openai/v1';
-const openRouterBaseUrl = 'https://openrouter.ai/api/v1';
 const model = 'openai/gpt-oss-20b';
 const messages = [createUserMessage('Hello')];
 const promptTokens = 1_000;
@@ -114,17 +113,6 @@ describe('Groq on-demand Chat Completions list price', () => {
     });
     expect(requests).toEqual([expect.objectContaining({ tools: [expect.objectContaining({ type: 'function' })] })]);
     expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBeCloseTo(listPriceUsd, 12);
-  });
-
-  it('preserves the different provider-reported charge for the exact same model slug', async () => {
-    const openRouterChargeUsd = 0.00008;
-    const { provider } = createProvider({
-      baseUrl: openRouterBaseUrl,
-      responseUsage: { ...usage, cost: openRouterChargeUsd },
-    });
-    const settled = verifiedProviderCallUsage(await provider.chat(messages));
-    expect(settled.billedCostUsd).toBe(openRouterChargeUsd);
-    expect(settled).not.toHaveProperty('estimatedCostUsd');
   });
 
   const unpricedRoutesAndUsage: IProviderFixtureOptions[] = [

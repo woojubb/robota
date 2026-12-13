@@ -1,12 +1,16 @@
 import { AbstractAIProvider, ConfigurationError, randomId } from '@robota-sdk/agent-core';
 import { createModelEffortOutcome } from '@robota-sdk/agent-core';
-import { PERMISSIVE_TOOL_SCHEMA_PROFILE, STRICT_TOOL_SCHEMA_PROFILE } from '@robota-sdk/agent-core';
+import { STRICT_TOOL_SCHEMA_PROFILE } from '@robota-sdk/agent-core';
 import { resolveModelEffort } from '@robota-sdk/agent-core';
 import { SilentLogger } from '@robota-sdk/agent-core';
 import { traceHeadersFor } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 
-import { assertExtraBodyExecutor, parseExtraBody } from '../openai-compatible/index';
+import {
+  assertExtraBodyExecutor,
+  OPENAI_WIRE_TOOL_SCHEMA_PROFILE,
+  parseExtraBody,
+} from '../openai-compatible/index';
 
 import {
   chatStreamWithOpenAIChatCompletions,
@@ -299,12 +303,7 @@ export class OpenAIProvider extends AbstractAIProvider {
   protected override projectionProfile(): IToolSchemaProjectionProfile | undefined {
     return this.options.strictTools
       ? { ...STRICT_TOOL_SCHEMA_PROFILE, providerName: 'openai' }
-      : {
-          ...PERMISSIVE_TOOL_SCHEMA_PROFILE,
-          providerName: 'openai',
-          arraysDeclareItems: true,
-          objectsDeclareProperties: true,
-        };
+      : { ...OPENAI_WIRE_TOOL_SCHEMA_PROFILE, providerName: 'openai' };
   }
 
   /**
