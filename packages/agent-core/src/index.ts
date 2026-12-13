@@ -159,7 +159,6 @@ export type {
   IExecutorStreamTerminalEvent,
   TExecutorStreamEvent,
   ILocalExecutorConfig,
-  IRemoteExecutorConfig,
 } from './interfaces/executor';
 
 // Environment reference utilities
@@ -392,7 +391,6 @@ export {
   registerModelMetadata,
   readTokenUsageFromMessage,
   readTokenUsageFromMetadata,
-  MODEL_PRICES,
   registerModelPrices,
   clearRegisteredModelPrices,
   lookupModelPrice,

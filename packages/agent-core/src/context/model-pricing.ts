@@ -49,11 +49,7 @@ export interface IModelPriceDefinition extends IModelPrice {
   id: string;
 }
 
-/**
- * @deprecated Use {@link lookupModelPrice} to read a price and {@link registerModelPrices} to contribute one.
- * This export exposes the live registry for SDK consumers that check exact model IDs.
- */
-export const MODEL_PRICES: Record<string, IModelPrice> = Object.create(null);
+const MODEL_PRICES: Record<string, IModelPrice> = Object.create(null);
 
 /**
  * Contribute prices from the package that owns the models. The last registration wins; a
