@@ -18,5 +18,3 @@ export type {
   IOpenAICompatibleChargeObserver,
   IOpenAICompatibleReplyFacts,
 } from './call-billing';
-export { readClientBaseUrl, stateCostOffEndpoint } from './call-billing';
-export type { IOpenAICompatibleBilling } from './call-billing';

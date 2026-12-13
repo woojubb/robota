@@ -10,7 +10,8 @@ import {
 import { getQwenProviderCapabilities } from './provider-capabilities';
 import { chatStreamWithQwenResponsesApi, chatWithQwenResponsesApi } from './responses-chat';
 import { hasQwenBuiltInWebTools } from './responses-converter';
-import { OpenAICompatibleProvider, readClientBaseUrl } from '../openai-compatible/index.js';
+import { readClientBaseUrl } from '../openai-compatible/call-billing.js';
+import { OpenAICompatibleProvider } from '../openai-compatible/index.js';
 
 import type { IQwenProviderOptions } from './types';
 import type { IOpenAICompatibleProviderSpec } from '../openai-compatible/index.js';

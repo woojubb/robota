@@ -6,10 +6,9 @@ import {
   getQwenBuiltInWebToolNames,
 } from './responses-converter';
 import { assembleQwenResponsesStream, parseQwenResponsesResponse } from './responses-parser';
+import { readClientBaseUrl, stateCostOffEndpoint } from '../openai-compatible/call-billing.js';
 import {
   observeProviderNativeRawPayloadStream,
-  readClientBaseUrl,
-  stateCostOffEndpoint,
   toOpenAIResponsesToolChoice,
 } from '../openai-compatible/index.js';
 import {
@@ -25,7 +24,7 @@ import type {
   IQwenResponsesRequestStreaming,
   TQwenResponsesStreamEvent,
 } from './types';
-import type { IOpenAICompatibleBilling } from '../openai-compatible/index.js';
+import type { IOpenAICompatibleBilling } from '../openai-compatible/call-billing.js';
 import type { IChatOptions, TTextDeltaCallback, TUniversalMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
