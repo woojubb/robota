@@ -203,7 +203,7 @@ the System Overview diagram above. Current checks are defined in `AGENTS.md` and
   `-protocol`, `-defaults`, `-builtin`). Judged over `dependencies` + `peerDependencies`.
   `pnpm deps:check` enforces the
   provider part of this rule inside `agent-provider`: a vendor subpath imports no other vendor, and
-  `openai`, `deepseek`, `qwen` and `gemma` share only the `openai-compatible` base.
+  the providers that speak the OpenAI wire protocol share only the `openai-compatible` base.
 - `UNDECLARED-IMPORT` — every `@robota-sdk/*` workspace package a production source file imports is
   declared in one of the importing package's `dependencies`, `peerDependencies` or
   `devDependencies`; "undeclared" is absence from all three, so a manifest rule such as
