@@ -384,13 +384,7 @@ export type {
   IContextTokenEstimateOptions,
   IMessageTokenUsage,
 } from './context/index.js';
-export type {
-  IModelDefinition,
-  IModelPrice,
-  IModelPriceDefinition,
-  IModelRates,
-  IPromptCacheUsage,
-} from './context/index.js';
+export type { IModelDefinition, IModelPrice, IModelRates } from './context/index.js';
 export {
   CONTEXT_ESTIMATE_CHARS_PER_TOKEN,
   DEFAULT_CONTEXT_WINDOW,
@@ -406,10 +400,6 @@ export {
   registerModelMetadata,
   readTokenUsageFromMessage,
   readTokenUsageFromMetadata,
-  registerModelPrices,
-  clearRegisteredModelPrices,
-  lookupModelPrice,
-  calculateModelCost,
   estimateCallCost,
   foldCosts,
   foldCalls,

@@ -24,7 +24,7 @@ All managers, services, and tools accept dependencies through constructor inject
 
 This package is the SSOT for the core message, provider, permission, hook, context, and interaction contract types that provider and higher-level packages build against; those packages must not re-declare them.
 
-`context/models.ts` and `context/model-pricing.ts` are registries that provider packages contribute to (model metadata and per-request token prices, including the rates for prompt-cache reads and writes), and core carries no vendor's numbers: a model nobody registered has no price rather than a borrowed one, and a part of the prompt with no declared cache rate bills at the input rate. A model priced by a request's prompt length is priced per request, so consumers price each call and sum rather than pricing a total.
+`context/models.ts` is a registry that provider packages contribute model metadata to, and core carries no vendor's numbers. Prices are not shared state: each provider owns the list prices of its models and states a call's cost itself, and core holds only the price value types and the one function that applies a price to a call's complete usage. A model with no price has an unknown cost rather than a borrowed one, and a part of the prompt with no declared cache rate bills at the input rate. A model priced by a request's prompt length is priced per request, so consumers price each call and sum rather than pricing a total.
 
 The context-window and output metadata of every vendor's models is intentionally not owned here — see "Model Metadata Registry" below.
 

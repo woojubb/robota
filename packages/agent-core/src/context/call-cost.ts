@@ -10,7 +10,24 @@
 import type { ITokenUsageWithPromptCache } from '../interfaces/token-usage';
 import type { TProviderCallCost, TProviderCallUsage } from '../interfaces/provider-settlement';
 import type { TProviderCallObservation } from '../interfaces/provider-call-observation';
-import type { IModelPrice, IModelRates } from './model-pricing';
+
+/**
+ * One set of per-million-token rates (USD). A cache rate the provider does not declare means that
+ * part of the prompt bills at the input rate (no discount or premium declared).
+ */
+export interface IModelRates {
+  inputPerMillion: number;
+  outputPerMillion: number;
+  /** Rate for the part of the prompt served from the provider's prompt cache. */
+  cacheReadPerMillion?: number;
+  /** Rate for the part of the prompt the provider wrote into its prompt cache. */
+  cacheWritePerMillion?: number;
+}
+
+export interface IModelPrice extends IModelRates {
+  /** Rates for a request whose whole prompt (cache reads and writes included) exceeds `aboveInputTokens`. */
+  longPrompt?: IModelRates & { aboveInputTokens: number };
+}
 
 /** A token count: a safe integer >= 0. */
 export function isTokenCount(value: unknown): value is number {
@@ -190,7 +207,7 @@ function usableRates(rates: IModelRates): boolean {
  * The estimated cost of one call from a list price and its complete usage, in micro-USD rounded up
  * once. Cache reads and writes bill at their rates (the input rate when the price declares none)
  * and the rest of the prompt at the input rate; a price with a long-prompt tier uses the tier's
- * rates once the whole prompt exceeds its threshold, exactly as `calculateModelCost` does. Because
+ * rates once the whole prompt exceeds its threshold, as a price table states it. Because
  * a rate is USD per million tokens, tokens times rate is already micro-USD; the one rounding is
  * applied to that sum. Without a price the cost is unknown (`no-rate`), as it is for a price with an
  * unusable rate; without complete usage it is unknown (`usage-incomplete`).

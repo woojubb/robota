@@ -18,11 +18,11 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
 - The vendor SDKs (`openai`, `@anthropic-ai/sdk`, `@google/genai`) are optional peer dependencies: an application
   installs only the SDKs of the providers it imports. `./bytedance` uses a bespoke HTTP client and needs none.
 - The package declares `sideEffects: false`. The one import-time effect is deliberate and safe under that flag: a
-  Claude model module registers its models with the core registry, and only the code that uses those models imports it.
-  List prices are contributed explicitly instead, because a bundler may drop a module whose only job is a top-level
-  call: each vendor registers the prices of the models it describes when its provider or definition is created. A
-  call is never priced from that registry: each adapter states its own call's cost from its own tables, and only for the
-  calls its own endpoint answered. A vendor whose billing is not a fixed per-token rate registers none.
+  Claude model module registers its models' context and output metadata with the core registry, and only the code
+  that uses those models imports it. Prices are never shared state: each adapter reads them from its own tables
+  (or from the rows its profile states) and states its own call's cost only for the calls its own endpoint
+  answered, so constructing a provider changes no price another instance sees. A vendor whose billing is not a fixed
+  per-token rate carries no table.
 - Among framework packages this package depends on `@robota-sdk/agent-core` only; `agent-framework`,
   `agent-session` and every higher-layer package must never be imported. A vendor subpath imports no other vendor
   subpath. A provider that speaks the OpenAI wire protocol builds on `./openai-compatible`, `./google` extends

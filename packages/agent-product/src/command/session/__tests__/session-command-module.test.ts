@@ -1,9 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  ArtifactLockedError,
-  clearRegisteredModelPrices,
-  registerModelPrices,
-} from '@robota-sdk/agent-core';
+import { describe, expect, it, vi } from 'vitest';
+import { ArtifactLockedError } from '@robota-sdk/agent-core';
 import type {
   ICommandCostBudget,
   ICommandCostBudgetAdapter,
@@ -488,12 +484,9 @@ describe('createSessionCommandModule', () => {
   });
 
   describe('usage recorded without a cost', () => {
-    afterEach(() => clearRegisteredModelPrices());
-
     it.each(['main-model', 'unpriced-model'])(
       'leaves the total partial, whatever model %s the session is on',
       async (modelId) => {
-        registerModelPrices({ id: 'main-model', inputPerMillion: 3, outputPerMillion: 15 });
         const result = await cost(
           [{ promptTokens: 40_000, completionTokens: 10_000 }, advisorRecord],
           modelId,

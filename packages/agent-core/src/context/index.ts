@@ -24,17 +24,8 @@ export {
   findModelDefinition,
 } from './models.js';
 
-// Model pricing registry
-export type { IModelPrice, IModelPriceDefinition, IModelRates, IPromptCacheUsage } from './model-pricing.js';
-export {
-  registerModelPrices,
-  clearRegisteredModelPrices,
-  lookupModelPrice,
-  calculateModelCost,
-} from './model-pricing.js';
-
 // Settled-call value kit
-export type { TCostTotal, ICallTotals, IModelCallTotals } from './call-cost.js';
+export type { IModelPrice, IModelRates, TCostTotal, ICallTotals, IModelCallTotals } from './call-cost.js';
 export {
   estimateCallCost,
   foldCosts,
