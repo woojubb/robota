@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, it, expect, vi } from 'vitest';
+import { createManagedRunHarness } from '@robota-sdk/agent-core/testing';
 import { ExecutionAnalyticsPlugin } from '../execution-analytics-plugin';
 import type { TUniversalMessage, IToolExecutionContext } from '@robota-sdk/agent-core';
 
@@ -167,6 +168,39 @@ describe('ExecutionAnalyticsPlugin', () => {
     it('handles error when no active execution exists', async () => {
       const plugin = new ExecutionAnalyticsPlugin();
       await expect(plugin.onError(new Error('orphan error'))).resolves.not.toThrow();
+    });
+
+    it('closes every operation the error cut short, not only the run', async () => {
+      const plugin = new ExecutionAnalyticsPlugin();
+
+      await plugin.beforeRun('test input');
+      await plugin.beforeProviderCall([userMsg('test input')]);
+      await plugin.onError(new Error('provider crashed'));
+
+      expect(plugin.getPluginStats().activeExecutions).toBe(0);
+      expect(
+        plugin.getExecutionStats().map(({ operation, success }) => [operation, success]),
+      ).toEqual([
+        ['run', false],
+        ['provider-call', false],
+      ]);
+    });
+
+    it('leaves no entry open after a managed turn whose provider fails', async () => {
+      const plugin = new ExecutionAnalyticsPlugin();
+      const turn = createManagedRunHarness(
+        [
+          () => {
+            throw new Error('native process crashed');
+          },
+        ],
+        { plugins: [plugin] },
+      );
+
+      await expect(turn.execute()).resolves.toMatchObject({ success: false });
+
+      expect(plugin.getPluginStats().activeExecutions).toBe(0);
+      expect(plugin.getExecutionStats().every(({ success }) => !success)).toBe(true);
     });
   });
 

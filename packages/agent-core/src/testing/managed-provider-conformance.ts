@@ -10,7 +10,6 @@ import assert from 'node:assert/strict';
 
 import { estimateContextTokensFromMessages } from '../context/estimation.js';
 import { readTokenUsageFromMessage } from '../context/token-usage.js';
-import { ManagedTurnInterruptedError } from '../interfaces/managed-provider.js';
 import { sumMessagesUsage } from '../services/execution-usage.js';
 import { createManagedRunHarness } from './managed-run-harness.js';
 import { managedToolFrame } from './scripted-managed-provider.js';
@@ -137,9 +136,9 @@ async function reportsOnlyAttestedRejections(violation?: TManagedViolation): Pro
     assert.deepEqual(f.records, [
       {
         kind: 'managed-failure',
-        recordId: 'execution:managed-failure',
-        callId: 'execution:managed-failure',
-        executionId: 'execution',
+        recordId: `${f.executionId()}:managed-failure`,
+        callId: `${f.executionId()}:managed-failure`,
+        executionId: f.executionId(),
         providerId: 'scripted-managed-provider',
         modelId: 'managed-model',
         messageId,
@@ -154,8 +153,7 @@ async function keepsCutOffReplyUnderFreshIdentity(violation?: TManagedViolation)
     { violation },
   );
   const result = await f.execute();
-  assertMatch(result, { success: false, error: { name: 'AbortError' } });
-  assert.ok(result.error?.cause instanceof ManagedTurnInterruptedError);
+  assertMatch(result, { success: true, interrupted: true });
   const last = f.history().at(-1);
   assertMatch(last, {
     id: 'partial-1',
@@ -163,7 +161,7 @@ async function keepsCutOffReplyUnderFreshIdentity(violation?: TManagedViolation)
     content: 'half an answ',
     state: 'interrupted',
     metadata: {
-      executionId: 'execution',
+      executionId: f.executionId(),
       providerId: 'scripted-managed-provider',
       modelId: 'managed-model',
     },

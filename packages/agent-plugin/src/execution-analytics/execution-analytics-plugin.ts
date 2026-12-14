@@ -223,10 +223,13 @@ export class ExecutionAnalyticsPlugin extends AbstractPlugin<
     this.activeExecutions.delete(executionId);
   }
 
+  /**
+   * An error ends the turn, so every operation still open in it failed with that error: the run and
+   * any provider or tool call the error cut short. Closing only one of them would leave the rest
+   * active forever.
+   */
   override async onError(error: Error, context?: IPluginErrorContext): Promise<void> {
-    const activeExecution = Array.from(this.activeExecutions.entries())[0];
-    if (activeExecution) {
-      const [executionId, executionData] = activeExecution;
+    for (const [executionId, executionData] of [...this.activeExecutions]) {
       this.recordStats(
         buildErrorExecutionStats(
           executionId,
