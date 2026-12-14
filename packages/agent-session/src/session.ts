@@ -1012,15 +1012,20 @@ export class Session extends SessionBase {
 
   /**
    * The port the auto-mode classifier judges through. It asks the explicit helper when the
-   * classifier was built only from it, else the session's current provider.
+   * classifier was built only from it, else the session's current provider, where the request
+   * names the session's current model: the one the classifier fixed at creation may belong to a
+   * provider the session has since left.
    */
   private readonly classifierSideCall: TSideCall = (purpose, request) =>
-    this.sideCall(purpose, {
-      ...request,
-      provider:
-        request.provider ??
-        (this.permissionClassifierFromHelper ? this.helperProvider : this.aiProvider),
-    });
+    this.permissionClassifierFromHelper
+      ? this.sideCall(purpose, { ...request, provider: request.provider ?? this.helperProvider })
+      : this.sideCall(purpose, {
+          ...request,
+          provider: request.provider ?? this.aiProvider,
+          ...(request.provider === undefined && {
+            options: { ...request.options, model: this.model },
+          }),
+        });
 
   async compact(
     instructions?: string,

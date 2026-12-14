@@ -170,6 +170,41 @@ describe('Session side calls', () => {
     });
   });
 
+  it('judges on the new provider with the new model after the session swaps its provider', async () => {
+    const main = provider('main', 'unused');
+    const next = provider('next', '{"decision":"allow","reason":"ordinary"}');
+    // The classifier fixed its model when the session was created, as the real one does.
+    const classify = vi.fn(async (_call, sideCall) => {
+      const reply = await sideCall('permission-classifier', {
+        messages: [
+          {
+            id: randomUUID(),
+            role: 'user',
+            content: 'judge this',
+            state: 'complete',
+            timestamp: new Date(),
+          },
+        ],
+        options: { model: 'claude-sonnet-4-6', toolChoice: 'none', maxTokens: 50 },
+      });
+      return JSON.parse(String(reply.content));
+    });
+    const { session, observed } = fixture(main, {
+      permissionMode: 'auto',
+      permissionClassifier: { classify },
+    });
+
+    session.swapProvider(next, 'gpt-4o-mini');
+    await expect(session.checkToolPermission('Bash', { command: 'npm install' })).resolves.toBe(
+      true,
+    );
+
+    expect(main.requests).toHaveLength(0);
+    expect(next.requests).toHaveLength(1);
+    expect(next.requests[0]!.model).toBe('gpt-4o-mini');
+    expect(observed[0]).toMatchObject({ providerId: 'next', modelId: 'gpt-4o-mini' });
+  });
+
   it('refuses a side call on a managed provider with the managed-run error', async () => {
     const { session, observed } = fixture(provider('main', 'x'));
     const managed = {

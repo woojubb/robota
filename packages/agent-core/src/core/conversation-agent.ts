@@ -399,7 +399,9 @@ export class ConversationAgent
         ),
       );
     }
-    return this.sideCalls.track(runSideCall(this.conversationId, provider, purpose, request));
+    return this.sideCalls.track(
+      runSideCall(this.conversationId, provider, purpose, request, this.config.timeout),
+    );
   }
 
   private executionDeps(): IAgentExecutionDeps {

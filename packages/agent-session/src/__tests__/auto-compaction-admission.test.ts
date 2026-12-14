@@ -151,7 +151,7 @@ describe('automatic compaction admission', () => {
       return { id: randomUUID(), role: 'assistant', content: '', state: 'complete', timestamp: new Date() };
     });
     await expect(session.run('pending-input '.repeat(190))).rejects.toThrow(
-      outcome === 'failure' ? 'summary failed' : outcome === 'empty' ? /invalid summary/ : /abort/i,
+      outcome === 'failure' ? 'summary failed' : outcome === 'empty' ? /invalid summary/ : /abort|cancelled/i,
     );
     expect(session.getHistory()).toEqual(history);
     expect(session.getContextState()).toEqual(state);

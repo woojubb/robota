@@ -10,6 +10,7 @@
 import { createAbortError } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id';
 import { callProvider } from '../services/provider-call';
+import { callProviderWithIdleTimeout } from '../services/execution-provider-call';
 
 import type { IAIProvider } from '../interfaces/provider';
 import type { TUniversalMessage } from '../interfaces/messages';
@@ -65,12 +66,16 @@ function purposeOf(purpose: string): string {
   return purpose;
 }
 
-/** Make one side call on `provider`. */
+/**
+ * Make one side call on `provider`. It is bounded by the agent's configured provider timeout as a
+ * round is, so a call that never answers still settles and releases the next run.
+ */
 export async function runSideCall(
   conversationId: string,
   provider: IAIProvider,
   purpose: string,
   request: ISideCallRequest,
+  timeoutMs?: number,
 ): Promise<TUniversalMessage> {
   const stated = purposeOf(purpose);
   const executionId = request.options.executionId ?? randomId();
@@ -109,10 +114,17 @@ export async function runSideCall(
       ...(request.onExecutionEvent !== undefined && { emit: request.onExecutionEvent }),
     },
     async (call) => {
-      const response = await call.invoke(
-        (messages, chatOptions) => provider.chat(messages, chatOptions),
+      const response = await callProviderWithIdleTimeout(
+        (messages, chatOptions) =>
+          call.invoke(
+            (adapterMessages, adapterOptions) => provider.chat(adapterMessages, adapterOptions),
+            messages,
+            chatOptions,
+          ),
         request.messages,
         options,
+        timeoutMs,
+        call.journaled,
       );
       const model = response.metadata?.['model'];
       if (typeof model === 'string' && model.trim() !== '') answered = model;

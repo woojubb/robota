@@ -25,7 +25,7 @@ function advisorProvider(): IAIProvider {
       content: 'Run the tests before declaring done.',
       state: 'complete' as const,
       timestamp: new Date(),
-      metadata: { inputTokens: 3_000, outputTokens: 400 },
+      metadata: { inputTokens: 3_000, outputTokens: 400, usageProvenance: 'complete' },
     })),
   } as unknown as IAIProvider;
 }

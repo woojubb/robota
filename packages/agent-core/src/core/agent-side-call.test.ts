@@ -52,11 +52,12 @@ class GatedProvider extends AbstractAIProvider {
   }
 }
 
-function agentOn(provider: GatedProvider): ConversationAgent {
+function agentOn(provider: GatedProvider, timeout?: number): ConversationAgent {
   return new ConversationAgent({
     name: 'side-call-agent',
     aiProviders: [provider],
     defaultModel: { provider: provider.name, model: 'gpt-4o' },
+    ...(timeout !== undefined && { timeout }),
     logging: { enabled: false },
   } as never);
 }
@@ -197,6 +198,51 @@ describe('ConversationAgent.sideCall', () => {
     controller.abort();
     await expect(run).rejects.toMatchObject({ name: 'AbortError' });
     provider.release();
+  });
+
+  it('settles a side call that never answers after the configured timeout and lets the next run start', async () => {
+    const hung = new GatedProvider('own', true);
+    const agent = agentOn(hung, 40);
+    const events: Array<[string, Record<string, unknown>]> = [];
+    const side = agent.sideCall('session-title', {
+      messages: [user('title please')],
+      options: { model: 'gpt-4o' },
+      onExecutionEvent: (event, data) => events.push([event, data]),
+    });
+    const outcome = side.then(
+      () => 'answered',
+      (error: Error) => error.message,
+    );
+
+    // A deadline the call must beat, so a missing bound fails this test instead of hanging it.
+    const deadline = new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 1000));
+    await expect(Promise.race([outcome, deadline])).resolves.toMatch(/idle timeout/);
+
+    expect(events).toHaveLength(1);
+    expect(events[0]![1]).toMatchObject({
+      source: { kind: 'side', purpose: 'session-title' },
+      cost: { status: 'unknown' },
+    });
+    expect(['failure', 'interrupted']).toContain(events[0]![1]['outcome']);
+
+    // The ledger is released: the next run reaches the provider instead of waiting forever.
+    const run = agent.run('next turn');
+    run.catch(() => undefined);
+    const reached = new Promise<string>((resolve) => {
+      const poll = setInterval(() => {
+        if (hung.calls.length > 1) {
+          clearInterval(poll);
+          resolve('started');
+        }
+      }, 5);
+      setTimeout(() => {
+        clearInterval(poll);
+        resolve('blocked');
+      }, 1000);
+    });
+    await expect(reached).resolves.toBe('started');
+    hung.release();
+    await run.catch(() => undefined);
   });
 
   it('rejects a purpose the observation could not carry', async () => {
