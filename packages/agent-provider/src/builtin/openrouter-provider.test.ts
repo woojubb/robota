@@ -1,16 +1,21 @@
-import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OpenAIProvider } from '../openai/index';
 import { OpenRouterProvider } from '../openrouter/index';
 
-import type { IChatOptions, IToolSchema, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IChatOptions,
+  IProviderCallStatement,
+  IToolSchema,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 
 const baseURL = 'https://openrouter.ai/api/v1';
 
 describe('an openai provider pointed at the OpenRouter URL', () => {
-  it('sends one request and reads no charge', async () => {
+  it('sends one request and states no charge, only the usage and an unverified endpoint', async () => {
     const requests = vi.fn();
     const fetch: typeof globalThis.fetch = async (url) => {
       requests(String(url));
@@ -32,10 +37,18 @@ describe('an openai provider pointed at the OpenRouter URL', () => {
       defaultModel: 'vendor/routed-model',
       apiSurface: 'chat-completions',
     });
-    const reply = await provider.chat([createUserMessage('Hello')]);
+    const states: IProviderCallStatement[] = [];
+    const reply = await provider.chat([createUserMessage('Hello')], {
+      onSettlement: (s) => states.push(s),
+    });
+    expect(reply).not.toHaveProperty('usage');
     expect(requests).toHaveBeenCalledTimes(1);
-    expect(verifiedProviderCallUsage(reply)).toMatchObject({ totalTokens: 5 });
-    expect(verifiedProviderCallUsage(reply)).not.toHaveProperty('billedCostUsd');
+    expect(states).toEqual([
+      {
+        usage: { promptTokens: 2, completionTokens: 3, totalTokens: 5 },
+        cost: { status: 'unknown', reason: 'unverified-endpoint' },
+      },
+    ]);
   });
 });
 

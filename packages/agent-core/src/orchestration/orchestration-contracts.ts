@@ -1,5 +1,5 @@
 import type { IBaseEventData } from '../event-service/interfaces';
-import type { ITokenUsage } from '../interfaces/provider';
+import type { ITokenUsage } from '../interfaces/token-usage';
 
 /**
  * Neutral multi-agent orchestration contracts.

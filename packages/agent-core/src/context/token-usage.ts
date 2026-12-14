@@ -26,19 +26,11 @@ interface IProviderUsageLike {
   readonly cacheWriteTokens?: number;
 }
 
-type TMessageWithProviderUsage = TUniversalMessage & {
-  readonly usage?: IProviderUsageLike;
-};
-
 /** Read normalized provider usage from a universal message when present. */
 export function readTokenUsageFromMessage(
   message: TUniversalMessage,
 ): IMessageTokenUsage | undefined {
-  const metadataUsage = readTokenUsageFromMetadata(message.metadata);
-  const topLevelUsage = readTokenUsageFromProviderUsage(
-    (message as TMessageWithProviderUsage).usage,
-  );
-  return metadataUsage ?? topLevelUsage;
+  return readTokenUsageFromMetadata(message.metadata);
 }
 
 export function readTokenUsageFromMetadata(

@@ -27,17 +27,22 @@ afterEach(() => {
 
 type Scripted = ReturnType<typeof createScriptedProvider>;
 
-/** A provider whose usage is attested as complete, the way a real adapter marks what it reports. */
+/** A provider that states its usage through the settlement port, as a real adapter does. */
 function attested(scripted: Scripted, attemptsInside = 1): IAIProvider {
   const inner = scripted.provider;
   return {
     ...inner,
     chat: async (messages, options) => {
       let reply: TUniversalMessage | undefined;
-      // A provider client that bills several requests for one call: only the last is reported.
-      for (let attempt = 0; attempt < attemptsInside; attempt += 1)
-        reply = await inner.chat(messages, options);
-      return { ...reply!, metadata: { ...reply!.metadata, usageProvenance: 'complete' } };
+      // A provider client that bills several requests for one call: only the last is stated.
+      for (let attempt = 0; attempt < attemptsInside; attempt += 1) {
+        const last = attempt === attemptsInside - 1;
+        reply = await inner.chat(
+          messages,
+          last ? options : { ...options, onSettlement: undefined },
+        );
+      }
+      return reply!;
     },
   };
 }

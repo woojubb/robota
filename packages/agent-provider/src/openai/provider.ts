@@ -146,6 +146,8 @@ export class OpenAIProvider extends AbstractAIProvider {
         onTextDelta: this.onTextDelta,
         requestHeaders: this.traceRequestHeaders(resolvedOptions),
         replayOwner: this.replayOwner,
+        onSettlement: resolvedOptions?.onSettlement,
+        estimateCost: (model, usage) => this.estimatedCost(model, usage),
       });
       this.publishModelEffortOutcome(resolvedOptions);
       return response;
@@ -162,6 +164,7 @@ export class OpenAIProvider extends AbstractAIProvider {
       logger: this.logger,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(resolvedOptions),
+      estimate: ({ model, usage }) => this.estimatedCost(model, usage),
     });
     this.publishModelEffortOutcome(resolvedOptions);
     return response;
@@ -220,6 +223,8 @@ export class OpenAIProvider extends AbstractAIProvider {
         onTextDelta: this.onTextDelta,
         requestHeaders: this.traceRequestHeaders(resolvedOptions),
         replayOwner: this.replayOwner,
+        onSettlement: resolvedOptions?.onSettlement,
+        estimateCost: (model, usage) => this.estimatedCost(model, usage),
       });
       this.publishModelEffortOutcome(resolvedOptions);
       return;
@@ -236,6 +241,7 @@ export class OpenAIProvider extends AbstractAIProvider {
       logger: this.logger,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(resolvedOptions),
+      estimate: ({ model, usage }) => this.estimatedCost(model, usage),
     });
     this.publishModelEffortOutcome(resolvedOptions);
   }

@@ -21,6 +21,7 @@ import type { IExecutionJournal } from '../interfaces/execution-journal';
 import type { IModelLimits } from '../interfaces/model-facts';
 import type { IModelPrice } from '../context/model-pricing';
 import type { IManagedTurnAdmission } from '../interfaces/managed-provider';
+import type { ProviderCallJoin } from './provider-call-join';
 
 /** Preview length for general content truncation */
 export const PREVIEW_LENGTH = 100;
@@ -208,6 +209,8 @@ export interface IExecutionContext {
   ephemeralSystemContext?: string;
   /** Run-scoped trusted trace context for invoked provider calls. See `IRunOptions`. */
   traceContext?: IRunTraceContext;
+  /** The run's calls whose cost is still on its way; the run waits on it before it resolves. */
+  providerCalls?: ProviderCallJoin;
 }
 
 /**

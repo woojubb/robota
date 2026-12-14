@@ -15,7 +15,7 @@ import {
 } from './execution-model-route';
 import { isAbortFailure } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id.js';
-import { collectCommittedUsageMetadata } from './execution-usage';
+import { committedUsageMetadata } from './execution-usage';
 import { presentMessageOrigins } from './message-origin';
 import {
   resolveProviderCallTraceContext,
@@ -161,7 +161,7 @@ export async function forceSummaryCall(
     announceRequest();
 
     const callId = randomId();
-    const forceResponse = await callProvider(
+    const forceCall = await callProvider(
       {
         source: { kind: 'summary', round: roundState.currentRound },
         callId,
@@ -214,6 +214,8 @@ export async function forceSummaryCall(
           fullContext.awaitProviderSettlement || call.journaled,
         ),
     );
+    fullContext.providerCalls?.track(forceCall.settled);
+    const forceResponse = forceCall.reply;
 
     const responseText = typeof forceResponse.content === 'string' ? forceResponse.content : '';
     const committedText =
@@ -230,7 +232,7 @@ export async function forceSummaryCall(
       providerCallId: callId,
       providerId: routeProvider(route, resolved),
       modelId: routeModel(route, resolved.aiProviderInfo.model),
-      ...collectCommittedUsageMetadata(forceResponse),
+      ...committedUsageMetadata(forceCall.usage),
     };
     conversationStore.addAssistantMessage(committedText, [], summaryMetadata);
     committed = true;

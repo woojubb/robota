@@ -1,15 +1,11 @@
+import { readCallUsage } from '../context/call-cost';
 import { readTokenUsageFromMessage } from '../context/token-usage';
 import { chatEntryToMessage, isChatEntry } from '../interfaces/messages';
 import { randomId } from '../utils/random-id';
-import { verifiedProviderCallUsage } from './provider-call-usage';
 
-import type { TProviderUsageProvenance } from './provider-call-usage';
-import type {
-  IHistoryEntry,
-  TUniversalMessage,
-  TUniversalMessageMetadata,
-} from '../interfaces/messages';
-import type { ITokenUsage, ITokenUsageWithPromptCache } from '../interfaces/provider';
+import type { IHistoryEntry, TUniversalMessage } from '../interfaces/messages';
+import type { ITokenUsage, ITokenUsageWithPromptCache } from '../interfaces/token-usage';
+import type { TProviderCallUsage } from '../interfaces/provider-settlement';
 
 /**
  * Aggregate token totals over a whole session/sub-session history.
@@ -135,11 +131,36 @@ export function collectAssistantUsageMetadata(
   };
 }
 
+/**
+ * Every metadata key a reply can carry usage under. The one list: {@link withCommittedUsage} removes
+ * these from what an adapter left on its reply and writes the canonical ones, {@link
+ * readCommittedUsage} reads them, and the text-response cache and the managed-frame check refuse or
+ * accept a reply by the same keys.
+ */
+export const COMMITTED_USAGE_KEYS = [
+  'inputTokens',
+  'outputTokens',
+  'promptTokens',
+  'completionTokens',
+  'totalTokens',
+  'cacheReadTokens',
+  'cacheWriteTokens',
+  'usageProvenance',
+  'usage',
+] as const;
+
+const COMMITTED_USAGE_KEY_SET: ReadonlySet<string> = new Set(COMMITTED_USAGE_KEYS);
+
+/** Whether a metadata key is one of {@link COMMITTED_USAGE_KEYS}. */
+export function isCommittedUsageKey(key: string): boolean {
+  return COMMITTED_USAGE_KEY_SET.has(key);
+}
+
 /** The usage fields an assistant commit records beside its other metadata. */
 export interface ICommittedUsageMetadata extends Partial<IAssistantUsageMetadata> {
   /** Always `inputTokens + outputTokens` — the context estimate reads it as the call's size. */
   totalTokens?: number;
-  usageProvenance: TProviderUsageProvenance;
+  usageProvenance: TProviderCallUsage['provenance'];
 }
 
 /**
@@ -148,36 +169,75 @@ export interface ICommittedUsageMetadata extends Partial<IAssistantUsageMetadata
  *
  * Reported input and output counts are always recorded, and the top-level `totalTokens` is their
  * sum, never the provider's own total: the context estimate prefers it, and a provider total can be
- * missing (a surface that omits it) or larger than the parts (a thinking model's thought tokens), so
- * trusting it would zero or inflate the estimate. `usageProvenance` is `complete` only when the
- * adapter attested a consistent triple ({@link verifiedProviderCallUsage}); counts recorded without
- * that attestation — an omitted total, or a total that disagrees with its parts — are `partial`.
+ * missing or larger than the parts, so trusting it would zero or inflate the estimate.
+ * `usageProvenance` is the call's own: `complete` only for a consistent triple the adapter stated.
  */
-export function collectCommittedUsageMetadata(message: TUniversalMessage): ICommittedUsageMetadata {
-  const provenance = verifiedProviderCallUsage(message).provenance;
-  const usage = collectAssistantUsageMetadata(message);
-  if (!usage) return { usageProvenance: provenance };
+export function committedUsageMetadata(usage: TProviderCallUsage): ICommittedUsageMetadata {
+  if (usage.provenance === 'absent') return { usageProvenance: 'absent' };
+  const { promptTokens, completionTokens } = usage;
+  if (promptTokens === undefined || completionTokens === undefined) {
+    return { usageProvenance: usage.provenance };
+  }
+  const read = usage.cacheReadTokens;
+  const write = usage.cacheWriteTokens;
+  // Cache reads and writes are parts of the prompt; a count that cannot be one is not recorded.
+  const fits = (read ?? 0) + (write ?? 0) <= promptTokens;
+  const cache = {
+    ...(fits && read !== undefined && { cacheReadTokens: read }),
+    ...(fits && write !== undefined && { cacheWriteTokens: write }),
+  };
+  const totalTokens = promptTokens + completionTokens;
   return {
-    ...usage,
-    totalTokens: usage.inputTokens + usage.outputTokens,
-    usageProvenance: provenance === 'complete' ? 'complete' : 'partial',
+    inputTokens: promptTokens,
+    outputTokens: completionTokens,
+    ...cache,
+    usage: { totalTokens, inputTokens: promptTokens, outputTokens: completionTokens, ...cache },
+    totalTokens,
+    usageProvenance: usage.provenance,
   };
 }
 
 /**
- * The metadata a model-step response carries for the usage its provider reported. A managed
- * provider reports each native request's usage as a host event instead; recording that report in
- * this shape on the message the request produced lets {@link collectCommittedUsageMetadata} commit
- * it by the same rule.
+ * The reply as it is journaled, announced and committed: a new object that carries the canonical
+ * usage metadata for `usage` and none of the usage keys an adapter left on its own reply. The
+ * adapter's object is never mutated. A call with no usage carries no usage keys at all.
  */
-export function providerUsageMetadata(
-  usage: ITokenUsageWithPromptCache,
-): TUniversalMessageMetadata {
-  return {
-    inputTokens: usage.promptTokens,
-    outputTokens: usage.completionTokens,
-    ...(usage.cacheReadTokens !== undefined && { cacheReadTokens: usage.cacheReadTokens }),
-    ...(usage.cacheWriteTokens !== undefined && { cacheWriteTokens: usage.cacheWriteTokens }),
-    usageProvenance: 'complete',
+export function withCommittedUsage<T extends TUniversalMessage>(
+  reply: T,
+  usage: TProviderCallUsage,
+): T {
+  const { usage: _adapterUsage, ...rest } = reply as T & { usage?: unknown };
+  void _adapterUsage;
+  const kept = Object.fromEntries(
+    Object.entries(reply.metadata ?? {}).filter(([key]) => !isCommittedUsageKey(key)),
+  );
+  const written = usage.provenance === 'absent' ? {} : committedUsageMetadata(usage);
+  const metadata = { ...kept, ...written };
+  const hasMetadata = Object.keys(metadata).length > 0 || reply.metadata !== undefined;
+  return { ...rest, ...(hasMetadata && { metadata }) } as T;
+}
+
+/** The usage the engine recorded on a reply or a committed message. */
+export function readCommittedUsage(message: TUniversalMessage): TProviderCallUsage {
+  const metadata = message.metadata;
+  const provenance = metadata?.['usageProvenance'];
+  if (metadata === undefined || (provenance !== 'complete' && provenance !== 'partial')) {
+    return { provenance: 'absent' };
+  }
+  const count = (key: string): unknown => metadata[key];
+  const prompt = count('inputTokens');
+  const completion = count('outputTokens');
+  const counts = {
+    promptTokens: prompt,
+    completionTokens: completion,
+    cacheReadTokens: count('cacheReadTokens'),
+    cacheWriteTokens: count('cacheWriteTokens'),
   };
+  // The committed total is always the sum, so only a `complete` marker lets the counts read as such.
+  return readCallUsage({
+    ...counts,
+    ...(provenance === 'complete' &&
+      typeof prompt === 'number' &&
+      typeof completion === 'number' && { totalTokens: prompt + completion }),
+  });
 }

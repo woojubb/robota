@@ -16,7 +16,7 @@ export interface IOpenAICompatibleReplyProjectionCall {
 /**
  * A provider's own reading of reply text: servers that return reasoning or tool calls as text forms
  * have them projected into proper messages. It runs after the charge and raw-payload observers, so
- * they still see the wire frame, and it never changes token usage or the provider request id.
+ * they still see the wire frame. The reply carries no usage or request id for it to change.
  */
 export interface IOpenAICompatibleReplyProjection {
   /** One projector per call; it holds that call's projection state. */

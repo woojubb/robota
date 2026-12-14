@@ -71,16 +71,6 @@ describe('assembleOpenAICompatibleStream', () => {
     expect(onTextDelta).toHaveBeenNthCalledWith(2, 'world');
   });
 
-  function readUsage(
-    message: Awaited<ReturnType<typeof assembleOpenAICompatibleStream>>,
-  ): { promptTokens: number; completionTokens: number; totalTokens: number } | undefined {
-    return (
-      message as {
-        usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
-      }
-    ).usage;
-  }
-
   function createUsageChunk(usage: OpenAI.CompletionUsage): OpenAI.Chat.ChatCompletionChunk {
     return {
       id: 'chunk-usage',
@@ -92,7 +82,7 @@ describe('assembleOpenAICompatibleStream', () => {
     };
   }
 
-  it('captures usage from the final empty-choices usage chunk', async () => {
+  it('reads the final usage-only chunk without putting usage on the assembled reply', async () => {
     const result = await assembleOpenAICompatibleStream({
       stream: asyncIterableFrom([
         createChunk('Hi'),
@@ -102,65 +92,8 @@ describe('assembleOpenAICompatibleStream', () => {
     });
 
     expect(result.content).toBe('Hi');
-    expect(result.metadata?.['usageProvenance']).toBe('complete');
-    expect(readUsage(result)).toEqual({
-      promptTokens: 123,
-      completionTokens: 45,
-      totalTokens: 168,
-    });
-  });
-
-  it('surfaces prompt_tokens_details.cached_tokens from the final usage chunk as cacheReadTokens', async () => {
-    const result = await assembleOpenAICompatibleStream({
-      stream: asyncIterableFrom([
-        createChunk('Hi', 'stop'),
-        createUsageChunk({
-          prompt_tokens: 1000,
-          completion_tokens: 20,
-          total_tokens: 1020,
-          prompt_tokens_details: { cached_tokens: 800 },
-        }),
-      ]),
-    });
-
-    expect(readUsage(result)).toEqual({
-      promptTokens: 1000,
-      completionTokens: 20,
-      totalTokens: 1020,
-      cacheReadTokens: 800,
-    });
-  });
-
-  it('adds no cacheReadTokens when the usage chunk carries no cached-token details', async () => {
-    const result = await assembleOpenAICompatibleStream({
-      stream: asyncIterableFrom([
-        createChunk('Hi', 'stop'),
-        createUsageChunk({ prompt_tokens: 1000, completion_tokens: 20, total_tokens: 1020 }),
-      ]),
-    });
-
-    expect(readUsage(result)).not.toHaveProperty('cacheReadTokens');
-  });
-
-  it('leaves usage absent when no usage chunk arrives', async () => {
-    const result = await assembleOpenAICompatibleStream({
-      stream: asyncIterableFrom([createChunk('Hi'), createChunk('', 'stop')]),
-    });
-
-    expect(readUsage(result)).toBeUndefined();
-    expect(result.metadata?.['usageProvenance']).toBeUndefined();
-  });
-
-  it('ignores null usage on non-final chunks', async () => {
-    const nullUsageChunk = {
-      ...createChunk('Hi'),
-      usage: null,
-    } as OpenAI.Chat.ChatCompletionChunk;
-    const result = await assembleOpenAICompatibleStream({
-      stream: asyncIterableFrom([nullUsageChunk, createChunk('', 'stop')]),
-    });
-
-    expect(readUsage(result)).toBeUndefined();
+    expect(result).not.toHaveProperty('usage');
+    expect(result.metadata).not.toHaveProperty('usageProvenance');
   });
 
   it('assembles streamed tool call deltas by index', async () => {
@@ -354,6 +287,6 @@ describe('assembleOpenAICompatibleStream', () => {
 
     expect(result.content).toBe('');
     expect(returned).toBe(true);
-    expect(result.metadata?.['usageProvenance']).toBe('partial');
+    expect(result).not.toHaveProperty('usage');
   });
 });

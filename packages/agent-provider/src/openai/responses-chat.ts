@@ -7,22 +7,22 @@ import {
   toOpenAIResponsesToolChoice,
 } from '../openai-compatible/index';
 
-import { readClientBaseUrl, stateCostOffEndpoint } from '../openai-compatible/call-billing';
-
-import { OPENAI_BILLING } from './endpoint';
 import { buildOpenAIResponsesTextConfig } from './openai-request-format';
 import { resolveOpenAIReasoningOptions } from './reasoning-effort';
 import {
   awaitWithProviderRequestId,
   readOpenAICompatibleRequestId,
-  withProviderRequestId,
 } from '../openai-compatible/request-id';
 import { openAICompatibleRequestOptions } from '../openai-compatible/request-options';
 import {
   convertToOpenAIResponsesInput,
   convertToOpenAIResponsesTools,
 } from './responses-converter';
-import { assembleOpenAIResponsesStream, parseOpenAIResponsesResponse } from './responses-parser';
+import {
+  assembleOpenAIResponsesStream,
+  parseOpenAIResponsesResponse,
+  readResponsesWireUsage,
+} from './responses-parser';
 import { includesHostedWebSearch } from './responses-web-search';
 
 import type {
@@ -33,7 +33,13 @@ import type {
 } from './responses-types';
 import type { IOpenAIProviderOptions } from './types';
 import type { TOpenAICompatibleExtraBody } from '../openai-compatible/index';
-import type { IChatOptions, TTextDeltaCallback, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IChatOptions,
+  IProviderCallStatement,
+  TProviderCallCost,
+  TTextDeltaCallback,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 export interface IOpenAIResponsesChatOptions {
@@ -48,6 +54,13 @@ export interface IOpenAIResponsesChatOptions {
   requestHeaders?: Readonly<Record<string, string>>;
   /** Names the provider instance, so a reply's items are sent back only by the one that recorded them. */
   replayOwner: string;
+  /** Receives the call's one statement. */
+  onSettlement?: (statement: IProviderCallStatement) => void;
+  /** The cost the provider states for the counts the call reported on the model it asked for. */
+  estimateCost: (
+    model: string | undefined,
+    usage: IProviderCallStatement['usage'],
+  ) => TProviderCallCost;
 }
 
 /** A request's wire body, with the decisions about it the response parser also needs. */
@@ -101,14 +114,14 @@ export async function chatWithOpenAIResponsesApi(
       payloadKind: 'response',
       payload: response,
     });
-    return stateCostOffEndpoint(
-      withProviderRequestId(
-        parseOpenAIResponsesResponse(response, { hostedWebSearch, replayScope }),
-        readOpenAICompatibleRequestId(response),
-      ),
-      OPENAI_BILLING,
-      readClientBaseUrl(input.client),
+    const reply = parseOpenAIResponsesResponse(response, { hostedWebSearch, replayScope });
+    stateCall(
+      input,
+      response.model ?? requestParams.model,
+      readResponsesWireUsage(response.usage),
+      readOpenAICompatibleRequestId(response),
     );
+    return reply;
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI responses failed');
   }
@@ -132,7 +145,7 @@ export async function* chatStreamWithOpenAIResponsesApi(
     .then((result) => finishStreamQueue(queue, result))
     .catch((error) => failStreamQueue(queue, toError(error)));
 
-  yield* drainResponsesStreamQueue(queue, readClientBaseUrl(input.client));
+  yield* drainResponsesStreamQueue(queue);
   await assembly;
 }
 
@@ -161,6 +174,8 @@ async function chatWithOpenAIResponsesStreamingAssembly(
         openAICompatibleRequestOptions(input.chatOptions?.signal, input.requestHeaders),
       ),
     );
+    let wireUsage: IProviderCallStatement['usage'];
+    let answeredModel: string | undefined;
     const assembled = await assembleOpenAIResponsesStream({
       stream: observeProviderNativeRawPayloadStream(
         stream as AsyncIterable<TOpenAIResponsesStreamEvent>,
@@ -175,15 +190,29 @@ async function chatWithOpenAIResponsesStreamingAssembly(
       signal: input.chatOptions?.signal,
       hostedWebSearch,
       replayScope,
+      onUsage: (usage, model) => {
+        wireUsage = usage;
+        answeredModel = model;
+      },
     });
-    return stateCostOffEndpoint(
-      withProviderRequestId(assembled, providerRequestId),
-      OPENAI_BILLING,
-      readClientBaseUrl(input.client),
-    );
+    stateCall(input, answeredModel ?? requestParams.model, wireUsage, providerRequestId);
+    return assembled;
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI responses stream failed');
   }
+}
+
+function stateCall(
+  input: IOpenAIResponsesChatOptions,
+  model: string,
+  usage: IProviderCallStatement['usage'],
+  requestId: string | undefined,
+): void {
+  input.onSettlement?.({
+    ...(usage !== undefined && { usage }),
+    cost: input.estimateCost(model, usage),
+    ...(requestId !== undefined && { requestId }),
+  });
 }
 
 function buildResponsesRequest(
@@ -273,7 +302,6 @@ function createStreamDeltaMessage(delta: string): TUniversalMessage {
 
 async function* drainResponsesStreamQueue(
   queue: IResponsesStreamMessageQueue,
-  clientBaseUrl: string | undefined,
 ): AsyncIterable<TUniversalMessage> {
   while (true) {
     const next = queue.deltas.shift();
@@ -285,12 +313,7 @@ async function* drainResponsesStreamQueue(
       throw queue.error;
     }
     if (queue.finalMessage !== undefined) {
-      // The final copy is a new message, so the cost the assembly stated is stated again on it.
-      yield stateCostOffEndpoint(
-        createFinalStreamMessage(queue.finalMessage),
-        OPENAI_BILLING,
-        clientBaseUrl,
-      );
+      yield createFinalStreamMessage(queue.finalMessage);
       return;
     }
     await waitForStreamQueue(queue);

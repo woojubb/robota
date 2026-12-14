@@ -12,6 +12,8 @@ import type {
 import { createDefaultProviderCapabilities } from './provider-capabilities';
 import type { IProviderCapabilities, IProviderNativeWebToolRequest } from './provider-capabilities';
 import type { IProviderSpecificOptions } from './provider-specific-options';
+import type { IProviderCallStatement } from './provider-settlement';
+import type { ITokenUsage } from './token-usage';
 import type { IToolSchema } from './tool-schema';
 import type { IModelRef } from './role-model';
 import type { IOutboundTraceContext } from './trace-context';
@@ -64,29 +66,6 @@ export type {
 } from './tool-schema';
 
 /**
- * Token usage statistics
- */
-export interface ITokenUsage {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-}
-
-/** Provider usage carries the prompt-cache counts without widening the shared token usage triple. */
-export interface ITokenUsageWithPromptCache extends ITokenUsage {
-  /**
-   * The part of `promptTokens` the provider served from its prompt cache — a subset of
-   * `promptTokens`, not an addition to it. Present only when the provider reported it.
-   */
-  cacheReadTokens?: number;
-  /**
-   * The part of `promptTokens` the provider wrote into its prompt cache — a subset of
-   * `promptTokens`, not an addition to it. Present only when the provider reported it.
-   */
-  cacheWriteTokens?: number;
-}
-
-/**
  * Raw provider response interface
  */
 export interface IRawProviderResponse {
@@ -98,6 +77,8 @@ export interface IRawProviderResponse {
   metadata?: Record<string, TProviderConfigValue>;
   /** One terminal effort result for generic raw non-streaming calls or the explicit stream envelope. */
   modelEffortOutcome?: IModelEffortOutcome;
+  /** What the adapter stated for the request, on the terminal envelope; a raw call is not an accounted one. */
+  settlement?: IProviderCallStatement;
 }
 
 /**
@@ -171,6 +152,13 @@ export interface IChatOptions extends IProviderSpecificOptions {
   effortResolution?: IModelEffortResolution;
   /** Local-only observer for this request's terminal model-effort outcome. */
   onModelEffortOutcome?: TModelEffortOutcomeCallback;
+  /**
+   * Local-only observer: the adapter that answers the request calls it once, no later than the
+   * moment `chat()` resolves or its stream ends, with the usage, cost and request ID it states for
+   * that request. Core installs it where it dispatches the call; a caller never sets it, so it is
+   * never part of a request's identity.
+   */
+  onSettlement?: (statement: IProviderCallStatement) => void;
   /** Model to use for the request */
   model?: string;
   /** Callback for text deltas during streaming. When provided, the provider

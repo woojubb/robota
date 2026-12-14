@@ -1,6 +1,7 @@
 import type { IAssistantMessage, IToolCall, TUniversalMessage } from './messages';
 import type { IModelFactsPort } from './model-facts';
-import type { IAIProvider, IChatOptions, ITokenUsageWithPromptCache } from './provider';
+import type { IAIProvider, IChatOptions } from './provider';
+import type { ITokenUsageWithPromptCache } from './token-usage';
 import type { IToolExecutionResult } from './tool';
 import type { IToolSchema } from './tool-schema';
 
@@ -36,6 +37,7 @@ export interface IManagedTurnInput {
     | 'onThinkingDelta'
     | 'onProviderNativeRawPayload'
     | 'onModelEffortOutcome'
+    | 'onSettlement'
     | 'onModelFallback'
     | 'outboundTraceContext'
   >;

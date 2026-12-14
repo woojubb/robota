@@ -6,7 +6,6 @@ import {
 } from '../openai-compatible/chat-call';
 import { buildOpenAICompatibleRequestParams } from '../openai-compatible/index';
 
-import { OPENAI_BILLING } from './endpoint';
 import { buildOpenAIChatResponseFormat, mergeChatResponseFormat } from './openai-request-format';
 
 import type { IPayloadLogger } from './interfaces/payload-logger';
@@ -34,6 +33,8 @@ export interface IOpenAIChatCompletionsOptions {
   onTextDelta?: TTextDeltaCallback;
   /** Per-request headers (trusted `traceparent`), sent after the raw request payload is captured. */
   requestHeaders?: Readonly<Record<string, string>>;
+  /** The cost the provider states for the counts the endpoint reported. */
+  estimate?: IOpenAICompatibleChatCall['estimate'];
 }
 
 export async function chatWithOpenAIChatCompletions(
@@ -64,6 +65,7 @@ function buildCall(
       'OpenAI client not available. Either provide a client/apiKey or use an executor.',
     );
   }
+  const { estimate } = input;
   let request: IOpenAICompatibleChatCall['request'];
   try {
     request = buildChatRequestParams(input) as unknown as IOpenAICompatibleChatCall['request'];
@@ -80,7 +82,10 @@ function buildCall(
     onTextDelta: input.onTextDelta,
     requestHeaders: input.requestHeaders,
     logger: input.logger,
-    billing: OPENAI_BILLING,
+    ...(estimate !== undefined && {
+      // A reply that names no model was answered by the one the request asked for.
+      estimate: (answered) => estimate({ ...answered, model: answered.model ?? request.model }),
+    }),
   };
 }
 

@@ -77,6 +77,8 @@ export async function executeChatViaExecutor(
     model: options.model,
     ...(options.tools && { tools: options.tools }),
   });
+  // The executor does not call the caller's observer; the statement is published here, once.
+  if (result.settlement !== undefined) options.onSettlement?.(result.settlement);
   return result;
 }
 
@@ -111,6 +113,7 @@ export async function* executeChatStreamViaExecutor(
         throw new Error(`Executor "${providerName}" emitted more than one stream terminal result.`);
       }
       terminalSeen = true;
+      if (event.settlement !== undefined) options.onSettlement?.(event.settlement);
     }
     yield event;
   }

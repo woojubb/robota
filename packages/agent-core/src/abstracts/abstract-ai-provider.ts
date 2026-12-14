@@ -6,6 +6,7 @@
  * Defines the shared contract and helper utilities for all AI provider implementations.
  * Concrete providers should extend this class and inject their own dependencies.
  */
+import { estimateCallCost, readCallUsage } from '../context/call-cost';
 import { executeProviderStreamViaExecutor } from './abstract-ai-provider-executor-stream';
 import {
   generateGenericResponse,
@@ -26,6 +27,7 @@ import { createLogger, SilentLogger } from '../utils/logger';
 import type { IExecutor, IExecutorChatResult, TExecutorStreamEvent } from '../interfaces/executor';
 import type { TUniversalMessage } from '../interfaces/messages';
 import type { IProviderModelEffortTable } from '../interfaces/model-effort-capability';
+import type { IProviderCallStatement, TProviderCallCost } from '../interfaces/provider-settlement';
 import type {
   IModelLimits,
   IProviderModelLimitsTable,
@@ -207,6 +209,22 @@ export abstract class AbstractAIProvider<TConfig = IProviderRuntimeConfig> imple
    */
   protected servesVendorEndpoint(): boolean {
     return false;
+  }
+
+  /**
+   * The cost this provider states for a request it answered: the stated or vendor-table price of
+   * `model` applied to the counts, and only while this provider serves the vendor's own endpoint.
+   * Anywhere else the vendor's rates are not the ones in force, so the cost is unknown.
+   */
+  protected estimatedCost(
+    model: string | undefined,
+    usage: IProviderCallStatement['usage'],
+  ): TProviderCallCost {
+    if (!this.servesVendorEndpoint()) return { status: 'unknown', reason: 'unverified-endpoint' };
+    return estimateCallCost(
+      model === undefined ? undefined : this.modelPrice(model),
+      readCallUsage(usage),
+    );
   }
 
   /** Stated limits win per field over the limits table; undefined when neither says anything. */

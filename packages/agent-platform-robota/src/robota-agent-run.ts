@@ -1,11 +1,8 @@
 import type { IMCPHttpEgress } from '@robota-sdk/agent-mcp';
 import {
   callProvider,
-  PROVIDER_CALL_EVENTS,
-  readProviderCallObservation,
   type IAIProvider,
   type IToolSchema,
-  type TProviderCallObservation,
   type TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
@@ -120,17 +117,12 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
       description: tool.description,
       parameters: tool.parameters as unknown as IToolSchema['parameters'],
     }));
-    let observation: TProviderCallObservation | undefined;
-    // Every model call goes through the one call path, and its units are what the adapter attested.
-    const reply = await callProvider(
+    // Every model call goes through the one call path, and its units are what the adapter stated.
+    const { reply, usage } = await callProvider(
       {
         source: { kind: 'round', round: (round += 1) },
         signal: options.signal,
         route: () => ({ providerId: provider.name, modelId: request.model }),
-        emit: (event, data) => {
-          if (event === PROVIDER_CALL_EVENTS.COMPLETED)
-            observation = readProviderCallObservation(data);
-        },
       },
       (call) =>
         call.invoke(
@@ -152,13 +144,9 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
             arguments: call.function.arguments,
           }))
         : [];
-    // Counts the adapter did not attest are not units: the call reports none, so the run's usage is unknown.
-    const attested =
-      observation?.kind === 'call' &&
-      observation.disposition === 'invoked' &&
-      observation.usage.provenance === 'complete'
-        ? observation.usage
-        : undefined;
+    // This run counts units, not cost, so it does not wait on a charge that is still on its way.
+    // Counts the adapter did not state completely are not units: the call reports none, so the run's usage is unknown.
+    const attested = usage.provenance === 'complete' ? usage : undefined;
     return {
       content: typeof reply.content === 'string' && reply.content !== '' ? reply.content : null,
       toolCalls,

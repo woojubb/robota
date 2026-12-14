@@ -1,13 +1,11 @@
-import {
-  createUserMessage,
-  estimateCallCost,
-  verifiedProviderCallUsage,
-} from '@robota-sdk/agent-core';
+import { createUserMessage, estimateCallCost } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 
 import { GROQ_LIST_PRICE_MODEL, GROQ_MODEL_LIMITS, GROQ_MODEL_PRICES } from './model-prices';
 import { GroqProvider } from './provider';
+
+import type { IProviderCallStatement } from '@robota-sdk/agent-core';
 
 const baseURL = 'https://api.groq.com/openai/v1';
 const row = GROQ_MODEL_PRICES.models[GROQ_LIST_PRICE_MODEL];
@@ -70,9 +68,11 @@ describe('Groq model prices', () => {
         total_tokens: prompt + completion,
         prompt_tokens_details: { cached_tokens: cached },
       });
-      const estimate = verifiedProviderCallUsage(
-        await provider.chat([createUserMessage('Hello')]),
-      ).estimatedCostUsd;
+      const states: IProviderCallStatement[] = [];
+      await provider.chat([createUserMessage('Hello')], {
+        onSettlement: (statement) => states.push(statement),
+      });
+      const cost = states[0]?.cost;
 
       const core = estimateCallCost(row, {
         provenance: 'complete',
@@ -82,10 +82,12 @@ describe('Groq model prices', () => {
         cacheReadTokens: cached,
       });
       expect(core.status).toBe('estimated');
-      expect(estimate).toBe((core.status === 'estimated' ? core.amountMicroUsd : NaN) / 1e6);
+      expect(cost).toEqual(core);
 
-      const formula = ((prompt - cached) * 0.17 + cached * 0.09 + completion * 0.36) / 1e6;
-      expect(Math.abs((estimate as number) - formula)).toBeLessThan(1e-6);
+      const formula = (prompt - cached) * 0.17 + cached * 0.09 + completion * 0.36;
+      expect(Math.abs((cost as { amountMicroUsd: number }).amountMicroUsd - formula)).toBeLessThan(
+        1,
+      );
     },
   );
 

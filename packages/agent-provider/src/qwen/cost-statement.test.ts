@@ -1,8 +1,9 @@
-import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { QWEN_PROVIDER_BASE_URLS, QWEN_PROVIDER_RESPONSES_BASE_URLS, QwenProvider } from './index';
 
+import type { IProviderCallStatement } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 const completion = {
@@ -31,10 +32,28 @@ async function* events(): AsyncIterable<unknown> {
   for (const event of responsesEvents) yield event;
 }
 
+async function* completionChunks(): AsyncIterable<unknown> {
+  const base = { id: 'c1', object: 'chat.completion.chunk', created: 0, model: completion.model };
+  yield {
+    ...base,
+    choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }],
+    usage: null,
+  };
+  yield { ...base, choices: [], usage: completion.usage };
+}
+
 function clientOn(baseURL: string | undefined): OpenAI {
   return {
     ...(baseURL !== undefined && { baseURL }),
-    chat: { completions: { create: vi.fn().mockResolvedValue(completion) } },
+    chat: {
+      completions: {
+        create: vi
+          .fn()
+          .mockImplementation((body: { stream?: boolean }) =>
+            body.stream ? completionChunks() : completion,
+          ),
+      },
+    },
     responses: {
       create: vi
         .fn()
@@ -77,50 +96,75 @@ describe('whether Qwen serves its own endpoint', () => {
   });
 });
 
+const NO_RATE = { status: 'unknown', reason: 'no-rate' } as const;
+const WIRE_USAGE = { promptTokens: 2, completionTokens: 3, totalTokens: 5 };
+const ask = [createUserMessage('hi')];
+
+/** The statements one completed call and one streamed call state, and whether a reply leaked usage. */
+async function statementsOf(
+  provider: QwenProvider,
+): Promise<{ chat: IProviderCallStatement[]; stream: IProviderCallStatement[] }> {
+  const chat: IProviderCallStatement[] = [];
+  const reply = await provider.chat(ask, { onSettlement: (s) => chat.push(s) });
+  expect(reply).not.toHaveProperty('usage');
+  expect(reply.metadata ?? {}).not.toHaveProperty('usageProvenance');
+
+  const stream: IProviderCallStatement[] = [];
+  for await (const frame of provider.chatStream(ask, { onSettlement: (s) => stream.push(s) })) {
+    expect(frame).not.toHaveProperty('usage');
+    expect(frame.metadata ?? {}).not.toHaveProperty('usageProvenance');
+  }
+  return { chat, stream };
+}
+
 describe('the cost Qwen states on Chat Completions', () => {
-  it.each([
+  it.each<[string, string | undefined]>([
     ['a custom base URL', 'https://gateway.example/v1'],
     ['an unreadable base URL', undefined],
-  ])('is unknown on %s', async (_name, url) => {
-    const reply = await chatProviderOn(url).chat([createUserMessage('hi')]);
-    expect(verifiedProviderCallUsage(reply)).toMatchObject({ estimatedCostUsd: null });
-  });
-
-  it.each(Object.values(QWEN_PROVIDER_BASE_URLS))('states nothing on %s', async (url) => {
-    const reply = await chatProviderOn(url).chat([createUserMessage('hi')]);
-    expect(verifiedProviderCallUsage(reply)).not.toHaveProperty('estimatedCostUsd');
+    ...Object.values(QWEN_PROVIDER_BASE_URLS).map((url): [string, string | undefined] => [
+      url,
+      url,
+    ]),
+  ])('has no rate on %s: Qwen registers no prices', async (_name, url) => {
+    const { chat, stream } = await statementsOf(chatProviderOn(url));
+    expect(chat).toEqual([{ usage: WIRE_USAGE, cost: NO_RATE }]);
+    expect(stream).toHaveLength(1);
+    expect(stream[0]?.cost).toEqual(NO_RATE);
   });
 });
 
 describe('the cost Qwen states on its Responses surface', () => {
-  const ask = [createUserMessage('hi')];
-
-  it.each([
+  it.each<[string, string | undefined]>([
     ['a custom base URL', 'https://gateway.example/v1'],
     ['an unreadable base URL', undefined],
-  ])('is unknown on %s, completed and streamed', async (_name, url) => {
-    const completed = await responsesProviderOn(url).chat(ask);
-    expect(verifiedProviderCallUsage(completed)).toMatchObject({ estimatedCostUsd: null });
-
-    const streamedFrames = [];
-    for await (const frame of responsesProviderOn(url).chatStream(ask)) streamedFrames.push(frame);
-    expect(verifiedProviderCallUsage(streamedFrames.at(-1))).toMatchObject({
-      estimatedCostUsd: null,
-    });
+    ...Object.values(QWEN_PROVIDER_RESPONSES_BASE_URLS).map((url): [string, string | undefined] => [
+      url,
+      url,
+    ]),
+  ])('has no rate on %s, completed and streamed', async (_name, url) => {
+    const { chat, stream } = await statementsOf(responsesProviderOn(url));
+    expect(chat).toEqual([{ usage: WIRE_USAGE, cost: NO_RATE }]);
+    expect(stream).toEqual([{ usage: WIRE_USAGE, cost: NO_RATE }]);
   });
 
-  it.each(Object.values(QWEN_PROVIDER_RESPONSES_BASE_URLS))(
-    'states nothing on %s, completed and streamed',
-    async (url) => {
-      const completed = await responsesProviderOn(url).chat(ask);
-      expect(verifiedProviderCallUsage(completed)).not.toHaveProperty('estimatedCostUsd');
-
-      const streamedFrames = [];
-      for await (const frame of responsesProviderOn(url).chatStream(ask))
-        streamedFrames.push(frame);
-      expect(verifiedProviderCallUsage(streamedFrames.at(-1))).not.toHaveProperty(
-        'estimatedCostUsd',
-      );
-    },
-  );
+  it('flags a stream that ended before its terminal event as incomplete', async () => {
+    const cutOff = {
+      chat: { completions: { create: vi.fn() } },
+      responses: {
+        create: vi.fn().mockImplementation(async function* () {
+          yield { type: 'response.output_text.delta', delta: 'cut off' };
+        }),
+      },
+    } as unknown as OpenAI;
+    const provider = new QwenProvider({
+      client: cutOff,
+      defaultModel: 'qwen3.6-plus',
+      builtInWebTools: { webSearch: true },
+    });
+    const states: IProviderCallStatement[] = [];
+    for await (const frame of provider.chatStream(ask, { onSettlement: (s) => states.push(s) })) {
+      expect(frame).not.toHaveProperty('usage');
+    }
+    expect(states).toEqual([{ usage: { incomplete: true }, cost: NO_RATE }]);
+  });
 });

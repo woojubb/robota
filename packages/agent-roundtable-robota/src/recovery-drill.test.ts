@@ -18,19 +18,12 @@ afterEach(() => {
   clearRegisteredToolProfiles();
 });
 
-/** A provider whose usage is attested as complete, the way a real adapter marks what it reports. */
+/** A provider that states complete usage through the settlement port, as a real adapter does. */
 function attested(turns: readonly TScriptedTurn[]): { provider: IAIProvider; calls: () => number } {
-  const scripted = createScriptedProvider(turns);
-  return {
-    calls: () => scripted.requests.length,
-    provider: {
-      ...scripted.provider,
-      chat: async (messages, options) => {
-        const reply = await scripted.provider.chat(messages, options);
-        return { ...reply, metadata: { ...reply.metadata, usageProvenance: 'complete' } };
-      },
-    },
-  };
+  const scripted = createScriptedProvider(
+    turns.map((turn) => ({ ...turn, usage: turn.usage ?? { inputTokens: 12, outputTokens: 3 } })),
+  );
+  return { calls: () => scripted.requests.length, provider: scripted.provider };
 }
 
 const pay: TScriptedTurn = { toolCalls: [{ name: 'pay', args: {} }] };

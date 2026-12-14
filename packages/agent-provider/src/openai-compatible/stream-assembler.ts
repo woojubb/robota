@@ -1,18 +1,13 @@
 import { randomId } from '@robota-sdk/agent-core';
 
 import { streamWithAbort } from './abortable-stream';
-import { parseChatCompletionUsage } from './chat-completion-usage';
 
 import type {
   IOpenAICompatibleToolCallTextProjection,
   IOpenAICompatibleStreamAssemblyOptions,
   TOpenAICompatibleTextProjector,
 } from './types';
-import type {
-  IToolCall,
-  ITokenUsageWithPromptCache,
-  TUniversalMessage,
-} from '@robota-sdk/agent-core';
+import type { IToolCall, TUniversalMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 interface IToolCallPart {
@@ -29,8 +24,6 @@ interface IAssemblyState {
   toolCallTextProjected: boolean;
   model: string;
   finishReason: string | null;
-  usage?: ITokenUsageWithPromptCache;
-  usageProvenance?: 'complete' | 'partial';
 }
 
 export async function assembleOpenAICompatibleStream(
@@ -49,7 +42,6 @@ export async function assembleOpenAICompatibleStream(
   for await (const chunk of streamWithAbort(options.stream, options.signal)) {
     applyChunk(state, chunk, options);
   }
-  if (options.signal?.aborted) state.usageProvenance = 'partial';
   applyProjectedTextFlush(state, options);
 
   return buildMessage(state, options.metadata);
@@ -62,18 +54,6 @@ function applyChunk(
 ): void {
   if (chunk.model) {
     state.model = chunk.model;
-  }
-
-  // Usage arrives on the final chunk (choices: []) when stream_options.include_usage is set.
-  // Capture it before the empty-choices early return; non-final chunks carry usage: null.
-  if (chunk.usage) {
-    state.usageProvenance =
-      chunk.usage.prompt_tokens !== undefined &&
-      chunk.usage.completion_tokens !== undefined &&
-      chunk.usage.total_tokens !== undefined
-        ? 'complete'
-        : 'partial';
-    state.usage = parseChatCompletionUsage(chunk.usage);
   }
 
   const choice = chunk.choices?.[0];
@@ -182,7 +162,6 @@ function buildMessage(
   metadata: Record<string, string | number | boolean> = {},
 ): TUniversalMessage {
   const resultMetadata: NonNullable<TUniversalMessage['metadata']> = { ...metadata };
-  if (state.usageProvenance) resultMetadata['usageProvenance'] = state.usageProvenance;
   if (state.model) {
     resultMetadata['model'] = state.model;
   }
@@ -205,7 +184,6 @@ function buildMessage(
     state: 'complete',
     timestamp: new Date(),
     ...(toolCalls.length > 0 && { toolCalls }),
-    ...(state.usage && { usage: state.usage }),
     ...(Object.keys(resultMetadata).length > 0 && { metadata: resultMetadata }),
   };
 }

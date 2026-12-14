@@ -1,5 +1,3 @@
-import type { TUniversalMessage } from '@robota-sdk/agent-core';
-
 /** The subset of the OpenAI SDK's `APIPromise` this module depends on. */
 interface IWithResponseCapable<T> {
   withResponse?: () => Promise<{
@@ -31,7 +29,8 @@ export async function awaitWithProviderRequestId<T>(
       data,
       ...(response?.url && { responseUrl: response.url }),
       ...(response?.redirected && { responseRedirected: true }),
-      ...(typeof request_id === 'string' && request_id.length > 0 && { providerRequestId: request_id }),
+      ...(typeof request_id === 'string' &&
+        request_id.length > 0 && { providerRequestId: request_id }),
     };
   }
   return { data: await call };
@@ -41,13 +40,4 @@ export async function awaitWithProviderRequestId<T>(
 export function readOpenAICompatibleRequestId(response: unknown): string | undefined {
   const id = (response as { _request_id?: string | null } | null | undefined)?._request_id;
   return typeof id === 'string' && id.length > 0 ? id : undefined;
-}
-
-/** Merge a provider-returned request ID into a message's metadata; a no-op when there isn't one. */
-export function withProviderRequestId<T extends TUniversalMessage>(
-  message: T,
-  providerRequestId: string | undefined,
-): T {
-  if (providerRequestId === undefined) return message;
-  return { ...message, metadata: { ...message.metadata, providerRequestId } };
 }

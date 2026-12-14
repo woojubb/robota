@@ -77,15 +77,17 @@ export type {
   IProviderOptions,
   IProviderRequest,
   IRawProviderResponse,
-  ITokenUsage,
-  ITokenUsageWithPromptCache,
   IProviderSpecificOptions,
   TProviderConfigValue,
   TProviderOwnership,
   IProviderRegistrationOptions,
   TProviderOptionValueBase,
 } from './provider';
+export type { ITokenUsage, ITokenUsageWithPromptCache } from './token-usage';
 export type {
+  IPendingProviderCallCost,
+  IProviderCallSettlement,
+  IProviderCallStatement,
   TProviderCallCost,
   TProviderCallUsage,
   TProviderCostUnknownReason,

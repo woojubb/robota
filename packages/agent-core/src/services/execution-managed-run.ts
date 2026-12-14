@@ -11,7 +11,8 @@ import { finalizeExecution } from './execution-pipeline';
 import { initializeConversationStore } from './execution-service-helpers';
 import { PROVIDER_CALL_EVENTS } from '../event-service/span-events';
 import { buildManagedRequestObservation } from './provider-call-observation';
-import { collectCommittedUsageMetadata, providerUsageMetadata } from './execution-usage';
+import { committedUsageMetadata } from './execution-usage';
+import { readCallUsage } from '../context/call-cost';
 import type { ICommittedUsageMetadata } from './execution-usage';
 import { userMessageMetadata } from './execution-user-message';
 import { callPluginHook, type TPluginWithHooks } from './plugin-hook-dispatcher';
@@ -32,7 +33,7 @@ import type {
 } from '../interfaces/managed-provider';
 import type { IToolManager } from '../interfaces/manager';
 import type { IAssistantMessage, TUniversalMessage } from '../interfaces/messages';
-import type { ITokenUsageWithPromptCache } from '../interfaces/provider';
+import type { ITokenUsageWithPromptCache } from '../interfaces/token-usage';
 import type { TMetadata } from '../interfaces/types';
 import type { ConversationHistory } from '../managers/conversation-history-manager';
 import type { ILogger } from '../utils/logger';
@@ -185,12 +186,9 @@ function reported(
 }
 
 /** A reply commits only its own native request's usage, by the rule every assistant commit uses. */
-function requestUsage(
-  reply: IAssistantMessage,
-  usage: ITokenUsageWithPromptCache | undefined,
-): ICommittedUsageMetadata {
-  return collectCommittedUsageMetadata(
-    usage === undefined ? reply : { ...reply, metadata: providerUsageMetadata(usage) },
+function requestUsage(usage: ITokenUsageWithPromptCache | undefined): ICommittedUsageMetadata {
+  return committedUsageMetadata(
+    usage === undefined ? { provenance: 'absent' } : readCallUsage(usage),
   );
 }
 
@@ -517,7 +515,7 @@ export async function executeManagedRun(input: {
             executionId,
             providerId: provider.name,
             modelId: selected.model,
-            ...requestUsage(cutOff, reported(usageByFrame.get(partial.id))),
+            ...requestUsage(reported(usageByFrame.get(partial.id))),
           },
         });
         const savedPartial = store.getMessages().at(-1)!;
@@ -580,7 +578,7 @@ export async function executeManagedRun(input: {
           providerId: provider.name,
           modelId: selected.model,
           managedTurnOutcome: 'settled-failure',
-          ...requestUsage(failed, reported(usageByFrame.get(messageId))),
+          ...requestUsage(reported(usageByFrame.get(messageId))),
         },
       });
       const message = store.getMessages().at(-1)!;
@@ -616,7 +614,7 @@ export async function executeManagedRun(input: {
         executionId,
         providerId: provider.name,
         modelId: selected.model,
-        ...requestUsage(reply, reported(usageByFrame.get(final.id))),
+        ...requestUsage(reported(usageByFrame.get(final.id))),
       },
     });
     const savedFinal = store.getMessages().at(-1)!;

@@ -2,46 +2,55 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  attestProviderEstimatedCost,
-  clearRegisteredModelPrices,
-  registerModelPrices,
-} from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { summarizeUsageBySource } from '@robota-sdk/agent-session-analytics';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { InteractiveSession } from '../interactive-session.js';
 
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 
-afterEach(() => clearRegisteredModelPrices());
-
 describe('InteractiveSession request-route estimates', () => {
   it.each([
-    { turnEstimate: 0.125, costUsd: 0.125, traceEstimate: 0.125, costStatus: 'estimated' },
-    { turnEstimate: 0, costUsd: 0, traceEstimate: 0, costStatus: 'estimated' },
-    { turnEstimate: null, costUsd: undefined, traceEstimate: null, costStatus: 'unknown' },
-    { turnEstimate: undefined, costUsd: 0.005, traceEstimate: 0.005, costStatus: 'estimated' },
-  ])('uses $turnEstimate consistently for a turn and its trace', async ({
-    turnEstimate, costUsd, traceEstimate, costStatus,
+    {
+      cost: { status: 'estimated' as const, amountMicroUsd: 125_000 },
+      costUsd: 0.125,
+      traceEstimate: 0.125,
+      costStatus: 'estimated',
+    },
+    {
+      cost: { status: 'estimated' as const, amountMicroUsd: 0 },
+      costUsd: 0,
+      traceEstimate: 0,
+      costStatus: 'estimated',
+    },
+    {
+      cost: { status: 'unknown' as const, reason: 'no-rate' as const },
+      costUsd: undefined,
+      traceEstimate: null,
+      costStatus: 'unknown',
+    },
+    {
+      cost: { status: 'unknown' as const, reason: 'usage-incomplete' as const },
+      costUsd: undefined,
+      traceEstimate: null,
+      costStatus: 'unknown',
+    },
+  ])('uses the stated cost $cost consistently for a turn and its trace', async ({
+    cost, costUsd, traceEstimate, costStatus,
   }) => {
     const model = 'route-estimate-fixture';
-    registerModelPrices({ id: model, inputPerMillion: 1, outputPerMillion: 1 });
     const cwd = mkdtempSync(join(tmpdir(), 'robota-route-estimate-'));
     const titleEstimate = 0.25;
     const usage = { inputTokens: 2_000, outputTokens: 3_000, provenance: 'complete' as const };
     const { provider, requests } = createScriptedProvider([
-      { text: 'A fixture response', usage },
-      { text: 'fixture-session', usage },
+      { text: 'A fixture response', usage: { ...usage, cost } },
+      {
+        text: 'fixture-session',
+        usage: { ...usage, cost: { status: 'estimated', amountMicroUsd: 250_000 } },
+      },
     ]);
-    const chat = provider.chat.bind(provider);
-    provider.chat = async (messages, options) => {
-      const response = await chat(messages, options);
-      response.metadata = { ...response.metadata, model };
-      return attestProviderEstimatedCost(response, requests.length === 1 ? turnEstimate : titleEstimate);
-    };
     const enqueue = vi.fn<(batch: ILivePromptTraceBatch) => void>();
     const session = new InteractiveSession({
       host: createTestFrameworkHost(),
@@ -92,19 +101,17 @@ describe('InteractiveSession request-route estimates', () => {
   });
 
   it('records no cost and accrues nothing for a provider off its vendor endpoint', async () => {
-    // A registered price exists for the model, yet the provider attests an unknown cost: the
-    // session must not fall back to the list price, so no run budget can accrue from the turn.
+    // The provider states an unknown cost for an endpoint it cannot verify: the session must not
+    // price the turn itself, so no run budget can accrue from it.
     const model = 'off-endpoint-fixture';
-    registerModelPrices({ id: model, inputPerMillion: 1, outputPerMillion: 1 });
     const cwd = mkdtempSync(join(tmpdir(), 'robota-off-endpoint-'));
-    const usage = { inputTokens: 2_000, outputTokens: 3_000, provenance: 'complete' as const };
-    const { provider } = createScriptedProvider([{ text: 'A fixture response', usage }]);
-    const chat = provider.chat.bind(provider);
-    provider.chat = async (messages, options) => {
-      const response = await chat(messages, options);
-      response.metadata = { ...response.metadata, model };
-      return attestProviderEstimatedCost(response, null);
+    const usage = {
+      inputTokens: 2_000,
+      outputTokens: 3_000,
+      provenance: 'complete' as const,
+      cost: { status: 'unknown' as const, reason: 'unverified-endpoint' as const },
     };
+    const { provider } = createScriptedProvider([{ text: 'A fixture response', usage }]);
     const session = new InteractiveSession({
       host: createTestFrameworkHost(),
       cwd,

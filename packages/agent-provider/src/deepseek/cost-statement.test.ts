@@ -1,8 +1,9 @@
-import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_DEEPSEEK_PROVIDER_BASE_URL, DeepSeekProvider } from './index';
 
+import type { IProviderCallStatement } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 function providerOn(baseURL: string | undefined): DeepSeekProvider {
@@ -21,23 +22,24 @@ function providerOn(baseURL: string | undefined): DeepSeekProvider {
   });
 }
 
+async function statementOf(provider: DeepSeekProvider): Promise<IProviderCallStatement> {
+  const states: IProviderCallStatement[] = [];
+  const reply = await provider.chat([createUserMessage('hi')], {
+    onSettlement: (statement) => states.push(statement),
+  });
+  expect(reply).not.toHaveProperty('usage');
+  expect(states).toHaveLength(1);
+  return states[0]!;
+}
+
 describe('the cost DeepSeek states', () => {
   it.each([
     ['a custom base URL', 'https://gateway.example/v1'],
     ['a client with no readable base URL', undefined],
-  ])('is unknown on %s', async (_name, baseURL) => {
-    const reply = await providerOn(baseURL).chat([createUserMessage('hi')]);
-    expect(verifiedProviderCallUsage(reply)).toMatchObject({
-      totalTokens: 5,
-      estimatedCostUsd: null,
-    });
-  });
-
-  it('states nothing on its own endpoint, which has no charge reader', async () => {
-    const reply = await providerOn(DEFAULT_DEEPSEEK_PROVIDER_BASE_URL).chat([
-      createUserMessage('hi'),
-    ]);
-    expect(verifiedProviderCallUsage(reply)).not.toHaveProperty('estimatedCostUsd');
-    expect(verifiedProviderCallUsage(reply)).not.toHaveProperty('billedCostUsd');
+    ['its own endpoint', DEFAULT_DEEPSEEK_PROVIDER_BASE_URL],
+  ])('is unknown with no rate on %s, beside the raw usage', async (_name, baseURL) => {
+    const statement = await statementOf(providerOn(baseURL));
+    expect(statement.cost).toEqual({ status: 'unknown', reason: 'no-rate' });
+    expect(statement.usage).toEqual({ promptTokens: 2, completionTokens: 3, totalTokens: 5 });
   });
 });

@@ -462,10 +462,12 @@ describe('awaited execution journal through public ConversationAgent runs', () =
       const chat = provider.chat.bind(provider);
       let calls = 0;
       provider.chat = async (messages, options) => {
-        const response = await chat(messages, options);
         calls += 1;
-        response.metadata = { ...response.metadata, providerRequestId: `request-${calls}` };
-        return response;
+        const requestId = `request-${calls}`;
+        return chat(messages, {
+          ...options,
+          onSettlement: (statement) => options?.onSettlement?.({ ...statement, requestId }),
+        });
       };
       const completed: Record<string, unknown>[] = [];
       await expect(

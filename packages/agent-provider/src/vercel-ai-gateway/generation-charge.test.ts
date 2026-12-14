@@ -1,8 +1,9 @@
-import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { VercelAIGatewayProvider } from './provider';
 
+import type { IChatOptions, IProviderCallStatement } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 const baseUrl = 'https://ai-gateway.vercel.sh/v1';
@@ -11,6 +12,11 @@ const otherId = 'gen_01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const model = 'openai/gpt-oss-20b';
 const messages = [createUserMessage('Hello')];
 const charge = 0.0000038;
+// A stated charge is rounded up once to a whole micro-USD: 3.8 becomes 4.
+const chargeMicroUsd = 4;
+const billedCost = { status: 'billed', amountMicroUsd: chargeMicroUsd };
+const unavailable = { status: 'unknown', reason: 'charge-unavailable' };
+const unverified = { status: 'unknown', reason: 'unverified-endpoint' };
 const requestId = 'synthetic-transport-request';
 const usage = {
   prompt_tokens: 2,
@@ -71,30 +77,46 @@ function wireProvider(
   return { provider: new VercelAIGatewayProvider({ client, defaultModel: model }), create };
 }
 
-const billed = (reply: Parameters<typeof verifiedProviderCallUsage>[0]) =>
-  verifiedProviderCallUsage(reply).billedCostUsd;
+type TProvider = ReturnType<typeof wireProvider>['provider'];
+
+/** The reply and the one statement of a call; the reply carries no usage or request id. */
+async function call(
+  provider: TProvider,
+  options: IChatOptions = {},
+): Promise<{ reply: Awaited<ReturnType<TProvider['chat']>>; statement: IProviderCallStatement }> {
+  const states: IProviderCallStatement[] = [];
+  const reply = await provider.chat(messages, { ...options, onSettlement: (s) => states.push(s) });
+  expect(reply).not.toHaveProperty('usage');
+  expect(reply.metadata).not.toHaveProperty('providerRequestId');
+  expect(states).toHaveLength(1);
+  return { reply, statement: states[0]! };
+}
+
+const streamed = { onTextDelta: () => undefined };
 
 describe('Vercel AI Gateway charges stated in the reply usage', () => {
-  it.each([charge, 0])('charges a completion the cost the usage states (%s)', async (cost) => {
+  it.each([
+    [charge, chargeMicroUsd],
+    [0, 0],
+  ])('bills a completion the cost the usage states (%s)', async (cost, amountMicroUsd) => {
     const { provider, create } = wireProvider({
       completion: { ...completion, usage: { ...usage, cost } },
     });
-    const reply = await provider.chat(messages);
-    expect(reply).toMatchObject({ content: 'Hello', metadata: { providerRequestId: requestId } });
-    expect(verifiedProviderCallUsage(reply)).toMatchObject({
-      billedCostUsd: cost,
-      totalTokens: 5,
-      cacheReadTokens: 1,
+    const { reply, statement } = await call(provider);
+    expect(reply).toMatchObject({ content: 'Hello' });
+    expect(statement).toEqual({
+      usage: { promptTokens: 2, completionTokens: 3, totalTokens: 5, cacheReadTokens: 1 },
+      cost: { status: 'billed', amountMicroUsd },
+      requestId,
     });
-    expect(verifiedProviderCallUsage(structuredClone(reply))).not.toHaveProperty('billedCostUsd');
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it('charges a stream on its terminal usage frame and keeps raw observations', async () => {
+  it('bills a stream on its terminal usage frame and keeps raw observations', async () => {
     const { provider, create } = wireProvider({ chunks: [contentChunk, terminalChunk] });
     const rawResponses: unknown[] = [];
     let text = '';
-    const reply = await provider.chat(messages, {
+    const { statement } = await call(provider, {
       onTextDelta: (delta) => {
         text += delta;
       },
@@ -104,18 +126,26 @@ describe('Vercel AI Gateway charges stated in the reply usage', () => {
     });
     expect(text).toBe('Hello');
     expect(rawResponses).toEqual([contentChunk, terminalChunk]);
-    expect(billed(reply)).toBe(charge);
+    expect(statement.cost).toEqual(billedCost);
+    expect(statement.requestId).toBe(requestId);
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it('states exactly one numeric charge when the terminal usage frame repeats', async () => {
+  it('states exactly one charge when the terminal usage frame repeats', async () => {
     const { provider, create } = wireProvider({
       chunks: [contentChunk, terminalChunk, terminalChunk],
     });
-    const streamed = [];
-    for await (const chunk of provider.chatStream(messages)) streamed.push(chunk);
-    expect(streamed.map((chunk) => chunk.content).join('')).toBe('Hello');
-    expect(streamed.map(billed)).toEqual([undefined, null, charge]);
+    const states: IProviderCallStatement[] = [];
+    const frames: { content: string }[] = [];
+    for await (const chunk of provider.chatStream(messages, {
+      onSettlement: (s) => states.push(s),
+    })) {
+      frames.push(chunk as { content: string });
+      expect(chunk).not.toHaveProperty('usage');
+    }
+    expect(frames.map((chunk) => chunk.content).join('')).toBe('Hello');
+    expect(frames).toHaveLength(1);
+    expect(states.map((s) => s.cost)).toEqual([billedCost]);
     expect(create).toHaveBeenCalledTimes(1);
   });
 
@@ -127,23 +157,34 @@ describe('Vercel AI Gateway charges stated in the reply usage', () => {
     { name: 'NaN cost', usage: { ...usage, cost: Number.NaN } },
     { name: 'string cost', usage: { ...usage, cost: '0.1' } },
     { name: 'inconsistent total', usage: { ...usage, total_tokens: 7 } },
-  ])('keeps the reply but leaves the cost unknown for $name', async ({ usage: stated }) => {
+  ])('keeps the reply but states the charge unavailable for $name', async ({ usage: stated }) => {
     const { provider } = wireProvider({ completion: { ...completion, usage: stated } });
-    const reply = await provider.chat(messages);
-    expect(reply.content).toBe('Hello');
-    expect(billed(reply)).not.toBeTypeOf('number');
+    const completed = await call(provider);
+    expect(completed.reply.content).toBe('Hello');
+    expect(completed.statement.cost).toEqual(unavailable);
     const streaming = wireProvider({ chunks: [contentChunk, { ...terminalChunk, usage: stated }] });
-    const streamed = await streaming.provider.chat(messages, { onTextDelta: () => undefined });
-    expect(billed(streamed)).not.toBeTypeOf('number');
+    const answered = await call(streaming.provider, streamed);
+    expect(answered.statement.cost).toEqual(unavailable);
+  });
+
+  it('states a total that disagrees with its parts raw', async () => {
+    const { provider } = wireProvider({
+      completion: { ...completion, usage: { ...usage, total_tokens: 7 } },
+    });
+    const { statement } = await call(provider);
+    expect(statement.usage).toMatchObject({ promptTokens: 2, completionTokens: 3, totalTokens: 7 });
   });
 
   it.each([
     { ...completion, id: 'chatcmpl-ordinary' },
     { ...completion, model: 'vendor/other' },
-  ])('leaves the cost unknown for a completion with a mismatched anchor (%j)', async (response) => {
-    const { provider } = wireProvider({ completion: response });
-    expect(billed(await provider.chat(messages))).not.toBeTypeOf('number');
-  });
+  ])(
+    'states the charge unavailable for a completion with a mismatched anchor (%j)',
+    async (response) => {
+      const { provider } = wireProvider({ completion: response });
+      expect((await call(provider)).statement.cost).toEqual(unavailable);
+    },
+  );
 
   it.each([
     { ...terminalChunk, id: otherId },
@@ -152,9 +193,9 @@ describe('Vercel AI Gateway charges stated in the reply usage', () => {
     { ...terminalChunk, usage: { ...usage, cost: charge * 2 } },
   ])('leaves a stream unbilled when a later frame disagrees (%j)', async (conflict) => {
     const { provider } = wireProvider({ chunks: [contentChunk, terminalChunk, conflict] });
-    const reply = await provider.chat(messages, { onTextDelta: () => undefined });
+    const { reply, statement } = await call(provider, streamed);
     expect(reply.content).toBe('Hello');
-    expect(billed(reply)).toBeNull();
+    expect(statement.cost).toEqual(unavailable);
   });
 
   it('does not treat earlier usage as final when content follows it', async () => {
@@ -174,17 +215,36 @@ describe('Vercel AI Gateway charges stated in the reply usage', () => {
       ],
     };
     const { provider } = wireProvider({ chunks: [contentChunk, terminalChunk, lateTool] });
-    const reply = await provider.chat(messages, { onTextDelta: () => undefined });
+    const { reply, statement } = await call(provider, streamed);
     expect(reply).toMatchObject({ content: 'Hello', toolCalls: [toolCall] });
-    expect(billed(reply)).toBeNull();
+    expect(statement.cost).toEqual(unavailable);
   });
 
-  it('states no charge for a stream without its terminal usage', async () => {
+  it('states no usage and no charge for a stream without its terminal usage', async () => {
     const { provider } = wireProvider({ chunks: [contentChunk] });
-    const reply = await provider.chat(messages, { onTextDelta: () => undefined });
+    const { reply, statement } = await call(provider, streamed);
     expect(reply.content).toBe('Hello');
-    expect(verifiedProviderCallUsage(reply).provenance).toBe('absent');
-    expect(billed(reply)).not.toBeTypeOf('number');
+    expect(statement).not.toHaveProperty('usage');
+    expect(statement.cost).toEqual(unavailable);
+  });
+
+  it('states an aborted stream as incomplete and never bills it', async () => {
+    const { provider } = wireProvider({ chunks: [contentChunk, terminalChunk] });
+    const controller = new AbortController();
+    const { statement } = await call(provider, {
+      ...streamed,
+      signal: controller.signal,
+      onProviderNativeRawPayload: (event) => {
+        if (
+          event.payloadKind === 'stream_event' &&
+          Reflect.get(event.payload as object, 'usage') != null
+        ) {
+          controller.abort();
+        }
+      },
+    });
+    expect(statement.usage).toMatchObject({ incomplete: true });
+    expect(statement.cost).toEqual(unavailable);
   });
 
   it('never lets the raw observer change a completion charge or supply its ID', async () => {
@@ -194,16 +254,14 @@ describe('Vercel AI Gateway charges stated in the reply usage', () => {
       Reflect.set(Reflect.get(event.payload as object, 'usage'), 'cost', 99);
     };
     const changed = wireProvider();
-    const reply = await changed.provider.chat(messages, {
-      onProviderNativeRawPayload: mutate(otherId),
-    });
-    expect(billed(reply)).toBe(charge);
+    const reply = await call(changed.provider, { onProviderNativeRawPayload: mutate(otherId) });
+    expect(reply.statement.cost).toEqual(billedCost);
 
     const supplied = wireProvider({ completion: { ...completion, id: 'chatcmpl-ordinary' } });
-    const unknown = await supplied.provider.chat(messages, {
+    const unknown = await call(supplied.provider, {
       onProviderNativeRawPayload: mutate(generationId),
     });
-    expect(billed(unknown)).not.toBeTypeOf('number');
+    expect(unknown.statement.cost).toEqual(unavailable);
   });
 
   it('never lets the raw observer change a stream charge or supply its ID', async () => {
@@ -214,11 +272,11 @@ describe('Vercel AI Gateway charges stated in the reply usage', () => {
       if (stated) Reflect.set(stated, 'cost', 99);
     };
     const changed = wireProvider({ chunks: [contentChunk, terminalChunk] });
-    const reply = await changed.provider.chat(messages, {
-      onTextDelta: () => undefined,
+    const reply = await call(changed.provider, {
+      ...streamed,
       onProviderNativeRawPayload: mutate(otherId),
     });
-    expect(billed(reply)).toBe(charge);
+    expect(reply.statement.cost).toEqual(billedCost);
 
     const ordinary = 'chatcmpl-ordinary';
     const supplied = wireProvider({
@@ -227,20 +285,20 @@ describe('Vercel AI Gateway charges stated in the reply usage', () => {
         { ...terminalChunk, id: ordinary },
       ],
     });
-    const unknown = await supplied.provider.chat(messages, {
-      onTextDelta: () => undefined,
+    const unknown = await call(supplied.provider, {
+      ...streamed,
       onProviderNativeRawPayload: mutate(generationId),
     });
-    expect(billed(unknown)).not.toBeTypeOf('number');
+    expect(unknown.statement.cost).toEqual(unavailable);
   });
 
   it.each([
     { configuredUrl: 'https://api.groq.com/openai/v1' },
     { configuredUrl: 'https://ai-gateway.vercel.sh.example/v1' },
     { responseUrl: 'https://other.example/v1/chat/completions' },
-  ])('states no charge off the gateway endpoint (%j)', async (options) => {
+  ])('states an unverified endpoint off the gateway endpoint (%j)', async (options) => {
     const { provider, create } = wireProvider(options);
-    expect(billed(await provider.chat(messages))).toBeNull();
+    expect((await call(provider)).statement.cost).toEqual(unverified);
     expect(create).toHaveBeenCalledTimes(1);
   });
 });

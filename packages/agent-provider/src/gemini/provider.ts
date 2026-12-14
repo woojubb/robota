@@ -17,6 +17,7 @@ import { resolveGeminiEffortOptions, withGeminiTextDeltaCallback } from './model
 import { registerGeminiModelPrices } from './model-prices.js';
 import { GEMINI_TABLES } from './models.js';
 
+import type { IGeminiCallWire } from './execution-helpers';
 import type { IGeminiProviderOptions } from './types';
 import type {
   IProviderCapabilities,
@@ -150,6 +151,7 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
         withGeminiTextDeltaCallback(this.projectChatOptions(resolvedOptions), this.onTextDelta),
         this.name,
         this.traceRequestHeaders(resolvedOptions),
+        (wire) => this.state(options, wire),
       );
       this.publishModelEffortOutcome(resolvedOptions);
       return response;
@@ -208,11 +210,21 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
         withGeminiTextDeltaCallback(this.projectChatOptions(resolvedOptions), this.onTextDelta),
         this.name,
         this.traceRequestHeaders(resolvedOptions),
+        (wire) => this.state(options, wire),
       );
       this.publishModelEffortOutcome(resolvedOptions);
     } catch (error) {
       throw toProviderError(error, 'gemini', 'Google stream failed');
     }
+  }
+
+  /** States one answered request: the endpoint's counts as given, the cost they imply, the response id. */
+  private state(options: IChatOptions | undefined, wire: IGeminiCallWire): void {
+    options?.onSettlement?.({
+      ...(wire.usage !== undefined && { usage: wire.usage }),
+      cost: this.estimatedCost(wire.model, wire.usage),
+      ...(wire.requestId !== undefined && { requestId: wire.requestId }),
+    });
   }
 
   /**

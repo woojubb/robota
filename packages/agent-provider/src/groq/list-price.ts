@@ -34,7 +34,7 @@ const INFERENCE_REQUEST_FIELDS: ReadonlySet<string> = new Set([
 /**
  * Groq's on-demand list price for the one model whose rates are verified, as an estimate: the
  * request, the response and the stream must all be plain model tokens, and the usage Groq reported
- * must agree with the usage the reply carries. Anything else is unknown.
+ * must agree with the usage the call states. Anything else is unknown.
  */
 export const GROQ_LIST_PRICE_CHARGE: IOpenAICompatibleCharge = {
   basis: 'estimated',
@@ -49,7 +49,7 @@ export const GROQ_LIST_PRICE_CHARGE: IOpenAICompatibleCharge = {
           : undefined;
       },
       observeChunk: (chunk) => stream.observe(chunk),
-      settle: (reply) => listPriceUsd(reply, completionUsage ?? stream.usage),
+      settle: (facts) => listPriceUsd(facts, completionUsage ?? stream.usage),
     };
   },
 };
@@ -67,13 +67,13 @@ function isGroqListPriceRequest(request: IOpenAICompatibleChargedCall['request']
 }
 
 function listPriceUsd(
-  reply: IOpenAICompatibleReplyFacts,
+  facts: IOpenAICompatibleReplyFacts,
   wire: IGroqUsage | undefined,
 ): number | null {
-  const { usage } = reply;
+  const { usage } = facts;
   if (
     wire === undefined ||
-    reply.model !== GROQ_LIST_PRICE_MODEL ||
+    facts.model !== GROQ_LIST_PRICE_MODEL ||
     usage.provenance !== 'complete' ||
     usage.promptTokens !== wire.prompt_tokens ||
     usage.completionTokens !== wire.completion_tokens ||

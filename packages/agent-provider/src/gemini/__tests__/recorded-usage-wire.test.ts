@@ -1,14 +1,16 @@
-import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage } from '@robota-sdk/agent-core';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { GeminiProvider } from '../provider.js';
+
+import type { IProviderCallStatement } from '@robota-sdk/agent-core';
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
-it('verifies cached input and thinking output in a recorded Gemini Developer API response', async () => {
+it('states cached input and thinking output in a recorded Gemini Developer API response', async () => {
   vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', undefined);
   vi.stubEnv('GOOGLE_GENAI_USE_ENTERPRISE', undefined);
   vi.stubEnv('GOOGLE_GEMINI_BASE_URL', undefined);
@@ -33,16 +35,19 @@ it('verifies cached input and thinking output in a recorded Gemini Developer API
   vi.stubGlobal('fetch', fetch);
 
   const provider = new GeminiProvider({ apiKey: 'test-key' });
+  const statements: IProviderCallStatement[] = [];
   const message = await provider.chat([createUserMessage('Test prompt')], {
     model: 'gemini-2.5-flash',
+    onSettlement: (statement) => statements.push(statement),
   });
 
   expect(fetch).toHaveBeenCalledWith(
     'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent',
     expect.objectContaining({ method: 'POST' }),
   );
-  expect(verifiedProviderCallUsage(message)).toEqual({
-    provenance: 'complete',
+  expect(message.metadata?.['promptTokens']).toBeUndefined();
+  expect(statements).toHaveLength(1);
+  expect(statements[0]?.usage).toEqual({
     promptTokens: 5,
     completionTokens: 279,
     totalTokens: 284,

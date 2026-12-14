@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { ConversationAgent } from '../core/conversation-agent';
-import { clearRegisteredModelPrices, registerModelPrices } from '../context/model-pricing';
 import { PROVIDER_CALL_EVENTS } from '../event-service/span-events';
 import { createScriptedProvider } from '../testing/scripted-provider';
 import {
@@ -12,6 +11,7 @@ import {
 
 import type { IAgentConfig } from '../interfaces/agent';
 import type { TProviderCallObservation } from '../interfaces/provider-call-observation';
+import type { TProviderCallCost } from '../interfaces/provider-settlement';
 
 const base = {
   callId: 'call-1',
@@ -24,18 +24,20 @@ const base = {
 };
 const complete = { provenance: 'complete' as const, promptTokens: 1000, completionTokens: 200 };
 
-afterEach(() => clearRegisteredModelPrices());
+const usage = { ...complete, totalTokens: 1200 };
 
 describe('provider call observation', () => {
   it('reads back exactly what the builder produced', () => {
-    registerModelPrices({ id: 'priced-model', inputPerMillion: 3, outputPerMillion: 15 });
     const observations: TProviderCallObservation[] = [
       buildProviderCallObservation({
         ...base,
         disposition: 'invoked',
         providerId: 'provider',
         modelId: 'priced-model',
-        settlement: { usage: { ...complete, totalTokens: 1200 }, providerRequestId: 'req_1' },
+        usage,
+        // 1000 * 3 + 200 * 15 micro-USD
+        cost: { status: 'estimated', amountMicroUsd: 6000 },
+        requestId: 'req_1',
       }),
       buildProviderCallObservation({ ...base, disposition: 'cache-hit' }),
       buildProviderCallObservation({ ...base, disposition: 'preflight-refused' }),
@@ -76,18 +78,37 @@ describe('provider call observation', () => {
   });
 
   it('states a charge the adapter reported in whole micro-USD, rounded up once', () => {
-    const billed = (billedCostUsd: number | null) =>
+    const observed = (cost: TProviderCallCost | undefined) =>
       buildProviderCallObservation({
         ...base,
         disposition: 'invoked',
         providerId: 'provider',
-        settlement: { usage: { ...complete, totalTokens: 1200, billedCostUsd } },
+        usage,
+        ...(cost !== undefined && { cost }),
       });
-    expect(billed(0.00915)).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 9150 } });
-    expect(billed(0.0000001)).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 1 } });
-    expect(billed(null)).toMatchObject({
+    expect(observed({ status: 'billed', amountMicroUsd: 9150 })).toMatchObject({
+      cost: { status: 'billed', amountMicroUsd: 9150 },
+    });
+    expect(observed({ status: 'unknown', reason: 'charge-unavailable' })).toMatchObject({
       cost: { status: 'unknown', reason: 'charge-unavailable' },
     });
+    expect(observed(undefined)).toMatchObject({
+      usage: { provenance: 'complete' },
+      cost: { status: 'unknown', reason: 'not-reported' },
+    });
+  });
+
+  it('states no cost for a call that did not succeed, whatever its adapter stated', () => {
+    expect(
+      buildProviderCallObservation({
+        ...base,
+        outcome: 'interrupted',
+        disposition: 'invoked',
+        providerId: 'provider',
+        usage,
+        cost: { status: 'billed', amountMicroUsd: 5 },
+      }),
+    ).toMatchObject({ cost: { status: 'unknown', reason: 'not-reported' } });
   });
 
   it.each([
@@ -103,7 +124,7 @@ describe('provider call observation', () => {
       ...base,
       disposition: 'invoked',
       providerId: 'provider',
-      settlement: { usage: { ...complete, totalTokens: 1200 } },
+      usage,
     });
     expect(readProviderCallObservation({ ...observation, cost })).toBeUndefined();
   });
@@ -121,7 +142,7 @@ describe('provider call observation', () => {
       ...base,
       disposition: 'invoked',
       providerId: 'provider',
-      settlement: { usage: { ...complete, totalTokens: 1200 } },
+      usage,
     });
     expect(readProviderCallObservation({ ...invoked, providerId: 'bad\u0007id' })).toBeUndefined();
     expect(
@@ -150,7 +171,7 @@ describe('provider call observation', () => {
       ...base,
       disposition: 'invoked',
       providerId: 'provider',
-      settlement: { usage: { ...complete, totalTokens: 1200 } },
+      usage,
     });
     const claim = (usage: Record<string, unknown>) => ({ ...observation, usage });
     const counts = { promptTokens: 100, completionTokens: 50, totalTokens: 150 };

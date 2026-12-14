@@ -1,7 +1,7 @@
 import type { TAgentExecutionConfig } from '../interfaces/agent';
 import type { IRecoverableExecutionJournal } from '../interfaces/execution-journal';
 import type { IManagedToolReceipt, TManagedToolBatch } from '../interfaces/managed-provider';
-import type { ITokenUsageWithPromptCache } from '../interfaces/provider';
+import type { ITokenUsageWithPromptCache } from '../interfaces/token-usage';
 import type { IToolSchema } from '../interfaces/tool-schema';
 import type { ConversationStore } from '../managers/conversation-store';
 import { createAbortError } from '../utils/abort-classification';
@@ -14,7 +14,8 @@ import { hasRoundCapacity, resolveMaxExecutionRounds } from './execution-pipelin
 import { restoreJournaledRound } from './execution-resume';
 import type { IRoundDependencies } from './execution-round-types';
 import type { IExecutionContext, IExecutionRoundState } from './execution-types';
-import { providerUsageMetadata } from './execution-usage';
+import { isCommittedUsageKey, withCommittedUsage } from './execution-usage';
+import { readCallUsage } from '../context/call-cost';
 
 /** Exercise the host-owned tool boundary without enabling a managed production route. */
 export function createManagedToolExecutor(input: {
@@ -114,9 +115,7 @@ export function createManagedToolExecutor(input: {
     // The journal records the request's usage as a model-step response carries it, so recovery
     // commits it by the same rule; the provider's own frame stays the key for replay equality.
     const journaled: TManagedToolBatch =
-      usage === undefined
-        ? frame
-        : { ...frame, metadata: { ...frame.metadata, ...providerUsageMetadata(usage) } };
+      usage === undefined ? frame : withCommittedUsage(frame, readCallUsage(usage));
     const committed = await commitManagedToolFrame(
       journal,
       {
@@ -169,17 +168,7 @@ export function createManagedToolExecutor(input: {
     if (
       input.claimFrameUsage &&
       ('usage' in snapshot ||
-        [
-          'usage',
-          'inputTokens',
-          'outputTokens',
-          'promptTokens',
-          'completionTokens',
-          'totalTokens',
-          'cacheReadTokens',
-          'cacheWriteTokens',
-          'usageProvenance',
-        ].some((key) => Object.hasOwn(snapshot.metadata ?? {}, key)))
+        Object.keys(snapshot.metadata ?? {}).some((key) => isCommittedUsageKey(key)))
     )
       return rejectAndLatch(required('Managed frame usage must be emitted as a host event'));
     if (earlierFrameIds.has(snapshot.id))

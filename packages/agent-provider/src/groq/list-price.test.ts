@@ -1,10 +1,11 @@
-import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 
 import { GroqProvider } from './provider';
 
 import type { TOpenAICompatibleExtraBody } from '../openai-compatible/index';
+import type { IChatOptions, IProviderCallStatement } from '@robota-sdk/agent-core';
 
 const groqBaseUrl = 'https://api.groq.com/openai/v1';
 const model = 'openai/gpt-oss-20b';
@@ -19,7 +20,16 @@ const usage = {
   prompt_tokens_details: { cached_tokens: cachedTokens },
 };
 // Core rounds a call's estimate up to a whole micro-USD once: 273.2 becomes 274.
-const listPriceUsd = 0.000274;
+const listPriceMicroUsd = 274;
+const estimated = (amountMicroUsd: number) => ({ status: 'estimated', amountMicroUsd });
+const unverifiedEndpoint = { status: 'unknown', reason: 'unverified-endpoint' };
+const noRate = { status: 'unknown', reason: 'no-rate' };
+const rawUsage = {
+  promptTokens,
+  completionTokens,
+  totalTokens: promptTokens + completionTokens,
+  cacheReadTokens: cachedTokens,
+};
 
 interface IProviderFixtureOptions {
   baseUrl?: string;
@@ -93,38 +103,50 @@ function createProvider(options: IProviderFixtureOptions = {}) {
   return { provider, requests };
 }
 
+type TProvider = ReturnType<typeof createProvider>['provider'];
+
+/** The one statement of a call; the reply of a call carries no usage. */
+async function chatStatement(
+  provider: TProvider,
+  options: IChatOptions = {},
+): Promise<IProviderCallStatement> {
+  const states: IProviderCallStatement[] = [];
+  const reply = await provider.chat(messages, { ...options, onSettlement: (s) => states.push(s) });
+  expect(reply).not.toHaveProperty('usage');
+  expect(states).toHaveLength(1);
+  return states[0]!;
+}
+
+async function streamStatement(provider: TProvider): Promise<IProviderCallStatement> {
+  const states: IProviderCallStatement[] = [];
+  for await (const chunk of provider.chatStream(messages, {
+    onSettlement: (s) => states.push(s),
+  })) {
+    expect(chunk).not.toHaveProperty('usage');
+  }
+  expect(states).toHaveLength(1);
+  return states[0]!;
+}
+
 describe('Groq on-demand Chat Completions list price', () => {
   it('estimates the exact model from cached and uncached input and output', async () => {
     const { provider, requests } = createProvider({ extraBody: { service_tier: 'on_demand' } });
-    const reply = await provider.chat(messages);
+    const statement = await chatStatement(provider);
     expect(requests).toEqual([expect.objectContaining({ model, service_tier: 'on_demand' })]);
-    const settled = verifiedProviderCallUsage(reply);
-    expect(settled).toMatchObject({
-      provenance: 'complete',
-      promptTokens,
-      completionTokens,
-      cacheReadTokens: cachedTokens,
-    });
-    expect(settled.estimatedCostUsd).toBeCloseTo(listPriceUsd, 12);
-    expect(settled).not.toHaveProperty('billedCostUsd');
-    expect(verifiedProviderCallUsage(structuredClone(reply))).not.toHaveProperty(
-      'estimatedCostUsd',
-    );
+    expect(statement.usage).toEqual(rawUsage);
+    expect(statement.cost).toEqual(estimated(listPriceMicroUsd));
   });
 
   it('estimates uncached calls with an explicitly reported zero cache count', async () => {
     const { provider } = createProvider({
       responseUsage: { ...usage, prompt_tokens_details: { cached_tokens: 0 } },
     });
-    expect(verifiedProviderCallUsage(await provider.chat(messages)).estimatedCostUsd).toBeCloseTo(
-      0.000322,
-      12,
-    );
+    expect((await chatStatement(provider)).cost).toEqual(estimated(322));
   });
 
   it('estimates ordinary local function calls with the model token rates', async () => {
     const { provider, requests } = createProvider();
-    const reply = await provider.chat(messages, {
+    const statement = await chatStatement(provider, {
       tools: [
         {
           name: 'read_note',
@@ -136,14 +158,26 @@ describe('Groq on-demand Chat Completions list price', () => {
     expect(requests).toEqual([
       expect.objectContaining({ tools: [expect.objectContaining({ type: 'function' })] }),
     ]);
-    expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBeCloseTo(listPriceUsd, 12);
+    expect(statement.cost).toEqual(estimated(listPriceMicroUsd));
   });
 
-  const unpricedRoutesAndUsage: IProviderFixtureOptions[] = [
+  const unverifiedRoutes: IProviderFixtureOptions[] = [
     { baseUrl: 'https://compatible.example/openai/v1' },
     { baseUrl: 'http://api.groq.com/openai/v1' },
     { responseUrl: 'https://compatible.example/openai/v1/chat/completions' },
     { responseUrl: `${groqBaseUrl}/chat/completions?variant=other` },
+  ];
+  it.each(unverifiedRoutes)(
+    'states an unverified endpoint for a route off Groq (%j)',
+    async (options) => {
+      const { provider } = createProvider(options);
+      const statement = await chatStatement(provider);
+      expect(statement.cost).toEqual(unverifiedEndpoint);
+      expect(statement.usage).toEqual(rawUsage);
+    },
+  );
+
+  const unpricedUsage: IProviderFixtureOptions[] = [
     { response: { model: 'other/model' } },
     { requestedModel: 'other/model' },
     { response: { service_tier: 'performance' } },
@@ -154,55 +188,38 @@ describe('Groq on-demand Chat Completions list price', () => {
     { responseUsage: { ...usage, prompt_tokens_details: undefined } },
     { responseUsage: { ...usage, prompt_tokens_details: { cached_tokens: '600' } } },
   ];
-  it.each(unpricedRoutesAndUsage)(
-    'keeps the shared slug unpriced for unverified route or usage (%j)',
+  it.each(unpricedUsage)(
+    'keeps the shared slug unpriced when the request or usage is not plain model tokens (%j)',
     async (options) => {
       const { provider } = createProvider(options);
-      expect(verifiedProviderCallUsage(await provider.chat(messages))).toMatchObject({
-        estimatedCostUsd: null,
-      });
+      expect((await chatStatement(provider)).cost).toEqual(noRate);
     },
   );
 
-  it('leaves another model of the same provider unknown and still counts its usage', async () => {
-    const other = { model: 'other/model' };
+  it('leaves another model of the same provider unpriced and still states its usage', async () => {
     const nested = createProvider({
-      response: other,
+      response: { model: 'other/model' },
       streamUsage: 'native',
       requestedModel: 'other/model',
     });
-    const counted = {
-      provenance: 'complete',
-      promptTokens,
-      completionTokens,
-      cacheReadTokens: cachedTokens,
-    };
+    const counted = { usage: rawUsage, cost: noRate };
 
-    expect(verifiedProviderCallUsage(await nested.provider.chat(messages))).toMatchObject({
-      ...counted,
-      estimatedCostUsd: null,
-    });
-    const streamed = await nested.provider.chat(messages, { onTextDelta: () => undefined });
-    expect(verifiedProviderCallUsage(streamed)).toMatchObject({
-      ...counted,
-      estimatedCostUsd: null,
-    });
-    for await (const chunk of nested.provider.chatStream(messages)) {
-      expect(verifiedProviderCallUsage(chunk).estimatedCostUsd).not.toBeTypeOf('number');
-    }
+    expect(await chatStatement(nested.provider)).toEqual(counted);
+    expect(await chatStatement(nested.provider, { onTextDelta: () => undefined })).toEqual(counted);
+    expect(await streamStatement(nested.provider)).toEqual(counted);
   });
 
-  it('reports usage whose cached tokens exceed the prompt as partial, so nothing can price it', async () => {
+  it('states usage whose cached tokens exceed the prompt raw, so nothing prices it', async () => {
     const { provider } = createProvider({
       responseUsage: { ...usage, prompt_tokens_details: { cached_tokens: promptTokens + 1 } },
     });
-    expect(verifiedProviderCallUsage(await provider.chat(messages))).toEqual({
-      provenance: 'partial',
-    });
+    const statement = await chatStatement(provider);
+    expect(statement.usage).toEqual({ ...rawUsage, cacheReadTokens: promptTokens + 1 });
+    expect(statement.cost).toEqual(noRate);
   });
 
   it.each(['standard', 'native'] as const)(
-    'settles the %s terminal usage in streamed chat and the iterator',
+    'states the %s terminal usage once from streamed chat and once from the iterator',
     async (streamUsage) => {
       const duplicate =
         streamUsage === 'native'
@@ -215,7 +232,7 @@ describe('Groq on-demand Chat Completions list price', () => {
       const { provider } = createProvider({ streamUsage, tail: [duplicate] });
       const deltas: string[] = [];
       const rawFrames: unknown[] = [];
-      const reply = await provider.chat(messages, {
+      const statement = await chatStatement(provider, {
         onTextDelta: (delta) => {
           deltas.push(delta);
         },
@@ -226,16 +243,12 @@ describe('Groq on-demand Chat Completions list price', () => {
       expect(deltas).toEqual(['Hello']);
       if (streamUsage === 'native')
         expect(rawFrames[1]).toMatchObject({ usage: null, x_groq: { usage } });
-      expect(verifiedProviderCallUsage(reply)).toMatchObject({ cacheReadTokens: cachedTokens });
-      expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBeCloseTo(listPriceUsd, 12);
+      expect(statement.usage).toEqual(rawUsage);
+      expect(statement.cost).toEqual(estimated(listPriceMicroUsd));
 
-      const estimates: number[] = [];
-      for await (const message of provider.chatStream(messages)) {
-        const estimate = verifiedProviderCallUsage(message).estimatedCostUsd;
-        if (typeof estimate === 'number') estimates.push(estimate);
-      }
-      expect(estimates).toHaveLength(1);
-      expect(estimates[0]).toBeCloseTo(listPriceUsd, 12);
+      const streamed = await streamStatement(provider);
+      expect(streamed.usage).toEqual(rawUsage);
+      expect(streamed.cost).toEqual(estimated(listPriceMicroUsd));
     },
   );
 
@@ -251,16 +264,23 @@ describe('Groq on-demand Chat Completions list price', () => {
           },
         ],
       });
-      const reply = await provider.chat(messages, { onTextDelta: () => undefined });
+      const states: IProviderCallStatement[] = [];
+      const reply = await provider.chat(messages, {
+        onTextDelta: () => undefined,
+        onSettlement: (s) => states.push(s),
+      });
       expect(reply.content).toBe('Hello again');
-      expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBeNull();
+      expect(states.map((s) => s.cost)).toEqual([noRate]);
 
       let streamedText = '';
-      for await (const chunk of provider.chatStream(messages)) {
+      const streamedStates: IProviderCallStatement[] = [];
+      for await (const chunk of provider.chatStream(messages, {
+        onSettlement: (s) => streamedStates.push(s),
+      })) {
         streamedText += chunk.content;
-        expect(verifiedProviderCallUsage(chunk).estimatedCostUsd).not.toBeTypeOf('number');
       }
       expect(streamedText).toBe('Hello again');
+      expect(streamedStates.map((s) => s.cost)).toEqual([noRate]);
     },
   );
 
@@ -281,15 +301,22 @@ describe('Groq on-demand Chat Completions list price', () => {
         },
       ],
     });
-    const reply = await provider.chat(messages, { onTextDelta: () => undefined });
+    const states: IProviderCallStatement[] = [];
+    const reply = await provider.chat(messages, {
+      onTextDelta: () => undefined,
+      onSettlement: (s) => states.push(s),
+    });
     expect(reply).toMatchObject({ toolCalls: [{ id: lateTool.id, function: lateTool.function }] });
-    expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBeNull();
+    expect(states.map((s) => s.cost)).toEqual([noRate]);
 
     const streamed = [];
-    for await (const chunk of provider.chatStream(messages)) {
+    const streamedStates: IProviderCallStatement[] = [];
+    for await (const chunk of provider.chatStream(messages, {
+      onSettlement: (s) => streamedStates.push(s),
+    })) {
       streamed.push(chunk);
-      expect(verifiedProviderCallUsage(chunk).estimatedCostUsd).not.toBeTypeOf('number');
     }
+    expect(streamedStates.map((s) => s.cost)).toEqual([noRate]);
     expect(streamed).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ toolCalls: [expect.objectContaining({ id: lateTool.id })] }),
@@ -301,15 +328,9 @@ describe('Groq on-demand Chat Completions list price', () => {
     { model, choices: [], usage: { ...usage, prompt_tokens_details: { cached_tokens: 0 } } },
     { model, choices: [], x_groq: { error: 'failed' } },
     { model, choices: [], service_tier: 'flex' },
-  ])(
-    'does not settle a stream with contradictory terminal evidence (%j)',
-    async (contradiction) => {
-      const { provider } = createProvider({ streamUsage: 'native', tail: [contradiction] });
-      const reply = await provider.chat(messages, { onTextDelta: () => undefined });
-      expect(verifiedProviderCallUsage(reply)).toMatchObject({ estimatedCostUsd: null });
-      for await (const chunk of provider.chatStream(messages)) {
-        expect(verifiedProviderCallUsage(chunk).estimatedCostUsd).not.toBeTypeOf('number');
-      }
-    },
-  );
+  ])('does not price a stream with contradictory terminal evidence (%j)', async (contradiction) => {
+    const { provider } = createProvider({ streamUsage: 'native', tail: [contradiction] });
+    expect((await chatStatement(provider, { onTextDelta: () => undefined })).cost).toEqual(noRate);
+    expect((await streamStatement(provider)).cost).toEqual(noRate);
+  });
 });

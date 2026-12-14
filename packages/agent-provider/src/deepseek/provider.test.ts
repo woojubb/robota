@@ -3,6 +3,7 @@ import type OpenAI from 'openai';
 import type {
   IAssistantMessage,
   IExecutor,
+  IProviderCallStatement,
   IProviderNativeRawPayloadEvent,
   IToolSchema,
   TUniversalMessage,
@@ -377,7 +378,7 @@ describe('DeepSeekProvider', () => {
     expect(chunks[1]?.metadata?.['isComplete']).toBe(true);
   });
 
-  it('carries the server-returned request ID (response._request_id) onto metadata', async () => {
+  it('states the server-returned request ID (response._request_id), and the reply carries none', async () => {
     const provider = new DeepSeekProvider({ apiKey: 'deepseek-key' });
     const client = getClient(provider);
     client.chat.completions.create.mockResolvedValue({
@@ -396,11 +397,14 @@ describe('DeepSeekProvider', () => {
       ],
     } satisfies OpenAI.Chat.ChatCompletion & { _request_id: string });
 
+    const states: IProviderCallStatement[] = [];
     const result = await provider.chat([createUserMessage('Hello')], {
       model: 'deepseek-flash',
+      onSettlement: (statement) => states.push(statement),
     });
 
-    expect(result.metadata?.['providerRequestId']).toBe('req_deepseek_123');
+    expect(states.map((statement) => statement.requestId)).toEqual(['req_deepseek_123']);
+    expect(result.metadata).not.toHaveProperty('providerRequestId');
   });
 
   it('never fabricates a request ID when the response has no _request_id', async () => {
@@ -421,14 +425,17 @@ describe('DeepSeekProvider', () => {
       ],
     } satisfies OpenAI.Chat.ChatCompletion);
 
-    const result = await provider.chat([createUserMessage('Hello')], {
+    const states: IProviderCallStatement[] = [];
+    await provider.chat([createUserMessage('Hello')], {
       model: 'deepseek-flash',
+      onSettlement: (statement) => states.push(statement),
     });
 
-    expect(result.metadata?.['providerRequestId']).toBeUndefined();
+    expect(states).toHaveLength(1);
+    expect(states[0]).not.toHaveProperty('requestId');
   });
 
-  it('carries the server-returned request ID onto every yielded chunk when withResponse is available', async () => {
+  it('states the server-returned request ID once for a stream, and no chunk carries it', async () => {
     const provider = new DeepSeekProvider({ apiKey: 'deepseek-key' });
     const client = getClient(provider);
     const stream = asyncIterableFrom([createChunk('Part one'), createChunk(' done', 'stop')]);
@@ -438,19 +445,20 @@ describe('DeepSeekProvider', () => {
     });
 
     const chunks: TUniversalMessage[] = [];
+    const states: IProviderCallStatement[] = [];
     for await (const chunk of provider.chatStream?.([createUserMessage('Stream')], {
       model: 'deepseek-flash',
+      onSettlement: (statement) => states.push(statement),
     }) ?? []) {
       chunks.push(chunk);
     }
 
     expect(chunks.length).toBeGreaterThan(0);
-    expect(
-      chunks.every((chunk) => chunk.metadata?.['providerRequestId'] === 'req_deepseek_stream'),
-    ).toBe(true);
+    expect(states.map((statement) => statement.requestId)).toEqual(['req_deepseek_stream']);
+    expect(chunks.some((chunk) => 'providerRequestId' in (chunk.metadata ?? {}))).toBe(false);
   });
 
-  it('carries the server-returned request ID onto the assembled streaming message when withResponse is available', async () => {
+  it('states the server-returned request ID for an assembled streaming message', async () => {
     const provider = new DeepSeekProvider({ apiKey: 'deepseek-key' });
     const client = getClient(provider);
     const stream = asyncIterableFrom([createChunk('Hello'), createChunk(' from DeepSeek', 'stop')]);
@@ -459,12 +467,15 @@ describe('DeepSeekProvider', () => {
       withResponse: async () => ({ data: stream, request_id: 'req_deepseek_assembly' }),
     });
 
+    const states: IProviderCallStatement[] = [];
     const result = await provider.chat([createUserMessage('Hello')], {
       model: 'deepseek-flash',
       onTextDelta: () => {},
+      onSettlement: (statement) => states.push(statement),
     });
 
-    expect(result.metadata?.['providerRequestId']).toBe('req_deepseek_assembly');
+    expect(states.map((statement) => statement.requestId)).toEqual(['req_deepseek_assembly']);
+    expect(result.metadata).not.toHaveProperty('providerRequestId');
   });
 
   it('leaves the assembled streaming message unchanged when withResponse is unavailable', async () => {
@@ -474,12 +485,15 @@ describe('DeepSeekProvider', () => {
       asyncIterableFrom([createChunk('Hello'), createChunk(' there', 'stop')]),
     );
 
+    const states: IProviderCallStatement[] = [];
     const result = await provider.chat([createUserMessage('Hello')], {
       model: 'deepseek-flash',
       onTextDelta: () => {},
+      onSettlement: (statement) => states.push(statement),
     });
 
-    expect(result.metadata?.['providerRequestId']).toBeUndefined();
+    expect(states).toHaveLength(1);
+    expect(states[0]).not.toHaveProperty('requestId');
     expect(result.content).toBe('Hello there');
   });
 

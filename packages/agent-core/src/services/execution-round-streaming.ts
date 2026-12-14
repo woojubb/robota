@@ -122,7 +122,7 @@ export async function callRoundProviderWithEvents(
     } as TExecutionEventData);
   };
   try {
-    return await callProvider(
+    const result = await callProvider(
       {
         source: { kind: 'round', round: currentRound },
         callId,
@@ -285,6 +285,9 @@ export async function callRoundProviderWithEvents(
         return response;
       },
     );
+    // The run waits for this call's cost before it resolves; the round does not.
+    fullContext.providerCalls?.track(result.settled);
+    return result.reply;
   } catch (providerError) {
     if (
       providerError instanceof ExecutionJournalError ||

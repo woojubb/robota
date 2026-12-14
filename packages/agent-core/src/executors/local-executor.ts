@@ -3,6 +3,7 @@ import {
   notifyModelEffortOutcome,
 } from './local-executor-model-effort';
 import { AbstractExecutor } from '../abstracts/abstract-executor';
+import { createSettlementCollector } from './local-executor-settlement';
 
 import type {
   IChatExecutionRequest,
@@ -97,10 +98,14 @@ export class LocalExecutor extends AbstractExecutor {
 
     try {
       let outcomes = createModelEffortOutcomeCollector();
+      let settlements = createSettlementCollector();
       // Delegate to provider's chat method with retry logic
       const response = await this.withRetry(
         async () => {
           outcomes = createModelEffortOutcomeCollector();
+          // Each attempt answers on its own: only the attempt that returned states the request.
+          settlements = createSettlementCollector();
+          const attemptSettlements = settlements;
           return await this.withTimeout(
             provider.chat(request.messages, {
               ...request.options,
@@ -109,6 +114,7 @@ export class LocalExecutor extends AbstractExecutor {
               onModelEffortOutcome: (outcome) => {
                 outcomes.observe(outcome);
               },
+              onSettlement: attemptSettlements.observe,
             }),
             this.config.timeout,
           );
@@ -125,9 +131,11 @@ export class LocalExecutor extends AbstractExecutor {
 
       this.validateResponse(response);
       notifyModelEffortOutcome(this.logger, request.options, modelEffortOutcome);
+      const settlement = settlements.statement();
       return {
         message: response as IAssistantMessage,
         ...(modelEffortOutcome !== undefined && { modelEffortOutcome }),
+        ...(settlement !== undefined && { settlement }),
       };
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
@@ -162,6 +170,7 @@ export class LocalExecutor extends AbstractExecutor {
 
     try {
       const outcomes = createModelEffortOutcomeCollector();
+      const settlements = createSettlementCollector();
       // Delegate to provider's chatStream method
       const stream = provider.chatStream(request.messages, {
         ...request.options,
@@ -170,6 +179,7 @@ export class LocalExecutor extends AbstractExecutor {
         onModelEffortOutcome: (outcome) => {
           outcomes.observe(outcome);
         },
+        onSettlement: settlements.observe,
       });
 
       for await (const chunk of stream) {
@@ -178,7 +188,12 @@ export class LocalExecutor extends AbstractExecutor {
       }
       const modelEffortOutcome = outcomes.terminal(request.provider);
       notifyModelEffortOutcome(this.logger, request.options, modelEffortOutcome);
-      yield { kind: 'terminal', ...(modelEffortOutcome !== undefined && { modelEffortOutcome }) };
+      const settlement = settlements.statement();
+      yield {
+        kind: 'terminal',
+        ...(modelEffortOutcome !== undefined && { modelEffortOutcome }),
+        ...(settlement !== undefined && { settlement }),
+      };
     } catch (error) {
       const err = error instanceof Error ? error : new Error(String(error));
       this.logError('Streaming chat execution failed', err, {

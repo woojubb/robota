@@ -193,6 +193,8 @@ describe('managed frame usage', () => {
     expect(saved?.kind === 'managed-frame' && saved.response.metadata).toEqual({
       inputTokens: 8,
       outputTokens: 2,
+      totalTokens: 10,
+      usage: { totalTokens: 10, inputTokens: 8, outputTokens: 2 },
       usageProvenance: 'complete',
     });
   });

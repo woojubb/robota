@@ -14,7 +14,8 @@ import type {
   IUserMessage,
   TMessageState,
 } from '../../interfaces/messages';
-import type { IRawProviderResponse, ITokenUsage } from '../../interfaces/provider';
+import type { IRawProviderResponse } from '../../interfaces/provider';
+import type { ITokenUsage } from '../../interfaces/token-usage';
 import type {
   IConversationResponse,
   IStreamingChunk,

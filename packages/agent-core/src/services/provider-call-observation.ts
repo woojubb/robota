@@ -1,12 +1,5 @@
-import {
-  estimateCallCost,
-  isMicroUsdAmount,
-  readCallUsage,
-  usdToMicroUsd,
-} from '../context/call-cost';
-import { lookupModelPrice } from '../context/model-pricing';
+import { isMicroUsdAmount, readCallUsage } from '../context/call-cost';
 
-import type { IVerifiedProviderCallUsage } from './provider-call-usage';
 import type {
   TProviderCallObservation,
   TProviderCallSource,
@@ -36,18 +29,11 @@ export interface IProviderCallObservationInput extends ICallIdentityInput {
   /** The route the call went to; named for an invoked call. */
   readonly providerId?: string;
   readonly modelId?: string;
-  /** What the adapter settled with: its usage and any charge or estimate it attested. */
-  readonly settlement?: {
-    readonly usage: IVerifiedProviderCallUsage;
-    readonly providerRequestId?: string;
-  };
-}
-
-/** The usage the observation carries: the counts the adapter attested, or how far they cannot be trusted. */
-function observedUsage(stated: IVerifiedProviderCallUsage | undefined): TProviderCallUsage {
-  if (stated === undefined || stated.provenance === 'absent') return { provenance: 'absent' };
-  if (stated.provenance === 'partial') return { provenance: 'partial' };
-  return readCallUsage(stated);
+  /** What core read from the adapter's statement; absent when the adapter stated nothing. */
+  readonly usage?: TProviderCallUsage;
+  /** The call's final cost; a call that stated none, or did not succeed, has none to state. */
+  readonly cost?: TProviderCallCost;
+  readonly requestId?: string;
 }
 
 const unknown = (reason: TProviderCostUnknownReason): TProviderCallCost => ({
@@ -56,38 +42,10 @@ const unknown = (reason: TProviderCostUnknownReason): TProviderCallCost => ({
 });
 
 /**
- * The cost of one invoked call, from what the adapter stated and, failing that, the registered
- * list price. A call that did not succeed has no cost to state. A charge the adapter reported wins;
- * the route estimate it attested comes next; the list price of the model answers the rest.
- */
-function pricedCall(
-  outcome: TCallOutcome,
-  modelId: string | undefined,
-  usage: TProviderCallUsage,
-  stated: IVerifiedProviderCallUsage | undefined,
-): TProviderCallCost {
-  if (outcome !== 'success') return unknown('not-reported');
-  const billed = stated?.billedCostUsd;
-  if (billed !== undefined) {
-    const amountMicroUsd = billed === null ? undefined : usdToMicroUsd(billed);
-    return amountMicroUsd === undefined
-      ? unknown('charge-unavailable')
-      : { status: 'billed', amountMicroUsd };
-  }
-  const estimated = stated?.estimatedCostUsd;
-  if (estimated !== undefined) {
-    const amountMicroUsd = estimated === null ? undefined : usdToMicroUsd(estimated);
-    return amountMicroUsd === undefined
-      ? unknown('no-rate')
-      : { status: 'estimated', amountMicroUsd };
-  }
-  return estimateCallCost(modelId === undefined ? undefined : lookupModelPrice(modelId), usage);
-}
-
-/**
  * The observation of one attempted provider call whose cost is final: its source and interval, how
- * it ended, and, for a call that reached the provider, the usage the adapter attested and its
- * cost. A failed or interrupted call states no cost.
+ * it ended, and, for a call that reached the provider, the usage and cost its adapter stated. A
+ * call with no stated usage has absent usage; one with no stated cost, or that did not succeed, has
+ * an unknown cost that was not reported.
  */
 export function buildProviderCallObservation(
   input: IProviderCallObservationInput,
@@ -108,18 +66,17 @@ export function buildProviderCallObservation(
       disposition: input.disposition === 'cache-hit' ? 'cache-hit' : 'preflight-refused',
     };
   }
-  const stated = input.settlement?.usage;
-  const usage = observedUsage(stated);
   return {
     ...timed,
     disposition: 'invoked',
     providerId: input.providerId,
     ...(input.modelId !== undefined && { modelId: input.modelId }),
-    ...(input.settlement?.providerRequestId !== undefined && {
-      requestId: input.settlement.providerRequestId,
-    }),
-    usage,
-    cost: pricedCall(input.outcome, input.modelId, usage, stated),
+    ...(input.requestId !== undefined && { requestId: input.requestId }),
+    usage: input.usage ?? { provenance: 'absent' },
+    cost:
+      input.outcome === 'success'
+        ? (input.cost ?? unknown('not-reported'))
+        : unknown('not-reported'),
   };
 }
 
@@ -210,7 +167,8 @@ function readUsage(value: unknown): TProviderCallUsage | undefined {
       : { provenance: 'partial' };
 }
 
-function readCost(value: unknown): TProviderCallCost | undefined {
+/** A cost from untrusted data, or undefined when it is not a well-formed cost. */
+export function readStatedCost(value: unknown): TProviderCallCost | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const status = field(value as Record<string, unknown>, 'status');
   if (status === 'unknown') {
@@ -245,7 +203,7 @@ export function readProviderCallObservation(
   const providerId = nameOf(field(data, 'providerId'));
   const modelId = nameOf(field(data, 'modelId'));
   const usage = readUsage(field(data, 'usage'));
-  const cost = readCost(field(data, 'cost'));
+  const cost = readStatedCost(field(data, 'cost'));
 
   if (field(data, 'kind') === 'managed-request') {
     const frameId = idOf(field(data, 'frameId'));

@@ -4,6 +4,7 @@ import type {
   IProviderNativeRawPayloadEvent,
   TUniversalMessage,
   IAssistantMessage,
+  IProviderCallStatement,
   IExecutor,
 } from '@robota-sdk/agent-core';
 
@@ -454,6 +455,7 @@ describe('GeminiProvider - chatStream', () => {
       })(),
     );
     const provider = new GeminiProvider({ apiKey: 'test-key' });
+    const statements: IProviderCallStatement[] = [];
 
     const response = await provider.chat(
       [
@@ -465,19 +467,16 @@ describe('GeminiProvider - chatStream', () => {
           timestamp: new Date(),
         },
       ],
-      { model: 'gemini-pro', onTextDelta: vi.fn() },
+      { model: 'gemini-pro', onTextDelta: vi.fn(), onSettlement: (s) => statements.push(s) },
     );
 
     expect(response.content).toBe('I will check that.');
     expect((response as IAssistantMessage).toolCalls).toEqual([
       { id: 'call_1', type: 'function', function: { name: 'lookup', arguments: '{"q":"Gemini"}' } },
     ]);
-    expect(response.metadata).toEqual({
-      promptTokens: 4,
-      completionTokens: 7,
-      totalTokens: 11,
-      usageProvenance: 'complete',
-    });
+    expect(response.metadata).toBeUndefined();
+    expect(statements).toHaveLength(1);
+    expect(statements[0]?.usage).toEqual({ promptTokens: 4, completionTokens: 7, totalTokens: 11 });
   });
 
   it('rejects native web tools it is not running in chat and chatStream', async () => {

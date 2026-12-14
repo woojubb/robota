@@ -8,7 +8,7 @@ import { SilentLogger } from '../utils/logger';
 import { recoveryValueKey, type IRecoveredToolBatch } from './execution-recovery-state';
 import { sameReceiptMetadata } from '../utils/receipt-metadata';
 import { addToolResultsToHistory } from './execution-round-tool-results';
-import { collectCommittedUsageMetadata } from './execution-usage';
+import { committedUsageMetadata, readCommittedUsage } from './execution-usage';
 
 export function recoveredAssistant(
   batch: IRecoveredToolBatch,
@@ -26,7 +26,7 @@ export function recoveredAssistant(
     }),
     metadata: {
       ...batch.response.metadata,
-      ...collectCommittedUsageMetadata(batch.response),
+      ...committedUsageMetadata(readCommittedUsage(batch.response)),
       executionId: options.executionId,
       providerCallId: options.callId,
       round: batch.checkpoint.round,
@@ -103,7 +103,7 @@ export function matchesSavedProviderMetadata(
 }
 
 export function recoveredInputTokens(batch: IRecoveredToolBatch): number {
-  const observed = collectCommittedUsageMetadata(batch.response).inputTokens ?? 0;
+  const observed = committedUsageMetadata(readCommittedUsage(batch.response)).inputTokens ?? 0;
   return observed > 0 ? observed : batch.checkpoint.cumulativeInputTokens;
 }
 

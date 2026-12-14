@@ -20,9 +20,9 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
 - The package declares `sideEffects: false`. The one import-time effect is deliberate and safe under that flag: a
   Claude model module registers its models with the core registry, and only the code that uses those models imports it.
   List prices are contributed explicitly instead, because a bundler may drop a module whose only job is a top-level
-  call: each vendor registers the prices of the models it describes when its provider or definition is created; a price
-  that holds only on one endpoint is not registered by model name, and its provider applies it to the calls that
-  endpoint answered. A vendor whose billing is not a fixed per-token rate registers none.
+  call: each vendor registers the prices of the models it describes when its provider or definition is created. A
+  call is never priced from that registry: each adapter states its own call's cost from its own tables, and only for the
+  calls its own endpoint answered. A vendor whose billing is not a fixed per-token rate registers none.
 - Among framework packages this package depends on `@robota-sdk/agent-core` only; `agent-framework`,
   `agent-session` and every higher-layer package must never be imported. A vendor subpath imports no other vendor
   subpath. A provider that speaks the OpenAI wire protocol builds on `./openai-compatible`, `./google` extends
@@ -110,7 +110,7 @@ A tool schema the projector rejects (non-object root, a prototype-key property n
 
 This package declares no per-model capability table for OpenAI, since none has been verified — inventing one would be a fabricated claim. The framework's miss policy already handles this silence correctly: a provider that declares nothing is sent a structured request unchanged.
 
-It does declare whether the configured endpoint is the vendor default, as a boolean rather than a capability-table field, so a provider with no table can still answer that question. One condition answers it, the cost rule and the effort table alike: not behind an executor, and the base URL the client sends to is OpenAI's. Pointed at any other endpoint, the `openai` provider is a plain protocol client: the cost is unknown and the vendor's list prices, effort table and vendor-default answers do not apply. Setting a custom base URL also switches the API surface to Chat Completions, the surface least likely to honor a structured-output parameter, so a structured request through such an endpoint is reported with an "unverified endpoint" provenance rather than being claimed as enforced.
+It does declare whether the configured endpoint is the vendor default, as a boolean rather than a capability-table field, so a provider with no table can still answer that question. One condition answers it, the cost rule and the effort table alike: not behind an executor, and the base URL the client sends to is OpenAI's. Pointed at any other endpoint, the `openai` provider is a plain protocol client: the cost it states is an unverified endpoint and the vendor's list prices, effort table and vendor-default answers do not apply. Setting a custom base URL also switches the API surface to Chat Completions, the surface least likely to honor a structured-output parameter, so a structured request through such an endpoint is reported with an "unverified endpoint" provenance rather than being claimed as enforced.
 
 #### Log file permissions
 
@@ -130,9 +130,9 @@ compatibility alias.
 
 ### Contract
 
-- **Streaming.** `GeminiProvider` preserves every assistant function call and `usageMetadata` value
+- **Streaming.** `GeminiProvider` preserves every assistant function call and states the `usageMetadata` value
   returned by Gemini's streaming API. `chatStream()` emits text deltas as they arrive plus a universal
-  assistant message for a function-call chunk or a usage-only terminal chunk. When `chat()` uses its
+  assistant message for a function-call chunk; a usage-only terminal chunk is stated as the call's usage and yields no message. When `chat()` uses its
   streaming assembly path (`onTextDelta` set), it returns one complete assistant message assembled from
   all stream chunks.
 - Requests containing `nativeWebTools` are validated by both `chat()` and `chatStream()`, so a request
@@ -173,7 +173,8 @@ A provider that speaks the OpenAI wire protocol is built on the base's one provi
 ### Cost
 
 - A service with behaviour of its own is its own provider, even when it speaks another vendor's protocol.
-- A provider of the OpenAI wire family states a call's cost only for a call its own endpoint answered: the client is pointed at that endpoint and the response came from it without a redirect. On any other endpoint it is a plain protocol client and the cost is unknown, because billing is not inferred from protocol compatibility.
+- Every adapter states each request it answers once, from both `chat()` and `chatStream()`, and carries nothing of it on the reply: the usage as the endpoint counted it (a total is never recomputed, so core can rule a disagreeing one partial), the cost and the request ID. A vendor with its own table (`anthropic`, `openai`, `gemini`) states an estimate priced from it only while it serves the vendor's own endpoint — no executor, and the client's effective base URL, whether set by option or by the SDK's environment variable, is the vendor's origin — and states an unverified endpoint anywhere else. A provider that registers no prices states that it has no rate.
+- A provider of the OpenAI wire family states a billed or estimated cost only for a call its own endpoint answered: the client is pointed at that endpoint and the response came from it without a redirect. On any other endpoint it is a plain protocol client and the cost is unknown, because billing is not inferred from protocol compatibility.
 
 ### Executor delegation
 

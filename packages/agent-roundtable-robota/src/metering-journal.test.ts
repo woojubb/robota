@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ConversationAgent, readCallUsage, withCommittedUsage } from '@robota-sdk/agent-core';
+import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import type {
   IExecutionJournal,
   IRecoverableExecutionJournal,
@@ -25,6 +27,11 @@ function services(): TurnServices & {
     }),
     admitToolEffect: vi.fn(async () => {}),
   };
+}
+
+/** A reply carrying the usage core commits on a journaled response. */
+function committed(usage: unknown): TUniversalMessage {
+  return withCommittedUsage(response(), readCallUsage(usage));
 }
 
 function response(overrides: Partial<TUniversalMessage> = {}): TUniversalMessage {
@@ -93,9 +100,7 @@ describe('meterJournal (non-recoverable)', () => {
     await metered.append({
       ...modelIdentity(),
       kind: 'model-response',
-      response: response({
-        metadata: { usageProvenance: 'complete', inputTokens: 10, outputTokens: 5 },
-      }),
+      response: committed({ promptTokens: 10, completionTokens: 5, totalTokens: 15 }),
     });
     expect(inner.append).toHaveBeenCalledOnce();
     expect(svc.recorded).toEqual([
@@ -116,14 +121,12 @@ describe('meterJournal (non-recoverable)', () => {
     await metered.append({
       ...modelIdentity(),
       kind: 'model-response',
-      response: response({
-        metadata: {
-          usageProvenance: 'complete',
-          inputTokens: 100,
-          outputTokens: 5,
-          cacheReadTokens: 60,
-          cacheWriteTokens: 30,
-        },
+      response: committed({
+        promptTokens: 100,
+        completionTokens: 5,
+        totalTokens: 105,
+        cacheReadTokens: 60,
+        cacheWriteTokens: 30,
       }),
     });
     expect(svc.recorded[0]).toMatchObject({
@@ -147,10 +150,8 @@ describe('meterJournal (non-recoverable)', () => {
     expect(svc.recorded[0]).not.toHaveProperty('tokens');
   });
 
-  // Optional: an 'unknown'-provenance report used to still attach tokens whenever the message's
-  // metadata happened to carry plain inputTokens/outputTokens fields, EVEN with no
-  // `usageProvenance: 'complete'|'partial'` marker verifying them — reading as more trustworthy
-  // than 'unknown' should mean.
+  // A reply that only decorates itself with token counts, without the committed marker core
+  // writes, carries no usage: reading as more trustworthy than 'unknown' should mean.
   it('omits tokens for unknown provenance even when metadata carries plain token counts', async () => {
     const svc = services();
     const inner: IExecutionJournal = { append: vi.fn(async () => {}) };
@@ -168,45 +169,98 @@ describe('meterJournal (non-recoverable)', () => {
     expect(svc.recorded[0]).not.toHaveProperty('tokens');
   });
 
-  // The ledger rejects a fractional token count outright; a reporter with fractional provider
-  // counts must round them first. 'partial' provenance skips the strict integer check
-  // `verifiedProviderCallUsage` applies to 'complete', so this is where a fractional count can
-  // legitimately reach `usageReport` while provenance is still non-'unknown'.
-  it('rounds fractional token counts to the nearest integer', async () => {
+  it('records a complete commit with cache write tokens as reported, tokens and all', async () => {
     const svc = services();
-    const inner: IExecutionJournal = { append: vi.fn(async () => {}) };
-    const metered = meterJournal(inner, svc);
+    const metered = meterJournal({ append: vi.fn(async () => {}) }, svc);
     await metered.append({
       ...modelIdentity(),
       kind: 'model-response',
-      response: response({
-        metadata: { usageProvenance: 'partial', inputTokens: 10.4, outputTokens: 5.6 },
+      response: committed({
+        promptTokens: 1000,
+        completionTokens: 20,
+        totalTokens: 1020,
+        cacheReadTokens: 800,
+        cacheWriteTokens: 150,
       }),
     });
     expect(svc.recorded[0]).toMatchObject({
-      provenance: 'partial',
-      tokens: { input: 10, output: 6 },
+      provenance: 'reported',
+      tokens: { input: 1000, output: 20, cacheRead: 800, cacheWrite: 150 },
     });
   });
 
-  // The ledger requires non-negative integers; agent-core's own usage readers only guard
-  // finiteness, not sign, so a negative count (finite, and therefore not filtered upstream) can
-  // still reach this adapter and must be dropped here rather than forwarded as given.
-  it('drops a negative token count instead of propagating it', async () => {
+  it('records a partial commit as partial with the counts it carries', async () => {
+    const svc = services();
+    const metered = meterJournal({ append: vi.fn(async () => {}) }, svc);
+    await metered.append({
+      ...modelIdentity(),
+      kind: 'model-response',
+      response: committed({ promptTokens: 10, completionTokens: 5, incomplete: true }),
+    });
+    expect(svc.recorded[0]).toMatchObject({
+      provenance: 'partial',
+      tokens: { input: 10, output: 5 },
+    });
+  });
+
+  it('records a response with no committed usage as unknown with no tokens', async () => {
+    const svc = services();
+    const metered = meterJournal({ append: vi.fn(async () => {}) }, svc);
+    await metered.append({ ...modelIdentity(), kind: 'model-response', response: response() });
+    expect(svc.recorded[0]).toMatchObject({ provenance: 'unknown' });
+    expect(svc.recorded[0]).not.toHaveProperty('tokens');
+  });
+
+  // A fractional count is not a token count, so it is never committed: nothing reaches the ledger.
+  it('treats fractional token counts as no usage', async () => {
+    const svc = services();
+    const metered = meterJournal({ append: vi.fn(async () => {}) }, svc);
+    await metered.append({
+      ...modelIdentity(),
+      kind: 'model-response',
+      response: committed({ promptTokens: 10.4, completionTokens: 5.6 }),
+    });
+    expect(svc.recorded[0]).toMatchObject({ provenance: 'unknown' });
+    expect(svc.recorded[0]).not.toHaveProperty('tokens');
+  });
+
+  // A count the ledger cannot hold is not a count: core commits no usage for a call missing one.
+  it('treats a negative token count as no usage instead of propagating it', async () => {
     const svc = services();
     const inner: IExecutionJournal = { append: vi.fn(async () => {}) };
     const metered = meterJournal(inner, svc);
     await metered.append({
       ...modelIdentity(),
       kind: 'model-response',
-      response: response({
-        metadata: { usageProvenance: 'partial', inputTokens: 10, outputTokens: -3 },
-      }),
+      response: committed({ promptTokens: 10, completionTokens: -3 }),
     });
-    expect(svc.recorded[0]).toMatchObject({ tokens: { input: 10 } });
-    expect((svc.recorded[0] as { tokens?: Record<string, unknown> }).tokens).not.toHaveProperty(
-      'output',
-    );
+    expect(svc.recorded[0]).toMatchObject({ provenance: 'unknown' });
+    expect(svc.recorded[0]).not.toHaveProperty('tokens');
+  });
+
+  it('carries the cache write a provider states through the port to the ledger', async () => {
+    const scripted = createScriptedProvider([
+      {
+        text: 'ok',
+        usage: { inputTokens: 1000, outputTokens: 20, cacheReadTokens: 800, cacheWriteTokens: 150 },
+      },
+    ]);
+    const agent = new ConversationAgent({
+      name: 'metered',
+      aiProviders: [scripted.provider],
+      defaultModel: { provider: scripted.provider.name, model: 'test-model' },
+    });
+    const svc = services();
+    await agent.run('hi', {
+      signal: new AbortController().signal,
+      executionJournal: meterJournal({ append: async () => {} }, svc),
+    });
+    expect(svc.recorded).toHaveLength(1);
+    expect(svc.recorded[0]).toMatchObject({
+      outcome: 'completed',
+      provenance: 'reported',
+      tokens: { input: 1000, output: 20, cacheRead: 800, cacheWrite: 150 },
+    });
   });
 
   // Cache-hit admission-free: a cache hit costs nothing to serve, so the ledger accepts it

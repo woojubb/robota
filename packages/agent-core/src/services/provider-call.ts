@@ -3,16 +3,20 @@
  *
  * A call has one lifecycle wherever it comes from: a round of a run, the forced summary, or a side
  * call (a title, an advice request, a permission verdict, a compaction). It is journaled before it
- * is dispatched, its usage and charge are captured as the adapter settled them, and exactly one
- * observation of it is delivered once its cost is final. Callers decide what to ask and what to do
- * with the reply; they never price or record a call themselves.
+ * is dispatched, its usage and cost are what the adapter stated through `onSettlement`, and exactly
+ * one observation of it is delivered once its cost is final. Callers decide what to ask and what to
+ * do with the reply; they never price or record a call themselves.
+ *
+ * A cost the adapter states as pending does not hold the reply: the call returns, and its owner
+ * joins {@link IProviderCallResult.settled} before it takes anything else on.
  */
 
 import { PROVIDER_CALL_EVENTS } from '../event-service/span-events';
 import { appendExecutionRecord } from './execution-journal';
 import { observeExecutionCleanup } from './execution-event-helpers';
-import { buildProviderCallObservation } from './provider-call-observation';
-import { captureProviderCallSettlement } from './provider-call-usage';
+import { readCallUsage } from '../context/call-cost';
+import { buildProviderCallObservation, readStatedCost } from './provider-call-observation';
+import { withCommittedUsage } from './execution-usage';
 import { isAbortFailure } from '../utils/abort-classification';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
@@ -27,7 +31,12 @@ import type {
 import type { TUniversalMessage } from '../interfaces/messages';
 import type { TProviderCallSource } from '../interfaces/provider-call-observation';
 import type { IChatOptions } from '../interfaces/provider';
-import type { IProviderCallSettlement } from './provider-call-usage';
+import type {
+  IPendingProviderCallCost,
+  IProviderCallStatement,
+  TProviderCallCost,
+  TProviderCallUsage,
+} from '../interfaces/provider-settlement';
 
 /** What the adapter is asked to do once the call is admitted. */
 export type TProviderChat = (
@@ -104,7 +113,55 @@ interface IDispatchState {
   disposition: 'invoked' | 'cache-hit' | 'preflight-refused';
   model?: string;
   startedAtMs?: number;
-  settlement?: IProviderCallSettlement;
+  /** What the adapter stated for the request it answered; a later statement replaces an earlier one. */
+  statement?: IProviderCallStatement;
+  /** The usage core read from the statement, committed onto the reply. */
+  usage?: TProviderCallUsage;
+  /** Whether the reply is on the journal, which is what a charge record refers to. */
+  responseJournaled: boolean;
+}
+
+const UNAVAILABLE: TProviderCallCost = { status: 'unknown', reason: 'charge-unavailable' };
+
+/** The cost an adapter stated as a value: a well-formed cost, else an unavailable charge. */
+function statedCost(stated: TProviderCallCost | undefined): TProviderCallCost {
+  if (stated === undefined) return { status: 'unknown', reason: 'not-reported' };
+  return readStatedCost(stated) ?? UNAVAILABLE;
+}
+
+/**
+ * Wait for a pending charge, but never past its bound or the call's cancellation. A charge that
+ * fails, is malformed, or has not arrived by then is an unavailable one; this never rejects.
+ */
+function settlePendingCost(
+  stated: IPendingProviderCallCost,
+  signal: AbortSignal | undefined,
+): Promise<TProviderCallCost> {
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let done = false;
+    const finish = (cost: TProviderCallCost): void => {
+      if (done) return;
+      done = true;
+      if (timer !== undefined) clearTimeout(timer);
+      signal?.removeEventListener('abort', cancelled);
+      resolve(cost);
+    };
+    const cancelled = (): void => finish(UNAVAILABLE);
+    if (signal?.aborted) return finish(UNAVAILABLE);
+    signal?.addEventListener('abort', cancelled, { once: true });
+    const withinMs = Number.isFinite(stated.withinMs) && stated.withinMs > 0 ? stated.withinMs : 0;
+    timer = setTimeout(cancelled, withinMs);
+    try {
+      Promise.resolve(stated.pending).then(
+        (cost) => finish(readStatedCost(cost) ?? UNAVAILABLE),
+        () => finish(UNAVAILABLE),
+      );
+    } catch {
+      // allow-fallback: a pending charge that cannot even be awaited is an unavailable charge
+      finish(UNAVAILABLE);
+    }
+  });
 }
 
 /** The route a journal record names; a journaled call is always sent to a named model. */
@@ -129,12 +186,18 @@ async function invokeJournaled(
     state.disposition = 'invoked';
     state.startedAtMs = Date.now();
     state.model = admittedOptions.model;
-    return chat(admittedMessages, admittedOptions);
+    state.statement = undefined;
+    return chat(admittedMessages, {
+      ...admittedOptions,
+      onSettlement: (statement) => {
+        state.statement = statement;
+      },
+    });
   };
+  // What the adapter stated is read once, and is the only usage the reply goes on to carry.
   const settle = (response: TUniversalMessage): TUniversalMessage => {
-    // The adapter settled before the journal and caller guards determine the call's outcome.
-    state.settlement = captureProviderCallSettlement(response);
-    return response;
+    state.usage = readCallUsage(state.statement?.usage);
+    return withCommittedUsage(response, state.usage);
   };
   if (!journal) return dispatch(messages, options).then(settle);
   const { executionId, callId } = identity;
@@ -168,7 +231,7 @@ async function invokeJournaled(
     });
     throw error;
   }
-  settle(response);
+  const committed = settle(response);
   // This records a settled response even if cancellation arrived while the provider was running.
   await appendExecutionRecord(journal.journal, {
     kind: 'model-response',
@@ -176,26 +239,48 @@ async function invokeJournaled(
     executionId,
     callId,
     ...journalRoute(route),
-    response,
+    response: committed,
   });
-  return response;
+  state.responseJournaled = true;
+  return committed;
+}
+
+/** What a finished call hands back. */
+export interface IProviderCallResult {
+  /** The reply as it is committed: it carries the canonical usage metadata the engine wrote. */
+  readonly reply: TUniversalMessage;
+  /** Known when the reply returns; only the cost may follow. */
+  readonly usage: TProviderCallUsage;
+  /**
+   * Resolves once the call's cost is final and its observation was handed over. It is already
+   * settled for a call whose cost the adapter stated outright. The owner of the call joins it; it
+   * rejects only when recording the charge, or delivering the observation, failed.
+   */
+  readonly settled: Promise<void>;
 }
 
 /**
  * Make one provider call. `attempt` does the work with the scope it is given and returns the reply;
- * everything that is the same for every call happens here: the journal records, the settlement the
- * adapter attested, how the call ended, and the single `provider_call_completed` observation, which
- * is delivered even when the call failed, was interrupted or never reached the adapter.
+ * everything that is the same for every call happens here: the journal records, the statement the
+ * adapter made, how the call ended, and the single `provider_call_completed` observation, which is
+ * delivered even when the call failed, was interrupted or never reached the adapter.
+ *
+ * Order for a call that answered: the reply is journaled as `model-response`, then its cost is
+ * final (stated outright, or after the pending charge settled or ran out of time), then the
+ * `model-charge` record is written, then the observation is delivered.
  */
 export async function callProvider(
   call: IProviderCall,
   attempt: (scope: IProviderCallScope) => Promise<TUniversalMessage>,
-): Promise<TUniversalMessage> {
+): Promise<IProviderCallResult> {
   const callId = call.callId ?? randomId();
   const startedAtMs = Date.now();
-  const state: IDispatchState = { disposition: 'preflight-refused' };
+  const state: IDispatchState = { disposition: 'preflight-refused', responseJournaled: false };
   let journalFailure: ExecutionJournalError | ExecutionRefusedError | undefined;
   let outcome: 'success' | 'failure' | 'interrupted' = 'failure';
+  let finalCost: TProviderCallCost | undefined;
+  let observed = false;
+  let deferred = false;
   const scope: IProviderCallScope = {
     journaled: call.journal !== undefined,
     invoke: (chat, messages, options) =>
@@ -224,35 +309,82 @@ export async function callProvider(
       });
     },
   };
+  /** Deliver the one observation; the cost is the call's final one. */
+  const observe = (): void => {
+    if (observed) return;
+    observed = true;
+    const route = state.disposition === 'invoked' ? call.route(state.model) : undefined;
+    call.emit?.(PROVIDER_CALL_EVENTS.COMPLETED, {
+      ...buildProviderCallObservation({
+        callId,
+        ...(call.executionId !== undefined && { executionId: call.executionId }),
+        ...(call.conversationId !== undefined && { conversationId: call.conversationId }),
+        source: call.source,
+        startedAtMs: state.startedAtMs ?? startedAtMs,
+        endedAtMs: Date.now(),
+        outcome,
+        disposition: state.disposition,
+        ...(route !== undefined && {
+          providerId: route.providerId,
+          ...(route.modelId !== undefined && { modelId: route.modelId }),
+        }),
+        ...(state.usage !== undefined && { usage: state.usage }),
+        ...(finalCost !== undefined && { cost: finalCost }),
+        ...(state.statement?.requestId !== undefined && { requestId: state.statement.requestId }),
+      }),
+    } as TExecutionEventData);
+  };
+  /** The charge a call that answered leaves on the journal, once its cost is final. */
+  const recordCharge = async (): Promise<void> => {
+    if (call.journal === undefined || !state.responseJournaled || finalCost === undefined) return;
+    if (call.executionId === undefined)
+      throw new Error('A journaled provider call needs the execution it belongs to');
+    await appendExecutionRecord(call.journal.journal, {
+      kind: 'model-charge',
+      recordId: `${callId}:charge`,
+      executionId: call.executionId,
+      callId,
+      ...journalRoute(call.route),
+      cost: finalCost,
+    });
+  };
   try {
-    const response = await attempt(scope);
+    const reply = await attempt(scope);
     outcome = 'success';
-    return response;
+    const usage = state.usage ?? ({ provenance: 'absent' } as const);
+    if (state.disposition !== 'invoked') return { reply, usage, settled: Promise.resolve() };
+    const stated = state.statement?.cost;
+    if (stated !== undefined && 'pending' in stated) {
+      deferred = true;
+      const settled = (async (): Promise<void> => {
+        finalCost = await settlePendingCost(stated, call.signal);
+        let failure: { readonly error: unknown } | undefined;
+        try {
+          await recordCharge();
+        } catch (error) {
+          failure = { error };
+        }
+        try {
+          observe();
+        } catch (error) {
+          failure ??= { error };
+        }
+        if (failure !== undefined) throw failure.error;
+      })();
+      // A caller that never joins it must not turn a failed delivery into an unhandled rejection.
+      settled.catch(() => undefined);
+      return { reply, usage, settled };
+    }
+    finalCost = statedCost(stated);
+    await recordCharge();
+    return { reply, usage, settled: Promise.resolve() };
   } catch (error) {
+    outcome = 'failure';
     if (error instanceof ExecutionJournalError || error instanceof ExecutionRefusedError)
       journalFailure = error;
     else if (isAbortFailure(error, call.signal)) outcome = 'interrupted';
     throw error;
   } finally {
-    observeExecutionCleanup(() => {
-      const route = state.disposition === 'invoked' ? call.route(state.model) : undefined;
-      call.emit?.(PROVIDER_CALL_EVENTS.COMPLETED, {
-        ...buildProviderCallObservation({
-          callId,
-          ...(call.executionId !== undefined && { executionId: call.executionId }),
-          ...(call.conversationId !== undefined && { conversationId: call.conversationId }),
-          source: call.source,
-          startedAtMs: state.startedAtMs ?? startedAtMs,
-          endedAtMs: Date.now(),
-          outcome,
-          disposition: state.disposition,
-          ...(route !== undefined && {
-            providerId: route.providerId,
-            ...(route.modelId !== undefined && { modelId: route.modelId }),
-          }),
-          ...(state.settlement !== undefined && { settlement: state.settlement }),
-        }),
-      } as TExecutionEventData);
-    }, journalFailure);
+    if (!deferred) observeExecutionCleanup(observe, journalFailure);
   }
 }

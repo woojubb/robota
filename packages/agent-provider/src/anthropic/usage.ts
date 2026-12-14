@@ -1,3 +1,6 @@
+import type { IProviderCallStatement } from '@robota-sdk/agent-core';
+
+import type Anthropic from '@anthropic-ai/sdk';
 import type { IAnthropicUsage } from './types/api-types';
 
 /** The token counts agent-core records for one provider call. */
@@ -33,4 +36,75 @@ export function countAnthropicUsage(usage: IAnthropicUsage): IAnthropicUsageCoun
 /** A count the API reported; an omitted or null field is not a zero. */
 function reportedCount(value: number | null | undefined): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+/** The usage one statement carries. */
+export type TStatedUsage = NonNullable<IProviderCallStatement['usage']>;
+
+/**
+ * Follows one streamed call's usage events. The wire carries the counts only; the statement's total
+ * is the prompt plus the completion, the one place this adapter computes a total.
+ */
+export class AnthropicUsageTracker {
+  private usage: IAnthropicUsage = { input_tokens: 0, output_tokens: 0 };
+  private sawStart = false;
+  private sawEnd = false;
+  /** The stop reason the closing event gave, when it gave one. */
+  stopReason: string | null = null;
+
+  /** The model the opening event named, when it named one. */
+  model = '';
+
+  observe(event: Anthropic.MessageStreamEvent): void {
+    if (event.type === 'message_start') {
+      // Copy: the raw event is also reported, and later updates must not mutate it.
+      this.usage = { ...event.message.usage };
+      this.sawStart = true;
+      this.model = event.message.model;
+    } else if (event.type === 'message_delta') {
+      if (event.usage) {
+        // The delta's counts are cumulative and supersede the start's, so keep the larger.
+        this.usage.output_tokens = event.usage.output_tokens;
+        this.usage.input_tokens =
+          largerCount(this.usage.input_tokens, event.usage.input_tokens) ?? 0;
+        const cacheCreation = largerCount(
+          this.usage.cache_creation_input_tokens,
+          event.usage.cache_creation_input_tokens,
+        );
+        if (cacheCreation !== undefined) this.usage.cache_creation_input_tokens = cacheCreation;
+        const cacheRead = largerCount(
+          this.usage.cache_read_input_tokens,
+          event.usage.cache_read_input_tokens,
+        );
+        if (cacheRead !== undefined) this.usage.cache_read_input_tokens = cacheRead;
+        this.sawEnd = true;
+      }
+      this.stopReason = event.delta.stop_reason;
+    }
+  }
+
+  /** What the stream showed: no usage key when it showed none; incomplete when it was cut short or missed an event. */
+  stated(aborted: boolean): TStatedUsage | undefined {
+    if (!this.sawStart && !this.sawEnd) return undefined;
+    const counts = countAnthropicUsage(this.usage);
+    const incomplete = aborted || !(this.sawStart && this.sawEnd && this.stopReason);
+    return {
+      promptTokens: counts.inputTokens,
+      completionTokens: counts.outputTokens,
+      totalTokens: counts.inputTokens + counts.outputTokens,
+      ...(counts.cacheReadTokens !== undefined && { cacheReadTokens: counts.cacheReadTokens }),
+      ...(counts.cacheWriteTokens !== undefined && { cacheWriteTokens: counts.cacheWriteTokens }),
+      ...(incomplete && { incomplete: true as const }),
+    };
+  }
+}
+
+/** The larger of the start and delta counts; a count the delta omits or nulls keeps the start's. */
+function largerCount(
+  start: number | null | undefined,
+  delta: number | null | undefined,
+): number | undefined {
+  const startCount = reportedCount(start);
+  if (typeof delta !== 'number' || !Number.isFinite(delta)) return startCount;
+  return startCount === undefined ? delta : Math.max(startCount, delta);
 }

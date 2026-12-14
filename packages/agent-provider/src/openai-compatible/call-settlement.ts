@@ -1,10 +1,23 @@
-import { verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import { readCallUsage, usdToMicroUsd } from '@robota-sdk/agent-core';
 
-import { attestCost, chatCompletionsUrl, isOnEndpoint, statesCost } from './call-billing';
+import { chatCompletionsUrl, isOnEndpoint } from './call-billing';
+import { parseChatCompletionUsage } from './chat-completion-usage';
 
 import type { IOpenAICompatibleBilling, IOpenAICompatibleChargeObserver } from './call-billing';
-import type { TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IProviderCallStatement,
+  ITokenUsageWithPromptCache,
+  TProviderCallCost,
+} from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
+
+type TStatedUsage = NonNullable<IProviderCallStatement['usage']>;
+
+/** What a call states to the cost rule's estimate hook: the model and the counts as the wire gave them. */
+export type TOpenAICompatibleEstimate = (input: {
+  readonly model: string | undefined;
+  readonly usage: IProviderCallStatement['usage'];
+}) => TProviderCallCost;
 
 /** The engine side of the cost rule in `call-billing.ts` for one call. */
 export interface ICallSettlement {
@@ -12,59 +25,37 @@ export interface ICallSettlement {
   observeCompletion(completion: OpenAI.Chat.ChatCompletion): void;
   /** Evidence from one wire chunk, read before the raw-payload observer and normalization. */
   observeChunk(chunk: OpenAI.Chat.ChatCompletionChunk): void;
-  /** The reply with the call's cost stated: the reader's amount, or unknown. */
-  settle(reply: TUniversalMessage, aborted: boolean): Promise<TUniversalMessage>;
-  /** A reply of a streamed call that a later frame replaced: its cost is unknown. */
-  supersede(reply: TUniversalMessage): TUniversalMessage;
+  /** The chunk the parser reads (after the provider's normalization): its model and usage. */
+  observeNormalized(chunk: OpenAI.Chat.ChatCompletionChunk): void;
+  /** The one statement of the call. */
+  statement(aborted: boolean): IProviderCallStatement;
 }
 
 export interface IBeginCallSettlementInput {
   readonly billing: IOpenAICompatibleBilling | undefined;
+  readonly estimate?: TOpenAICompatibleEstimate;
   readonly clientBaseUrl: string | undefined;
   readonly request: Readonly<OpenAI.Chat.ChatCompletionCreateParams>;
   readonly signal?: AbortSignal;
   readonly responseUrl?: string;
   readonly responseRedirected?: boolean;
+  readonly requestId?: string;
 }
 
-/** Undefined when the rule states nothing for this call. Called once the endpoint has answered. */
-export function beginCallSettlement(input: IBeginCallSettlementInput): ICallSettlement | undefined {
-  const { billing, clientBaseUrl } = input;
-  if (!statesCost(billing, clientBaseUrl)) return undefined;
-  const basis = billing.charge?.basis ?? 'estimated';
-  const supersede = <T extends TUniversalMessage>(reply: T): T => attestCost(reply, basis, null);
-  const unknown: ICallSettlement = {
-    observeCompletion: () => undefined,
-    observeChunk: () => undefined,
-    settle: async (reply) => attestCost(reply, basis, null),
-    supersede,
-  };
+type TCostSource =
+  | { readonly kind: 'fixed'; readonly cost: TProviderCallCost }
+  | { readonly kind: 'estimate' }
+  | {
+      readonly kind: 'reader';
+      readonly basis: 'billed' | 'estimated';
+      readonly observer: IOpenAICompatibleChargeObserver | undefined;
+    };
 
-  const charge = billing.charge;
-  if (!charge || !isOnEndpoint(clientBaseUrl, billing.endpoints)) return unknown;
-  const endpoint = billing.endpoints.find((candidate) => isOnEndpoint(clientBaseUrl, [candidate]));
-  if (
-    endpoint === undefined ||
-    input.responseUrl !== chatCompletionsUrl(endpoint) ||
-    input.responseRedirected === true
-  ) {
-    return unknown;
-  }
-  const observer = charge.begin({
-    request: input.request,
-    ...(input.signal !== undefined && { signal: input.signal }),
-  });
-  if (!observer) return unknown;
-  return observed(observer, basis, supersede);
-}
-
-function observed(
-  observer: IOpenAICompatibleChargeObserver,
-  basis: 'billed' | 'estimated',
-  supersede: ICallSettlement['supersede'],
-): ICallSettlement {
-  // A reader that throws has not established the cost: the call settles unknown.
+/** Called once the endpoint has answered. */
+export function beginCallSettlement(input: IBeginCallSettlementInput): ICallSettlement {
+  const source = costSource(input);
   let failed = false;
+  // A reader that throws has not established the cost: the call settles unknown.
   const guard = (read: () => void): void => {
     try {
       read();
@@ -72,51 +63,97 @@ function observed(
       failed = true;
     }
   };
+  let usage: Partial<ITokenUsageWithPromptCache> | undefined;
+  let model: string | undefined;
+  const observer = source.kind === 'reader' ? source.observer : undefined;
+
   return {
-    observeCompletion: (completion) => {
-      guard(() => observer.observeCompletion?.(completion));
-    },
-    observeChunk: (chunk) => {
-      guard(() => observer.observeChunk?.(chunk));
-    },
-    async settle(reply, aborted) {
-      let cost: number | null = null;
-      try {
-        const model = reply.metadata?.['model'];
-        cost = await observer.settle({
-          model: typeof model === 'string' ? model : undefined,
-          usage: verifiedProviderCallUsage(reply),
-          aborted,
-        });
-      } catch {
-        cost = null;
+    observeCompletion(completion) {
+      guard(() => observer?.observeCompletion?.(completion));
+      if (typeof completion.model === 'string' && completion.model.length > 0) {
+        model = completion.model;
       }
-      return attestCost(reply, basis, aborted || failed ? null : cost);
+      if (completion.usage) usage = parseChatCompletionUsage(completion.usage);
     },
-    supersede,
+    observeChunk(chunk) {
+      guard(() => observer?.observeChunk?.(chunk));
+    },
+    observeNormalized(chunk) {
+      if (chunk.model) model = chunk.model;
+      if (chunk.usage) usage = parseChatCompletionUsage(chunk.usage);
+    },
+    statement(aborted) {
+      const stated: TStatedUsage | undefined =
+        usage === undefined
+          ? undefined
+          : { ...usage, ...(aborted && { incomplete: true as const }) };
+      return {
+        ...(stated && { usage: stated }),
+        cost: cost(source, input, { model, usage: stated, aborted, failed }),
+        ...(input.requestId !== undefined && { requestId: input.requestId }),
+      };
+    },
   };
 }
 
-/**
- * The final usage frame of a streamed call, named the way an assembled reply is: the model that
- * answered and whether its token counts are complete.
- */
-export function withStreamUsageEvidence(
-  reply: TUniversalMessage,
-  chunk: OpenAI.Chat.ChatCompletionChunk,
-): TUniversalMessage {
-  const usage = chunk.usage;
-  return {
-    ...reply,
-    metadata: {
-      ...reply.metadata,
-      ...(chunk.model ? { model: chunk.model } : {}),
-      usageProvenance:
-        usage?.prompt_tokens !== undefined &&
-        usage.completion_tokens !== undefined &&
-        usage.total_tokens !== undefined
-          ? 'complete'
-          : 'partial',
-    },
+function costSource(input: IBeginCallSettlementInput): TCostSource {
+  const { billing, clientBaseUrl } = input;
+  if (billing === undefined) return { kind: 'estimate' };
+  const unverified: TCostSource = {
+    kind: 'fixed',
+    cost: { status: 'unknown', reason: 'unverified-endpoint' },
   };
+  const endpoint = billing.endpoints.find((candidate) => isOnEndpoint(clientBaseUrl, [candidate]));
+  if (endpoint === undefined) return unverified;
+  if (input.responseUrl !== chatCompletionsUrl(endpoint) || input.responseRedirected === true) {
+    return unverified;
+  }
+  const charge = billing.charge;
+  if (!charge) return { kind: 'fixed', cost: { status: 'unknown', reason: 'no-rate' } };
+  return {
+    kind: 'reader',
+    basis: charge.basis,
+    observer: charge.begin({
+      request: input.request,
+      ...(input.signal !== undefined && { signal: input.signal }),
+    }),
+  };
+}
+
+function cost(
+  source: TCostSource,
+  input: IBeginCallSettlementInput,
+  facts: {
+    readonly model: string | undefined;
+    readonly usage: TStatedUsage | undefined;
+    readonly aborted: boolean;
+    readonly failed: boolean;
+  },
+): TProviderCallCost {
+  if (source.kind === 'fixed') return source.cost;
+  if (source.kind === 'estimate') {
+    return (
+      input.estimate?.({ model: facts.model, usage: facts.usage }) ?? {
+        status: 'unknown',
+        reason: 'no-rate',
+      }
+    );
+  }
+  const unavailable: TProviderCallCost = {
+    status: 'unknown',
+    reason: source.basis === 'billed' || facts.aborted ? 'charge-unavailable' : 'no-rate',
+  };
+  if (!source.observer || facts.aborted || facts.failed) return unavailable;
+  let usd: number | null;
+  try {
+    usd = source.observer.settle({
+      model: facts.model,
+      usage: readCallUsage(facts.usage),
+      aborted: facts.aborted,
+    });
+  } catch {
+    return unavailable;
+  }
+  const amountMicroUsd = usdToMicroUsd(usd);
+  return amountMicroUsd === undefined ? unavailable : { status: source.basis, amountMicroUsd };
 }
