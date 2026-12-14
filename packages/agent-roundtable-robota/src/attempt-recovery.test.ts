@@ -54,6 +54,8 @@ const response = (callId: string) =>
       timestamp: new Date(0),
     },
   });
+const charge = (callId: string, cost: Record<string, unknown>) =>
+  record({ kind: 'model-charge', recordId: `${callId}:charge`, callId, cost });
 const note = (actionId: string, callId: string): RecoveryJournalEntry => ({
   kind: 'effect-call',
   attemptId: 'a1',
@@ -160,6 +162,34 @@ describe('classifyAttempt: kill points', () => {
         },
       ],
     });
+  });
+
+  it('reports the charge a saved model-charge record states, and none when the record is absent or unknown', () => {
+    const charged = classify(
+      [
+        binding,
+        request('m1'),
+        response('m1'),
+        charge('m1', { status: 'billed', amountMicroUsd: 321 }),
+      ],
+      [model('m1')],
+    );
+    expect(charged).toMatchObject({
+      calls: [{ kind: 'settled', report: { charge: { currency: 'USD', micros: '321' } } }],
+    });
+    for (const entries of [
+      [binding, request('m1'), response('m1')],
+      [
+        binding,
+        request('m1'),
+        response('m1'),
+        charge('m1', { status: 'unknown', reason: 'no-rate' }),
+      ],
+    ]) {
+      const [call] = classify(entries, [model('m1')]).calls;
+      expect(call).toMatchObject({ kind: 'settled', callId: 'm1' });
+      expect((call as { report: object }).report).not.toHaveProperty('charge');
+    }
   });
 
   it('settles a failed call as failed with unknown usage', () => {

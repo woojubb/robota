@@ -20,6 +20,7 @@ import { withCommittedUsage } from './execution-usage';
 import { isAbortFailure } from '../utils/abort-classification';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
+import { prioritizeExecutionError } from '../utils/execution-control-error';
 import { randomId } from '../utils/random-id.js';
 
 import type { TExecutionEventCallback, TExecutionEventData } from '../interfaces/agent';
@@ -383,6 +384,20 @@ export async function callProvider(
     if (error instanceof ExecutionJournalError || error instanceof ExecutionRefusedError)
       journalFailure = error;
     else if (isAbortFailure(error, call.signal)) outcome = 'interrupted';
+    // A reply that was journaled is charged however the call ended, so the ledger of whoever reads
+    // the journal can settle it. A pending charge cannot be awaited now that the call is ending.
+    if (state.disposition === 'invoked' && state.responseJournaled && finalCost === undefined) {
+      const stated = state.statement?.cost;
+      finalCost = stated !== undefined && 'pending' in stated ? UNAVAILABLE : statedCost(stated);
+      try {
+        await recordCharge();
+      } catch (chargeError) {
+        const selected = prioritizeExecutionError(error, chargeError);
+        if (selected instanceof ExecutionJournalError || selected instanceof ExecutionRefusedError)
+          journalFailure = selected;
+        throw selected;
+      }
+    }
     throw error;
   } finally {
     if (!deferred) observeExecutionCleanup(observe, journalFailure);

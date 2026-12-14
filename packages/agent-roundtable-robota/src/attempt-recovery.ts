@@ -58,16 +58,18 @@ function settleCalls(
     if (kind === 'model') {
       const own = modelRecords(callId);
       const response = own.find(({ record }) => record.kind === 'model-response')?.record;
+      const charge = own.find(({ record }) => record.kind === 'model-charge')?.record;
+      // A response journaled without its charge (the run stopped between the two) states none: the
+      // cost stays unknown, so a cost budget keeps the call's bound counted.
       if (response?.kind === 'model-response')
         return {
           kind: 'settled',
           callId,
           report: usageReport(
-            callId,
+            response,
             'completed',
-            response.response,
-            undefined,
             enforcement?.providerAttempts,
+            charge?.kind === 'model-charge' ? charge : undefined,
           ),
         };
       if (own.some(({ record }) => record.kind === 'model-failure'))

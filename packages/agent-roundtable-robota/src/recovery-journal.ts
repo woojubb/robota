@@ -181,9 +181,9 @@ export function attemptJournal(
    * The Session's writes: also refused once the run is stopped. What a Session writes while it
    * unwinds from a stop (a result for a call it cancelled, a failure for a request it dropped) is not
    * what happened outside, and a later reconciliation would take it for the truth; a stop therefore
-   * leaves the journal as a process death at that instant would. A provider's response is the
-   * exception (see `guardFor`): it records what the provider really returned, and its usage is
-   * reported only once it is written.
+   * leaves the journal as a process death at that instant would. A provider's response and
+   * its charge are the exception (see `guardFor`): they record what the provider really returned and
+   * billed, and the call's usage is reported only once the charge is written.
    */
   const writable = (): void => {
     open();
@@ -215,7 +215,7 @@ export function attemptJournal(
   }
 
   const guardFor = (record: TExecutionJournalRecord): (() => void) =>
-    record.kind === 'model-response' ? open : writable;
+    record.kind === 'model-response' || record.kind === 'model-charge' ? open : writable;
 
   return {
     async append(record) {

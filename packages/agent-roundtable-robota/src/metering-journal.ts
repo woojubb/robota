@@ -3,10 +3,11 @@ import type {
   IExecutionJournal,
   IRecoverableExecutionJournal,
   TExecutionJournalRecord,
+  TProviderCallCost,
   TProviderCallUsage,
-  TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type {
+  Money,
   TurnServices,
   UsageProvenance,
   UsageReport,
@@ -40,21 +41,39 @@ function usageTokens(usage: TProviderCallUsage): UsageTokens | undefined {
   }
 }
 
+export type SettledModelRecord = Extract<
+  TExecutionJournalRecord,
+  { kind: 'model-response' | 'model-cache-hit' }
+>;
+export type ModelChargeRecord = Extract<TExecutionJournalRecord, { kind: 'model-charge' }>;
+
+/** The ledger's money for a call's settled cost, rounded up to whole micro-USD by core already. */
+function moneyFromSettledCost(
+  cost: Extract<TProviderCallCost, { status: 'billed' | 'estimated' }>,
+): Money {
+  if (!Number.isSafeInteger(cost.amountMicroUsd) || cost.amountMicroUsd < 0)
+    throw new RuntimeParticipantError(
+      'invalid-response',
+      'A settled call cost must be a non-negative safe integer of micro-USD',
+    );
+  return { currency: 'USD', micros: String(cost.amountMicroUsd) };
+}
+
 /**
- * `identity`, when given, is this call's own `providerId`/`modelId` — required by the ledger for a
- * cache hit reported with no prior admission (nothing else fixed its identity), ignored otherwise.
- * Tokens are omitted entirely for `'unknown'`
- * provenance: an unverified count attached to an unverified report reads as more trustworthy than
- * it is.
+ * One report per settled call, read from the journal's own records so a recovered attempt reports
+ * the same amounts: tokens from the committed usage on the response, the charge from the call's
+ * `model-charge` record. A cost that is unknown states no charge, so the call keeps its bound.
+ * A cache hit carries its own identity, which the ledger requires when nothing admitted it.
+ * Tokens are omitted entirely for `'unknown'` provenance: an unverified count attached to an
+ * unverified report reads as more trustworthy than it is.
  */
 export function usageReport(
-  callId: string,
+  record: SettledModelRecord,
   outcome: UsageReport['outcome'],
-  response: TUniversalMessage,
-  identity?: { providerId: string; modelId: string },
   attempts = 1,
+  charge?: ModelChargeRecord,
 ): UsageReport {
-  const verified = readCommittedUsage(response);
+  const verified = readCommittedUsage(record.response);
   // One admission covers every attempt inside the call, and the usage a provider reports may
   // describe only the last of them, so a multi-attempt call keeps its bound until the host reconciles.
   const provenance: UsageProvenance =
@@ -66,12 +85,16 @@ export function usageReport(
         ? 'partial'
         : 'unknown';
   const tokens = provenance === 'unknown' ? undefined : usageTokens(verified);
+  const settled = charge?.cost;
   return {
-    callId,
+    callId: record.callId,
     outcome,
     provenance,
-    ...(identity ?? {}),
+    ...(record.kind === 'model-cache-hit'
+      ? { providerId: record.providerId, modelId: record.modelId }
+      : {}),
     ...(tokens ? { tokens } : {}),
+    ...(settled && settled.status !== 'unknown' ? { charge: moneyFromSettledCost(settled) } : {}),
     final: true,
   };
 }
@@ -112,6 +135,17 @@ export function freshEffectCallIds(): EffectCallIds {
 
 /** The paid effects a journal has admitted and not yet settled, by action id. */
 type StartedEffects = Map<string, { callId: string; tokens: number }>;
+
+/** What a metered journal holds between a record and the one that completes it. */
+interface Pending {
+  started: StartedEffects;
+  /** Answered calls waiting for their `model-charge`, which makes the call's report final. */
+  answers: Map<string, Extract<TExecutionJournalRecord, { kind: 'model-response' }>>;
+}
+
+function pendingState(): Pending {
+  return { started: new Map(), answers: new Map() };
+}
 
 /**
  * What the adapter knows when an admitted effect reaches its result. A money-only effect consumed no
@@ -175,7 +209,7 @@ async function meteredAppend(
   inner: { append(record: TExecutionJournalRecord): Promise<void> },
   services: TurnServices,
   enforcement: CallEnforcement | undefined,
-  started: StartedEffects,
+  pending: Pending,
   effectCalls: EffectCallIds,
 ): Promise<void> {
   if (enforcement && record.kind === 'managed-frame')
@@ -196,7 +230,7 @@ async function meteredAppend(
         // never starts. A denied approval writes no start record and so is never charged.
         const callId = await effectCalls.claim(record);
         await services.admitToolEffect({ callId, toolName: record.toolName, tokens });
-        started.set(record.actionId, { callId, tokens });
+        pending.started.set(record.actionId, { callId, tokens });
       }
     });
     await inner.append(record);
@@ -224,30 +258,25 @@ async function meteredAppend(
   }
   if (record.kind === 'model-cache-hit') {
     await inner.append(record);
-    await services.recordUsage(
-      usageReport(record.callId, 'cache-hit', record.response, {
-        providerId: record.providerId,
-        modelId: record.modelId,
-      }),
-    );
+    await services.recordUsage(usageReport(record, 'cache-hit'));
     return;
   }
   await inner.append(record);
   if (record.kind === 'tool-result') {
-    const effect = started.get(record.actionId);
+    const effect = pending.started.get(record.actionId);
     if (effect)
       await services.recordUsage(
         effectReport(effect.callId, effect.tokens, record.result.success === true),
       );
   } else if (record.kind === 'model-response') {
+    // The call's cost is not final yet: its report waits for the charge record that follows.
+    pending.answers.set(record.callId, record);
+  } else if (record.kind === 'model-charge') {
+    const answer = pending.answers.get(record.callId);
+    if (!answer) return;
+    pending.answers.delete(record.callId);
     await services.recordUsage(
-      usageReport(
-        record.callId,
-        'completed',
-        record.response,
-        undefined,
-        enforcement?.providerAttempts,
-      ),
+      usageReport(answer, 'completed', enforcement?.providerAttempts, record),
     );
   } else if (record.kind === 'model-failure') {
     await services.recordUsage({
@@ -266,7 +295,8 @@ async function meteredAppend(
  * writes itself, without going through either of this package's own wrappers.
  *
  * `services.admitModelCall` is awaited before a `model-request` record reaches `inner`, so a
- * rejected admission stops the call before it is ever dispatched. `model-response`/`model-failure`
+ * rejected admission stops the call before it is ever dispatched. `model-charge` (which follows a
+ * call's `model-response` once its cost is final) and `model-failure`
  * report `completed`/`failed` usage after the fact; `model-cache-hit` reports a `cache-hit` with no
  * admission, since serving one from cache costs nothing. Every other record kind passes through to
  * `inner` untouched. For a `Session`-backed, checkpoint-resumable journal use
@@ -283,10 +313,10 @@ export function meterJournal(
   enforcement?: RuntimeEnforcement,
 ): IExecutionJournal {
   const declared = enforcement && normalizeEnforcement(enforcement);
-  const started: StartedEffects = new Map();
+  const pending = pendingState();
   const effectCalls = freshEffectCallIds();
   return {
-    append: (record) => meteredAppend(record, inner, services, declared, started, effectCalls),
+    append: (record) => meteredAppend(record, inner, services, declared, pending, effectCalls),
   };
 }
 
@@ -302,9 +332,9 @@ export function meterRecoverableJournal(
   effectCalls: EffectCallIds = freshEffectCallIds(),
 ): IRecoverableExecutionJournal {
   const declared = enforcement && normalizeEnforcement(enforcement);
-  const started: StartedEffects = new Map();
+  const pending = pendingState();
   return {
-    append: (record) => meteredAppend(record, inner, services, declared, started, effectCalls),
+    append: (record) => meteredAppend(record, inner, services, declared, pending, effectCalls),
     read: (executionId) => inner.read(executionId),
   };
 }

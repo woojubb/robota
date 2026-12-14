@@ -96,7 +96,8 @@ only what the platform's `fsync` gives.
 This package implements neither a model/tool runtime nor a permission engine. It does not discover
 credentials, project files or storage locations, import a concrete provider, or prescribe media,
 persona, billing or user-interface policy. It does not guarantee exactly-once effects at external
-services. Pricing policy is the host's, and a recorded call count, token count, cost or reserved amount
+services. Pricing policy is the host's: the cost stored for a settled call is its decision given the record, including the
+charge the reporter attests, which it may use or ignore. A recorded call count, token count, cost or reserved amount
 reflects what a participant or selector reported or declared rather than a provider's eventual invoice
 amount. Money is an integer count of millionths of one named currency unit, and amounts in different
 currencies are never combined; a call a pricing policy could not price is counted as unpriced rather than as free.
