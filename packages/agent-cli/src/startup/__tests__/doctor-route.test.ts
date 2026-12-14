@@ -16,7 +16,7 @@ import { runPreparsedCliCommand } from '../preparsed-command-routing.js';
 import { createCapturingTerminal } from './test-terminal.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
-import type { IProviderAdditions } from '../../product/provider-definitions.js';
+import type { IProviderAdditions } from '../../product/provider-additions.js';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 const homes: string[] = [];

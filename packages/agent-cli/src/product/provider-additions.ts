@@ -1,0 +1,18 @@
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
+import type { TConfigEnvironment } from '@robota-sdk/product-config';
+import type { IProductJournalStorage } from './session-stores.js';
+
+/** What the product hands an entry's definition factory. */
+export interface IProductDefinitionInputs {
+  readonly environment: TConfigEnvironment;
+  /** Where a managed run restarts from; present only for a plain, persisted run. */
+  readonly sessionStorage?: IProductJournalStorage;
+}
+
+/** What an entry adds to the product's own provider set. */
+export interface IProviderAdditions {
+  /** Definitions the entry adds; the product's own set stays the product's and is not marked caller-supplied. */
+  readonly definitions: (inputs: IProductDefinitionInputs) => readonly TProviderDefinition[];
+  /** Environment variables those definitions are composed from; every child and restart environment carries them. */
+  readonly childEnvironment?: readonly string[];
+}

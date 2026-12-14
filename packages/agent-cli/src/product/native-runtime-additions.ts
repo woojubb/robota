@@ -2,7 +2,7 @@ import { createNativeRuntimeProviderDefinition } from '@robota-sdk/agent-provide
 
 import { NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV } from './command-environment.js';
 
-import type { IProviderAdditions } from './provider-definitions.js';
+import type { IProviderAdditions } from './provider-additions.js';
 
 /** The variable naming the install root of the local native runtime. */
 export const NATIVE_RUNTIME_ROOT_ENV = 'NATIVE_RUNTIME_ROOT';
