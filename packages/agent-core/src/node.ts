@@ -68,7 +68,11 @@ export {
   createProcessMarkers,
   createProcessMarkersInOpenDirectory,
 } from './utils/process-marker.js';
-export { removeDirectoryOnProcessExit, runProcessEndNow } from './utils/process-exit-removals.js';
+export {
+  endProcessGroupOnProcessExit,
+  removeDirectoryOnProcessExit,
+  runProcessEndNow,
+} from './utils/process-exit-removals.js';
 export type {
   IEnableOwnChildSessionsOptions,
   IExecFileInChildSessionOptions,
