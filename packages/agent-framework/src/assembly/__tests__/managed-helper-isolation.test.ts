@@ -1,15 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManagedHelperProviderError, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 
 import { createSession } from '../create-session.js';
 import { createModelPermissionClassifier } from '../model-permission-classifier.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
-import type {
-  IAIProvider,
-  IManagedRunProvider,
-  TExecutionJournalRecord,
-} from '@robota-sdk/agent-core';
+import type { IAIProvider, TExecutionJournalRecord } from '@robota-sdk/agent-core';
 import type { ICreateSessionOptions } from '../create-session-types.js';
 
 vi.mock('../model-permission-classifier.js', async (importOriginal) => {
@@ -52,21 +49,12 @@ function modelStep(name: string): IAIProvider {
   } as never;
 }
 
-function managed(isolated: boolean): IManagedRunProvider & { run: ReturnType<typeof vi.fn> } {
-  return {
-    kind: 'managed-run',
+function managed(isolated: boolean) {
+  const { provider, runs } = createScriptedManagedProvider([{ reply: 'managed answer' }], {
     name: 'managed',
-    version: 'test',
-    ...(isolated ? { isolatesHelperRequests: true as const } : {}),
-    validateConfig: () => true,
-    run: vi.fn(async () => ({
-      id: 'final',
-      role: 'assistant',
-      content: 'managed answer',
-      timestamp: new Date(),
-      state: 'complete',
-    })),
-  } as never;
+    ...(isolated && { isolatesHelperRequests: true as const }),
+  });
+  return Object.assign(provider, { runs });
 }
 
 function options(extra: Partial<ICreateSessionOptions>): ICreateSessionOptions {
@@ -102,7 +90,7 @@ describe('createSession with a managed provider', () => {
       status: 'completed',
       response: 'managed answer',
     });
-    expect(provider.run).toHaveBeenCalledOnce();
+    expect(provider.runs).toHaveLength(1);
   });
 
   it('refuses a managed helper provider with a typed error', async () => {
@@ -124,7 +112,7 @@ describe('createSession with a managed provider', () => {
     expect(classifierFactory).toHaveBeenCalledOnce();
     expect(classifierFactory.mock.calls[0]?.[0]).toBe(helper);
     expect(() => session.setPermissionMode('auto')).not.toThrow();
-    expect(provider.run).not.toHaveBeenCalled();
+    expect(provider.runs).toHaveLength(0);
   });
 
   it('refuses auto without an isolated classifier and names what to configure', async () => {

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ConversationAgent } from '../conversation-agent';
 import { createScriptedProvider } from '../../testing/scripted-provider';
+import { createScriptedManagedProvider } from '../../testing/scripted-managed-provider';
 import { FunctionTool } from '../../tool-registry';
 import { createProviderFromConfig } from '../../providers/provider-factory';
 import { findProviderDefinition } from '../../interfaces/provider-definition';
 import { AIProviders } from '../../managers/ai-provider-manager';
 import type {
-  IManagedRunProvider,
   IModelStepProvider,
   TDiscriminatedExecutionProvider,
   TExecutionProvider,
@@ -19,17 +19,9 @@ import type {
 } from '../../interfaces';
 
 function managedProvider() {
-  const run = vi.fn<IManagedRunProvider['run']>();
+  const { provider, runs } = createScriptedManagedProvider([], { name: 'managed-test' });
   const close = vi.fn(async () => {});
-  const provider: IManagedRunProvider = {
-    kind: 'managed-run',
-    name: 'managed-test',
-    version: 'test',
-    run,
-    close,
-    validateConfig: () => true,
-  };
-  return { provider, run, close };
+  return { provider: { ...provider, close }, runs, close };
 }
 
 describe('provider execution contract', () => {
@@ -256,7 +248,7 @@ describe('provider execution contract', () => {
   });
 
   it('registers a managed provider but refuses the turn before provider or tool effects', async () => {
-    const { provider, run, close } = managedProvider();
+    const { provider, runs, close } = managedProvider();
     const fromDefinition = createProviderFromConfig({ name: provider.name, model: 'test-model' }, [
       { type: provider.name, createProvider: () => provider },
     ]);
@@ -288,7 +280,7 @@ describe('provider execution contract', () => {
         }
       };
       await expect(streamed()).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
-      expect(run).not.toHaveBeenCalled();
+      expect(runs).toHaveLength(0);
       expect(execute).not.toHaveBeenCalled();
       expect(agent.getHistory()).toEqual(before);
     } finally {
@@ -298,7 +290,7 @@ describe('provider execution contract', () => {
   });
 
   it('keeps legacy one-step providers usable after switching from a managed provider', async () => {
-    const { provider, run } = managedProvider();
+    const { provider, runs } = managedProvider();
     const scripted = createScriptedProvider([{ text: 'model-step answer' }]);
     const definition: IProviderDefinition = {
       type: scripted.provider.name,
@@ -317,7 +309,7 @@ describe('provider execution contract', () => {
       await expect(agent.run('first')).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
       agent.swapDefaultProvider(stepProvider, 'test-model');
       await expect(agent.run('second')).resolves.toBe('model-step answer');
-      expect(run).not.toHaveBeenCalled();
+      expect(runs).toHaveLength(0);
       expect(scripted.requests).toHaveLength(1);
     } finally {
       await agent.destroy();

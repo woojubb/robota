@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { FunctionTool } from '@robota-sdk/agent-core';
-import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import { createScriptedManagedProvider, createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { InteractiveSession, WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { createPresetRegistry } from '../preset/index.js';
 import { describe, expect, expectTypeOf, it } from 'vitest';
@@ -53,15 +53,7 @@ function subagent(name: string): IAgentDefinition {
 describe('assembleProduct — capability fold', () => {
   it('assembles inferred heterogeneous and mixed provider registries', () => {
     const step = testProvider();
-    const managed: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed',
-      version: 'test',
-      run: async () => ({
-        id: 'final', role: 'assistant', content: 'done', state: 'complete', timestamp: new Date(),
-      }),
-      validateConfig: () => true,
-    };
+    const managed = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const heterogeneous = [
       { type: 'first', createProvider: () => ({ ...step, first: true }) },
       { type: 'second', createProvider: () => ({ ...step, second: true }) },
@@ -78,19 +70,7 @@ describe('assembleProduct — capability fold', () => {
   });
 
   it('does not silently replace an unavailable managed provider with a shell provider', () => {
-    const provider: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed',
-      version: 'test',
-      run: async () => ({
-        id: 'final',
-        role: 'assistant',
-        content: 'done',
-        state: 'complete',
-        timestamp: new Date(),
-      }),
-      validateConfig: () => true,
-    };
+    const provider = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const definition: IProviderDefinition<IManagedRunProvider> = {
       type: 'managed',
       createProvider: () => provider,
@@ -109,19 +89,7 @@ describe('assembleProduct — capability fold', () => {
   });
 
   it('passes a managed provider through to the session options', () => {
-    const provider: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed',
-      version: 'test',
-      run: async () => ({
-        id: 'final',
-        role: 'assistant',
-        content: 'done',
-        state: 'complete',
-        timestamp: new Date(),
-      }),
-      validateConfig: () => true,
-    };
+    const provider = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const product = assembleProduct({
       id: 'managed-product',
       providerDefinitions: [{ type: 'managed', createProvider: () => provider }],

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 
 import {
   describeModelFallback,
@@ -59,13 +60,7 @@ describe('resolveModelFallbackChain', () => {
   it('refuses a managed provider as a model-step fallback', () => {
     const managed: IProviderDefinition<IManagedRunProvider> = {
       type: 'managed',
-      createProvider: () => ({
-        kind: 'managed-run',
-        name: 'managed',
-        version: 'test',
-        run: async () => ({ id: 'final', role: 'assistant', content: 'done', state: 'complete', timestamp: new Date() }),
-        validateConfig: () => true,
-      }),
+      createProvider: () => createScriptedManagedProvider([], { name: 'managed' }).provider,
     };
     const chain = resolveModelFallbackChain(input(['managed'], {
       providerDefinitions: [...DEFINITIONS, managed],
