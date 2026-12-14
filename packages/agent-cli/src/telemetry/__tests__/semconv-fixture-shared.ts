@@ -40,7 +40,15 @@ export function richBatch(): ILivePromptTraceBatch {
 
 /** `richBatch` with no omitted provider child, so provider-derived totals are provable and exported. */
 export function completeBatch(): ILivePromptTraceBatch {
-  return { ...richBatch(), omittedChildren: { provider: 0, tool: 0, permission: 2 } };
+  const batch = richBatch();
+  return {
+    ...batch,
+    // The first call records the estimate its token counts cost at the published rates.
+    children: batch.children.map((child, index) => index === 0 && child.kind === 'provider'
+      ? { ...child, trace: { ...child.trace, estimatedCostUsd: (120 * 3 + 30 * 15) / 1_000_000 } }
+      : child),
+    omittedChildren: { provider: 0, tool: 0, permission: 2 },
+  };
 }
 
 export const FIXED_RESOURCE = {

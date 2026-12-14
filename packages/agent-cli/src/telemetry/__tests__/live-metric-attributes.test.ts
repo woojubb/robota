@@ -1,20 +1,8 @@
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { calculateModelCost, clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
+import { describe, expect, it } from 'vitest';
 import { projectLivePromptMetrics } from '../live-metric-otlp.js';
 import type { TLiveMetricAttribute } from '../live-metric-otlp.js';
 import { createConfiguredNodeOtlpLiveTelemetryPort } from '../live-trace-otlp.js';
-
-beforeAll(() => {
-  registerModelPrices({
-    id: 'gpt-4o',
-    inputPerMillion: 2.5,
-    outputPerMillion: 10,
-    cacheReadPerMillion: 1.25,
-    cacheWritePerMillion: 3,
-  });
-});
-afterAll(clearRegisteredModelPrices);
 
 const base: ILivePromptTraceBatch = {
   schemaVersion: 1,
@@ -27,6 +15,9 @@ const base: ILivePromptTraceBatch = {
   children: [],
   omittedChildren: { provider: 0, tool: 0, permission: 0 },
 };
+
+/** A recorded estimate a call carries; the projection exports it as given. */
+const RECORDED_COST = 0.00075;
 
 const window = {
   instanceId: 'test-instance',
@@ -51,6 +42,7 @@ function permission(decision: string, toolCallId: string): ILivePromptTraceBatch
 function provider(
   providerId: string | undefined, modelId: string | undefined,
   usageProvenance: 'complete' | 'partial' | 'absent' = 'complete',
+  estimatedCostUsd?: number,
 ): ILivePromptTraceBatch['children'][number] {
   return { kind: 'provider', trace: {
     traceId: base.root.traceId, parentSpanId: base.root.spanId, spanId: 'abcdef1234567890',
@@ -58,6 +50,7 @@ function provider(
     outcome: 'success', round: 1, disposition: 'invoked', usageProvenance,
     ...(providerId ? { providerId } : {}),
     ...(modelId ? { modelId } : {}),
+    ...(estimatedCostUsd !== undefined ? { estimatedCostUsd } : {}),
     ...(usageProvenance === 'complete' ? { promptTokens: 100, completionTokens: 50, totalTokens: 150 } : {}),
   } };
 }
@@ -76,7 +69,7 @@ describe('metric attribute opt-in — default output', () => {
       ...base,
       children: [
         tool('1111111111111111'),
-        provider('acme', 'gpt-4o'),
+        provider('acme', 'gpt-4o', 'complete', RECORDED_COST),
         permission('allowed', '1111111111111111'),
       ],
     };
@@ -138,7 +131,7 @@ describe('metric attribute opt-in — session', () => {
   });
 
   it('keeps the session id alongside the cost provenance label on the priced-cost datapoint', () => {
-    const batch: ILivePromptTraceBatch = { ...base, children: [provider('acme', 'gpt-4o')] };
+    const batch: ILivePromptTraceBatch = { ...base, children: [provider('acme', 'gpt-4o', 'complete', RECORDED_COST)] };
     const cost = metric(batch, 'agent.provider.estimated_cost_usd', attrs)!;
     expect(cost.dataPoints[0]!.attributes).toEqual({
       'agent.session.id': 'sess-42', 'agent.cost.provenance': 'price-table-calculated',
@@ -194,14 +187,14 @@ describe('metric attribute opt-in — provider/model grouping', () => {
 
   it('emits a priced estimated-cost datapoint per group and omits an unpriced group entirely', () => {
     const batch: ILivePromptTraceBatch = {
-      ...base, children: [provider('acme', 'gpt-4o'), provider('acme', 'unknown-model')],
+      ...base, children: [provider('acme', 'gpt-4o', 'complete', RECORDED_COST), provider('acme', 'unknown-model')],
     };
     const cost = metric(batch, 'agent.provider.estimated_cost_usd', new Set(['provider', 'model']))!;
     expect(cost.dataPoints).toHaveLength(1);
     expect(cost.dataPoints[0]!.attributes).toEqual({
       'agent.provider.id': 'acme', 'agent.model.id': 'gpt-4o', 'agent.cost.provenance': 'price-table-calculated',
     });
-    expect(cost.dataPoints[0]!.value).toBe(calculateModelCost('gpt-4o', 100, 50));
+    expect(cost.dataPoints[0]!.value).toBe(RECORDED_COST);
   });
 
   it('never repeats an attribute set within one metric and combines session with provider/model', () => {
