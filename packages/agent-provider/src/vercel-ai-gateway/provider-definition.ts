@@ -1,4 +1,4 @@
-import { readNativeWebSearchOption } from '@robota-sdk/agent-core';
+import { readNativeWebSearchOption, readStatedModelsOption } from '@robota-sdk/agent-core';
 
 import {
   DEFAULT_VERCEL_AI_GATEWAY_PROVIDER_API_KEY_REFERENCE,
@@ -67,12 +67,14 @@ export function createVercelAIGatewayProviderDefinition(): IProviderDefinition {
       }
       const parallelToolCalls = parseParallelToolCalls(config.options?.parallelToolCalls);
       const extraBody = parseExtraBody(config.options?.extraBody);
+      const models = readStatedModelsOption(VERCEL_AI_GATEWAY_PROVIDER_NAME, config.options);
       return new VercelAIGatewayProvider({
         apiKey: config.apiKey,
         baseURL: config.baseURL ?? DEFAULT_VERCEL_AI_GATEWAY_PROVIDER_BASE_URL,
         ...(config.timeout !== undefined && { timeout: config.timeout }),
         ...(parallelToolCalls !== undefined && { parallelToolCalls }),
         ...(extraBody !== undefined && { extraBody }),
+        ...(models !== undefined && { models }),
         defaultModel: config.model,
       });
     },

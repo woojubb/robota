@@ -36,6 +36,17 @@ it('states the launcher window for the launched model', () => {
   expect(provider.modelLimits?.('gateway/model-a')?.contextWindow).toBe(262_144);
 });
 
+it('states the launcher window to a gateway provider, whose models no table lists', () => {
+  const profile = providerFromLaunchEnvironment({
+    PERSONAL_AGENT_PROVIDER: 'vercel-ai-gateway',
+    PERSONAL_AGENT_MODEL: 'deepseek/deepseek-v4.1-flash',
+    PERSONAL_AGENT_API_KEY_ENV: 'AI_GATEWAY_API_KEY',
+    PERSONAL_AGENT_CONTEXT_WINDOW: '262144',
+  });
+  const provider = createProviderFromProfile(profile!, { AI_GATEWAY_API_KEY: 'fixture-key' });
+  expect(provider.modelLimits?.('deepseek/deepseek-v4.1-flash')?.contextWindow).toBe(262_144);
+});
+
 it('refuses a launcher window that is not a positive whole number', () => {
   for (const value of ['0', '-1', '1.5', 'large']) {
     expect(() =>
