@@ -28,6 +28,15 @@ function status(usedPercentage: number, sessionId = 'a'): TSessionStatus {
     effort: 'auto',
     context: context(usedPercentage),
     goal: null,
+    capabilities: {
+      modelRequests: true,
+      requestOptions: true,
+      replyStreaming: true,
+      compaction: true,
+      reconfiguration: true,
+      parkedApprovals: true,
+      continuation: 'history',
+    },
   };
 }
 

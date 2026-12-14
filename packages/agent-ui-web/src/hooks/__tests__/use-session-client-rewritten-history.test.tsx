@@ -25,6 +25,15 @@ function status(sessionName?: string): TSessionStatus {
       remainingPercentage: 99,
     },
     goal: null,
+    capabilities: {
+      modelRequests: true,
+      requestOptions: true,
+      replyStreaming: true,
+      compaction: true,
+      reconfiguration: true,
+      parkedApprovals: true,
+      continuation: 'history',
+    },
   };
 }
 

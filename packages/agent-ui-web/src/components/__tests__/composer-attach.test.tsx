@@ -58,6 +58,15 @@ function statusWithWorkspace(sessionId: string, path: string): TSessionStatus {
     effort: 'auto',
     context: { usedPercentage: 0, usedTokens: 0, maxTokens: 100, remainingPercentage: 100 },
     goal: null,
+    capabilities: {
+      modelRequests: true,
+      requestOptions: true,
+      replyStreaming: true,
+      compaction: true,
+      reconfiguration: true,
+      parkedApprovals: true,
+      continuation: 'history',
+    },
     workspace: { name: path.split('/').pop() ?? path, path },
   } as TSessionStatus;
 }

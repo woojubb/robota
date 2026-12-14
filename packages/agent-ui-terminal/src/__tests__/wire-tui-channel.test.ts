@@ -167,6 +167,15 @@ function status(overrides: Partial<ISessionStatusSnapshot> = {}): ISessionStatus
     effort: 'high',
     context: { usedTokens: 10, maxTokens: 100, usedPercentage: 10 } as never,
     goal: null,
+    capabilities: {
+      modelRequests: true,
+      requestOptions: true,
+      replyStreaming: true,
+      compaction: true,
+      reconfiguration: true,
+      parkedApprovals: true,
+      continuation: 'history',
+    },
     ...overrides,
   };
 }

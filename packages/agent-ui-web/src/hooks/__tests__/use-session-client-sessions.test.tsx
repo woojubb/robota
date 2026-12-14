@@ -94,6 +94,7 @@ function sessionStatus(sessionId: string, sessionName?: string): TServerMessage 
       effort: 'auto',
       context: { usedPercentage: 0, usedTokens: 0, maxTokens: 100, remainingPercentage: 100 },
       goal: null,
+      capabilities: { modelRequests: true, requestOptions: true, replyStreaming: true, compaction: true, reconfiguration: true, parkedApprovals: true, continuation: 'history' },
     },
   };
 }
