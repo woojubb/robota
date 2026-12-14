@@ -14,7 +14,12 @@ export type TProviderCallUsage =
 
 /** Why a call's cost is not a number. */
 export type TProviderCostUnknownReason =
-  'not-reported' | 'usage-incomplete' | 'no-rate' | 'unverified-endpoint' | 'charge-unavailable';
+  | 'not-reported'
+  | 'usage-incomplete'
+  | 'no-rate'
+  | 'unit-unpriced'
+  | 'unverified-endpoint'
+  | 'charge-unavailable';
 
 /**
  * The cost of one settled provider call. An amount is an integer count of micro-USD (millionths of

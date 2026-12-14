@@ -77,10 +77,23 @@ export class AnthropicUsageTracker {
           event.usage.cache_read_input_tokens,
         );
         if (cacheRead !== undefined) this.usage.cache_read_input_tokens = cacheRead;
+        const searches = largerCount(
+          this.usage.server_tool_use?.web_search_requests,
+          event.usage.server_tool_use?.web_search_requests,
+        );
+        if (searches !== undefined) {
+          this.usage.server_tool_use = { web_search_requests: searches };
+        }
         this.sawEnd = true;
       }
       this.stopReason = event.delta.stop_reason;
     }
+  }
+
+  /** The billable non-token units the stream showed: web searches the call made (web fetch is free). */
+  units(): Readonly<Record<string, number>> {
+    const searches = reportedCount(this.usage.server_tool_use?.web_search_requests);
+    return searches === undefined ? {} : { webSearch: searches };
   }
 
   /** What the stream showed: no usage key when it showed none; incomplete when it was cut short or missed an event. */

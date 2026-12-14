@@ -100,14 +100,31 @@ function readRates(
   return out;
 }
 
+function readUnitRates(
+  providerName: string,
+  path: string,
+  value: TUniversalValue | undefined,
+): Record<string, number> {
+  if (!isPlainObject(value)) return fail(providerName, path, 'must be an object');
+  const out: Record<string, number> = Object.create(null);
+  for (const [unit, rate] of Object.entries(value)) {
+    out[unit] = readRate(providerName, `${path}.${unit}`, rate);
+  }
+  return out;
+}
+
 function readPrice(
   providerName: string,
   path: string,
   value: TUniversalValue | undefined,
 ): IModelPrice {
   if (!isPlainObject(value)) return fail(providerName, path, 'must be an object');
-  const { longPrompt, ...rest } = value;
-  const price = readRates(providerName, path, rest, undefined) as unknown as IModelPrice;
+  const { longPrompt, unitRates, ...rest } = value;
+  const tokenPrice = readRates(providerName, path, rest, undefined) as unknown as IModelPrice;
+  const price: IModelPrice =
+    unitRates === undefined
+      ? tokenPrice
+      : { ...tokenPrice, unitRates: readUnitRates(providerName, `${path}.unitRates`, unitRates) };
   if (longPrompt === undefined) return price;
   const tier = readRates(providerName, `${path}.longPrompt`, longPrompt, 'aboveInputTokens');
   if (tier['aboveInputTokens'] === undefined) {

@@ -60,6 +60,7 @@ export interface IOpenAIResponsesChatOptions {
   estimateCost: (
     model: string | undefined,
     usage: IProviderCallStatement['usage'],
+    units?: Readonly<Record<string, number>>,
   ) => TProviderCallCost;
 }
 
@@ -120,6 +121,7 @@ export async function chatWithOpenAIResponsesApi(
       response.model ?? requestParams.model,
       readResponsesWireUsage(response.usage),
       readOpenAICompatibleRequestId(response),
+      webSearchUnits(reply),
     );
     return reply;
   } catch (error) {
@@ -195,11 +197,23 @@ async function chatWithOpenAIResponsesStreamingAssembly(
         answeredModel = model;
       },
     });
-    stateCall(input, answeredModel ?? requestParams.model, wireUsage, providerRequestId);
+    stateCall(
+      input,
+      answeredModel ?? requestParams.model,
+      wireUsage,
+      providerRequestId,
+      webSearchUnits(assembled),
+    );
     return assembled;
   } catch (error) {
     throw toProviderError(error, 'openai', 'OpenAI responses stream failed');
   }
+}
+
+/** The hosted searches the reply made, as the reply's own accounting counts them. */
+function webSearchUnits(reply: TUniversalMessage): Readonly<Record<string, number>> {
+  const calls = reply.metadata?.['openaiWebSearchCalls'];
+  return typeof calls === 'number' ? { webSearchCall: calls } : {};
 }
 
 function stateCall(
@@ -207,10 +221,11 @@ function stateCall(
   model: string,
   usage: IProviderCallStatement['usage'],
   requestId: string | undefined,
+  units: Readonly<Record<string, number>>,
 ): void {
   input.onSettlement?.({
     ...(usage !== undefined && { usage }),
-    cost: input.estimateCost(model, usage),
+    cost: input.estimateCost(model, usage, units),
     ...(requestId !== undefined && { requestId }),
   });
 }

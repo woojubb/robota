@@ -31,6 +31,8 @@ export interface IAnthropicUsage {
   output_tokens: number;
   cache_creation_input_tokens?: number | null;
   cache_read_input_tokens?: number | null;
+  /** Hosted tool requests the call made; only the web search count is billed per request. */
+  server_tool_use?: { web_search_requests?: number | null } | null;
 }
 
 // Request Types

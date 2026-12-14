@@ -25,6 +25,12 @@ export interface IModelRates {
 }
 
 export interface IModelPrice extends IModelRates {
+  /**
+   * USD per billable unit that is not a token (a hosted search, say), keyed by the adapter's own unit
+   * name. A unit with no rate here is one the vendor's list price does not state: a call that used it
+   * has no estimate.
+   */
+  unitRates?: Readonly<Record<string, number>>;
   /** Rates for a request whose whole prompt (cache reads and writes included) exceeds `aboveInputTokens`. */
   longPrompt?: IModelRates & { aboveInputTokens: number };
 }
@@ -206,6 +212,31 @@ function usableRates(rates: IModelRates): boolean {
 }
 
 /**
+ * The micro-USD the observed units add up to, or the reason there is no such amount: a count that is
+ * not a whole number >= 0 is not evidence (`usage-incomplete`), and a unit with a count above zero
+ * but no usable rate in the price cannot be priced (`unit-unpriced`). A unit counted zero costs
+ * nothing and needs no rate.
+ */
+function unitMicroUsd(
+  price: IModelPrice,
+  units: Readonly<Record<string, number>> | undefined,
+): number | 'usage-incomplete' | 'unit-unpriced' {
+  const observed = Object.entries(units ?? {});
+  if (observed.some(([, count]) => !isTokenCount(count))) return 'usage-incomplete';
+  let microUsd = 0;
+  for (const [unit, count] of observed) {
+    if (count === 0) continue;
+    const rate = Object.prototype.hasOwnProperty.call(price.unitRates ?? {}, unit)
+      ? price.unitRates?.[unit]
+      : undefined;
+    if (typeof rate !== 'number' || !Number.isFinite(rate) || rate < 0) return 'unit-unpriced';
+    // A rate is USD per unit, so times 1e6 it is micro-USD per unit.
+    microUsd += count * rate * 1_000_000;
+  }
+  return microUsd;
+}
+
+/**
  * The estimated cost of one call from a list price and its complete usage, in micro-USD rounded up
  * once. Cache reads and writes bill at their rates (the input rate when the price declares none)
  * and the rest of the prompt at the input rate; a price with a long-prompt tier uses the tier's
@@ -213,10 +244,17 @@ function usableRates(rates: IModelRates): boolean {
  * a rate is USD per million tokens, tokens times rate is already micro-USD; the one rounding is
  * applied to that sum. Without a price the cost is unknown (`no-rate`), as it is for a price with an
  * unusable rate; without complete usage it is unknown (`usage-incomplete`).
+ *
+ * `units` are the counts of billable things that are not tokens, by the adapter's unit name. Each
+ * unit counted above zero adds its count times its rate to the same sum, and the estimate exists only
+ * when every such unit has a usable rate: a unit the price does not rate leaves the cost unknown
+ * (`unit-unpriced`) rather than silently free. A count that is not a whole number >= 0 leaves it
+ * unknown (`usage-incomplete`), never dropped.
  */
 export function estimateCallCost(
   price: IModelPrice | undefined,
   usage: TProviderCallUsage,
+  units?: Readonly<Record<string, number>>,
 ): TProviderCallCost {
   if (
     price === undefined ||
@@ -226,6 +264,8 @@ export function estimateCallCost(
     return { status: 'unknown', reason: 'no-rate' };
   }
   if (usage.provenance !== 'complete') return { status: 'unknown', reason: 'usage-incomplete' };
+  const unitCost = unitMicroUsd(price, units);
+  if (typeof unitCost === 'string') return { status: 'unknown', reason: unitCost };
   const read = usage.cacheReadTokens ?? 0;
   const write = usage.cacheWriteTokens ?? 0;
   const rates: IModelRates =
@@ -236,7 +276,8 @@ export function estimateCallCost(
     (usage.promptTokens - read - write) * rates.inputPerMillion +
     read * (rates.cacheReadPerMillion ?? rates.inputPerMillion) +
     write * (rates.cacheWritePerMillion ?? rates.inputPerMillion) +
-    usage.completionTokens * rates.outputPerMillion;
+    usage.completionTokens * rates.outputPerMillion +
+    unitCost;
   const amountMicroUsd = roundUpOnce(microUsd);
   if (!isMicroUsdAmount(amountMicroUsd)) return { status: 'unknown', reason: 'no-rate' };
   return { status: 'estimated', amountMicroUsd };

@@ -110,6 +110,7 @@ const UNKNOWN_REASONS: ReadonlySet<string> = new Set<TProviderCostUnknownReason>
   'not-reported',
   'usage-incomplete',
   'no-rate',
+  'unit-unpriced',
   'unverified-endpoint',
   'charge-unavailable',
 ]);

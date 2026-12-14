@@ -25,6 +25,8 @@ export function anthropicRequestOptions(
 /** What the endpoint showed about one answered call, for the provider to state. */
 export interface IAnthropicCallEvidence {
   usage: TStatedUsage | undefined;
+  /** Counts of billable things that are not tokens, by unit name. */
+  units: Readonly<Record<string, number>>;
   requestId: string | undefined;
 }
 
@@ -75,6 +77,7 @@ export async function streamAndAssemble(
   const tracker = new AnthropicUsageTracker();
   const evidence = (aborted: boolean): IAnthropicCallEvidence => ({
     usage: tracker.stated(aborted),
+    units: tracker.units(),
     requestId,
   });
 

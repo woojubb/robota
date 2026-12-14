@@ -1,19 +1,40 @@
 import { projectVendorModels } from '../model-rows.js';
 
 import type { IModelRow, IVendorModels } from '../model-rows.js';
-import type { IModelEffortCapability, IModelLimits, IModelPrice } from '@robota-sdk/agent-core';
+import type {
+  IModelEffortCapability,
+  IModelLimits,
+  IModelPrice,
+  IModelRates,
+} from '@robota-sdk/agent-core';
 
 const MILLION_TOKENS: IModelLimits = { contextWindow: 1_000_000, maxOutput: 128_000 };
 const STANDARD_WINDOW: IModelLimits = { contextWindow: 200_000, maxOutput: 64_000 };
 
 /** List prices, USD per million tokens; the cache write rate is the 5-minute-TTL rate this adapter's markers use. */
+function rates(
+  inputPerMillion: number,
+  cacheWritePerMillion: number,
+  cacheReadPerMillion: number,
+  outputPerMillion: number,
+): IModelRates {
+  return { inputPerMillion, outputPerMillion, cacheReadPerMillion, cacheWritePerMillion };
+}
+
+/**
+ * A model's price: its token rates plus the per-search rate, which is the same on every model (search
+ * results bill as input tokens, which usage already counts). Web fetch is free.
+ */
 function price(
   inputPerMillion: number,
   cacheWritePerMillion: number,
   cacheReadPerMillion: number,
   outputPerMillion: number,
 ): IModelPrice {
-  return { inputPerMillion, outputPerMillion, cacheReadPerMillion, cacheWritePerMillion };
+  return {
+    ...rates(inputPerMillion, cacheWritePerMillion, cacheReadPerMillion, outputPerMillion),
+    unitRates: { webSearch: 0.01 },
+  };
 }
 
 const STANDARD_OPUS_PRICE = price(5, 6.25, 0.5, 25);
@@ -55,7 +76,7 @@ const ROWS: Readonly<Record<string, IModelRow>> = {
     limits: MILLION_TOKENS,
     price: {
       ...price(0.1, 0.125, 0.01, 0.5),
-      longPrompt: { aboveInputTokens: 100_000, ...price(0.5, 0.625, 0.05, 2.5) },
+      longPrompt: { aboveInputTokens: 100_000, ...rates(0.5, 0.625, 0.05, 2.5) },
     },
     effort: UP_TO_XHIGH_MAX_MEDIUM,
   },
