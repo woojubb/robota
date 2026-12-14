@@ -2448,7 +2448,7 @@ export class InteractiveSession
       this.currentExecutionJournal(),
       this.assertManagedRestartWriter,
     );
-    session.invalidateManagedContinuation();
+    session.endManagedContinuation('workspace-rewound');
   }
 
   /** The durable journal of this session's own executions, when the host supplied a store. */

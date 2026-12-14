@@ -25,7 +25,7 @@ const setup = (
   createManagedRunHarness(script, {
     plugins,
     violation,
-    continuation: 'live-process',
+    continuation: 'live',
     contextMaxTokens,
   });
 
@@ -445,7 +445,7 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
         { interrupt: { id: 'partial-1', content: 'half an answ' } },
       ],
       {
-        continuation: 'live-process',
+        continuation: 'live',
         onEffect: (value) => {
           if (value === 2) f.abort.abort();
         },
@@ -509,7 +509,7 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
   it('refuses a cut-off reply that reuses a committed message identity', async () => {
     const f = createManagedRunHarness([() => f.abort.abort(), cutOff], {
       violation: 'reused-message-identity',
-      continuation: 'live-process',
+      continuation: 'live',
       earlier: [
         {
           id: 'earlier-reply',

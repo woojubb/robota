@@ -5,9 +5,12 @@
  */
 
 import type {
+  IManagedConnectionBinding,
+  IManagedRestartPosition,
   IManagedRunProvider,
   IManagedTurnHost,
   IManagedTurnInput,
+  TManagedContinuation,
   TManagedPreparation,
   TManagedToolBatch,
   TManagedTurnEvent,
@@ -42,18 +45,18 @@ export type TManagedStep =
 /** One scripted step that runs the native turn itself. */
 export type TManagedRunStep = Extract<TManagedStep, (...args: never[]) => unknown>;
 
-export interface IScriptedManagedProviderOptions extends Partial<
-  Pick<
-    IManagedRunProvider,
-    | 'continuation'
-    | 'restartFromCheckpoint'
-    | 'captureRestartPosition'
-    | 'isolatesHelperRequests'
-    | 'version'
-  >
-> {
+export interface IScriptedManagedProviderOptions {
   /** Defaults to `scripted-managed-provider`. */
   name?: string;
+  version?: string;
+  /** How a later turn continues: defaults to `fresh`. */
+  continuation?: TManagedContinuation['mode'];
+  /** The position a `restartable` provider proves for a committed binding; defaults to none. */
+  position?: (committed: IManagedConnectionBinding) => IManagedRestartPosition | undefined;
+  /** Defaults to false. */
+  isolatesHelperRequests?: boolean;
+  /** Defaults to 0. */
+  stopWithinMs?: number;
   violation?: TManagedViolation;
   /**
    * Runs inside the preparation, before it answers. A returned preparation is the answer, so a test
@@ -71,6 +74,10 @@ export interface IScriptedManagedProvider {
   runs: IManagedTurnInput[];
   /** How many prepared turns went on to run. */
   started: () => number;
+  /** The connection ids the host released, in order. */
+  released: string[];
+  /** The bindings whose position the host sealed, in order. */
+  sealed: IManagedConnectionBinding[];
 }
 
 /** A complete assistant frame whose calls (`[callId, value?]`) go to one fixture tool. */
@@ -155,8 +162,26 @@ export function createScriptedManagedProvider(
   script: readonly TManagedStep[] = [],
   options: IScriptedManagedProviderOptions = {},
 ): IScriptedManagedProvider {
-  const { name = 'scripted-managed-provider', violation, preparing, ...declared } = options;
+  const {
+    name = 'scripted-managed-provider',
+    version = 'test',
+    continuation: mode = 'fresh',
+    position = () => undefined,
+    isolatesHelperRequests = false,
+    stopWithinMs = 0,
+    violation,
+    preparing,
+  } = options;
   const runs: IManagedTurnInput[] = [];
+  const released: string[] = [];
+  const sealed: IManagedConnectionBinding[] = [];
+  const release = (connectionId: string) => void released.push(connectionId);
+  const continuation: TManagedContinuation =
+    mode === 'fresh'
+      ? { mode }
+      : mode === 'live'
+        ? { mode, release }
+        : { mode, release, position, sealed: (committed) => void sealed.push(committed) };
   let started = 0;
   const performs = async (
     input: IManagedTurnInput,
@@ -197,9 +222,10 @@ export function createScriptedManagedProvider(
   const provider: IManagedRunProvider = {
     kind: 'managed-run',
     name,
-    version: 'test',
-    // A capability the caller left undefined stays absent, as it is on a provider that lacks it.
-    ...Object.fromEntries(Object.entries(declared).filter(([, value]) => value !== undefined)),
+    version,
+    continuation,
+    isolatesHelperRequests,
+    stopWithinMs,
     async prepare(input, signal) {
       runs.push(input);
       const answer = await preparing?.(input, signal);
@@ -214,6 +240,7 @@ export function createScriptedManagedProvider(
         },
       };
     },
+    close: async () => {},
   };
-  return { provider, runs, started: () => started };
+  return { provider, runs, started: () => started, released, sealed };
 }

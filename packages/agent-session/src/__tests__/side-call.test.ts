@@ -209,6 +209,7 @@ describe('Session side calls', () => {
       kind: 'managed-run',
       name: 'native',
       version: '1',
+      continuation: { mode: 'fresh' },
       run: vi.fn(),
       validateConfig: () => true,
     };

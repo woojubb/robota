@@ -126,7 +126,7 @@ async function rejectsOnlyBeforeAnyFrame(violation?: TManagedViolation): Promise
     const messageId = 'native-rejection';
     const f = createManagedRunHarness(
       [{ end: { kind: 'rejected', messageId, failure: { status } } }],
-      { violation, continuation: 'live-process' },
+      { violation, continuation: 'live' },
     );
     const result = await f.execute();
     const message = `The model service rejected the request (HTTP ${status}).`;

@@ -117,6 +117,7 @@ describe('ConversationAgent.sideCall', () => {
       kind: 'managed-run',
       name: 'native',
       version: '1',
+      continuation: { mode: 'fresh' },
       run: async () => {
         throw new Error('not reached');
       },

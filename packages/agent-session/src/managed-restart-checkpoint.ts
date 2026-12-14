@@ -328,7 +328,10 @@ export async function createManagedRestartCheckpoint(input: {
   const { executionId, message, outcome } = settled;
   if (outcome === 'interrupted' && (settledActions.length !== 0 || frameIds.length !== 0))
     return undefined;
-  const captured = provider.captureRestartPosition?.(structuredClone(binding));
+  const captured =
+    provider.continuation.mode === 'restartable'
+      ? provider.continuation.position(structuredClone(binding))
+      : undefined;
   if (
     !position(captured, outcome) ||
     (outcome === 'settled-failure' && captured.nativeMessageId !== message.id) ||

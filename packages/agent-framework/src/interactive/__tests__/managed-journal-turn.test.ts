@@ -73,9 +73,8 @@ function managedProvider(
       name: 'managed-fixture',
       version: 'fixture',
       ...(options.restart && {
-        continuation: 'live-process' as const,
-        restartFromCheckpoint: true as const,
-        captureRestartPosition: (binding: IManagedConnectionBinding) => ({
+        continuation: 'restartable' as const,
+        position: (binding: IManagedConnectionBinding) => ({
           nativeSessionId: 'native-conversation',
           nativeMessageId: `native-frame-${binding.revision}`,
         }),
@@ -360,7 +359,8 @@ describe('InteractiveSession managed restart', () => {
       resumeSessionId: id,
     });
     await expect((await restored.submit('must not replay')).completed).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'restart-unavailable',
     });
     expect(next.provider.prepare).not.toHaveBeenCalled();
   });
@@ -406,7 +406,8 @@ describe('InteractiveSession managed restart', () => {
         additionalTools: change === 'tool projection' ? [] : [next.tool],
       });
       await expect((await restored.submit('must not attach')).completed).rejects.toMatchObject({
-        code: 'EXECUTION_RECOVERY_REQUIRED',
+        code: 'MANAGED_CONTINUATION_ENDED',
+        ended: 'restart-unavailable',
       });
       expect(next.provider.prepare).not.toHaveBeenCalled();
       expect(journals().forSession(id).managedRestart?.checkpointOf(execution)).toBeDefined();
@@ -480,7 +481,8 @@ describe('InteractiveSession managed restart', () => {
       resumeSessionId: id,
     });
     await expect((await restored.submit('must not attach')).completed).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'restart-unavailable',
     });
     expect(next.provider.prepare).not.toHaveBeenCalled();
   });
@@ -497,7 +499,7 @@ describe('InteractiveSession code rewind and the managed continuation', () => {
       for (const outcome of ['finishes', 'fails'] as const) {
         const session = interactive(managedProvider().provider, { executionJournals: journals() });
         await session.abandonUnresolvedExecutions();
-        const invalidate = vi.spyOn(session.owner(), 'invalidateManagedContinuation');
+        const invalidate = vi.spyOn(session.owner(), 'endManagedContinuation');
         const fixture = checkpointStore({});
         const mutate = vi.fn(async (...args: [string, string]) => {
           expect(invalidate).toHaveBeenCalledOnce();
@@ -515,7 +517,7 @@ describe('InteractiveSession code rewind and the managed continuation', () => {
   it('switchCheckpointBranch ends the continuation before the store switches', async () => {
     const session = interactive(managedProvider().provider, { executionJournals: journals() });
     await session.abandonUnresolvedExecutions();
-    const invalidate = vi.spyOn(session.owner(), 'invalidateManagedContinuation');
+    const invalidate = vi.spyOn(session.owner(), 'endManagedContinuation');
     const switchToCheckpoint = vi.fn(() => expect(invalidate).toHaveBeenCalledOnce());
     session.tracker().setEditCheckpointStore(checkpointStore({ switchToCheckpoint }));
     session.switchCheckpointBranch('c');

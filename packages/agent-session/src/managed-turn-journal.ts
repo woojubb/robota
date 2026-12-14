@@ -149,7 +149,7 @@ export async function abandonUnresolvedExecutions(
     await journal.seal(executionId, { reason: 'abandoned', note: ABANDON_NOTE });
   if (pending) session.abandonPendingExecution(pending.executionId);
   session.releaseUnresolvedExecutions();
-  session.invalidateManagedContinuation();
+  session.endManagedContinuation('turn-unattested');
   const ids = [...executionIds];
   return {
     executionIds: ids,
