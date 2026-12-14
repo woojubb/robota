@@ -92,6 +92,9 @@ describe('provider call observation', () => {
     expect(observed({ status: 'unknown', reason: 'charge-unavailable' })).toMatchObject({
       cost: { status: 'unknown', reason: 'charge-unavailable' },
     });
+    expect(observed({ status: 'unknown', reason: 'unit-unpriced' })).toMatchObject({
+      cost: { status: 'unknown', reason: 'unit-unpriced' },
+    });
     expect(observed(undefined)).toMatchObject({
       usage: { provenance: 'complete' },
       cost: { status: 'unknown', reason: 'not-reported' },

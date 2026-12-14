@@ -72,6 +72,7 @@ export function collectWebSearchUsage(
   const usage = createEmptyWebSearchUsage();
   for (const item of output) {
     if (isWebSearchCallItem(item)) {
+      // Search actions are the billed tool calls; page reads are not.
       if (item.action?.type === undefined || item.action.type === 'search') {
         usage.calls += 1;
       }

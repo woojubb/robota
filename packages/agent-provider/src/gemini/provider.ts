@@ -220,7 +220,7 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
   private state(options: IChatOptions | undefined, wire: IGeminiCallWire): void {
     options?.onSettlement?.({
       ...(wire.usage !== undefined && { usage: wire.usage }),
-      cost: this.estimatedCost(wire.model, wire.usage),
+      cost: this.estimatedCost(wire.model, wire.usage, wire.units),
       ...(wire.requestId !== undefined && { requestId: wire.requestId }),
     });
   }

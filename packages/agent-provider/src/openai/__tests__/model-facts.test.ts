@@ -22,6 +22,7 @@ describe('OpenAI model facts', () => {
       inputPerMillion: 2.5,
       outputPerMillion: 10,
       cacheReadPerMillion: 1.25,
+      unitRates: { webSearchCall: 0.01 },
     });
     for (const [snapshot, row] of [
       ['gpt-4o-2024-11-20', 'gpt-4o'],

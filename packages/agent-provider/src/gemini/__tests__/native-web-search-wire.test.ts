@@ -11,6 +11,7 @@ import { createGeminiProviderDefinition } from '../provider-definition';
 import type {
   IAssistantMessage,
   IChatOptions,
+  IProviderCallStatement,
   IToolResult,
   IToolSchema,
   TUniversalMessage,
@@ -230,6 +231,46 @@ const GROUNDING = {
   ],
   searchEntryPoint: { renderedContent: '<div>suggestions</div>' },
 };
+
+describe('search cost on the call statement', () => {
+  /** The cost the one statement of a completed call and of a streamed call states. */
+  async function costs(target: GeminiProvider): Promise<unknown[]> {
+    const states: IProviderCallStatement[] = [];
+    const record = (statement: IProviderCallStatement): void => void states.push(statement);
+    await target.chat([message], { onSettlement: record });
+    for await (const frame of target.chatStream([message], { onSettlement: record })) {
+      expect(frame).toBeDefined();
+    }
+    return states.map((statement) => statement.cost);
+  }
+
+  const searched = (): void => {
+    replies.push([reply([{ text: 'Node 24 ships V8 13.' }], GROUNDING)]);
+    replies.push([reply([{ text: 'Node 24 ships V8 13.' }], GROUNDING)]);
+  };
+
+  it('is unknown, not estimated, for a reply that searched: the billed count is not reported', async () => {
+    searched();
+    const unknown = { status: 'unknown', reason: 'unit-unpriced' };
+    expect(await costs(provider())).toEqual([unknown, unknown]);
+  });
+
+  it('is unknown for a grounded reply that lists no query, or only a search tool call', async () => {
+    const chunksOnly = { groundingChunks: [{ web: { uri: 'https://a.example', title: 'a' } }] };
+    replies.push([reply([{ text: 'a' }], chunksOnly)], [reply([{ text: 'a' }], chunksOnly)]);
+    const unknown = { status: 'unknown', reason: 'unit-unpriced' };
+    expect(await costs(provider())).toEqual([unknown, unknown]);
+    const toolCall = { toolCall: { toolType: 'GOOGLE_SEARCH_WEB', args: {} } };
+    replies.push([reply([toolCall, { text: 'a' }])], [reply([toolCall, { text: 'a' }])]);
+    expect(await costs(provider())).toEqual([unknown, unknown]);
+  });
+
+  it('prices a reply that did not search as before', async () => {
+    replies.push([reply([{ text: 'plain' }])], [reply([{ text: 'plain' }])]);
+    const expected = { status: 'estimated', amountMicroUsd: 4 };
+    expect(await costs(provider())).toEqual([expected, expected]);
+  });
+});
 
 describe('search accounting on the result', () => {
   it('reports queries, citations and suggestions from a whole reply', async () => {

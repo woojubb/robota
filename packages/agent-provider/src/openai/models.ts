@@ -12,12 +12,24 @@ function price(
   return { inputPerMillion, outputPerMillion, cacheReadPerMillion };
 }
 
+/** A model whose hosted web search bills per call, search content tokens at the model's own rates. */
+function priceWithSearch(
+  inputPerMillion: number,
+  cacheReadPerMillion: number,
+  outputPerMillion: number,
+): IModelPrice {
+  return {
+    ...price(inputPerMillion, cacheReadPerMillion, outputPerMillion),
+    unitRates: { webSearchCall: 0.01 },
+  };
+}
+
 const ROWS: Readonly<Record<string, IModelRow>> = {
   'gpt-5.1': {
     displayName: 'GPT-5.1',
     lifecycle: 'deprecated',
     limits: { contextWindow: 400_000, maxOutput: 128_000 },
-    price: price(1.25, 0.125, 10),
+    price: priceWithSearch(1.25, 0.125, 10),
     // The adapter deliberately declares no prefix or vendor-wide fallback: a model with no row stays
     // `not-applied` until its documented controls and default are added here.
     effort: {
@@ -30,24 +42,27 @@ const ROWS: Readonly<Record<string, IModelRow>> = {
     displayName: 'GPT-4.1',
     lifecycle: 'deprecated',
     limits: { contextWindow: 1_047_576, maxOutput: 32_768 },
-    price: price(2, 0.5, 8),
+    price: priceWithSearch(2, 0.5, 8),
   },
   'gpt-4.1-mini': {
     displayName: 'GPT-4.1 mini',
     lifecycle: 'deprecated',
     limits: { contextWindow: 1_047_576, maxOutput: 32_768 },
+    // No search rate: search content bills as a fixed block of input tokens per call that the usage
+    // may not include, so a call that searched has no estimate.
     price: price(0.4, 0.1, 1.6),
   },
   'gpt-4o': {
     displayName: 'GPT-4o',
     lifecycle: 'deprecated',
     limits: { contextWindow: 128_000, maxOutput: 16_384 },
-    price: price(2.5, 1.25, 10),
+    price: priceWithSearch(2.5, 1.25, 10),
   },
   'gpt-4o-mini': {
     displayName: 'GPT-4o mini',
     lifecycle: 'deprecated',
     limits: { contextWindow: 128_000, maxOutput: 16_384 },
+    // No search rate, as for gpt-4.1-mini: a call that searched has no estimate.
     price: price(0.15, 0.075, 0.6),
   },
   // Shut down on the vendor's API: its facts stay answerable for old usage records.

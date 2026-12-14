@@ -19,7 +19,10 @@ function thinkingLevels(
   };
 }
 
-/** Paid-tier list prices for text, image and video input, USD per million tokens; explicit-cache storage is billed per hour, so it is not a price here. */
+/**
+ * Paid-tier list prices for text, image and video input, USD per million tokens; explicit-cache storage is billed per hour, so it is not a price here.
+ * No per-search rate is stated: the reply does not report the billed search count (uncited queries are billed too), so a call that searched has no estimate.
+ */
 function price(
   inputPerMillion: number,
   cacheReadPerMillion: number,

@@ -145,7 +145,7 @@ export class OpenAIProvider extends AbstractAIProvider {
         requestHeaders: this.traceRequestHeaders(resolvedOptions),
         replayOwner: this.replayOwner,
         onSettlement: resolvedOptions?.onSettlement,
-        estimateCost: (model, usage) => this.estimatedCost(model, usage),
+        estimateCost: (model, usage, units) => this.estimatedCost(model, usage, units),
       });
       this.publishModelEffortOutcome(resolvedOptions);
       return response;
@@ -222,7 +222,7 @@ export class OpenAIProvider extends AbstractAIProvider {
         requestHeaders: this.traceRequestHeaders(resolvedOptions),
         replayOwner: this.replayOwner,
         onSettlement: resolvedOptions?.onSettlement,
-        estimateCost: (model, usage) => this.estimatedCost(model, usage),
+        estimateCost: (model, usage, units) => this.estimatedCost(model, usage, units),
       });
       this.publishModelEffortOutcome(resolvedOptions);
       return;
