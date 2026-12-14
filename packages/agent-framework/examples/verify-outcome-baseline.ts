@@ -50,6 +50,7 @@ try {
       );
       const runtime = createAgentRuntime({ host: testHost, cwd, provider: script.provider });
       const run = createSessionRunFn(runtime, {
+        model: 'outcome-baseline-scripted',
         permissionMode: 'acceptEdits',
         bare: true,
         allowedTools: ['Write'],

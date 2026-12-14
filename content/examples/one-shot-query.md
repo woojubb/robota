@@ -60,7 +60,7 @@ const response = await query('Refactor the error handling in src/utils.ts and ru
 - `permissionMode` defaults to `default`. With no `permissionHandler`, a tool call that would ask for
   approval is denied, unless the tool is in `allowedTools`. `deniedTools` are never offered to the
   model. See the [permissions guide](../guide/permissions-and-hooks.md) for what each mode allows.
-- `model` picks the model; pass it with any provider other than Anthropic.
+- `model` picks the model; pass it with every provider, since the framework has no default model.
 - Calls run one at a time and each resolves with its own reply. `query.shutdown()` ends the session;
   a call still running or waiting rejects, and so does every later one.
 - Without a `projectAccess` decision the session runs Restricted: its tools still work inside `cwd`,
