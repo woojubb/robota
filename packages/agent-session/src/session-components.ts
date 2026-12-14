@@ -11,6 +11,7 @@ import type {
   IEventService,
   IToolWithEventService,
   TPermissionMode,
+  TSideCall,
 } from '@robota-sdk/agent-core';
 
 export function buildPermissionEnforcer(
@@ -19,6 +20,7 @@ export function buildPermissionEnforcer(
   cwd: string,
   getPermissionMode: () => TPermissionMode,
   transcriptPath: string | undefined,
+  sideCall: TSideCall,
 ): PermissionEnforcer {
   return new PermissionEnforcer({
     pathProtection: options.pathProtection,
@@ -41,7 +43,7 @@ export function buildPermissionEnforcer(
     permissionHandler: options.permissionHandler,
     ...(options.commandSandbox !== undefined ? { commandSandbox: options.commandSandbox } : {}),
     ...(options.permissionClassifier !== undefined
-      ? { permissionClassifier: options.permissionClassifier }
+      ? { permissionClassifier: options.permissionClassifier, sideCall }
       : {}),
     promptForApprovalFn: options.promptForApproval,
     sessionLogger: options.sessionLogger,
@@ -67,6 +69,7 @@ export function buildSessionTrackers(
   model: string,
   sessionId: string,
   cwd: string,
+  sideCall: TSideCall,
 ): { contextTracker: ContextWindowTracker; compactionOrchestrator: CompactionOrchestrator } {
   const contextTracker = new ContextWindowTracker(
     model,
@@ -81,6 +84,7 @@ export function buildSessionTrackers(
     compactInstructions: options.compactInstructions,
     basePrompt: options.compactionBasePrompt,
     hookTypeExecutors: options.hookTypeExecutors,
+    sideCall,
   });
   return { contextTracker, compactionOrchestrator };
 }

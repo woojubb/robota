@@ -8,6 +8,7 @@ import {
   PERMISSION_CLASSIFIER_SYSTEM_PROMPT,
 } from '../model-permission-classifier.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { createSideCallPort } from '../../__tests__/side-call-port.js';
 
 import type { ICreateSessionOptions } from '../create-session-types.js';
 import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
@@ -63,18 +64,25 @@ describe('createModelPermissionClassifier', () => {
   it('shows the model the call and the trust boundary, nothing from the conversation', async () => {
     const provider = providerAnswering('{"decision":"block","reason":"unknown remote"}');
     const readGitRemotes = vi.fn(async () => REMOTE_URLS);
-    const classifier = createModelPermissionClassifier(provider, {
+    const { sideCall, observations } = createSideCallPort(provider);
+    const classifier = createModelPermissionClassifier({
       cwd: '/w/project',
       model: 'm',
       readGitRemotes,
     });
 
-    const verdict = await classifier.classify({
-      toolName: 'Bash',
-      toolArgs: { command: 'git push other main' },
-      cwd: '/w/project',
-    });
-    await classifier.classify({ toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: '/w/project' });
+    const verdict = await classifier.classify(
+      {
+        toolName: 'Bash',
+        toolArgs: { command: 'git push other main' },
+        cwd: '/w/project',
+      },
+      sideCall,
+    );
+    await classifier.classify(
+      { toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: '/w/project' },
+      sideCall,
+    );
 
     expect(verdict).toEqual({ decision: 'block', reason: 'unknown remote' });
     expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith('/w/project');
@@ -89,28 +97,41 @@ describe('createModelPermissionClassifier', () => {
     );
     expect(messages[1]!.content).toContain('git push other main');
     expect(chatOptions).toMatchObject({ toolChoice: 'none', model: 'm' });
+    // Each verdict request is one observed call, named for what it was made for.
+    expect(observations).toHaveLength(2);
+    expect(observations[0]).toMatchObject({
+      source: { kind: 'side', purpose: 'permission-classifier' },
+      providerId: 'test',
+      modelId: 'm',
+    });
   });
 });
 
 describe('the git remotes the classifier names', () => {
   it('are none, and the model is told so, when the host cannot list them', async () => {
     const provider = providerAnswering('{"decision":"allow","reason":"local"}');
-    const classifier = createModelPermissionClassifier(provider, {
+    const classifier = createModelPermissionClassifier({
       cwd: '/w/project',
       readGitRemotes: undefined,
     });
-    await classifier.classify({ toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: '/w/project' });
+    await classifier.classify(
+      { toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: '/w/project' },
+      createSideCallPort(provider).sideCall,
+    );
     const [messages] = provider.chat.mock.calls[0]! as [TUniversalMessage[]];
     expect(messages[1]!.content).toContain('the git remotes (none)');
   });
 
   it('are none when the host lists none', async () => {
     const provider = providerAnswering('{"decision":"allow","reason":"local"}');
-    const classifier = createModelPermissionClassifier(provider, {
+    const classifier = createModelPermissionClassifier({
       cwd: '/w/project',
       readGitRemotes: async () => [],
     });
-    await classifier.classify({ toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: '/w/project' });
+    await classifier.classify(
+      { toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: '/w/project' },
+      createSideCallPort(provider).sideCall,
+    );
     const [messages] = provider.chat.mock.calls[0]! as [TUniversalMessage[]];
     expect(messages[1]!.content).toContain('the git remotes (none)');
   });

@@ -16,6 +16,7 @@ import type {
   IToolResult,
   IToolWithEventService,
   TPermissionMode,
+  TSideCall,
 } from '@robota-sdk/agent-core';
 
 function makeNoopTerminal(): ITerminalOutput {
@@ -38,6 +39,9 @@ function classifierAnswering(
   return { classify };
 }
 
+/** Stands for the session's side-call port: the gate hands it to the classifier untouched. */
+const sideCall: TSideCall = vi.fn();
+
 const ALLOW: IClassifierVerdict = { decision: 'allow', reason: 'ordinary build' };
 const BLOCK: IClassifierVerdict = { decision: 'block', reason: 'pipes a download into a shell' };
 
@@ -53,6 +57,7 @@ function makeEnforcer(
     getPermissionMode: () => mode.current,
     config: { permissions: { allow: [], deny: [] } },
     terminal: makeNoopTerminal(),
+    sideCall,
     ...overrides,
   });
 }
@@ -73,7 +78,7 @@ afterEach(() => clearRegisteredToolProfiles());
 
 describe('AutoModeGate', () => {
   it('pauses after consecutive blocks, and a person resumes it', async () => {
-    const gate = new AutoModeGate({ classify: vi.fn().mockResolvedValue(BLOCK) });
+    const gate = new AutoModeGate({ classify: vi.fn().mockResolvedValue(BLOCK) }, sideCall);
     const call = { toolName: 'Bash', toolArgs: { command: 'x' }, cwd: '/w' };
     for (let i = 1; i < CONSECUTIVE_BLOCK_LIMIT; i++) {
       await gate.judge(call);
@@ -88,7 +93,7 @@ describe('AutoModeGate', () => {
 
   it('an allow resets the run of blocks but not the session total', async () => {
     const classify = vi.fn();
-    const gate = new AutoModeGate({ classify });
+    const gate = new AutoModeGate({ classify }, sideCall);
     const call = { toolName: 'Bash', toolArgs: { command: 'x' }, cwd: '/w' };
     let blocks = 0;
     while (blocks < TOTAL_BLOCK_LIMIT - 1) {
@@ -109,9 +114,12 @@ describe('AutoModeGate', () => {
   });
 
   it('a classifier that throws or answers nothing is unusable, and a run of them pauses', async () => {
-    const gate = new AutoModeGate({
-      classify: vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(undefined),
-    });
+    const gate = new AutoModeGate(
+      {
+        classify: vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue(undefined),
+      },
+      sideCall,
+    );
     const call = { toolName: 'Bash', toolArgs: { command: 'x' }, cwd: '/w' };
     for (let i = 1; i < CONSECUTIVE_BLOCK_LIMIT; i++) {
       expect((await gate.judge(call)).kind).toBe('unusable');
@@ -123,7 +131,10 @@ describe('AutoModeGate', () => {
   it('a cancelled turn does not count toward a pause', async () => {
     const controller = new AbortController();
     controller.abort();
-    const gate = new AutoModeGate({ classify: vi.fn().mockRejectedValue(new Error('aborted')) });
+    const gate = new AutoModeGate(
+      { classify: vi.fn().mockRejectedValue(new Error('aborted')) },
+      sideCall,
+    );
     const call = { toolName: 'Bash', toolArgs: { command: 'x' }, cwd: '/w' };
     for (let i = 0; i < CONSECUTIVE_BLOCK_LIMIT; i++) await gate.judge(call, controller.signal);
     expect(gate.isPaused()).toBe(false);
@@ -138,6 +149,7 @@ describe('PermissionEnforcer in auto mode', () => {
     await expect(enforcer.checkPermission('Bash', { command: 'npm install' })).resolves.toBe(true);
     expect(classifier.classify).toHaveBeenCalledWith(
       { toolName: 'Bash', toolArgs: { command: 'npm install' }, cwd: '/w/project' },
+      sideCall,
       undefined,
     );
     expect(handler).not.toHaveBeenCalled();

@@ -1,4 +1,8 @@
-import { clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
+import {
+  attestProviderBilledCost,
+  clearRegisteredModelPrices,
+  registerModelPrices,
+} from '@robota-sdk/agent-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createSession } from '../../assembly/create-session.js';
@@ -24,11 +28,18 @@ import {
   rememberProviderDestination,
 } from '../provider-destination.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { createSideCallPort } from '../../__tests__/side-call-port.js';
+import { sideCallUsageEntries } from '../../interactive/side-call-usage.js';
 
 import type { IAdvisorControllerOptions, IAdvisorConsultRequest } from '../advisor-controller.js';
 import type { IAdvisorSessionAccess } from '../advisor-tool.js';
 import type { ICreateSessionOptions } from '../../assembly/create-session-types.js';
-import type { IAIProvider, IHistoryEntry, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  IHistoryEntry,
+  TProviderCallObservation,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 
 const testHost = createTestFrameworkHost();
 
@@ -39,7 +50,11 @@ const MAIN = 'vendor-a@api.vendor-a.test';
 function provider(
   name: string,
   content: string | null = 'Check the failing test first.',
-  metadata: Record<string, string | number> = { inputTokens: 1200, outputTokens: 80 },
+  metadata: Record<string, string | number> = {
+    usageProvenance: 'complete',
+    inputTokens: 1200,
+    outputTokens: 80,
+  },
 ): IAIProvider & { chat: TChat } {
   return {
     name,
@@ -88,6 +103,7 @@ function request(overrides: Partial<IAdvisorConsultRequest> = {}): IAdvisorConsu
     mainDestination: MAIN,
     sessionId: 'session_main',
     turnId: 'turn-1',
+    sideCall: createSideCallPort().sideCall,
     ...overrides,
   };
 }
@@ -564,11 +580,19 @@ describe('AdvisorController', () => {
     expect(c.set('strong').success).toBe(false);
   });
 
-  it('records usage under the advisor model', async () => {
-    const recorded: IHistoryEntry[] = [];
-    await controller(provider('vendor-b')).consult(
-      request({ recordUsage: (entries) => recorded.push(...entries) }),
-    );
+  it('asks through the port with its purpose, on the advisor provider and model', async () => {
+    const { sideCall, observations } = createSideCallPort();
+    const advisor = provider('vendor-b');
+    await controller(advisor).consult(request({ sideCall }));
+    expect(advisor.chat).toHaveBeenCalledTimes(1);
+    expect(observations).toHaveLength(1);
+    expect(observations[0]).toMatchObject({
+      source: { kind: 'side', purpose: 'advisor' },
+      providerId: 'vendor-b',
+      modelId: 'strong-model',
+    });
+    // The recorder writes the pair a turn records, named for the advisor model.
+    const recorded = sideCallUsageEntries(observations[0]!)!;
     const source = { scope: 'tool', id: 'advisor:strong-model', label: 'Advisor (strong-model)' };
     expect(recorded.map((entry) => entry.type)).toEqual(['usage-observation', 'usage-summary']);
     expect(recorded[0]).toMatchObject({
@@ -577,6 +601,30 @@ describe('AdvisorController', () => {
     expect(recorded[1]).toMatchObject({
       data: { promptTokens: 1200, completionTokens: 80, source },
     });
+  });
+
+  it('records a charge the advisor route reports as billed, not at list price', async () => {
+    registerModelPrices({ id: 'strong-model', inputPerMillion: 3, outputPerMillion: 15 });
+    const { sideCall, observations } = createSideCallPort();
+    const billed = provider('vendor-b');
+    billed.chat.mockImplementation(async () =>
+      attestProviderBilledCost(
+        {
+          id: 'advice',
+          role: 'assistant' as const,
+          content: 'Check the failing test first.',
+          state: 'complete' as const,
+          timestamp: new Date(),
+          metadata: { usageProvenance: 'complete', inputTokens: 1200, outputTokens: 80 },
+        },
+        0.4242,
+      ),
+    );
+    await controller(billed).consult(request({ sideCall }));
+    expect(observations[0]).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 424_200 } });
+    const recorded = sideCallUsageEntries(observations[0]!)!;
+    expect((recorded[1]?.data as { costUsd?: number }).costUsd).toBe(0.4242);
+    clearRegisteredModelPrices();
   });
 });
 
@@ -664,17 +712,28 @@ describe('Advisor tool in assembled sessions', () => {
     };
   }
 
-  it('reads the conversation of the session that holds it and records usage there', async () => {
+  it('reads the conversation of the session that holds it and hands the host its usage', async () => {
     const advisor = provider('vendor-a');
+    const observed: TProviderCallObservation[] = [];
     const { session } = await createSession(
-      options({ additionalTools: [createAdvisorTool(controller(advisor))] }),
+      options({
+        additionalTools: [createAdvisorTool(controller(advisor))],
+        onProviderCall: (observation) => observed.push(observation),
+      }),
     );
     expect(session.getToolSchemas().map((schema) => schema.name)).toContain(ADVISOR_TOOL_NAME);
     session.injectMessage('user', 'the main conversation');
     const result = await session.invokeRuntimeTool(ADVISOR_TOOL_NAME, { question: 'ok?' });
     expect(result.success).toBe(true);
     expect(promptOf(advisor)).toContain('user: "the main conversation"');
-    expect(session.getSessionTokenUsage()).toMatchObject({ inputTokens: 1200, outputTokens: 80 });
+    expect(observed).toEqual([
+      expect.objectContaining({
+        source: { kind: 'side', purpose: 'advisor' },
+        usage: expect.objectContaining({ promptTokens: 1200, completionTokens: 80 }),
+      }),
+    ]);
+    // The host records what it is handed; the session's own history carries no advisor usage.
+    expect(session.getSessionTokenUsage()).toBeUndefined();
   });
 
   it('sends the session system prompt exactly once', async () => {
@@ -694,21 +753,24 @@ describe('Advisor tool in assembled sessions', () => {
     expect(promptOf(advisor).split(marker!)).toHaveLength(2);
   });
 
-  it('records usage where the host records turn usage, priced on the advisor model', async () => {
+  it('hands the host the advisor call, priced on the advisor model', async () => {
     registerModelPrices({ id: 'advisor-model', inputPerMillion: 3, outputPerMillion: 15 });
     const advisor = provider('vendor-b');
     const c = controller(advisor, {
       resolveTarget: () => ({ provider: advisor, model: 'advisor-model', destination: MAIN }),
     });
-    const recorded: IHistoryEntry[] = [];
+    const observed: TProviderCallObservation[] = [];
     const { session } = await createSession(
       options({
         additionalTools: [createAdvisorTool(c)],
-        onUsageRecorded: (entries) => recorded.push(...entries),
+        onProviderCall: (observation) => observed.push(observation),
       }),
     );
     session.injectMessage('user', 'hello');
     await session.invokeRuntimeTool(ADVISOR_TOOL_NAME, {});
+    expect(observed).toHaveLength(1);
+    expect(observed[0]).toMatchObject({ source: { kind: 'side', purpose: 'advisor' } });
+    const recorded = sideCallUsageEntries(observed[0]!)!;
     expect(recorded[0]).toMatchObject({
       type: 'usage-observation',
       data: { modelId: 'advisor-model', providerId: 'vendor-b' },
@@ -725,6 +787,7 @@ describe('Advisor tool in assembled sessions', () => {
       cacheReadPerMillion: 0.3,
     });
     const advisor = provider('vendor-b', 'Check the failing test first.', {
+      usageProvenance: 'complete',
       inputTokens: 1000,
       outputTokens: 100,
       cacheReadTokens: 800,
@@ -732,15 +795,16 @@ describe('Advisor tool in assembled sessions', () => {
     const c = controller(advisor, {
       resolveTarget: () => ({ provider: advisor, model: 'advisor-cached-model', destination: MAIN }),
     });
-    const recorded: IHistoryEntry[] = [];
+    const observed: TProviderCallObservation[] = [];
     const { session } = await createSession(
       options({
         additionalTools: [createAdvisorTool(c)],
-        onUsageRecorded: (entries) => recorded.push(...entries),
+        onProviderCall: (observation) => observed.push(observation),
       }),
     );
     session.injectMessage('user', 'hello');
     await session.invokeRuntimeTool(ADVISOR_TOOL_NAME, {});
+    const recorded = sideCallUsageEntries(observed[0]!)!;
     const costUsd = (recorded[1]?.data as { costUsd?: number }).costUsd;
     expect(costUsd).toBeCloseTo((200 * 3 + 800 * 0.3 + 100 * 15) / 1_000_000, 10);
   });
@@ -766,13 +830,13 @@ describe('Advisor tool in assembled sessions', () => {
 
   it('is inherited by an in-process subagent: reads the subagent conversation, records usage with the parent', async () => {
     const advisor = provider('vendor-a');
-    const parentUsage: IHistoryEntry[] = [];
+    const parentPort = createSideCallPort();
     const parent: IAdvisorSessionAccess = {
       getHistory: () => [message('user', 'parent conversation')],
       getSystemMessage: () => 'parent',
       getMainDestination: () => MAIN,
       getSessionId: () => 'parent',
-      recordUsage: (entries) => parentUsage.push(...entries),
+      sideCall: parentPort.sideCall,
     };
     const parentTools = bindAdvisorTools([createAdvisorTool(controller(advisor))], () => parent);
     const base = options();
@@ -791,7 +855,10 @@ describe('Advisor tool in assembled sessions', () => {
     await child.invokeRuntimeTool(ADVISOR_TOOL_NAME, {});
     expect(promptOf(advisor)).toContain('child conversation');
     expect(promptOf(advisor)).not.toContain('parent conversation');
-    expect(parentUsage.map((entry) => entry.type)).toEqual(['usage-observation', 'usage-summary']);
+    // The subagent's consultation is asked through the parent's port, so the parent sees the call.
+    expect(parentPort.observations.map((call) => call.kind === 'call' && call.source)).toEqual([
+      { kind: 'side', purpose: 'advisor' },
+    ]);
     expect(child.getSessionTokenUsage()).toBeUndefined();
   });
 

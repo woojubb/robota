@@ -14,6 +14,7 @@ import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
 import { createSession } from '../create-session.js';
 import { createSubagentSession } from '../create-subagent-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { createSideCallPort } from '../../__tests__/side-call-port.js';
 
 import type { ICreateSessionOptions } from '../create-session-types.js';
 import type { ISubagentOptions } from '../create-subagent-session.js';
@@ -281,14 +282,15 @@ describe('a host that lends less than the Node host', () => {
     const judging = { ...provider, chat: judged } as unknown as IAIProvider;
     const call = { toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: workspace };
 
+    const { sideCall } = createSideCallPort(judging);
     await createSession({ ...created(host), provider: judging });
-    await onlyOptions().permissionClassifier?.classify(call);
+    await onlyOptions().permissionClassifier?.classify(call, sideCall);
     expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith(workspace);
 
     constructed.length = 0;
     readGitRemotes.mockClear();
     subagent(host, { provider: judging, permissionMode: 'auto' });
-    await onlyOptions().permissionClassifier?.classify(call);
+    await onlyOptions().permissionClassifier?.classify(call, sideCall);
     expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith(workspace);
   });
 });

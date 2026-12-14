@@ -2,14 +2,11 @@ import type {
   IExecutionJournal,
   IRecoverableExecutionJournal,
   IExecutionRoundCheckpoint,
-  IModelJournalContext,
   TExecutionJournalRecord,
-  TJournalModelOptions,
 } from '../interfaces/execution-journal';
 import type { TUniversalMessage } from '../interfaces/messages';
 import type { TManagedToolBatch } from '../interfaces/managed-provider';
 import type { IToolSchema } from '../interfaces/tool-schema';
-import type { IChatOptions } from '../interfaces/provider';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
 import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
@@ -17,10 +14,6 @@ import { isUniversalValueEqual } from '../utils/universal-value-equal';
 import { assertRawJournalPolicyRecords } from './execution-batch-policy';
 import { recoverToolBatch } from './execution-recovery-state';
 import { assertManagedFrameHistory } from './execution-recovery-history';
-import {
-  captureProviderCallSettlement,
-  type IProviderCallSettlement,
-} from './provider-call-usage';
 
 export async function appendExecutionRecord(
   journal: IExecutionJournal,
@@ -224,73 +217,4 @@ export function assertSettledManagedExecution(
     !isUniversalValueEqual(frames, input.frameIds)
   )
     throw conflict();
-}
-
-/** Deliberately projects data fields so local callbacks and transport secrets cannot enter the journal. */
-function modelOptions(options: IChatOptions): TJournalModelOptions {
-  return {
-    ...(options.model !== undefined && { model: options.model }),
-    ...(options.tools !== undefined && { tools: options.tools }),
-    ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
-    ...(options.temperature !== undefined && { temperature: options.temperature }),
-    ...(options.effort !== undefined && { effort: options.effort }),
-    ...(options.toolChoice !== undefined && { toolChoice: options.toolChoice }),
-    ...(options.nativeWebTools !== undefined && { nativeWebTools: options.nativeWebTools }),
-    ...(options.responseFormat !== undefined && { responseFormat: options.responseFormat }),
-  };
-}
-
-export async function callJournaledProvider(
-  chat: (messages: TUniversalMessage[], options: IChatOptions) => Promise<TUniversalMessage>,
-  messages: TUniversalMessage[],
-  options: IChatOptions,
-  context?: IModelJournalContext,
-  onSettled?: (settlement: IProviderCallSettlement) => void,
-): Promise<TUniversalMessage> {
-  const settle = (response: TUniversalMessage): TUniversalMessage => {
-    // The adapter settled before the journal and caller guards determine the turn's outcome.
-    onSettled?.(captureProviderCallSettlement(response));
-    return response;
-  };
-  if (!context) return chat(messages, options).then(settle);
-  const { journal, executionId, callId } = context;
-  await appendExecutionRecord(journal, {
-    kind: 'model-request',
-    recordId: `${callId}:request`,
-    executionId,
-    callId,
-    ...context.route(),
-    messages,
-    options: modelOptions(options),
-    ...(context.checkpoint && { checkpoint: context.checkpoint }),
-  });
-  options.signal?.throwIfAborted();
-  let response: TUniversalMessage;
-  try {
-    response = await chat(messages, options);
-  } catch (error) {
-    await appendExecutionRecord(journal, {
-      kind: 'model-failure',
-      recordId: `${callId}:failure`,
-      executionId,
-      callId,
-      ...context.route(),
-      error: {
-        name: error instanceof Error ? error.name : 'Error',
-        message: error instanceof Error ? error.message : String(error),
-      },
-    });
-    throw error;
-  }
-  settle(response);
-  // This records a settled response even if cancellation arrived while the provider was running.
-  await appendExecutionRecord(journal, {
-    kind: 'model-response',
-    recordId: `${callId}:response`,
-    executionId,
-    callId,
-    ...context.route(),
-    response,
-  });
-  return response;
 }

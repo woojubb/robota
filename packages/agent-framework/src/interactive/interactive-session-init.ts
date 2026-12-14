@@ -49,7 +49,6 @@ import type { IContextFileEntry } from '../context/context-loader.js';
 import type { IComposedSystemPrompt } from '../context/system-prompt-types.js';
 import type {
   IContextWindowState,
-  IHistoryEntry,
   TProviderCallObservation,
   TToolArgs,
   TUniversalMessage,
@@ -208,7 +207,6 @@ export interface IAsyncInitDeps {
   onThinkingDelta?: (delta: string) => void;
   onContextUpdate: (state: IContextWindowState) => void;
   onCompactEvent: (event: ICompactEvent) => void;
-  onUsageRecorded: (entries: readonly IHistoryEntry[]) => void;
   onToolExecution: (event: {
     type: 'start' | 'end';
     toolName: string;
@@ -316,7 +314,6 @@ export async function initializeInteractiveSessionAsync(
     ...(deps.onThinkingDelta !== undefined ? { onThinkingDelta: deps.onThinkingDelta } : {}),
     onContextUpdate: deps.onContextUpdate,
     onCompactEvent: deps.onCompactEvent,
-    onUsageRecorded: deps.onUsageRecorded,
     onToolExecution: deps.onToolExecution,
     onProviderCall: deps.onProviderCall,
     bare: options.bare,

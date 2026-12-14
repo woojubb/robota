@@ -312,7 +312,10 @@ These are behaviors a caller cannot infer from a type signature alone.
   good; once named, it is never renamed. A name it already has is kept, and a rename made while the
   title is generated wins. The title-generation call always disables tool use, so hosted web tools
   can never be invoked merely to generate a title. Under a managed provider the title comes from the
-  session's explicit helper provider, or the session stays unnamed and says so once.
+  session's explicit helper provider, or the session stays unnamed and says so once. The title request
+  is a side call through the session's port, like every request a session makes beside its turns (an
+  advice request, a permission verdict, a compaction): each is observed once, and the session records
+  its usage as the same pair of records, priced from what the route reported and sourced by its purpose.
 - **A managed provider never borrows a helper from the environment.** A session built on a managed
   provider runs its side requests (permission classification, naming) only on an explicit
   model-step helper provider that the consumer passes in; none is inferred from environment
@@ -482,8 +485,9 @@ These are behaviors a caller cannot infer from a type signature alone.
   and endpoint, since one type can front both a local server and a vendor's cloud — only after the
   user consented to that destination, and never reaches a profile outside the organization's
   allowlist. The call limits hold for calls issued in parallel, and a request that was sent always
-  counts, since it carried the conversation. Advisor usage is recorded with the session's turn usage,
-  on the advisor's own model. Its answer is framed as guidance to
+  counts, since it carried the conversation. The advisor is asked through the asking session's side-call
+  port, so its usage is recorded as every side call's is, on the advisor's own model; a charge its route
+  reports is the cost recorded. Its answer is framed as guidance to
   check against the main model's own evidence, because the advisor sees only what the main model
   was shown and can verify nothing itself.
 - **Background wake tracking is cleared on every exit path, not just the happy one.** A background

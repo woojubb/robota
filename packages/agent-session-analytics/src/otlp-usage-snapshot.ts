@@ -24,7 +24,8 @@ export function createOtlpUsageSnapshot(
     for (const item of normalizeRecord(record)) {
       if (seen.has(item.id)) continue;
       seen.add(item.id);
-      if (item.origin === 'observation') turns += 1;
+      // A side call's usage adds tokens and cost to the turn that made it, not a turn.
+      if (item.origin === 'observation' && item.observation.source?.scope !== 'tool') turns += 1;
       const usage = item.observation.usage;
       if (!usage) {
         unknownCostObservations += 1;

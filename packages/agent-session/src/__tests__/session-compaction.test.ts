@@ -40,6 +40,17 @@ vi.mock('@robota-sdk/agent-core', async () => {
           });
           return 'mock response';
         }),
+        // The summary request crosses the agent's side-call port; the double asks the named provider.
+        sideCall: vi.fn().mockImplementation(
+          async (
+            _purpose: string,
+            request: {
+              provider: { chat: (messages: unknown[], options: unknown) => Promise<unknown> };
+              messages: unknown[];
+              options: unknown;
+            },
+          ) => request.provider.chat(request.messages, request.options),
+        ),
         getHistory: vi.fn().mockImplementation(() => mockHistory),
         clearHistory: vi.fn().mockImplementation(() => {
           mockClearCount++;

@@ -11,6 +11,7 @@ import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CompactionOrchestrator } from '../compaction-orchestrator.js';
+import { directSideCall } from './direct-side-call.js';
 import { PermissionEnforcer } from '../permission-enforcer.js';
 import { buildPermissionEnforcer } from '../session-components.js';
 import { Session } from '../session.js';
@@ -83,6 +84,7 @@ describe('hookTypeExecutors is required wherever it is consumed', () => {
     expect(
       () =>
         new CompactionOrchestrator({
+          sideCall: directSideCall,
           hookTypeExecutors: missing,
           sessionId: 's',
           cwd: '/work',
@@ -108,6 +110,7 @@ describe('homeDirectory', () => {
       '/w/project',
       () => 'bypassPermissions',
       undefined,
+      directSideCall,
     );
 
   it('reaches the gate through the session components: removing it is not auto-approved', async () => {
@@ -151,6 +154,7 @@ describe('resolveInWorkspace', () => {
       '/w/project',
       () => 'default',
       undefined,
+      directSideCall,
     );
 
     await expect(enforcer.checkPermission('Bash', { command: 'cat notes.txt' })).resolves.toBe(

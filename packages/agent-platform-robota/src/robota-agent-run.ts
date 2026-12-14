@@ -1,8 +1,11 @@
 import type { IMCPHttpEgress } from '@robota-sdk/agent-mcp';
 import {
-  readTokenUsageFromMessage,
+  callProvider,
+  PROVIDER_CALL_EVENTS,
+  readProviderCallObservation,
   type IAIProvider,
   type IToolSchema,
+  type TProviderCallObservation,
   type TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
@@ -110,20 +113,36 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
 
 function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelCall {
   const system = request.instructions ?? DEFAULT_INSTRUCTIONS;
+  let round = 0;
   return async (messages, options) => {
     const tools: IToolSchema[] = options.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       parameters: tool.parameters as unknown as IToolSchema['parameters'],
     }));
-    const reply = await provider.chat(
-      [message({ role: 'system', content: system }), ...messages.map(message)],
+    let observation: TProviderCallObservation | undefined;
+    // Every model call goes through the one call path, and its units are what the adapter attested.
+    const reply = await callProvider(
       {
-        model: request.model,
-        maxTokens: request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
+        source: { kind: 'round', round: (round += 1) },
         signal: options.signal,
-        ...(tools.length > 0 ? { tools } : {}),
+        route: () => ({ providerId: provider.name, modelId: request.model }),
+        emit: (event, data) => {
+          if (event === PROVIDER_CALL_EVENTS.COMPLETED)
+            observation = readProviderCallObservation(data);
+        },
       },
+      (call) =>
+        call.invoke(
+          (outgoing, chatOptions) => provider.chat(outgoing, chatOptions),
+          [message({ role: 'system', content: system }), ...messages.map(message)],
+          {
+            model: request.model,
+            maxTokens: request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
+            signal: options.signal,
+            ...(tools.length > 0 ? { tools } : {}),
+          },
+        ),
     );
     const toolCalls =
       reply.role === 'assistant'
@@ -133,12 +152,23 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
             arguments: call.function.arguments,
           }))
         : [];
-    const usage = readTokenUsageFromMessage(reply);
+    // Counts the adapter did not attest are not units: the call reports none, so the run's usage is unknown.
+    const attested =
+      observation?.kind === 'call' &&
+      observation.disposition === 'invoked' &&
+      observation.usage.provenance === 'complete'
+        ? observation.usage
+        : undefined;
     return {
       content: typeof reply.content === 'string' && reply.content !== '' ? reply.content : null,
       toolCalls,
-      ...(usage
-        ? { usage: { promptTokens: usage.inputTokens, completionTokens: usage.outputTokens } }
+      ...(attested
+        ? {
+            usage: {
+              promptTokens: attested.promptTokens,
+              completionTokens: attested.completionTokens,
+            },
+          }
         : {}),
     };
   };

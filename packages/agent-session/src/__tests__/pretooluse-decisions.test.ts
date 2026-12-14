@@ -183,7 +183,7 @@ describe('a command hook’s permissionDecision', () => {
     const classify = vi.fn().mockResolvedValue({ decision: 'block', reason: 'not this one' });
     const { run, body } = setup(commandHooks({ permissionDecision: 'allow' }), {
       mode: 'auto',
-      extra: { permissionClassifier: { classify } },
+      extra: { permissionClassifier: { classify }, sideCall: vi.fn() },
     });
 
     await run({ command: 'pnpm test' });

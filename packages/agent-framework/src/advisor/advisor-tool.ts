@@ -3,8 +3,9 @@
  *
  * The host adds one unbound instance to the session's tools. Session assembly binds it to the session
  * that holds it — and a subagent assembled in process binds its own copy to the subagent's session —
- * so each consultation reads the conversation of the model that asked. A subagent's copy still records
- * the advisor's usage where its parent's does, so the session's totals include it. Every bound copy
+ * so each consultation reads the conversation of the model that asked. A subagent's copy still asks
+ * through its parent's side-call port, so the advisor's usage lands where the parent's does and the
+ * session's totals include it. Every bound copy
  * shares the template's schema object, which is also how a copy is recognised behind a wrapper.
  */
 
@@ -19,9 +20,9 @@ import type { AdvisorController } from './advisor-controller.js';
 import type {
   TExecutionProvider,
   IAIProvider,
-  IHistoryEntry,
   IToolSchema,
   IToolWithEventService,
+  TSideCall,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
@@ -49,8 +50,8 @@ export interface IAdvisorSessionAccess {
   /** Where the session's main model sends the conversation now; unknown when not recorded. */
   getMainDestination(): string | undefined;
   getSessionId(): string;
-  /** Record usage where the session records turn usage. */
-  recordUsage(entries: readonly IHistoryEntry[]): void;
+  /** The session's port for requests beside a turn; the advisor is asked through it. */
+  sideCall: TSideCall;
 }
 
 /** The session members {@link sessionAdvisorAccess} reads. */
@@ -60,27 +61,18 @@ export interface IAdvisorSessionSource {
   getProvider(): IAIProvider;
   getExecutionProvider?(): TExecutionProvider;
   getSessionId(): string;
-  addHistoryEntry(entry: IHistoryEntry): void;
+  sideCall: TSideCall;
 }
 
-/**
- * The access a session gives its Advisor tool. Usage goes to `onUsageRecorded` when the host records
- * turn usage somewhere of its own, else into the session's history.
- */
-export function sessionAdvisorAccess(
-  session: IAdvisorSessionSource,
-  onUsageRecorded?: (entries: readonly IHistoryEntry[]) => void,
-): IAdvisorSessionAccess {
+/** The access a session gives its Advisor tool. */
+export function sessionAdvisorAccess(session: IAdvisorSessionSource): IAdvisorSessionAccess {
   return {
     getHistory: () => session.getHistory(),
     getSystemMessage: () => session.getSystemMessage(),
     getMainDestination: () =>
       providerDestinationOf(session.getExecutionProvider?.() ?? session.getProvider()),
     getSessionId: () => session.getSessionId(),
-    recordUsage: (entries) => {
-      if (onUsageRecorded !== undefined) onUsageRecorded(entries);
-      else for (const entry of entries) session.addHistoryEntry(entry);
-    },
+    sideCall: (purpose, request) => session.sideCall(purpose, request),
   };
 }
 
@@ -88,12 +80,12 @@ type TAccess = () => IAdvisorSessionAccess | undefined;
 
 interface IBinding {
   readonly controller: AdvisorController;
-  /** Where usage is recorded: the first session the tool was bound to. */
-  readonly usage?: TAccess;
+  /** Whose side-call port asks the advisor: the first session the tool was bound to. */
+  readonly asker?: TAccess;
 }
 
 const bindings = new WeakMap<IToolSchema, AdvisorController>();
-const usageSinks = new WeakMap<IToolWithEventService, TAccess>();
+const askers = new WeakMap<IToolWithEventService, TAccess>();
 
 /**
  * The turn a call belongs to: the execution id the current turn's user message carries. Unlike a
@@ -126,7 +118,7 @@ function buildTool(binding: IBinding, access: TAccess): IToolWithEventService {
       }
       const history = session.getHistory();
       const mainDestination = session.getMainDestination();
-      const usageSession = binding.usage?.() ?? session;
+      const askingSession = binding.asker?.() ?? session;
       const consultation = await binding.controller.consult({
         ...(parameters.question !== undefined ? { question: parameters.question } : {}),
         history,
@@ -136,7 +128,7 @@ function buildTool(binding: IBinding, access: TAccess): IToolWithEventService {
         turnId: advisorTurnId(history),
         ...(context?.ask !== undefined ? { ask: context.ask } : {}),
         ...(context?.signal !== undefined ? { signal: context.signal } : {}),
-        recordUsage: (entries) => usageSession.recordUsage(entries),
+        sideCall: (purpose, request) => askingSession.sideCall(purpose, request),
       });
       return consultation.text;
     },
@@ -155,18 +147,18 @@ export function advisorControllerOf(tool: IToolWithEventService): AdvisorControl
   return bindings.get(tool.schema);
 }
 
-function findUsageSink(tool: IToolWithEventService): TAccess | undefined {
-  const direct = usageSinks.get(tool);
+function findAsker(tool: IToolWithEventService): TAccess | undefined {
+  const direct = askers.get(tool);
   if (direct !== undefined) return direct;
   // A wrapper keeps the bound tool as its delegate.
   const delegate = (tool as unknown as { delegate?: IToolWithEventService }).delegate;
-  return delegate !== undefined ? findUsageSink(delegate) : undefined;
+  return delegate !== undefined ? findAsker(delegate) : undefined;
 }
 
 /**
  * Replace every Advisor tool in `tools` with a copy bound to `access`. The copy keeps the template's
  * schema object, so the schema the provider sees is identical before and after. A tool already bound
- * to a session keeps recording usage there.
+ * to a session keeps asking through that session's port.
  */
 export function bindAdvisorTools(
   tools: readonly IToolWithEventService[],
@@ -175,10 +167,10 @@ export function bindAdvisorTools(
   return tools.map((tool) => {
     const controller = bindings.get(tool.schema);
     if (controller === undefined) return tool;
-    const usage = findUsageSink(tool) ?? access;
-    const bound = buildTool({ controller, usage }, access);
+    const asker = findAsker(tool) ?? access;
+    const bound = buildTool({ controller, asker }, access);
     (bound as { schema: IToolSchema }).schema = tool.schema;
-    usageSinks.set(bound, usage);
+    askers.set(bound, asker);
     return bound;
   });
 }

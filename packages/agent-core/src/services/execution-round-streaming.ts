@@ -1,14 +1,13 @@
-import { announceAppend, observeExecutionCleanup } from './execution-event-helpers';
+import { announceAppend } from './execution-event-helpers';
 import { callPluginHook } from './plugin-hook-dispatcher';
 import { createAssistantMessage } from '../managers/conversation-message-factory';
 import { callProviderWithCache } from './execution-round-provider';
 import { resolveToolChoiceForRound } from './execution-service-helpers';
 import { isAbortFailure } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id';
-import { buildProviderCallObservation } from './provider-call-observation';
-import type { IProviderCallSettlement } from './provider-call-usage';
+import { callProvider } from './provider-call';
 import { resolveProviderCallTraceContext } from './execution-trace-context';
-import { PROVIDER_CALL_EVENTS, PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
+import { PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
 import { moveModelRoute, openModelRoute, routeModel, routeProvider } from './execution-model-route';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
@@ -109,17 +108,6 @@ export async function callRoundProviderWithEvents(
   callId: string = randomId(),
   checkpoint?: IExecutionRoundCheckpoint,
 ): Promise<TUniversalMessage | null> {
-  const startedAtMs = Date.now();
-  const dispatch: {
-    disposition: 'invoked' | 'cache-hit' | 'preflight-refused';
-    model?: string;
-    startedAtMs?: number;
-  } = {
-    disposition: 'preflight-refused',
-  };
-  let settlement: IProviderCallSettlement | undefined;
-  let journalFailure: ExecutionJournalError | ExecutionRefusedError | undefined;
-  let outcome: 'success' | 'failure' | 'interrupted' = 'failure';
   let assembled: IAssembledProviderRequest | undefined;
   const announceRequest = (request: IAssembledProviderRequest): void => {
     fullContext.onExecutionEvent?.('provider_request', {
@@ -134,173 +122,174 @@ export async function callRoundProviderWithEvents(
     } as TExecutionEventData);
   };
   try {
-    const response = await callProviderWithCache(
-      conversationMessages,
-      config,
-      resolved,
-      cacheService,
+    return await callProvider(
       {
-        signal: fullContext.signal,
-        onTextDelta: wrappedOnTextDelta,
-        // Reasoning text goes to the caller only: it is not the reply, so it stays out of the
-        // conversation store, the plugin streaming hooks and the raw-delta replay events.
-        ...(fullContext.onThinkingDelta && { onThinkingDelta: fullContext.onThinkingDelta }),
-        onProviderNativeRawPayload: wrappedOnProviderNativeRawPayload,
-        // Run-scoped model option overrides win over defaultModel.
-        ...(fullContext.maxTokens !== undefined && { maxTokens: fullContext.maxTokens }),
-        ...(fullContext.temperature !== undefined && { temperature: fullContext.temperature }),
-        ...(fullContext.withholdHostedTools === true && {
-          nativeWebTools: { webSearch: false, webFetch: false },
-        }),
+        source: { kind: 'round', round: currentRound },
+        callId,
         executionId,
-        // The same request, now sent to another model: it is announced again under that model's
-        // name, so the replay channel and every usage record name the model that answered.
-        onModelFallback: (notice) => {
-          moveModelRoute(route, notice);
-          dispatch.model = notice.to.model;
-          fullContext.onExecutionEvent?.(PROVIDER_FALLBACK_EVENTS.SWITCHED, {
-            executionId,
-            conversationId: fullContext.conversationId,
-            round: currentRound,
-            fromProvider: notice.from.provider,
-            fromModel: notice.from.model,
-            toProvider: notice.to.provider,
-            toModel: notice.to.model,
-            reason: notice.reason,
-          } as TExecutionEventData);
-          if (assembled !== undefined) announceRequest(assembled);
-        },
-        // Forcing directives apply to round 1 only — later rounds revert to 'auto' so the
-        // model can consume tool results and finish (resolved against run-then-default).
-        ...(() => {
-          const effectiveToolChoice = resolveToolChoiceForRound(
-            fullContext.toolChoice ?? config.defaultModel.toolChoice,
-            currentRound,
-          );
-          return effectiveToolChoice !== undefined ? { toolChoice: effectiveToolChoice } : {};
-        })(),
+        ...(fullContext.conversationId !== undefined && {
+          conversationId: fullContext.conversationId,
+        }),
+        ...(fullContext.signal !== undefined && { signal: fullContext.signal }),
+        ...(fullContext.executionJournal && {
+          journal: { journal: fullContext.executionJournal, checkpoint },
+        }),
+        route: (dispatchedModel) => ({
+          providerId: routeProvider(route, resolved),
+          modelId: routeModel(route, dispatchedModel ?? config.defaultModel.model),
+        }),
+        ...(fullContext.onExecutionEvent && { emit: fullContext.onExecutionEvent }),
       },
-      // Emitted from here, not before the call, so the replay channel records the request as
-      // ASSEMBLED. The structured-output guard can add a system instruction that
-      // `conversationMessages` does not contain, and a `provider_request` logging the caller's own
-      // array would describe a request that was never sent — `agent-session/docs/SPEC.md` promises
-      // this event carries the request envelope, and a replay has to be able to reproduce it.
-      // The same rule holds for `tools`: the wire carries the residency projection and
-      // whatever the model-capability guard removed, so the envelope logs the options as sent, not
-      // the registry the round was assembled from.
-      (request) => {
-        assembled = request;
-        announceRequest(request);
-        // Which transport actually carried the schema. The OUTCOME, not the resolution —
-        // "the table declares json_schema" describes a catalog, while "the schema was sent as a
-        // parameter, so no prompt statement was needed" explains the result the caller is holding.
-        const structured = request.structuredOutput;
-        if (structured !== undefined) {
-          fullContext.onExecutionEvent?.('structured_output_transport', {
-            executionId,
-            conversationId: fullContext.conversationId,
-            round: currentRound,
-            provider: resolved.currentInfo.provider,
-            model: config.defaultModel.model,
-            mechanism: structured.capability.mechanism,
-            provenance: structured.capability.provenance,
-            sent: structured.sent,
-            schemaInPrompt: structured.schemaInPrompt,
-            ...(structured.capability.reason !== undefined && {
-              reason: structured.capability.reason,
-            }),
-          } as TExecutionEventData);
-        }
-      },
-      fullContext.awaitProviderSettlement,
-      (actualDisposition, model) => {
-        dispatch.disposition = actualDisposition;
-        dispatch.model = routeModel(route, model);
-        if (actualDisposition === 'invoked') dispatch.startedAtMs = Date.now();
-      },
-      () =>
-        resolveProviderCallTraceContext(
-          fullContext.traceContext,
-          resolved.provider,
-          resolved.currentInfo.provider,
-          callId,
-        ),
-      route,
-      fullContext.executionJournal
-        ? {
-            journal: fullContext.executionJournal,
-            executionId,
-            callId,
-            checkpoint,
-            route: () => ({
-              providerId: routeProvider(route, resolved),
-              modelId: routeModel(route, config.defaultModel.model),
-            }),
-          }
-        : undefined,
-      (settled) => { settlement = settled; },
-    );
-    // A provider that returned assembled text without streaming any of it still owes the
-    // caller its deltas — `IChatOptions.onTextDelta`'s contract is what such a provider is violating,
-    // and `run(onTextDelta)` against one emitted nothing at all before this. Routing the assembled
-    // text through the SAME wrapper means both entry points get it, rather than the streaming entry
-    // special-casing it and becoming a second implementation on day one.
-    //
-    // Emitted BEFORE the response events on purpose: every real streaming round delivers its deltas
-    // ahead of the normalized response, and a replay consumer folding deltas until that arrives would
-    // otherwise attribute this one to the next round.
-    //
-    // Stated as the TAIL rather than as "emitted nothing", because history commits the delta buffer
-    // and not the returned message: a provider whose deltas stop short of its own assembled text
-    // truncates the committed assistant message, silently. The no-delta case is that same bug with
-    // an empty buffer. When the buffer is not a prefix of the assembled text the provider has
-    // contradicted itself; that is not repaired here by guessing, but it is not passed over in
-    // silence either.
-    if (typeof response.content === 'string' && response.content.length > 0) {
-      const streamed = conversationStore.getPendingContent();
-      if (response.content.startsWith(streamed)) {
-        const tail = response.content.slice(streamed.length);
-        if (tail.length > 0) {
-          wrappedOnTextDelta(tail);
-        }
-      } else {
-        logger.warn(
-          'Provider deltas are not a prefix of its assembled message — committing the streamed text',
+      async (call) => {
+        const response = await callProviderWithCache(
+          conversationMessages,
+          config,
+          resolved,
+          cacheService,
           {
-            conversationId: fullContext.conversationId,
-            round: currentRound,
-            streamedLength: streamed.length,
-            assembledLength: response.content.length,
+            signal: fullContext.signal,
+            onTextDelta: wrappedOnTextDelta,
+            // Reasoning text goes to the caller only: it is not the reply, so it stays out of the
+            // conversation store, the plugin streaming hooks and the raw-delta replay events.
+            ...(fullContext.onThinkingDelta && { onThinkingDelta: fullContext.onThinkingDelta }),
+            onProviderNativeRawPayload: wrappedOnProviderNativeRawPayload,
+            // Run-scoped model option overrides win over defaultModel.
+            ...(fullContext.maxTokens !== undefined && { maxTokens: fullContext.maxTokens }),
+            ...(fullContext.temperature !== undefined && { temperature: fullContext.temperature }),
+            ...(fullContext.withholdHostedTools === true && {
+              nativeWebTools: { webSearch: false, webFetch: false },
+            }),
+            executionId,
+            // The same request, now sent to another model: it is announced again under that model's
+            // name, so the replay channel and every usage record name the model that answered.
+            onModelFallback: (notice) => {
+              moveModelRoute(route, notice);
+              fullContext.onExecutionEvent?.(PROVIDER_FALLBACK_EVENTS.SWITCHED, {
+                executionId,
+                conversationId: fullContext.conversationId,
+                round: currentRound,
+                fromProvider: notice.from.provider,
+                fromModel: notice.from.model,
+                toProvider: notice.to.provider,
+                toModel: notice.to.model,
+                reason: notice.reason,
+              } as TExecutionEventData);
+              if (assembled !== undefined) announceRequest(assembled);
+            },
+            // Forcing directives apply to round 1 only — later rounds revert to 'auto' so the
+            // model can consume tool results and finish (resolved against run-then-default).
+            ...(() => {
+              const effectiveToolChoice = resolveToolChoiceForRound(
+                fullContext.toolChoice ?? config.defaultModel.toolChoice,
+                currentRound,
+              );
+              return effectiveToolChoice !== undefined ? { toolChoice: effectiveToolChoice } : {};
+            })(),
           },
+          // Emitted from here, not before the call, so the replay channel records the request as
+          // ASSEMBLED. The structured-output guard can add a system instruction that
+          // `conversationMessages` does not contain, and a `provider_request` logging the caller's own
+          // array would describe a request that was never sent — `agent-session/docs/SPEC.md` promises
+          // this event carries the request envelope, and a replay has to be able to reproduce it.
+          // The same rule holds for `tools`: the wire carries the residency projection and
+          // whatever the model-capability guard removed, so the envelope logs the options as sent, not
+          // the registry the round was assembled from.
+          (request) => {
+            assembled = request;
+            announceRequest(request);
+            // Which transport actually carried the schema. The OUTCOME, not the resolution —
+            // "the table declares json_schema" describes a catalog, while "the schema was sent as a
+            // parameter, so no prompt statement was needed" explains the result the caller is holding.
+            const structured = request.structuredOutput;
+            if (structured !== undefined) {
+              fullContext.onExecutionEvent?.('structured_output_transport', {
+                executionId,
+                conversationId: fullContext.conversationId,
+                round: currentRound,
+                provider: resolved.currentInfo.provider,
+                model: config.defaultModel.model,
+                mechanism: structured.capability.mechanism,
+                provenance: structured.capability.provenance,
+                sent: structured.sent,
+                schemaInPrompt: structured.schemaInPrompt,
+                ...(structured.capability.reason !== undefined && {
+                  reason: structured.capability.reason,
+                }),
+              } as TExecutionEventData);
+            }
+          },
+          fullContext.awaitProviderSettlement,
+          call,
+          () =>
+            resolveProviderCallTraceContext(
+              fullContext.traceContext,
+              resolved.provider,
+              resolved.currentInfo.provider,
+              callId,
+            ),
+          route,
         );
-      }
-    }
-    fullContext.onExecutionEvent?.('provider_response_raw', {
-      executionId,
-      conversationId: fullContext.conversationId,
-      round: currentRound,
-      effort: config.defaultModel?.effort ?? 'high',
-      response,
-      responseKind: 'provider-normalized-message',
-    } as TExecutionEventData);
-    fullContext.onExecutionEvent?.('provider_response_normalized', {
-      executionId,
-      conversationId: fullContext.conversationId,
-      round: currentRound,
-      response,
-      toolCallsCount:
-        response.role === 'assistant' && Array.isArray(response.toolCalls)
-          ? response.toolCalls.length
-          : 0,
-    } as TExecutionEventData);
-    outcome = 'success';
-    return response;
+        // A provider that returned assembled text without streaming any of it still owes the
+        // caller its deltas — `IChatOptions.onTextDelta`'s contract is what such a provider is violating,
+        // and `run(onTextDelta)` against one emitted nothing at all before this. Routing the assembled
+        // text through the SAME wrapper means both entry points get it, rather than the streaming entry
+        // special-casing it and becoming a second implementation on day one.
+        //
+        // Emitted BEFORE the response events on purpose: every real streaming round delivers its deltas
+        // ahead of the normalized response, and a replay consumer folding deltas until that arrives would
+        // otherwise attribute this one to the next round.
+        //
+        // Stated as the TAIL rather than as "emitted nothing", because history commits the delta buffer
+        // and not the returned message: a provider whose deltas stop short of its own assembled text
+        // truncates the committed assistant message, silently. The no-delta case is that same bug with
+        // an empty buffer. When the buffer is not a prefix of the assembled text the provider has
+        // contradicted itself; that is not repaired here by guessing, but it is not passed over in
+        // silence either.
+        if (typeof response.content === 'string' && response.content.length > 0) {
+          const streamed = conversationStore.getPendingContent();
+          if (response.content.startsWith(streamed)) {
+            const tail = response.content.slice(streamed.length);
+            if (tail.length > 0) {
+              wrappedOnTextDelta(tail);
+            }
+          } else {
+            logger.warn(
+              'Provider deltas are not a prefix of its assembled message — committing the streamed text',
+              {
+                conversationId: fullContext.conversationId,
+                round: currentRound,
+                streamedLength: streamed.length,
+                assembledLength: response.content.length,
+              },
+            );
+          }
+        }
+        fullContext.onExecutionEvent?.('provider_response_raw', {
+          executionId,
+          conversationId: fullContext.conversationId,
+          round: currentRound,
+          effort: config.defaultModel?.effort ?? 'high',
+          response,
+          responseKind: 'provider-normalized-message',
+        } as TExecutionEventData);
+        fullContext.onExecutionEvent?.('provider_response_normalized', {
+          executionId,
+          conversationId: fullContext.conversationId,
+          round: currentRound,
+          response,
+          toolCallsCount:
+            response.role === 'assistant' && Array.isArray(response.toolCalls)
+              ? response.toolCalls.length
+              : 0,
+        } as TExecutionEventData);
+        return response;
+      },
+    );
   } catch (providerError) {
     if (
       providerError instanceof ExecutionJournalError ||
       providerError instanceof ExecutionRefusedError
     ) {
-      journalFailure = providerError;
       conversationStore.discardPending();
       throw providerError;
     }
@@ -310,7 +299,6 @@ export async function callRoundProviderWithEvents(
     // from its prose. The substring test that stood here committed the round as `interrupted` for
     // any provider failure whose message happened to contain "abort".
     if (isAbortFailure(providerError, fullContext.signal)) {
-      outcome = 'interrupted';
       conversationStore.commitAssistant('interrupted', {
         round: currentRound,
         usageObservationId,
@@ -346,30 +334,5 @@ export async function callRoundProviderWithEvents(
       providerError: true,
     });
     return null;
-  } finally {
-    // A single content-free lifecycle observation per attempted provider round. This is emitted
-    // even when the provider fails or the turn is interrupted; it contains no request/response.
-    observeExecutionCleanup(() => {
-      fullContext.onExecutionEvent?.(
-        PROVIDER_CALL_EVENTS.COMPLETED,
-        { ...buildProviderCallObservation({
-          callId,
-          executionId,
-          ...(fullContext.conversationId !== undefined && {
-            conversationId: fullContext.conversationId,
-          }),
-          source: { kind: 'round', round: currentRound },
-          startedAtMs: dispatch.startedAtMs ?? startedAtMs,
-          endedAtMs: Date.now(),
-          outcome,
-          disposition: dispatch.disposition,
-          ...(dispatch.disposition === 'invoked' && {
-            providerId: routeProvider(route, resolved),
-            ...(dispatch.model !== undefined && { modelId: dispatch.model }),
-          }),
-          ...(settlement !== undefined && { settlement }),
-        }) },
-      );
-    }, journalFailure);
   }
 }

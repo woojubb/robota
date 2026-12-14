@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { CompactionOrchestrator } from '../compaction-orchestrator.js';
+import { directSideCall } from './direct-side-call.js';
 import { formatConversationEntries } from '../conversation-transcript.js';
 
 import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
@@ -104,6 +105,7 @@ describe('formatConversationEntries', () => {
       },
     } as IAIProvider;
     const orchestrator = new CompactionOrchestrator({
+      sideCall: directSideCall,
       hookTypeExecutors: [],
       sessionId: 's',
       cwd: process.cwd(),
@@ -155,6 +157,7 @@ it('keeps resource reconciliation context and audio limitations in compaction in
     },
   } as IAIProvider;
   const orchestrator = new CompactionOrchestrator({
+    sideCall: directSideCall,
     hookTypeExecutors: [],
     sessionId: 'resource-compaction',
     cwd: process.cwd(),
