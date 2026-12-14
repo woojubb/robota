@@ -343,6 +343,7 @@ These are behaviors a caller cannot infer from a type signature alone.
 - **Status changes are pushed.** A status change made through any client reaches every client on
   the session. Context usage is not part of that: it moves every turn and
   is reported on its own, so counting it would push a status after every turn with nothing changed.
+  The status carries what the live provider offers, so a client sees it change when the provider does.
 - **Hook executor registration is replace-vs-extend, and the built-ins are seeded first.** The session
   resolves an omitted executor list to the executors the host builds (`host.createHookExecutors`;
   on Node, `command` and `http`) — an _undefined-only_ fallback, so supplying any executor array at

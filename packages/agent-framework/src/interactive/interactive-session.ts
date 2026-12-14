@@ -2528,6 +2528,7 @@ export class InteractiveSession
       effort: session.getModelEffort(),
       context: session.getContextState(),
       goal: this.getGoalState(),
+      capabilities: session.getExecutionCapabilities(),
       ...(this.setupRequired ? { setupRequired: true } : {}),
       ...(workspace !== undefined ? { workspace } : {}),
     };
