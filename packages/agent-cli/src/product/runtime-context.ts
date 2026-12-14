@@ -82,6 +82,8 @@ export interface ICliRuntimeContext {
   readonly vocabulary: ICliProductVocabulary;
   readonly cryptoContext: IIdentityContext;
   readonly artifact?: IProductCliRuntimeArtifact;
+  /** Variables the entry declared besides the product's own; every child and restart environment carries them. */
+  readonly forwardedEnvironment?: readonly string[];
 }
 
 function freeze<T>(value: T): T {
@@ -98,6 +100,7 @@ export function createCliRuntimeContext(
   environment: TConfigEnvironment = {},
   artifact?: IProductCliRuntimeArtifact,
   conversationMode: TProductConversationMode = 'plain',
+  forwardedEnvironment?: readonly string[],
 ): ICliRuntimeContext {
   for (const root of [config.storage.userRoot, config.storage.cacheRoot, config.storage.logRoot]) {
     if (!isAbsolute(root)) throw new Error('CLI product state, cache and log roots must be resolved absolute paths.');
@@ -187,6 +190,7 @@ export function createCliRuntimeContext(
     layout,
     cryptoContext: createIdentityContext(config.crypto.namespace),
     ...(artifact === undefined ? {} : { artifact }),
+    ...(forwardedEnvironment === undefined ? {} : { forwardedEnvironment }),
     vocabulary: {
       displayName: config.identity.displayName,
       cliName: config.identity.cliName,

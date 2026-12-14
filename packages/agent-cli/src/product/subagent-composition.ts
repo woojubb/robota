@@ -4,7 +4,6 @@ import {
   liveSandboxSettings,
 } from './execution-containment.js';
 
-import { productProviderDefinitions } from './provider-definitions.js';
 import { findProviderDefinition } from '@robota-sdk/agent-core';
 import { TRANSPORT_ENVIRONMENT } from '@robota-sdk/agent-executor';
 import { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
@@ -155,9 +154,9 @@ export type TProductPackFactory = (context: IProductPackContext) => readonly TPr
  */
 export function createProductSubagentComposition(
   productRuntime: ICliRuntimeContext,
+  providerDefinitions: readonly IProviderDefinition[],
   createPacks: TProductPackFactory = (context) =>
     createProductCapabilityPacks(context, productRuntime),
-  providerDefinitions: readonly IProviderDefinition[] = productProviderDefinitions(),
 ): ISubagentWorkerComposition {
   const shellExecutable = resolveProductShellExecutable(productRuntime.environment);
   // The worker seals as its parent decided — the grant binds into this runtime's one sealing

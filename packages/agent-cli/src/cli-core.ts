@@ -182,7 +182,10 @@ import {
   startupEffortFor,
 } from './startup/managed-run-composition.js';
 import type { IManagedRunComposition } from './startup/managed-run-composition.js';
-import { modelStepProviderDefinitions } from './product/provider-definitions.js';
+import {
+  modelStepProviderDefinitions,
+  startProviderDefinitions,
+} from './product/provider-definitions.js';
 import type { TMcpStartupMode } from './startup/mcp-startup.js';
 import type { Writable } from 'node:stream';
 import { resolveMemorySurfaceOptions } from './startup/memory-enablement.js';
@@ -261,13 +264,13 @@ export async function startCliCore(
     }
     const forwarded = await receiveForwardedEnvironment(process.argv);
     installProductChildSessions(initialRuntime);
-    await validateForwardedEnvironment(initialRuntime, process.cwd(), optionArgv(process.argv).includes('--restricted-workspace'), forwarded.environment, forwarded.availableCredentialNames);
+    await validateForwardedEnvironment(initialRuntime, startProviderDefinitions(initialOptions, initialRuntime), process.cwd(), optionArgv(process.argv).includes('--restricted-workspace'), forwarded.environment, forwarded.availableCredentialNames);
     reportedCredentialNames = forwarded.availableCredentialNames;
-    productRuntime = createCliRuntimeContext(initialRuntime.config, { ...initialRuntime.environment, ...forwarded.environment }, initialRuntime.artifact, initialRuntime.conversationMode);
+    productRuntime = createCliRuntimeContext(initialRuntime.config, { ...initialRuntime.environment, ...forwarded.environment }, initialRuntime.artifact, initialRuntime.conversationMode, initialRuntime.forwardedEnvironment);
     copyProductSecureMode(initialRuntime, productRuntime);
   }
   if (earlyForwardedDaemon) {
-    await runEarlyForwardedDaemon(productRuntime, process.argv);
+    await runEarlyForwardedDaemon(productRuntime, startProviderDefinitions(initialOptions, productRuntime), process.argv);
     return;
   }
   // The pair and the secure mode of this state root must agree, before the process listens on anything.
@@ -519,6 +522,7 @@ async function runCliCore(
     const composition = createInitialCliWorkspaceComposition(cwd, startupOptions);
     process.exitCode = await runEvalCommand(process.argv.slice(3), cwd, {
       host,
+      providerDefinitions: startProviderDefinitions(startupOptions, productRuntime),
       settingsSources: composition.settingsSources,
       projectAccess: composition.projectAccess,
       environment: productRuntime.environment,

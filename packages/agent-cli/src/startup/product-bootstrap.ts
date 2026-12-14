@@ -39,8 +39,23 @@ export function withConsumerCliArtifact(options: IStartCliOptions, artifact: IPr
   return selected;
 }
 
-/** The Node host resolves one invocation before launch, trust, network or persistent storage. */
+/**
+ * The Node host resolves one invocation before launch, trust, network or persistent storage. The
+ * variables the entry declares through `providerAdditions` become part of the context, so an entry
+ * resolves its context with its additions before anything is registered on it.
+ */
 export function resolveCliRuntimeContext(options: IStartCliOptions): ICliRuntimeContext {
+  const runtime = resolveBaseRuntimeContext(options);
+  const declared = options.providerAdditions?.childEnvironment ?? [];
+  const known = new Set(runtime.forwardedEnvironment);
+  if (declared.every((name) => known.has(name))) return runtime;
+  return Object.freeze({
+    ...runtime,
+    forwardedEnvironment: Object.freeze([...new Set([...known, ...declared])]),
+  });
+}
+
+function resolveBaseRuntimeContext(options: IStartCliOptions): ICliRuntimeContext {
   const selectedArtifact = (options as IConsumerCliOptions)[consumerArtifact];
   let embeddedIdentity =
     selectedArtifact?.identity ??

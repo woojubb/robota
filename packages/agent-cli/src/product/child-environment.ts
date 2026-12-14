@@ -11,6 +11,9 @@ export function childProductEnvironment(runtime: ICliRuntimeContext): NodeJS.Pro
   for (const key of ['PATH', 'HOME', 'USERPROFILE', 'TMPDIR', 'TEMP', 'TMP', 'SHELL', 'SystemRoot', 'XDG_RUNTIME_DIR']) {
     if (runtime.environment[key] !== undefined) environment[key] = runtime.environment[key];
   }
+  for (const name of runtime.forwardedEnvironment ?? []) {
+    if (runtime.environment[name] !== undefined) environment[name] = runtime.environment[name];
+  }
   // The developer's opt-out must reach the supervised runtime it is meant for.
   const optOut = runtime.environment[DEBUGGER_ATTACH_OPT_OUT_ENV];
   if (optOut !== undefined) environment[DEBUGGER_ATTACH_OPT_OUT_ENV] = optOut;

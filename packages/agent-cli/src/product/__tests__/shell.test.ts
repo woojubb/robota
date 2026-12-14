@@ -11,6 +11,7 @@ import {
   createProductPackSet,
   createProductSubagentComposition,
 } from '../subagent-composition.js';
+import { workerDefinitions } from '../../__tests__/helpers/worker-definitions.js';
 
 /** Roots sit, unmade, in one private per-run directory rather than at a fixed name under /tmp. */
 const PRIVATE_BASE = mkdtempSync(join(tmpdir(), 'test-product-shell-test-'));
@@ -41,7 +42,7 @@ describe('test-product Agent shell policy', () => {
     const previous = process.env['PRODUCT_SHELL'];
     process.env['PRODUCT_SHELL'] = '/bin/bash';
     try {
-      const composition = createProductSubagentComposition(createTestProductRuntime('test-product', { PRODUCT_SHELL: '/bin/bash' }));
+      const composition = createProductSubagentComposition(createTestProductRuntime('test-product', { PRODUCT_SHELL: '/bin/bash' }), workerDefinitions());
       const shell = composition
         .createTools({ cwd: join(PRIVATE_BASE, 'child') })
         .find((tool) => tool.getName() === 'Shell');

@@ -1,4 +1,5 @@
-import { productProviderDefinitions } from '../product/provider-definitions.js';
+import { startProviderDefinitions } from '../product/provider-definitions.js';
+import { resolveCliRuntimeContext } from './product-bootstrap.js';
 
 import { withholdProviderCredentials } from '../product/command-environment.js';
 import { createInitialCliWorkspaceComposition } from './workspace-project-composition.js';
@@ -19,7 +20,7 @@ export function admitStartupTrustDecision(
   startupOptions.projectAccess = projectAccess;
   withholdProviderCredentials(
     createInitialCliWorkspaceComposition(cwd, startupOptions).settingsSources,
-    startupOptions.providerDefinitions ?? productProviderDefinitions(),
+    startProviderDefinitions(startupOptions, resolveCliRuntimeContext(startupOptions)),
     environment,
   );
 }

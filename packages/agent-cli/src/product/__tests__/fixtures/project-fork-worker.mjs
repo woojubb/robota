@@ -16,4 +16,4 @@ const providers = [
     }),
   },
 ];
-runSubagentWorkerMain(createProductSubagentComposition(runtime, () => [], providers));
+runSubagentWorkerMain(createProductSubagentComposition(runtime, providers, () => []));

@@ -204,6 +204,7 @@ describe('createWorkspaceMoveAdapter', () => {
   it('saves the copy as the owner’s', async () => {
     const save = vi.spyOn(NodeSessionStore.prototype, 'save');
     const adapter = createWorkspaceMoveAdapter({
+      providerDefinitions: [],
       productRuntime: createTestProductRuntime('test-product', { HOME: home }),
       userHome: home,
       argv: [],
@@ -227,7 +228,7 @@ describe('createWorkspaceMoveAdapter', () => {
       reason: 'WorkspaceAuthorityRequired',
       trustState: 'untrusted',
     });
-    const adapter = createWorkspaceMoveAdapter({productRuntime: createTestProductRuntime('test-product', { HOME: home }),
+    const adapter = createWorkspaceMoveAdapter({providerDefinitions: [], productRuntime: createTestProductRuntime('test-product', { HOME: home }),
       userHome: home,
       argv: [],
       requestExit: vi.fn(),

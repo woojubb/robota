@@ -13,7 +13,7 @@ import { installCliDiagnostics } from './bootstrap-diagnostics.js';
 import { hardenProductProcess } from './process-hardening.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
 import { startCliCore } from './cli-core.js';
-import { createProductSubagentComposition } from './product/subagent-composition.js';
+import { createHeadlessWorkerComposition, headlessStartOptions } from './headless-composition.js';
 import { parseCliArgs } from './utils/cli-args.js';
 import { optionArgv } from './utils/option-argv.js';
 import { assertLocalWorkerPosture } from './hosted/hosted-runtime-config.js';
@@ -25,20 +25,20 @@ hardenProductProcess();
 if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
   // The served parent's child re-executes process.execPath; this private route must survive bundling.
   try {
-    const runtime = resolveCliRuntimeContext({});
+    const runtime = resolveCliRuntimeContext(headlessStartOptions);
     assertProductConversationLaunch(runtime, process.argv);
     installProductProcessEnvironment(runtime);
     installProductChildSessions(runtime);
     installCliDiagnostics(runtime.config.identity.cliName);
     assertLocalWorkerPosture(runtime.environment);
-    runSubagentWorkerMain(createProductSubagentComposition(runtime));
+    runSubagentWorkerMain(createHeadlessWorkerComposition(runtime));
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;
   }
 } else {
   try {
-    const productRuntime = resolveCliRuntimeContext({});
+    const productRuntime = resolveCliRuntimeContext(headlessStartOptions);
     assertProductConversationLaunch(productRuntime, process.argv);
     installProductProcessEnvironment(productRuntime);
     installProductChildSessions(productRuntime);
@@ -60,7 +60,7 @@ if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
       process.exitCode = 2;
     } else {
       startCliCore(
-        { productRuntime },
+        { ...headlessStartOptions, productRuntime },
         createNodeFrameworkHost({ createDefaultTools }),
         createDefaultBackgroundTaskRunners,
       ).catch((error) => {

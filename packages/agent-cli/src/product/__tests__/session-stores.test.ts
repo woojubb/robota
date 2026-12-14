@@ -24,6 +24,7 @@ import {
 } from '../session-sealing.js';
 import {
   createProductExecutionJournalStore,
+  productJournalStorage,
   createProductPromptHistoryFile,
   createProductUserSessionStore,
 } from '../session-stores.js';
@@ -125,7 +126,7 @@ describe('the product session sealing', () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'product-session-stores-')));
     roots.push(home);
     const plain = createTestProductRuntime('test-product', { HOME: home });
-    const journals = createProductExecutionJournalStore(plain);
+    const journals = createProductExecutionJournalStore(plain, true);
     expect(journals).toBeDefined();
     // Nothing is created until a managed turn appends.
     expect(existsSync(join(plain.layout.userPaths.sessions, 'journals'))).toBe(false);
@@ -137,6 +138,14 @@ describe('the product session sealing', () => {
       sealed,
       new KeyHolder({ store: createMemoryKeyringStore(keyring), policy: { idleMs: 0 } }),
     );
-    expect(createProductExecutionJournalStore(sealed)).toBeUndefined();
+    expect(createProductExecutionJournalStore(sealed, true)).toBeUndefined();
+    // A run that persists no session gets none either, from the same decision.
+    expect(createProductExecutionJournalStore(plain, false)).toBeUndefined();
+    expect(productJournalStorage(plain, true)).toEqual({
+      userRoot: plain.layout.userRoot,
+      sessions: plain.layout.userPaths.sessions,
+    });
+    expect(productJournalStorage(plain, false)).toBeUndefined();
+    expect(productJournalStorage(sealed, true)).toBeUndefined();
   });
 });

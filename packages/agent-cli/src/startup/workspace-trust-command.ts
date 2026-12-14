@@ -1,7 +1,6 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { createInterface } from 'node:readline/promises';
 import type { TProviderDefinition } from '@robota-sdk/agent-core';
-import { productProviderDefinitions } from '../product/provider-definitions.js';
 import {
   type TWorkspaceProjectAccess,
   type WorkspaceTrustService,
@@ -66,8 +65,8 @@ export async function runWorkspaceTrustCommand(
   argv: readonly string[],
   cwd: string,
   runtime: ICliRuntimeContext,
+  providerDefinitions: readonly TProviderDefinition[],
   service?: WorkspaceTrustService,
-  providerDefinitions?: readonly TProviderDefinition[],
 ): Promise<number> {
   const action = ((argv[0] !== undefined && !argv[0].startsWith('-') ? argv[0] : undefined) ??
     (argv.includes('--yes') ? 'grant' : 'status')) as TWorkspaceTrustAction;
@@ -121,7 +120,7 @@ export async function runWorkspaceTrustCommand(
       // For a client that asks a person itself (the desktop app) before it starts a runtime here.
       const candidate = brokered !== undefined && trustQuestionFor(access, cwd, runtime) !== undefined
         ? await brokered.prepare(cwd) : undefined;
-      process.stdout.write(`${JSON.stringify(trustStatusJson(access, cwd, runtime, providerDefinitions ?? productProviderDefinitions(), candidate))}\n`);
+      process.stdout.write(`${JSON.stringify(trustStatusJson(access, cwd, runtime, providerDefinitions, candidate))}\n`);
       return 0;
     }
     printAccess(access, runtime);

@@ -33,17 +33,17 @@ it('forwards only admitted provider references and withholds unrelated secrets',
   mkdirSync(dirname(projectSettings), { recursive: true });
   writeFileSync(projectSettings, JSON.stringify({ currentProvider: 'project', providers: { project: { type: 'openai', model: 'fixture', apiKey: '$ENV:PROJECT_PROVIDER_REF' } } }));
 
-  await expect(prepareForwardedEnvironment(runtime, project, false)).rejects.toThrow(/trust/i);
-  const restricted = await prepareForwardedEnvironment(runtime, project, true);
+  await expect(prepareForwardedEnvironment(runtime, productProviderDefinitions(), project, false)).rejects.toThrow(/trust/i);
+  const restricted = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), project, true);
   expect(restricted.USER_PROVIDER_REF).toBe('user-fixture');
   expect(restricted.PROJECT_PROVIDER_REF).toBeUndefined();
   expect(restricted.UNRELATED_PRIVATE_TOKEN).toBeUndefined();
   expect(restricted.PRODUCT_WS_TOKEN).toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, project, true, { USER_PROVIDER_REF: 'user-fixture' })).resolves.toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, project, true, { PROJECT_PROVIDER_REF: 'project-fixture' })).rejects.toThrow(/not admitted/i);
-  await expect(validateForwardedEnvironment(runtime, project, true, { NODE_OPTIONS: '--require=/tmp/unapproved' })).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), project, true, { USER_PROVIDER_REF: 'user-fixture' })).resolves.toBeUndefined();
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), project, true, { PROJECT_PROVIDER_REF: 'project-fixture' })).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), project, true, { NODE_OPTIONS: '--require=/tmp/unapproved' })).rejects.toThrow(/not admitted/i);
   writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({ currentProvider: 'user', providers: { user: { type: 'openai', model: 'fixture', apiKey: '$ENV:PRODUCT_CONFIG_FILE' } } }), { mode: 0o600 });
-  await expect(validateForwardedEnvironment(runtime, project, true, { PRODUCT_CONFIG_FILE: '/tmp/attacker-config' })).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), project, true, { PRODUCT_CONFIG_FILE: '/tmp/attacker-config' })).rejects.toThrow(/not admitted/i);
   writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({ currentProvider: 'user', providers: { user: { type: 'openai', model: 'fixture', apiKey: '$ENV:USER_PROVIDER_REF' } } }), { mode: 0o600 });
 
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
@@ -51,13 +51,13 @@ it('forwards only admitted provider references and withholds unrelated secrets',
   expect(prepared.status).toBe('prepared');
   if (prepared.status !== 'prepared') return;
   expect((await requestWorkspaceRootBroker(endpoint, { op: 'approve', root: project, candidate: prepared.candidate })).status).toBe('trusted');
-  const trusted = await prepareForwardedEnvironment(runtime, project, false);
+  const trusted = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), project, false);
   expect(trusted.USER_PROVIDER_REF).toBeUndefined();
   expect(trusted.PROJECT_PROVIDER_REF).toBe('project-fixture');
   expect(trusted.UNRELATED_PRIVATE_TOKEN).toBeUndefined();
   expect(trusted.PRODUCT_WS_TOKEN).toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, project, false, { PROJECT_PROVIDER_REF: 'project-fixture' })).resolves.toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, project, false, { USER_PROVIDER_REF: 'user-fixture' })).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), project, false, { PROJECT_PROVIDER_REF: 'project-fixture' })).resolves.toBeUndefined();
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), project, false, { USER_PROVIDER_REF: 'user-fixture' })).rejects.toThrow(/not admitted/i);
 });
 
 it('withholds an inherited proxy in the secure forwarding path but retains it for an ordinary restart', async () => {
@@ -66,9 +66,9 @@ it('withholds an inherited proxy in the secure forwarding path but retains it fo
   const runtime = createTestProductRuntime('test-product', { HOME: root, HTTPS_PROXY: 'http://127.0.0.1:9999' });
   const ordinary = restartProductEnvironment(runtime, createProductUserSettingsSources(runtime), productProviderDefinitions());
   expect(ordinary.HTTPS_PROXY).toBe('http://127.0.0.1:9999');
-  const forwarded = await prepareForwardedEnvironment(runtime, root, true);
+  const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect(forwarded.HTTPS_PROXY).toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, root, true, { HTTPS_PROXY: 'http://127.0.0.1:9999' })).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, { HTTPS_PROXY: 'http://127.0.0.1:9999' })).rejects.toThrow(/not admitted/i);
 });
 
 it('forwards configured fallback profiles and rejects unrelated profiles', async () => {
@@ -81,15 +81,15 @@ it('forwards configured fallback profiles and rejects unrelated profiles', async
     backup: { type: 'openai', model: 'backup', apiKey: '$ENV:FALLBACK_REF' },
     unused: { type: 'openai', model: 'unused', apiKey: '$ENV:UNUSED_REF' },
   } }), { mode: 0o600 });
-  const forwarded = await prepareForwardedEnvironment(runtime, root, true);
+  const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect(forwarded.PRIMARY_REF).toBe('primary');
   expect(forwarded.FALLBACK_REF).toBe('fallback');
   expect(forwarded.UNUSED_REF).toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, root, true, { FALLBACK_REF: 'fallback' })).resolves.toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, root, true, { UNUSED_REF: 'unused' })).rejects.toThrow(/not admitted/i);
-  await expect(validateForwardedEnvironment(runtime, root, true, {}, ['UNUSED_REF'])).resolves.toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, root, true, {}, ['UNKNOWN_REF'])).rejects.toThrow(/not admitted/i);
-  await expect(validateForwardedEnvironment(runtime, root, true, { PRIMARY_REF: 'primary' }, ['PRIMARY_REF'])).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, { FALLBACK_REF: 'fallback' })).resolves.toBeUndefined();
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, { UNUSED_REF: 'unused' })).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, {}, ['UNUSED_REF'])).resolves.toBeUndefined();
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, {}, ['UNKNOWN_REF'])).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, { PRIMARY_REF: 'primary' }, ['PRIMARY_REF'])).rejects.toThrow(/not admitted/i);
 });
 
 it('rejects transport and destination names in credential availability reports even if a profile refers to them', async () => {
@@ -102,19 +102,19 @@ it('rejects transport and destination names in credential availability reports e
     proxy: { type: 'openai', model: 'proxy', apiKey: '$ENV:HTTPS_PROXY' },
     destination: { type: 'openai', model: 'destination', apiKey: '$ENV:OPENAI_BASE_URL' },
   } }), { mode: 0o600 });
-  await expect(validateForwardedEnvironment(runtime, root, true, {}, ['HTTPS_PROXY'])).rejects.toThrow(/not admitted/i);
-  await expect(validateForwardedEnvironment(runtime, root, true, {}, ['OPENAI_BASE_URL'])).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, {}, ['HTTPS_PROXY'])).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, {}, ['OPENAI_BASE_URL'])).rejects.toThrow(/not admitted/i);
 });
 
 it('forwards the automatically selected environment default without other providers', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-default-')));
   roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, OPENROUTER_API_KEY: 'router-fixture', UNRELATED_PRIVATE_TOKEN: 'unused' });
-  const forwarded = await prepareForwardedEnvironment(runtime, root, true);
+  const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect(forwarded.OPENROUTER_API_KEY).toBe('router-fixture');
   expect(forwarded.UNRELATED_PRIVATE_TOKEN).toBeUndefined();
   const receiving = createTestProductRuntime('test-product', { HOME: root });
-  await expect(validateForwardedEnvironment(receiving, root, true, { OPENROUTER_API_KEY: 'router-fixture' })).resolves.toBeUndefined();
+  await expect(validateForwardedEnvironment(receiving, productProviderDefinitions(), root, true, { OPENROUTER_API_KEY: 'router-fixture' })).resolves.toBeUndefined();
 });
 
 it('withholds a configured fallback that the runtime drops beyond its chain limit', async () => {
@@ -126,26 +126,26 @@ it('withholds a configured fallback that the runtime drops beyond its chain limi
   writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({ currentProvider: 'primary', fallbackModel: ['a', 'b', 'c', 'd'], providers: {
     primary: profile('primary'), a: profile('a'), b: profile('b'), c: profile('c'), d: profile('d'),
   } }), { mode: 0o600 });
-  const forwarded = await prepareForwardedEnvironment(runtime, root, true);
+  const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect([forwarded.A_REF, forwarded.B_REF, forwarded.C_REF]).toEqual(['a', 'b', 'c']);
   expect(forwarded.D_REF).toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, root, true, { D_REF: 'd' })).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, { D_REF: 'd' })).rejects.toThrow(/not admitted/i);
 });
 
 it('withholds inherited telemetry rather than allowing the forwarding peer to choose an exporter', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-telemetry-')));
   roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_TRACES: 'otlp', PRODUCT_TELEMETRY_OTLP_PROTOCOL: 'http/protobuf', PRODUCT_TELEMETRY_OTLP_ENDPOINT: 'http://127.0.0.1:4318' });
-  const forwarded = await prepareForwardedEnvironment(runtime, root, true);
+  const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect(forwarded.PRODUCT_TELEMETRY_ENABLED).toBeUndefined();
   expect(forwarded.PRODUCT_TELEMETRY_OTLP_ENDPOINT).toBeUndefined();
-  await expect(validateForwardedEnvironment(runtime, root, true, { PRODUCT_TELEMETRY_ENABLED: '1' })).rejects.toThrow(/not admitted/i);
+  await expect(validateForwardedEnvironment(runtime, productProviderDefinitions(), root, true, { PRODUCT_TELEMETRY_ENABLED: '1' })).rejects.toThrow(/not admitted/i);
 });
 
 it('does not reject an interactive-only telemetry setting that the forwarded runtime will not receive', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'forward-telemetry-')));
   roots.push(root);
   const runtime = createTestProductRuntime('test-product', { HOME: root, PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_LOGS: 'otlp', PRODUCT_TELEMETRY_OTLP_PROTOCOL: 'http/protobuf', PRODUCT_TELEMETRY_OTLP_ENDPOINT: 'http://127.0.0.1:4318', PRODUCT_TELEMETRY_LOG_USER_PROMPTS: '1' });
-  const forwarded = await prepareForwardedEnvironment(runtime, root, true);
+  const forwarded = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), root, true);
   expect(Object.keys(forwarded).filter((name) => name.startsWith('PRODUCT_TELEMETRY_'))).toEqual([]);
 });

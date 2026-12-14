@@ -23,10 +23,7 @@ import {
   formatEvalReport,
   runEval,
 } from '@robota-sdk/agent-framework';
-import {
-  modelStepProviderDefinitions,
-  productProviderDefinitions,
-} from '../product/provider-definitions.js';
+import { modelStepProviderDefinitions } from '../product/provider-definitions.js';
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import type { TProviderDefinition, TProviderCredentialResolver } from '@robota-sdk/agent-core';
 
@@ -114,7 +111,11 @@ async function buildDefaultRunFn(cwd: string, deps: IRunEvalDeps): Promise<TEval
     (() => {
       throw new Error('Eval startup requires explicit host settings sources.');
     })();
-  const definitions = deps.providerDefinitions ?? productProviderDefinitions();
+  const definitions =
+    deps.providerDefinitions ??
+    (() => {
+      throw new Error('Eval startup requires explicit provider definitions.');
+    })();
   const config = readProviderSettings(settingsSources, {
     providerDefinitions: definitions,
     ...(deps.environment !== undefined ? { env: deps.environment } : {}),

@@ -15,7 +15,6 @@ import type {
   IProviderConnectionHost,
   IOrgPolicy,
 } from '@robota-sdk/agent-framework';
-import { productProviderDefinitions } from '../product/provider-definitions.js';
 import { assertNativeProviderCredentialReference } from '../product/user-settings.js';
 import { withNativeCredentialReferencePrompt } from './native-provider-setup.js';
 import { type IProviderSetupInput } from '@robota-sdk/agent-framework';
@@ -100,7 +99,7 @@ export async function handleProviderConfigurationArgs(
   _cwd: string,
   args: IParsedCliArgs,
   terminal: ITerminalOutput,
-  providerDefinitions: readonly TProviderDefinition[] = productProviderDefinitions(),
+  providerDefinitions: readonly TProviderDefinition[],
   settingsAccess: IProviderStartupSettingsAccess,
 ): Promise<boolean> {
   const scope = validateSettingsScope(args.settingsScope);
@@ -164,7 +163,7 @@ export async function ensureConfig(
   args: IParsedCliArgs,
   promptInput: TPromptInput,
   terminal: ITerminalOutput,
-  providerDefinitions: readonly TProviderDefinition[] = productProviderDefinitions(),
+  providerDefinitions: readonly TProviderDefinition[],
   isInteractive: boolean | undefined,
   settingsAccess: IProviderStartupSettingsAccess,
 ): Promise<void> {
@@ -200,7 +199,7 @@ export async function runInteractiveProviderSetup(
   args: IParsedCliArgs,
   promptInput: TPromptInput,
   terminal: ITerminalOutput,
-  providerDefinitions: readonly TProviderDefinition[] = productProviderDefinitions(),
+  providerDefinitions: readonly TProviderDefinition[],
   settingsAccess: IProviderStartupSettingsAccess,
 ): Promise<void> {
   const access = resolveStartupSettingsAccess(settingsAccess);
