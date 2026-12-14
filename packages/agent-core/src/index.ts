@@ -10,6 +10,11 @@ export * from './abstracts';
 export * from './utils';
 export { assertSettledManagedExecution } from './services/execution-journal';
 export { assertRawJournalPolicyRecords } from './services/execution-batch-policy';
+export { assertManagedOptions } from './services/execution-managed-preflight';
+export type {
+  TManagedOptionRule,
+  TManagedOptionTable,
+} from './services/execution-managed-preflight';
 
 // Schema utilities: Zod→JSON-schema conversion (SSOT), structured output, closure
 export * from './schema/index';

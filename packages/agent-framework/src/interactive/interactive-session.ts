@@ -1,12 +1,13 @@
 import type { ISessionConversationSnapshot } from '@robota-sdk/agent-interface/session';
 import type { ICommandProductVocabulary } from '../command-api/host-context-types.js';
+import type { TExecutionProvider } from '@robota-sdk/agent-core';
 import {
   basenamePath,
   createSystemMessage,
   messageToHistoryEntry,
   isManagedRunProvider,
   ExecutionRecoveryError,
-  ManagedRunUnavailableError,
+  modelStepProvider,
   randomId,
   utf8ByteLength,
 } from '@robota-sdk/agent-core';
@@ -2911,7 +2912,7 @@ export class InteractiveSession
       );
   }
 
-  private async switchProvider(profileName: string): Promise<void> {
+  async switchProvider(profileName: string): Promise<void> {
     const session = this.getSessionOrThrow();
     const { settings, provider } = await resolveUserSettingsProviderSwitchAsync(
       profileName,
@@ -2920,38 +2921,46 @@ export class InteractiveSession
       this.providerEnvironment,
       this.resolveProviderCredential,
     );
-    // A real provider resolved — whether this switch came from `/provider switch` (already
-    // configured, a no-op here) or from the setup flow's own hot-swap onto the first profile ever
-    // added, the session is no longer waiting on setup.
-    if (this.modelFallback === undefined) {
-      session.swapProvider(provider, settings.model);
+    // The Session decides whether it may adopt the provider. One it refuses is never used, so it is
+    // closed here: the provider was built for this switch and nothing else holds it.
+    let adopted: TExecutionProvider = provider;
+    try {
+      // A real provider resolved — whether this switch came from `/provider switch` (already
+      // configured, a no-op here) or from the setup flow's own hot-swap onto the first profile ever
+      // added, the session is no longer waiting on setup.
+      if (this.modelFallback === undefined) {
+        session.swapProvider(provider, settings.model);
+        this.setupRequired = false;
+        return;
+      }
+      // The chain belongs to the session, not to the profile it started on: it is read again with the
+      // new profile as primary, under the same policy, so a switch never silently drops it.
+      const { entries, options } = this.modelFallback;
+      const applied = applyModelFallback({
+        provider: modelStepProvider(provider, 'a model fallback chain'),
+        entries,
+        settings: readMergedProviderSettings(this.userSettingsSources),
+        primary: { profile: profileName, config: settings },
+        providerDefinitions: this.providerDefinitions,
+        ...(this.resolveProviderCredential !== undefined && {
+          resolveCredential: this.resolveProviderCredential,
+        }),
+        ...(this.providerEnvironment !== undefined && { environment: this.providerEnvironment }),
+        ...(this.orgPolicy?.allowedProviders !== undefined && {
+          allowedProviders: this.orgPolicy.allowedProviders,
+        }),
+        providerOptions: options,
+      });
+      adopted = applied.provider;
+      session.swapProvider(applied.provider, settings.model);
       this.setupRequired = false;
-      return;
+      for (const notice of applied.notices) {
+        this.histTracker.append(messageToHistoryEntry(createSystemMessage(notice)));
+      }
+    } catch (error) {
+      await adopted.close?.();
+      throw error;
     }
-    if (isManagedRunProvider(provider)) throw new ManagedRunUnavailableError(provider.name);
-    // The chain belongs to the session, not to the profile it started on: it is read again with the
-    // new profile as primary, under the same policy, so a switch never silently drops it.
-    const { entries, options } = this.modelFallback;
-    const applied = applyModelFallback({
-      provider,
-      entries,
-      settings: readMergedProviderSettings(this.userSettingsSources),
-      primary: { profile: profileName, config: settings },
-      providerDefinitions: this.providerDefinitions,
-      ...(this.resolveProviderCredential !== undefined && {
-        resolveCredential: this.resolveProviderCredential,
-      }),
-      ...(this.providerEnvironment !== undefined && { environment: this.providerEnvironment }),
-      ...(this.orgPolicy?.allowedProviders !== undefined && {
-        allowedProviders: this.orgPolicy.allowedProviders,
-      }),
-      providerOptions: options,
-    });
-    this.setupRequired = false;
-    for (const notice of applied.notices) {
-      this.histTracker.append(messageToHistoryEntry(createSystemMessage(notice)));
-    }
-    session.swapProvider(applied.provider, settings.model);
   }
 
   /** After the command runs, the HOST applies its host actions via

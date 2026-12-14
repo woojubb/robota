@@ -1,4 +1,8 @@
-import { ConversationAgent } from '@robota-sdk/agent-core';
+import {
+  ConversationAgent,
+  executionCapabilities,
+  requireCapability,
+} from '@robota-sdk/agent-core';
 
 import { CompactionOrchestrator } from './compaction-orchestrator.js';
 import { ContextWindowTracker } from './context-window-tracker.js';
@@ -64,17 +68,26 @@ export function buildPermissionEnforcer(
   });
 }
 
+/**
+ * The trackers a session keeps. Compaction is a capability: a provider without it gets a tracker
+ * whose trigger is off, and a numeric threshold written for such a provider is refused rather than
+ * left to trip a refusal on every later turn.
+ */
 export function buildSessionTrackers(
   options: ISessionOptions<TExecutionProvider>,
+  provider: TExecutionProvider,
   model: string,
   sessionId: string,
   cwd: string,
   sideCall: TSideCall,
 ): { contextTracker: ContextWindowTracker; compactionOrchestrator: CompactionOrchestrator } {
+  const compacts = executionCapabilities(provider).compaction;
+  if (typeof options.autoCompactThreshold === 'number')
+    requireCapability(provider, 'compaction', 'an automatic compaction threshold');
   const contextTracker = new ContextWindowTracker(
     model,
     options.contextMaxTokens,
-    options.autoCompactThreshold,
+    compacts ? options.autoCompactThreshold : false,
   );
   const compactionOrchestrator = new CompactionOrchestrator({
     sessionId,

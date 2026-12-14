@@ -15,6 +15,7 @@ import { hasProviderConnectionMethods } from './provider-connection-setup.js';
 
 import type { IUserInteraction } from '@robota-sdk/agent-core';
 import type {
+  ICommandHostSessionAccess,
   IProviderCommandModuleOptions,
   IProviderProfileSettings,
 } from '@robota-sdk/agent-framework';
@@ -37,6 +38,7 @@ export async function askProviderProfileSelection(
   currentProvider: string | undefined,
   providers: Record<string, IProviderProfileSettings> | undefined,
   options: IProviderCommandModuleOptions,
+  host: ICommandHostSessionAccess,
 ): Promise<ICommandResult> {
   const profileOptions = Object.entries(providers ?? {}).map(([name, profile]) => ({
     value: name,
@@ -48,13 +50,14 @@ export async function askProviderProfileSelection(
   if (response.type !== 'answer' || response.values[0] === undefined) {
     return { message: 'Provider profile selection cancelled.', success: true };
   }
-  return askProviderProfileAction(ui, response.values[0], options);
+  return askProviderProfileAction(ui, response.values[0], options, host);
 }
 
 async function askProviderProfileAction(
   ui: IUserInteraction,
   profileName: string,
   options: IProviderCommandModuleOptions,
+  host: ICommandHostSessionAccess,
 ): Promise<ICommandResult> {
   const settings = options.settings.readMergedSettings();
   if (!settings.providers?.[profileName]) {
@@ -82,7 +85,7 @@ async function askProviderProfileAction(
   if (response.type !== 'answer' || response.values[0] === undefined) {
     return { message: 'Provider profile action cancelled.', success: true };
   }
-  return executeProviderProfileAction(ui, profileName, response.values[0], options);
+  return executeProviderProfileAction(ui, profileName, response.values[0], options, host);
 }
 
 async function executeProviderProfileAction(
@@ -90,13 +93,14 @@ async function executeProviderProfileAction(
   profileName: string,
   action: string,
   options: IProviderCommandModuleOptions,
+  host: ICommandHostSessionAccess,
 ): Promise<ICommandResult> {
   const settings = options.settings.readMergedSettings();
   switch (action) {
     case ACTION_SWITCH:
-      return buildProviderSwitch(settings.providers, profileName, options);
+      return buildProviderSwitch(settings.providers, profileName, options, host);
     case ACTION_EDIT:
-      return buildProviderEdit(ui, profileName, options);
+      return buildProviderEdit(ui, profileName, options, host);
     case ACTION_RECONNECT:
       return buildProviderReconnect(ui, profileName, options);
     case ACTION_TEST:

@@ -53,6 +53,12 @@ import type { IGoalState, IPlanArtifact } from '@robota-sdk/agent-interface/sess
 /** Reaching the live session, and the whole-conversation operations that sit beside it. */
 export interface ICommandHostSessionAccess {
   getSession(): ICommandSessionRuntime;
+  /**
+   * Build the provider the saved profile names and put it in place of the session's, refusing as the
+   * Session does. A provider the Session refuses is closed and the error is thrown, so the caller
+   * can undo what it saved for the switch.
+   */
+  switchProvider(profileName: string): Promise<void>;
   /** Read the active response style id for the command listing. */
   getActiveOutputStyleId(): string;
   clearConversationHistory(): void;

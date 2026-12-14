@@ -1,10 +1,10 @@
 import type { IRunOptions, TAgentExecutionConfig } from '../interfaces/agent';
 import { requireCapability } from '../interfaces/execution-capabilities';
 import type { TExecutionCapability } from '../interfaces/execution-capabilities';
-import type { IManagedRunProvider } from '../interfaces/managed-provider';
+import type { TExecutionProvider } from '../interfaces/managed-provider';
 
 /** What a managed provider does with one option: the host honours it, or it needs a capability. */
-type TManagedOptionRule =
+export type TManagedOptionRule =
   | 'honoured'
   | {
       readonly needs: TExecutionCapability;
@@ -98,15 +98,19 @@ export const MANAGED_MODEL_CONFIG = {
   toolChoice: needs('requestOptions', (value) => value === 'auto'),
 } satisfies Record<keyof TAgentExecutionConfig['defaultModel'], TManagedOptionRule>;
 
-type TManagedOptionTable = Readonly<Record<string, TManagedOptionRule | 'not-a-request-option'>>;
+export type TManagedOptionTable = Readonly<
+  Record<string, TManagedOptionRule | 'not-a-request-option'>
+>;
 
 /**
  * Refuse each own key of `value` that is set, whose rule needs a capability the provider lacks, and
  * that is not at its neutral value. The refusal names the key. A key the table does not list is
- * not an option of the type the table covers, so it is left alone.
+ * not an option of the type the table covers, so it is left alone. A provider that offers every
+ * capability is never refused, so a host holds one table for its own option type and applies it to
+ * whatever provider the session runs on.
  */
 export function assertManagedOptions(
-  provider: IManagedRunProvider,
+  provider: TExecutionProvider,
   table: TManagedOptionTable,
   value: object,
 ): void {

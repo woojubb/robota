@@ -2,7 +2,12 @@ import { requireExecutionRoot } from './execution-root.js';
 import { ManagedContinuation } from './managed-continuation.js';
 import { MANAGED_AUTO_REFUSAL } from './managed-helper.js';
 import { SessionBusyError, TurnClaim } from './turn-claim.js';
-import { isManagedRunProvider, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
+import {
+  executionCapabilities,
+  isManagedRunProvider,
+  modelStepProvider,
+  requireCapability,
+} from '@robota-sdk/agent-core';
 
 import type { ContextWindowTracker, TAutoCompactThreshold } from './context-window-tracker.js';
 import type { CompactionOrchestrator } from './compaction-orchestrator.js';
@@ -14,6 +19,7 @@ import type {
   IAIProvider,
   TExecutionProvider,
   IContextWindowState,
+  IExecutionCapabilities,
   IHistoryEntry,
   IToolSchema,
   TModelEffort,
@@ -152,6 +158,16 @@ export abstract class SessionBase {
     temperature?: number;
     maxOutputTokens?: number;
   }): Promise<void> {
+    // A change the provider cannot take is refused by the capability it needs, before anything moves.
+    const nextModel = options.model ?? this.model;
+    if (nextModel !== this.model)
+      requireCapability(this.aiProvider, 'reconfiguration', 'changing the model');
+    for (const [name, value] of Object.entries({
+      effort: options.effort,
+      temperature: options.temperature,
+      maxOutputTokens: options.maxOutputTokens,
+    }))
+      if (value !== undefined) requireCapability(this.aiProvider, 'requestOptions', name);
     // `setModel` requires the agent to be fully initialized. On a fresh interactive session the
     // agent initializes lazily on the first `run()`, so a live model change before any message
     // (e.g. `/preset` right after launch) would otherwise hit the "must be fully initialized"
@@ -160,8 +176,6 @@ export abstract class SessionBase {
     if (this.turnClaim.isRunning()) {
       throw new SessionBusyError('Cannot change the model while a session operation is active');
     }
-    const nextModel = options.model ?? this.model;
-    if (nextModel !== this.model) this.managedContinuation.end();
     // The system prompt is not model config; it is updated independently via updateSystemMessage.
     this.agent.setModel({
       provider: this.aiProvider.name,
@@ -276,7 +290,7 @@ export abstract class SessionBase {
   /** `auto` mode hands decisions to a classifier, so a session without one cannot enter it. */
   protected requireClassifierFor(mode: TPermissionMode): void {
     if (mode !== 'auto') return;
-    if (isManagedRunProvider(this.aiProvider) && !this.managedAutoAllowed()) {
+    if (!executionCapabilities(this.aiProvider).modelRequests && !this.managedAutoAllowed()) {
       throw new Error(MANAGED_AUTO_REFUSAL);
     }
     if (!this.permissionEnforcer.hasPermissionClassifier()) {
@@ -341,6 +355,8 @@ export abstract class SessionBase {
   }
 
   setAutoCompactThreshold(threshold: number | false): void {
+    if (threshold !== false)
+      requireCapability(this.aiProvider, 'compaction', 'an automatic compaction threshold');
     this.contextTracker.setAutoCompactThreshold(threshold);
   }
 
@@ -370,6 +386,11 @@ export abstract class SessionBase {
     return this.model;
   }
 
+  /** What the current provider lets the host do. */
+  getExecutionCapabilities(): IExecutionCapabilities {
+    return executionCapabilities(this.aiProvider);
+  }
+
   /**
    * The tool schemas the model is offered at the next request.
    *
@@ -383,10 +404,7 @@ export abstract class SessionBase {
 
   /** Legacy model-step accessor; refuses a managed provider instead of exposing a fake chat method. */
   getProvider(): IAIProvider {
-    if (isManagedRunProvider(this.aiProvider)) {
-      throw new ManagedRunUnavailableError(this.aiProvider.name);
-    }
-    return this.aiProvider;
+    return modelStepProvider(this.aiProvider, 'the model-step provider accessor');
   }
 
   /** Current provider of either execution kind. */

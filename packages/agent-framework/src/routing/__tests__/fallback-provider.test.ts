@@ -5,7 +5,7 @@ import {
   RateLimitError,
 } from '@robota-sdk/agent-core';
 import { describe, expect, it } from 'vitest';
-import { ManagedRunUnavailableError } from '@robota-sdk/agent-core';
+import { ExecutionCapabilityError } from '@robota-sdk/agent-core';
 
 import { FallbackProvider } from '../fallback-provider.js';
 
@@ -98,13 +98,13 @@ describe('FallbackProvider', () => {
       {
         ref: { provider: 'managed', model: 'managed-model' },
         create: () => {
-          throw new ManagedRunUnavailableError('managed');
+          throw new ExecutionCapabilityError('managed', 'modelRequests', 'a model fallback chain');
         },
       },
       target(next, 'paid-model'),
     ]);
     await expect(provider.chat(MESSAGES, { model: 'primary-model' })).rejects.toMatchObject({
-      code: 'MANAGED_RUN_UNAVAILABLE',
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
     });
     expect(next.calls).toHaveLength(0);
   });

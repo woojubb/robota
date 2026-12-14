@@ -1,4 +1,4 @@
-import { isManagedRunProvider } from '@robota-sdk/agent-core';
+import { executionCapabilities } from '@robota-sdk/agent-core';
 import type { IHookTypeExecutor, TExecutionProvider } from '@robota-sdk/agent-core';
 import { RuntimeParticipantError } from './errors';
 
@@ -28,8 +28,11 @@ export function assertCallersAreMetered(surface: CallerSurface): void {
       refuse(
         'A provider that can move a request to another model sends one admitted call to several, so its calls cannot be counted',
       );
-    if (isManagedRunProvider(provider))
-      refuse('A managed-run provider makes calls the turn journal never sees');
+    // Per-request admission and metering exist only where the host shapes each request.
+    if (!executionCapabilities(provider).requestOptions)
+      refuse(
+        `Provider ${provider.name} lacks requestOptions, so it makes calls the turn journal never sees`,
+      );
   }
   if (surface.hookTypeExecutors?.some((e) => e.type === 'prompt' || e.type === 'agent'))
     refuse(

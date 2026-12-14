@@ -7,6 +7,8 @@ import {
   upsertProviderProfile,
 } from '@robota-sdk/agent-framework';
 import { validateProviderConnection } from '../provider/provider-connection-validation.js';
+import { saveThenSwapProvider } from '../provider/provider-swap-after-save.js';
+import { reconfigurationRefusal } from '../reconfiguration-refusal.js';
 
 import type { IUserInteraction } from '@robota-sdk/agent-core';
 import type {
@@ -82,7 +84,7 @@ export async function executeModelCommand(
   if (selection.profileName === settings.currentProvider) {
     return switchModelWithinCurrentProfile(context, selection, settings, options);
   }
-  return switchModelAcrossProfiles(selection, settings, options);
+  return switchModelAcrossProfiles(context, selection, settings, options);
 }
 
 /**
@@ -187,14 +189,21 @@ async function switchModelWithinCurrentProfile(
 /**
  * The id belongs to ANOTHER profile's provider: switch to that profile through the same
  * validate-before-write path `/provider switch` uses, with the requested model folded into the same
- * settings write, then hot-swap through the existing `provider-hot-swap` host action — which re-reads
- * settings at execution time, so it picks up the model this write just persisted.
+ * settings write, then put the provider in place. Building it reads the saved profile, so the write
+ * comes first; a swap the Session refuses writes the previous settings back.
  */
 async function switchModelAcrossProfiles(
+  context: ICommandHostSessionAccess,
   selection: IModelListSelection,
   settings: TProviderSettingsDocument,
   options: IProviderCommandModuleOptions,
 ): Promise<ICommandResult> {
+  // Whether the session can change at all is asked first, so a refused change writes nothing.
+  const refusal = reconfigurationRefusal(
+    context.getSession(),
+    `switch to "${selection.model.label}"`,
+  );
+  if (refusal !== undefined) return refusal;
   const { orgPolicy } = options;
   // Checked BEFORE anything is read or written — exactly buildProviderSwitch's order — so a switch
   // org policy refuses changes nothing on disk, the same guarantee /provider switch already gives.
@@ -240,10 +249,13 @@ async function switchModelAcrossProfiles(
     merged.providers?.[selection.profileName] !== undefined
       ? { ...withModel, currentProvider: selection.profileName }
       : setCurrentProvider(withModel, selection.profileName);
-  options.settings.writeTargetSettings(next);
-  return {
-    message: `Model: ${selection.model.label}`,
-    success: true,
-    hostActions: [{ type: 'provider-hot-swap', profileName: selection.profileName }],
-  };
+  const refused = await saveThenSwapProvider(
+    context,
+    options,
+    next,
+    selection.profileName,
+    selection.model.label,
+  );
+  if (refused !== undefined) return refused;
+  return { message: `Model: ${selection.model.label}`, success: true };
 }

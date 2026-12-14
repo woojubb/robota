@@ -8,7 +8,7 @@ import type { IToolAppView, TUniversalMessagePart } from '@robota-sdk/agent-core
  * Session restore logic lives in interactive-session-restore.ts.
  */
 
-import { createLogger, isManagedRunProvider } from '@robota-sdk/agent-core';
+import { createLogger, executionCapabilities } from '@robota-sdk/agent-core';
 
 import { buildCreateSessionOptions } from './create-session-projection.js';
 import { applyForkedSystemPrompt } from './interactive-session-fork-record.js';
@@ -396,8 +396,7 @@ export async function initializeInteractiveSessionAsync(
     if (
       managedOwner !== undefined &&
       provider !== undefined &&
-      isManagedRunProvider(provider) &&
-      provider.restartFromCheckpoint === true
+      executionCapabilities(provider).continuation === 'restartable'
     ) {
       created.session.restoreConversation({
         ...managedOwner,

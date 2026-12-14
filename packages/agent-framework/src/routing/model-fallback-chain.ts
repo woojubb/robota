@@ -10,8 +10,7 @@
 import {
   createProviderFromConfig,
   findProviderDefinition,
-  isManagedRunProvider,
-  ManagedRunUnavailableError,
+  modelStepProvider,
 } from '@robota-sdk/agent-core';
 
 import { resolveActiveProvider } from '../command-api/provider/provider-merge.js';
@@ -31,8 +30,7 @@ import type {
 } from '@robota-sdk/agent-core';
 
 function requireModelStep(provider: TExecutionProvider): IAIProvider {
-  if (isManagedRunProvider(provider)) throw new ManagedRunUnavailableError(provider.name);
-  return provider;
+  return modelStepProvider(provider, 'a model fallback chain');
 }
 
 /** A request moves along at most this many models after the primary. */

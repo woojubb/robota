@@ -103,10 +103,46 @@ describe('/model', () => {
     expect(writeTargetSettings).not.toHaveBeenCalled();
   });
 
-  it('a cross-profile id switches profile through the provider-hot-swap host action', async () => {
+  it('a session whose provider cannot be reconfigured refuses a model change and persists nothing', async () => {
     const writeTargetSettings = vi.fn();
+    const noReconfiguration = {
+      modelRequests: false,
+      requestOptions: false,
+      replyStreaming: false,
+      compaction: false,
+      reconfiguration: false,
+      parkedApprovals: false,
+      continuation: 'live',
+    } as const;
+    const refused = Object.assign(new Error('changing the model needs reconfiguration'), {
+      capability: 'reconfiguration',
+    });
+    const host = createTestCommandHost({
+      session: {
+        getModelId: () => 'claude-sonnet-4-6',
+        getExecutionCapabilities: () => noReconfiguration,
+        applyModelOptions: vi.fn().mockRejectedValue(refused),
+      },
+    });
+    const options = buildOptions({ writeTargetSettings });
+
+    const sameProfile = await executeModelCommand(host, 'claude-haiku-4-5', options);
+    const otherProfile = await executeModelCommand(host, 'gpt-5.1', options);
+
+    expect(sameProfile.success).toBe(false);
+    expect(sameProfile.message).toContain('reconfiguration');
+    expect(otherProfile.success).toBe(false);
+    expect(otherProfile.message).toContain('reconfiguration');
+    expect(otherProfile.hostActions).toBeUndefined();
+    expect(writeTargetSettings).not.toHaveBeenCalled();
+  });
+
+  it('a cross-profile id switches the live provider, then persists', async () => {
+    const writeTargetSettings = vi.fn();
+    const switchProvider = vi.fn(async () => {});
     const host = createTestCommandHost({
       session: { getModelId: () => 'claude-sonnet-4-6' },
+      overrides: { switchProvider },
     });
     const options = buildOptions({ writeTargetSettings });
 
@@ -114,7 +150,8 @@ describe('/model', () => {
 
     expect(result.success).toBe(true);
     expect(result.message).toBe('Model: gpt-5.1');
-    expect(result.hostActions).toEqual([{ type: 'provider-hot-swap', profileName: 'my-openai' }]);
+    expect(result.hostActions).toBeUndefined();
+    expect(switchProvider).toHaveBeenCalledWith('my-openai');
     expect(writeTargetSettings).toHaveBeenCalledTimes(1);
     const written = writeTargetSettings.mock.calls[0]![0];
     expect(written.currentProvider).toBe('my-openai');
@@ -129,7 +166,7 @@ describe('/model', () => {
     const result = await executeModelCommand(host, 'gpt-5.1', options);
 
     expect(result.success).toBe(true);
-    expect(result.hostActions).toEqual([{ type: 'provider-hot-swap', profileName: 'my-openai' }]);
+    expect(result.hostActions).toBeUndefined();
     expect(writeTargetSettings).toHaveBeenCalledTimes(1);
   });
 
@@ -257,7 +294,7 @@ describe('/model', () => {
       const result = await executeModelCommand(host, 'gpt-5.1', options);
 
       expect(result.success).toBe(true);
-      expect(result.hostActions).toEqual([{ type: 'provider-hot-swap', profileName: 'my-openai' }]);
+      expect(result.hostActions).toBeUndefined();
     } finally {
       if (live !== undefined) process.env['OPENAI_API_KEY'] = live;
     }

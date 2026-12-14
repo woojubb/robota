@@ -418,7 +418,9 @@ the setup patch is built; and a configured `adminContact` is appended to every v
 Service connections delegate credential acquisition and resolution to the host; profile settings
 hold only its opaque reference, and cancellation or failure before completed setup preserves the
 previous profile. Ordinary editing preserves the credential; replacement requires an explicit
-user connection action. Provider startup reads and writes only settings sources and
+user connection action. A provider or model change the running session refuses leaves settings as
+they were and the conversation continuing on its current provider, so a change is persisted only
+when the session took it. Provider startup reads and writes only settings sources and
 stores supplied by its host; it cannot select a user home or product settings path when those inputs
 are absent.
 
