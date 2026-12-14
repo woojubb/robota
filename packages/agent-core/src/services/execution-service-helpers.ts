@@ -10,7 +10,6 @@ import { type ConversationStore } from '../managers/conversation-history-manager
 
 import type { ExecutionEventEmitter } from './execution-event-emitter';
 import type { TPluginWithHooks } from './plugin-hook-dispatcher';
-import { isManagedRunProvider, ManagedRunUnavailableError } from '../interfaces/managed-provider';
 import type {
   TAgentExecutionConfig as IAgentConfig,
   IAssistantMessage,
@@ -112,7 +111,6 @@ export function resolveProviderAndTools(
   ) {
     throw new Error('[EXECUTION] Provider selection conflicts with the agent configuration');
   }
-  if (isManagedRunProvider(provider)) throw new ManagedRunUnavailableError(provider.name);
   const registeredTools = tools.getTools();
   const aiProviderInfo = {
     providerName: currentInfo.provider,

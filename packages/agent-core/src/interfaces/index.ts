@@ -104,8 +104,6 @@ export type {
   IManagedConnectionBinding,
   IManagedRestartPosition,
   IManagedRunProvider,
-  IModelStepProvider,
-  TDiscriminatedExecutionProvider,
   TExecutionProvider,
 } from './managed-provider';
 export {
@@ -114,6 +112,16 @@ export {
   ManagedRunUnavailableError,
   ManagedTurnInterruptedError,
 } from './managed-provider';
+export type { IExecutionCapabilities, TExecutionCapability } from './execution-capabilities';
+export {
+  ExecutionCapabilityError,
+  ManagedProtocolError,
+  ManagedTurnRefusedError,
+  executionCapabilities,
+  isExecutionCapabilities,
+  modelStepProvider,
+  requireCapability,
+} from './execution-capabilities';
 export { isModelEffort, MODEL_EFFORT_VALUES } from './provider';
 export type {
   IOutboundTraceContext,

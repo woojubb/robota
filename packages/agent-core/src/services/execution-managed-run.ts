@@ -1,5 +1,11 @@
 import { EXECUTION_EVENTS } from './execution-constants';
 import { createManagedToolExecutor } from './execution-managed-host';
+import {
+  assertManagedOptions,
+  MANAGED_AGENT_CONFIG,
+  MANAGED_MODEL_CONFIG,
+  MANAGED_RUN_OPTIONS,
+} from './execution-managed-preflight';
 import { appendExecutionRecord } from './execution-journal';
 import { finalizeExecution } from './execution-pipeline';
 import { initializeConversationStore } from './execution-service-helpers';
@@ -49,6 +55,7 @@ function readableJournal(context: IExecutionContext): IRecoverableExecutionJourn
 }
 
 export function assertManagedRunPreflight(
+  provider: IManagedRunProvider,
   messages: readonly TUniversalMessage[],
   context: Partial<IExecutionContext>,
   config: TAgentExecutionConfig,
@@ -65,28 +72,9 @@ export function assertManagedRunPreflight(
     context.managedTurn.binding.revision === 0
   )
     throw unavailable('Managed continuation requires a verified conversation binding');
-  const toolChoice = context.toolChoice ?? config.defaultModel.toolChoice;
-  if (toolChoice !== undefined && toolChoice !== 'auto')
-    throw unavailable('Managed execution cannot enforce this tool choice');
-  if (
-    context.withholdHostedTools ||
-    (config.responseFormat && config.responseFormat.type !== 'text')
-  )
-    throw unavailable('Managed execution cannot enforce this provider capability');
-  if (
-    context.ephemeralSystemContext ||
-    context.traceContext ||
-    context.maxTokens !== undefined ||
-    config.defaultModel.maxTokens !== undefined ||
-    context.temperature !== undefined ||
-    config.defaultModel.temperature !== undefined ||
-    config.defaultModel.topP !== undefined ||
-    config.defaultModel.effort !== undefined ||
-    config.timeout !== undefined ||
-    config.retryAttempts !== undefined ||
-    (context.maxExecutionRounds ?? config.maxExecutionRounds ?? 0) !== 0
-  )
-    throw unavailable('Managed execution cannot enforce these request limits or context options');
+  assertManagedOptions(provider, MANAGED_RUN_OPTIONS, context);
+  assertManagedOptions(provider, MANAGED_AGENT_CONFIG, config);
+  assertManagedOptions(provider, MANAGED_MODEL_CONFIG, config.defaultModel);
 }
 
 function captureFinal(value: TManagedTurnResult): { id: string; content: string; timestamp: Date } {
@@ -236,7 +224,7 @@ export async function executeManagedRun(input: {
   const conversationId = context.conversationId!;
   const executionId = context.executionId;
   const journal = readableJournal(context);
-  assertManagedRunPreflight(input.messages, context, config);
+  assertManagedRunPreflight(provider, input.messages, context, config);
   if (
     selected.provider !== config.defaultModel.provider ||
     selected.model !== config.defaultModel.model ||
@@ -560,10 +548,10 @@ export async function executeManagedRun(input: {
       if (!runFailed || runFailure !== attestedFailure.error || attemptedTools)
         throw unavailable('Managed provider did not end with its reported terminal failure');
       currentExecutor.assertHealthy();
-      assertManagedRunPreflight([], context, config);
+      assertManagedRunPreflight(provider, [], context, config);
       const { messageId, error } = attestedFailure;
       const records = await journal.read(executionId);
-      assertManagedRunPreflight([], context, config);
+      assertManagedRunPreflight(provider, [], context, config);
       if (records.length !== 0 || store.getMessages().some((message) => message.id === messageId))
         throw unavailable('Managed terminal failure conflicts with the turn journal or history');
       const recordId = `${executionId}:managed-failure`;
@@ -576,7 +564,7 @@ export async function executeManagedRun(input: {
         modelId: selected.model,
         messageId,
       });
-      assertManagedRunPreflight([], context, config);
+      assertManagedRunPreflight(provider, [], context, config);
       const index = store.getMessages().length;
       const failed: IAssistantMessage = {
         id: messageId,
@@ -608,10 +596,10 @@ export async function executeManagedRun(input: {
       throw error;
     }
     if (runFailed) throw runFailure;
-    assertManagedRunPreflight([], context, config);
+    assertManagedRunPreflight(provider, [], context, config);
     const final = captureFinal(result!);
     const committed = await journal.read(executionId);
-    assertManagedRunPreflight([], context, config);
+    assertManagedRunPreflight(provider, [], context, config);
     if (
       store.getMessages().some((message) => message.id === final.id) ||
       committed.some((record) => record.kind === 'managed-frame' && record.response.id === final.id)

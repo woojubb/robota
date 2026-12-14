@@ -9,6 +9,7 @@ import {
   createLogger,
   createUserMessage,
   createSystemMessage,
+  executionCapabilities,
   getProviderCapabilities,
   isManagedRunProvider,
   runHooks,
@@ -147,6 +148,9 @@ export async function executeRun(
   ctx.contextTracker.updateFromHistory([...history, ...pendingMessages]);
   ctx.onContextUpdate?.(ctx.contextTracker.getContextState());
 
+  // Reply text reaches the host only when the provider streams it; a callback it cannot feed is not sent.
+  const { onTextDelta, ...observers } = createRunObservers(ctx, traceContext);
+  const streamsReply = executionCapabilities(ctx.aiProvider).replyStreaming;
   let response: string;
   try {
     response = await ctx.agent.run(enrichedMessage, {
@@ -154,7 +158,8 @@ export async function executeRun(
       maxExecutionRounds: ctx.maxTurns ?? 0,
       // Thin pass-through of the per-turn options to agent-core.
       ...perTurnRunOptions(runOptions),
-      ...createRunObservers(ctx, traceContext),
+      ...observers,
+      ...(streamsReply && onTextDelta !== undefined ? { onTextDelta } : {}),
       sessionId: ctx.sessionId,
       ...(managedTurn ? { managedTurn } : {}),
     });
