@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FunctionTool } from '@robota-sdk/agent-core';
+import { FunctionTool, randomId } from '@robota-sdk/agent-core';
 import {
   createScriptedManagedProvider,
   createScriptedProvider,
@@ -67,7 +67,7 @@ function managedProvider(
     [
       (input) => options.beforeRun?.(input),
       ...(options.frames ? [{ execute: frame() }] : []),
-      (input) => managedFinalReply(`final-${input.options.executionId}`, 'managed answer'),
+      () => managedFinalReply(`final-${randomId()}`, 'managed answer'),
     ],
     {
       name: 'managed-fixture',
@@ -82,7 +82,7 @@ function managedProvider(
       }),
     },
   );
-  vi.spyOn(provider, 'run');
+  vi.spyOn(provider, 'prepare');
   const tool = new FunctionTool(
     { name: 'Act', description: 'Fixture', parameters: { type: 'object', properties: {} } },
     effect,
@@ -161,7 +161,7 @@ describe('InteractiveSession managed turns', () => {
       additionalTools: [managed.tool],
     });
     await session.submit('go');
-    expect(managed.provider.run).toHaveBeenCalledOnce();
+    expect(managed.provider.prepare).toHaveBeenCalledOnce();
     expect(managed.effect).toHaveBeenCalledOnce();
     const id = session.owner().getSessionId();
     const directory = join(root, 'sessions', 'journals', id);
@@ -177,7 +177,7 @@ describe('InteractiveSession managed turns', () => {
     const failures: Error[] = [];
     session.on('error', (error: Error) => failures.push(error));
     await session.submit('go');
-    expect(managed.provider.run).not.toHaveBeenCalled();
+    expect(managed.provider.prepare).not.toHaveBeenCalled();
     expect(failures).toHaveLength(1);
     expect(failures[0]?.message).toMatch(/managed/i);
   });
@@ -231,7 +231,7 @@ describe('InteractiveSession managed turns', () => {
     await expect(session.submit('again')).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
     });
-    expect(managed.provider.run).not.toHaveBeenCalled();
+    expect(managed.provider.prepare).not.toHaveBeenCalled();
     // The hold, not only the turn's own check, stands behind forks and moves.
     await expect(session.forkSession()).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
@@ -245,7 +245,7 @@ describe('InteractiveSession managed turns', () => {
     });
 
     await session.submit('fresh');
-    expect(managed.provider.run).toHaveBeenCalledOnce();
+    expect(managed.provider.prepare).toHaveBeenCalledOnce();
   });
 
   it('abandoning with nothing pending, or without a journal, changes nothing', async () => {
@@ -297,7 +297,7 @@ describe('InteractiveSession managed restart', () => {
     const next = managedProvider({
       restart: true,
       beforeRun: (input) => {
-        if (input.restartPosition) {
+        if (input.restart) {
           expect(sessionStore().hasWriter(id)).toBe(true);
           expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
         }
@@ -312,10 +312,10 @@ describe('InteractiveSession managed restart', () => {
     await (
       await restored.submit('continue this conversation')
     ).completed;
-    expect(next.provider.run).toHaveBeenCalledWith(
+    expect(next.provider.prepare).toHaveBeenCalledWith(
       expect.objectContaining({
         binding: position!.binding,
-        restartPosition: position!.position,
+        restart: position!.position,
       }),
       expect.anything(),
     );
@@ -327,7 +327,7 @@ describe('InteractiveSession managed restart', () => {
     await (
       await restored.submit('same process')
     ).completed;
-    expect(vi.mocked(next.provider.run).mock.calls.at(-1)?.[0].restartPosition).toBeUndefined();
+    expect(vi.mocked(next.provider.prepare).mock.calls.at(-1)?.[0].restart).toBeUndefined();
   });
 
   it('refuses the older saved transcript when a newer durable seal survived', async () => {
@@ -362,7 +362,7 @@ describe('InteractiveSession managed restart', () => {
     await expect((await restored.submit('must not replay')).completed).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
     });
-    expect(next.provider.run).not.toHaveBeenCalled();
+    expect(next.provider.prepare).not.toHaveBeenCalled();
   });
 
   it.each(['provider version', 'tool projection', 'journal receipts'])(
@@ -408,7 +408,7 @@ describe('InteractiveSession managed restart', () => {
       await expect((await restored.submit('must not attach')).completed).rejects.toMatchObject({
         code: 'EXECUTION_RECOVERY_REQUIRED',
       });
-      expect(next.provider.run).not.toHaveBeenCalled();
+      expect(next.provider.prepare).not.toHaveBeenCalled();
       expect(journals().forSession(id).managedRestart?.checkpointOf(execution)).toBeDefined();
     },
   );
@@ -482,7 +482,7 @@ describe('InteractiveSession managed restart', () => {
     await expect((await restored.submit('must not attach')).completed).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
     });
-    expect(next.provider.run).not.toHaveBeenCalled();
+    expect(next.provider.prepare).not.toHaveBeenCalled();
   });
 });
 

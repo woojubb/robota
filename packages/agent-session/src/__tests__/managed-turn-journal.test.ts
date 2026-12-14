@@ -21,6 +21,7 @@ import {
   managedFinalReply,
   managedToolFrame,
 } from '@robota-sdk/agent-core/testing';
+import type { TManagedRunStep } from '@robota-sdk/agent-core/testing';
 import { abandonUnresolvedExecutions, runJournaledTurn } from '../managed-turn-journal.js';
 import {
   isManagedRestartCheckpoint,
@@ -51,7 +52,7 @@ const answer = (content: string) => managedFinalReply(`final-${content}`, conten
 
 /** A process: a fresh Session and a fresh store instance over the same directory. */
 function process_(
-  run: IManagedRunProvider['run'],
+  run: TManagedRunStep,
   options: Partial<
     Pick<
       ISessionOptions,
@@ -77,7 +78,7 @@ function process_(
     version: 'fixture',
     ...managed,
   });
-  vi.spyOn(provider, 'run');
+  vi.spyOn(provider, 'prepare');
   const effect = vi.fn(async (value: number) => `effect:${value}`);
   const session = new Session({
     cwd: '/tmp',
@@ -159,8 +160,8 @@ describe('Session.runRecoverable native checkpoint authorization', () => {
           ...(missing === 'seal callback' ? {} : { sealManagedCheckpoint: seal }),
         }),
       ).resolves.toEqual({ status: 'completed', response: 'done' });
-      expect(p.provider.run).toHaveBeenCalledOnce();
-      expect(vi.mocked(p.provider.run).mock.calls[0]?.[0]).not.toHaveProperty(
+      expect(p.provider.prepare).toHaveBeenCalledOnce();
+      expect(vi.mocked(p.provider.prepare).mock.calls[0]?.[0]).not.toHaveProperty(
         'checkpointNativeRestart',
       );
       expect(captureRestartPosition).not.toHaveBeenCalled();
@@ -209,7 +210,7 @@ describe('Session.runRecoverable native checkpoint authorization', () => {
         },
       }),
     ).rejects.toThrow(failure);
-    expect(p.provider.run).not.toHaveBeenCalled();
+    expect(p.provider.prepare).not.toHaveBeenCalled();
   });
 });
 
@@ -399,7 +400,7 @@ describe('a managed turn through the durable journal', () => {
     await expect(
       runJournaledTurn(following.session, following.journal, 'again', writer),
     ).resolves.toBe('follow-up');
-    expect(vi.mocked(following.provider.run).mock.calls[0]?.[0].restartPosition).toEqual(position);
+    expect(vi.mocked(following.provider.prepare).mock.calls[0]?.[0].restart).toEqual(position);
   });
 
   it.each([
@@ -534,14 +535,12 @@ describe('a managed turn through the durable journal', () => {
       await expect(
         runJournaledTurn(following.session, following.journal, 'again', writer),
       ).resolves.toBe('follow-up');
-      expect(vi.mocked(following.provider.run).mock.calls[0]?.[0].restartPosition).toEqual(
-        position,
-      );
+      expect(vi.mocked(following.provider.prepare).mock.calls[0]?.[0].restart).toEqual(position);
     } else {
       await expect(
         runJournaledTurn(following.session, following.journal, 'again', writer),
       ).rejects.toThrow('No verified native restart position is available');
-      expect(following.provider.run).not.toHaveBeenCalled();
+      expect(following.provider.prepare).not.toHaveBeenCalled();
     }
   });
 
@@ -662,7 +661,7 @@ describe('a managed turn through the durable journal', () => {
     expect(continuation).toHaveBeenCalledOnce();
     const nextInput = continuation.mock.calls[0]?.[0];
     expect(nextInput?.binding.revision).toBe(1);
-    expect(nextInput?.restartPosition).toEqual(mode === 'reopened process' ? position : undefined);
+    expect(nextInput?.restart).toEqual(mode === 'reopened process' ? position : undefined);
   });
 
   it('does not accept a rejection after host tool work', async () => {
@@ -684,7 +683,7 @@ describe('a managed turn through the durable journal', () => {
     await expect(runJournaledTurn(p.session, p.journal, 'again', writer)).rejects.toThrow(
       'This conversation cannot continue',
     );
-    expect(p.provider.run).toHaveBeenCalledOnce();
+    expect(p.provider.prepare).toHaveBeenCalledOnce();
   });
 
   it('flushes an existing revocation after an interrupted directory sync', async () => {
@@ -822,7 +821,7 @@ describe('a managed turn through the durable journal', () => {
     await expect(
       runJournaledTurn(restarted.session, restarted.journal, 'again'),
     ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
-    expect(restarted.provider.run).not.toHaveBeenCalled();
+    expect(restarted.provider.prepare).not.toHaveBeenCalled();
     expect(restarted.effect).not.toHaveBeenCalled();
 
     // The user abandons it: told what may have happened, recorded, and never resumable.
@@ -841,7 +840,7 @@ describe('a managed turn through the durable journal', () => {
     await expect(runJournaledTurn(restarted.session, restarted.journal, 'fresh')).resolves.toBe(
       'should not run',
     );
-    expect(restarted.provider.run).toHaveBeenCalledOnce();
+    expect(restarted.provider.prepare).toHaveBeenCalledOnce();
 
     // The old process, if it were still alive, can no longer write to the abandoned execution.
     release();
@@ -1043,7 +1042,7 @@ describe('a restored managed conversation that cannot restart', () => {
     ).rejects.toThrow(
       new RegExp(`No verified native restart position is available.*${scenario.reason}`, 'u'),
     );
-    expect(following.provider.run).not.toHaveBeenCalled();
+    expect(following.provider.prepare).not.toHaveBeenCalled();
   });
 
   it('says the seal reason differs when a seal disagrees with its restart position', async () => {
@@ -1104,12 +1103,12 @@ describe('a restored managed conversation that cannot restart', () => {
         signal: controller.signal,
       }),
     ).rejects.toThrow();
-    expect(following.provider.run).not.toHaveBeenCalled();
+    expect(following.provider.prepare).not.toHaveBeenCalled();
 
     await expect(
       runJournaledTurn(following.session, following.journal, 'again', writer),
     ).resolves.toBe('follow-up');
-    expect(vi.mocked(following.provider.run).mock.calls[0]?.[0].restartPosition).toEqual(position);
+    expect(vi.mocked(following.provider.prepare).mock.calls[0]?.[0].restart).toEqual(position);
   });
 
   it('logs once a restart position that cannot be saved and still commits the turn', async () => {
@@ -1133,5 +1132,194 @@ describe('a restored managed conversation that cannot restart', () => {
     );
     expect(failures).toHaveLength(1);
     expect(failures[0]?.[2].message).toContain('seal refused');
+  });
+});
+
+describe('the admission step of a restored or live managed conversation', () => {
+  const position = { nativeSessionId: 'native-session', nativeMessageId: 'native-boundary' };
+  const writer = { assertManagedRestartWriter: () => undefined };
+  const managed = {
+    continuation: 'live-process',
+    restartFromCheckpoint: true,
+    captureRestartPosition: () => position,
+  } as const;
+  const promptHook = (during: () => Promise<void>) => ({
+    hooks: {
+      UserPromptSubmit: [
+        { matcher: '', hooks: [{ type: 'command' as const, command: 'fixture' }] },
+      ],
+    },
+    hookTypeExecutors: [
+      {
+        type: 'command' as const,
+        execute: async () => {
+          await during();
+          return { outcome: 'allow' as const, source: 'command' as const, stdout: '' };
+        },
+      },
+    ],
+  });
+
+  /** A completed turn whose restart position was sealed, saved by a process that has since ended. */
+  async function savedTurn() {
+    const sessionStore = new NodeSessionStore(baseDir, { sealing: 'plain' });
+    let turns = 0;
+    const first = process_(async () => answer(`turn-${(turns += 1)}`), { sessionStore }, managed);
+    await runJournaledTurn(first.session, first.journal, 'go', writer);
+    const saved = sessionStore.load(SESSION_ID);
+    if (saved.status !== 'valid') throw new Error('Expected saved conversation');
+    const executionId = saved.record.messages.at(-1)?.metadata?.executionId as string;
+    return { sessionStore, first, record: saved.record, executionId };
+  }
+
+  /** A turn held open until the test lets it go, so the process it runs in can be left behind. */
+  function held() {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => (enter = resolve));
+    return { gate, release, entered, enter };
+  }
+
+  it('keeps the saved position through the prompt hooks, so a Session dropped there restarts from it', async () => {
+    const { sessionStore, record, executionId } = await savedTurn();
+    const hold = held();
+    let during: boolean | undefined;
+    const second = process_(
+      async () => answer('never'),
+      {
+        sessionStore,
+        ...promptHook(async () => {
+          during = second.journal.managedRestart?.checkpointOf(executionId) !== undefined;
+          hold.enter();
+          await hold.gate;
+        }),
+      },
+      managed,
+    );
+    second.session.restoreConversation(record);
+    const dropped = runJournaledTurn(second.session, second.journal, 'again', writer).catch(
+      () => undefined,
+    );
+    await hold.entered;
+    expect(during).toBe(true);
+
+    const third = process_(async () => answer('after the drop'), { sessionStore }, managed);
+    third.session.restoreConversation(record);
+    await expect(runJournaledTurn(third.session, third.journal, 'again', writer)).resolves.toBe(
+      'after the drop',
+    );
+    expect(vi.mocked(third.provider.prepare).mock.calls[0]?.[0].restart).toEqual(position);
+    hold.release();
+    second.session.abort();
+    await dropped;
+  });
+
+  it('retires the saved position in the step that commits the user message, so a Session dropped after it is refused', async () => {
+    const { sessionStore, record, executionId } = await savedTurn();
+    const hold = held();
+    let retired: boolean | undefined;
+    const second = process_(
+      async (_input, host) => {
+        retired = second.journal.managedRestart?.checkpointOf(executionId) === undefined;
+        hold.enter();
+        await new Promise<void>((resolve) =>
+          host.signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+        throw new Error('native process dropped');
+      },
+      { sessionStore },
+      managed,
+    );
+    second.session.restoreConversation(record);
+    const dropped = runJournaledTurn(second.session, second.journal, 'again', writer).catch(
+      () => undefined,
+    );
+    await hold.entered;
+    expect(retired).toBe(true);
+
+    const saved = sessionStore.load(SESSION_ID);
+    if (saved.status !== 'valid') throw new Error('Expected saved conversation');
+    const third = process_(async () => answer('never'), { sessionStore }, managed);
+    third.session.restoreConversation(saved.record);
+    await expect(
+      runJournaledTurn(third.session, third.journal, 'again', writer),
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+      message: expect.stringContaining('No verified native restart position'),
+    });
+    expect(third.provider.prepare).not.toHaveBeenCalled();
+    second.session.abort();
+    await dropped;
+  });
+
+  it.each(['provider', 'connection-ended'] as const)(
+    'leaves a restored conversation, its binding and its position as they were when preparation refuses (%s)',
+    async (reason) => {
+      const { sessionStore, record, executionId } = await savedTurn();
+      let turns = 1;
+      const second = process_(
+        async () => answer(`turn-${(turns += 1)}`),
+        { sessionStore },
+        managed,
+      );
+      second.session.restoreConversation(record);
+      const before = second.session.getHistory();
+      vi.mocked(second.provider.prepare).mockImplementationOnce(async () => ({
+        kind: 'refused',
+        reason,
+      }));
+      await expect(
+        runJournaledTurn(second.session, second.journal, 'again', writer),
+      ).rejects.toMatchObject({ code: 'MANAGED_TURN_REFUSED', reason });
+      expect(second.session.getHistory()).toEqual(before);
+      expect(second.journal.managedRestart?.checkpointOf(executionId)).toBeDefined();
+
+      await expect(runJournaledTurn(second.session, second.journal, 'again', writer)).resolves.toBe(
+        'turn-2',
+      );
+      expect(vi.mocked(second.provider.prepare).mock.calls.at(-1)?.[0].restart).toEqual(position);
+    },
+  );
+
+  it('cancelled during preparation leaves a restored conversation and its position as they were', async () => {
+    const { sessionStore, record, executionId } = await savedTurn();
+    let turns = 1;
+    const second = process_(async () => answer(`turn-${(turns += 1)}`), { sessionStore }, managed);
+    second.session.restoreConversation(record);
+    const before = second.session.getHistory();
+    vi.mocked(second.provider.prepare).mockImplementationOnce(async () => {
+      second.session.abort();
+      return { kind: 'ready', turn: { run: async () => ({ kind: 'interrupted' }) } };
+    });
+    await expect(
+      runJournaledTurn(second.session, second.journal, 'again', writer),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(second.session.getHistory()).toEqual(before);
+    expect(second.journal.managedRestart?.checkpointOf(executionId)).toBeDefined();
+
+    await expect(runJournaledTurn(second.session, second.journal, 'again', writer)).resolves.toBe(
+      'turn-2',
+    );
+    expect(vi.mocked(second.provider.prepare).mock.calls.at(-1)?.[0].restart).toEqual(position);
+  });
+
+  it('takes the restart path after a live connection ended during preparation', async () => {
+    const { first, executionId } = await savedTurn();
+    const before = first.session.getHistory();
+    vi.mocked(first.provider.prepare).mockImplementationOnce(async () => ({
+      kind: 'refused',
+      reason: 'connection-ended',
+    }));
+    await expect(
+      runJournaledTurn(first.session, first.journal, 'again', writer),
+    ).rejects.toMatchObject({ code: 'MANAGED_TURN_REFUSED', reason: 'connection-ended' });
+    expect(first.session.getHistory()).toEqual(before);
+    expect(first.journal.managedRestart?.checkpointOf(executionId)).toBeDefined();
+
+    await expect(runJournaledTurn(first.session, first.journal, 'again', writer)).resolves.toBe(
+      'turn-2',
+    );
+    expect(vi.mocked(first.provider.prepare).mock.calls.at(-1)?.[0].restart).toEqual(position);
   });
 });

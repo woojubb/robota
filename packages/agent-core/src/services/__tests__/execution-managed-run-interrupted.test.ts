@@ -475,12 +475,15 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
     expect(settlement?.messageId).not.toBe('partial-1');
   });
 
-  it('appends nothing for a blank cut-off reply but still reports the interruption', async () => {
+  it('keeps a blank cut-off reply as an empty interrupted message under the host identity', async () => {
     const f = setup([() => f.abort.abort(), { interrupt: { id: 'partial-1', content: '  ' } }]);
     const result = await f.execute();
     expect(result).toMatchObject({ success: true, interrupted: true });
-    expect(f.history().map((message) => message.role)).toEqual(['user']);
-    expect(f.settlements).toMatchObject([{ outcome: 'interrupted' }]);
+    expect(f.history().map((message) => message.role)).toEqual(['user', 'assistant']);
+    const kept = f.history().at(-1);
+    expect(kept).toMatchObject({ content: '', state: 'interrupted' });
+    expect(kept?.id).not.toBe('partial-1');
+    expect(f.settlements).toMatchObject([{ outcome: 'interrupted', messageId: kept?.id }]);
   });
 
   it('is only a failure when the person did not cancel the turn', async () => {
@@ -504,9 +507,21 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
   });
 
   it('refuses a cut-off reply that reuses a committed message identity', async () => {
-    const f = setup([() => f.abort.abort(), cutOff], [], 'reused-message-identity');
+    const f = createManagedRunHarness([() => f.abort.abort(), cutOff], {
+      violation: 'reused-message-identity',
+      continuation: 'live-process',
+      earlier: [
+        {
+          id: 'earlier-reply',
+          role: 'assistant',
+          content: 'earlier',
+          state: 'complete',
+          timestamp: new Date(0),
+        },
+      ],
+    });
     await expect(f.execute()).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_CONFLICT' });
-    expect(f.history().map((message) => message.role)).toEqual(['user']);
+    expect(f.history().map((message) => message.role)).toEqual(['assistant', 'user']);
     expect(f.settlements).toHaveLength(0);
   });
 });

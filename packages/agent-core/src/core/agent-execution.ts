@@ -9,6 +9,7 @@ import type {
   TAgentExecutionConfig as IAgentConfig,
   IRunOptions,
 } from '../interfaces/agent';
+import type { IManagedTurnAdmission } from '../interfaces/managed-provider';
 import type { IAgentEventData } from '../interfaces/event-service';
 import type { ExecutionService } from '../services/execution-service';
 import type { IExecutionContext } from '../services/execution-types';
@@ -27,6 +28,7 @@ export interface IAgentExecutionDeps {
 function buildRunContext(
   deps: IAgentExecutionDeps,
   options: IRunOptions,
+  managedTurn?: IManagedTurnAdmission,
 ): Partial<IExecutionContext> {
   return {
     conversationId: deps.conversationId,
@@ -41,7 +43,7 @@ function buildRunContext(
     ...(options.onThinkingDelta && { onThinkingDelta: options.onThinkingDelta }),
     ...(options.onExecutionEvent && { onExecutionEvent: options.onExecutionEvent }),
     ...(options.executionJournal && { executionJournal: options.executionJournal }),
-    ...(options.managedTurn && { managedTurn: options.managedTurn }),
+    ...(managedTurn && { managedTurn }),
     ...(options.maxExecutionRounds !== undefined && {
       maxExecutionRounds: options.maxExecutionRounds,
     }),
@@ -68,6 +70,7 @@ export async function agentRun(
   input: string,
   options: IRunOptions = {},
   configOverrides?: Partial<IAgentConfig>,
+  managedTurn?: IManagedTurnAdmission,
 ): Promise<string> {
   try {
     deps.emitAgentEvent(AGENT_EVENTS.EXECUTION_START, {});
@@ -85,7 +88,7 @@ export async function agentRun(
 
     const result = await deps
       .getExecutionService()
-      .execute(input, messages, executionConfig, buildRunContext(deps, options));
+      .execute(input, messages, executionConfig, buildRunContext(deps, options, managedTurn));
 
     deps.logger.debug('ConversationAgent execution completed', {
       success: result.success,

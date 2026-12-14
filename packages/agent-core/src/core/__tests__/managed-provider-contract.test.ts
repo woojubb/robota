@@ -221,7 +221,7 @@ describe('provider execution contract', () => {
     const { provider: managed } = managedProvider();
     const direct: TExecutionProvider = step;
     const narrow = (provider: TExecutionProvider) =>
-      isManagedRunProvider(provider) ? provider.run : provider.chat;
+      isManagedRunProvider(provider) ? provider.prepare : provider.chat;
     const heterogeneous = [
       { type: 'first', createProvider: () => ({ ...step, first: true }) },
       { type: 'second', createProvider: () => ({ ...step, second: true }) },
@@ -243,7 +243,7 @@ describe('provider execution contract', () => {
     expect(legacyResult.name).toBe(step.name);
     expect(mixedResult).toBe(managed);
     expect(narrow(direct)).toBe(step.chat);
-    expect(narrow(managed)).toBe(managed.run);
+    expect(narrow(managed)).toBe(managed.prepare);
   });
 
   it('registers a managed provider but refuses the turn before provider or tool effects', async () => {

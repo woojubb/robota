@@ -8,6 +8,7 @@ import type {
   IManagedRunProvider,
   IManagedTurnHost,
   IManagedTurnInput,
+  TManagedPreparation,
   TManagedToolBatch,
   TManagedTurnEvent,
   TManagedTurnOutcome,
@@ -38,6 +39,9 @@ export type TManagedStep =
       host: IManagedTurnHost,
     ) => Promise<TManagedTurnOutcome | void> | TManagedTurnOutcome | void);
 
+/** One scripted step that runs the native turn itself. */
+export type TManagedRunStep = Extract<TManagedStep, (...args: never[]) => unknown>;
+
 export interface IScriptedManagedProviderOptions extends Partial<
   Pick<
     IManagedRunProvider,
@@ -51,12 +55,22 @@ export interface IScriptedManagedProviderOptions extends Partial<
   /** Defaults to `scripted-managed-provider`. */
   name?: string;
   violation?: TManagedViolation;
+  /**
+   * Runs inside the preparation, before it answers. A returned preparation is the answer, so a test
+   * can refuse the turn or hold the preparation open and cancel it.
+   */
+  preparing?: (
+    input: IManagedTurnInput,
+    signal: AbortSignal,
+  ) => Promise<TManagedPreparation | void> | TManagedPreparation | void;
 }
 
 export interface IScriptedManagedProvider {
   provider: IManagedRunProvider;
-  /** The input of every run, in order. */
+  /** The input of every preparation, in order. */
   runs: IManagedTurnInput[];
+  /** How many prepared turns went on to run. */
+  started: () => number;
 }
 
 /** A complete assistant frame whose calls (`[callId, value?]`) go to one fixture tool. */
@@ -90,10 +104,10 @@ export function managedFinalReply(id = 'final-frame', content = 'done'): TManage
 export function managedTurnInput(overrides: Partial<IManagedTurnInput> = {}): IManagedTurnInput {
   const binding = { version: 1, sessionId: 'session', connectionId: 'connection' } as const;
   return {
-    messages: [],
+    history: [],
+    prompt: 'do the work',
     tools: [],
     model: 'managed-model',
-    options: {},
     binding: { ...binding, revision: 0, actionFrontier: [], frameIds: [] },
     ...overrides,
   };
@@ -107,7 +121,7 @@ function violatingHost(host: IManagedTurnHost, input: IManagedTurnInput, v: TMan
   const flush = async () => {
     for (const event of late.splice(0)) await host.emit(event);
   };
-  const earlier = input.messages.find((message) => message.role === 'assistant');
+  const earlier = input.history.find((message) => message.role === 'assistant');
   const wrapped: IManagedTurnHost = {
     ...host,
     emit: async (event) => {
@@ -141,49 +155,65 @@ export function createScriptedManagedProvider(
   script: readonly TManagedStep[] = [],
   options: IScriptedManagedProviderOptions = {},
 ): IScriptedManagedProvider {
-  const { name = 'scripted-managed-provider', violation, ...declared } = options;
+  const { name = 'scripted-managed-provider', violation, preparing, ...declared } = options;
   const runs: IManagedTurnInput[] = [];
+  let started = 0;
+  const performs = async (
+    input: IManagedTurnInput,
+    realHost: IManagedTurnHost,
+  ): Promise<TManagedTurnOutcome> => {
+    const { host, settle } = violation
+      ? violatingHost(realHost, input, violation)
+      : { host: realHost, settle: async () => {} };
+    for (const step of script) {
+      if (typeof step === 'function') {
+        const result = await step(input, host);
+        if (result) return result;
+      } else if ('emit' in step) await host.emit(step.emit);
+      else if ('execute' in step) await host.execute(step.execute);
+      else if ('fail' in step) throw step.fail;
+      else if ('end' in step) {
+        // The violation: the rejection comes after a frame was already submitted.
+        if (violation === 'rejection-after-frame' && step.end.kind === 'rejected')
+          await host.execute(managedToolFrame('violation-frame', [['violation-call', 0]]));
+        return step.end;
+      } else if ('interrupt' in step) {
+        const committed = input.history.at(-1);
+        const reuse = violation === 'reused-message-identity' && committed;
+        return {
+          kind: 'interrupted',
+          partial: { ...step.interrupt, ...(reuse && { id: committed.id }) },
+        };
+      } else {
+        await settle();
+        const { id, content } =
+          typeof step.reply === 'string' ? { id: undefined, content: step.reply } : step.reply;
+        return managedFinalReply(id, content);
+      }
+    }
+    await settle();
+    return managedFinalReply();
+  };
   const provider: IManagedRunProvider = {
     kind: 'managed-run',
     name,
     version: 'test',
-    validateConfig: () => true,
     // A capability the caller left undefined stays absent, as it is on a provider that lacks it.
     ...Object.fromEntries(Object.entries(declared).filter(([, value]) => value !== undefined)),
-    async run(input, realHost) {
+    async prepare(input, signal) {
       runs.push(input);
-      const { host, settle } = violation
-        ? violatingHost(realHost, input, violation)
-        : { host: realHost, settle: async () => {} };
-      for (const step of script) {
-        if (typeof step === 'function') {
-          const result = await step(input, host);
-          if (result) return result;
-        } else if ('emit' in step) await host.emit(step.emit);
-        else if ('execute' in step) await host.execute(step.execute);
-        else if ('fail' in step) throw step.fail;
-        else if ('end' in step) {
-          // The violation: the rejection comes after a frame was already submitted.
-          if (violation === 'rejection-after-frame' && step.end.kind === 'rejected')
-            await host.execute(managedToolFrame('violation-frame', [['violation-call', 0]]));
-          return step.end;
-        } else if ('interrupt' in step) {
-          const committed = input.messages.at(-1);
-          const reuse = violation === 'reused-message-identity' && committed;
-          return {
-            kind: 'interrupted',
-            partial: { ...step.interrupt, ...(reuse && { id: committed.id }) },
-          };
-        } else {
-          await settle();
-          const { id, content } =
-            typeof step.reply === 'string' ? { id: undefined, content: step.reply } : step.reply;
-          return managedFinalReply(id, content);
-        }
-      }
-      await settle();
-      return managedFinalReply();
+      const answer = await preparing?.(input, signal);
+      if (answer) return answer;
+      return {
+        kind: 'ready',
+        turn: {
+          run: (host) => {
+            started += 1;
+            return performs(input, host);
+          },
+        },
+      };
     },
   };
-  return { provider, runs };
+  return { provider, runs, started: () => started };
 }

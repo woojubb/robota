@@ -25,7 +25,12 @@ import type { IToolWithEventService } from '../abstracts/abstract-tool-types';
 import type { IEventService, IOwnerPathSegment } from '../interfaces/event-service';
 import type { TUtilLogLevel } from '../utils/logger';
 
-export type { IRunOptions, TExecutionEventCallback, TExecutionEventData } from './run-options';
+export type {
+  IRunOptions,
+  IManagedRunOptions,
+  TExecutionEventCallback,
+  TExecutionEventData,
+} from './run-options';
 
 export type {
   TUniversalMessage,

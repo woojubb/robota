@@ -17,6 +17,7 @@ export {
 export type {
   IScriptedManagedProvider,
   IScriptedManagedProviderOptions,
+  TManagedRunStep,
   TManagedStep,
   TManagedViolation,
 } from './scripted-managed-provider.js';

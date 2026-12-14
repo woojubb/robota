@@ -5,7 +5,7 @@ import type {
   TUniversalMessagePart,
 } from './messages';
 import type { IModelFactsPort } from './model-facts';
-import type { IAIProvider, IChatOptions } from './provider';
+import type { IAIProvider } from './provider';
 import type { ITokenUsageWithPromptCache } from './token-usage';
 import type { IToolSchema } from './tool-schema';
 
@@ -22,30 +22,16 @@ export interface IManagedToolReceipt {
   observation: { content: string; parts?: TUniversalMessagePart[]; isError: boolean };
 }
 
-/** The committed history and tool projection provided at the start of a managed turn. */
+/** What a managed turn is prepared against: the committed history, the prompt not yet part of it, the tools and the model. */
 export interface IManagedTurnInput {
-  messages: readonly TUniversalMessage[];
-  tools: readonly IToolSchema[];
-  model: string;
+  readonly history: readonly TUniversalMessage[];
+  readonly prompt: string;
+  readonly tools: readonly IToolSchema[];
+  readonly model: string;
   /** Host-owned live connection fence. A reconstructed Session cannot recreate it. */
-  binding: IManagedConnectionBinding;
+  readonly binding: IManagedConnectionBinding;
   /** Verified native prefix to attach before sending this turn. Present only after reconstruction. */
-  restartPosition?: IManagedRestartPosition;
-  /** The current host owns a durable writer and can acknowledge a private restart position. */
-  checkpointNativeRestart?: true;
-  options: Omit<
-    IChatOptions,
-    | 'tools'
-    | 'model'
-    | 'signal'
-    | 'onTextDelta'
-    | 'onThinkingDelta'
-    | 'onProviderNativeRawPayload'
-    | 'onModelEffortOutcome'
-    | 'onSettlement'
-    | 'onModelFallback'
-    | 'outboundTraceContext'
-  >;
+  readonly restart?: IManagedRestartPosition;
 }
 
 /** Opaque transcript identity made of the native session and message identifiers. */
@@ -146,19 +132,35 @@ export interface IManagedTurnHost {
 /** A Session-owned, turn-scoped admission that becomes invalid when its claim is released. */
 export interface IManagedTurnAdmission {
   readonly binding: IManagedConnectionBinding;
-  readonly restartPosition?: IManagedRestartPosition;
-  readonly checkpointNativeRestart?: true;
-  assertActive(): void;
-  /** Called once, immediately before native input is handed to the provider; refusals before it leave a connection intact. */
-  beforeNativeInput(): void;
-  /** Refuse a fork, compaction or changed tool projection before native input. */
-  assertHistory(messages: readonly TUniversalMessage[]): void;
+  readonly restart?: IManagedRestartPosition;
   /**
-   * Called once, when the provider attested how the turn ended and the host committed its records.
-   * A turn that ends without a settlement leaves the continuation ended.
+   * Refusable, changes nothing: the fence still matches this committed history, the offered tools
+   * and the model, and the record writer is held.
    */
+  check(history: readonly TUniversalMessage[]): void;
+  /** The turn claim is held and the turn is not cancelled. */
+  assertActive(): void;
+  /**
+   * Called once, in the same synchronous step as and immediately before the commit of the turn's
+   * user message. From here the turn ends in a settlement or the conversation's continuation ends.
+   */
+  begin(): void;
+  /** Called once, when the provider attested how the turn ended and the host committed its records. */
   settle(settlement: IManagedTurnSettlement): void;
 }
+
+/** A turn the provider has verified it can run, holding nothing a refused or cancelled turn would have to undo. */
+export interface IManagedPreparedTurn {
+  run(host: IManagedTurnHost): Promise<TManagedTurnOutcome>;
+}
+
+/**
+ * The provider's answer to a turn before any input reaches it: ready to run, or refused because the
+ * connection it would continue has ended or its own configuration cannot serve a turn.
+ */
+export type TManagedPreparation =
+  | { readonly kind: 'ready'; readonly turn: IManagedPreparedTurn }
+  | { readonly kind: 'refused'; readonly reason: 'connection-ended' | 'provider' };
 
 /** A provider that owns its native run and submits each complete tool batch to the host. */
 export interface IManagedRunProvider extends IModelFactsPort {
@@ -185,8 +187,12 @@ export interface IManagedRunProvider extends IModelFactsPort {
    * helper provider with its own credentials and context. Without it `auto` mode stays refused.
    */
   readonly isolatesHelperRequests?: true;
-  run(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnOutcome>;
-  validateConfig(): boolean;
+  /**
+   * Verify that this turn can run, attaching a verified restart position when one is given, and
+   * change nothing a turn that is then refused or cancelled would have to undo. The turn's prompt
+   * reaches the native process only through the returned turn's `run`.
+   */
+  prepare(input: IManagedTurnInput, signal: AbortSignal): Promise<TManagedPreparation>;
   dispose?(): Promise<void>;
   close?(): Promise<void>;
 }
