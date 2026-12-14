@@ -70,6 +70,8 @@ export interface IManagedConnectionBinding {
 }
 
 export type TManagedTurnEvent =
+  /** The native run is alive and working; it carries nothing the host records. */
+  | { kind: 'activity' }
   | { kind: 'thinking-delta'; frameId: string; text: string }
   | { kind: 'usage'; frameId: string; usage: ITokenUsageWithPromptCache };
 
@@ -206,7 +208,10 @@ export interface IManagedRunProvider extends IModelFactsPort {
    * provider with its own credentials and context. When false `auto` mode stays refused.
    */
   readonly isolatesHelperRequests: boolean;
-  /** After the host's cancel, a run settles within this many milliseconds. */
+  /**
+   * After the host's abort, a run settles within this many milliseconds; a run still pending then
+   * is ended by the host as a failure and its port is closed.
+   */
   readonly stopWithinMs: number;
   /**
    * Verify that this turn can run, attaching a verified restart position when one is given, and

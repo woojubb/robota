@@ -83,7 +83,7 @@ export type {
 
 /**
  * Options for the createSession factory. The provider is the seam's: a managed provider is accepted, the
- * session then omits the provider timeout, refuses subagents, and runs side requests only on the
+ * session then refuses subagents, and runs side requests only on the
  * explicit helper.
  */
 export type ICreateSessionOptions = ICreateSessionOptionsBase & TSessionProviderOptions;

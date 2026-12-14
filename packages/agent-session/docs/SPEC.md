@@ -131,8 +131,11 @@ round trip — a local round trip must be lossless.
   for one vendor would be sent to another.
 - An omitted `sessionId` generates a fresh id; a provided one is reused for persistence and core
   turn ownership, so a resumed session's execution remains tied to the same identity.
-- A provided idle-timeout value is enforced per provider call and its timer refreshes on
-  streamed reply and reasoning text, since a model that is only reasoning is still working.
+- A provided idle-timeout value bounds how long a provider may stay silent, for either kind of provider:
+  per call for a model-step provider, whose timer refreshes on streamed reply and reasoning text, since a
+  model that is only reasoning is still working; for a managed run, across the whole native run, where
+  its activity, usage and reasoning reports refresh it and a tool the host is running, an approval
+  included, stops it, because that wait is the host's and not the run's silence.
 - A provider call that settles is handed to the host's `onProviderCall` as the observation agent-core's reader
   rebuilds from the run's event, never as the raw event, and a call ID that is not a UUID still reaches it. A
   request made beside a run (a compaction's summary, an auto-mode verdict, or whatever a host asks through
