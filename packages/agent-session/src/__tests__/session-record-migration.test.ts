@@ -37,6 +37,10 @@ import { NodeSessionStore } from '../session-store.js';
 import type { IArtifactSealer } from '@robota-sdk/agent-core';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
+// Owners of other processes' temp files: never this worker's pid, which the sweep treats as its own.
+const OTHER_PID = process.pid + 1;
+const ANOTHER_PID = process.pid + 2;
+
 const CANARY = 'CANARY-4b8d-typed-before-sealing';
 const onWindows = process.platform === 'win32';
 const roots: string[] = [];
@@ -323,7 +327,7 @@ describe('migrateNodeSessionStore', () => {
     const dir = directory();
     const sealer = createTestArtifactSealer();
     new NodeSessionStore(dir, { sealing: { sealer } }).save(record('sealed_one'));
-    const stale = join(dir, 'deleted_one.json.4242.tmp');
+    const stale = join(dir, `deleted_one.json.${OTHER_PID}.tmp`);
     writeFileSync(stale, envelope(record('deleted_one')));
     const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
     utimesSync(stale, tenMinutesAgo, tenMinutesAgo);
@@ -343,8 +347,8 @@ describe('migrateNodeSessionStore', () => {
   it('removes temp files crashed writes left only when stale, and never its own', () => {
     const dir = directory();
     new NodeSessionStore(dir, { sealing: 'plain' }).save(record('valid_one'));
-    const stale = join(dir, 'valid_one.json.4242.tmp');
-    const fresh = join(dir, 'valid_one.json.4343.tmp');
+    const stale = join(dir, `valid_one.json.${OTHER_PID}.tmp`);
+    const fresh = join(dir, `valid_one.json.${ANOTHER_PID}.tmp`);
     // A temp of this process's own pid (not one this run's own write takes over) is never stale.
     const own = join(dir, `other_one.json.${process.pid}.tmp`);
     for (const path of [stale, fresh, own]) writeFileSync(path, envelope(record('valid_one')));
