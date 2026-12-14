@@ -49,6 +49,7 @@ describe('a session started in a directory spelled another way than its trusted 
   async function readGuideFrom(root: string, cwd: string): Promise<string> {
     const scripted = createScriptedProvider([{ text: 'ok' }]);
     session = new InteractiveSession({
+      model: 'test-model',
       host,
       cwd,
       provider: scripted.provider,

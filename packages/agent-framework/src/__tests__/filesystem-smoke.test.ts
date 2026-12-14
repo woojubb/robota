@@ -493,8 +493,8 @@ describe('Filesystem smoke: hook config loading', () => {
 
     const config = await loadConfig(projectDir);
 
-    expect(config.provider.name).toBe('openai');
-    expect(config.provider.model).toBe('gpt-4o');
+    expect(config.provider?.name).toBe('openai');
+    expect(config.provider?.model).toBe('gpt-4o');
   });
 
   it('should handle empty project directory gracefully', async () => {
@@ -505,7 +505,8 @@ describe('Filesystem smoke: hook config loading', () => {
 
     // Should return defaults without errors
     expect(config.defaultTrustLevel).toBe('moderate');
-    expect(config.provider.name).toBe('anthropic');
+    // Settings that name no provider resolve to none: the loader invents neither a vendor nor a model.
+    expect(config.provider).toBeUndefined();
   });
 });
 

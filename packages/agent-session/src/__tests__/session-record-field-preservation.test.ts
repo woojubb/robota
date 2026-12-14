@@ -201,6 +201,7 @@ describe('Session record field preservation', () => {
     store.save(existing);
 
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: scratchDir,
       tools: [],

@@ -62,6 +62,7 @@ async function runSubagentBash(sandboxClient?: ISandboxClient): Promise<string[]
       permissions: { allow: ['Bash(npm *)'], deny: [] },
       env: {},
     },
+    model: 'scripted-model',
     context: { agentsMd: '', projectNotesMd: '' },
     tools: [bash],
     terminal: {

@@ -47,6 +47,7 @@ describe('peer turn baseline', () => {
   it('offers a peer turn the ordinary tools, even without a reply route', async () => {
     const { provider, chat } = createProvider();
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       provider,
@@ -64,6 +65,7 @@ describe('peer turn baseline', () => {
   it('tells the model the turn is a peer’s, in the system role, and marks the message itself', async () => {
     const { provider, chat } = createProvider();
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       provider,
@@ -97,6 +99,7 @@ describe('peer turn baseline', () => {
   it('stores where the turn came from beside who drove it, on the message and in the history', async () => {
     const { provider } = createProvider();
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       provider,
@@ -128,6 +131,7 @@ describe('peer turn baseline', () => {
   it('refuses a peer turn whose driver id is not a peer id', async () => {
     const { provider, chat } = createProvider();
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       provider,
@@ -147,7 +151,13 @@ describe('peer turn baseline', () => {
     workdir = mkdtempSync(join(tmpdir(), 'peer-baseline-'));
     writeFileSync(join(workdir, 'secret.txt'), 'TOP-SECRET-CONTENT');
     const { provider, chat } = createProvider();
-    const session = new InteractiveSession({ host: testHost, cwd: workdir, provider, bare: true });
+    const session = new InteractiveSession({
+      model: 'test-model',
+      host: testHost,
+      cwd: workdir,
+      provider,
+      bare: true,
+    });
     try {
       await session.submit('read @secret.txt and reply', undefined, undefined, PEER);
       const sent = JSON.stringify(messagesOf(chat, 0));

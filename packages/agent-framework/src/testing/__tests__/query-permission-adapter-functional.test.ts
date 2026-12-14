@@ -35,6 +35,7 @@ describe('createQuery canonical permission adapter', () => {
     ]);
     const permissionHandler = vi.fn().mockResolvedValue(true);
     const query = createQuery({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider: script.provider,
@@ -65,6 +66,7 @@ describe('createQuery canonical permission adapter', () => {
       { text: 'continued' },
     ]);
     const query = createQuery({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider: script.provider,

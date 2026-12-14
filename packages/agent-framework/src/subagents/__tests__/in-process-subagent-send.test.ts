@@ -150,7 +150,8 @@ describe('an in-process job that takes follow-up input', () => {
   function runner(store?: NodeSessionStore, model?: string) {
     return createInProcessSubagentRunner({
       host: testHost,
-      config: model === undefined ? CONFIG : { ...CONFIG, provider: { ...CONFIG.provider, model } },
+      config: CONFIG,
+      model: model ?? 'gated-model',
       context: { agentsMd: '', projectNotesMd: '' },
       tools: [],
       terminal: NOOP_TERMINAL,
@@ -279,6 +280,7 @@ describe('an in-process job that takes follow-up input', () => {
         async () => 'visible tool result',
       );
       const handle = createInProcessSubagentRunner({
+        model: 'test-model',
         host: testHost,
         config: CONFIG,
         context: { agentsMd: '', projectNotesMd: '' },

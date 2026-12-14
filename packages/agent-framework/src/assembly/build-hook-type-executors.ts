@@ -11,6 +11,7 @@ import { GuardrailExecutor } from '@robota-sdk/agent-core';
 
 import { AgentExecutor } from '../hooks/agent-executor.js';
 import { PromptExecutor } from '../hooks/prompt-executor.js';
+import { requireSessionModel } from './session-model.js';
 
 import type { ICreateSessionOptions } from './create-session-types.js';
 import type { IHookTypeExecutor } from '@robota-sdk/agent-core';
@@ -51,7 +52,7 @@ export function buildHookTypeExecutors(options: ICreateSessionOptions): IHookTyp
     executors.push(
       new PromptExecutor({
         providerFactory: options.providerFactory,
-        defaultModel: options.config.provider.model,
+        defaultModel: requireSessionModel(options),
       }),
     );
   }

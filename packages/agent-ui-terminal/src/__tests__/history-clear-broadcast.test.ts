@@ -45,6 +45,7 @@ describe('history_cleared broadcast clears the TUI transcript', () => {
       host: testHost,
       cwd: process.cwd(),
       provider: scripted.provider,
+      model: 'scripted-model',
     });
     await channel.start();
     const session = channel.getSession();

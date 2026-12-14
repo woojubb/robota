@@ -306,6 +306,7 @@ function liveSession(
     : scripted.provider;
   const store = storeIn(join(dir, 'sessions'));
   const session = new InteractiveSession({
+    model: 'test-model',
     host: testHost,
     cwd: dir,
     provider,

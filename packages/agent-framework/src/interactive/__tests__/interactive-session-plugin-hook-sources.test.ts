@@ -42,6 +42,7 @@ function addPlugin(name: string, type: 'prompt' | 'agent'): string {
 async function start(): Promise<Error | undefined> {
   try {
     await createInteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       projectAccess: await createTrustedProjectAccessFixture(cwd),
@@ -101,6 +102,7 @@ describe('startup hook diagnostics retain effective plugin sources', () => {
     });
 
     const error = await createInteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       projectAccess: await createTrustedProjectAccessFixture(cwd),
@@ -127,6 +129,7 @@ describe('startup hook diagnostics retain effective plugin sources', () => {
 
     await expect(
       createInteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd,
         projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
@@ -142,6 +145,7 @@ describe('startup hook diagnostics retain effective plugin sources', () => {
 
     await expect(
       createInteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd,
         projectAccess: await createTrustedProjectAccessFixture(cwd),
@@ -163,6 +167,7 @@ describe('startup hook diagnostics retain effective plugin sources', () => {
 
     await expect(
       createInteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd,
         projectAccess: await createTrustedProjectAccessFixture(cwd),

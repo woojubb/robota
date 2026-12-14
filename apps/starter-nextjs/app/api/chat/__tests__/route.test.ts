@@ -11,7 +11,11 @@ const scripted = vi.hoisted(() => ({
 
 vi.mock('@robota-sdk/agent-provider/anthropic', async () => {
   const { createScriptedProvider } = await import('@robota-sdk/agent-core/testing');
+  const actual = await vi.importActual<typeof import('@robota-sdk/agent-provider/anthropic')>(
+    '@robota-sdk/agent-provider/anthropic',
+  );
   return {
+    DEFAULT_ANTHROPIC_PROVIDER_MODEL: actual.DEFAULT_ANTHROPIC_PROVIDER_MODEL,
     AnthropicProvider: vi.fn(function () {
       const double = createScriptedProvider([{ text: 'Hello from the test agent' }]);
       scripted.chatOptions = double.chatOptions as typeof scripted.chatOptions;

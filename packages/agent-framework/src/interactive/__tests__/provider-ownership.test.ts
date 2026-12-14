@@ -27,6 +27,7 @@ async function shutdownWith(extra: Record<string, unknown>): Promise<ReturnType<
   const close = vi.fn(async () => {});
   (provider as unknown as { close: () => Promise<void> }).close = close;
   const session = new InteractiveSession({
+    model: 'test-model',
     host: testHost,
     cwd: root,
     provider: provider as never,

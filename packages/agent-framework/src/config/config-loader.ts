@@ -26,13 +26,8 @@ import type { IReadSettingsLayer } from './settings-inspection.js';
 import type { TSettingsSource } from './settings-source.js';
 
 /** Default resolved config values */
-const DEFAULTS: IResolvedConfig = {
+const DEFAULTS: Omit<IResolvedConfig, 'provider'> = {
   defaultTrustLevel: 'moderate',
-  provider: {
-    name: 'anthropic',
-    model: 'claude-opus-4-5',
-    apiKey: undefined,
-  },
   permissions: {
     allow: [],
     deny: [],
@@ -142,10 +137,12 @@ function resolveProvider(merged: TEnvResolvedSettings): IResolvedConfig['provide
       'Legacy flat "provider" settings are not supported. Migrate to "currentProvider" + "providers" format.',
     );
   }
-  return { ...DEFAULTS.provider };
+  return undefined;
 }
 
-function resolveActiveProviderProfile(merged: TEnvResolvedSettings): IResolvedConfig['provider'] {
+function resolveActiveProviderProfile(
+  merged: TEnvResolvedSettings,
+): NonNullable<IResolvedConfig['provider']> {
   const currentProvider = merged.currentProvider;
   if (currentProvider === undefined) {
     throw new Error('currentProvider is required');
@@ -159,9 +156,8 @@ function resolveActiveProviderProfile(merged: TEnvResolvedSettings): IResolvedCo
   }
   return {
     name: profile.type,
-    model: profile.model ?? DEFAULTS.provider.model,
-    apiKey:
-      profile.apiKeyRef === undefined ? (profile.apiKey ?? DEFAULTS.provider.apiKey) : undefined,
+    ...(profile.model !== undefined && { model: profile.model }),
+    apiKey: profile.apiKeyRef === undefined ? profile.apiKey : undefined,
     ...(profile.apiKeyRef !== undefined && { apiKeyRef: profile.apiKeyRef }),
     // This projection is field-by-field, so the credential's ORIGIN has to be copied
     // deliberately. Without this line the resolved config the subagent runner serializes carries

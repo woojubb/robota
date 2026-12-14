@@ -81,6 +81,7 @@ function sealedRecord(id: string, cwd: string): IInteractiveSessionRecord {
 
 function interactiveOptions(cwd: string, store: IInteractiveSessionStore, resumeSessionId: string) {
   return {
+    model: 'test-model',
     host: testHost,
     cwd,
     sessionStore: store,
@@ -198,6 +199,7 @@ describe('a save the store refuses', () => {
       delete: () => undefined,
     });
     const interactive = new TestInteractive({
+      model: 'test-model',
       host: testHost,
       cwd,
       sessionStore: refusing,
@@ -239,6 +241,7 @@ describe("a refused save says why, in the store's own words", () => {
     const sessions = directory();
     // Built plain, as the product builds it until secure mode exists.
     const interactive = new TestInteractive({
+      model: 'test-model',
       host: testHost,
       cwd,
       sessionStore: new NodeSessionStore(sessions, { sealing: 'plain' }),
@@ -274,6 +277,7 @@ describe("a refused save says why, in the store's own words", () => {
     const sessions = directory();
     const sealer = createTestArtifactSealer();
     const interactive = new TestInteractive({
+      model: 'test-model',
       host: testHost,
       cwd,
       sessionStore: new NodeSessionStore(sessions, { sealing: { sealer } }),
@@ -309,6 +313,7 @@ describe("a refused save says why, in the store's own words", () => {
       delete: () => undefined,
     });
     const interactive = new TestInteractive({
+      model: 'test-model',
       host: testHost,
       cwd,
       sessionStore: store,

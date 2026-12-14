@@ -138,7 +138,7 @@ export interface IScriptedSessionOptions {
   bare?: boolean;
   /** Cap on agentic rounds per submit. */
   maxTurns?: number;
-  /** Model override (e.g. when recording against a real provider whose model differs). */
+  /** The model the session names; defaults to the scripted double's own name, which the double ignores. */
   model?: string;
   /** Inject a (fake) terminal-handoff capability to exercise the handoff orchestration. */
   terminalHandoff?: ITerminalHandoff;
@@ -152,6 +152,9 @@ export interface IScriptedSessionOptions {
 
 /** The context budget the harness states for the session, since its scripted provider declares none. */
 const SCRIPTED_CONTEXT_WINDOW = 200_000;
+
+/** The model name a harness session carries when the test names none; the scripted provider ignores it. */
+const SCRIPTED_MODEL = 'scripted-model';
 
 const COLLECTED_EVENTS: readonly TInteractiveEventName[] = [
   'text_delta',
@@ -283,7 +286,7 @@ export class ScriptedSessionHarness {
         ? { backgroundTaskRunners: createDefaultBackgroundTaskRunners() }
         : {}),
       ...(options.maxTurns !== undefined ? { maxTurns: options.maxTurns } : {}),
-      ...(options.model !== undefined ? { model: options.model } : {}),
+      model: options.model ?? SCRIPTED_MODEL,
       ...(options.terminalHandoff ? { terminalHandoff: options.terminalHandoff } : {}),
       ...(options.additionalTools ? { additionalTools: options.additionalTools } : {}),
       ...(options.backgroundTaskRunners

@@ -671,6 +671,8 @@ export type {
 } from './assembly/index.js';
 // The framework owns this options type even though its session factory is not public.
 export type { ICreateSessionOptions, TSessionResponseFormat } from './assembly/index.js';
+// The short-name map a host injects for agent-definition model names.
+export type { TModelAliases } from './assembly/index.js';
 // The `toolCallHandoff` policy shape reachable from `ICreateSessionOptions` — the ONLY
 // barrel addition this unit makes; `buildToolCallHandoff`, the wrapper class and
 // `unwrapToolCallHandoff` stay off the barrel (`tool-call-handoff.ts`'s own module doc).

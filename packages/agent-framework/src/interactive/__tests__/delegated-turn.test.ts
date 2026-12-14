@@ -31,6 +31,7 @@ afterEach(() => rmSync(join(workspace, '..'), { recursive: true, force: true }))
 function receiver(turns: readonly TScriptedTurn[]) {
   const scripted = createScriptedProvider(turns);
   const session = new InteractiveSession({
+    model: 'test-model',
     host: testHost,
     cwd: workspace,
     provider: scripted.provider,

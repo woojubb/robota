@@ -65,6 +65,7 @@ async function runBashInPrintMode(sandboxClient?: ISandboxClient): Promise<strin
     },
   );
   const channel = new HeadlessInteractionChannel({
+    model: 'test-model',
     host: testHost,
     cwd,
     provider: createScriptedProvider([

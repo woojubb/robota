@@ -114,6 +114,7 @@ describe('a fork job resumes its record through the store', () => {
     deps = {
       host: testHost,
       config: CONFIG,
+      model: 'test-model',
       context: { agentsMd: '', projectNotesMd: '' },
       tools: [],
       terminal: NOOP_TERMINAL,

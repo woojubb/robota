@@ -184,7 +184,7 @@ describe('createSession and auto mode', () => {
     const child = createSubagentSession({
       host: testHost,
       agentDefinition: { name: 'worker', description: 'w', systemPrompt: 'Work.' },
-      parentConfig: base.config,
+      parentConfig: { ...base.config, provider: { model: 'test-model' } },
       parentContext: base.context,
       parentTools: [],
       provider: base.provider as IAIProvider,

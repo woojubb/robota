@@ -66,6 +66,22 @@ describe('loadConfig', () => {
     expect(config.env).toEqual({});
   });
 
+  it('resolves no provider when no profile is current', async () => {
+    const config = await loadConfig(cwd);
+    expect(config.provider).toBeUndefined();
+    expect(config.currentProvider).toBeUndefined();
+  });
+
+  it('resolves no model when the current profile names none', async () => {
+    writeJson(join(projectDir, 'settings.json'), {
+      currentProvider: 'openai',
+      providers: { openai: { type: 'openai' } },
+    });
+    const config = await loadConfig(cwd);
+    expect(config.provider?.name).toBe('openai');
+    expect(config.provider).not.toHaveProperty('model');
+  });
+
   it('keeps actual user and project hook sources without changing the public config shape', async () => {
     writeJson(join(userDir, 'settings.json'), {
       disabledHooks: ['disabled-project-hook'],
@@ -142,7 +158,7 @@ describe('loadConfig', () => {
     });
     const config = await loadConfig(cwd);
     expect(config.defaultTrustLevel).toBe('safe');
-    expect(config.provider.model).toBe('claude-3-5-sonnet-20241022');
+    expect(config.provider?.model).toBe('claude-3-5-sonnet-20241022');
   });
 
   it('loads auto compact threshold settings', async () => {
@@ -193,7 +209,7 @@ describe('loadConfig', () => {
     const config = await loadConfig(cwd);
     expect(config.defaultTrustLevel).toBe('safe');
     // provider profile from user settings is still inherited when not overridden
-    expect(config.provider.model).toBe('claude-3-haiku-20240307');
+    expect(config.provider?.model).toBe('claude-3-haiku-20240307');
   });
 
   it('local settings cannot raise the project trust level', async () => {
@@ -289,7 +305,7 @@ describe('loadConfig', () => {
       providers: { anthropic: { type: 'anthropic', apiKey: '$ENV:TEST_API_KEY_XYZ' } },
     });
     const config = await loadConfig(cwd, { TEST_API_KEY_XYZ: 'sk-test-value' });
-    expect(config.provider.apiKey).toBe('sk-test-value');
+    expect(config.provider?.apiKey).toBe('sk-test-value');
   });
 
   it('keeps env references isolated across sequential and concurrent loads', async () => {
@@ -300,10 +316,10 @@ describe('loadConfig', () => {
     const a = { TEST_ISOLATED_KEY: 'synthetic-a' };
     const b = { TEST_ISOLATED_KEY: 'synthetic-b' };
     const [firstA, firstB] = await Promise.all([loadConfig(cwd, a), loadConfig(cwd, b)]);
-    expect(firstA.provider.apiKey).toBe('synthetic-a');
-    expect(firstB.provider.apiKey).toBe('synthetic-b');
-    expect((await loadConfig(cwd, a)).provider.apiKey).toBe('synthetic-a');
-    expect((await loadConfig(cwd)).provider.apiKey).toBe('$ENV:TEST_ISOLATED_KEY');
+    expect(firstA.provider?.apiKey).toBe('synthetic-a');
+    expect(firstB.provider?.apiKey).toBe('synthetic-b');
+    expect((await loadConfig(cwd, a)).provider?.apiKey).toBe('synthetic-a');
+    expect((await loadConfig(cwd)).provider?.apiKey).toBe('$ENV:TEST_ISOLATED_KEY');
   });
 
   it('resolves active provider profile from currentProvider and providers', async () => {
@@ -352,7 +368,7 @@ describe('loadConfig', () => {
 
     const config = await loadConfig(cwd);
 
-    expect(config.provider.options).toEqual({
+    expect(config.provider?.options).toEqual({
       builtInWebTools: {
         webSearch: true,
         webFetch: true,
@@ -376,7 +392,7 @@ describe('loadConfig', () => {
 
     const config = await loadConfig(cwd, { TEST_OPENAI_COMPAT_KEY: 'sk-profile-value' });
 
-    expect(config.provider.apiKey).toBe('sk-profile-value');
+    expect(config.provider?.apiKey).toBe('sk-profile-value');
   });
 
   // These assert through loadConfig deliberately: a test that HAND-BUILDS the resolved config never
@@ -395,8 +411,8 @@ describe('loadConfig', () => {
       TEST_PROVIDER_KEY: 'sk-must-not-cross-a-process-boundary',
     });
 
-    expect(config.provider.apiKey).toBe('sk-must-not-cross-a-process-boundary');
-    expect(config.provider.apiKeyEnv).toBe('TEST_PROVIDER_KEY');
+    expect(config.provider?.apiKey).toBe('sk-must-not-cross-a-process-boundary');
+    expect(config.provider?.apiKeyEnv).toBe('TEST_PROVIDER_KEY');
   });
 
   it('records no credential origin when the profile stores a literal key', async () => {
@@ -409,8 +425,8 @@ describe('loadConfig', () => {
 
     // A literal has no reference to carry, so a serializing caller has only the literal to send.
     // Reporting an origin here would make the runner send a variable name that resolves to nothing.
-    expect(config.provider.apiKey).toBe('sk-literal');
-    expect(config.provider.apiKeyEnv).toBeUndefined();
+    expect(config.provider?.apiKey).toBe('sk-literal');
+    expect(config.provider?.apiKeyEnv).toBeUndefined();
   });
 
   it('ignores removed active provider profile authToken fields', async () => {
@@ -534,7 +550,7 @@ describe('loadConfig', () => {
     // The most restrictive layer wins for trust level.
     expect(config.defaultTrustLevel).toBe('safe');
     // .agent/ provider profile is inherited since .claude/ didn't set it
-    expect(config.provider.model).toBe('agent-model');
+    expect(config.provider?.model).toBe('agent-model');
   });
 
   it('full 6-file precedence: .claude/settings.local.json wins over all', async () => {

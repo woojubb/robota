@@ -142,6 +142,7 @@ describe('subagent worker start DTOs', () => {
 
 describe('child-process effort projection', () => {
   const DEPS: IInProcessSubagentRunnerDeps = {
+    model: 'test-model',
     host: testHost,
     config: {
       defaultTrustLevel: 'moderate',
@@ -192,6 +193,70 @@ describe('child-process effort projection', () => {
   });
 });
 
+describe('child-process model projection', () => {
+  const JOB = {
+    taskId: 'agent_1',
+    request: {
+      agentType: 'a',
+      label: 'model',
+      mode: 'background' as const,
+      parentSessionId: 'parent',
+      depth: 1,
+      cwd: '/workspace',
+      prompt: 'Continue.',
+      permissionPolicy: 'inherit-allowlist' as const,
+    },
+  };
+
+  function deps(overrides: Partial<IInProcessSubagentRunnerDeps>): IInProcessSubagentRunnerDeps {
+    return {
+      model: 'session-model',
+      host: testHost,
+      config: {
+        defaultTrustLevel: 'moderate',
+        currentProvider: 'openai',
+        provider: { name: 'openai', model: 'settings-model', apiKey: 'k' },
+        permissions: { allow: [], deny: [] },
+        env: {},
+      },
+      context: { agentsMd: '', projectNotesMd: '' },
+      tools: [],
+      terminal: {
+        write: () => {},
+        writeLine: () => {},
+        writeMarkdown: () => {},
+        writeError: () => {},
+        prompt: () => Promise.resolve(''),
+        select: () => Promise.resolve(0),
+        spinner: () => ({ stop: () => {}, update: () => {} }),
+      },
+      provider: {} as IInProcessSubagentRunnerDeps['provider'],
+      customAgentRegistry: () => MINIMAL_DEFINITION,
+      ...overrides,
+    };
+  }
+
+  it('starts the child on the model the parent session runs, not the settings profile', async () => {
+    const payload = await projectStartPayload(JOB, deps({}), {
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+    });
+
+    expect(payload.parentConfig.provider.model).toBe('session-model');
+    expect(payload.providerProfile.model).toBe('session-model');
+  });
+
+  it('refuses a child when no provider connection is configured, naming the cause', () => {
+    const { provider: _provider, ...withoutProvider } = deps({}).config;
+
+    // Refused before anything is spawned, so the refusal is synchronous, as for an unknown agent type.
+    expect(() =>
+      projectStartPayload(JOB, deps({ config: withoutProvider }), {
+        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      }),
+    ).toThrow(/No provider is configured/);
+  });
+});
+
 describe('child-process permission mode projection', () => {
   it('carries the mode the parent is in when the subagent starts', async () => {
     const payload = await projectStartPayload(
@@ -209,6 +274,7 @@ describe('child-process permission mode projection', () => {
         },
       },
       {
+        model: 'test-model',
         host: testHost,
         config: {
           defaultTrustLevel: 'moderate',
@@ -260,6 +326,7 @@ describe('what a fork job puts on the wire', () => {
   const PROVIDER_SECRET = 'sk-provider-secret';
 
   const DEPS: IInProcessSubagentRunnerDeps = {
+    model: 'test-model',
     host: testHost,
     config: {
       defaultTrustLevel: 'moderate',

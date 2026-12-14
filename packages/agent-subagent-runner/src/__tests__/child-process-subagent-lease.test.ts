@@ -110,6 +110,7 @@ function forkRecord(cwd: string): IInteractiveSessionRecord {
 
 function createDeps(store: TResumeSessionStore): IInProcessSubagentRunnerDeps {
   return {
+    model: 'test-model',
     host: createTestFrameworkHost(),
     config: {
       defaultTrustLevel: 'moderate',

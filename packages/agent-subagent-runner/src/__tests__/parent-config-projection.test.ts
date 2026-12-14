@@ -46,7 +46,9 @@ function parentConfig(): IInProcessSubagentRunnerDeps['config'] {
 
 describe('the projected parent config', () => {
   it('does not carry the resolved credential', () => {
-    const projected = projectParentConfig(parentConfig()) as { provider?: { apiKey?: unknown } };
+    const projected = projectParentConfig(parentConfig(), 'test-model') as {
+      provider?: { apiKey?: unknown };
+    };
 
     expect(projected.provider?.apiKey).toBeUndefined();
   });
@@ -54,13 +56,15 @@ describe('the projected parent config', () => {
   it('does not carry the env map — a second unread carrier of secrets', () => {
     // One projection removes two classes rather than one field, which is the argument for
     // projecting rather than deleting `provider.apiKey` in place.
-    expect((projectParentConfig(parentConfig()) as { env?: unknown }).env).toBeUndefined();
+    expect(
+      (projectParentConfig(parentConfig(), 'test-model') as { env?: unknown }).env,
+    ).toBeUndefined();
   });
 
   it('carries the four members the child actually reads', () => {
     // The control. A projection that returned `{}` would satisfy both cases above and break every
     // child; these are the fields measured as read.
-    const projected = projectParentConfig(parentConfig());
+    const projected = projectParentConfig(parentConfig(), 'test-model');
 
     expect(projected.provider.model).toBe('test-model');
     expect(projected.permissions).toEqual({ allow: ['Read'], deny: ['Bash(rm -rf /)'] });
@@ -70,7 +74,7 @@ describe('the projected parent config', () => {
   it('drops the members nothing reads, rather than passing the object through', () => {
     // The assertion that a `return config` implementation fails. Without it the two cases above are
     // satisfied by deleting two fields and leaving the rest of the parent's config on the wire.
-    expect(Object.keys(projectParentConfig(parentConfig())).sort()).toEqual([
+    expect(Object.keys(projectParentConfig(parentConfig(), 'test-model')).sort()).toEqual([
       'defaultTrustLevel',
       'permissions',
       'provider',

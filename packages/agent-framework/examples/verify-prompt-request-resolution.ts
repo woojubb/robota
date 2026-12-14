@@ -73,6 +73,7 @@ async function main(): Promise<void> {
     { text: 'ask complete' },
   ]);
   const session = new InteractiveSession({
+    model: 'scripted-model',
     host: testHost,
     cwd,
     provider: script.provider,

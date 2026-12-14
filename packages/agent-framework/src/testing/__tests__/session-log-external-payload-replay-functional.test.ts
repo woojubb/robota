@@ -50,6 +50,7 @@ describe('session-log external-payload replay (framework functional)', () => {
       );
       replayWorkspace = realpathSync(mkdtempSync(join(tmpdir(), 'agent-replay-functional-')));
       replaySession = new InteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd: replayWorkspace,
         provider: replayProvider,
@@ -86,6 +87,7 @@ describe('versioned session-log replay (framework functional)', () => {
       const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-log-codec-functional-')));
       const lines: string[] = [];
       const recorded = new InteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd: root,
         provider: createScriptedProvider([{ text: 'CODEC_ROUNDTRIP_OK' }]).provider,
@@ -100,6 +102,7 @@ describe('versioned session-log replay (framework functional)', () => {
         const raw = lines.join('');
         const provider = createReplayProviderFromSource({ readText: () => raw });
         replayed = new InteractiveSession({
+          model: 'test-model',
           host: testHost,
           cwd: root,
           provider,

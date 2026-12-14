@@ -68,7 +68,7 @@ describe('background fork persistence for attach', () => {
       sessionStore: store,
       commandModules: [{ name: 'robota-test', sessionRequirements: ['runtime'] }],
     });
-    const session = runtime.createSession({});
+    const session = runtime.createSession({ model: 'test-model' });
 
     try {
       const task = await session.spawnAgentJob({

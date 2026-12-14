@@ -101,7 +101,7 @@ describe('startRuntimeHost', () => {
     const registry = stubRegistry();
     const bindTransports = vi.fn();
     const host = await startRuntimeHost({
-      session: { host: testHost, cwd, provider: stubProvider() },
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
       transportRegistry: registry,
       bindTransports,
     });
@@ -162,7 +162,7 @@ describe('startRuntimeHost', () => {
     try {
       const registry = stubRegistry();
       const host = await startRuntimeHost({
-        session: { host: testHost, cwd, provider: stubProvider() },
+        session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
         transportRegistry: registry,
       });
       await host.shutdown();
@@ -193,7 +193,7 @@ describe('startRuntimeHost', () => {
   it('shutdown() stops the transports and is idempotent', async () => {
     const registry = stubRegistry();
     const host = await startRuntimeHost({
-      session: { host: testHost, cwd, provider: stubProvider() },
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
       transportRegistry: registry,
     });
 
@@ -207,7 +207,7 @@ describe('startRuntimeHost', () => {
 
   it('runs without a transport registry (no-op lifecycle)', async () => {
     const host = await startRuntimeHost({
-      session: { host: testHost, cwd, provider: stubProvider() },
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
     });
     expect(host.session.current).toBeInstanceOf(InteractiveSession);
     await expect(host.shutdown()).resolves.toBeUndefined();
@@ -218,7 +218,13 @@ describe('startRuntimeHost', () => {
     const store = createNodeHostSessionStore(join(homeRoot, 'sessions'), { sealing: 'plain' });
     const bindTransports = vi.fn();
     const host = await startRuntimeHost({
-      session: { host: testHost, cwd, provider: stubProvider(), sessionStore: store },
+      session: {
+        model: 'test-model',
+        host: testHost,
+        cwd,
+        provider: stubProvider(),
+        sessionStore: store,
+      },
       transportRegistry: registry,
       bindTransports,
     });
@@ -227,6 +233,7 @@ describe('startRuntimeHost', () => {
     const first = host.session.current;
 
     const next = buildRuntimeSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider: stubProvider(),
@@ -249,7 +256,7 @@ describe('startRuntimeHost', () => {
   it('shutdown() drains every pooled session, the primary included', async () => {
     const registry = stubRegistry();
     const host = await startRuntimeHost({
-      session: { host: testHost, cwd, provider: stubProvider() },
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
       transportRegistry: registry,
       pool: {},
     });
@@ -273,7 +280,7 @@ describe('startRuntimeHost', () => {
 
   it('holds one session and no pool unless asked for one', async () => {
     const host = await startRuntimeHost({
-      session: { host: testHost, cwd, provider: stubProvider() },
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
     });
     expect(host.pool).toBeUndefined();
     await host.shutdown();
@@ -288,7 +295,7 @@ describe('startRuntimeHost', () => {
       outcome: failed,
     });
     const host = await startRuntimeHost({
-      session: { host: testHost, cwd, provider: stubProvider() },
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
       transportRegistry: registry,
     });
 
@@ -306,19 +313,28 @@ describe('startRuntimeHost', () => {
 
 describe('buildRuntimeSession recipe invariants', () => {
   it('rejects a missing provider before constructing a session', () => {
-    expect(() => buildRuntimeSession({ cwd: process.cwd(), provider: undefined } as never)).toThrow(
-      'buildRuntimeSession: provider is required',
-    );
+    expect(() =>
+      buildRuntimeSession({
+        model: 'test-model',
+        cwd: process.cwd(),
+        provider: undefined,
+      } as never),
+    ).toThrow('buildRuntimeSession: provider is required');
   });
 
   it('rejects an empty working directory before constructing a session', () => {
     expect(() =>
-      buildRuntimeSession({ host: testHost, cwd: '', provider: stubProvider() }),
+      buildRuntimeSession({
+        model: 'test-model',
+        host: testHost,
+        cwd: '',
+        provider: stubProvider(),
+      }),
     ).toThrow('buildRuntimeSession: cwd is required');
   });
 
   it('rejects an empty injected-session branch before construction', () => {
-    expect(() => buildRuntimeSession({ session: undefined } as never)).toThrow(
+    expect(() => buildRuntimeSession({ model: 'test-model', session: undefined } as never)).toThrow(
       'buildRuntimeSession: injected session is required',
     );
   });

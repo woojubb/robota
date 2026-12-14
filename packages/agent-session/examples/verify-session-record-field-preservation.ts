@@ -205,6 +205,7 @@ async function main(): Promise<void> {
     store.save(existing);
 
     const session = new Session({
+      model: 'offline-model',
       cwd: scratchDir,
       hookTypeExecutors: [],
       tools: [],

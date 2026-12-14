@@ -25,9 +25,10 @@ import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
  */
 export function projectParentConfig(
   config: IInProcessSubagentRunnerDeps['config'],
+  model: IInProcessSubagentRunnerDeps['model'],
 ): ISubagentWorkerParentConfig {
   return {
-    provider: { model: config.provider.model },
+    provider: { model },
     permissions: config.permissions,
     defaultTrustLevel: config.defaultTrustLevel,
     ...(config.hooks === undefined ? {} : { hooks: config.hooks }),

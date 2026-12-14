@@ -78,6 +78,7 @@ import { AnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
 const query = createQuery({
+  model: 'claude-sonnet-4-6',
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY }),

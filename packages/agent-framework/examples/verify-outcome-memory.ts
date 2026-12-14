@@ -31,6 +31,7 @@ try {
   await writer.append({ type: 'project', topic: 'build', text: stale });
   const first = createScriptedProvider([{ text: 'Done' }]);
   session = new InteractiveSession({
+    model: 'scripted-model',
     host: testHost,
     cwd: root,
     provider: first.provider,
@@ -78,6 +79,7 @@ try {
   const reader = createWorkspaceMemoryStore(await createTrustedProjectStateFixture(root, 'memory'));
   const second = createScriptedProvider([{ text: 'Done' }]);
   session = new InteractiveSession({
+    model: 'scripted-model',
     host: testHost,
     cwd: root,
     provider: second.provider,

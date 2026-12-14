@@ -35,7 +35,7 @@ const runtime = createAgentRuntime({
   host: createNodeFrameworkHost({ createDefaultTools }),
   provider: createAnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY ?? '' }),
 });
-const session = runtime.createSession({});
+const session = runtime.createSession({ model: 'claude-sonnet-4-6' });
 
 // 2. Bind that session to a transport, then register the bound transport.
 const registry = new TransportRegistry(

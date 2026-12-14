@@ -7,6 +7,7 @@ import type {
 import type {
   IFrameworkHost,
   ISubagentOptions,
+  TModelAliases,
   restoreSessionRecordIntoSession,
 } from '@robota-sdk/agent-framework';
 
@@ -100,6 +101,13 @@ export interface ISubagentWorkerComposition {
    * against THIS registry, so a custom provider type resolves instead of throwing `Unknown provider`.
    */
   readonly providerDefinitions: readonly IProviderDefinition[];
+
+  /**
+   * The short model names this product's agent definitions may use, by provider name. The child is
+   * its own composition root, so it resolves a definition's model with the product's map rather than
+   * inheriting one from the parent. Absent ⇒ a name is sent as written.
+   */
+  readonly modelAliases?: TModelAliases;
 
   /**
    * How the child rebuilds a SANDBOX that the parent is running in.

@@ -211,7 +211,10 @@ export class Session extends SessionBase {
     this.onCompactCallback = options.onCompact;
     this.onCompactEventCallback = options.onCompactEvent;
     this.maxTurns = options.maxTurns;
-    this.model = options.model ?? 'claude-sonnet-4-5';
+    if (typeof options.model !== 'string' || options.model.length === 0) {
+      throw new Error('Session requires a model: pass `model`; the session has no default model.');
+    }
+    this.model = options.model;
     this.sessionId = options.sessionId ?? createSessionId();
     this.permissionMode =
       options.permissionMode ??

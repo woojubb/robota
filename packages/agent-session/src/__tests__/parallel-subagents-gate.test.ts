@@ -52,6 +52,7 @@ const MOCK_TERMINAL = {
 describe('Session parallel-subagents gate', () => {
   it('initializes parallelSubagentsEnabled from options; defaults to true', () => {
     const disabled = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],
@@ -63,6 +64,7 @@ describe('Session parallel-subagents gate', () => {
     expect(disabled.getParallelSubagentsEnabled()).toBe(false);
 
     const defaulted = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],
@@ -75,6 +77,7 @@ describe('Session parallel-subagents gate', () => {
 
   it('setParallelSubagentsEnabled(false) flips the live flag', () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],

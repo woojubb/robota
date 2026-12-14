@@ -84,6 +84,7 @@ describe('/rename persists host-side and the TUI title follows the broadcast', (
       host: testHost,
       cwd: process.cwd(),
       provider: scripted.provider,
+      model: 'scripted-model',
       sessionName: 'Before Rename',
       commandModules: [renameModule],
     });

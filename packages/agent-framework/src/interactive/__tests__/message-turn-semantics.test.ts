@@ -55,6 +55,7 @@ const write = (name: string): TScriptedTurn => ({
 async function receiver(turns: readonly TScriptedTurn[]) {
   const scripted = createScriptedProvider(turns);
   const session = new InteractiveSession({
+    model: 'test-model',
     host: testHost,
     cwd: workspace,
     projectAccess: await createTrustedProjectAccessFixture(workspace),

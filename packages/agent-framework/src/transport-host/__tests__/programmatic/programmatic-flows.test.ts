@@ -87,7 +87,12 @@ describe('IAgentDriver conversation + slash flows', () => {
 
   it('carries multi-turn conversation context across sends', async () => {
     const scripted = createScriptedProvider([{ text: 'NOTED_42' }, { text: 'IT_WAS_42' }]);
-    driver = createProgrammaticAgent({ host: testHost, provider: scripted.provider, cwd });
+    driver = createProgrammaticAgent({
+      model: 'test-model',
+      host: testHost,
+      provider: scripted.provider,
+      cwd,
+    });
     await driver.start();
 
     await driver.send('Remember the number 42');
@@ -106,6 +111,7 @@ describe('IAgentDriver conversation + slash flows', () => {
   it('runs a slash command and surfaces a command-result event', async () => {
     const scripted = createScriptedProvider([{ text: 'unused' }]);
     driver = createProgrammaticAgent({
+      model: 'test-model',
       host: testHost,
       provider: scripted.provider,
       cwd,
@@ -120,6 +126,7 @@ describe('IAgentDriver conversation + slash flows', () => {
   it('drives the ask seam: queueUserAction confirms a self-asking command; empty queue cancels it', async () => {
     const scripted = createScriptedProvider([{ text: 'unused' }, { text: 'unused' }]);
     driver = createProgrammaticAgent({
+      model: 'test-model',
       host: testHost,
       provider: scripted.provider,
       cwd,

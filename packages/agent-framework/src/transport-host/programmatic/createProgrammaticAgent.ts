@@ -46,6 +46,8 @@ export interface ICreateProgrammaticAgentOptions {
   sessionStore?: IInteractiveSessionStore;
   /** Permission mode for tool execution (e.g. `'bypassPermissions'` for unattended driving). */
   permissionMode?: TPermissionMode;
+  /** The model the session names. Absent, the current provider profile of the settings must name one. */
+  model?: string;
 }
 
 /**
@@ -68,6 +70,7 @@ export function createProgrammaticAgent(options: ICreateProgrammaticAgentOptions
     ...(options.environment !== undefined ? { environment: options.environment } : {}),
     sessionStore: options.sessionStore,
     permissionMode: options.permissionMode,
+    ...(options.model !== undefined ? { model: options.model } : {}),
   });
 
   let started = false;

@@ -199,6 +199,7 @@ try {
       });
       const start = performance.now();
       const result = await createSessionRunFn(createAgentRuntime({ host, cwd: root, provider }), {
+        model: 'outcome-plugin-scripted',
         bare: true,
         permissionMode: 'acceptEdits',
         additionalTools: tools,

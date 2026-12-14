@@ -37,7 +37,10 @@ Save this as `agent.mts` and run it with `npx tsx agent.mts`:
 ```typescript
 import { createQuery } from '@robota-sdk/agent-framework';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
-import { createAnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
+import {
+  createAnthropicProvider,
+  DEFAULT_ANTHROPIC_PROVIDER_MODEL,
+} from '@robota-sdk/agent-provider/anthropic';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
 // The framework runs on the platform you pass as `host`. On Node, createNodeFrameworkHost lends the
@@ -46,23 +49,26 @@ import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 // reply. cwd is the absolute directory the tools work in; it has no default. permissionMode defaults
 // to 'default': reads and searches run, and with no permissionHandler a call that would ask for
 // approval (an edit, a shell command) is denied. Pass permissionMode: 'bypassPermissions' for
-// unattended runs.
+// unattended runs. The framework has no default model: you name the one to request, here the one
+// the Anthropic provider package recommends.
 const query = createQuery({
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider: createAnthropicProvider({
     apiKey: process.env.ANTHROPIC_API_KEY,
   }),
+  model: DEFAULT_ANTHROPIC_PROVIDER_MODEL,
 });
 
 const response = await query('Hello, what can you do?');
 console.log(response);
 ```
 
-Pass `model` to `createQuery` with any provider other than Anthropic: without it the query asks the
-provider for `claude-opus-4-5` unless a settings file names a model. Without a `projectAccess`
-decision it also runs Restricted: the project's `AGENTS.md`, `CLAUDE.md` and settings are not loaded.
-A host that lends no `createDefaultTools` (`host: {}`) gives the query no built-in tools. The
+Pass `model` to `createQuery` with every provider: without it the query uses the model the current
+provider profile of a settings file names, and when none names one it fails with an error that says
+so. Without a `projectAccess` decision it also runs Restricted: the project's `AGENTS.md`,
+`CLAUDE.md` and settings are not loaded. A host that lends no `createDefaultTools` (`host: {}`)
+gives the query no built-in tools. The
 [SDK guide](./guide/sdk.md) covers all three.
 
 ## Use another provider

@@ -22,6 +22,7 @@ describe('a session given no background task runners', () => {
     const options = {
       host: {},
       config: { hooks: {} },
+      model: 'test-model',
       ...agentRuntime,
     } as unknown as ICreateSessionOptions;
     const { backgroundTaskManager } = buildAgentRuntime(

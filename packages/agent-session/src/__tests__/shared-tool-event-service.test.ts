@@ -77,6 +77,7 @@ describe('a tool instance shared by several sessions', () => {
     const tool = sharedTool('Shared');
     const makeSession = (): Session =>
       new Session({
+        model: 'test-model',
         hookTypeExecutors: [],
         cwd: '/tmp',
         tools: [tool],

@@ -15,6 +15,7 @@ import type { ICommandHostAdapters, ICommandModule } from '../commands/index.js'
 import type { CommandRegistry, IRemoteCommandPolicy } from '../commands/index.js';
 import type { ISessionActivity } from '../interactive/session-activity.js';
 import type { IInteractiveSessionStore } from '../interactive/session-store-types.js';
+import type { TModelAliases } from '../assembly/model-aliases.js';
 import type { TSubagentRunnerFactory } from '../subagents/index.js';
 import type { TShellExecFn } from '../utils/skill-prompt.js';
 import type { TWorkspaceProjectAccess } from '../workspace-trust/index.js';
@@ -34,6 +35,8 @@ export interface IAgentRuntimeConfig {
   commandHostAdapters?: ICommandHostAdapters;
   backgroundTaskRunners?: IBackgroundTaskRunner[];
   subagentRunnerFactory?: TSubagentRunnerFactory;
+  /** Short model names for agent definitions, by provider name; see `TModelAliases`. */
+  modelAliases?: TModelAliases;
   /** Runtime default; explicit undefined disables persistence for sessions that omit an override. */
   sessionStore?: IInteractiveSessionStore | undefined;
   /** Host admission shared by every session this runtime builds. Absent, nothing is gated. */
@@ -115,6 +118,7 @@ export function createAgentRuntime(config: IAgentRuntimeConfig): IAgentRuntime {
         : {}),
       backgroundTaskRunners,
       subagentRunnerFactory: config.subagentRunnerFactory,
+      ...(config.modelAliases !== undefined ? { modelAliases: config.modelAliases } : {}),
       commandModules,
       commandHostAdapters,
       permissionMode: opts.permissionMode,

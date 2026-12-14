@@ -338,6 +338,7 @@ export async function initializeInteractiveSessionAsync(
     observerFailureWarningCode: options.observerFailureWarningCode,
     ...(options.toolCallHandoff !== undefined ? { toolCallHandoff: options.toolCallHandoff } : {}),
     subagentRunnerFactory: options.subagentRunnerFactory,
+    ...(options.modelAliases !== undefined ? { modelAliases: options.modelAliases } : {}),
     // Composition-root-contributed subagent definitions (capability packs).
     ...(options.agentDefinitions ? { agentDefinitions: options.agentDefinitions } : {}),
     ...(options.agentDefinitionRoots !== undefined

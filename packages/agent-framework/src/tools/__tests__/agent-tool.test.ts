@@ -108,6 +108,7 @@ function makeDeps(overrides?: Partial<IAgentToolDeps>): IAgentToolDeps {
   return {
     host: testHost,
     config: makeConfig(),
+    model: 'claude-sonnet-4-6',
     context: makeContext(),
     tools: [makeTool('Read')],
     terminal: makeTerminal(),
@@ -163,6 +164,15 @@ describe('Agent tool', () => {
     expect(description).toContain('developer (Implementation agent)');
   });
 
+  it('hands the host-injected model aliases to the subagent session it assembles', async () => {
+    const modelAliases = { anthropic: { haiku: 'claude-haiku-4-5' } };
+    const tool = createAgentTool(makeDeps({ modelAliases }));
+
+    await tool.execute({ prompt: 'Find all test files', subagent_type: 'Explore' });
+
+    expect(createSubagentSession).toHaveBeenCalledWith(expect.objectContaining({ modelAliases }));
+  });
+
   it('should resolve built-in agent type "Explore"', async () => {
     const tools = [makeTool('Read'), makeTool('Grep')];
     const config = makeConfig();
@@ -171,6 +181,7 @@ describe('Agent tool', () => {
     const permissionHandler: TPermissionHandler = vi.fn();
 
     const tool = createAgentTool({
+      model: 'test-model',
       host: testHost,
       config,
       context,
@@ -190,7 +201,11 @@ describe('Agent tool', () => {
     expect(createSubagentSession).toHaveBeenCalledWith(
       expect.objectContaining({
         agentDefinition: expect.objectContaining({ name: 'Explore' }),
-        parentConfig: config,
+        parentConfig: expect.objectContaining({
+          provider: { model: 'test-model' },
+          permissions: config.permissions,
+          defaultTrustLevel: config.defaultTrustLevel,
+        }),
         parentContext: context,
         parentTools: tools,
         terminal,
@@ -219,6 +234,7 @@ describe('Agent tool', () => {
     const context = makeContext();
 
     const tool = createAgentTool({
+      model: 'test-model',
       host: testHost,
       config,
       context,

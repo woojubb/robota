@@ -17,7 +17,10 @@ import {
   runEval,
   type IMetric,
 } from '@robota-sdk/agent-framework';
-import { AnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
+import {
+  AnthropicProvider,
+  DEFAULT_ANTHROPIC_PROVIDER_MODEL,
+} from '@robota-sdk/agent-provider/anthropic';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
@@ -53,7 +56,11 @@ const definition = defineEval({
 
 const provider = new AnthropicProvider({ apiKey });
 const runtime = createAgentRuntime({ host, cwd: process.cwd(), provider });
-const runFn = createSessionRunFn(runtime);
+// The framework has no default model: every case's session names the one to request.
+const runFn = createSessionRunFn(runtime, {
+  model: DEFAULT_ANTHROPIC_PROVIDER_MODEL,
+  permissionMode: 'bypassPermissions',
+});
 
 const report = await runEval(definition, runFn);
 

@@ -127,6 +127,8 @@ round trip — a local round trip must be lossless.
 
 ### Session construction and runtime options
 
+- The session has no model of its own: construction without a model is refused, because a name chosen
+  for one vendor would be sent to another.
 - An omitted `sessionId` generates a fresh id; a provided one is reused for persistence and core
   turn ownership, so a resumed session's execution remains tied to the same identity.
 - A provided idle-timeout value is enforced per provider call and its timer refreshes on

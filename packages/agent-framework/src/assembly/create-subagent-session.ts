@@ -20,6 +20,7 @@ import { Session } from '@robota-sdk/agent-session';
 import { formatDeferredToolRoster } from './deferred-tool-roster.js';
 import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { createModelPermissionClassifier } from './model-permission-classifier.js';
+import { resolveModelAlias } from './model-aliases.js';
 import { hostSessionPorts } from './host-session-ports.js';
 import { assertConfiguredHookTypesExecutable } from './hook-type-reachability.js';
 import { assembleSubagentPrompt } from './subagent-prompts.js';
@@ -28,6 +29,7 @@ import { bindAdvisorTools, sessionAdvisorAccess } from '../advisor/advisor-tool.
 import { resolveRoleFallbackChain } from '../routing/role-model-routing.js';
 import { createProviderSafeModelCommandToolName } from '../tools/model-command-tool-projection.js';
 
+import type { TModelAliases } from './model-aliases.js';
 import type { TSubagentSuffix } from './subagent-prompts.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { ISystemCommandSemanticRoles } from '../command-api/index.js';
@@ -53,12 +55,6 @@ import type {
   TPermissionHandler,
 } from '@robota-sdk/agent-session';
 
-/** Model shortcut names mapped to full Anthropic model IDs. */
-const MODEL_SHORTCUTS: Record<string, string> = {
-  sonnet: 'claude-sonnet-4-6',
-  haiku: 'claude-haiku-4-5',
-  opus: 'claude-opus-4-6',
-};
 const LEGACY_AGENT_TOOL_NAME = 'Agent';
 
 /**
@@ -109,6 +105,11 @@ export interface ISubagentOptions {
    * `agentDefinition.role ?? agentDefinition.name`. Rides the existing provider DIP.
    */
   roleModels?: TRoleModelMap;
+  /**
+   * Short model names the host injects, by provider name. An agent definition's `model` resolves
+   * through it for this subagent's provider; without it the name is sent as written.
+   */
+  modelAliases?: TModelAliases;
   /** Terminal output interface. */
   terminal: ITerminalOutput;
   /**
@@ -175,14 +176,6 @@ export interface ISubagentOptions {
   /** Selected command semantic roles inherited from the parent session. */
   commandSemanticRoles?: ISystemCommandSemanticRoles;
   modelCommandToolPrefix?: string;
-}
-
-/**
- * Resolve a model shortcut name to a full model ID.
- * Returns the shortcut mapping if found, otherwise returns the input as-is.
- */
-function resolveModelId(shortName: string, _parentModel: string): string {
-  return MODEL_SHORTCUTS[shortName] ?? shortName;
 }
 
 /**
@@ -297,7 +290,7 @@ export function createSubagentSession(options: ISubagentOptions): Session {
   const roleChain = options.roleModels ? resolveRoleFallbackChain(options.roleModels, roleKey) : [];
   const roleModel = roleChain.find((ref) => ref.provider === options.provider.name);
   const model = agentDefinition.model
-    ? resolveModelId(agentDefinition.model, parentConfig.provider.model)
+    ? resolveModelAlias(agentDefinition.model, options.provider.name, options.modelAliases)
     : (roleModel?.model ?? parentConfig.provider.model);
 
   // Assemble system prompt with framework suffix

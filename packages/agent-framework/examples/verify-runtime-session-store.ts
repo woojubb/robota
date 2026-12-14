@@ -53,7 +53,7 @@ async function main(): Promise<void> {
       provider: firstScript.provider,
       sessionStore,
     });
-    firstSession = firstRuntime.createSession({});
+    firstSession = firstRuntime.createSession({ model: 'scripted-model' });
     const firstResponse = await completeTurn(firstSession, FIRST_PROMPT);
     const sessionId = firstSession.getSession().getSessionId();
     await firstSession.shutdown();
@@ -71,7 +71,10 @@ async function main(): Promise<void> {
       provider: secondScript.provider,
       sessionStore,
     });
-    secondSession = secondRuntime.createSession({ resumeSessionId: sessionId });
+    secondSession = secondRuntime.createSession({
+      model: 'scripted-model',
+      resumeSessionId: sessionId,
+    });
     const resumedResponse = await completeTurn(secondSession, SECOND_PROMPT);
 
     const requestContents = (secondScript.requests[0] ?? []).map((message) =>

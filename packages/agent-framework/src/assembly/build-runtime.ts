@@ -15,6 +15,7 @@ import {
 import { AgentDefinitionLoader } from '../agents/agent-definition-loader.js';
 import { BUILT_IN_AGENTS } from '../agents/built-in-agents.js';
 import { createInProcessSubagentRunner } from '../subagents/in-process-subagent-runner.js';
+import { requireSessionModel } from './session-model.js';
 
 import type { ICreateSessionOptions } from './create-session-types.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
@@ -77,6 +78,8 @@ export function buildAgentRuntime(
       host: options.host,
       pathProtection: options.pathProtection,
       config: options.config,
+      model: requireSessionModel(options),
+      ...(options.modelAliases !== undefined ? { modelAliases: options.modelAliases } : {}),
       context: options.context,
       tools,
       terminal: options.terminal,
