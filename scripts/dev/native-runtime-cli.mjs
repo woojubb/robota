@@ -50,7 +50,11 @@ const providerAdditions = {
   definitions: ({ sessionStorage }) => [
     createNativeRuntimeProviderDefinition({
       nativeRoot: root === undefined || root.trim() === '' ? undefined : root,
-      missingRootHint: `pass ${ROOT_FLAG} <dir> or set ${ROOT_ENV}`,
+      refusalHints: {
+        missingRoot: `pass ${ROOT_FLAG} <dir> or set ${ROOT_ENV}`,
+        notInstalled: (dir) =>
+          `install it with \`pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root ${dir}\``,
+      },
       ...(sessionStorage === undefined ? {} : { restartStorage: sessionStorage }),
       ...(loopbackFixture === undefined ? {} : { loopbackFixture }),
       // The owner's own terminal is where a failed native start can be diagnosed.

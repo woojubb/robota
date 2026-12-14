@@ -22,19 +22,18 @@ export interface INativeRuntimeLoopbackFixture {
  * the provider reads no environment of its own, so nothing else decides where the credential goes.
  * An owner-local test entry may supply a fixture credential separately from provider settings.
  * Its definition only builds the fixture profile with the exact endpoint and reference. The
- * definition's refusals state the fact; `missingRootHint` is the entry's own words for how to name
- * the install root, appended to the refusal for a missing one.
+ * definition's refusals state the fact; `refusalHints` are the entry's own words for how to name
+ * or install the root, appended to the refusals for a missing or uninstalled one.
  */
 export function createNativeRuntimeProviderDefinition(
   options: Pick<
     INativeRuntimeProviderOptions,
-    'nativeRoot' | 'scratchRoot' | 'onStderr' | 'restartStorage'
+    'nativeRoot' | 'scratchRoot' | 'onStderr' | 'restartStorage' | 'refusalHints'
   > & {
     readonly loopbackFixture?: INativeRuntimeLoopbackFixture;
-    readonly missingRootHint?: string;
   },
 ): IProviderDefinition<IManagedRunProvider> {
-  const { loopbackFixture, missingRootHint, ...providerOptions } = options;
+  const { loopbackFixture, ...providerOptions } = options;
   if (
     loopbackFixture !== undefined &&
     (!isLoopbackDestination(loopbackFixture.endpoint) ||
@@ -52,7 +51,11 @@ export function createNativeRuntimeProviderDefinition(
     if (options.nativeRoot === undefined || options.nativeRoot.trim() === '')
       throw refusal(
         profile,
-        `no native runtime install root is configured${missingRootHint === undefined ? '' : `; ${missingRootHint}`}`,
+        `no native runtime install root is configured${
+          options.refusalHints?.missingRoot === undefined
+            ? ''
+            : `; ${options.refusalHints.missingRoot}`
+        }`,
       );
     return options.nativeRoot;
   };

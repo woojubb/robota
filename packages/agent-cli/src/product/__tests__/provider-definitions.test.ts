@@ -238,7 +238,7 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       definitions: () => [
         createNativeRuntimeProviderDefinition({
           nativeRoot: undefined,
-          missingRootHint: 'pass the entry flag',
+          refusalHints: { missingRoot: 'pass the entry flag' },
         }),
       ],
     };

@@ -16,7 +16,9 @@ export const nativeRuntimeProviderAdditions: IProviderAdditions = {
     return [
       createNativeRuntimeProviderDefinition({
         nativeRoot,
-        missingRootHint: `set ${NATIVE_RUNTIME_ROOT_ENV} to the installed native runtime directory`,
+        refusalHints: {
+          missingRoot: `set ${NATIVE_RUNTIME_ROOT_ENV} to the installed native runtime directory`,
+        },
         ...(sessionStorage === undefined ? {} : { restartStorage: sessionStorage }),
       }),
     ];

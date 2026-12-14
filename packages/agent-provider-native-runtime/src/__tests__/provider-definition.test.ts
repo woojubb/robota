@@ -28,7 +28,7 @@ describe('the native-runtime provider definition', () => {
     for (const nativeRoot of [undefined, ' ']) {
       const hinted = createNativeRuntimeProviderDefinition({
         nativeRoot,
-        missingRootHint: 'pass the entry flag',
+        refusalHints: { missingRoot: 'pass the entry flag' },
       });
       expect(() => onHost('darwin', () => hinted.createProvider(PROFILE))).toThrow(
         'no native runtime install root is configured; pass the entry flag',
