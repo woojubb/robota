@@ -292,8 +292,9 @@ export type TServerMessage =
       /** A completed compaction, for clients that do not render the full system history. */
       compact?: {
         trigger: ICompactEvent['trigger'];
-        beforeUsedPercentage: number;
-        afterUsedPercentage: number;
+        /** Absent when the session had no known context window. */
+        beforeUsedPercentage?: number;
+        afterUsedPercentage?: number;
       };
       /** Text was redacted in place; every message is still there, so the client re-reads them. */
       rewritten?: boolean;

@@ -890,7 +890,7 @@ describe('decodeFrame — the one carrier path', () => {
 });
 
 describe('completed compaction metadata', () => {
-  it('accepts both a legacy history change and the optional typed completion', () => {
+  it('accepts a history change, and a typed completion with or without its percentages', () => {
     for (const message of [
       { type: 'history_changed' },
       {
@@ -901,6 +901,7 @@ describe('completed compaction metadata', () => {
         type: 'history_changed',
         compact: { trigger: 'manual', beforeUsedPercentage: 10, afterUsedPercentage: 2 },
       },
+      { type: 'history_changed', compact: { trigger: 'auto' } },
     ]) {
       expect(decodeServerMessage(message)).toEqual({ ok: true, message });
     }

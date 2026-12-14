@@ -148,6 +148,14 @@ describe('live context and successful automatic compaction', () => {
     expect(result.current.sessionStatus?.context).toEqual(context(6));
   });
 
+  it('announces an automatic completion without sizes when the session has no known window', () => {
+    const { result, deliver } = setup();
+    deliver({ type: 'history_changed', compact: { trigger: 'auto' } });
+    expect(result.current.sessionNotices).toEqual([
+      expect.objectContaining({ kind: 'context-compacted', message: 'Auto compacted context' }),
+    ]);
+  });
+
   it('announces only an actual automatic completion, without treating it as an error', () => {
     const { result, deliver } = setup();
     deliver({ type: 'history_changed' });

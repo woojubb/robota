@@ -17,14 +17,17 @@ export interface IContextTokenUsage {
   cacheReadTokens?: number;
 }
 
-/** Context window state snapshot */
+/**
+ * Context window state snapshot. `maxTokens` and both percentages describe the window the session
+ * plans against: they are present together, and all absent when no window is stated or declared.
+ */
 export interface IContextWindowState {
-  /** Max tokens for the current model */
-  maxTokens: number;
   /** Current estimated token usage (input + cache, excludes output) */
   usedTokens: number;
+  /** The window the session plans against. Absent, with both percentages, when none is known. */
+  maxTokens?: number;
   /** Usage percentage (0-100) */
-  usedPercentage: number;
+  usedPercentage?: number;
   /** Remaining percentage (0-100) */
-  remainingPercentage: number;
+  remainingPercentage?: number;
 }

@@ -30,6 +30,7 @@ import type { ICommandResult } from '@robota-sdk/agent-interface/command';
 import type { IContextReferenceItem } from '@robota-sdk/agent-interface/session';
 
 import { formatAutoCompactLine, formatThreshold } from './auto-compact-format.js';
+import { formatContextUsage } from './context-usage-format.js';
 import { executePromptComposition } from './prompt-composition.js';
 
 export { formatAutoCompactLine } from './auto-compact-format.js';
@@ -76,7 +77,7 @@ export async function executeContextCommand(
   const references = listCommandContextReferences(context);
   return {
     message: [
-      `Context: ${state.usedTokens.toLocaleString()} / ${state.maxTokens.toLocaleString()} tokens (${Math.round(state.usedPercentage)}%)`,
+      `Context: ${formatContextUsage(state)}`,
       formatAutoCompactLine(autoCompactThreshold, autoCompactThresholdSource),
       formatContextReferenceSummary(references),
       `History: ${display.turnCount} turn${display.turnCount !== 1 ? 's' : ''}`,
@@ -84,8 +85,8 @@ export async function executeContextCommand(
     success: true,
     data: {
       usedTokens: state.usedTokens,
-      maxTokens: state.maxTokens,
-      percentage: state.usedPercentage,
+      ...(state.maxTokens !== undefined && { maxTokens: state.maxTokens }),
+      ...(state.usedPercentage !== undefined && { percentage: state.usedPercentage }),
       autoCompactThreshold,
       autoCompactThresholdSource,
       references,

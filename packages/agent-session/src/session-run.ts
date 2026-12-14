@@ -230,12 +230,7 @@ export async function executeRun(
 
   const ctxState = ctx.contextTracker.getContextState();
   ctx.onContextUpdate?.(ctxState);
-  ctx.log('context', {
-    maxTokens: ctxState.maxTokens,
-    usedTokens: ctxState.usedTokens,
-    usedPercentage: ctxState.usedPercentage,
-    remainingPercentage: ctxState.remainingPercentage,
-  });
+  ctx.log('context', { ...ctxState });
 
   // Fire Stop hook after AI response is complete (informational, fire and forget)
   runHooks(

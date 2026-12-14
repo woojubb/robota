@@ -1141,7 +1141,11 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
               {
                 id: nextId(),
                 kind: 'context-compacted',
-                message: `Auto compacted context: ${Math.round(compact.beforeUsedPercentage)}% → ${Math.round(compact.afterUsedPercentage)}%`,
+                message:
+                  compact.beforeUsedPercentage !== undefined &&
+                  compact.afterUsedPercentage !== undefined
+                    ? `Auto compacted context: ${Math.round(compact.beforeUsedPercentage)}% → ${Math.round(compact.afterUsedPercentage)}%`
+                    : 'Auto compacted context',
               },
             ]);
           }

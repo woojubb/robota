@@ -102,7 +102,7 @@ describe('Session provider callback isolation', () => {
   });
 
   it('emits context updates before provider response and after usage reconciliation', async () => {
-    const snapshots: Array<{ usedTokens: number; usedPercentage: number }> = [];
+    const snapshots: Array<{ usedTokens: number; usedPercentage?: number }> = [];
     const provider = createSharedProvider();
     provider.chat = vi.fn(async (): Promise<TUniversalMessage> => {
       expect(snapshots.length).toBeGreaterThan(0);

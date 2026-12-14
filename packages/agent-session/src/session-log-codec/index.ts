@@ -1,5 +1,10 @@
 import { SESSION_LOG_EVENT, SESSION_LOG_SCHEMA_VERSION } from '../session-log-events.js';
-import { checkContainerIntegrity, isPlainRecord, json } from './field-decoders.js';
+import {
+  checkContainerIntegrity,
+  isPlainRecord,
+  json,
+  requireShareTogether,
+} from './field-decoders.js';
 import { PAYLOADS } from './payload-shapes.js';
 import { atKey, describeValue } from '../session-record-codec/decode-outcome.js';
 import { decodeString, decodeTimestampString } from '../session-record-codec/scalars.js';
@@ -200,6 +205,7 @@ function requireAuxiliaryPayload(
     raw['data'] === undefined
   )
     issues.push({ path, message: 'expected a background job group event payload' });
+  if (event === 'context') requireShareTogether(raw, path, issues);
   if (event === 'memory_event' && raw['memoryEvent'] === undefined && raw['data'] === undefined)
     issues.push({ path, message: 'expected a memory event payload' });
 }

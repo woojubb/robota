@@ -143,6 +143,23 @@ describe('createCompactCommandModule', () => {
     expect(context.compactContext).toHaveBeenCalledWith('focus on tests');
   });
 
+  it('reports the used tokens when the session has no known window', async () => {
+    const context = createCommandHostContext();
+    context.getContextState = vi
+      .fn()
+      .mockReturnValueOnce({ usedTokens: 80 })
+      .mockReturnValue({ usedTokens: 35 });
+    const executor = new SystemCommandExecutor([
+      ...(createCompactCommandModule().systemCommands ?? []),
+    ]);
+
+    const result = await executor.execute('compact', context, '');
+
+    expect(result?.message).toBe(
+      'Context compacted.\n  Removed messages: 7 (70% of total)\n  Context: 80 → 35 tokens',
+    );
+  });
+
   it('runs through InteractiveSession foreground lifecycle when composed', async () => {
     let resolveCompact: () => void;
     const runtime = createRuntime();

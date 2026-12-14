@@ -55,6 +55,14 @@ describe('StatusBar', () => {
     expect(driving.lastFrame()).not.toContain('Observing');
   });
 
+  it('shows the used tokens alone when the session has no known window', () => {
+    const { contextPercentage: _percentage, contextMaxTokens: _max, ...usageOnly } = baseProps;
+    const frame = render(<StatusBar {...usageOnly} />).lastFrame()!;
+
+    expect(frame).toContain('Context: 1K tokens');
+    expect(frame).not.toMatch(/NaN|undefined|%|\/0/);
+  });
+
   it('renders session name when provided', () => {
     const { lastFrame } = render(<StatusBar {...baseProps} sessionName="my-feature" />);
     const frame = lastFrame()!;

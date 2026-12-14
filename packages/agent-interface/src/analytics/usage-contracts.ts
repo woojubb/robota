@@ -29,8 +29,9 @@ export interface IUsageSnapshot {
   promptTokens?: number;
   completionTokens?: number;
   contextUsedTokens: number;
-  contextMaxTokens: number;
-  contextUsedPercentage: number;
+  /** Absent, together with `contextUsedPercentage`, when the session had no known window. */
+  contextMaxTokens?: number;
+  contextUsedPercentage?: number;
   costStatus: 'unknown' | 'estimated' | 'exact';
   /**
    * Turn cost in USD, present iff `costStatus !== 'unknown'`. Each call contributes either

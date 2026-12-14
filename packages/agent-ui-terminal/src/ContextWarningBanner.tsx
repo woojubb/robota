@@ -6,7 +6,8 @@ import { useScreenReader } from './screen-reader-context.js';
 import { usePalette } from './theme/index.js';
 
 interface IProps {
-  percentage: number;
+  /** Absent when the session has no known context window: there is nothing to warn about. */
+  percentage?: number;
 }
 
 const COMPACT_SUGGESTION_THRESHOLD = 70;
@@ -15,6 +16,7 @@ const CRITICAL_THRESHOLD = 90;
 export function ContextWarningBanner({ percentage }: IProps): React.ReactElement | null {
   const palette = usePalette();
   const screenReader = useScreenReader();
+  if (percentage === undefined) return null;
   if (percentage >= CRITICAL_THRESHOLD) {
     return (
       <Box

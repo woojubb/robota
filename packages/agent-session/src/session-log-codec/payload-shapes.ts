@@ -36,10 +36,10 @@ export const PAYLOADS = {
   session_shutdown: { reason: required(decodeString) },
   session_shutdown_step_error: { step: required(decodeString), error: required(decodeString) },
   context: {
-    maxTokens: required(decodeNumber),
     usedTokens: required(decodeNumber),
-    usedPercentage: required(decodeNumber),
-    remainingPercentage: required(decodeNumber),
+    maxTokens: optional(decodeNumber),
+    usedPercentage: optional(decodeNumber),
+    remainingPercentage: optional(decodeNumber),
   },
   context_compact: {
     trigger: required(decodeString),
@@ -200,7 +200,7 @@ export const PAYLOADS = {
     history: required(messages),
     model: required(decodeString),
     provider: required(decodeString),
-    maxTokens: required(decodeNumber),
+    maxTokens: optional(decodeNumber),
     nativeWebSearchSupported: required(decodeBoolean),
     nativeWebSearchEnabled: required(decodeBoolean),
     nativeWebFetchSupported: required(decodeBoolean),

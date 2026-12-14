@@ -396,6 +396,36 @@ describe('session-log codec', () => {
     }
   });
 
+  it('round-trips a context state that states used tokens alone', () => {
+    const usedOnly = { usedTokens: 20 };
+    const decoded = decodeSessionLogEntries([
+      { ...envelope, event: 'context', ...usedOnly },
+      { ...envelope, event: 'context_compact', trigger: 'auto', before: usedOnly, after: usedOnly },
+    ]);
+    expect(decoded[0]).toEqual({ ...envelope, event: 'context', ...usedOnly });
+    expect(decoded[1]).toEqual({
+      ...envelope,
+      event: 'context_compact',
+      trigger: 'auto',
+      before: usedOnly,
+      after: usedOnly,
+    });
+  });
+
+  it('reports a window share that is only partly stated', () => {
+    const partial = { usedTokens: 20, maxTokens: 100 };
+    expect(() =>
+      decodeSessionLogEntries([
+        { ...envelope, event: 'context_compact', trigger: 'auto', before: partial, after: partial },
+      ]),
+    ).toThrowError(/before\.usedPercentage/);
+    expect(() =>
+      decodeSessionLogEntries([
+        { ...envelope, event: 'context', usedTokens: 20, usedPercentage: 5 },
+      ]),
+    ).toThrowError(/maxTokens/);
+  });
+
   it('checks every declared owner-path segment field', () => {
     const valid = [
       { type: 'agent', id: 'root-1' },
