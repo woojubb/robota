@@ -15,6 +15,7 @@ import { AnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
 const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const session = new InteractiveSession({
+  model: 'claude-sonnet-4-6',
   cwd: process.cwd(),
   host: createNodeFrameworkHost({ createDefaultTools }),
   provider,
@@ -83,6 +84,7 @@ const sessionStore = createUserSessionStore(join(homedir(), '.my-agent', 'sessio
 const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 const session = new InteractiveSession({
+  model: 'claude-sonnet-4-6',
   cwd: process.cwd(),
   host: createNodeFrameworkHost({ createDefaultTools }),
   provider,
@@ -99,6 +101,7 @@ await session.shutdown(); // release the writer before reopening this session
 
 // Resume: restores the history and the model's context
 const resumed = new InteractiveSession({
+  model: 'claude-sonnet-4-6',
   cwd: process.cwd(),
   host: createNodeFrameworkHost({ createDefaultTools }),
   provider,
@@ -110,6 +113,7 @@ await resumed.shutdown(); // release the writer before forking
 
 // Fork: a new session ID that starts from the same history
 const forked = new InteractiveSession({
+  model: 'claude-sonnet-4-6',
   cwd: process.cwd(),
   host: createNodeFrameworkHost({ createDefaultTools }),
   provider,

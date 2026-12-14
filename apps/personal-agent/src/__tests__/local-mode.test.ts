@@ -234,9 +234,9 @@ describe('web GUI server', () => {
         HOME: stateDir,
         SCRIPTED_KEY: 'scripted-key',
       });
-      await expect(startLocalMode({ stateDir, provider, gui: true, webRoot })).rejects.toThrow(
-        `GUI port ${port} is in use`,
-      );
+      await expect(
+        startLocalMode({ model: 'test-model', stateDir, provider, gui: true, webRoot }),
+      ).rejects.toThrow(`GUI port ${port} is in use`);
       expect(loadGuiPort(stateDir)).toBe(port);
     } finally {
       await new Promise<void>((resolve) => occupied.close(() => resolve()));
@@ -284,7 +284,14 @@ describe('local mode start and stop', () => {
     try {
       saveGuiPort(stateDir, 12345, false);
       await expect(
-        startLocalMode({ stateDir, provider, webRoot, guiPort: 0, wsPort: takenPort }),
+        startLocalMode({
+          model: 'test-model',
+          stateDir,
+          provider,
+          webRoot,
+          guiPort: 0,
+          wsPort: takenPort,
+        }),
       ).rejects.toThrow();
       expect(loadGuiPort(stateDir)).toBe(12345);
     } finally {
@@ -315,9 +322,20 @@ describe('local mode start and stop', () => {
       );
     try {
       await expect(
-        startLocalMode({ stateDir, provider: provider(), gui: false, wsPort: takenPort }),
+        startLocalMode({
+          model: 'test-model',
+          stateDir,
+          provider: provider(),
+          gui: false,
+          wsPort: takenPort,
+        }),
       ).rejects.toThrow();
-      const local = await startLocalMode({ stateDir, provider: provider(), gui: false });
+      const local = await startLocalMode({
+        model: 'test-model',
+        stateDir,
+        provider: provider(),
+        gui: false,
+      });
       await local.stop();
     } finally {
       await new Promise<void>((resolve) => busy.close(() => resolve()));

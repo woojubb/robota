@@ -27,6 +27,7 @@ describe('agent runtime session recipe', () => {
       provider: scripted.provider,
     });
     const options = {
+      model: 'test-model',
       bare: true,
       permissionMode: 'plan' as const,
       appendSystemPrompt: 'Be brief.',
@@ -50,7 +51,7 @@ describe('agent runtime session recipe', () => {
 
     // createSession works detached from the runtime object, as a borrowed function.
     const { createSession } = runtime;
-    const borrowed = createSession({ bare: true });
+    const borrowed = createSession({ model: 'test-model', bare: true });
     expect((await (await borrowed.submit('again')).completed).response).toBe('from the runtime');
   });
 });

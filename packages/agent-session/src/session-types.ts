@@ -128,8 +128,12 @@ export interface ISessionOptions<P extends TExecutionProvider = IAIProvider> {
    * true (current behavior). Only meaningful when the agent runtime was built at assembly.
    */
   enableParallelSubagents?: boolean;
-  /** Model name (for context window sizing and ConversationAgent config) */
-  model?: string;
+  /**
+   * The model every request of this session names. REQUIRED: the session is provider-neutral, so it
+   * has no model of its own to fall back on, and a name chosen for one vendor would be sent to
+   * another.
+   */
+  model: string;
   /** Provider idle timeout in milliseconds for each model call */
   providerTimeout?: number;
   /** Maximum number of agentic turns per run() call. Undefined = unlimited. */

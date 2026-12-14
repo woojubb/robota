@@ -50,7 +50,7 @@ describe('composed interactive pre-effect persistence', () => {
       setEventService: () => {},
       execute: async () => { snapshot('tool'); return { success: true, data: 'done' }; },
     };
-    const session = new InteractiveSession({ host: testHost, cwd, provider, bare: true, permissionMode: 'bypassPermissions',
+    const session = new InteractiveSession({ model: 'test-model', host: testHost, cwd, provider, bare: true, permissionMode: 'bypassPermissions',
       sessionStore: store, defaultTools: [], additionalTools: [tool] });
     try {
       const turn = await session.submit('run once');
@@ -79,7 +79,7 @@ describe('composed interactive pre-effect persistence', () => {
       validate: () => true, validateParameters: () => ({ isValid: true, errors: [] }),
       setEventService: () => {}, execute,
     };
-    const session = new InteractiveSession({ host: testHost, cwd, provider: scripted.provider, bare: true,
+    const session = new InteractiveSession({ model: 'test-model', host: testHost, cwd, provider: scripted.provider, bare: true,
       permissionMode: 'bypassPermissions', defaultTools: [], additionalTools: [tool] });
     try {
       const turn = await session.submit('run once');

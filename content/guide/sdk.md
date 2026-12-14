@@ -10,14 +10,14 @@ provider package itself. The platform it runs on is passed in as `host`: on Node
 
 ## Choosing an entry point
 
-| You want to…                                               | Use                                                                             |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Drive a long-lived agent from your own UI, server or bot   | `new InteractiveSession({ host, cwd, provider })`                               |
-| Ask a question and get a string back                       | `createQuery({ host, cwd, provider })`                                          |
-| Create many sessions that share one configuration          | `createAgentRuntime({ host, cwd, provider })` — see [Embedding](./embedding.md) |
-| Expose a session over HTTP, WebSocket or MCP               | `@robota-sdk/agent-transport/{http,ws,mcp}` — see [Deployment](./deployment.md) |
-| Build a small agent with only your own tools, no framework | `new Robota()` from `agent-core` — see [Building Agents](./building-agents.md)  |
-| Assemble your own session loop from the parts              | `new Session()` from `agent-session`, with your own provider and tools          |
+| You want to…                                               | Use                                                                                |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Drive a long-lived agent from your own UI, server or bot   | `new InteractiveSession({ host, cwd, provider, model })`                           |
+| Ask a question and get a string back                       | `createQuery({ host, cwd, provider, model })`                                      |
+| Create many sessions that share one configuration          | `createAgentRuntime({ host, cwd, provider })` — see [Embedding](./embedding.md)    |
+| Expose a session over HTTP, WebSocket or MCP               | `@robota-sdk/agent-transport/{http,ws,mcp}` — see [Deployment](./deployment.md)    |
+| Build a small agent with only your own tools, no framework | `new Robota()` from `agent-core` — see [Building Agents](./building-agents.md)     |
+| Assemble your own session loop from the parts              | `new Session({ model, … })` from `agent-session`, with your own provider and tools |
 
 ## InteractiveSession
 
@@ -27,13 +27,18 @@ prompts, listen for events, and the session runs one turn at a time.
 ```typescript
 import { InteractiveSession } from '@robota-sdk/agent-framework';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
-import { AnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
+import {
+  AnthropicProvider,
+  DEFAULT_ANTHROPIC_PROVIDER_MODEL,
+} from '@robota-sdk/agent-provider/anthropic';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
 const session = new InteractiveSession({
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY }),
+  // The framework has no default model: name the one to request.
+  model: DEFAULT_ANTHROPIC_PROVIDER_MODEL,
   permissionMode: 'default',
 });
 
@@ -177,7 +182,7 @@ sent to the model.
 
 ## createQuery()
 
-`createQuery({ host, cwd, provider })` returns a function that takes a prompt and resolves with the
+`createQuery({ host, cwd, provider, model })` returns a function that takes a prompt and resolves with the
 reply text. It builds one `InteractiveSession` when you call `createQuery`, and every call of the
 returned function is a new turn in that same conversation. The query has the tools its host builds:
 with `createNodeFrameworkHost({ createDefaultTools })` the built-in tools, with a host that lends no
@@ -186,12 +191,16 @@ with `createNodeFrameworkHost({ createDefaultTools })` the built-in tools, with 
 ```typescript
 import { createQuery } from '@robota-sdk/agent-framework';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
-import { AnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
+import {
+  AnthropicProvider,
+  DEFAULT_ANTHROPIC_PROVIDER_MODEL,
+} from '@robota-sdk/agent-provider/anthropic';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
 const query = createQuery({
   host: createNodeFrameworkHost({ createDefaultTools }),
   provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY }),
+  model: DEFAULT_ANTHROPIC_PROVIDER_MODEL,
   cwd: '/path/to/project',
   onTextDelta: (delta) => process.stdout.write(delta),
 });
@@ -200,16 +209,18 @@ const answer = await query('Which files define the public API?');
 const followUp = await query('And which of those have tests?');
 ```
 
-Options: `host`, `provider` and `cwd` (the absolute directory the tools work in) are required.
-Optional: `model`, `permissionMode` (default `'default'`), `permissionHandler`, `allowedTools`,
+Options: `host`, `provider` and `cwd` (the absolute directory the tools work in) are required, and
+so is a model: pass `model`, or have the current provider profile of `userSettingsSources` name one.
+Optional: `permissionMode` (default `'default'`), `permissionHandler`, `allowedTools`,
 `deniedTools`, `onTextDelta`, `additionalTools`, `maxTurns`, `responseFormat`, `projectAccess` and
 `userSettingsSources`. With no `permissionHandler`, any call that would need approval is denied; list
 the tools that may run anyway in `allowedTools`, pass a handler to decide, or pass
 `permissionMode: 'bypassPermissions'` only when the agent may do anything in `cwd` unattended.
 `deniedTools` are never offered to the model.
 
-Pass `model` with any provider other than Anthropic: without it the model comes from the settings
-files, and without one the session asks the provider for `claude-opus-4-5`.
+The framework has no default model. Without `model` the query uses the model the current provider
+profile of the settings names, and when none names one it fails with an error that says so, rather
+than sending one vendor's model name to another.
 
 Calls run one at a time, in the order they were made, and each resolves with its own reply.
 `query.shutdown()` ends the session; a call still running or waiting rejects, and so does every
@@ -222,10 +233,12 @@ import type { IAIProvider } from '@robota-sdk/agent-core';
 
 declare const host: IFrameworkHost; // `createNodeFrameworkHost({ createDefaultTools })`, as above
 declare const provider: IAIProvider;
+declare const model: string; // the model ID your provider serves
 
 const query = createQuery({
   host,
   provider,
+  model,
   cwd: '/path/to/project',
   permissionMode: 'acceptEdits',
   permissionHandler: async (toolName) => toolName !== 'Bash' && toolName !== 'Shell',
@@ -257,6 +270,7 @@ import type { IAIProvider } from '@robota-sdk/agent-core';
 
 declare const host: IFrameworkHost; // `createNodeFrameworkHost({ createDefaultTools })`, as above
 declare const provider: IAIProvider;
+declare const model: string; // the model ID your provider serves
 const cwd = '/path/to/repo';
 
 const trust = createNodeWorkspaceTrustService(
@@ -269,6 +283,7 @@ const session = new InteractiveSession({
   host,
   cwd,
   provider,
+  model,
   projectAccess,
   userSettingsSources: [
     createNodeHostSettingsSource('user', join(homedir(), '.my-app', 'settings.json')),
@@ -396,6 +411,7 @@ const session = new InteractiveSession({
   host,
   cwd: process.cwd(),
   provider,
+  model: 'claude-sonnet-4-6',
   sandboxClient: new E2BSandboxClient({ sandbox }),
   workspaceManifest,
   reversibleExecution: { mode: 'local-first' },
@@ -424,18 +440,22 @@ A subagent never gets the tool that spawns further subagents. Hosts add their ow
 `__PRODUCT_CLI_NAME__` CLI uses `<project-state>/agents`, `.agents/agents` and `.claude/agents`). The main fields of a
 definition (`IAgentDefinition`):
 
-| Field             | Type           | Description                                                  |
-| ----------------- | -------------- | ------------------------------------------------------------ |
-| `name`            | `string`       | Agent identifier                                             |
-| `description`     | `string`       | What the agent does                                          |
-| `systemPrompt`    | `string`       | The agent's system prompt (the Markdown body in a file)      |
-| `model`           | `string`       | Model override: `sonnet`, `haiku`, `opus` or a full model id |
-| `effort`          | `TModelEffort` | Reasoning-effort override                                    |
-| `maxTurns`        | `number`       | Maximum agentic turns                                        |
-| `tools`           | `string[]`     | Tool allowlist                                               |
-| `disallowedTools` | `string[]`     | Tool denylist, applied before the allowlist                  |
+| Field             | Type           | Description                                                   |
+| ----------------- | -------------- | ------------------------------------------------------------- |
+| `name`            | `string`       | Agent identifier                                              |
+| `description`     | `string`       | What the agent does                                           |
+| `systemPrompt`    | `string`       | The agent's system prompt (the Markdown body in a file)       |
+| `model`           | `string`       | Model override: a full model id or a short name the host maps |
+| `effort`          | `TModelEffort` | Reasoning-effort override                                     |
+| `maxTurns`        | `number`       | Maximum agentic turns                                         |
+| `tools`           | `string[]`     | Tool allowlist                                                |
+| `disallowedTools` | `string[]`     | Tool denylist, applied before the allowlist                   |
 
-The shortcuts resolve to `claude-sonnet-4-6`, `claude-haiku-4-5` and `claude-opus-4-6`.
+A short model name means something only to the host that chose its vendors, so the framework knows
+none. A host that wants `sonnet` or `haiku` in a definition injects `modelAliases`, a map keyed by
+provider name (`{ anthropic: { sonnet: '<model id>' } }`). A name resolves through the entry for the
+subagent's provider; a name the map defines only for other providers is refused by name, and a name
+no entry defines, or any name when the host injects no map, is sent as written.
 
 The framework appends a short instruction to a subagent's system prompt asking for a concise report;
 a fork worker is asked for a structured report of at most 500 words. A subagent's transcript is

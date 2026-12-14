@@ -31,6 +31,7 @@ afterEach(() => {
 describe('plugin skills at session start', () => {
   it('are named in the prompt the session builds', async () => {
     const { session } = await createInteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: root,
       provider: createScriptedProvider([]).provider,

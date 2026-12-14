@@ -359,6 +359,7 @@ describe('InteractiveSession skill activation common API', () => {
     };
 
     storeAgentToolDeps(parentSession, {
+      model: 'test-model',
       host: testHost,
       config: makeConfig(),
       context: makeContext(),
@@ -453,6 +454,7 @@ describe('a fork skill run as a command with a cancel signal', () => {
       commandModules: [skillsModule as never],
     });
     storeAgentToolDeps(parentSession, {
+      model: 'test-model',
       host: testHost,
       config: makeConfig(),
       context: makeContext(),

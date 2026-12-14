@@ -49,6 +49,7 @@ function toolSession(permission: 'allow' | 'deny' | 'ask') {
   };
   const group = [{ matcher: '', hooks: [{ type: 'command', command: 'test-hook' }] }];
   const session = new Session({
+    model: 'test-model',
     cwd: isolatedHome,
     systemMessage: 'MCP test',
     provider: createScriptedProvider([]).provider,

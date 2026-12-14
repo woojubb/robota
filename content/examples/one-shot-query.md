@@ -13,6 +13,7 @@ import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
 const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY });
 const query = createQuery({
+  model: 'claude-sonnet-4-6',
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider,
@@ -27,8 +28,8 @@ session, so a later prompt sees the earlier ones. For an independent conversatio
 `createQuery()` again. To drive the session yourself (events, abort, persistence), use
 [`InteractiveSession`](./session-management.md).
 
-Pass `model` with any provider other than Anthropic: without it the model comes from the settings
-files, and without one the session asks the provider for `claude-opus-4-5`.
+Pass `model` with every provider: without it the model comes from the current provider profile of
+the settings files, and when none names one the query fails with an error that says so.
 
 ## Options
 
@@ -41,6 +42,7 @@ declare const host: IFrameworkHost; // `createNodeFrameworkHost({ createDefaultT
 declare const provider: IAIProvider;
 
 const query = createQuery({
+  model: 'your-model-id',
   host,
   provider,
   cwd: '/path/to/project',
@@ -84,6 +86,7 @@ if (!task) {
 const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY });
 // No one is there to approve tool calls, so the script states the wider mode it needs.
 const query = createQuery({
+  model: 'claude-sonnet-4-6',
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider,

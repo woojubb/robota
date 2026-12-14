@@ -33,6 +33,8 @@ export interface IInteractiveRuntimeOptions {
   sessionStore?: IInteractiveSessionStore;
   /** Permission mode for tool execution (parity with the TUI/headless channels). */
   permissionMode?: TPermissionMode;
+  /** The model the session names. Absent, the current provider profile of the settings must name one. */
+  model?: string;
 }
 
 /** Shared channel behavior options used by the package's testing-only session injection seam. */
@@ -129,6 +131,7 @@ export function createInteractiveRuntime(options: IInteractiveRuntimeOptions): I
     environment,
     sessionStore,
     permissionMode,
+    model,
   } = options;
   const recipe: SessionRecipe = {
     provider,
@@ -140,6 +143,7 @@ export function createInteractiveRuntime(options: IInteractiveRuntimeOptions): I
     sessionStore,
     commandModules,
     permissionMode,
+    ...(model !== undefined ? { model } : {}),
   };
 
   return createInteractiveRuntimeWithSessionFactory(

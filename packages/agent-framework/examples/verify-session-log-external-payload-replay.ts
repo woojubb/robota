@@ -33,6 +33,7 @@ try {
     { text: SENTINEL_RESPONSE },
   ]).provider;
   sourceSession = new InteractiveSession({
+    model: 'scripted-model',
     host: testHost,
     cwd: sourceWorkspacePath,
     provider: sourceProvider,
@@ -64,6 +65,7 @@ try {
   replayWorkspace = mkdtempSync(join(tmpdir(), 'agent-replay-workspace-'));
   const replayWorkspacePath = replayWorkspace;
   replaySession = new InteractiveSession({
+    model: 'scripted-model',
     host: testHost,
     cwd: replayWorkspacePath,
     provider: replayProvider,

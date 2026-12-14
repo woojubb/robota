@@ -6,7 +6,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
-import type { IResolvedConfig } from '../config/config-types.js';
+import type { ISubagentOptions } from '../assembly/create-subagent-session.js';
+import type { TModelAliases } from '../assembly/model-aliases.js';
 import type { ILoadedContext } from '../context/context-loader.js';
 import type { IAIProvider, IToolWithEventService } from '@robota-sdk/agent-core';
 import type { IBackgroundTaskManager } from '@robota-sdk/agent-executor';
@@ -71,19 +72,25 @@ function makeTerminal(): ITerminalOutput {
   } as unknown as ITerminalOutput;
 }
 
-function makeParentConfig(overrides?: Partial<IResolvedConfig>): IResolvedConfig {
+function makeParentConfig(
+  overrides?: Partial<ISubagentOptions['parentConfig']>,
+): ISubagentOptions['parentConfig'] {
   return {
     defaultTrustLevel: 'moderate',
-    provider: {
-      name: 'anthropic',
-      model: 'claude-sonnet-4-6',
-      apiKey: 'test-key',
-    },
+    provider: { model: 'claude-sonnet-4-6' },
     permissions: { allow: [], deny: [] },
-    env: {},
     ...overrides,
   };
 }
+
+/** What a host that composes Anthropic injects; the framework itself knows no vendor's names. */
+const MODEL_ALIASES: TModelAliases = {
+  anthropic: {
+    sonnet: 'claude-sonnet-4-6',
+    haiku: 'claude-haiku-4-5',
+    opus: 'claude-opus-4-6',
+  },
+};
 
 function makeParentContext(overrides?: Partial<ILoadedContext>): ILoadedContext {
   return {
@@ -238,7 +245,7 @@ describe('createSubagentSession', () => {
     expect(toolNames).toEqual(['command_agent']);
   });
 
-  it('should resolve model shortcut "haiku"', () => {
+  it('resolves a short name through the injected map for the subagent provider', () => {
     const agent = makeAgentDef({ model: 'haiku' });
 
     createSubagentSession({
@@ -250,6 +257,7 @@ describe('createSubagentSession', () => {
       provider: mockProvider,
       terminal: makeTerminal(),
       cwd: SUBAGENT_ROOT,
+      modelAliases: MODEL_ALIASES,
     });
 
     const passedOptions = mockSessionConstructor.mock.calls[0][0] as Record<string, unknown>;
@@ -308,6 +316,7 @@ describe('createSubagentSession', () => {
       provider: mockProvider,
       terminal: makeTerminal(),
       cwd: SUBAGENT_ROOT,
+      modelAliases: MODEL_ALIASES,
       roleModels: { planner: [{ provider: 'anthropic', model: 'claude-opus-4-5' }] },
     });
     const passedOptions = mockSessionConstructor.mock.calls[0][0] as Record<string, unknown>;
@@ -372,7 +381,7 @@ describe('createSubagentSession', () => {
     expect(passedOptions['model']).toBe('claude-sonnet-4-6'); // parent model, not the foreign 'o3'
   });
 
-  it('should resolve model shortcut "sonnet"', () => {
+  it('resolves "sonnet" through the injected map', () => {
     const agent = makeAgentDef({ model: 'sonnet' });
 
     createSubagentSession({
@@ -384,13 +393,14 @@ describe('createSubagentSession', () => {
       provider: mockProvider,
       terminal: makeTerminal(),
       cwd: SUBAGENT_ROOT,
+      modelAliases: MODEL_ALIASES,
     });
 
     const passedOptions = mockSessionConstructor.mock.calls[0][0] as Record<string, unknown>;
     expect(passedOptions['model']).toBe('claude-sonnet-4-6');
   });
 
-  it('should resolve model shortcut "opus"', () => {
+  it('resolves "opus" through the injected map', () => {
     const agent = makeAgentDef({ model: 'opus' });
 
     createSubagentSession({
@@ -402,10 +412,62 @@ describe('createSubagentSession', () => {
       provider: mockProvider,
       terminal: makeTerminal(),
       cwd: SUBAGENT_ROOT,
+      modelAliases: MODEL_ALIASES,
     });
 
     const passedOptions = mockSessionConstructor.mock.calls[0][0] as Record<string, unknown>;
     expect(passedOptions['model']).toBe('claude-opus-4-6');
+  });
+
+  it('refuses a short name the map defines only for another provider, naming the name', () => {
+    const agent = makeAgentDef({ model: 'haiku' });
+    expect(() =>
+      createSubagentSession({
+        host: testHost,
+        agentDefinition: agent,
+        parentConfig: makeParentConfig(),
+        parentContext: makeParentContext(),
+        parentTools: [makeTool('Read')],
+        provider: { ...mockProvider, name: 'openai' } as IAIProvider,
+        terminal: makeTerminal(),
+        cwd: SUBAGENT_ROOT,
+        modelAliases: MODEL_ALIASES,
+      }),
+    ).toThrow(/"haiku".*"openai"/);
+    expect(mockSessionConstructor).not.toHaveBeenCalled();
+  });
+
+  it('passes a short name as written when the host injects no map', () => {
+    const agent = makeAgentDef({ model: 'haiku' });
+    createSubagentSession({
+      host: testHost,
+      agentDefinition: agent,
+      parentConfig: makeParentConfig(),
+      parentContext: makeParentContext(),
+      parentTools: [makeTool('Read')],
+      provider: { ...mockProvider, name: 'openai' } as IAIProvider,
+      terminal: makeTerminal(),
+      cwd: SUBAGENT_ROOT,
+    });
+    const passedOptions = mockSessionConstructor.mock.calls[0][0] as Record<string, unknown>;
+    expect(passedOptions['model']).toBe('haiku');
+  });
+
+  it('passes a full model ID as written even when a map is injected', () => {
+    const agent = makeAgentDef({ model: 'gpt-5' });
+    createSubagentSession({
+      host: testHost,
+      agentDefinition: agent,
+      parentConfig: makeParentConfig(),
+      parentContext: makeParentContext(),
+      parentTools: [makeTool('Read')],
+      provider: { ...mockProvider, name: 'openai' } as IAIProvider,
+      terminal: makeTerminal(),
+      cwd: SUBAGENT_ROOT,
+      modelAliases: MODEL_ALIASES,
+    });
+    const passedOptions = mockSessionConstructor.mock.calls[0][0] as Record<string, unknown>;
+    expect(passedOptions['model']).toBe('gpt-5');
   });
 
   it('should use full model ID as-is', () => {
@@ -433,7 +495,7 @@ describe('createSubagentSession', () => {
       host: testHost,
       agentDefinition: agent,
       parentConfig: makeParentConfig({
-        provider: { name: 'anthropic', model: 'claude-opus-4-6', apiKey: 'key' },
+        provider: { model: 'claude-opus-4-6' },
       }),
       parentContext: makeParentContext(),
       parentTools: [makeTool('Read')],

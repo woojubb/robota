@@ -91,6 +91,7 @@ describe('per-turn recall wiring', () => {
       truncated: false,
     }));
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider,
@@ -117,6 +118,7 @@ describe('per-turn recall wiring', () => {
       truncated: false,
     }));
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider,
@@ -143,6 +145,7 @@ describe('per-turn recall wiring', () => {
       truncated: false,
     }));
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider,
@@ -164,6 +167,7 @@ describe('per-turn recall wiring', () => {
       throw new Error('semantic backend unavailable');
     });
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider,
@@ -184,6 +188,7 @@ describe('per-turn recall wiring', () => {
     const recallSpy = vi.fn(async () => ({ content: '', references: [], truncated: false }));
     const store = createFakeStore(recallSpy);
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider,
@@ -210,6 +215,7 @@ describe('per-turn recall wiring', () => {
       truncated: false,
     }));
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider,
@@ -252,6 +258,7 @@ describe('per-turn recall wiring', () => {
         : { content: '', references: [], truncated: false };
     });
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider,
@@ -272,6 +279,7 @@ describe('per-turn recall wiring', () => {
     const { provider } = createProvider();
     const store = createFakeStore(async () => ({ content: '', references: [], truncated: false }));
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider,

@@ -27,6 +27,7 @@ describe('host-selected model identifiers through a real session', () => {
     writeFileSync(join(workspace, 'guide.md'), 'ACME guidance', 'utf8');
     const scripted = createScriptedProvider([{ text: 'ok' }]);
     session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: workspace,
       provider: scripted.provider,

@@ -80,6 +80,7 @@ function harness(
     file: { path: resolve(workspace, path), size: 42, sha256: 'c'.repeat(64), send: sendFile },
   }));
   const session = new InteractiveSession({
+    model: 'test-model',
     host: testHost,
     cwd: options.cwd ?? workspace,
     provider: scripted.provider,

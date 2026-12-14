@@ -280,6 +280,7 @@ async function runInitialPrompt(
       // Explicit restore from the wire DTOs into the runtime models.
       agentDefinition: restoreAgentDefinition(payload.agentDefinition),
       parentConfig: payload.parentConfig,
+      ...(composition.modelAliases !== undefined ? { modelAliases: composition.modelAliases } : {}),
       parentContext: restoreParentContext(payload.parentContext),
       // The spawn request already carries the root; this call simply never passed it, so
       // every tool the child built was unconfined. Same reader as the session root below — the tools

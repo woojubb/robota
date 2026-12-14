@@ -244,6 +244,7 @@ describe('assembleProduct — capability fold', () => {
       });
       runtime = product.buildRuntime({
         session: {
+          model: 'test-model',
           host: testHost,
           cwd,
           provider: scripted.provider,
@@ -502,7 +503,7 @@ describe('assembleProduct — runtime construction delegates to the framework se
 
     const product = assembleProduct(profile);
     const session = product.buildRuntime({
-      session: { host: testHost, cwd: process.cwd(), provider: testProvider() },
+      session: { model: 'test-model', host: testHost, cwd: process.cwd(), provider: testProvider() },
     });
 
     try {

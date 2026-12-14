@@ -26,6 +26,7 @@ import type { InteractiveSession } from '../../interactive/interactive-session.j
 import type { ILivePromptTracePort } from '../../interactive/interactive-session-live-prompt-trace.js';
 import type { IAutomaticMemoryConfig } from '../../memory/automatic-memory-types.js';
 import type { IMemoryStore, IPerTurnRecallConfig } from '../../memory/types.js';
+import type { TModelAliases } from '../../assembly/model-aliases.js';
 import type { TSubagentRunnerFactory } from '../../subagents/in-process-subagent-runner.js';
 import type { IProviderErrorGuidance } from '../../utils/error-humanizer.js';
 import type { TShellExecFn } from '../../utils/skill-prompt.js';
@@ -129,6 +130,8 @@ export interface IHeadlessInteractionChannelOptions {
   selfVerification?: boolean;
   backgroundTaskRunners?: IBackgroundTaskRunner[];
   subagentRunnerFactory?: TSubagentRunnerFactory;
+  /** Short model names for agent definitions, by provider name; see `TModelAliases`. */
+  modelAliases?: TModelAliases;
   /**
    * Subagent definitions contributed by the composition root (the capability packs
    * `assembleProduct` merged). Forwarded to the session's `agentDefinitions` seam; absent ⇒ unchanged.
@@ -297,6 +300,7 @@ export class HeadlessInteractionChannel {
       ...(this.opts.systemPrompt ? { systemPrompt: this.opts.systemPrompt } : {}),
       backgroundTaskRunners: this.opts.backgroundTaskRunners,
       subagentRunnerFactory: this.opts.subagentRunnerFactory,
+      ...(this.opts.modelAliases !== undefined ? { modelAliases: this.opts.modelAliases } : {}),
       ...(this.opts.agentDefinitions !== undefined
         ? { agentDefinitions: this.opts.agentDefinitions }
         : {}),

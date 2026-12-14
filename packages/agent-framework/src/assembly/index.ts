@@ -21,3 +21,4 @@ export type { ISubagentPromptOptions, TSubagentSuffix } from './subagent-prompts
 export { createSubagentSession } from './create-subagent-session.js';
 export { sandboxApprovalFor } from './sandbox-approval.js';
 export type { ISubagentOptions, ISubagentParentContext } from './create-subagent-session.js';
+export type { TModelAliases } from './model-aliases.js';

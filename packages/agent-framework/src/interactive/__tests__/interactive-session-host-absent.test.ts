@@ -23,6 +23,7 @@ function sessionOn(host: IFrameworkHost): InteractiveSession {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'session-host-absent-')));
   roots.push(cwd);
   return new InteractiveSession({
+    model: 'test-model',
     host,
     cwd,
     provider: createScriptedProvider([]).provider,

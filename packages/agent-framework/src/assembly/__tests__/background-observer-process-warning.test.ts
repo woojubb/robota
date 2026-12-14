@@ -48,6 +48,7 @@ describe('background task manager observer failures at runtime assembly', () => 
       const options = {
         host: createTestFrameworkHost(),
         config: { hooks: {} },
+        model: 'test-model',
         backgroundTaskRunners: [runner],
         observerFailureWarningCode: 'ACME_BACKGROUND_OBSERVER_FAILURE',
         ...agentRuntime,
@@ -94,6 +95,7 @@ describe('a host with no observer reporter', () => {
       const options = {
         host: createTestFrameworkHost({ reportObserverFailure: undefined }),
         config: { hooks: {} },
+        model: 'test-model',
         backgroundTaskRunners: [runner],
         observerFailureWarningCode: 'ACME_BACKGROUND_OBSERVER_FAILURE',
         ...agentRuntime,

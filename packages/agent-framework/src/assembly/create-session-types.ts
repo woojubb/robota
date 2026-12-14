@@ -4,6 +4,7 @@ import type {
   TUniversalMessagePart,
 } from '@robota-sdk/agent-core';
 import type { IPathProtectionPolicy } from '@robota-sdk/agent-core';
+import type { TModelAliases } from './model-aliases.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { ICapabilityDescriptor } from '../capabilities/types.js';
 import type { IEditCheckpointRecorder } from '../checkpoints/edit-checkpoint-types.js';
@@ -282,8 +283,17 @@ export interface ICreateSessionOptions {
   allowedTools?: readonly string[];
   /** Denied tool names — added to permissions.deny as ToolName(*) patterns. denied > allowed. */
   deniedTools?: readonly string[];
-  /** Override the model from config. When set, takes precedence over config.provider.model. */
+  /**
+   * The model for this session. Takes precedence over the current provider profile's model; when
+   * neither names one, assembly fails by name: the framework has no default model.
+   */
   model?: string;
+  /**
+   * Short model names for agent definitions, by provider name (see `TModelAliases`). The host that
+   * knows which vendors it composes injects them; without a map a definition's model name is sent
+   * as written.
+   */
+  modelAliases?: TModelAliases;
   /**
    * Reasoning-effort selection for this session, threaded to the provider request builder.
    * Resolved from a preset's `effort`. When unset, Core preserves `auto` so the

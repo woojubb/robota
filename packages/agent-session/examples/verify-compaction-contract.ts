@@ -89,6 +89,7 @@ function createSession(cwd: string, hookInputs: IHookInput[]): Session {
     },
   };
   const session = new Session({
+    model: 'offline-model',
     cwd,
     tools: [],
     provider: new OfflineCompactionProvider(),

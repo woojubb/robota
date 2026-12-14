@@ -42,6 +42,8 @@ const session = new Session({
   provider,
   systemMessage: 'You are a helpful assistant.',
   terminal,
+  // Required. The model every request names; the session has no default and sends it as written.
+  model: 'your-model-id',
   // Required. The session's root: hook inputs, the permission workspace and the stored record use it.
   cwd: process.cwd(),
   // Required. The hook handlers this host can run; `[]` runs none. The session has no host default.

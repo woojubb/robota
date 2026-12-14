@@ -79,6 +79,7 @@ describe('live tool content and subagents', () => {
       { text: 'parent done' },
     ]);
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider: parent.provider,
@@ -106,6 +107,7 @@ describe('live tool content and subagents', () => {
         { text: 'child done' },
       ]);
       const runner = createInProcessSubagentRunner({
+        model: 'test-model',
         host: testHost,
         config: {
           defaultTrustLevel: 'full',

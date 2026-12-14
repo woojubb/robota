@@ -6,6 +6,7 @@ import type { IAIProvider } from '@robota-sdk/agent-core';
 
 function session(): Session {
   return new Session({
+    model: 'test-model',
     hookTypeExecutors: [],
     cwd: process.cwd(),
     tools: [],

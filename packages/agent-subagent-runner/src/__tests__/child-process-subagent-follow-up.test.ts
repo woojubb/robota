@@ -62,6 +62,7 @@ interface IFixtureEvent {
 
 function createDeps(): IInProcessSubagentRunnerDeps {
   return {
+    model: 'test-model',
     host: createTestFrameworkHost(),
     config: {
       defaultTrustLevel: 'moderate',

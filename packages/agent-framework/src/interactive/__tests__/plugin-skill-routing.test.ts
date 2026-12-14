@@ -112,6 +112,7 @@ async function sessionWith(options: {
   writeFileSync(settingsPath, JSON.stringify({ enabledPlugins: options.enabledPlugins ?? {} }));
   const run = vi.fn().mockResolvedValue('done');
   const session = new InteractiveSession({
+    model: 'test-model',
     host: testHost,
     session: {
       getCwd: () => options.cwd,
@@ -160,6 +161,7 @@ describe('a bundle plugin skill', () => {
     writeFileSync(settingsPath, '{}');
     vi.stubEnv('HOME', home);
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider: createScriptedProvider([]).provider,

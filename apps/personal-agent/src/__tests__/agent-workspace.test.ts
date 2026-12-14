@@ -26,6 +26,7 @@ describe('the personal agent workspace', () => {
       symlinkSync(real, link, 'dir');
 
       const agent = createPersonalAgent({
+        model: 'test-model',
         stateDir: link,
         provider: createProviderFromProfile(
           { type: 'openai', model: 'scripted-model', baseURL: model.baseURL, apiKeyEnv: 'KEY' },

@@ -32,6 +32,7 @@ import type { IOutputStylePrompt } from '../context/output-style-prompt.js';
 import type { IAutomaticMemoryConfig } from '../memory/automatic-memory-types.js';
 import type { IMemoryStore, IPerTurnRecallConfig } from '../memory/types.js';
 import type { IReversibleExecutionOptions } from '../reversible-execution/index.js';
+import type { TModelAliases } from '../assembly/model-aliases.js';
 import type { TSubagentRunnerFactory } from '../subagents/index.js';
 import type { IProviderErrorGuidance } from '../utils/error-humanizer.js';
 import type { TShellExecFn } from '../utils/skill-prompt.js';
@@ -231,6 +232,8 @@ export interface IInteractiveSessionStandardOptions {
   toolCallHandoff?: ICreateSessionOptions['toolCallHandoff'];
   /** Runtime shell override for subagent execution. */
   subagentRunnerFactory?: TSubagentRunnerFactory;
+  /** Short model names for agent definitions, by provider name; see `TModelAliases`. */
+  modelAliases?: TModelAliases;
   /**
    * Subagent definitions contributed by the composition root (e.g. the capability packs
    * `assembleProduct` merged). Composed INTO the built-in tier ahead of `BUILT_IN_AGENTS`; precedence is

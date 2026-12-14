@@ -39,6 +39,7 @@ import type { ISkillRootDescriptor } from '../commands/skill-source.js';
 import type { IOutputStylePrompt } from '../context/output-style-prompt.js';
 import type { IMemoryStore } from '../memory/types.js';
 import type { IReversibleExecutionOptions } from '../reversible-execution/index.js';
+import type { TModelAliases } from '../assembly/model-aliases.js';
 import type { TSubagentRunnerFactory } from '../subagents/index.js';
 import type { TWorkspaceProjectAccess } from '../workspace-trust/index.js';
 import type { TGuardrail } from '@robota-sdk/agent-core';
@@ -156,6 +157,8 @@ export interface IInitOptions {
   toolCallHandoff?: ICreateSessionOptions['toolCallHandoff'];
   /** Runtime shell override for subagent execution. */
   subagentRunnerFactory?: TSubagentRunnerFactory;
+  /** Short model names for agent definitions, by provider name; see `TModelAliases`. */
+  modelAliases?: TModelAliases;
   /** Composition-root-contributed subagent definitions (see the standard options). */
   agentDefinitions?: readonly IAgentDefinition[];
   agentDefinitionRoots?: readonly string[];

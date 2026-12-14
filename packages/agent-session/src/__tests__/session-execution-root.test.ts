@@ -37,6 +37,7 @@ const PROVIDER = {
 function construct(cwd: unknown): () => Session {
   return () =>
     new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       tools: [] as never,
       provider: PROVIDER as never,
@@ -83,6 +84,7 @@ describe('a session must be told where it runs', () => {
 
   it('constructs, and reports the root it was given', () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       tools: [] as never,
       provider: PROVIDER as never,

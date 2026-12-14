@@ -389,6 +389,8 @@ try {
   });
   const started = performance.now();
   const options = {
+    // The scripted provider ignores the name; the session still has to carry one.
+    model: 'browser-pilot-scripted',
     bare: true,
     maxTurns: callLimit + 2,
     permissionMode: 'acceptEdits' as const,

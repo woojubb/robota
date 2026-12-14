@@ -5,8 +5,7 @@
  * `planner|editor|reviewer` union and NOT a TS `enum`: a fixed vocabulary would embed an
  * app-workflow opinion into a neutral library. The concrete role set belongs to the host that
  * composes the routing (the map it passes as `roleModels`), never here.
- * Mirrors the existing subagent opaque-key model resolution
- * (`resolveModelId` → `MODEL_SHORTCUTS[x] ?? x`).
+ * Mirrors the subagent opaque-key model resolution, whose short names the host injects.
  *
  * Each role maps to an ORDERED fallback chain: the first entry is the primary; the rest are
  * fallbacks in order. Each entry carries BOTH provider identity AND model — mirroring the global

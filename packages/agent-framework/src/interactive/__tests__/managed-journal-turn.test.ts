@@ -95,6 +95,7 @@ function interactive(
   extra: Record<string, unknown> = {},
 ) {
   const session = new TestInteractive({
+    model: 'test-model',
     host: testHost,
     cwd: root,
     provider: provider as never,

@@ -51,6 +51,7 @@ try {
     provider,
     sessionStore: store,
   }).createSession({
+    model: 'scripted-model',
     bare: true,
     permissionMode: 'acceptEdits',
     allowedTools: ['Write'],
@@ -85,6 +86,7 @@ try {
     provider: continuation.provider,
     sessionStore: store,
   }).createSession({
+    model: 'scripted-model',
     bare: true,
     permissionMode: 'acceptEdits',
     allowedTools: ['Write'],

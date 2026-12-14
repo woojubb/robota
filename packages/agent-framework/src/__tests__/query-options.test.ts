@@ -64,13 +64,26 @@ describe('createQuery options', () => {
     expect(scripted.chatOptions[0]?.model).toBe('gpt-5.2');
   });
 
+  it('fails by name with a non-Anthropic provider and no model, asking the provider for none', async () => {
+    const scripted = createScriptedProvider([{ text: 'unused' }]);
+    const query = createQuery({ host: testHost, cwd: tempCwd(), provider: scripted.provider });
+
+    await expect(query('hello')).rejects.toThrow(/requires a model/);
+    expect(scripted.chatOptions).toHaveLength(0);
+  });
+
   it('answers each of several concurrent calls with its own turn', async () => {
     const scripted = createScriptedProvider([
       { text: 'first' },
       { text: 'second' },
       { text: 'third' },
     ]);
-    const query = createQuery({ host: testHost, cwd: tempCwd(), provider: scripted.provider });
+    const query = createQuery({
+      model: 'test-model',
+      host: testHost,
+      cwd: tempCwd(),
+      provider: scripted.provider,
+    });
 
     const answers = await Promise.all([query('one'), query('two'), query('three')]);
 
@@ -80,6 +93,7 @@ describe('createQuery options', () => {
   it('does not offer denied tools to the model', async () => {
     const scripted = createScriptedProvider([{ text: 'ok' }]);
     const query = createQuery({
+      model: 'test-model',
       host: testHost,
       cwd: tempCwd(),
       provider: scripted.provider,
@@ -100,6 +114,7 @@ describe('createQuery options', () => {
       { text: 'done' },
     ]);
     const query = createQuery({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider: scripted.provider,
@@ -112,7 +127,12 @@ describe('createQuery options', () => {
 
   it('shuts its session down, after which a call is refused', async () => {
     const scripted = createScriptedProvider([{ text: 'ok' }]);
-    const query = createQuery({ host: testHost, cwd: tempCwd(), provider: scripted.provider });
+    const query = createQuery({
+      model: 'test-model',
+      host: testHost,
+      cwd: tempCwd(),
+      provider: scripted.provider,
+    });
 
     await expect(query('hello')).resolves.toBe('ok');
     await query.shutdown();
@@ -123,7 +143,7 @@ describe('createQuery options', () => {
 
   it('rejects the running call and the waiting ones when shut down, instead of answering them', async () => {
     const { provider, started } = hangingProvider();
-    const query = createQuery({ host: testHost, cwd: tempCwd(), provider });
+    const query = createQuery({ model: 'test-model', host: testHost, cwd: tempCwd(), provider });
 
     const running = query('first');
     const waiting = query('second');

@@ -856,7 +856,7 @@ describe('Advisor tool in assembled sessions', () => {
     const child = createSubagentSession({
       host: testHost,
       agentDefinition: { name: 'worker', description: 'w', systemPrompt: 'Work.' },
-      parentConfig: base.config,
+      parentConfig: { ...base.config, provider: { model: 'main-model' } },
       parentContext: base.context,
       parentTools,
       provider: base.provider as IAIProvider,

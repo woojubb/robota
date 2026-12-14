@@ -33,7 +33,8 @@ npm install @robota-sdk/agent-framework @robota-sdk/agent-tools @robota-sdk/agen
 
 Requires Node.js 22.12 or later for the `@robota-sdk/agent-framework/node` and
 `@robota-sdk/agent-framework/testing` entries. `InteractiveSession` and `createQuery` work with any provider
-package given a `model`; without one they use the settings files, or Anthropic's default model.
+package given a `model`; without one they use the model the settings files' current provider profile
+names, and fail with an error that says so when none does: the framework has no default model.
 
 ## Quick start
 
@@ -46,12 +47,13 @@ import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 // The platform the framework runs on. It has no host default: a Node process passes its own.
 const host = createNodeFrameworkHost({ createDefaultTools });
 const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY });
-const query = createQuery({ host, provider, cwd: process.cwd() });
+const query = createQuery({ model: 'claude-sonnet-4-6', host, provider, cwd: process.cwd() });
 
 const response = await query('List the TypeScript files in this directory');
 
 // With options
 const verboseQuery = createQuery({
+  model: 'claude-sonnet-4-6',
   host,
   provider,
   cwd: '/path/to/project',
@@ -71,14 +73,14 @@ if the run should approve everything. `deniedTools` are never offered to the mod
 
 The built-in tools (`Read`, `Write`, `Edit`, `Bash`, `Glob`, `Grep` and the rest of the default set)
 come from the host: `createNodeFrameworkHost({ createDefaultTools })` builds them for the session's
-`cwd`. `createQuery({ host: {}, provider, cwd })` has none, because the framework imports no tool
+`cwd`. `createQuery({ host: {}, provider, cwd, model })` has none, because the framework imports no tool
 package and a host that lends no `createDefaultTools` has no default tier. The query can then answer
 from the model alone, plus any `additionalTools` you pass, and nothing else. A host that wants a
 different set passes its own `createDefaultTools`, and `defaultTools` on a session replaces whatever the
 host builds.
 
-Pass `model` with any provider other than Anthropic: without it the model comes from the settings
-files, and without one the session asks the provider for `claude-opus-4-5`. Calls run one at a time,
+Pass `model` with every provider: without it the model comes from the current provider profile of
+the settings files, and when none names one the query fails with an error that says so. Calls run one at a time,
 each answered by its own turn, and `query.shutdown()` ends the session.
 
 Without `projectAccess`, a query runs **Restricted**: it can use its tools in `cwd`, but it loads
@@ -99,6 +101,7 @@ declare const host: IFrameworkHost; // `createNodeFrameworkHost({ createDefaultT
 declare const provider: IAIProvider;
 
 const session = new InteractiveSession({
+  model: 'your-model-id',
   host,
   cwd: process.cwd(),
   provider,
@@ -234,7 +237,14 @@ const sessionStore =
       )
     : undefined;
 
-const session = new InteractiveSession({ host, cwd, provider, projectAccess, sessionStore });
+const session = new InteractiveSession({
+  model: 'your-model-id',
+  host,
+  cwd,
+  provider,
+  projectAccess,
+  sessionStore,
+});
 ```
 
 Trust is bound to the Git worktree and repository identity. Non-Git paths, a replaced repository,
@@ -273,7 +283,7 @@ const runtime = createAgentRuntime({
 });
 
 // Each call creates a new InteractiveSession that inherits the runtime configuration.
-const session = runtime.createSession({ permissionMode: 'plan' });
+const session = runtime.createSession({ model: 'claude-sonnet-4-6', permissionMode: 'plan' });
 ```
 
 `createStatelessRuntime({ host, provider, cwd })` is the variant for serverless and embedded hosts: it
@@ -356,6 +366,7 @@ const statusModule: ICommandModule = {
 };
 
 const session = new InteractiveSession({
+  model: 'your-model-id',
   host,
   cwd: process.cwd(),
   provider,
@@ -412,6 +423,7 @@ const workspaceManifest: IWorkspaceManifest = {
 };
 
 const session = new InteractiveSession({
+  model: 'your-model-id',
   host,
   cwd: process.cwd(),
   provider,
