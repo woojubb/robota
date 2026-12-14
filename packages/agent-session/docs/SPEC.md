@@ -133,6 +133,9 @@ round trip — a local round trip must be lossless.
   streamed reply and reasoning text, since a model that is only reasoning is still working.
 - A provider call that settles is handed to the host's `onProviderCall` as the observation agent-core's reader
   rebuilds from the run's event, never as the raw event, and a call ID that is not a UUID still reaches it. A
+  request made beside a run (a compaction's summary, an auto-mode verdict, or whatever a host asks through
+  `sideCall`) crosses the same call path and reaches `onProviderCall` the same way, sourced by its purpose; it
+  answers on the provider it is given, or the session's own, and a managed provider is refused. A
   permitted tool body's completion is forwarded to the session's event bus as a content-free observation (time,
   outcome, and the tool's name — a label, never its arguments or output), scoped to the active run; an observer
   failure can never replace the tool result or fail the run.
@@ -234,8 +237,8 @@ A session runs one turn at a time:
   stands the session refuses input like a pending execution, and lifting it requires the host to
   have sealed those executions as abandoned.
 - A wait holds no live approver. The turn claim is held until the execution and its pending writes
-  settle. Injected classifiers, hooks and tools own their own model calls and must declare their
-  journal integration separately.
+  settle. Injected hooks and tools own their own model calls and must declare their journal
+  integration separately; a classifier asks through the session's side-call port and holds no provider.
 
 ### Host ports
 
@@ -289,7 +292,9 @@ could disagree.
 - In `auto` mode the classifier stands in for a person only where the gate would have asked
   one and nothing requires a person: an `ask` rule, a critical removal, a protected path and an
   ask-everything policy still reach a person. A classifier that keeps refusing hands the decision
-  back to a person rather than denying indefinitely. A session with no classifier refuses the mode.
+  back to a person rather than denying indefinitely. A session with no classifier refuses the mode. The
+  classifier is given the session's side-call port when it judges, so its verdict requests are observed; they
+  go to the session's provider, or to the explicit helper when the classifier exists only through it.
 
 ### Hook lifecycle
 

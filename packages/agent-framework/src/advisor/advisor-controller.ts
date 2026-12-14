@@ -11,14 +11,11 @@
  */
 
 import {
-  calculateModelCost,
   confirmAction,
   createSystemMessage,
   createUserMessage,
   getModelContextWindow,
   isConfirmed,
-  randomId,
-  readTokenUsageFromMessage,
 } from '@robota-sdk/agent-core';
 
 import {
@@ -27,15 +24,13 @@ import {
   buildAdvisorRequest,
 } from './advisor-request.js';
 import { formatAdvisorSpec, parseAdvisorSpec } from './advisor-spec.js';
-import { createUsageSummaryEntry } from '../interactive/interactive-session-execution.js';
-import { createUsageObservationEntry } from '../interactive/interactive-session-usage-observation.js';
+import { SIDE_CALL_PURPOSES } from '../interactive/side-call-usage.js';
 
 import type { IAdvisorSetResult, IAdvisorSpec, IAdvisorStatus } from './advisor-spec.js';
-import type { IUsageSnapshot } from '../interactive/types.js';
 import type {
   IAIProvider,
-  IHistoryEntry,
   IUserInteraction,
+  TSideCall,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
@@ -106,8 +101,11 @@ export interface IAdvisorConsultRequest {
   readonly turnId: string;
   readonly ask?: IUserInteraction['ask'];
   readonly signal?: AbortSignal;
-  /** Where the advisor's token usage is recorded: the same place the session records turn usage. */
-  readonly recordUsage?: (entries: readonly IHistoryEntry[]) => void;
+  /**
+   * How the advisor is asked: the calling session's side-call port, so the request is observed and
+   * its usage recorded where the session's own are.
+   */
+  readonly sideCall: TSideCall;
 }
 
 interface ITurnState {
@@ -361,15 +359,16 @@ export class AdvisorController {
     request.signal?.throwIfAborted();
     let response: TUniversalMessage;
     try {
-      response = await target.provider.chat(
-        [createSystemMessage(ADVISOR_SYSTEM_PROMPT), createUserMessage(built.prompt)],
-        {
+      response = await request.sideCall(SIDE_CALL_PURPOSES.advisor, {
+        provider: target.provider,
+        messages: [createSystemMessage(ADVISOR_SYSTEM_PROMPT), createUserMessage(built.prompt)],
+        options: {
           model: target.model,
           toolChoice: 'none',
           maxTokens: ADVISOR_MAX_OUTPUT_TOKENS,
           ...(request.signal !== undefined ? { signal: request.signal } : {}),
         },
-      );
+      });
     } catch (error) {
       if (isAbort(error, request.signal)) throw error;
       // The request went out with the whole conversation, so it counts: a failing advisor must
@@ -379,7 +378,6 @@ export class AdvisorController {
         reachedAdvisor: true,
       };
     }
-    this.recordUsage(target, response, request.recordUsage);
     const answer = answerText(response);
     return {
       consultation:
@@ -463,42 +461,5 @@ export class AdvisorController {
     const fresh: ITurnState = { turnId, calls: 0, answers: new Map() };
     this.turns.set(sessionId, fresh);
     return fresh;
-  }
-
-  private recordUsage(
-    target: IAdvisorTarget,
-    response: TUniversalMessage,
-    record: IAdvisorConsultRequest['recordUsage'],
-  ): void {
-    const usage = readTokenUsageFromMessage(response);
-    if (record === undefined || usage === undefined) return;
-    const model = target.model;
-    const costUsd = calculateModelCost(model, usage.inputTokens, usage.outputTokens, usage);
-    const snapshot: IUsageSnapshot = {
-      kind: 'exact',
-      scope: 'turn',
-      totalTokens: usage.inputTokens + usage.outputTokens,
-      promptTokens: usage.inputTokens,
-      completionTokens: usage.outputTokens,
-      contextUsedTokens: 0,
-      contextMaxTokens: 0,
-      contextUsedPercentage: 0,
-      ...(costUsd !== undefined
-        ? { costStatus: 'estimated' as const, costUsd }
-        : { costStatus: 'unknown' as const }),
-      source: { scope: 'tool', id: `advisor:${model}`, label: `Advisor (${model})` },
-    };
-    // The same pair a turn records: the observation names the advisor's own provider and model, so
-    // usage reports price it on that model; the summary counts it in the session totals.
-    record([
-      createUsageObservationEntry({
-        turnId: `advisor_${randomId()}`,
-        outcome: 'success',
-        providerId: target.provider.name,
-        modelId: model,
-        usage: snapshot,
-      }),
-      createUsageSummaryEntry(snapshot),
-    ]);
   }
 }

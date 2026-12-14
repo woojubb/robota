@@ -13,6 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { PermissionEnforcer } from '../permission-enforcer.js';
 import { buildPermissionEnforcer } from '../session-components.js';
+import { directSideCall } from './direct-side-call.js';
 
 import type {
   IPermissionEnforcerOptions,
@@ -280,6 +281,7 @@ describe('PermissionEnforcer — a preset re-applied live', () => {
       '/tmp',
       () => 'default',
       undefined,
+      directSideCall,
     );
     enforcer.applyPresetToolLists({ allowedTools: ['Second'] });
 

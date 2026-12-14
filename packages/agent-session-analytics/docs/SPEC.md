@@ -28,6 +28,10 @@ lifecycle/persistence (`agent-session`) and from any CLI shell.
   call totals to turn totals. Provider-reported charges retain their billed provenance, while
   list-price estimates, unknown costs, and unknown token splits stay distinguishable. Network delivery belongs to the CLI, never to this
   pure package.
+- A request a session made beside its turns (a title, advice, a permission verdict, a compaction) is
+  recorded in the one record shape every call has: an observation naming the route that answered, with a
+  tool source, and its usage summary. It adds tokens and cost to the report and the usage snapshot by
+  provider and model, and is never a turn and has no prompt root; no source gets a reading of its own.
 - Explicit prompt-root trace projection reads only canonical observations carrying a complete, valid
   root identity, cannot infer roots from legacy summaries or tool events, and excludes duplicate or
   contradictory roots instead of choosing one. Child spans are included only when their IDs and

@@ -4,6 +4,7 @@ import type { ISessionConversationSnapshot } from '@robota-sdk/agent-interface/s
 import {
   TRUST_TO_MODE,
   ObservableEventService,
+  PROVIDER_CALL_EVENTS,
   PROVIDER_FALLBACK_EVENTS,
   ExecutionRecoveryError,
   ExecutionSuspendedError,
@@ -36,6 +37,7 @@ import { requireHookTypeExecutors } from './require-hook-type-executors.js';
 import { executeResume, type TSessionResumeOptions } from './session-resume.js';
 import { sessionExecutionJournal, sessionRecoveryJournal } from './session-execution-journal.js';
 import { executeRun } from './session-run.js';
+import { notifyProviderCall } from './session-run-observation.js';
 import { unresolvedExecutionMessage } from './execution-journal-store.js';
 import {
   abandonedRoundResults,
@@ -88,6 +90,9 @@ import type {
   TPermissionMode,
   IHookTypeExecutor,
   ISubprocessTraceEnv,
+  ISideCallRequest,
+  TSideCall,
+  TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type { ConversationAgent } from '@robota-sdk/agent-core';
 import type {
@@ -235,6 +240,7 @@ export class Session extends SessionBase {
       this.cwd,
       () => this.permissionMode,
       this.transcriptPath,
+      this.classifierSideCall,
     );
     this.requireClassifierFor(this.permissionMode);
     this.addPermissionModeGuard((next) => this.requireClassifierFor(next));
@@ -243,6 +249,7 @@ export class Session extends SessionBase {
       this.model,
       this.sessionId,
       this.cwd,
+      this.sideCallPort,
     );
     this.contextTracker = contextTracker;
     this.compactionOrchestrator = compactionOrchestrator;
@@ -980,6 +987,40 @@ export class Session extends SessionBase {
     this.managedContinuation.end();
     this.setActiveModel(model);
   }
+
+  /**
+   * A provider request beside a run, made for `purpose` (a title, advice, a verdict, a summary).
+   * It crosses the same call path as a round and is observed once, sourced `{ kind: 'side',
+   * purpose }`, through `onProviderCall`. `request.provider` names the provider that answers; absent,
+   * the session's own. A managed provider is refused. The next run waits for it to settle.
+   */
+  sideCall(
+    purpose: string,
+    request: Omit<ISideCallRequest, 'onExecutionEvent'>,
+  ): Promise<TUniversalMessage> {
+    return this.agent.sideCall(purpose, {
+      ...request,
+      onExecutionEvent: (event, data) => {
+        if (event === PROVIDER_CALL_EVENTS.COMPLETED)
+          notifyProviderCall(this.onProviderCallCallback, data);
+      },
+    });
+  }
+
+  /** The port the session hands to what makes requests beside a run. */
+  private readonly sideCallPort: TSideCall = (purpose, request) => this.sideCall(purpose, request);
+
+  /**
+   * The port the auto-mode classifier judges through. It asks the explicit helper when the
+   * classifier was built only from it, else the session's current provider.
+   */
+  private readonly classifierSideCall: TSideCall = (purpose, request) =>
+    this.sideCall(purpose, {
+      ...request,
+      provider:
+        request.provider ??
+        (this.permissionClassifierFromHelper ? this.helperProvider : this.aiProvider),
+    });
 
   async compact(
     instructions?: string,

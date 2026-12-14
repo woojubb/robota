@@ -170,7 +170,7 @@ async function refusing<T>(boundary: () => Promise<T> | T): Promise<T> {
 /**
  * The metering behaviour shared by `meterJournal` and `meterRecoverableJournal`.
  *
- * `callJournaledProvider` (agent-core) writes a `model-request`/`model-cache-hit` record and
+ * `callProvider` (agent-core) writes a `model-request`/`model-cache-hit` record and
  * awaits it before every provider dispatch, so admitting inside `append`, before it reaches the
  * inner journal, is what makes a rejected admission stop the call before it is ever made. A cache
  * hit costs nothing to serve, so it never spends a call-limit allowance it did not need: it is

@@ -470,7 +470,11 @@ describe('execution-round helpers', () => {
       );
       const config = { name: 'test', defaultModel: { provider: 'openai', model: 'gpt-4' } };
       const messages = [userMessage('hi')];
-      const onDispatch = vi.fn();
+      const scope = {
+        journaled: false,
+        invoke: vi.fn((invoked: any, outgoing: any, options: any) => invoked(outgoing, options)),
+        answeredFromCache: vi.fn(async () => {}),
+      };
 
       // First call with an explicit effort selection: cache miss, provider invoked, response stored.
       await callProviderWithCache(
@@ -481,12 +485,13 @@ describe('execution-round helpers', () => {
         { effort: 'high' },
         undefined,
         undefined,
-        onDispatch,
+        scope,
       );
       expect(chat).toHaveBeenCalledTimes(1);
-      expect(onDispatch).toHaveBeenCalledWith('invoked', 'gpt-4');
+      expect(scope.invoke).toHaveBeenCalledTimes(1);
+      expect(scope.answeredFromCache).not.toHaveBeenCalled();
 
-      onDispatch.mockClear();
+      scope.invoke.mockClear();
 
       // Second call with the SAME explicit effort selection: must hit the cache (an explicit selection
       // is not exempt) and emit 'cache-hit', not
@@ -499,12 +504,12 @@ describe('execution-round helpers', () => {
         { effort: 'high' },
         undefined,
         undefined,
-        onDispatch,
+        scope,
       );
       expect(second.content).toBe('high answer');
       expect(chat).toHaveBeenCalledTimes(1);
-      expect(onDispatch).toHaveBeenCalledWith('cache-hit', 'gpt-4');
-      expect(onDispatch).not.toHaveBeenCalledWith('invoked', expect.anything());
+      expect(scope.answeredFromCache).toHaveBeenCalledTimes(1);
+      expect(scope.invoke).not.toHaveBeenCalled();
     });
 
     it('uses cached response when available', async () => {

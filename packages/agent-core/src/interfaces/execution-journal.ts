@@ -205,12 +205,3 @@ export interface IResumeToolCallsResult {
   /** Present when requested and all batch results have durable settlements. */
   receipts?: readonly IManagedToolReceipt[];
 }
-
-/** Host-owned identity for a journaled provider invocation, including routing changes. */
-export interface IModelJournalContext {
-  journal: IExecutionJournal;
-  executionId: string;
-  callId: string;
-  checkpoint?: IExecutionRoundCheckpoint;
-  route(): { providerId: string; modelId: string };
-}

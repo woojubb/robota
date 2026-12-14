@@ -110,8 +110,10 @@ describe('createSession with a managed provider', () => {
     const helper = modelStep('helper');
     const { session } = await createSession(options({ provider, helperProvider: helper }));
     expect(classifierFactory).toHaveBeenCalledOnce();
-    expect(classifierFactory.mock.calls[0]?.[0]).toBe(helper);
     expect(() => session.setPermissionMode('auto')).not.toThrow();
+    // A verdict request goes to the helper, never to the managed provider.
+    await session.checkToolPermission('Bash', { command: 'npm install' });
+    expect(helper.chat).toHaveBeenCalledTimes(1);
     expect(provider.runs).toHaveLength(0);
   });
 
@@ -149,7 +151,8 @@ describe('createSession with a model-step provider', () => {
     const provider = modelStep('main');
     const { session } = await createSession(options({ provider }));
     expect(classifierFactory).toHaveBeenCalledOnce();
-    expect(classifierFactory.mock.calls[0]?.[0]).toBe(provider);
     expect(() => session.setPermissionMode('auto')).not.toThrow();
+    await session.checkToolPermission('Bash', { command: 'npm install' });
+    expect(provider.chat).toHaveBeenCalledTimes(1);
   });
 });

@@ -16,22 +16,15 @@
  * none the session stays unnamed and says so once, for the whole session, not once per turn.
  */
 
-import {
-  isManagedRunProvider,
-  verifiedProviderCallUsage,
-} from '@robota-sdk/agent-core';
+import { isManagedRunProvider } from '@robota-sdk/agent-core';
 
-import { providerUsageCost } from './interactive-session-usage-observation.js';
-import { generateSessionNameResponse } from './session-naming.js';
+import { generateSessionName } from './session-naming.js';
 
-import type { IAIProvider, TExecutionProvider, TUniversalMessage } from '@robota-sdk/agent-core';
-import type { IUsageObservation, IUsageSnapshot } from '@robota-sdk/agent-interface/analytics';
+import type { IAIProvider, TExecutionProvider, TSideCall } from '@robota-sdk/agent-core';
 import type {
   IInteractiveSessionEvents,
   TInteractiveEventName,
 } from '@robota-sdk/agent-interface/session';
-
-type TTitleUsage = IUsageSnapshot & Pick<IUsageObservation, 'providerId' | 'modelId'>;
 
 export interface ISessionAutoNamingPort {
   on<E extends TInteractiveEventName>(event: E, handler: IInteractiveSessionEvents[E]): void;
@@ -43,44 +36,17 @@ export interface ISessionAutoNamingPort {
   getProvider(): TExecutionProvider | undefined;
   /** The explicit model-step provider for side requests under a managed provider, if configured. */
   getHelperProvider(): IAIProvider | undefined;
-  recordUsage(usage: TTitleUsage): void;
+  /**
+   * The session's port for requests beside a turn. The title is asked through it, so the request
+   * is observed and its usage recorded where every side call's is.
+   */
+  sideCall: TSideCall;
   /** Show the user one line about the session; the naming calls it at most once. */
   notify(message: string): void;
 }
 
 export const UNNAMED_MANAGED_NOTICE =
   'This session stays unnamed: its provider is managed and no helperProvider is configured to generate a title.';
-
-function titleUsage(response: TUniversalMessage, providerId: string): TTitleUsage | undefined {
-  const usage = verifiedProviderCallUsage(response);
-  const { promptTokens, completionTokens, totalTokens } = usage;
-  if (
-    usage.provenance !== 'complete' ||
-    promptTokens === undefined ||
-    completionTokens === undefined ||
-    totalTokens === undefined
-  ) {
-    return undefined;
-  }
-
-  const model = response.metadata?.['model'];
-  const modelId = typeof model === 'string' && model.trim() ? model : undefined;
-  const costUsd = providerUsageCost(modelId, promptTokens, completionTokens, usage);
-  return {
-    kind: 'exact',
-    scope: 'turn',
-    promptTokens,
-    completionTokens,
-    totalTokens,
-    contextUsedTokens: 0,
-    contextMaxTokens: 0,
-    contextUsedPercentage: 0,
-    ...(costUsd !== undefined ? { costStatus: 'estimated', costUsd } : { costStatus: 'unknown' }),
-    source: { scope: 'tool', id: 'session-title', label: 'Session title' },
-    providerId,
-    ...(modelId !== undefined && { modelId }),
-  };
-}
 
 export class SessionAutoNaming {
   /** A turn started and its own message has not been seen yet. */
@@ -139,21 +105,15 @@ export class SessionAutoNaming {
       }
       provider = helper;
     }
-    const providerId = provider.name;
     this.generating = true;
-    void generateSessionNameResponse(provider, message)
-      .then(({ name, response }) => {
+    void generateSessionName(this.port.sideCall, provider, message)
+      .then((name) => {
         this.generating = false;
-        try {
-          if (!name) return;
-          this.named = true;
-          if (this.port.getName()) return;
-          this.port.setName(name);
-          this.port.emitRenamed(name);
-        } finally {
-          const usage = titleUsage(response, providerId);
-          if (usage) this.port.recordUsage(usage);
-        }
+        if (!name) return;
+        this.named = true;
+        if (this.port.getName()) return;
+        this.port.setName(name);
+        this.port.emitRenamed(name);
       })
       // allow-fallback: a title is a convenience; a failed generation leaves the session unnamed
       // until the next turn tries again.

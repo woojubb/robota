@@ -21,6 +21,7 @@ import {
 import { createConfiguredProviders, performDoAsyncInit } from './agent-initializer';
 import { buildAgentStats, destroyAgent, type IDestroyResult } from './agent-lifecycle';
 import { RunQueue } from './agent-run-queue';
+import { SideCallLedger, runSideCall } from './agent-side-call';
 import { DEFAULT_ABSTRACT_EVENT_SERVICE, bindWithOwnerPath } from '../event-service/index';
 import { AgentFactory } from '../managers/agent-factory';
 import { ConversationHistory } from '../managers/conversation-history-manager';
@@ -46,6 +47,7 @@ import type {
 } from '../interfaces/agent';
 import type { IEventService, IAgentEventData } from '../interfaces/event-service';
 import type { IHistoryEntry } from '../interfaces/messages';
+import type { ISideCallRequest } from '../interfaces/side-call';
 import type { IToolSchema, IProviderRegistrationOptions } from '../interfaces/provider';
 import type { TExecutionProvider } from '../interfaces/managed-provider';
 import { isManagedRunProvider, ManagedRunUnavailableError } from '../interfaces/managed-provider';
@@ -241,6 +243,7 @@ export class ConversationAgent
     const options = { ...value, toolResponses: structuredClone(value.toolResponses) };
     this.assertNotDestroyed();
     return this.runQueue.run(options.signal, async () => {
+      await this.sideCalls.settled(options.signal);
       this.assertProviderRunnable();
       await this.ensureFullyInitialized();
       const result = await this.executionService.resume(this.conversationId, options, this.config);
@@ -257,6 +260,7 @@ export class ConversationAgent
     const options = { ...value, toolResponses: structuredClone(value.toolResponses) };
     this.assertNotDestroyed();
     return this.runQueue.run(options.signal, async () => {
+      await this.sideCalls.settled(options.signal);
       this.assertProviderRunnable();
       await this.ensureFullyInitialized();
       return this.executionService.resumeToolCalls(this.conversationId, options, this.config);
@@ -280,6 +284,7 @@ export class ConversationAgent
   async run(input: string, options: IRunOptions = {}): Promise<unknown> {
     this.assertNotDestroyed();
     return this.runQueue.run(options.signal, async () => {
+      await this.sideCalls.settled(options.signal);
       this.assertProviderRunnable(options.managedTurn !== undefined);
       this.assertManagedRunSupported(options);
       await this.ensureFullyInitialized();
@@ -322,6 +327,7 @@ export class ConversationAgent
     const release = await this.runQueue.acquire(options.signal);
     let admitted = false;
     try {
+      await this.sideCalls.settled(options.signal);
       this.assertProviderRunnable();
       await this.ensureFullyInitialized();
       admitted = true;
@@ -368,6 +374,33 @@ export class ConversationAgent
 
   /** One run at a time, per instance. */
   private readonly runQueue = new RunQueue();
+
+  /** The side calls not yet settled; the next run waits for them before it is admitted. */
+  private readonly sideCalls = new SideCallLedger();
+
+  /**
+   * A provider request beside the run's own rounds, made for `purpose`. It goes through the same
+   * call path a round does and is observed once, as `{ kind: 'side', purpose }`, through
+   * `request.onExecutionEvent`. It uses the provider the request names, else the agent's own; a
+   * managed provider is refused. It holds no turn and does not wait for one, but the next run
+   * waits for it to settle, so its cost is final before the agent takes anything else on.
+   */
+  sideCall(purpose: string, request: ISideCallRequest): Promise<TUniversalMessage> {
+    this.assertNotDestroyed();
+    const provider = request.provider ?? this.aiProviders.getCurrentExecutionProviderInstance();
+    if (provider === undefined) {
+      return Promise.reject(new Error('A side call needs a provider and the agent has none'));
+    }
+    if (isManagedRunProvider(provider)) {
+      return Promise.reject(
+        new ManagedRunUnavailableError(
+          provider.name,
+          'a side call cannot run on a managed provider',
+        ),
+      );
+    }
+    return this.sideCalls.track(runSideCall(this.conversationId, provider, purpose, request));
+  }
 
   private executionDeps(): IAgentExecutionDeps {
     return {

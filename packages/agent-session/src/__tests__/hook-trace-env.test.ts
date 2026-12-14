@@ -7,6 +7,7 @@ import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompactionOrchestrator } from '../compaction-orchestrator.js';
+import { directSideCall } from './direct-side-call.js';
 import { ContextWindowTracker } from '../context-window-tracker.js';
 import { PermissionEnforcer } from '../permission-enforcer.js';
 import { compact as compactHistory } from '../session-history-ops.js';
@@ -137,6 +138,7 @@ describe('compaction hooks', () => {
   it('hands PreCompact the value it is given and PostCompact nothing', async () => {
     const { executor, calls } = recorder();
     const orchestrator = new CompactionOrchestrator({
+    sideCall: directSideCall,
       sessionId: 's', cwd: '/tmp', model: 'm',
       hooks: hooksFor(['PreCompact']) as never, hookTypeExecutors: [executor],
     });

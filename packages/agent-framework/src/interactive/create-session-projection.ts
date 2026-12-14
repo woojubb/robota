@@ -96,7 +96,6 @@ export function buildCreateSessionOptions(
     ...(options.onThinkingDelta !== undefined ? { onThinkingDelta: options.onThinkingDelta } : {}),
     onContextUpdate: options.onContextUpdate,
     onCompactEvent: options.onCompactEvent,
-    ...(options.onUsageRecorded !== undefined ? { onUsageRecorded: options.onUsageRecorded } : {}),
     onToolExecution: options.onToolExecution,
     ...(options.onProviderCall !== undefined ? { onProviderCall: options.onProviderCall } : {}),
     checkpointHistory: options.checkpointHistory,

@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { CompactionOrchestrator } from '../compaction-orchestrator.js';
+import { directSideCall } from './direct-side-call.js';
 
 import type { IAIProvider, IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
 
@@ -28,6 +29,7 @@ describe('compaction request', () => {
       },
     } as IAIProvider;
     const orchestrator = new CompactionOrchestrator({
+      sideCall: directSideCall,
       hookTypeExecutors: [],
       sessionId: 'compaction-context-window',
       cwd: process.cwd(),

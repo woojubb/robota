@@ -284,7 +284,8 @@ If a run is aborted mid-stream, partial content already produced is preserved in
 
 ## Execution Loop and Error Handling
 
-Each attempted provider round, including a forced-summary call, emits one content-free completion observation once its cost is final:
+Every provider call is made through one function, `callProvider`: each attempted round, the forced-summary call and each
+side call emits one content-free completion observation once its cost is final:
 its source, actual start/end time and success/failure/interruption outcome, and for a call that reached the adapter the
 usage the adapter attested and the cost in whole micro-USD. It describes the shared
 provider-call boundary (which may be served from cache), not proof of an outbound network request;
@@ -293,7 +294,10 @@ The event's data is the observation itself, built in one place; observations of 
 consumer keys them by call ID, and one reader rebuilds the value from validated fields across the untyped event hop,
 assuming nothing about how call IDs are minted. A charge the adapter reported wins over its route estimate, which wins over the registered
 list price; a call that failed or was interrupted states no cost, and a managed provider's native request is observed with an unknown
-cost because its provider states none. Tool queue observations describe submission until selection for pre-dispatch admission or refusal, excluding admission, permission and body work; they never certify an effect or replace a settlement, and observer failure cannot change execution.
+cost because its provider states none. A side call is a request made beside a run's rounds for a stated purpose (a title,
+advice, a permission verdict, a summary); it crosses the same function, is sourced by its purpose, answers on the provider it
+is given and never on a managed one, and the agent's next run waits for the side calls still pending so their cost is final
+before it is admitted. Tool queue observations describe submission until selection for pre-dispatch admission or refusal, excluding admission, permission and body work; they never certify an effect or replace a settlement, and observer failure cannot change execution.
 
 The default round budget for one run is a fixed number of model/tool rounds, overridable per-run or per-config (run-scoped values win); a budget of zero disables the round cap entirely and leaves stopping to abort, the context-window guard, and provider timeouts.
 
@@ -301,7 +305,7 @@ A run-scoped `toolChoice: none` omits local tool schemas from every ordinary pro
 
 **Identical-tool-input guard.** A configured limit on repeated byte-identical invocations of one tool within a single run raises a named, recoverable failure rather than a successful interruption: the agent failed to make progress, and the caller did not ask it to stop. Without an execution journal, the rejected batch remains in history with explicit undispatched failure results for every committed call so a later turn never sends those calls unanswered; a journaled run retains its durable recovery authority instead of inventing transcript-only settlements.
 
-When the round budget is exhausted without a final assistant text response, and the caller has not allowed a turn to end on its tool calls, one forced summary call is made with `toolChoice: none` and without local tools, including provider-hosted tools that honor that directive. Returned tool calls are not dispatched; if the call produces no text, a fixed fallback message is returned instead of an empty response, and if the call fails, the run fails with that call's own error exactly as a failed round does. The synthetic instruction used to request that summary is a per-call prompt artifact only — it is never written into the persisted conversation history. A caller that allows tool-only completion gets no summary call, so a turn that ends with neither text nor a tool result is reported as a named empty-completion error rather than as an empty success that would look like a tool-only answer.
+When the round budget is exhausted without a final assistant text response, and the caller has not allowed a turn to end on its tool calls, one forced summary call is made with `toolChoice: none` and without local tools, including provider-hosted tools that honor that directive. Returned tool calls are not dispatched; if the call produces no text, a fixed fallback message is returned instead of an empty response, and if the call fails, the run fails with that call's own error exactly as a failed round does. Its committed message keeps only the continuation key of the provider's metadata, as a round's does. The synthetic instruction used to request that summary is a per-call prompt artifact only — it is never written into the persisted conversation history. A caller that allows tool-only completion gets no summary call, so a turn that ends with neither text nor a tool result is reported as a named empty-completion error rather than as an empty success that would look like a tool-only answer.
 
 **Pre-send context guard.** Before every provider call, estimated token usage is checked against the model's context window; this is a hard-capacity stop (distinct from — and does not replace — the session layer's own configured automatic-compaction policy) and only trips when usage exceeds a high fixed threshold of the window, at which point it emits a diagnostic message explaining why the prompt was blocked rather than sending a request likely to fail with a provider-side size error.
 

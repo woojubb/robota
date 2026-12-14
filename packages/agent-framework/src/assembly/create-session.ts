@@ -149,9 +149,7 @@ export async function createSession(
 
   let assembledSession: Session | undefined;
   const { tools, wrapAdded } = assembleSessionTools(options, cwd, () =>
-    assembledSession === undefined
-      ? undefined
-      : sessionAdvisorAccess(assembledSession, options.onUsageRecorded),
+    assembledSession === undefined ? undefined : sessionAdvisorAccess(assembledSession),
   );
   if (
     modelCommandToolsEnabled &&
@@ -306,7 +304,7 @@ export async function createSession(
     ...(options.disableAutoMode === true || classifierProvider === undefined
       ? {}
       : {
-          permissionClassifier: createModelPermissionClassifier(classifierProvider, {
+          permissionClassifier: createModelPermissionClassifier({
             cwd,
             model: options.model ?? options.config.provider.model,
             readGitRemotes: options.host.readGitRemotes,

@@ -75,29 +75,47 @@ describe('summarizePersonalUsage', () => {
     expect(report.totals.costUsd).toBeCloseTo(0.06, 10);
   });
 
-  it('attributes a title summary to its provider and model without a turn or prompt root', () => {
+  it('attributes a side call to its provider and model without a turn or prompt root', () => {
     const session = record('s1', []);
-    session.history = [{
-      id: 'title-usage',
-      timestamp: new Date('2026-09-05T10:00:00.000Z'),
-      category: 'event',
-      type: 'usage-summary',
-      data: {
-        kind: 'exact',
-        scope: 'turn',
-        totalTokens: 16,
-        promptTokens: 12,
-        completionTokens: 4,
-        contextUsedTokens: 0,
-        contextMaxTokens: 0,
-        contextUsedPercentage: 0,
-        costStatus: 'estimated',
-        costUsd: 0.00015,
-        source: { scope: 'tool', id: 'session-title', label: 'Session title' },
-        providerId: 'test-provider',
-        modelId: 'test-model',
+    const usage = {
+      kind: 'exact',
+      scope: 'turn',
+      totalTokens: 16,
+      promptTokens: 12,
+      completionTokens: 4,
+      contextUsedTokens: 0,
+      contextMaxTokens: 0,
+      contextUsedPercentage: 0,
+      costStatus: 'estimated',
+      costUsd: 0.00015,
+      source: { scope: 'tool', id: 'session-title', label: 'Session title' },
+    };
+    // A side call is recorded as every call is: an observation naming the route, and its summary.
+    session.history = [
+      {
+        id: 'usage-observation_session-title_call-1',
+        timestamp: new Date('2026-09-05T10:00:00.000Z'),
+        category: 'event',
+        type: 'usage-observation',
+        data: {
+          usageObservationId: 'session-title_call-1',
+          turnId: 'session-title_call-1',
+          outcome: 'success',
+          surface: 'cli',
+          providerId: 'test-provider',
+          modelId: 'test-model',
+          usage,
+          source: usage.source,
+        },
       },
-    }];
+      {
+        id: 'title-usage',
+        timestamp: new Date('2026-09-05T10:00:00.000Z'),
+        category: 'event',
+        type: 'usage-summary',
+        data: usage,
+      },
+    ];
     const now = new Date('2026-09-06T12:00:00.000Z');
     const report = summarizePersonalUsage({
       request: { period: '7d', timezone: 'UTC' },

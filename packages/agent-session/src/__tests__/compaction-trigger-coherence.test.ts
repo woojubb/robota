@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CompactionOrchestrator } from '../compaction-orchestrator.js';
+import { directSideCall } from './direct-side-call.js';
 
 import type { IHookInput } from '@robota-sdk/agent-core';
 
@@ -38,6 +39,7 @@ const history = [
 
 function createOrchestrator(): CompactionOrchestrator {
   return new CompactionOrchestrator({
+    sideCall: directSideCall,
     hookTypeExecutors: [],
     sessionId: 'session-trigger',
     cwd: '/tmp/compaction-trigger',

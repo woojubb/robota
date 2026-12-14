@@ -22,7 +22,7 @@ import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { SessionBackgroundTaskTracker } from './interactive-session-background-tracker.js';
 import { InteractiveSessionBase } from './interactive-session-base.js';
 import { SessionExecutionController } from './interactive-session-execution-controller.js';
-import { createUsageSummaryEntry } from './interactive-session-execution.js';
+import { sideCallUsageEntries } from './side-call-usage.js';
 import { writeForkedSessionRecord } from './interactive-session-fork-record.js';
 import { runSkillInFork } from './interactive-session-fork.js';
 import {
@@ -150,6 +150,7 @@ import type { IProviderErrorGuidance } from '../utils/error-humanizer.js';
 import type { IWorkspacePolicy, TWorkspaceProjectAccess } from '../workspace-trust/index.js';
 import type {
   TUniversalMessage,
+  TProviderCallObservation,
   TSessionEndReason,
   TProviderDefinition,
   IUserInteraction,
@@ -671,11 +672,7 @@ export class InteractiveSession
         emitRenamed: (name) => this.emit('session_renamed', { name }),
         getProvider: () => this.session?.getExecutionProvider?.() ?? this.session?.getProvider(),
         getHelperProvider: () => this.session?.getHelperProvider?.(),
-        recordUsage: (usage) => {
-          if (this.execCtrl.shuttingDown) return;
-          this.histTracker.append(createUsageSummaryEntry(usage));
-          this.persistCurrentSession();
-        },
+        sideCall: (purpose, request) => this.getSessionOrThrow().sideCall(purpose, request),
         notify: (message) =>
           this.histTracker.append(messageToHistoryEntry(createSystemMessage(message))),
       });
@@ -904,11 +901,8 @@ export class InteractiveSession
       onThinkingDelta: (delta) => this.emit('thinking_delta', delta),
       onContextUpdate: (state) => this.emit('context_update', state),
       onCompactEvent: (event) => this.execCtrl.handleCompactEvent(event),
-      onUsageRecorded: (entries) => {
-        for (const entry of entries) this.histTracker.append(entry);
-      },
       onToolExecution: (event) => this.execCtrl.handleToolExecution(event),
-      onProviderCall: (observation) => this.execCtrl.handleProviderCall(observation),
+      onProviderCall: (observation) => this.handleProviderCall(observation),
       checkpointHistory: () => this.persistCurrentSession(true),
       executeModelCommand: (command, args) => this.executeModelCommand(command, args),
       isModelCommandInvocable: (command) =>
@@ -1090,6 +1084,21 @@ export class InteractiveSession
         session.holdUnresolvedExecutions(unresolved);
     })();
     return this.unresolvedHold;
+  }
+
+  /**
+   * A provider call of the session settled. A side call belongs to no turn, so its usage is
+   * recorded with the session; any other call belongs to the turn that made it.
+   */
+  private handleProviderCall(observation: TProviderCallObservation): void {
+    const records = sideCallUsageEntries(observation);
+    if (records === undefined) {
+      this.execCtrl.handleProviderCall(observation);
+      return;
+    }
+    if (this.execCtrl.shuttingDown || records.length === 0) return;
+    for (const entry of records) this.histTracker.append(entry);
+    if (!this.execCtrl.executing) this.persistCurrentSession();
   }
 
   protected getSessionOrThrow(): Session {

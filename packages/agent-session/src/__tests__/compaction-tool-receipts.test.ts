@@ -6,6 +6,7 @@ import { ConversationAgent, FunctionTool } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { compact } from '../session-history-ops.js';
 import { CompactionOrchestrator } from '../compaction-orchestrator.js';
+import { directSideCall } from './direct-side-call.js';
 import { ContextWindowTracker } from '../context-window-tracker.js';
 import { NodeSessionStore } from '../session-store.js';
 import { collectCompactionToolReceipts } from '../compaction-tool-receipts.js';
@@ -47,6 +48,7 @@ it('retains every ordered receipt through repeated compaction independently of a
     agent,
     aiProvider: scripted.provider,
     compactionOrchestrator: new CompactionOrchestrator({
+      sideCall: directSideCall,
       hookTypeExecutors: [],
       sessionId: 'receipt-fixture',
       cwd: '/tmp',

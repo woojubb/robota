@@ -8,6 +8,9 @@ import {
   createAssistantMessage,
   registerModelPrices,
 } from '@robota-sdk/agent-core';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +19,7 @@ import type { Mock } from 'vitest';
 import { InteractiveSession } from '../interactive-session.js';
 import { SessionAutoNaming, UNNAMED_MANAGED_NOTICE } from '../session-auto-naming.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { createSideCallPort } from '../../__tests__/side-call-port.js';
 
 import type { IAIProvider, TExecutionProvider, TUniversalMessage } from '@robota-sdk/agent-core';
 import type {
@@ -49,7 +53,9 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
 
 function runtimeSession(initial: IAIProvider): Record<string, unknown> {
   let provider = initial;
+  const port = createSideCallPort();
   return {
+    sideCall: port.sideCall,
     run: vi.fn().mockResolvedValue('answer'),
     abort: vi.fn(),
     assertInputAllowed: vi.fn(),
@@ -84,6 +90,47 @@ function runtimeSession(initial: IAIProvider): Record<string, unknown> {
 async function runTurn(session: InteractiveSession, input: string): Promise<void> {
   const handle = await session.submit(input);
   await handle.completed;
+}
+
+/**
+ * A session built on a real `Session`, so a title request crosses the call path that observes it
+ * and the usage it records is the session's own. The first request answers the turn; the second
+ * is the title.
+ */
+function realSession(
+  title: Promise<TUniversalMessage> | TUniversalMessage,
+  extra: Partial<ConstructorParameters<typeof InteractiveSession>[0]> = {},
+): { session: InteractiveSession; provider: IFakeProvider; dispose: () => Promise<void> } {
+  const cwd = mkdtempSync(join(tmpdir(), 'robota-auto-name-'));
+  const provider = {
+    name: 'fake',
+    version: '1',
+    chat: vi
+      .fn()
+      .mockImplementationOnce(async () => createAssistantMessage('answer'))
+      .mockImplementationOnce(() => Promise.resolve(title)),
+    generateResponse: vi.fn(),
+    supportsTools: () => true,
+    validateConfig: () => true,
+  } as unknown as IFakeProvider;
+  const session = new InteractiveSession({
+    host: testHost,
+    cwd,
+    provider,
+    model: 'test-model',
+    bare: true,
+    defaultTools: [],
+    autoName: true,
+    ...extra,
+  } as never);
+  return {
+    session,
+    provider,
+    dispose: async () => {
+      await session.shutdown();
+      rmSync(cwd, { recursive: true, force: true });
+    },
+  };
 }
 
 describe('InteractiveSession auto-naming', () => {
@@ -175,8 +222,6 @@ describe('InteractiveSession auto-naming', () => {
       cacheWritePerMillion: 3,
     });
     const reply = deferred<TUniversalMessage>();
-    const provider = fakeProvider('unused');
-    provider.chat.mockReturnValueOnce(reply.promise);
     let stored: IInteractiveSessionRecord | undefined;
     const sessionStore = withHoldReadClaim({
       load: (): TSessionLoadOutcome =>
@@ -187,58 +232,61 @@ describe('InteractiveSession auto-naming', () => {
       list: () => [],
       delete: () => false,
     });
-    const session = new InteractiveSession({
-      host: testHost,
-      session: runtimeSession(provider) as never,
-      sessionStore,
-      cwd: '/tmp',
-      autoName: true,
-    });
+    const { session, provider, dispose } = realSession(reply.promise, { sessionStore } as never);
 
-    await runTurn(session, 'A private first prompt');
-    await vi.waitFor(() => expect(provider.chat).toHaveBeenCalledTimes(1));
-    session.setName('owner-title');
-    reply.resolve(
-      createAssistantMessage('private-title-response', {
-        metadata: {
-          model: 'title-model',
-          usageProvenance: 'complete',
-          promptTokens: 100,
-          completionTokens: 10,
-          totalTokens: 110,
-          cacheReadTokens: 60,
-          cacheWriteTokens: 10,
-        },
-      }),
-    );
-
-    const source = { scope: 'tool', id: 'session-title', label: 'Session title' };
-    const costUsd = (30 * 2 + 60 * 0.25 + 10 * 3 + 10 * 5) / 1_000_000;
-    await vi.waitFor(() =>
-      expect(stored?.history?.filter((entry) => entry.type === 'usage-summary')).toEqual([
-        expect.objectContaining({
-          data: expect.objectContaining({
-            costStatus: 'estimated',
-            costUsd,
-            source,
-            providerId: 'fake',
-            modelId: 'title-model',
-          }),
+    try {
+      await runTurn(session, 'A private first prompt');
+      await vi.waitFor(() => expect(provider.chat).toHaveBeenCalledTimes(2));
+      session.setName('owner-title');
+      reply.resolve(
+        createAssistantMessage('private-title-response', {
+          metadata: {
+            model: 'title-model',
+            usageProvenance: 'complete',
+            promptTokens: 100,
+            completionTokens: 10,
+            totalTokens: 110,
+            cacheReadTokens: 60,
+            cacheWriteTokens: 10,
+          },
         }),
-      ]),
-    );
-    expect(stored?.name).toBe('owner-title');
-    expect(session.getSessionUsage()).toEqual([
-      expect.objectContaining({ promptTokens: 100, completionTokens: 10, costUsd, source }),
-    ]);
-    expect(
-      JSON.stringify(stored?.history?.find((entry) => entry.type === 'usage-summary')),
-    ).not.toMatch(/private first prompt|private-title-response/);
+      );
+
+      const source = { scope: 'tool', id: 'session-title', label: 'Session title' };
+      const costUsd = (30 * 2 + 60 * 0.25 + 10 * 3 + 10 * 5) / 1_000_000;
+      await vi.waitFor(() =>
+        expect(stored?.history?.filter((entry) => entry.type === 'usage-summary')).toEqual([
+          expect.objectContaining({
+            data: expect.objectContaining({ costStatus: 'estimated', costUsd, source }),
+          }),
+        ]),
+      );
+      // The model that answered is named on the observation that pairs with the summary.
+      expect(
+        stored?.history?.filter(
+          (entry) =>
+            entry.type === 'usage-observation' &&
+            (entry.data as { source?: unknown }).source !== undefined,
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          data: expect.objectContaining({ providerId: 'fake', modelId: 'title-model', source }),
+        }),
+      ]);
+      expect(stored?.name).toBe('owner-title');
+      expect(session.getSessionUsage()).toEqual([
+        expect.objectContaining({ promptTokens: 100, completionTokens: 10, costUsd, source }),
+      ]);
+      expect(
+        JSON.stringify(stored?.history?.filter((entry) => entry.type.startsWith('usage'))),
+      ).not.toMatch(/private first prompt|private-title-response/);
+    } finally {
+      await dispose();
+    }
   });
 
   it('records attested title tokens without guessing the cost of an unreported model', async () => {
-    const provider = fakeProvider('unused');
-    provider.chat.mockResolvedValueOnce(
+    const { session, dispose } = realSession(
       createAssistantMessage('generated-title', {
         metadata: {
           usageProvenance: 'complete',
@@ -248,23 +296,21 @@ describe('InteractiveSession auto-naming', () => {
         },
       }),
     );
-    const session = new InteractiveSession({
-      host: testHost,
-      session: runtimeSession(provider) as never,
-      cwd: '/tmp',
-      autoName: true,
-    });
 
-    await runTurn(session, 'Hello');
-    await vi.waitFor(() =>
-      expect(session.getFullHistory()).toContainEqual(
-        expect.objectContaining({
-          type: 'usage-summary',
-          data: expect.objectContaining({ costStatus: 'unknown', totalTokens: 5 }),
-        }),
-      ),
-    );
-    expect(session.getSessionUsage()[0]).not.toHaveProperty('costUsd');
+    try {
+      await runTurn(session, 'Hello');
+      await vi.waitFor(() =>
+        expect(session.getFullHistory()).toContainEqual(
+          expect.objectContaining({
+            type: 'usage-summary',
+            data: expect.objectContaining({ costStatus: 'unknown', totalTokens: 5 }),
+          }),
+        ),
+      );
+      expect(session.getSessionUsage()[0]).not.toHaveProperty('costUsd');
+    } finally {
+      await dispose();
+    }
   });
 
   it('uses the provider the session switched to before the turn ended', async () => {
@@ -397,7 +443,7 @@ describe('SessionAutoNaming', () => {
       emitRenamed: () => {},
       getProvider: () => provider,
       getHelperProvider: () => undefined,
-      recordUsage: () => {},
+      sideCall: createSideCallPort().sideCall,
       notify: () => {},
     });
 
@@ -430,7 +476,7 @@ describe('SessionAutoNaming', () => {
       emitRenamed: renamed,
       getProvider: () => provider,
       getHelperProvider: () => undefined,
-      recordUsage: () => {},
+      sideCall: createSideCallPort().sideCall,
       notify: () => {},
     });
     return { events, name: () => name, renamed };
@@ -523,7 +569,7 @@ describe('SessionAutoNaming', () => {
         emitRenamed: () => {},
         getProvider: () => managedProvider,
         getHelperProvider: () => helper,
-        recordUsage: () => {},
+        sideCall: createSideCallPort().sideCall,
         notify,
       });
       return { events, notify, name: () => name };

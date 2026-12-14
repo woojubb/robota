@@ -274,6 +274,9 @@ export function createOtlpPromptRootTraces(
     for (const entry of record.history ?? []) {
       if (entry.type !== 'usage-observation') continue;
       const data: unknown = entry.data;
+      // A side call has no prompt root: its observation names the route that answered and nothing
+      // of a turn.
+      if (isRecord(data) && isRecord(data['source']) && data['source']['scope'] === 'tool') continue;
       const observationId = isRecord(data) ? data['usageObservationId'] : undefined;
       const traceId = isRecord(data) ? data['promptExecutionTraceId'] : undefined;
       const observationKey =
