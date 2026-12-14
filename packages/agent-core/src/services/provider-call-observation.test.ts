@@ -98,17 +98,20 @@ describe('provider call observation', () => {
     });
   });
 
-  it('states no cost for a call that did not succeed, whatever its adapter stated', () => {
+  it('carries the final cost of a call that did not succeed, and none when none was final', () => {
+    const input = {
+      ...base,
+      outcome: 'interrupted' as const,
+      disposition: 'invoked' as const,
+      providerId: 'provider',
+      usage,
+    };
     expect(
-      buildProviderCallObservation({
-        ...base,
-        outcome: 'interrupted',
-        disposition: 'invoked',
-        providerId: 'provider',
-        usage,
-        cost: { status: 'billed', amountMicroUsd: 5 },
-      }),
-    ).toMatchObject({ cost: { status: 'unknown', reason: 'not-reported' } });
+      buildProviderCallObservation({ ...input, cost: { status: 'billed', amountMicroUsd: 5 } }),
+    ).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 5 } });
+    expect(buildProviderCallObservation(input)).toMatchObject({
+      cost: { status: 'unknown', reason: 'not-reported' },
+    });
   });
 
   it.each([

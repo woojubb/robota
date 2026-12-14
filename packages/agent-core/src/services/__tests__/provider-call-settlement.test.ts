@@ -470,3 +470,133 @@ describe('the executor envelope', () => {
     expect(caller).not.toHaveBeenCalled();
   });
 });
+
+describe('a journaled reply is charged however its call ended', () => {
+  const billed: TProviderCallCost = { status: 'billed', amountMicroUsd: 77 };
+
+  /** A provider that answers with a stated billed cost only once the test lets it. */
+  function gatedProvider(gate: Promise<void>, cost: TProviderCallCost = billed) {
+    return new (class extends StatingProvider {
+      override async chat(messages: TUniversalMessage[], options?: IChatOptions) {
+        await gate;
+        return super.chat(messages, options);
+      }
+    })((options) => {
+      options.onSettlement?.({ usage: counts, cost });
+      return assistant('late');
+    });
+  }
+
+  function recording() {
+    const records: TExecutionJournalRecord[] = [];
+    const events: Array<[string, Record<string, unknown>]> = [];
+    return {
+      records,
+      events,
+      journal: { append: async (record: TExecutionJournalRecord) => void records.push(record) },
+      onExecutionEvent: (event: string, data: Record<string, unknown>) =>
+        events.push([event, data]),
+    };
+  }
+
+  it('writes the stated charge when the run is cancelled while the provider is working', async () => {
+    const gate = deferred<void>();
+    const agent = agentOn(gatedProvider(gate.promise));
+    const seen = recording();
+    const controller = new AbortController();
+    const run = agent.run('hi', {
+      signal: controller.signal,
+      executionJournal: seen.journal,
+      onExecutionEvent: seen.onExecutionEvent,
+    });
+    run.catch(() => {});
+    await vi.waitFor(() => expect(seen.records.map((r) => r.kind)).toEqual(['model-request']));
+    controller.abort();
+    gate.resolve();
+    // A cancelled run ends with its history, not with a throw.
+    await run;
+
+    expect(seen.records.map((record) => record.kind)).toEqual([
+      'model-request',
+      'model-response',
+      'model-charge',
+    ]);
+    expect(seen.records.at(-1)).toMatchObject({ cost: billed });
+    expect(observationsOf(seen.events)).toMatchObject([{ outcome: 'interrupted', cost: billed }]);
+  });
+
+  it('writes the stated charge when the idle timeout fires while the provider is working', async () => {
+    const gate = deferred<void>();
+    const provider = gatedProvider(gate.promise);
+    const agent = new ConversationAgent({
+      name: 'idle-agent',
+      aiProviders: [provider],
+      defaultModel: { provider: provider.name, model: 'm' },
+      timeout: 20,
+      tools: [],
+      logging: { level: 'silent', enabled: false },
+    } as IAgentConfig);
+    agents.push(agent);
+    const seen = recording();
+    const run = agent.run('hi', {
+      executionJournal: seen.journal,
+      onExecutionEvent: seen.onExecutionEvent,
+    });
+    run.catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    gate.resolve();
+    await expect(run).rejects.toThrow(/idle timeout/);
+
+    expect(seen.records.map((record) => record.kind)).toEqual([
+      'model-request',
+      'model-response',
+      'model-charge',
+    ]);
+    expect(seen.records.at(-1)).toMatchObject({ cost: billed });
+    expect(observationsOf(seen.events)).toMatchObject([{ outcome: 'failure', cost: billed }]);
+  });
+
+  it('states an unavailable charge for a pending cost that cannot be awaited', async () => {
+    const gate = deferred<void>();
+    const pending = new Promise<TProviderCallCost>(() => {});
+    const stating = new (class extends StatingProvider {
+      override async chat(messages: TUniversalMessage[], options?: IChatOptions) {
+        await gate.promise;
+        options?.onSettlement?.({ usage: counts, cost: { pending, withinMs: 60_000 } });
+        return assistant('late');
+      }
+    })(() => assistant('late'));
+    const agent = agentOn(stating);
+    const seen = recording();
+    const controller = new AbortController();
+    const run = agent.run('hi', {
+      signal: controller.signal,
+      executionJournal: seen.journal,
+      onExecutionEvent: seen.onExecutionEvent,
+    });
+    run.catch(() => {});
+    await vi.waitFor(() => expect(seen.records).toHaveLength(1));
+    controller.abort();
+    gate.resolve();
+    await run;
+    expect(seen.records.at(-1)).toMatchObject({
+      kind: 'model-charge',
+      cost: { status: 'unknown', reason: 'charge-unavailable' },
+    });
+  });
+
+  it('writes no charge for a call that failed before any reply was journaled', async () => {
+    const provider = new StatingProvider(() => {
+      throw new Error('provider down');
+    });
+    const agent = agentOn(provider);
+    const seen = recording();
+    await expect(
+      agent.run('hi', { executionJournal: seen.journal, onExecutionEvent: seen.onExecutionEvent }),
+    ).rejects.toThrow('provider down');
+    expect(seen.records.map((record) => record.kind)).toEqual(['model-request', 'model-failure']);
+    expect(observationsOf(seen.events)).toMatchObject([
+      { outcome: 'failure', cost: { status: 'unknown', reason: 'not-reported' } },
+    ]);
+  });
+});
