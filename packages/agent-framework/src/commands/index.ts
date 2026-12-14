@@ -2,7 +2,6 @@ export type {
   IAgentJobHostContext,
   ICommand,
   ICommandHostAdapters,
-  ICommandEffortAdapter,
   ICommandHandoffAdapter,
   ICommandWorkspaceAdapter,
   IWorkspaceMoveRequest,

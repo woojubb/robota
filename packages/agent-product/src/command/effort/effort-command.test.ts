@@ -1,65 +1,78 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { executeEffortCommand } from './effort-command.js';
+import { createEffortCommandEntry } from './effort-command-module.js';
 
 import { createTestCommandHost } from '@robota-sdk/agent-framework/testing';
 
+import type { IModelEffortCapability } from '@robota-sdk/agent-core';
+
+const MEDIUM_DEFAULT: IModelEffortCapability = {
+  supportedEfforts: ['low', 'medium', 'high'],
+  defaultEffort: 'medium',
+  nativeControlId: 'test-control',
+};
+
+const WIDER_MODEL: IModelEffortCapability = {
+  supportedEfforts: ['low', 'medium', 'high', 'xhigh'],
+  defaultEffort: 'high',
+  nativeControlId: 'test-control',
+};
+
 describe('/effort', () => {
-  it('reports plainly when the model has no matching effort control at all', async () => {
+  it('reports plainly that a model with no effort entry has no effort levels', async () => {
+    const applyModelOptions = vi.fn();
+    const host = createTestCommandHost({ session: { applyModelOptions } });
+
+    const reported = await executeEffortCommand(host, '');
+    const refused = await executeEffortCommand(host, 'low');
+
+    expect(reported).toEqual({
+      message: 'This model has no effort levels, so it uses its default.',
+      success: true,
+    });
+    expect(refused.success).toBe(false);
+    expect(applyModelOptions).not.toHaveBeenCalled();
+  });
+
+  it('reports the serving model default for auto, not a fixed tier', async () => {
     const host = createTestCommandHost({
-      overrides: {
-        getCommandHostAdapters: () => ({
-          settings: { read: () => ({}), write: vi.fn() },
-          effort: {
-            getResolution: () => ({
-              requested: 'low',
-              effective: 'low',
-              source: 'command',
-              disposition: 'not-applied',
-              modelDefault: 'high',
-            }),
-            apply: async () => ({
-              requested: 'low',
-              effective: 'low',
-              source: 'command',
-              disposition: 'not-applied',
-              modelDefault: 'high',
-            }),
-          },
-        }),
+      session: { getModelEffort: () => 'auto', getModelEffortCapability: () => MEDIUM_DEFAULT },
+    });
+
+    const result = await executeEffortCommand(host, '');
+
+    expect(result.success).toBe(true);
+    expect(result.message).toBe('Effort: Auto (Medium)');
+    expect(result.data).toEqual({
+      effort: { selection: 'auto', effective: 'medium', disposition: 'model-default' },
+    });
+  });
+
+  it('reports the current explicit selection without changing it when there is no argument', async () => {
+    const applyModelOptions = vi.fn();
+    const host = createTestCommandHost({
+      session: {
+        applyModelOptions,
+        getModelEffort: () => 'high',
+        getModelEffortCapability: () => MEDIUM_DEFAULT,
       },
     });
 
-    const result = await executeEffortCommand(host, 'low');
+    const result = await executeEffortCommand(host, '');
 
-    expect(result.success).toBe(true);
-    expect(result.message).toBe("This model doesn't support effort levels, so it will use its default.");
+    expect(result.message).toBe('Effort: High');
+    expect(applyModelOptions).not.toHaveBeenCalled();
   });
 
-  it('applies a requested level and returns the complete resolution', async () => {
+  it('applies a supported level through the session and persists it', async () => {
     const applyModelOptions = vi.fn();
     const writeSettings = vi.fn();
     const host = createTestCommandHost({
-      session: { applyModelOptions },
+      session: { applyModelOptions, getModelEffortCapability: () => MEDIUM_DEFAULT },
       overrides: {
         getCommandHostAdapters: () => ({
           settings: { read: () => ({ theme: 'brief' }), write: writeSettings },
-          effort: {
-            getResolution: () => ({
-              requested: 'high',
-              effective: 'high',
-              source: 'model-default',
-              disposition: 'model-default',
-              modelDefault: 'high',
-            }),
-            apply: async (selection) => ({
-              requested: selection,
-              effective: selection === 'auto' ? 'high' : selection,
-              source: 'command',
-              disposition: selection === 'auto' ? 'model-default' : 'applied',
-              modelDefault: 'high',
-            }),
-          },
         }),
       },
     });
@@ -68,96 +81,76 @@ describe('/effort', () => {
 
     expect(result.success).toBe(true);
     expect(result.message).toBe('Effort: Low');
-    expect(result.data).toMatchObject({
-      effort: { requested: 'low', effective: 'low', source: 'command', disposition: 'applied' },
+    expect(result.data).toEqual({
+      effort: { selection: 'low', effective: 'low', disposition: 'exact' },
     });
-    expect(applyModelOptions).not.toHaveBeenCalled();
+    expect(applyModelOptions).toHaveBeenCalledWith({ effort: 'low' });
     expect(writeSettings).toHaveBeenCalledWith({ theme: 'brief', effort: 'low' });
   });
 
-  it('reports the current value without changing it when headless selection has no argument', async () => {
+  it('refuses a level the model does not support and names the supported ones', async () => {
     const applyModelOptions = vi.fn();
-    const host = createTestCommandHost({ session: { applyModelOptions } });
+    const host = createTestCommandHost({
+      session: { applyModelOptions, getModelEffortCapability: () => MEDIUM_DEFAULT },
+    });
 
-    const result = await executeEffortCommand(host, '');
+    const result = await executeEffortCommand(host, 'xhigh');
 
-    expect(result.success).toBe(true);
-    expect(result.message).toBe('Effort: High');
+    expect(result.success).toBe(false);
+    expect(result.message).toBe(
+      'This model supports these effort levels: auto, low, medium, high.',
+    );
     expect(applyModelOptions).not.toHaveBeenCalled();
   });
 
-  it('reports an unadapted auto selection without treating auto as a concrete effective tier', async () => {
+  it('follows a model switch: the choices are the new model\'s', async () => {
+    let capability = MEDIUM_DEFAULT;
+    const applyModelOptions = vi.fn();
     const host = createTestCommandHost({
-      session: { getModelEffort: () => 'auto' },
+      session: { applyModelOptions, getModelEffortCapability: () => capability },
     });
 
-    const result = await executeEffortCommand(host, '');
+    expect((await executeEffortCommand(host, 'xhigh')).success).toBe(false);
+    capability = WIDER_MODEL;
+    const result = await executeEffortCommand(host, 'xhigh');
 
-    expect(result.data).toMatchObject({
-      effort: { requested: 'auto', effective: 'high', disposition: 'model-default' },
-    });
+    expect(result.success).toBe(true);
+    expect(result.message).toBe('Effort: Extra high');
+    expect(applyModelOptions).toHaveBeenCalledWith({ effort: 'xhigh' });
   });
 
-  it('removes a persisted explicit value when auto is selected', async () => {
+  it('removes a persisted explicit value when auto is selected and keeps auto in the session', async () => {
+    const applyModelOptions = vi.fn();
     const writeSettings = vi.fn();
     const host = createTestCommandHost({
+      session: { applyModelOptions, getModelEffortCapability: () => MEDIUM_DEFAULT },
       overrides: {
         getCommandHostAdapters: () => ({
           settings: { read: () => ({ effort: 'low', theme: 'brief' }), write: writeSettings },
-          effort: {
-            getResolution: () => ({
-              requested: 'low',
-              effective: 'low',
-              source: 'settings',
-              disposition: 'applied',
-              modelDefault: 'high',
-            }),
-            apply: async () => ({
-              requested: 'auto',
-              effective: 'high',
-              source: 'command',
-              disposition: 'model-default',
-              modelDefault: 'high',
-            }),
-          },
         }),
       },
     });
 
-    await executeEffortCommand(host, 'auto');
-
-    expect(writeSettings).toHaveBeenCalledWith({ theme: 'brief' });
-  });
-
-  it('preserves auto in the session when no effort adapter is installed', async () => {
-    const applyModelOptions = vi.fn();
-    const host = createTestCommandHost({ session: { applyModelOptions } });
-
     const result = await executeEffortCommand(host, 'auto');
 
-    expect(result.success).toBe(true);
+    expect(result.message).toBe('Effort: Auto (Medium)');
     expect(applyModelOptions).toHaveBeenCalledWith({ effort: 'auto' });
+    expect(writeSettings).toHaveBeenCalledWith({ theme: 'brief' });
   });
 
   it('leaves the live value and settings unchanged when the picker is cancelled', async () => {
     const applyModelOptions = vi.fn();
     const writeSettings = vi.fn();
     const host = createTestCommandHost({
-      session: { applyModelOptions },
+      session: {
+        applyModelOptions,
+        getModelEffort: () => 'medium',
+        getModelEffortCapability: () => MEDIUM_DEFAULT,
+      },
       overrides: {
         getUserInteraction: () => ({ ask: async () => ({ type: 'cancelled' }) }),
         getCommandHostAdapters: () => ({
           settings: { read: () => ({ effort: 'medium' }), write: writeSettings },
-          effort: {
-            getResolution: () => ({
-              requested: 'medium',
-              effective: 'medium',
-              source: 'settings',
-              disposition: 'applied',
-              modelDefault: 'high',
-            }),
-            apply: vi.fn(),
-          },
         }),
       },
     });
@@ -169,35 +162,24 @@ describe('/effort', () => {
     expect(applyModelOptions).not.toHaveBeenCalled();
     expect(writeSettings).not.toHaveBeenCalled();
   });
+});
 
-  it('uses the full plain word for xhigh, not the internal id', async () => {
-    const host = createTestCommandHost({
-      overrides: {
-        getCommandHostAdapters: () => ({
-          settings: { read: () => ({}), write: vi.fn() },
-          effort: {
-            getResolution: () => ({
-              requested: 'auto',
-              effective: 'high',
-              source: 'model-default',
-              disposition: 'model-default',
-              modelDefault: 'high',
-            }),
-            apply: async (selection) => ({
-              requested: selection,
-              effective: selection === 'auto' ? 'high' : selection,
-              source: 'command',
-              disposition: 'applied',
-              modelDefault: 'high',
-            }),
-          },
-        }),
-      },
-    });
+describe('/effort command entry', () => {
+  it('lists the whole selection vocabulary, validated against the active model when it runs', () => {
+    const entry = createEffortCommandEntry();
 
-    const result = await executeEffortCommand(host, 'xhigh');
-
-    expect(result.success).toBe(true);
-    expect(result.message).toBe('Effort: Extra high');
+    expect(entry.argumentHint).toBe(
+      'auto | none | minimal | low | medium | high | xhigh | max',
+    );
+    expect(entry.subcommands?.map((subcommand) => subcommand.name)).toEqual([
+      'auto',
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ]);
   });
 });

@@ -56,7 +56,6 @@ export type {
 } from './host-context.js';
 export type {
   ICommandHostAdapters,
-  ICommandEffortAdapter,
   ICommandHandoffAdapter,
   ICommandWorkspaceAdapter,
   IWorkspaceMoveRequest,
@@ -95,14 +94,8 @@ export type {
   ILocalPeerSummary,
   TRemoteControlStatus,
 } from './host-adapters.js';
-export type {
-  IModelEffortInputs,
-  IModelEffortResolution,
-  TEffortDisposition,
-  TEffortSelection,
-  TEffortSource,
-} from '../effort/index.js';
-export { parseModelEffort, resolveModelEffort } from '../effort/index.js';
+export type { TEffortSelection } from '../effort/index.js';
+export { parseModelEffort } from '../effort/index.js';
 export type {
   IProviderCommandModuleOptions,
   IProviderConnectionHost,

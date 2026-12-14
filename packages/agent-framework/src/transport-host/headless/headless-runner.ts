@@ -3,6 +3,7 @@ import {
   effortData,
   formatEffortResolution,
   getSessionId,
+  readSessionEffort,
   writeGoalStoppedResult,
   writeJsonResult,
 } from './headless-output.js';
@@ -15,9 +16,8 @@ export {
   writeJsonResult,
 } from './headless-output.js';
 
-import type { IHeadlessOutput } from './headless-output.js';
+import type { IHeadlessOutput, TEffortReader } from './headless-output.js';
 import type { IHeadlessSession } from './headless-session.js';
-import type { IModelEffortResolution } from '../../effort/effort-resolution.js';
 import type { IProviderErrorGuidance } from '../../utils/error-humanizer.js';
 import type { IExecutionResult, IGoalEvent } from '@robota-sdk/agent-interface/session';
 import type { TOutputFormat } from './headless-output-format.js';
@@ -41,8 +41,8 @@ export interface IHeadlessRunnerOptions {
   /** Where results and diagnostics are written; the framework has no streams of its own. */
   output: IHeadlessOutput;
   outputFormat: TOutputFormat;
-  /** Optional startup resolution projected into ordinary print results. */
-  effortResolution?: IModelEffortResolution;
+  /** Report the session's effort with the result. */
+  reportEffort?: boolean;
   providerErrorGuidance?: IProviderErrorGuidance;
 }
 
@@ -50,13 +50,15 @@ export function createHeadlessRunner(options: IHeadlessRunnerOptions): {
   run: (prompt: string) => Promise<number>;
   runGoal: (objective: string, goalOptions?: IHeadlessGoalOptions) => Promise<number>;
 } {
-  const { session, output, outputFormat, effortResolution, providerErrorGuidance } = options;
+  const { session, output, outputFormat, reportEffort, providerErrorGuidance } = options;
+  const readEffort: TEffortReader | undefined =
+    reportEffort === true ? () => readSessionEffort(session) : undefined;
   return {
     run: (prompt: string): Promise<number> => {
       if (outputFormat === 'text')
-        return runTextFormat(output, session, prompt, effortResolution, providerErrorGuidance);
-      if (outputFormat === 'json') return runJsonFormat(output, session, prompt, effortResolution);
-      return runStreamJsonFormat(output, session, prompt, effortResolution);
+        return runTextFormat(output, session, prompt, readEffort, providerErrorGuidance);
+      if (outputFormat === 'json') return runJsonFormat(output, session, prompt, readEffort);
+      return runStreamJsonFormat(output, session, prompt, readEffort);
     },
     runGoal: (objective: string, goalOptions: IHeadlessGoalOptions = {}): Promise<number> =>
       runGoalFormat(
@@ -65,7 +67,7 @@ export function createHeadlessRunner(options: IHeadlessRunnerOptions): {
         objective,
         goalOptions,
         outputFormat,
-        effortResolution,
+        readEffort,
         providerErrorGuidance,
       ),
   };
@@ -82,7 +84,7 @@ function runGoalFormat(
   objective: string,
   goalOptions: IHeadlessGoalOptions,
   outputFormat: TOutputFormat,
-  effortResolution?: IModelEffortResolution,
+  readEffort?: TEffortReader,
   providerErrorGuidance?: IProviderErrorGuidance,
 ): Promise<number> {
   return new Promise<number>((resolve) => {
@@ -102,15 +104,7 @@ function runGoalFormat(
       resolve(1);
     };
     const onGoal = (event: IGoalEvent): void =>
-      writeGoalStoppedResult(
-        output,
-        session,
-        event,
-        outputFormat,
-        effortResolution,
-        cleanup,
-        resolve,
-      );
+      writeGoalStoppedResult(output, session, event, outputFormat, readEffort, cleanup, resolve);
 
     session.on('complete', onComplete);
     session.on('error', onError);
@@ -158,7 +152,7 @@ async function runTextFormat(
   output: IHeadlessOutput,
   session: IHeadlessSession,
   prompt: string,
-  effortResolution?: IModelEffortResolution,
+  readEffort?: TEffortReader,
   providerErrorGuidance?: IProviderErrorGuidance,
 ): Promise<number> {
   const latch = createExitCodeLatch();
@@ -171,17 +165,15 @@ async function runTextFormat(
     latch.finalize(0, () => {
       cleanup();
       output.stdout.write(result.response + '\n');
-      if (effortResolution !== undefined) {
-        output.stdout.write(formatEffortResolution(effortResolution) + '\n');
-      }
+      const effort = readEffort?.();
+      if (effort !== undefined) output.stdout.write(formatEffortResolution(effort) + '\n');
     });
   const onInterrupted = (result: IExecutionResult): void =>
     latch.finalize(0, () => {
       cleanup();
       if (result.response) output.stdout.write(result.response + '\n');
-      if (effortResolution !== undefined) {
-        output.stdout.write(formatEffortResolution(effortResolution) + '\n');
-      }
+      const effort = readEffort?.();
+      if (effort !== undefined) output.stdout.write(formatEffortResolution(effort) + '\n');
     });
   const onError = (error: Error): void =>
     latch.finalize(1, () => {
@@ -215,7 +207,7 @@ async function runJsonFormat(
   output: IHeadlessOutput,
   session: IHeadlessSession,
   prompt: string,
-  effortResolution?: IModelEffortResolution,
+  readEffort?: TEffortReader,
 ): Promise<number> {
   const latch = createExitCodeLatch();
   const cleanup = (): void => {
@@ -223,13 +215,7 @@ async function runJsonFormat(
     session.off('interrupted', onInterrupted);
     session.off('error', onError);
   };
-  const handlers = createJsonFormatHandlers(
-    output,
-    session,
-    effortResolution,
-    cleanup,
-    latch.finalize,
-  );
+  const handlers = createJsonFormatHandlers(output, session, readEffort, cleanup, latch.finalize);
   const { onComplete, onInterrupted, onError } = handlers;
 
   session.on('complete', onComplete);
@@ -264,7 +250,7 @@ async function runStreamJsonFormat(
   output: IHeadlessOutput,
   session: IHeadlessSession,
   prompt: string,
-  effortResolution?: IModelEffortResolution,
+  readEffort?: TEffortReader,
 ): Promise<number> {
   const latch = createExitCodeLatch();
   // subscribeStreamJsonEvents' terminal handlers each cleanup + write a single result then invoke this
@@ -275,7 +261,7 @@ async function runStreamJsonFormat(
     session,
     getSessionId,
     (sessionId, result, subtype, error) =>
-      writeJsonResult(output, sessionId, result, subtype, error, effortData(effortResolution)),
+      writeJsonResult(output, sessionId, result, subtype, error, effortData(readEffort?.())),
     settleFromEvent,
   );
 

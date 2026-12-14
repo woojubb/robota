@@ -21,7 +21,6 @@ import type { ICommandModule } from '../../command-api/command-module.js';
 import type { ICommandHostAdapters } from '../../command-api/host-adapters.js';
 import type { IOrgPolicy } from '../../command-api/org-policy/org-policy-types.js';
 import type { IOutputStylePrompt } from '../../context/output-style-prompt.js';
-import type { IModelEffortResolution } from '../../effort/effort-resolution.js';
 import type { InteractiveSession } from '../../interactive/interactive-session.js';
 import type { ILivePromptTracePort } from '../../interactive/interactive-session-live-prompt-trace.js';
 import type { IAutomaticMemoryConfig } from '../../memory/automatic-memory-types.js';
@@ -99,8 +98,8 @@ export interface IHeadlessInteractionChannelOptions {
   productSections?: ICreateSessionOptions['productSections'];
   /** Structured response policy, including JSON schema requests. */
   responseFormat?: ICreateSessionOptions['responseFormat'];
-  /** Startup source/effective metadata projected into headless results. */
-  effortResolution?: IModelEffortResolution;
+  /** Report the session's effort with the result. */
+  reportEffort?: boolean;
   permissionMode?: TPermissionMode;
   maxTurns?: number;
   sessionStore?: IInteractiveSessionStore;
@@ -185,7 +184,7 @@ export class HeadlessInteractionChannel {
       output: this.opts.output,
       outputFormat: this.opts.outputFormat,
       providerErrorGuidance: this.opts.providerErrorGuidance,
-      effortResolution: this.opts.effortResolution,
+      reportEffort: this.opts.reportEffort,
     });
     this.exitCode = await runner.run(prompt);
     await session.shutdown({ reason: 'prompt_input_exit', message: 'Headless transport complete' });
@@ -202,7 +201,7 @@ export class HeadlessInteractionChannel {
       output: this.opts.output,
       outputFormat: this.opts.outputFormat,
       providerErrorGuidance: this.opts.providerErrorGuidance,
-      effortResolution: this.opts.effortResolution,
+      reportEffort: this.opts.reportEffort,
     });
     this.exitCode = await runner.runGoal(objective, options);
     await session.shutdown({ reason: 'prompt_input_exit', message: 'Headless goal complete' });

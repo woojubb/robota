@@ -21,6 +21,7 @@ import type {
   IContextWindowState,
   IExecutionCapabilities,
   IHistoryEntry,
+  IModelEffortCapability,
   IToolSchema,
   TModelEffort,
   TModelEffortSelection,
@@ -207,6 +208,17 @@ export abstract class SessionBase {
       if (error instanceof Error && /disposed/i.test(error.message)) return 'auto';
       throw error;
     }
+  }
+
+  /**
+   * What the session's provider declares about effort for the active model, or undefined when the
+   * provider states nothing about it. Read from the provider instance at each call, so a model
+   * switch is followed with no state to update.
+   */
+  getModelEffortCapability(): IModelEffortCapability | undefined {
+    const provider = this.aiProvider;
+    if (isManagedRunProvider(provider)) return undefined;
+    return provider.effortTable?.()?.models[this.model];
   }
 
   /** Run an operation with a temporary effort override and restore it on every exit path. */
