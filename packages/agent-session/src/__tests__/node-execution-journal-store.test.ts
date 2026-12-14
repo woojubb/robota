@@ -352,7 +352,8 @@ describe('NodeExecutionJournalStore evidence, restart position and connection di
       join(baseDir, SESSION_JOURNALS_DIRECTORY, 's1', 'connections', 'conn-1'),
     );
     expect(statSync(directory).isDirectory()).toBe(true);
-    expect(statSync(directory).mode & 0o077).toBe(0);
+    // Windows has no POSIX permission bits to check.
+    if (process.platform !== 'win32') expect(statSync(directory).mode & 0o077).toBe(0);
     expect(journals.connectionDirectory({ sessionId: 's1', connectionId: 'conn-1' })).toBe(
       directory,
     );
