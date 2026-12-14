@@ -331,6 +331,9 @@ export async function createSession(
     ...(options.effort !== undefined ? { effort: options.effort } : {}),
     ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
     ...(options.maxOutputTokens !== undefined ? { maxOutputTokens: options.maxOutputTokens } : {}),
+    ...(options.contextMaxTokens !== undefined
+      ? { contextMaxTokens: options.contextMaxTokens }
+      : {}),
   });
   assembledSession = session;
   wireSessionDeps(session, agentToolDeps, backgroundProcessToolDeps, backgroundTaskManager);

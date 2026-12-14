@@ -67,6 +67,7 @@ function provider(
         ...(metadata !== undefined && { metadata }),
       };
     }),
+    modelLimits: () => ({ contextWindow: 200_000 }),
     generateResponse: async () => ({ content: '' }),
     supportsTools: () => false,
     validateConfig: () => true,
@@ -311,18 +312,34 @@ describe('AdvisorController', () => {
 
   it('declines when the conversation cannot fit the advisor window', async () => {
     const advisor = provider('vendor-a');
+    advisor.modelLimits = () => ({ contextWindow: 3_000 });
     const c = controller(advisor, {
-      resolveTarget: () => ({
-        provider: advisor,
-        model: 'tiny',
-        destination: MAIN,
-        contextWindow: 3_000,
-      }),
+      resolveTarget: () => ({ provider: advisor, model: 'tiny', destination: MAIN }),
     });
     const result = await c.consult(request({ systemPrompt: 'S'.repeat(40_000) }));
     expect(result).toMatchObject({ outcome: 'declined' });
     expect(result.text).toContain('declined (context too large)');
     expect(advisor.chat).not.toHaveBeenCalled();
+  });
+
+  it('declines by name before asking for consent when its target declares no window', async () => {
+    const advisor = provider('vendor-a');
+    delete advisor.modelLimits;
+    const ask = vi.fn();
+    const c = controller(advisor, {
+      resolveTarget: () => ({
+        provider: advisor,
+        model: 'silent-model',
+        destination: 'vendor-b@api.b.test',
+      }),
+    });
+    const result = await c.consult(request({ ask }));
+    expect(result).toMatchObject({ outcome: 'declined' });
+    expect(result.text).toContain('silent-model declares no context window');
+    expect(result.text).toContain('options.models');
+    expect(ask).not.toHaveBeenCalled();
+    expect(advisor.chat).not.toHaveBeenCalled();
+    expect(c.status().sessionCalls).toBe(0);
   });
 
   it('reads a context-length error from the provider as context too large', async () => {
@@ -367,13 +384,9 @@ describe('AdvisorController', () => {
 
   it('gives the slot back for a decline before anything was sent', async () => {
     const advisor = provider('vendor-a');
+    advisor.modelLimits = () => ({ contextWindow: 3_000 });
     const c = controller(advisor, {
-      resolveTarget: () => ({
-        provider: advisor,
-        model: 'tiny',
-        destination: MAIN,
-        contextWindow: 3_000,
-      }),
+      resolveTarget: () => ({ provider: advisor, model: 'tiny', destination: MAIN }),
     });
     for (const question of ['a', 'b', 'c']) {
       const result = await c.consult(request({ question, systemPrompt: 'S'.repeat(40_000) }));

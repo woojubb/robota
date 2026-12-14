@@ -77,6 +77,7 @@ export function buildSessionTrackers(
   options: ISessionOptions<TExecutionProvider>,
   provider: TExecutionProvider,
   model: string,
+  readContextWindow: () => number | undefined,
   sessionId: string,
   cwd: string,
   sideCall: TSideCall,
@@ -85,8 +86,7 @@ export function buildSessionTrackers(
   if (typeof options.autoCompactThreshold === 'number')
     requireCapability(provider, 'compaction', 'an automatic compaction threshold');
   const contextTracker = new ContextWindowTracker(
-    model,
-    options.contextMaxTokens,
+    readContextWindow,
     compacts ? options.autoCompactThreshold : false,
   );
   const compactionOrchestrator = new CompactionOrchestrator({
@@ -148,6 +148,10 @@ export function buildConversationAgent(
     // Surface-injected remediation wording for the core's hard-capacity notice.
     ...(options.contextCapacityHint !== undefined
       ? { contextCapacityHint: options.contextCapacityHint }
+      : {}),
+    // The same host budget the session's own tracker reads, so core plans against one number.
+    ...(options.contextMaxTokens !== undefined
+      ? { contextMaxTokens: options.contextMaxTokens }
       : {}),
   };
   return new ConversationAgent(agentConfig);

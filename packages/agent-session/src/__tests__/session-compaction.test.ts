@@ -118,6 +118,7 @@ function createSession(opts: Record<string, unknown> = {}): Session {
     systemMessage: 'test system',
     terminal: MOCK_TERMINAL,
     model: 'claude-sonnet-4-6',
+    contextMaxTokens: 200_000,
     ...opts,
   });
 }

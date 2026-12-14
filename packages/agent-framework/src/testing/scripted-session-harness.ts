@@ -150,6 +150,9 @@ export interface IScriptedSessionOptions {
   toolCallHandoff?: IToolCallHandoffPolicy;
 }
 
+/** The context budget the harness states for the session, since its scripted provider declares none. */
+const SCRIPTED_CONTEXT_WINDOW = 200_000;
+
 const COLLECTED_EVENTS: readonly TInteractiveEventName[] = [
   'text_delta',
   'tool_start',
@@ -245,6 +248,8 @@ export class ScriptedSessionHarness {
       host: createTestFrameworkHost(),
       cwd: this.cwd,
       provider,
+      // The scripted double declares no model's window, so the harness states the budget a host would.
+      contextMaxTokens: SCRIPTED_CONTEXT_WINDOW,
       ...(userSettingsPath !== undefined
         ? { userSettingsSources: [createNodeHostSettingsSource('user', userSettingsPath)] }
         : {}),

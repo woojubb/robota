@@ -54,7 +54,7 @@ it('retains every ordered receipt through repeated compaction independently of a
       cwd: '/tmp',
       model: 'test-model',
     }),
-    contextTracker: new ContextWindowTracker('test-model', 100000),
+    contextTracker: new ContextWindowTracker(() => 100000),
     hooks: undefined,
     hookTypeExecutors: [],
     onCompactCallback: undefined,

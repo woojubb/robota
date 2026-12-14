@@ -89,6 +89,7 @@ describe('versioned session-log replay (framework functional)', () => {
         host: testHost,
         cwd: root,
         provider: createScriptedProvider([{ text: 'CODEC_ROUNDTRIP_OK' }]).provider,
+        contextMaxTokens: 200_000,
         bare: true,
         permissionMode: 'bypassPermissions',
         sessionLogSink: { append: (_id, text) => lines.push(text) },

@@ -79,7 +79,7 @@ function runContext(agent: ConversationAgent, executor: IHookTypeExecutor, compa
   return {
     sessionId: 's', cwd: '/tmp', model: 'm', effort: 'high', agent,
     aiProvider: { name: 'p', chat: vi.fn(), supportsTools: () => true } as unknown as IAIProvider,
-    contextTracker: new ContextWindowTracker('m', undefined, false),
+    contextTracker: new ContextWindowTracker(() => undefined, false),
     hooks: hooksFor(['UserPromptSubmit', 'PreModelCall', 'PostModelCall', 'Stop', 'StopFailure']) as never,
     hookTypeExecutors: [executor], sessionStartStdout: '', log: vi.fn(), compact,
     persistSession: vi.fn(), getSessionStore: () => false, clearSessionStartStdout: vi.fn(),

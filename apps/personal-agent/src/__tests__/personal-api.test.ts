@@ -137,6 +137,42 @@ describe('the personal API behind the web UI', () => {
     expect((await api.get('nothing/here')).status).toBe(404);
   });
 
+  it('says in the settings when no context window is known, and the window once one is stated', async () => {
+    harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot() });
+    const silent = (await (await client(harness)).get('settings')).body;
+    expect(silent).not.toHaveProperty('contextWindow');
+    expect(silent.contextWindowNote).toContain('scripted-model');
+    expect(silent.contextWindowNote).toContain('options.models["scripted-model"].contextWindow');
+    await harness.close();
+
+    harness = await startHarness({
+      gui: true,
+      webRoot: createFixtureWebRoot(),
+      contextWindow: 128_000,
+    });
+    const stated = (await (await client(harness)).get('settings')).body;
+    expect(stated.contextWindow).toBe(128_000);
+    expect(stated).not.toHaveProperty('contextWindowNote');
+  });
+
+  it('keeps the operator’s stated model facts when the profile is saved from the form', async () => {
+    harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot() });
+    const stated = { models: { 'gpt-x': { contextWindow: 64_000 } } };
+    const saved = loadConfig(harness.stateDir).provider!;
+    saveConfig(harness.stateDir, {
+      ...loadConfig(harness.stateDir),
+      provider: { ...saved, options: stated },
+    });
+    const api = await client(harness);
+    const result = await api.send('PUT', 'settings/provider', {
+      type: 'openai',
+      model: 'gpt-x',
+      apiKeyEnv: 'SCRIPTED_KEY',
+    });
+    expect(result.status).toBe(200);
+    expect(loadConfig(harness.stateDir).provider?.options).toEqual(stated);
+  });
+
   it('shows and saves the model settings without ever handling the key', async () => {
     harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot() });
     const api = await client(harness);
