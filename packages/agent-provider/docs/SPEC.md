@@ -17,9 +17,8 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
   code or SDK.
 - The vendor SDKs (`openai`, `@anthropic-ai/sdk`, `@google/genai`) are optional peer dependencies: an application
   installs only the SDKs of the providers it imports. `./bytedance` uses a bespoke HTTP client and needs none.
-- The package declares `sideEffects: false`. The one import-time effect is deliberate and safe under that flag: a
-  Claude model module registers its models' context and output metadata with the core registry, and only the code
-  that uses those models imports it. Prices are never shared state: each adapter reads them from its own tables
+- The package declares `sideEffects: false`. Importing a module changes no shared state: a model's limits and prices are read from the
+  provider's own tables (or from the rows its profile states), never registered anywhere. Prices are never shared state: each adapter reads them from its own tables
   (or from the rows its profile states) and states its own call's cost only for the calls its own endpoint
   answered, so constructing a provider changes no price another instance sees. A vendor whose billing is not a fixed
   per-token rate carries no table.

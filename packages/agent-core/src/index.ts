@@ -382,20 +382,13 @@ export type {
   IContextTokenEstimateOptions,
   IMessageTokenUsage,
 } from './context/index.js';
-export type { IModelDefinition, IModelPrice, IModelRates } from './context/index.js';
+export type { IModelPrice, IModelRates } from './context/index.js';
 export {
   CONTEXT_ESTIMATE_CHARS_PER_TOKEN,
-  DEFAULT_CONTEXT_WINDOW,
-  DEFAULT_MAX_OUTPUT,
   estimateContextTokensFromMessages,
   estimateSerializedContextTokens,
   estimateToolSchemaTokens,
-  findModelDefinition,
-  getModelContextWindow,
-  getModelMaxOutput,
-  getModelName,
   formatTokenCount,
-  registerModelMetadata,
   readTokenUsageFromMessage,
   readTokenUsageFromMetadata,
   resolveContextWindow,

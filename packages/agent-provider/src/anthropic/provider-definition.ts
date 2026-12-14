@@ -4,7 +4,6 @@ import {
   readStatedModelsOption,
 } from '@robota-sdk/agent-core';
 
-import { registerClaudeModels } from './claude-models.js';
 import { ANTHROPIC_TABLES } from './models.js';
 import { AnthropicProvider } from './provider';
 
@@ -25,7 +24,6 @@ const ANTHROPIC_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLink
 ];
 
 export function createAnthropicProviderDefinition(): IProviderDefinition {
-  registerClaudeModels();
   return {
     type: 'anthropic',
     displayName: 'Anthropic',
