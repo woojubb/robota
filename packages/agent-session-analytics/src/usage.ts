@@ -76,7 +76,8 @@ function roundPercentage(part: number, whole: number): number {
  * Token/cost: usage snapshots with no `source` are attributed to the main thread; sources are grouped
  * by `<scope>:<id>` and sorted by total tokens descending with the top consumer surfaced. A snapshot is
  * read through the one decoder, so a malformed cost is an unknown one; a source's and the session's
- * cost fold each turn's cost, so the sum of the priced turns carries how many turns were unpriced.
+ * cost fold each turn's cost, so the total carries how many calls, and stored turns without a valid
+ * cost, were unpriced.
  *
  * Timeline: history is a chronological timeline where each turn ends with its `usage-summary` entry,
  * so the `span` entries that appear before a given usage-summary are the sub-turn spans of THAT turn.
