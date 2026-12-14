@@ -311,6 +311,68 @@ describe('NodeExecutionJournalStore', () => {
   });
 });
 
+describe('NodeExecutionJournalStore evidence, restart position and connection directory', () => {
+  it("stores a seal's evidence and returns it unread, after a reopen", async () => {
+    const evidence = { kind: 'opaque', nested: { list: [1, 'two', null, true] }, empty: {} };
+    const first = store().forSession('s1');
+    await first.append(request('a'));
+    await first.seal(EXECUTION, { reason: 'completed', evidence });
+    const reopened = store().forSession('s1');
+    expect((await reopened.sealOf(EXECUTION))?.evidence).toEqual(evidence);
+    await expect(
+      reopened.seal(EXECUTION, { reason: 'completed', evidence: { ...evidence, kind: 'other' } }),
+    ).rejects.toMatchObject({ code: 'sealed' });
+    await expect(
+      store()
+        .forSession('s2')
+        .seal('exec_2', { reason: 'completed', evidence: { when: new Date(0) } as never }),
+    ).rejects.toMatchObject({ code: 'invalid-identity' });
+  });
+
+  it('names one execution at a time and keeps the name across a reopen', async () => {
+    const position = store().forSession('s1').restartPosition;
+    expect(position.current()).toBeUndefined();
+    const asked: string[] = [];
+    expect(position.advanceIfNone('exec_a', () => void asked.push('writer'))).toBe(true);
+    expect(position.advanceIfNone('exec_b', () => void asked.push('writer'))).toBe(false);
+    expect(asked).toEqual(['writer']);
+    const reopened = store().forSession('s1').restartPosition;
+    expect(reopened.current()).toBe('exec_a');
+    expect(reopened.retireIfCurrent(() => undefined, 'exec_b')).toBe(false);
+    expect(reopened.retireIfCurrent(() => undefined, 'exec_a')).toBe(true);
+    expect(reopened.current()).toBeUndefined();
+    expect(reopened.advanceIfNone('exec_b', () => undefined)).toBe(true);
+    expect(store().forSession('s1').restartPosition.current()).toBe('exec_b');
+  });
+
+  it("keeps one connection's files in a private directory that goes with the session", async () => {
+    const journals = store();
+    const directory = journals.connectionDirectory({ sessionId: 's1', connectionId: 'conn-1' });
+    expect(directory).toBe(
+      join(baseDir, SESSION_JOURNALS_DIRECTORY, 's1', 'connections', 'conn-1'),
+    );
+    expect(statSync(directory).isDirectory()).toBe(true);
+    // Windows has no POSIX permission bits to check.
+    if (process.platform !== 'win32') expect(statSync(directory).mode & 0o077).toBe(0);
+    expect(journals.connectionDirectory({ sessionId: 's1', connectionId: 'conn-1' })).toBe(
+      directory,
+    );
+    writeFileSync(join(directory, 'state'), 'native files');
+    // A directory the journal does not own never makes an execution look unresolved.
+    expect(await journals.forSession('s1').unresolved()).toEqual([]);
+    expect(() =>
+      journals.connectionDirectory({ sessionId: 's1', connectionId: '../escape' }),
+    ).toThrow(/Invalid connection id/u);
+    expect(() =>
+      journals.connectionDirectory({ sessionId: '../s', connectionId: 'conn-1' }),
+    ).toThrow();
+
+    new NodeSessionStore(baseDir, { sealing: 'plain' }).delete('s1');
+    expect(existsSync(directory)).toBe(false);
+    expect(existsSync(join(baseDir, SESSION_JOURNALS_DIRECTORY, 's1'))).toBe(false);
+  });
+});
+
 function journalPathFor(sessionId: string): string {
   const directory = join(baseDir, SESSION_JOURNALS_DIRECTORY, sessionId);
   const name = Buffer.from(EXECUTION, 'utf8').toString('hex');

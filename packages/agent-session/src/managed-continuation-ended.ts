@@ -10,9 +10,34 @@ export type TContinuationEnded =
   | 'restart-unavailable';
 
 /** Why a saved native position could not carry the conversation on. */
-export type TRestartRefusal = { readonly reason: string };
+export type TRestartRefusal =
+  | 'no-position'
+  | 'unreadable'
+  | 'outcome'
+  | 'provider'
+  | 'provider-version'
+  | 'model'
+  | 'workspace'
+  | 'tools'
+  | 'conversation'
+  | 'journal'
+  | 'claims';
 
 const KEEP_WORKING = 'Start a new conversation to keep working.';
+
+const REFUSAL_TEXT: Record<TRestartRefusal, string> = {
+  'no-position': 'no restart position was saved for its last turn',
+  unreadable: 'the saved restart position is not valid',
+  outcome: 'the saved restart position does not match how its last turn ended',
+  provider: 'the native provider changed since the position was saved',
+  'provider-version': 'the native provider version changed since the position was saved',
+  model: 'the model changed since the position was saved',
+  workspace: 'the working directory changed since the position was saved',
+  tools: 'the tools changed since the position was saved',
+  conversation: 'the conversation changed since the position was saved',
+  journal: 'the execution journal does not match the saved restart position',
+  claims: 'the saved restart position does not match the saved reply',
+};
 
 function endedMessage(ended: TContinuationEnded, restart: TRestartRefusal | undefined): string {
   switch (ended) {
@@ -45,7 +70,7 @@ function endedMessage(ended: TContinuationEnded, restart: TRestartRefusal | unde
     case 'restart-unavailable':
       return (
         'No verified native restart position is available for this saved conversation' +
-        (restart === undefined ? '. ' : `: ${restart.reason}. `) +
+        (restart === undefined ? '. ' : `: ${REFUSAL_TEXT[restart]}. `) +
         KEEP_WORKING
       );
   }

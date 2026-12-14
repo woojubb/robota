@@ -5,6 +5,8 @@ import type {
   TExecutionJournalRecord,
 } from '@robota-sdk/agent-core';
 
+import { SESSION_OWNER_KIND, SESSION_OWNER_VERSION, sessionOwnerStamp } from './session-owner.js';
+
 interface ISessionJournalOwner {
   sessionId: string;
   cwd: string;
@@ -34,16 +36,12 @@ export function sessionExecutionJournal(
         record.checkpoint
       ) {
         const saved = structuredClone(record);
-        saved.checkpoint!.owner = {
-          kind: 'agent-session',
-          version: 1,
-          state: {
-            sessionId: owner.sessionId,
-            cwd,
-            peerTurn: owner.peerTurn,
-            executionId: record.executionId,
-          },
-        };
+        saved.checkpoint!.owner = sessionOwnerStamp({
+          sessionId: owner.sessionId,
+          cwd,
+          peerTurn: owner.peerTurn,
+          executionId: record.executionId,
+        });
         await journal.append(saved);
       } else await journal.append(record);
     },
@@ -77,8 +75,8 @@ export function sessionRecoveryJournal(
         const state = owner?.state;
         if (
           !owner ||
-          owner.kind !== 'agent-session' ||
-          owner.version !== 1 ||
+          owner.kind !== SESSION_OWNER_KIND ||
+          owner.version !== SESSION_OWNER_VERSION ||
           !state ||
           state.sessionId !== sessionId ||
           state.cwd !== scope ||

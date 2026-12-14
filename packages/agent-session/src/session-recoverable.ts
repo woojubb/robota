@@ -9,14 +9,14 @@ import type {
   IToolWaitRequest,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
-import type { IManagedRestartCheckpoint } from './execution-journal-store.js';
-import type { IManagedRestartHost } from './managed-restart-checkpoint.js';
+import type { ISessionJournalPort } from './execution-journal-store.js';
+import type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
 import type { ISessionRunOptions } from './session-types.js';
 import type { TSessionResumeOptions } from './session-resume.js';
 
 export interface ISessionRecoverableRunOptions extends ISessionRunOptions {
   executionJournal: IRecoverableExecutionJournal;
-  managedRestartHost?: IManagedRestartHost;
+  managedRestartHost?: ISessionJournalPort;
   /** Binds a proved managed prefix to this host's durable seal while the Session owns the turn. */
   sealManagedCheckpoint?: (checkpoint: IManagedRestartCheckpoint) => Promise<void>;
 }

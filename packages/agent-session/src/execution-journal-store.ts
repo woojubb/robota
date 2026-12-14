@@ -1,8 +1,4 @@
-import type {
-  IManagedConnectionBinding,
-  IManagedRestartPosition,
-  IRecoverableExecutionJournal,
-} from '@robota-sdk/agent-core';
+import type { IRecoverableExecutionJournal, TToolParameters } from '@robota-sdk/agent-core';
 
 /**
  * How a journaled execution ended. A host seals an execution once nothing will append to it again:
@@ -11,22 +7,6 @@ import type {
  */
 export type TExecutionSealReason = 'completed' | 'failed' | 'abandoned';
 
-export interface IManagedRestartCheckpoint {
-  readonly version: 2;
-  /** A verified failure or interruption has its own native boundary. */
-  readonly outcome?: 'settled-failure' | 'interrupted';
-  readonly executionId: string;
-  readonly cwd: string;
-  readonly provider: string;
-  readonly providerVersion: string;
-  readonly model: string;
-  readonly binding: IManagedConnectionBinding;
-  readonly position: IManagedRestartPosition;
-  readonly conversationDigest: string;
-  readonly toolDigest: string;
-  readonly journalDigest: string;
-}
-
 export interface IExecutionSeal {
   readonly reason: TExecutionSealReason;
   readonly sealedAt: string;
@@ -34,7 +14,8 @@ export interface IExecutionSeal {
   readonly note?: string;
   /** How many complete records the journal held when it was sealed. */
   readonly records: number;
-  readonly managedCheckpoint?: IManagedRestartCheckpoint;
+  /** Whatever the host sealed with the execution; stored and returned unread. */
+  readonly evidence?: TToolParameters;
 }
 
 export type TExecutionJournalStoreErrorCode =
@@ -72,24 +53,38 @@ export interface ISessionExecutionJournal extends IRecoverableExecutionJournal {
   unresolved(): Promise<readonly string[]>;
   /**
    * Refuse every further append and record how the execution ended. Sealing again with the same
-   * reason returns the first seal. A different reason or an attempt to change its committed
-   * managed checkpoint is refused.
+   * reason returns the first seal. A different reason or an attempt to change its evidence is
+   * refused. The journal stores `evidence` and returns it; it never reads it.
    */
   seal(
     executionId: string,
-    outcome: {
-      reason: TExecutionSealReason;
-      note?: string;
-      managedCheckpoint?: IManagedRestartCheckpoint;
-    },
+    outcome: { reason: TExecutionSealReason; note?: string; evidence?: TToolParameters },
   ): Promise<IExecutionSeal>;
   sealOf(executionId: string): Promise<IExecutionSeal | undefined>;
-  /** The host's restart fence, used while it owns the conversation's writer claim. */
-  readonly managedRestart?: {
-    checkpointOf(executionId: string): IExecutionSeal | undefined;
-    /** Retire the current position, optionally requiring an exact execution identity. */
-    revoke(assertWriter: () => void, expectedExecutionId?: string): boolean;
+  /**
+   * The one execution a restart may continue from. Every member answers synchronously, so a check
+   * and its write cannot interleave with another writer.
+   */
+  readonly restartPosition: {
+    /** The execution the position names, or undefined when it names none. */
+    current(): string | undefined;
+    /**
+     * Name `executionId` only when none is named; `assertWriter` runs between the read and the
+     * write. The write is durable before this returns. Returns whether it named the execution.
+     */
+    advanceIfNone(executionId: string, assertWriter: () => void): boolean;
+    /**
+     * Clear the position when it names `expected`, or whatever it names when `expected` is omitted.
+     * Same guarantee as `advanceIfNone`. Returns whether it cleared a position.
+     */
+    retireIfCurrent(assertWriter: () => void, expected?: string): boolean;
   };
+}
+
+/** A conversation's journal and the synchronous proof that this process still holds its writer claim. */
+export interface ISessionJournalPort {
+  readonly journal: ISessionExecutionJournal;
+  readonly assertWriter: () => void;
 }
 
 /** Durable journals kept beside the session records, one per session. */

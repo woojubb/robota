@@ -95,14 +95,83 @@ export async function commitManagedToolFrame(
     );
   }
   recoverToolBatch([...source, record], identity.executionId, identity.callId);
+  const walked = walkManagedExecution(source, identity.executionId);
+  const { route } = walked.read;
+  if (route && (route.providerId !== record.providerId || route.modelId !== record.modelId))
+    throw new ExecutionRecoveryError(
+      'EXECUTION_RECOVERY_CONFLICT',
+      'Managed assistant frames belong to different provider routes',
+    );
+  if (route && !isUniversalValueEqual(route.tools, record.tools))
+    throw new ExecutionRecoveryError(
+      'EXECUTION_RECOVERY_CONFLICT',
+      'Managed tool projection changed between assistant frames',
+    );
+  if (walked.preceding?.callId !== record.callId) {
+    walked.requireSettlement(record.checkpoint.messages);
+    if (walked.frameIds.has(record.response.id))
+      throw new ExecutionRecoveryError(
+        'EXECUTION_RECOVERY_CONFLICT',
+        'Managed assistant frame identity was reused',
+      );
+    if (record.response.toolCalls.some((call) => walked.nativeCallIds.has(call.id)))
+      throw new ExecutionRecoveryError(
+        'EXECUTION_RECOVERY_CONFLICT',
+        'Managed native call identity was reused',
+      );
+  }
+  await appendExecutionRecord(journal, record);
+  return structuredClone(record.response);
+}
+
+type TManagedFrameRecord = Extract<TExecutionJournalRecord, { kind: 'managed-frame' }>;
+
+/** What a managed execution's journal shows, read by the one walker every check goes through. */
+export interface IManagedExecutionRead {
+  /** The identities of the assistant frames, in journal order. */
+  readonly frameIds: readonly string[];
+  /** The actions that have a recorded result, in journal order. */
+  readonly actionIds: readonly string[];
+  /** What every frame was requested under; undefined when the execution holds no frame. */
+  readonly route?: {
+    readonly providerId: string;
+    readonly modelId: string;
+    readonly tools: readonly IToolSchema[];
+  };
+  /** The owner each frame's checkpoint carries, in frame order. Core records it and never reads it. */
+  readonly owners: readonly IExecutionRoundCheckpoint['owner'][];
+}
+
+interface IWalkedManagedExecution {
+  readonly read: IManagedExecutionRead;
+  readonly frameIds: ReadonlySet<string>;
+  readonly nativeCallIds: ReadonlySet<string>;
+  readonly preceding: TManagedFrameRecord | undefined;
+  /** The last frame's calls all have results and the conversation `nextMessages` carries them. */
+  requireSettlement(nextMessages: readonly TUniversalMessage[]): void;
+}
+
+/**
+ * Walk one execution's records: every record names the execution and sits under the frame that
+ * precedes it, every frame is requested under one provider route and tool projection, the frames
+ * and native calls are not reused, and each frame follows a fully settled predecessor.
+ */
+function walkManagedExecution(
+  source: readonly TExecutionJournalRecord[],
+  executionId: string,
+): IWalkedManagedExecution {
   const seen = new Set<string>();
   const nativeCallIds = new Set<string>();
   const frameIds = new Set<string>();
-  let preceding: Extract<TExecutionJournalRecord, { kind: 'managed-frame' }> | undefined;
+  const frameOrder: string[] = [];
+  const actionIds: string[] = [];
+  const owners: IExecutionRoundCheckpoint['owner'][] = [];
+  let preceding: TManagedFrameRecord | undefined;
+  let first: TManagedFrameRecord | undefined;
   let segment: TExecutionJournalRecord[] = [];
   const requireSettlement = (nextMessages: readonly TUniversalMessage[]): void => {
     if (!preceding) return;
-    const batch = recoverToolBatch(segment, identity.executionId, preceding.callId);
+    const batch = recoverToolBatch(segment, executionId, preceding.callId);
     if (batch.response.toolCalls?.some((call) => !batch.actions.get(call.id)?.result))
       throw new ExecutionRecoveryError(
         'EXECUTION_RECOVERY_REQUIRED',
@@ -111,17 +180,23 @@ export async function commitManagedToolFrame(
     assertManagedFrameHistory(batch, nextMessages);
   };
   for (const saved of source) {
+    if (saved.executionId !== executionId)
+      throw new ExecutionRecoveryError(
+        'EXECUTION_RECOVERY_INVALID',
+        'Managed execution records name another execution',
+      );
     if (seen.has(saved.recordId)) continue;
     seen.add(saved.recordId);
     if (saved.kind === 'managed-frame') {
-      recoverToolBatch([saved], identity.executionId, saved.callId);
+      recoverToolBatch([saved], executionId, saved.callId);
       requireSettlement(saved.checkpoint.messages);
-      if (saved.providerId !== record.providerId || saved.modelId !== record.modelId)
+      first ??= saved;
+      if (saved.providerId !== first.providerId || saved.modelId !== first.modelId)
         throw new ExecutionRecoveryError(
           'EXECUTION_RECOVERY_CONFLICT',
           'Managed assistant frames belong to different provider routes',
         );
-      if (!isUniversalValueEqual(saved.tools, record.tools))
+      if (!isUniversalValueEqual(saved.tools, first.tools))
         throw new ExecutionRecoveryError(
           'EXECUTION_RECOVERY_CONFLICT',
           'Managed tool projection changed between assistant frames',
@@ -132,6 +207,8 @@ export async function commitManagedToolFrame(
           'Managed assistant frame identity was reused',
         );
       frameIds.add(saved.response.id);
+      frameOrder.push(saved.response.id);
+      owners.push(saved.checkpoint.owner);
       for (const call of saved.response.toolCalls) {
         if (nativeCallIds.has(call.id))
           throw new ExecutionRecoveryError(
@@ -148,92 +225,38 @@ export async function commitManagedToolFrame(
           'EXECUTION_RECOVERY_INVALID',
           'Managed assistant frame crossed another invocation',
         );
+      if (saved.kind === 'tool-result') actionIds.push(saved.actionId);
       segment.push(saved);
     }
   }
-  if (preceding?.callId !== record.callId) {
-    requireSettlement(record.checkpoint.messages);
-    if (frameIds.has(record.response.id))
-      throw new ExecutionRecoveryError(
-        'EXECUTION_RECOVERY_CONFLICT',
-        'Managed assistant frame identity was reused',
-      );
-    if (record.response.toolCalls.some((call) => nativeCallIds.has(call.id)))
-      throw new ExecutionRecoveryError(
-        'EXECUTION_RECOVERY_CONFLICT',
-        'Managed native call identity was reused',
-      );
-  }
-  await appendExecutionRecord(journal, record);
-  return structuredClone(record.response);
+  return {
+    read: {
+      frameIds: frameOrder,
+      actionIds,
+      ...(first === undefined
+        ? {}
+        : { route: { providerId: first.providerId, modelId: first.modelId, tools: first.tools } }),
+      owners,
+    },
+    frameIds,
+    nativeCallIds,
+    preceding,
+    requireSettlement,
+  };
 }
 
-/** Verify a managed turn's acknowledged actions against the saved final conversation. */
-export function assertSettledManagedExecution(
+/**
+ * What a managed turn's journal shows. With `settledBy`, the conversation up to but not including
+ * the turn's reply, every call of the last frame must also have its result and the conversation must
+ * carry them exactly. Which owner stamps and which route are acceptable is the caller's to judge from
+ * what is returned.
+ */
+export function readManagedExecution(
   records: readonly TExecutionJournalRecord[],
-  input: {
-    executionId: string;
-    sessionId: string;
-    cwd: string;
-    provider: string;
-    model: string;
-    history: readonly TUniversalMessage[];
-    tools: readonly IToolSchema[];
-    settledActions: readonly string[];
-    frameIds: readonly string[];
-  },
-): void {
+  input: { readonly executionId: string; readonly settledBy?: readonly TUniversalMessage[] },
+): IManagedExecutionRead {
   assertRawJournalPolicyRecords(records);
-  let segment: TExecutionJournalRecord[] = [];
-  const actions: string[] = [];
-  const frames: string[] = [];
-  const conflict = () =>
-    new ExecutionRecoveryError(
-      'EXECUTION_RECOVERY_CONFLICT',
-      'Managed restart checkpoint does not match the settled execution',
-    );
-  const checkSettlement = (history: readonly TUniversalMessage[]): void => {
-    const first = segment[0];
-    if (first?.kind !== 'managed-frame') return;
-    const batch = recoverToolBatch(segment, input.executionId, first.callId);
-    if (first.response.toolCalls.some((call) => !batch.actions.get(call.id)?.result))
-      throw conflict();
-    assertManagedFrameHistory(batch, history);
-  };
-  for (const record of records) {
-    if (record.executionId !== input.executionId) throw conflict();
-    if (record.kind === 'managed-frame') {
-      checkSettlement(record.checkpoint.messages);
-      const owner = record.checkpoint.owner;
-      if (
-        owner?.kind !== 'agent-session' ||
-        owner.version !== 1 ||
-        owner.state.sessionId !== input.sessionId ||
-        owner.state.cwd !== input.cwd ||
-        owner.state.executionId !== input.executionId ||
-        record.providerId !== input.provider ||
-        record.modelId !== input.model ||
-        !isUniversalValueEqual(record.tools, input.tools)
-      )
-        throw conflict();
-      frames.push(record.response.id);
-      segment = [record];
-    } else {
-      const first = segment[0];
-      if (
-        first?.kind !== 'managed-frame' ||
-        !('parentCallId' in record) ||
-        record.parentCallId !== first.callId
-      )
-        throw conflict();
-      if (record.kind === 'tool-result') actions.push(record.actionId);
-      segment.push(record);
-    }
-  }
-  checkSettlement(input.history.slice(0, -1));
-  if (
-    !isUniversalValueEqual(actions, input.settledActions) ||
-    !isUniversalValueEqual(frames, input.frameIds)
-  )
-    throw conflict();
+  const walked = walkManagedExecution(records, input.executionId);
+  if (input.settledBy) walked.requireSettlement(input.settledBy);
+  return structuredClone(walked.read);
 }
