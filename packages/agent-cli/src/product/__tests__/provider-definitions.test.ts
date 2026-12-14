@@ -14,7 +14,9 @@ import { parseCliArgs } from '../../utils/cli-args.js';
 import { buildCommandSetup } from '../../startup/command-setup.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { readCliProviderSettings } from '../../startup/provider-startup.js';
+import { createNativeRuntimeProviderDefinition } from '@robota-sdk/agent-provider-native-runtime';
 import { nativeRuntimeProviderAdditions } from '../native-runtime-additions.js';
+import type { IProviderAdditions } from '../provider-additions.js';
 import {
   modelStepProviderDefinitions,
   productProviderDefinitions,
@@ -231,54 +233,30 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     }
   });
 
-  it('keeps the dedicated fixture credential out of generic provider resolution after settings merge', () => {
-    const folder = join(cwd, 'fixture-environment');
-    mkdirSync(folder);
-    const endpoint = 'http://127.0.0.1:4100/';
-    const runtime = createTestProductRuntime('test-product', {
-      HOME: folder,
-      NATIVE_RUNTIME_ROOT: '/fixture/runtime',
-      NATIVE_RUNTIME_LOOPBACK_ENDPOINT: endpoint,
-      NATIVE_RUNTIME_LOOPBACK_TOKEN: 'synthetic-private-value',
-    });
-    const initial = join(folder, 'initial.json');
-    const override = join(folder, 'override.json');
-    writeFileSync(initial, JSON.stringify({
-      currentProvider: 'fixture',
-      providers: {
-        fixture: {
-          type: 'native-runtime',
-          model: 'fixture-model',
-          baseURL: endpoint,
-          apiKey: '$ENV:NATIVE_RUNTIME_LOOPBACK_TOKEN',
-        },
-      },
-    }));
-    writeFileSync(override, JSON.stringify({ providers: { fixture: { type: 'openai' } } }));
-    const nativeSource = createNodeHostSettingsSource('user', initial);
-    const sources = [nativeSource, createNodeHostSettingsSource('user', override)];
-    const definitions = startProviderDefinitions(
-      { providerAdditions: nativeRuntimeProviderAdditions },
-      runtime,
+  it('applies the product web-search default to an entry-built native definition without marking the set caller-supplied', () => {
+    const entryAdditions: IProviderAdditions = {
+      definitions: () => [
+        createNativeRuntimeProviderDefinition({
+          nativeRoot: undefined,
+          refusalHints: { missingRoot: 'pass the entry flag' },
+        }),
+      ],
+    };
+    const productRuntime = createTestProductRuntime('test-product', { HOME: cwd });
+    const setup = buildCommandSetup(
+      cwd,
+      { noUpdateCheck: true } as unknown as IParsedCliArgs,
+      { productRuntime, providerAdditions: entryAdditions },
+      '0.0.0-test',
     );
-
-    const config = readCliProviderSettings(runtime, sources, definitions);
-    expect(config).toMatchObject({
-      name: 'openai',
-      apiKeyEnv: 'NATIVE_RUNTIME_LOOPBACK_TOKEN',
-      apiKey: undefined,
-    });
-    expect(runtime.environment).not.toHaveProperty('NATIVE_RUNTIME_LOOPBACK_TOKEN');
-    expect(runtime.environment).not.toHaveProperty('NATIVE_RUNTIME_LOOPBACK_ENDPOINT');
-
-    const native = definitions.find(({ type }) => type === 'native-runtime');
-    expect(native).toBeDefined();
-    const nativeConfig = readCliProviderSettings(runtime, [nativeSource], definitions);
+    expect(setup.callerSuppliedProviderDefinitions).toBe(false);
+    expect(webSearchEnabled(modelStepProviderDefinitions(setup.providerDefinitions), ANTHROPIC)).toBe(true);
+    const native = setup.providerDefinitions.find(({ type }) => type === 'native-runtime');
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     try {
-      expect(() => native?.createProvider(nativeConfig)).toThrow(
-        'reserved for the owner-local native fixture',
-      );
+      expect(() =>
+        native?.createProvider({ name: 'native-runtime', model: 'm', apiKeyEnv: 'NATIVE_TEST_TOKEN' }),
+      ).toThrow('no native runtime install root is configured; pass the entry flag');
     } finally {
       platform.mockRestore();
     }

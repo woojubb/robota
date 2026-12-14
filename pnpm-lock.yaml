@@ -2021,9 +2021,6 @@ importers:
       '@robota-sdk/agent-core':
         specifier: npm:@robota-sdk/agent-core@3.3.6
         version: 3.3.6
-      '@robota-sdk/agent-provider':
-        specifier: npm:@robota-sdk/agent-provider@3.3.7
-        version: 3.3.7(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7))
     devDependencies:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.2

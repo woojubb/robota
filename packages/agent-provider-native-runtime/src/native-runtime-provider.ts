@@ -16,7 +16,7 @@ import {
   type INativeLaunch,
   type TNativeNetwork,
 } from './native-process.js';
-import { loadNativeRuntime, type INativeRuntime } from './native-root.js';
+import { loadNativeRuntime, type INativeRuntime, type IRefusalHints } from './native-root.js';
 import {
   prepareNativeTranscript,
   type INativeRestartInput,
@@ -31,7 +31,11 @@ import type { INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js
 /** What the provider needs from the outside world; replaced only by unit tests. */
 export interface INativeRuntimeDependencies {
   /** Verify the install root and load the SDK slice and executable from it. */
-  loadRuntime(provider: string, root: string | undefined): Promise<INativeRuntime>;
+  loadRuntime(
+    provider: string,
+    root: string | undefined,
+    hints?: IRefusalHints,
+  ): Promise<INativeRuntime>;
   createLauncher(launch: INativeLaunch): (options: INativeSpawnOptions) => INativeSpawnedProcess;
   /** How long a cancelled turn has to stop before the host checks for outstanding work. */
   interruptGraceMs?: number;
@@ -53,6 +57,8 @@ export interface INativeRuntimeProviderOptions {
   /** The directory each native process gets its own scratch directory under. */
   readonly scratchRoot?: string;
   readonly restartStorage?: INativeRestartStorage;
+  /** The entry's words appended to the refusals for a missing or uninstalled root. */
+  readonly refusalHints?: IRefusalHints;
   /** The stable host reference, as distinct from the resolved credential. */
   readonly credentialReference?: readonly string[];
   /** Native diagnostics; never forwarded anywhere by this provider. */
@@ -257,7 +263,11 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     const destination = this.#destination;
     const mapping = createToolNameMapping(provider, input.tools);
     host.signal.throwIfAborted();
-    const runtime = await this.#dependencies.loadRuntime(provider, this.#options.nativeRoot);
+    const runtime = await this.#dependencies.loadRuntime(
+      provider,
+      this.#options.nativeRoot,
+      this.#options.refusalHints,
+    );
     host.signal.throwIfAborted();
     this.#makeRoom();
     const storage = this.#options.restartStorage;

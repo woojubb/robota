@@ -4,10 +4,7 @@ import { createWorkspaceProjectMutation, ProviderConfigError } from '@robota-sdk
 import { supportsWorkspaceProjectMutation } from '@robota-sdk/agent-framework/node';
 
 import { runInitCommand, type IInitCommandOptions } from '../init/init-command.js';
-import {
-  assertSelectedNativeRuntimeInstalled,
-  startProviderDefinitions,
-} from '../product/provider-definitions.js';
+import { startProviderDefinitions } from '../product/provider-definitions.js';
 import {
   ensureConfig,
   handleProviderConfigurationArgs,
@@ -112,12 +109,6 @@ export async function routeProjectSetup(
   if (await routeProjectSetupCommand(options)) return { handled: true };
   try {
     const settingsAccess = providerSettingsAccess(options);
-    if (args.sessionLog === undefined)
-      assertSelectedNativeRuntimeInstalled(
-        args.provider,
-        providerDefinitions,
-        settingsAccess.settingsSources,
-      );
     await ensureConfig(
       cwd,
       args,

@@ -15,6 +15,14 @@ import { refusal } from './refusal.js';
 
 import type { IToolServerModule, TNativeQuery } from './native-sdk.js';
 
+/** An entry's own words for how to fix a refusal; the library states only the fact. */
+export interface IRefusalHints {
+  /** How to name an install root when none is configured. */
+  readonly missingRoot?: string;
+  /** How to install the runtime into `root`. */
+  readonly notInstalled?: (root: string) => string;
+}
+
 /** The command that installs the pinned native runtime into an owner-local root. */
 export const INSTALL_COMMAND =
   'pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root <dir>';
@@ -76,10 +84,19 @@ export function assertOwnerOnlyDirectory(provider: string, root: string): void {
   if ((stat.mode & 0o022) !== 0) throw refusal(provider, `${root} is writable by other users`);
 }
 
-function notInstalled(provider: string, root: string, reason: string): Error {
+function withHint(fact: string, hint: string | undefined): string {
+  return hint === undefined ? fact : `${fact}; ${hint}`;
+}
+
+function notInstalled(
+  provider: string,
+  root: string,
+  reason: string,
+  hints?: IRefusalHints,
+): Error {
   return refusal(
     provider,
-    `the native runtime root ${root} ${reason}; install it with \`${INSTALL_COMMAND.replace('<dir>', root)}\``,
+    withHint(`the native runtime root ${root} ${reason}`, hints?.notInstalled?.(root)),
   );
 }
 
@@ -88,13 +105,13 @@ function notInstalled(provider: string, root: string, reason: string): Error {
  * manifest, lockfile and bridge, and the installed record of each pinned package carrying the
  * committed version and registry integrity. Returns the root's real path.
  */
-export function verifyInstallRoot(provider: string, root: string): string {
-  if (!isAbsolute(root)) throw notInstalled(provider, root, 'is not an absolute path');
+export function verifyInstallRoot(provider: string, root: string, hints?: IRefusalHints): string {
+  if (!isAbsolute(root)) throw notInstalled(provider, root, 'is not an absolute path', hints);
   let real: string;
   try {
     real = realpathSync(root);
   } catch {
-    throw notInstalled(provider, root, 'does not exist');
+    throw notInstalled(provider, root, 'does not exist', hints);
   }
   assertOwnerOnlyDirectory(provider, real);
   try {
@@ -118,7 +135,7 @@ export function verifyInstallRoot(provider: string, root: string): string {
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw notInstalled(provider, root, /ENOENT/u.test(reason) ? 'is not installed' : reason);
+    throw notInstalled(provider, root, /ENOENT/u.test(reason) ? 'is not installed' : reason, hints);
   }
   return real;
 }
@@ -132,31 +149,33 @@ const loaded = new Map<string, Promise<INativeRuntime>>();
 export function loadNativeRuntime(
   provider: string,
   root: string | undefined,
+  hints?: IRefusalHints,
 ): Promise<INativeRuntime> {
   if (root === undefined || root.length === 0)
     return Promise.reject(
-      refusal(
-        provider,
-        `no native runtime root is configured; create one with \`${INSTALL_COMMAND}\``,
-      ),
+      refusal(provider, withHint('no native runtime root is configured', hints?.missingRoot)),
     );
   const cached = loaded.get(root);
   if (cached) return cached;
-  const pending = load(provider, root);
+  const pending = load(provider, root, hints);
   loaded.set(root, pending);
   pending.catch(() => loaded.delete(root));
   return pending;
 }
 
-async function load(provider: string, root: string): Promise<INativeRuntime> {
-  const real = verifyInstallRoot(provider, root);
+async function load(
+  provider: string,
+  root: string,
+  hints?: IRefusalHints,
+): Promise<INativeRuntime> {
+  const real = verifyInstallRoot(provider, root, hints);
   const executable = await resolvePinnedExecutable(provider, real);
   let module: Record<string, unknown>;
   try {
     // eslint-disable-next-line no-restricted-syntax -- the SDK lives outside the workspace by design and exists only on the owner's machine.
     module = (await import(pathToFileURL(join(real, BRIDGE_FILE)).href)) as Record<string, unknown>;
   } catch (error) {
-    throw notInstalled(provider, root, `cannot be loaded (${(error as Error).message})`);
+    throw notInstalled(provider, root, `cannot be loaded (${(error as Error).message})`, hints);
   }
   const { query, McpServer, CallToolRequestSchema, ListToolsRequestSchema } = module;
   if (

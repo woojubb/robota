@@ -104,17 +104,17 @@ describe('provider credential variables', () => {
     expect(environment).toEqual({ PATH: '/bin' });
   });
 
-  it('keeps the private fixture inputs out of commands without any provider reference', () => {
-    const snapshot = {
-      NATIVE_RUNTIME_LOOPBACK_TOKEN: 'synthetic-private-value',
-      NATIVE_RUNTIME_LOOPBACK_ENDPOINT: 'http://127.0.0.1:4100/',
-      PATH: '/bin',
+  it('treats a variable that carried a former fixture name as an ordinary variable', () => {
+    const named = {
+      NATIVE_RUNTIME_LOOPBACK_TOKEN: 'ordinary',
+      NATIVE_RUNTIME_LOOPBACK_ENDPOINT: 'e',
     };
-    const live = { ...snapshot };
-    const sources = [userSource({ commandEnvAllow: ['NATIVE_RUNTIME_LOOPBACK_TOKEN'] })];
-    expect(commandEnvironment(snapshot)).toEqual({ PATH: '/bin' });
-    withholdProviderCredentials(sources, [], live);
-    expect(live).toEqual({ PATH: '/bin' });
+    const runtime = createTestProductRuntime('test-product', { HOME: '/home/ordinary', ...named });
+    expect(runtime.environment).toMatchObject(named);
+    expect(commandEnvironment({ ...named, PATH: '/bin' })).toEqual({ ...named, PATH: '/bin' });
+    const live = { ...named, PATH: '/bin' };
+    expect(withholdProviderCredentials([userSource({})], [], live)).toEqual([]);
+    expect(live).toEqual({ ...named, PATH: '/bin' });
   });
 
   it('denies a command started from the startup snapshot what it withheld', () => {
