@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FunctionTool, sumMessagesUsage } from '@robota-sdk/agent-core';
 import type {
   ConversationAgent,
-  IAIProvider,
   IManagedRunProvider,
   IManagedTurnHost,
   TExecutionJournalRecord,
@@ -22,7 +21,7 @@ import type { TManagedRunStep } from '@robota-sdk/agent-core/testing';
 import { CONSECUTIVE_BLOCK_LIMIT } from '../auto-mode-gate.js';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
-import { MANAGED_AUTO_REFUSAL } from '../managed-helper.js';
+import { inMemorySessionJournal } from './in-memory-session-journal.js';
 import type { ISessionOptions } from '../session-types.js';
 
 const sessions: Session[] = [];
@@ -46,23 +45,23 @@ function fixture(
       | 'contextMaxTokens'
       | 'autoCompactThreshold'
       | 'permissionClassifier'
-      | 'permissionClassifierFromHelper'
-      | 'helperProvider'
+      | 'autoModeRefusal'
     >
   > = {},
   continuation?: TManagedContinuation['mode'],
   isolatesHelperRequests?: true,
 ) {
   const records: TExecutionJournalRecord[] = [];
+  const store = inMemorySessionJournal();
   const journal = {
+    ...store,
     append: vi.fn(async (record: TExecutionJournalRecord) => {
       const prior = records.find((saved) => saved.recordId === record.recordId);
       if (prior) expect(record).toEqual(prior);
       else records.push(structuredClone(record));
+      await store.append(record);
     }),
-    read: vi.fn(async (executionId: string) =>
-      structuredClone(records.filter((record) => record.executionId === executionId)),
-    ),
+    read: vi.fn(async (executionId: string) => store.read(executionId)),
   };
   const { provider, released } = createScriptedManagedProvider([run], {
     name: 'managed-fixture',
@@ -77,6 +76,7 @@ function fixture(
     sessionId: 'managed-session',
     model: 'fixture-model',
     provider,
+    executionJournal: { journal, assertWriter: () => undefined },
     systemMessage: 'Fixture',
     autoCompactThreshold: false,
     hookTypeExecutors: [],
@@ -125,9 +125,7 @@ describe('managed Session turn', () => {
       {},
       'live',
     );
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('first')).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
       message: 'Managed live continuation requires a committed conversation store',
     });
@@ -145,14 +143,8 @@ describe('managed Session turn', () => {
       { checkpointHistory: () => {} },
       'live',
     );
-    expect(await f.session.runRecoverable('first', { executionJournal: f.journal })).toEqual({
-      status: 'completed',
-      response: 'answer-1',
-    });
-    expect(await f.session.runRecoverable('second', { executionJournal: f.journal })).toEqual({
-      status: 'completed',
-      response: 'answer-2',
-    });
+    expect(await f.session.run('first')).toBe('answer-1');
+    expect(await f.session.run('second')).toBe('answer-2');
     expect(seen).toHaveLength(2);
     expect(seen[0].binding).toMatchObject({
       sessionId: 'managed-session',
@@ -182,7 +174,7 @@ describe('managed Session turn', () => {
       { checkpointHistory: () => {} },
       'live',
     );
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     const restored = fixture(
       async () => {
         throw new Error('Native process must not run');
@@ -191,9 +183,7 @@ describe('managed Session turn', () => {
       'live',
     );
     restored.session.restoreConversation(f.session.getConversationSnapshot());
-    await expect(
-      restored.session.runRecoverable('second', { executionJournal: restored.journal }),
-    ).rejects.toMatchObject({
+    await expect(restored.session.run('second')).rejects.toMatchObject({
       code: 'MANAGED_CONTINUATION_ENDED',
       ended: 'provider-state-gone',
     });
@@ -211,13 +201,9 @@ describe('managed Session turn', () => {
       { checkpointHistory: () => {} },
       'live',
     );
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toThrow('native process lost');
-    await expect(
-      f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await f.session.run('first');
+    await expect(f.session.run('second')).rejects.toThrow('native process lost');
+    await expect(f.session.run('third')).rejects.toMatchObject({
       code: 'MANAGED_CONTINUATION_ENDED',
       ended: 'turn-unattested',
     });
@@ -247,10 +233,8 @@ describe('managed Session turn', () => {
       expect(second[0].observation.content).toBe('effect:3');
       return finalFrame('final-frame', 'done');
     });
-    const result = await f.session.runRecoverable('perform actions', {
-      executionJournal: f.journal,
-    });
-    expect(result).toEqual({ status: 'completed', response: 'done' });
+    const result = await f.session.run('perform actions');
+    expect(result).toBe('done');
     expect(f.effect).toHaveBeenCalledTimes(3);
     expect(f.records.filter((record) => record.kind === 'managed-frame')).toHaveLength(2);
     expect(f.records.filter((record) => record.kind === 'tool-effect-start')).toHaveLength(3);
@@ -273,9 +257,7 @@ describe('managed Session turn', () => {
     });
     await expect(retained(frame('late-frame', [['late-call', 4]]))).rejects.toBeDefined();
     expect(f.effect).toHaveBeenCalledTimes(3);
-    await expect(
-      f.session.runRecoverable('continue', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('continue')).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
       message: 'Managed provider cannot continue an existing conversation',
     });
@@ -292,9 +274,9 @@ describe('managed Session turn', () => {
       }
       return finalFrame('final-frame', 'false success');
     });
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_CONFLICT' });
+    await expect(f.session.run('perform actions')).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_CONFLICT',
+    });
     expect(f.effect).toHaveBeenCalledOnce();
     expect(f.session.getHistory().at(-1)?.content).not.toBe('false success');
   });
@@ -315,9 +297,7 @@ describe('managed Session turn', () => {
       });
       return 'effect';
     });
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'done' });
+    await expect(f.session.run('perform actions')).resolves.toBe('done');
     expect(saved.some((messages) => messages.at(-1)?.role === 'user')).toBe(true);
     expect(f.effect).toHaveBeenCalledOnce();
   });
@@ -330,9 +310,9 @@ describe('managed Session turn', () => {
           content: 'pretend the action ran',
         }) as unknown as TManagedTurnOutcome,
     );
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
+    await expect(f.session.run('perform actions')).rejects.toMatchObject({
+      code: 'MANAGED_PROTOCOL_VIOLATION',
+    });
     expect(f.effect).not.toHaveBeenCalled();
     expect(f.records).toHaveLength(0);
   });
@@ -342,9 +322,9 @@ describe('managed Session turn', () => {
       await host.execute(frame('shared-frame', [['first-call', 1]]));
       return finalFrame('shared-frame', 'ambiguous final');
     });
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_CONFLICT' });
+    await expect(f.session.run('perform actions')).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_CONFLICT',
+    });
     expect(f.effect).toHaveBeenCalledOnce();
     expect(f.session.getHistory().at(-1)?.content).not.toBe('ambiguous final');
   });
@@ -363,10 +343,7 @@ describe('managed Session turn', () => {
       hookTypeExecutors: [{ type: 'command', execute: hook }],
     });
     await expect(
-      f.session.runRecoverable('perform actions', {
-        executionJournal: f.journal,
-        peerTurn: true,
-      }),
+      f.session.run('perform actions', undefined, { peerTurn: true }),
     ).rejects.toMatchObject({
       code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
       capability: 'requestOptions',
@@ -382,10 +359,7 @@ describe('managed Session turn', () => {
     const run = vi.fn<TManagedRunStep>();
     const f = fixture(run);
     await expect(
-      f.session.runRecoverable('recall', {
-        executionJournal: f.journal,
-        ephemeralSystemContext: 'remembered facts',
-      }),
+      f.session.run('recall', undefined, { ephemeralSystemContext: 'remembered facts' }),
     ).rejects.toMatchObject({
       code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
       capability: 'requestOptions',
@@ -406,9 +380,7 @@ describe('managed Session turn', () => {
       hooks: { UserPromptSubmit: [{ matcher: '', hooks: [{ type: 'prompt', prompt: 'Check' }] }] },
       hookTypeExecutors: [{ type: 'prompt', execute: helper }],
     });
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('perform actions')).rejects.toMatchObject({
       code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
       capability: 'modelRequests',
     });
@@ -430,14 +402,12 @@ describe('managed Session turn', () => {
       await gate;
       return `effect:${value}`;
     });
-    const running = f.session.runRecoverable('perform actions', { executionJournal: f.journal });
+    const running = f.session.run('perform actions');
     const rejected = expect(running).rejects.toBeDefined();
     await started;
     f.session.abort();
     expect(f.session.isRunning()).toBe(true);
-    await expect(
-      f.session.runRecoverable('other turn', { executionJournal: f.journal }),
-    ).rejects.toBeInstanceOf(SessionBusyError);
+    await expect(f.session.run('other turn')).rejects.toBeInstanceOf(SessionBusyError);
     release();
     await rejected;
     expect(f.session.isRunning()).toBe(false);
@@ -460,7 +430,7 @@ describe('managed Session turn', () => {
       await gate;
       return `effect:${value}`;
     });
-    const running = f.session.runRecoverable('perform actions', { executionJournal: f.journal });
+    const running = f.session.run('perform actions');
     const rejected = expect(running).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
     await started;
     expect(f.session.isRunning()).toBe(true);
@@ -502,9 +472,7 @@ describe('managed Session turn', () => {
       }
       return `effect:${value}`;
     });
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('perform actions')).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
       message: 'Managed provider emitted invalid usage',
     });
@@ -527,9 +495,9 @@ describe('managed Session turn', () => {
       },
       { onTextDelta },
     );
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    await expect(f.session.run('perform actions')).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+    });
     expect(onTextDelta).not.toHaveBeenCalled();
   });
 
@@ -547,9 +515,9 @@ describe('managed Session turn', () => {
         .catch(() => {});
       return finalFrame('final-frame', 'false success');
     });
-    await expect(
-      f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    await expect(f.session.run('perform actions')).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+    });
     expect(f.effect).not.toHaveBeenCalled();
     expect(f.records).toHaveLength(0);
   });
@@ -572,7 +540,7 @@ describe('managed Session turn', () => {
       }
       return read(executionId);
     });
-    const running = f.session.runRecoverable('perform actions', { executionJournal: f.journal });
+    const running = f.session.run('perform actions');
     const rejected = expect(running).rejects.toBeDefined();
     await started;
     f.session.abort();
@@ -595,9 +563,7 @@ describe('managed Session turn', () => {
     it('asks the handler once and saves the wait and its answer before the effect', async () => {
       const handler = vi.fn(async () => true);
       const f = fixture(runCall(), { ...ask, permissionHandler: handler });
-      await expect(
-        f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-      ).resolves.toEqual({ status: 'completed', response: 'finished' });
+      await expect(f.session.run('perform actions')).resolves.toBe('finished');
       expect(handler).toHaveBeenCalledOnce();
       const order = kinds(f.records);
       expect(order.indexOf('tool-wait')).toBeGreaterThan(-1);
@@ -622,9 +588,9 @@ describe('managed Session turn', () => {
         await append(record);
       });
 
-      await expect(
-        f.session.runRecoverable('perform an action', { executionJournal: f.journal }),
-      ).rejects.toMatchObject({ cause: { message: 'Approval response could not be saved' } });
+      await expect(f.session.run('perform an action')).rejects.toMatchObject({
+        cause: { message: 'Approval response could not be saved' },
+      });
       expect(onProjectAllowTool).not.toHaveBeenCalled();
       expect(f.effect).not.toHaveBeenCalled();
     });
@@ -632,9 +598,7 @@ describe('managed Session turn', () => {
     it('refuses the call when the handler declines and still completes the turn', async () => {
       const handler = vi.fn(async () => false);
       const f = fixture(runCall(), { ...ask, permissionHandler: handler });
-      await expect(
-        f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-      ).resolves.toEqual({ status: 'completed', response: 'finished' });
+      await expect(f.session.run('perform actions')).resolves.toBe('finished');
       expect(handler).toHaveBeenCalledOnce();
       expect(f.effect).not.toHaveBeenCalled();
       expect(f.records.find((record) => record.kind === 'tool-response')).toMatchObject({
@@ -647,9 +611,7 @@ describe('managed Session turn', () => {
 
     it('denies in place when no approver exists and does not suspend', async () => {
       const f = fixture(runCall(), ask);
-      await expect(
-        f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-      ).resolves.toEqual({ status: 'completed', response: 'finished' });
+      await expect(f.session.run('perform actions')).resolves.toBe('finished');
       expect(f.effect).not.toHaveBeenCalled();
       expect(f.records.find((record) => record.kind === 'tool-response')).toMatchObject({
         response: { response: { approved: false } },
@@ -676,8 +638,8 @@ describe('managed Session turn', () => {
         },
         'live',
       );
-      await f.session.runRecoverable('first', { executionJournal: f.journal });
-      await f.session.runRecoverable('second', { executionJournal: f.journal });
+      await f.session.run('first');
+      await f.session.run('second');
       expect(handler).toHaveBeenCalledOnce();
       expect(f.effect).toHaveBeenCalledTimes(2);
     });
@@ -690,7 +652,7 @@ describe('managed Session turn', () => {
         return new Promise<boolean>(() => undefined);
       });
       const f = fixture(runCall(), { ...ask, permissionHandler: handler });
-      const running = f.session.runRecoverable('perform actions', { executionJournal: f.journal });
+      const running = f.session.run('perform actions');
       const settled = running.then(
         () => 'resolved',
         () => 'rejected',
@@ -724,15 +686,10 @@ describe('managed continuation binding', () => {
     });
 
     await expect(f.session.addTools([tool('before')])).resolves.toEqual(['before']);
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     await expect(f.session.addTools([tool('after')])).rejects.toThrow('keeps its original tools');
     await expect(f.session.addTools([tool('act')])).resolves.toEqual([]);
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toEqual({
-      status: 'completed',
-      response: 'done',
-    });
+    await expect(f.session.run('second')).resolves.toBe('done');
     expect(seen[0]?.tools.map(({ name }) => name)).toEqual(['act', 'before']);
     expect(seen[1]?.tools).toEqual(seen[0]?.tools);
     expect(seen[1]?.binding.connectionId).toBe(seen[0]?.binding.connectionId);
@@ -759,11 +716,9 @@ describe('managed continuation binding', () => {
       if (committed) throw new Error('journal unreadable after commit');
       return read(executionId);
     });
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'answer-1' });
+    await expect(f.session.run('first')).resolves.toBe('answer-1');
     f.journal.read.mockImplementation(read);
-    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    await f.session.run('second');
     expect(seen[1].binding).toMatchObject({ revision: 1, actionFrontier: [expect.any(String)] });
   });
 
@@ -774,13 +729,9 @@ describe('managed continuation binding', () => {
       if (calls === 1) throw new Error('first turn failed');
       return finalFrame(`fresh-final-${calls}`, `answer-${calls}`);
     });
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).rejects.toThrow('first turn failed');
+    await expect(f.session.run('first')).rejects.toThrow('first turn failed');
     f.session.clearHistory();
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'answer-2' });
+    await expect(f.session.run('second')).resolves.toBe('answer-2');
   });
 
   it('starts a new connection and clears the poison when only system messages remain', async () => {
@@ -790,13 +741,11 @@ describe('managed continuation binding', () => {
       if (seen.length === 2) throw new Error('native process lost');
       return finalFrame(`fresh-connection-${seen.length}`, `answer-${seen.length}`);
     });
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toThrow('native process lost');
+    await f.session.run('first');
+    await expect(f.session.run('second')).rejects.toThrow('native process lost');
     f.session.clearHistory();
     f.session.injectMessage('system', 'Fixture');
-    await f.session.runRecoverable('third', { executionJournal: f.journal });
+    await f.session.run('third');
     expect(seen).toHaveLength(3);
     expect(seen[2].binding.revision).toBe(0);
     expect(seen[2].binding.connectionId).not.toBe(seen[0].binding.connectionId);
@@ -808,12 +757,12 @@ describe('managed continuation binding', () => {
       seen.push(input);
       return finalFrame(`compact-final-${seen.length}`, `answer-${seen.length}`);
     });
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     await expect(f.session.compact()).rejects.toMatchObject({
       code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
       capability: 'compaction',
     });
-    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    await f.session.run('second');
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
       revision: 1,
@@ -827,10 +776,8 @@ describe('managed continuation binding', () => {
       await host.execute(frame('shared-frame', [[`call-${turn}`, turn]]));
       return finalFrame(`reuse-final-${turn}`, `answer-${turn}`);
     });
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await f.session.run('first');
+    await expect(f.session.run('second')).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_CONFLICT',
       message: 'Managed continuation frame reused an earlier turn frame identity',
     });
@@ -844,10 +791,8 @@ describe('managed continuation binding', () => {
       await host.execute(frame(`frame-${turn}`, [['shared-call', turn]]));
       return finalFrame(`reuse-final-${turn}`, `answer-${turn}`);
     });
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await f.session.run('first');
+    await expect(f.session.run('second')).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_CONFLICT',
       message: 'Managed continuation frame reused an earlier turn native call identity',
     });
@@ -857,11 +802,12 @@ describe('managed continuation binding', () => {
   it('ends continuation on explicit invalidation', async () => {
     let turn = 0;
     const f = live(async () => finalFrame(`invalid-final-${++turn}`, 'done'));
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     f.session.endManagedContinuation('workspace-rewound');
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'workspace-rewound' });
+    await expect(f.session.run('second')).rejects.toMatchObject({
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'workspace-rewound',
+    });
     expect(f.released).toHaveLength(1);
     expect(f.provider.prepare).toHaveBeenCalledOnce();
   });
@@ -873,11 +819,12 @@ describe('managed continuation binding', () => {
       if (turn === 2) f.session.endManagedContinuation('workspace-rewound');
       return finalFrame(`mid-final-${turn}`, `answer-${turn}`);
     });
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await f.session.runRecoverable('second', { executionJournal: f.journal });
-    await expect(
-      f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'workspace-rewound' });
+    await f.session.run('first');
+    await f.session.run('second');
+    await expect(f.session.run('third')).rejects.toMatchObject({
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'workspace-rewound',
+    });
     expect(turn).toBe(2);
     expect(f.released).toHaveLength(1);
   });
@@ -885,7 +832,7 @@ describe('managed continuation binding', () => {
   it('refuses a model change with the reason and the conversation continues', async () => {
     let turn = 0;
     const f = live(async () => finalFrame(`model-final-${++turn}`, 'done'));
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     const model = f.session.getModelId();
     await expect(f.session.applyModelOptions({ model: 'other-model' })).rejects.toMatchObject({
       code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
@@ -896,19 +843,19 @@ describe('managed continuation binding', () => {
       use: 'temperature',
     });
     expect(f.session.getModelId()).toBe(model);
-    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    await f.session.run('second');
     expect(f.provider.prepare).toHaveBeenCalledTimes(2);
   });
 
   it('refuses a provider swap with the reason and the conversation continues', async () => {
     let turn = 0;
     const f = live(async () => finalFrame(`swap-final-${++turn}`, 'done'));
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     const other = fixture(async () => finalFrame('other-final', 'other'), {}, 'live');
     expect(() => f.session.swapProvider(other.provider, 'fixture-model')).toThrow(
       expect.objectContaining({ capability: 'reconfiguration' }),
     );
-    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    await f.session.run('second');
     expect(f.provider.prepare).toHaveBeenCalledTimes(2);
     expect(other.provider.prepare).not.toHaveBeenCalled();
   });
@@ -916,16 +863,18 @@ describe('managed continuation binding', () => {
   it('ends continuation on a history replacement and refuses an unnoticed history edit', async () => {
     let turn = 0;
     const f = live(async () => finalFrame(`edit-final-${++turn}`, 'done'));
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     f.session.injectMessage('user', 'smuggled');
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'history-changed' });
+    await expect(f.session.run('second')).rejects.toMatchObject({
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'history-changed',
+    });
     f.session.clearHistory();
     f.session.injectMessage('user', 'replacement');
-    await expect(
-      f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'provider-state-gone' });
+    await expect(f.session.run('third')).rejects.toMatchObject({
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'provider-state-gone',
+    });
     expect(f.provider.prepare).toHaveBeenCalledOnce();
   });
 });
@@ -941,8 +890,8 @@ describe('refusals before native input', () => {
       { checkpointHistory: () => {}, contextMaxTokens: 600 },
       'live',
     );
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await f.session.runRecoverable('long '.repeat(400), { executionJournal: f.journal });
+    await f.session.run('first');
+    await f.session.run('long '.repeat(400));
     expect(seen).toHaveLength(2);
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
@@ -987,16 +936,14 @@ describe('refusals before native input', () => {
       },
       'live',
     );
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     // The turn spent eleven requests; the context holds only the last one.
     expect(sumMessagesUsage(f.session.getHistory())).toMatchObject({
       promptTokens: 220_000,
       completionTokens: 1_100,
     });
     expect(f.session.getContextState().usedTokens).toBe(20_100);
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'answer-2' });
+    await expect(f.session.run('second')).resolves.toBe('answer-2');
     expect(seen).toHaveLength(2);
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
@@ -1011,12 +958,12 @@ describe('refusals before native input', () => {
         seen.push(input);
         return finalFrame(`auto-mode-final-${seen.length}`, `answer-${seen.length}`);
       },
-      { checkpointHistory: () => {}, permissionClassifier: { classify: vi.fn() } as never },
+      { checkpointHistory: () => {} },
       'live',
     );
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
-    expect(() => f.session.setPermissionMode('auto')).toThrow(MANAGED_AUTO_REFUSAL);
-    await f.session.runRecoverable('third', { executionJournal: f.journal });
+    await f.session.run('first');
+    expect(() => f.session.setPermissionMode('auto')).toThrow(/no permission classifier/);
+    await f.session.run('third');
     expect(seen).toHaveLength(2);
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
@@ -1025,44 +972,14 @@ describe('refusals before native input', () => {
   });
 });
 
-describe('managed helper isolation', () => {
-  const modelStepHelper = (): IAIProvider =>
-    ({ name: 'helper', version: 'h', chat: vi.fn(), validateConfig: () => true }) as never;
-
-  it('refuses a managed provider as the helper with a typed error', () => {
-    const managedHelper = createScriptedManagedProvider([], { name: 'other-managed' })
-      .provider as never;
-    expect(() =>
-      fixture(async () => finalFrame('x', 'y'), { helperProvider: managedHelper }),
-    ).toThrow(expect.objectContaining({ capability: 'modelRequests', use: 'the helper provider' }));
-  });
-
-  it('exposes the explicit helper and never invents one', () => {
-    const helper = modelStepHelper();
-    expect(
-      fixture(async () => finalFrame('x', 'y'), {
-        helperProvider: helper,
-      }).session.getHelperProvider(),
-    ).toBe(helper);
-    expect(fixture(async () => finalFrame('x', 'y')).session.getHelperProvider()).toBeUndefined();
-  });
-
-  it('refuses auto without an isolated classifier and says what to configure', () => {
-    const classifier = { classify: vi.fn() } as never;
-    const notDeclared = fixture(async () => finalFrame('x', 'y'), {
-      permissionClassifier: classifier,
-      permissionClassifierFromHelper: true,
+describe('auto mode under a managed provider', () => {
+  it("refuses auto without a classifier, with the composer's own refusal when it gave one", () => {
+    const plain = fixture(async () => finalFrame('x', 'y'));
+    expect(() => plain.session.setPermissionMode('auto')).toThrow(/no permission classifier/);
+    const explained = fixture(async () => finalFrame('x', 'y'), {
+      autoModeRefusal: 'Configure a helper first.',
     });
-    expect(() => notDeclared.session.setPermissionMode('auto')).toThrow(/helperProvider/);
-    const notFromHelper = fixture(
-      async () => finalFrame('x', 'y'),
-      { permissionClassifier: classifier },
-      undefined,
-      true,
-    );
-    expect(() => notFromHelper.session.setPermissionMode('auto')).toThrow(/isolatesHelperRequests/);
-    const noClassifier = fixture(async () => finalFrame('x', 'y'), {}, undefined, true);
-    expect(() => noClassifier.session.setPermissionMode('auto')).toThrow(MANAGED_AUTO_REFUSAL);
+    expect(() => explained.session.setPermissionMode('auto')).toThrow('Configure a helper first.');
   });
 
   it('judges tool calls with the isolated classifier in auto mode', async () => {
@@ -1075,16 +992,12 @@ describe('managed helper isolation', () => {
       {
         permissions: { allow: [], deny: [], ask: [] },
         permissionClassifier: { classify } as never,
-        permissionClassifierFromHelper: true,
       },
       undefined,
       true,
     );
     f.session.setPermissionMode('auto');
-    await expect(f.session.runRecoverable('go', { executionJournal: f.journal })).resolves.toEqual({
-      status: 'completed',
-      response: 'done',
-    });
+    await expect(f.session.run('go')).resolves.toBe('done');
     expect(classify).toHaveBeenCalledTimes(1);
     expect(f.effect).toHaveBeenCalledOnce();
   });
@@ -1101,14 +1014,13 @@ describe('managed helper isolation', () => {
       {
         permissions: { allow: [], deny: [], ask: [] },
         permissionClassifier: { classify } as never,
-        permissionClassifierFromHelper: true,
         permissionHandler: handler,
       },
       undefined,
       true,
     );
     f.session.setPermissionMode('auto');
-    await f.session.runRecoverable('go', { executionJournal: f.journal });
+    await f.session.run('go');
     // The unusable answers pause the gate; the next call goes to the person, who approves in place.
     expect(classify).toHaveBeenCalledTimes(CONSECUTIVE_BLOCK_LIMIT + 1);
     expect(handler).toHaveBeenCalledOnce();
@@ -1120,15 +1032,12 @@ describe('managed helper isolation', () => {
       async () => finalFrame('x', 'y'),
       {
         permissionClassifier: { classify: vi.fn() } as never,
-        permissionClassifierFromHelper: true,
         hooks: { PreToolUse: [{ matcher: '', hooks: [{ type: 'prompt', prompt: 'p' }] }] } as never,
       },
       undefined,
       true,
     );
-    await expect(
-      f.session.runRecoverable('go', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('go')).rejects.toMatchObject({
       code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
       capability: 'modelRequests',
     });
@@ -1170,16 +1079,12 @@ describe('rejected managed turn on a live process', () => {
 
   it('keeps the conversation and continues on the same connection', async () => {
     const { f, seen } = rejectedFirst(async () => rejection());
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ status: 400 });
+    await expect(f.session.run('first')).rejects.toMatchObject({ status: 400 });
     expect(f.session.getHistory().at(-1)).toMatchObject({
       id: 'native-rejection',
       metadata: { providerError: true },
     });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    await expect(f.session.run('second')).resolves.toBe('continued');
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
       revision: seen[0].binding.revision + 1,
@@ -1189,12 +1094,8 @@ describe('rejected managed turn on a live process', () => {
   it('keeps the connection when something wraps the failure between core and the Session', async () => {
     const { f, seen } = rejectedFirst(async () => rejection());
     wrapFailures(f.session);
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).rejects.toThrow('wrapped');
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    await expect(f.session.run('first')).rejects.toThrow('wrapped');
+    await expect(f.session.run('second')).resolves.toBe('continued');
     expect(seen[1].binding.connectionId).toBe(seen[0].binding.connectionId);
   });
 
@@ -1202,12 +1103,8 @@ describe('rejected managed turn on a live process', () => {
     const { f } = rejectedFirst(async () => {
       throw Object.assign(new Error('forbidden'), { status: 403 });
     });
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'AUTHENTICATION_ERROR' });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('first')).rejects.toMatchObject({ code: 'AUTHENTICATION_ERROR' });
+    await expect(f.session.run('second')).rejects.toMatchObject({
       code: 'MANAGED_CONTINUATION_ENDED',
       ended: 'turn-unattested',
     });
@@ -1219,12 +1116,13 @@ describe('rejected managed turn on a live process', () => {
       await host.execute(frame('frame-1', [['call-1', 1]]));
       return rejection();
     });
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'turn-unattested' });
+    await expect(f.session.run('first')).rejects.toMatchObject({
+      code: 'MANAGED_PROTOCOL_VIOLATION',
+    });
+    await expect(f.session.run('second')).rejects.toMatchObject({
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'turn-unattested',
+    });
   });
 });
 
@@ -1255,10 +1153,11 @@ describe('cancelled managed turn on a live process', () => {
     );
     const cancelFirst = async (reason?: Error) => {
       const controller = reason ? new AbortController() : undefined;
-      const running = f.session.runRecoverable('first', {
-        executionJournal: f.journal,
-        ...(controller ? { signal: controller.signal } : {}),
-      });
+      const running = f.session.run(
+        'first',
+        undefined,
+        controller ? { signal: controller.signal } : undefined,
+      );
       const rejected = expect(running).rejects.toBeDefined();
       await started;
       if (controller) controller.abort(reason);
@@ -1286,9 +1185,7 @@ describe('cancelled managed turn on a live process', () => {
       content: 'half an answ',
       state: 'interrupted',
     });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    await expect(f.session.run('second')).resolves.toBe('continued');
     expect(seen[1].binding).toMatchObject({
       connectionId: seen[0].binding.connectionId,
       revision: seen[0].binding.revision + 1,
@@ -1307,7 +1204,7 @@ describe('cancelled managed turn on a live process', () => {
       },
     );
     await cancelFirst();
-    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    await f.session.run('second');
     expect(f.effect).toHaveBeenCalledOnce();
     expect(seen[1].binding.frameIds).toEqual(['settled-frame']);
     expect(seen[1].binding.actionFrontier).toHaveLength(1);
@@ -1326,9 +1223,7 @@ describe('cancelled managed turn on a live process', () => {
     });
 
     await cancelFirst(reason);
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    await expect(f.session.run('second')).resolves.toBe('continued');
     expect(seen[1].binding).toMatchObject({ connectionId: seen[0].binding.connectionId });
     expect(rejectedEvent).toBe(reason);
   });
@@ -1339,9 +1234,7 @@ describe('cancelled managed turn on a live process', () => {
     );
     wrapFailures(f.session);
     await cancelFirst();
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    await expect(f.session.run('second')).resolves.toBe('continued');
     expect(seen[1].binding.connectionId).toBe(seen[0].binding.connectionId);
   });
 
@@ -1354,9 +1247,7 @@ describe('cancelled managed turn on a live process', () => {
       'assistant',
     ]);
     expect(f.session.getHistory().at(-1)).toMatchObject({ content: '', state: 'interrupted' });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).resolves.toMatchObject({ status: 'completed' });
+    await expect(f.session.run('second')).resolves.toBe('continued');
     expect(seen).toHaveLength(2);
   });
 
@@ -1368,12 +1259,8 @@ describe('cancelled managed turn on a live process', () => {
       { checkpointHistory: () => {} },
       'live',
     );
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).rejects.toBeDefined();
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('first')).rejects.toBeDefined();
+    await expect(f.session.run('second')).rejects.toMatchObject({
       code: 'MANAGED_CONTINUATION_ENDED',
       ended: 'turn-unattested',
     });
@@ -1390,9 +1277,7 @@ describe('cancelled managed turn on a live process', () => {
       },
     );
     await cancelFirst();
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('second')).rejects.toMatchObject({
       code: 'MANAGED_CONTINUATION_ENDED',
       ended: 'turn-unattested',
     });
@@ -1419,23 +1304,19 @@ describe('the admission step of a live managed turn', () => {
     'leaves the history and the binding as they were when preparation is %s, and the next turn runs',
     async (how) => {
       const { f, seen } = twoTurns();
-      await f.session.runRecoverable('first', { executionJournal: f.journal });
+      await f.session.run('first');
       const before = f.session.getHistory();
       vi.mocked(f.provider.prepare).mockImplementationOnce(async () => {
         if (how === 'refused') return { kind: 'refused', reason: 'provider' };
         f.session.abort();
         return { kind: 'ready', turn: { run: async () => ({ kind: 'interrupted' }) } };
       });
-      await expect(
-        f.session.runRecoverable('second', { executionJournal: f.journal }),
-      ).rejects.toMatchObject(
+      await expect(f.session.run('second')).rejects.toMatchObject(
         how === 'refused' ? { code: 'MANAGED_TURN_REFUSED' } : { name: 'AbortError' },
       );
       expect(f.session.getHistory()).toEqual(before);
 
-      await expect(
-        f.session.runRecoverable('third', { executionJournal: f.journal }),
-      ).resolves.toEqual({ status: 'completed', response: 'answer 2' });
+      await expect(f.session.run('third')).resolves.toBe('answer 2');
       expect(seen[1].binding).toMatchObject({
         connectionId: seen[0].binding.connectionId,
         revision: seen[0].binding.revision + 1,
@@ -1447,20 +1328,22 @@ describe('the admission step of a live managed turn', () => {
 
   it('refuses the turn with the reason when the connection ended during preparation, history unchanged', async () => {
     const { f } = twoTurns();
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     const before = f.session.getHistory();
     vi.mocked(f.provider.prepare).mockImplementationOnce(async () => ({
       kind: 'refused',
       reason: 'connection-ended',
     }));
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_TURN_REFUSED', reason: 'connection-ended' });
+    await expect(f.session.run('second')).rejects.toMatchObject({
+      code: 'MANAGED_TURN_REFUSED',
+      reason: 'connection-ended',
+    });
     expect(f.session.getHistory()).toEqual(before);
     // The ended connection cannot be continued, and nothing here can restart it.
-    await expect(
-      f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'provider-state-gone' });
+    await expect(f.session.run('third')).rejects.toMatchObject({
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'provider-state-gone',
+    });
   });
 
   it('ends continuation when the user message cannot be saved after the admission began', async () => {
@@ -1470,16 +1353,12 @@ describe('the admission step of a live managed turn', () => {
         if (failSave) throw new Error('disk full');
       },
     });
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     failSave = true;
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toThrow('disk full');
+    await expect(f.session.run('second')).rejects.toThrow('disk full');
     failSave = false;
     f.session.checkpoint();
-    await expect(
-      f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
+    await expect(f.session.run('third')).rejects.toMatchObject({
       code: 'MANAGED_CONTINUATION_ENDED',
       ended: 'turn-unattested',
     });
@@ -1498,14 +1377,14 @@ describe('releasing the provider connection', () => {
 
   it('keeps the connection while turns continue on it', async () => {
     const f = settledLive();
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    await f.session.run('first');
+    await f.session.run('second');
     expect(f.released).toEqual([]);
   });
 
   it('releases it once when the conversation is cleared', async () => {
     const f = settledLive();
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     f.session.clearHistory();
     f.session.clearHistory();
     await f.session.shutdown();
@@ -1514,7 +1393,7 @@ describe('releasing the provider connection', () => {
 
   it('releases it once at shutdown', async () => {
     const f = settledLive();
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     await f.session.shutdown();
     await f.session.shutdown();
     expect(f.released).toEqual([firstConnection(f)]);
@@ -1522,7 +1401,7 @@ describe('releasing the provider connection', () => {
 
   it('releases it when the host ends it for a change it cannot observe', async () => {
     const f = settledLive();
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     f.session.endManagedContinuation('workspace-rewound');
     f.session.endManagedContinuation('workspace-rewound');
     await f.session.shutdown();
@@ -1533,9 +1412,7 @@ describe('releasing the provider connection', () => {
     const f = settledLive(async () => {
       throw Object.assign(new Error('forbidden'), { status: 403 });
     });
-    await expect(
-      f.session.runRecoverable('first', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'AUTHENTICATION_ERROR' });
+    await expect(f.session.run('first')).rejects.toMatchObject({ code: 'AUTHENTICATION_ERROR' });
     expect(f.released).toEqual([firstConnection(f)]);
     await f.session.shutdown();
     expect(f.released).toEqual([firstConnection(f)]);
@@ -1552,34 +1429,29 @@ describe('releasing the provider connection', () => {
       },
       'live',
     );
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     failSave = true;
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toThrow('disk full');
+    await expect(f.session.run('second')).rejects.toThrow('disk full');
     expect(f.released).toEqual([firstConnection(f)]);
     failSave = false;
     f.session.checkpoint();
-    await expect(
-      f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ ended: 'turn-unattested' });
+    await expect(f.session.run('third')).rejects.toMatchObject({ ended: 'turn-unattested' });
     expect(f.released).toHaveLength(1);
   });
 
   it('releases the connection a preparation reported as ended, and names why a live-only provider cannot go on', async () => {
     const f = settledLive();
-    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.run('first');
     vi.mocked(f.provider.prepare).mockImplementationOnce(async () => ({
       kind: 'refused',
       reason: 'connection-ended',
     }));
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'MANAGED_TURN_REFUSED', reason: 'connection-ended' });
+    await expect(f.session.run('second')).rejects.toMatchObject({
+      code: 'MANAGED_TURN_REFUSED',
+      reason: 'connection-ended',
+    });
     expect(f.released).toEqual([firstConnection(f)]);
-    await expect(
-      f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ ended: 'provider-state-gone' });
+    await expect(f.session.run('third')).rejects.toMatchObject({ ended: 'provider-state-gone' });
     await f.session.shutdown();
     expect(f.released).toHaveLength(1);
   });

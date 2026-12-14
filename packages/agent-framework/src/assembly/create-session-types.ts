@@ -42,6 +42,7 @@ import type { IResponseFormatConfig } from '@robota-sdk/agent-core';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { ICompactEvent } from '@robota-sdk/agent-interface/session';
 import type {
+  IExecutionJournalStore,
   Session,
   ISessionOptions,
   ITerminalOutput,
@@ -65,13 +66,19 @@ import type {
  */
 export type TSessionResponseFormat = IResponseFormatConfig;
 
+/** The journals of every session a host keeps and its proof, per session, that this process writes them. */
+export interface ISessionJournalSource {
+  readonly journals: IExecutionJournalStore;
+  readonly assertWriter: (sessionId: string) => void;
+}
+
 /**
  * The threshold vocabulary is owned by agent-session. This is the framework's OWN name
  * for it — an SDK-owned facade, not a pass-through re-export of the owner's binding — because
  * `agent-command` reads it and depends on this package rather than on agent-session.
  */
 export type TAutoCompactThreshold = TSessionAutoCompactThreshold;
-export type TSessionOptionsWithAutoCompact = ISessionOptions<TExecutionProvider> & {
+export type TSessionOptionsWithAutoCompact = ISessionOptions & {
   autoCompactThreshold?: TAutoCompactThreshold;
 };
 export type TSessionConstructorWithAutoCompact = new (
@@ -129,6 +136,12 @@ export interface ICreateSessionOptions {
    * runs side requests only on `helperProvider`.
    */
   provider?: TExecutionProvider;
+  /**
+   * The durable journals a managed `provider` cannot run without, and the per-session proof that
+   * this process may write them. The Session holds its own journal; the host that owns the record
+   * supplies the proof.
+   */
+  journalSource?: ISessionJournalSource;
   /**
    * Explicit model-step provider for side requests (permission classification, naming) when
    * `provider` is managed. It is never inferred from environment variables or defaults, and a

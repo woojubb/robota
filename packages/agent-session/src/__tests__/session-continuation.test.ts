@@ -9,7 +9,7 @@ import type { TExecutionJournalRecord } from '@robota-sdk/agent-core';
 import { Session } from '../session.js';
 import { FileSessionLogger } from '../session-logger.js';
 import { loadSessionLogEntries, replaySessionLogEntries } from '../session-log-replay.js';
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 
 const sessions: Session[] = [];
 afterEach(async () => {
@@ -17,7 +17,7 @@ afterEach(async () => {
   clearRegisteredToolProfiles();
 });
 const action: TScriptedTurn = { toolCalls: [{ name: 'act', args: {} }] };
-function fixture(turns: TScriptedTurn[], options: Partial<ISessionOptions> = {}) {
+function fixture(turns: TScriptedTurn[], options: Partial<ISessionCommonOptions> = {}) {
   const scripted = createScriptedProvider(turns);
   const effect = vi.fn(async () => 'effect result');
   const session = new Session({

@@ -9,19 +9,20 @@ import type {
   IToolWaitRequest,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
-import type { ISessionJournalPort } from './execution-journal-store.js';
-import type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
 import type { ISessionRunOptions } from './session-types.js';
 import type { TSessionResumeOptions } from './session-resume.js';
 
+/** A model-step turn whose approvals are saved in the host's journal; a managed Session journals itself. */
 export interface ISessionRecoverableRunOptions extends ISessionRunOptions {
   executionJournal: IRecoverableExecutionJournal;
-  managedRestartHost?: ISessionJournalPort;
-  /** Binds a proved managed prefix to this host's durable seal while the Session owns the turn. */
-  sealManagedCheckpoint?: (checkpoint: IManagedRestartCheckpoint) => Promise<void>;
 }
 export type TSessionRecoverableResumeOptions = TSessionResumeOptions &
   Pick<IResumeExecutionOptions, 'toolResponses'>;
+export interface IAbandonedExecutions {
+  readonly executionIds: readonly string[];
+  /** For the person: what was done, and what may already have happened outside the session. */
+  readonly message: string;
+}
 export type TSessionExecutionResult =
   | { status: 'completed'; response: string }
   | { status: 'waiting'; requests: readonly IToolWaitRequest[] };

@@ -21,9 +21,10 @@ import {
   verifyManagedRestart,
 } from './managed-restart-checkpoint.js';
 import type { TRestartVerification } from './managed-restart-checkpoint.js';
-import { retireRestartPosition } from './managed-restart-ledger.js';
-import { assertModelStepHelper } from './managed-helper.js';
+import { retireRestartPosition, sealRestartPosition } from './managed-restart-ledger.js';
+import type { ISessionJournalPort } from './execution-journal-store.js';
 import type { IManagedTurnFence } from './managed-continuation.js';
+import type { IManagedRestartCheckpoint } from './managed-restart-checkpoint.js';
 import {
   buildPermissionEnforcer,
   buildConversationAgent,
@@ -50,6 +51,7 @@ import {
   unfinishedExecution,
 } from './session-recoverable.js';
 import type {
+  IAbandonedExecutions,
   ISessionPendingExecution,
   ISessionRecoverableRunOptions,
   TSessionRecoverableResumeOptions,
@@ -85,6 +87,7 @@ import type {
   IExecutionJournal,
   IManagedTurnSettlement,
   IContextWindowState,
+  TExecutionJournalRecord,
   IEventService,
   IToolSchema,
   IToolExecutionResult,
@@ -120,6 +123,23 @@ export type { TAutoCompactThreshold } from './context-window-tracker.js';
 function managedChanged(message: string): ExecutionRecoveryError {
   return new ExecutionRecoveryError('EXECUTION_RECOVERY_CONFLICT', message);
 }
+
+/** The port with its writer proof held to the synchronous rule every durable step relies on. */
+function synchronousPort(port: ISessionJournalPort | undefined): ISessionJournalPort | undefined {
+  return port === undefined
+    ? undefined
+    : {
+        journal: port.journal,
+        assertWriter: () => assertSynchronousCheckpoint(port.assertWriter()),
+      };
+}
+
+const ABANDON_NOTE =
+  'Abandoned by the user. Which tool calls had already run is unknown; effects may exist outside the session.';
+
+/** Why a managed Session cannot exist, or run, without the journal port. */
+const MANAGED_NEEDS_JOURNAL =
+  "A managed provider runs the whole turn itself, so the journal is the only proof of what the turn did once the process is gone: pass `executionJournal` (the conversation's journal and its writer proof) with it.";
 
 /** Wraps a ConversationAgent agent with project context, permission state, and optional persistence. */
 export class Session extends SessionBase {
@@ -190,9 +210,11 @@ export class Session extends SessionBase {
   /** Absolute path to the session transcript file, if file-backed storage is active. */
   private readonly transcriptPath: string | undefined;
 
-  constructor(options: ISessionOptions<TExecutionProvider>) {
-    super(options.cwd);
+  constructor(options: ISessionOptions) {
+    super(options.cwd, synchronousPort(options.executionJournal));
     const { tools, provider, systemMessage } = options;
+    if (isManagedRunProvider(provider) && this.journalPort === undefined)
+      throw new Error(MANAGED_NEEDS_JOURNAL);
 
     this.terminal = options.terminal;
     this.sessionStore = options.sessionStore;
@@ -235,10 +257,8 @@ export class Session extends SessionBase {
       model: this.model,
       provider: provider.name,
     });
-    assertModelStepHelper(options.helperProvider);
-    this.helperProvider = options.helperProvider;
-    this.permissionClassifierFromHelper = options.permissionClassifierFromHelper === true;
     this.aiProvider = provider;
+    this.autoModeRefusal = options.autoModeRefusal;
     configureProvider(provider, options, (event, data) => this.log(event, data));
     this.permissionEnforcer = buildPermissionEnforcer(
       options,
@@ -291,31 +311,112 @@ export class Session extends SessionBase {
    * @param options.ephemeralSystemContext a transient system-role block included in this
    *   turn's model call only, never persisted to history (thin pass-through to agent-core `IRunOptions`).
    * REJECTS with `SessionBusyError` if a turn is in flight; see `turn-claim.ts`.
+   *
+   * A managed provider runs the whole turn itself, so the Session journals it: it refuses behind an
+   * execution its journal shows unfinished, seals each execution of the turn once the conversation
+   * settled it, and refuses a turn that parks.
    */
   async run(message: string, rawInput?: string, options?: ISessionRunOptions): Promise<string> {
+    if (isManagedRunProvider(this.aiProvider)) return this.runManaged(message, rawInput, options);
     return this.runTurn(message, rawInput, options, false);
   }
 
-  /** Run with durable approval requests instead of a live approval Promise. */
+  /**
+   * Run with durable approval requests instead of a live approval Promise. A managed provider
+   * journals through the Session's own port, never a per-turn journal: it runs through `run`.
+   */
   runRecoverable(
     message: string,
     options: ISessionRecoverableRunOptions,
     rawInput?: string,
   ): Promise<TSessionExecutionResult> {
+    if (isManagedRunProvider(this.aiProvider))
+      return Promise.reject(
+        new ExecutionRecoveryError(
+          'EXECUTION_RECOVERY_REQUIRED',
+          "A managed provider journals through the Session's own journal port: run the turn with run(), not a per-turn journal.",
+        ),
+      );
     return recoverableSessionExecution(
       () => this.runTurn(message, rawInput, options, true),
       options.executionJournal,
     );
   }
 
+  /** One managed turn through the Session's durable journal. */
+  private async runManaged(
+    message: string,
+    rawInput: string | undefined,
+    options: ISessionRunOptions | undefined,
+  ): Promise<string> {
+    const port = this.journalPort;
+    if (port === undefined)
+      throw new ExecutionRecoveryError('EXECUTION_RECOVERY_REQUIRED', MANAGED_NEEDS_JOURNAL);
+    if (options?.executionJournal !== undefined)
+      throw new ExecutionRecoveryError(
+        'EXECUTION_RECOVERY_REQUIRED',
+        "A managed turn journals through the Session's own journal port; pass no per-turn executionJournal.",
+      );
+    if (this.turnClaim.isRunning())
+      throw new SessionBusyError('A turn is already running on this Session');
+    const { journal } = port;
+    const unresolved = await journal.unresolved();
+    if (unresolved.length > 0)
+      throw new ExecutionRecoveryError(
+        'EXECUTION_RECOVERY_REQUIRED',
+        unresolvedExecutionMessage(unresolved),
+      );
+    const executions = new Set<string>();
+    const tracked = {
+      read: (executionId: string) => journal.read(executionId),
+      append: (record: TExecutionJournalRecord) => {
+        executions.add(record.executionId);
+        return journal.append(record);
+      },
+    };
+    let response: string;
+    try {
+      response = await this.runTurn(
+        message,
+        rawInput,
+        { ...options, executionJournal: tracked },
+        true,
+        async (checkpoint) => {
+          const { executionId } = checkpoint;
+          // Once the seal is acknowledged the execution is no longer this turn's to seal.
+          await sealRestartPosition(port, executionId, checkpoint, () =>
+            executions.delete(executionId),
+          );
+        },
+      );
+    } catch (error) {
+      if (error instanceof ExecutionSuspendedError)
+        throw new ExecutionRecoveryError(
+          'EXECUTION_RECOVERY_REQUIRED',
+          'The managed turn is waiting for an approval this host cannot answer. Abandon the execution to continue.',
+        );
+      if (this.pendingExecution === undefined) {
+        for (const executionId of executions) {
+          try {
+            await journal.seal(executionId, { reason: 'failed' });
+          } catch {
+            // allow-fallback: the turn's own error is the one to report; an execution left unsealed
+            // blocks the next turn, which is the fail-closed answer to a journal that cannot be sealed.
+          }
+        }
+      }
+      throw error;
+    }
+    for (const executionId of executions) await journal.seal(executionId, { reason: 'completed' });
+    return response;
+  }
+
   private async runTurn(
     message: string,
     rawInput: string | undefined,
-    value:
-      | (ISessionRunOptions &
-          Pick<ISessionRecoverableRunOptions, 'managedRestartHost' | 'sealManagedCheckpoint'>)
-      | undefined,
+    value: ISessionRunOptions | undefined,
     checkpointedApprovals: boolean,
+    seal?: (checkpoint: IManagedRestartCheckpoint) => Promise<void>,
   ): Promise<string> {
     const options = value ? { ...value } : undefined;
     if (this.shuttingDown) throw new Error('[LIFECYCLE] Session is shutting down');
@@ -340,16 +441,9 @@ export class Session extends SessionBase {
     this.permissionEnforcer.beginTurn(options?.peerTurn === true, checkpointedApprovals, managed);
     try {
       signal.throwIfAborted();
-      const requestedRestartHost = options?.managedRestartHost;
-      const restartHost =
-        typeof requestedRestartHost?.assertWriter === 'function' &&
-        requestedRestartHost.journal?.restartPosition !== undefined
-          ? {
-              journal: requestedRestartHost.journal,
-              assertWriter: () => assertSynchronousCheckpoint(requestedRestartHost.assertWriter()),
-            }
-          : undefined;
-      const seal = options?.sealManagedCheckpoint;
+      const restartHost = this.journalPort;
+      // A model-step turn may change a prefix a saved native position names, so the position goes first.
+      if (!managed && restartHost !== undefined) retireRestartPosition(restartHost);
       const checkpointNativeRestart =
         restartHost !== undefined &&
         typeof seal === 'function' &&
@@ -485,12 +579,7 @@ export class Session extends SessionBase {
               begin: () => {
                 signal.throwIfAborted();
                 if (checkpointNativeRestart) restartHost.assertWriter();
-                this.managedContinuation.begin(managedProvider!, fence!);
-                if (restartHost)
-                  retireRestartPosition(
-                    restartHost,
-                    restartLoad?.ok ? restartLoad.checkpoint.executionId : undefined,
-                  );
+                this.managedContinuation.begin(fence!);
               },
               settle: (settled) => {
                 settlement = settled;
@@ -640,18 +729,60 @@ export class Session extends SessionBase {
   }
 
   /**
-   * Executions the host's durable journal holds open that this session cannot see in its own
-   * history, because the process that ran them ended mid-turn. Memory only: the journal is the
-   * authority, read again whenever a host starts the session, so nothing here is saved.
+   * Executions the Session's durable journal holds open that it cannot see in its own history,
+   * because the process that ran them ended mid-turn. Memory only: the journal is the authority,
+   * read again by `refreshUnresolvedExecutions`, so nothing here is saved.
    */
   private unresolvedExecutions: readonly string[] = [];
-  /** Refuse new input while those executions stand: their effects are unproven, so nothing queues behind them. */
-  holdUnresolvedExecutions(executionIds: readonly string[]): void {
-    this.unresolvedExecutions = [...executionIds];
+
+  /**
+   * Read the journal again and refuse new input while an execution stands open in it: its effects
+   * are unproven, so nothing queues behind it. A host calls this when it starts the session.
+   */
+  async refreshUnresolvedExecutions(): Promise<readonly string[]> {
+    const port = this.journalPort;
+    if (port === undefined || this.turnClaim.isRunning()) return this.unresolvedExecutions;
+    this.unresolvedExecutions = [...(await port.journal.unresolved())];
+    return this.unresolvedExecutions;
   }
-  /** Lift the hold once the host has sealed those executions as abandoned. */
-  releaseUnresolvedExecutions(): void {
+
+  /**
+   * Give up every unfinished managed execution so the Session accepts input again. Each is sealed
+   * `abandoned` first, so it can never be resumed whatever happens next, and the Session then
+   * closes the calls its open round left unanswered. Nothing runs and nothing is replayed; the
+   * person is told the outcome of those calls is unknown. Refused while a turn runs.
+   */
+  async abandonUnresolvedExecutions(): Promise<IAbandonedExecutions> {
+    if (this.turnClaim.isRunning())
+      throw new SessionBusyError('Cannot abandon an execution while a turn is running');
+    const port = this.journalPort;
+    if (port === undefined)
+      return {
+        executionIds: [],
+        message: 'This session keeps no execution journal, so no managed execution can be pending.',
+      };
+    const pending = this.pendingExecution;
+    const executionIds = new Set(await port.journal.unresolved());
+    if (pending) executionIds.add(pending.executionId);
+    if (executionIds.size === 0) {
+      // A hold placed at start can outlive its executions (another process sealed them since).
+      this.unresolvedExecutions = [];
+      return { executionIds: [], message: 'No managed execution is waiting to be abandoned.' };
+    }
+    // The saved position goes before anything is sealed, and the connection ends with it.
+    this.managedContinuation.invalidate('turn-unattested');
+    for (const executionId of executionIds)
+      await port.journal.seal(executionId, { reason: 'abandoned', note: ABANDON_NOTE });
+    if (pending) this.abandonPendingExecution(pending.executionId);
     this.unresolvedExecutions = [];
+    const ids = [...executionIds];
+    return {
+      executionIds: ids,
+      message:
+        `Abandoned ${ids.length === 1 ? 'managed execution' : 'managed executions'} ${ids.join(', ')}. ` +
+        'It will not be resumed or re-run. Tool calls it had already started may have changed files or ' +
+        'reached outside this session; check before repeating the work.',
+    };
   }
 
   /** Refuse admission before callers resolve input or change scheduling state. */
@@ -951,12 +1082,12 @@ export class Session extends SessionBase {
   }
 
   /**
-   * End live managed continuation after a change the Session cannot observe itself, such as a code
-   * rewind that restores edit checkpoints without touching history, or an abandoned execution. The
-   * connection is released and the next managed turn on an existing conversation is refused with
-   * the reason until the conversation starts over.
+   * End live managed continuation after the one change the Session cannot observe itself: a code
+   * rewind that restores edit checkpoints without touching history. The saved position is retired
+   * under the writer proof, the connection is released, and the next managed turn on an existing
+   * conversation is refused with the reason until the conversation starts over.
    */
-  endManagedContinuation(ended: 'workspace-rewound' | 'turn-unattested'): void {
+  endManagedContinuation(ended: 'workspace-rewound'): void {
     this.managedContinuation.invalidate(ended);
   }
 
@@ -1007,21 +1138,19 @@ export class Session extends SessionBase {
   private readonly sideCallPort: TSideCall = (purpose, request) => this.sideCall(purpose, request);
 
   /**
-   * The port the auto-mode classifier judges through. It asks the explicit helper when the
-   * classifier was built only from it, else the session's current provider, where the request
-   * names the session's current model: the one the classifier fixed at creation may belong to a
-   * provider the session has since left.
+   * The port the auto-mode classifier judges through. A classifier that names its own provider (a
+   * composer's helper) is answered by it; otherwise the session's current provider answers, where
+   * the request names the session's current model: the one the classifier fixed at creation may
+   * belong to a provider the session has since left.
    */
   private readonly classifierSideCall: TSideCall = (purpose, request) =>
-    this.permissionClassifierFromHelper
-      ? this.sideCall(purpose, { ...request, provider: request.provider ?? this.helperProvider })
-      : this.sideCall(purpose, {
-          ...request,
-          provider: request.provider ?? this.aiProvider,
-          ...(request.provider === undefined && {
-            options: { ...request.options, model: this.model },
-          }),
-        });
+    this.sideCall(purpose, {
+      ...request,
+      provider: request.provider ?? this.aiProvider,
+      ...(request.provider === undefined && {
+        options: { ...request.options, model: this.model },
+      }),
+    });
 
   async compact(
     instructions?: string,
@@ -1068,7 +1197,6 @@ export class Session extends SessionBase {
       effort: this.getModelEffort(),
       agent: this.agent,
       aiProvider: this.aiProvider,
-      managedAutoAllowed: this.managedAutoAllowed(),
       contextTracker: this.contextTracker,
       hooks: this.hooks,
       hookTypeExecutors: this.hookTypeExecutors,

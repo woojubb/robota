@@ -6,14 +6,12 @@
  */
 
 import {
-  isManagedRunProvider,
   createUserMessage,
   createAssistantMessage,
   createSystemMessage,
   messageToHistoryEntry,
 } from '@robota-sdk/agent-core';
 import { OWNER_DRIVER_ID } from '@robota-sdk/agent-interface/session';
-import { revokeSessionManagedRestart, runJournaledTurn } from '@robota-sdk/agent-session';
 
 import {
   isAbortError,
@@ -38,7 +36,7 @@ import type {
   IRunTraceContext,
   TProviderCallObservation,
 } from '@robota-sdk/agent-core';
-import type { ISessionExecutionJournal, Session } from '@robota-sdk/agent-session';
+import type { Session } from '@robota-sdk/agent-session';
 import type {
   ISpanCollector,
   ISpanCollectorOptions,
@@ -91,9 +89,6 @@ export interface IPromptTurnContext {
   /** Trusted trace context for this prompt's provider calls; absent unless the host configured it. */
   traceContext?: IRunTraceContext;
   getSession: () => Session;
-  /** The durable journal managed turns go through; absent when the host keeps none. */
-  getExecutionJournal?: () => ISessionExecutionJournal | undefined;
-  assertManagedRestartWriter?: (sessionId: string) => void;
   getCwd: () => string;
   getProjectAccess: () => TWorkspaceProjectAccess;
   getHistory: () => IHistoryEntry[];
@@ -209,28 +204,13 @@ export async function executePromptTurn(
       ...(noTools ? { toolChoice: 'none' as const } : {}),
       ...(peerTurn ? { peerTurn: true } : {}),
     };
+    // The Session routes a managed provider through its own journal and retires a saved native
+    // position when a model-step turn starts work on a checkpointed conversation.
     const session = ctx.getSession();
-    const executionProvider = session.getExecutionProvider?.();
-    const managed = executionProvider !== undefined && isManagedRunProvider(executionProvider);
-    const assertWriter = ctx.assertManagedRestartWriter;
-    const journal = managed || assertWriter ? ctx.getExecutionJournal?.() : undefined;
-    if (!managed && assertWriter) revokeSessionManagedRestart(session, journal, assertWriter);
-    // A managed provider runs the whole turn itself and needs a durable tool journal. A model-step
-    // provider only retires a saved native position if it starts work on a checkpointed session.
     const response =
-      managed && journal !== undefined
-        ? await runJournaledTurn(
-            session,
-            journal,
-            modelInput,
-            assertWriter === undefined
-              ? runOptions
-              : { ...runOptions, assertManagedRestartWriter: assertWriter },
-            hookInput,
-          )
-        : Object.keys(runOptions).length > 0
-          ? await session.run(modelInput, hookInput, runOptions)
-          : await session.run(modelInput, hookInput);
+      Object.keys(runOptions).length > 0
+        ? await session.run(modelInput, hookInput, runOptions)
+        : await session.run(modelInput, hookInput);
     ctx.flushStreaming();
     pushToolSummaryToHistory({ activeTools: ctx.getActiveTools(), history });
     ctx.clearStreaming();

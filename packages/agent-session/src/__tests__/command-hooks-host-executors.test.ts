@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Session } from '../session.js';
 
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 
 const dirs: string[] = [];
 const sessions: Session[] = [];
@@ -23,7 +23,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function promptHookFixture(options: Partial<ISessionOptions>): { session: Session; marker: string } {
+function promptHookFixture(options: Partial<ISessionCommonOptions>): { session: Session; marker: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'command-hook-'));
   dirs.push(dir);
   const script = path.join(dir, 'hook.cjs');
@@ -73,7 +73,7 @@ describe('command hooks on a session', () => {
 
   it('refuses to be built without an executor list, whatever the type system was told', () => {
     expect(() =>
-      promptHookFixture({ hookTypeExecutors: undefined as unknown as ISessionOptions['hookTypeExecutors'] }),
+      promptHookFixture({ hookTypeExecutors: undefined as unknown as ISessionCommonOptions['hookTypeExecutors'] }),
     ).toThrow(/Session requires `hookTypeExecutors`/);
   });
 });

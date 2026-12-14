@@ -21,7 +21,10 @@ import type { TInteractivePermissionHandler } from './types.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { IPeerReplyPort } from '../tools/peer-reply-tool.js';
 import type { IPeerSendFilePort } from '../tools/peer-send-file-tool.js';
-import type { TSessionResponseFormat } from '../assembly/create-session-types.js';
+import type {
+  ISessionJournalSource,
+  TSessionResponseFormat,
+} from '../assembly/create-session-types.js';
 import type { ICreateSessionOptions } from '../assembly/index.js';
 import type { ICapabilityDescriptor } from '../capabilities/types.js';
 import type { IEditCheckpointRecorder } from '../checkpoints/edit-checkpoint-types.js';
@@ -69,6 +72,8 @@ export interface IInitOptions {
   cwd: string;
   provider: TExecutionProvider;
   helperProvider?: IAIProvider;
+  /** The durable journals the Session holds and the proof this process may write them. */
+  journalSource?: ISessionJournalSource;
   providerOwnership?: TProviderOwnership;
   projectAccess?: TWorkspaceProjectAccess;
   projectSettingsPaths?: readonly IProjectSettingsPath[];

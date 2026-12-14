@@ -1,6 +1,6 @@
 import type { ISessionConversationSnapshot } from '@robota-sdk/agent-interface/session';
 import type { ICommandProductVocabulary } from '../command-api/host-context-types.js';
-import type { TExecutionProvider } from '@robota-sdk/agent-core';
+import type { IAIProvider, TExecutionProvider } from '@robota-sdk/agent-core';
 import {
   basenamePath,
   createSystemMessage,
@@ -12,12 +12,7 @@ import {
   utf8ByteLength,
 } from '@robota-sdk/agent-core';
 import { isTurnNotRunError, OWNER_DRIVER_ID } from '@robota-sdk/agent-interface/session';
-import {
-  SessionBusyError,
-  abandonUnresolvedExecutions,
-  loadSessionForUpdate,
-  revokeSessionManagedRestart,
-} from '@robota-sdk/agent-session';
+import { SessionBusyError, loadSessionForUpdate } from '@robota-sdk/agent-session';
 
 import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { SessionBackgroundTaskTracker } from './interactive-session-background-tracker.js';
@@ -192,7 +187,6 @@ import type {
   IAbandonedExecutions,
   IExecutionJournalStore,
   IPermissionAskContext,
-  ISessionExecutionJournal,
   Session,
 } from '@robota-sdk/agent-session';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
@@ -340,6 +334,8 @@ export class InteractiveSession
   private readonly providerErrorGuidance?: IProviderErrorGuidance;
   /** Where this session's managed turns are journaled; absent for a host that runs none. */
   private readonly executionJournals?: IExecutionJournalStore;
+  /** The model-step provider for the host's own side requests (titles), when one was configured. */
+  private readonly helperProvider?: IAIProvider;
   private readonly promptFileReferenceTag?: string;
   private readonly resolveDefaultLoopPrompt?: () => string;
   private readonly userSettingsSources: readonly IHostSettingsSource[];
@@ -369,6 +365,17 @@ export class InteractiveSession
 
   constructor(options: TInteractiveSessionOptions) {
     super();
+    // A managed provider runs the whole turn itself, so its journal is the only proof of what a turn
+    // did once the process is gone: it is refused here, not at its first turn.
+    if (
+      !('session' in options && options.session) &&
+      options.provider !== undefined &&
+      isManagedRunProvider(options.provider) &&
+      options.executionJournals === undefined
+    )
+      throw new Error(
+        'A managed provider needs `executionJournals`: its turns are recorded in durable journals and it cannot run without them.',
+      );
     this.sessionActivity = options.sessionActivity;
     const host = requireFrameworkHost(options.host, 'InteractiveSession');
     this.frameworkHost = host;
@@ -415,6 +422,7 @@ export class InteractiveSession
     });
     this.providerErrorGuidance = options.providerErrorGuidance;
     this.executionJournals = options.executionJournals;
+    this.helperProvider = options.helperProvider;
     this.promptFileReferenceTag = options.promptFileReferenceTag;
     this.resolveDefaultLoopPrompt = options.resolveDefaultLoopPrompt;
     this.userSettingsSources = options.userSettingsSources ?? [];
@@ -589,10 +597,6 @@ export class InteractiveSession
       promptFileReferenceTag: this.promptFileReferenceTag,
       getSession: () => this.session!,
       getSessionOrThrow: () => this.getSessionOrThrow(),
-      getExecutionJournal: () => this.currentExecutionJournal(),
-      ...(this.executionJournals === undefined
-        ? {}
-        : { assertManagedRestartWriter: this.assertManagedRestartWriter }),
       getCwd: () => this.getCwd(),
       files: options.host.files,
       getProjectAccess: () => this.workspace.projectAccess,
@@ -674,8 +678,8 @@ export class InteractiveSession
         getName: () => this.getName(),
         setName: (name) => this.setName(name),
         emitRenamed: (name) => this.emit('session_renamed', { name }),
-        getProvider: () => this.session?.getExecutionProvider?.() ?? this.session?.getProvider(),
-        getHelperProvider: () => this.session?.getHelperProvider?.(),
+        getProvider: () => this.session?.getExecutionProvider(),
+        getHelperProvider: () => this.helperProvider,
         sideCall: (purpose, request) => this.getSessionOrThrow().sideCall(purpose, request),
         notify: (message) =>
           this.histTracker.append(messageToHistoryEntry(createSystemMessage(message))),
@@ -886,6 +890,14 @@ export class InteractiveSession
       pendingRestoreMessages: this.pendingRestoreMessages,
       pendingRestoreConversation: this.pendingRestoreConversation,
       pendingManagedRestoreOwner: this.pendingManagedRestoreOwner,
+      ...(this.executionJournals === undefined
+        ? {}
+        : {
+            journalSource: {
+              journals: this.executionJournals,
+              assertWriter: this.assertManagedRestartWriter,
+            },
+          }),
       restoredSystemPrompt: this.restoredSystemPrompt,
       restoredSystemPromptManifest: this.restoredSystemPromptManifest,
       // `context` is optional here so this stays assignable to the narrower
@@ -1073,20 +1085,16 @@ export class InteractiveSession
     if (!this.initialized && this.initPromise) await this.initPromise;
     // Only a session with a journal waits here, so every other session's admission takes the same
     // number of ticks it always did.
-    const held = this.holdUnresolvedExecutions();
+    const held = this.refreshUnresolvedExecutions();
     if (held !== undefined) await held;
   }
 
   /** Read once per session; a failed read is kept, so input stays refused rather than guessed at. */
   private unresolvedHold: Promise<void> | undefined;
-  private holdUnresolvedExecutions(): Promise<void> | undefined {
+  private refreshUnresolvedExecutions(): Promise<void> | undefined {
     const session = this.session;
     if (session === null || this.executionJournals === undefined) return undefined;
-    this.unresolvedHold ??= (async () => {
-      const unresolved = await this.currentExecutionJournal()?.unresolved();
-      if (unresolved !== undefined && unresolved.length > 0)
-        session.holdUnresolvedExecutions(unresolved);
-    })();
+    this.unresolvedHold ??= session.refreshUnresolvedExecutions().then(() => undefined);
     return this.unresolvedHold;
   }
 
@@ -2443,18 +2451,7 @@ export class InteractiveSession
     const session = this.getSessionOrThrow();
     if (session.isRunning() && isManagedRunProvider(session.getExecutionProvider()))
       throw new SessionBusyError('Cannot rewind the workspace while a managed turn is running');
-    revokeSessionManagedRestart(
-      session,
-      this.currentExecutionJournal(),
-      this.assertManagedRestartWriter,
-    );
     session.endManagedContinuation('workspace-rewound');
-  }
-
-  /** The durable journal of this session's own executions, when the host supplied a store. */
-  private currentExecutionJournal(): ISessionExecutionJournal | undefined {
-    const session = this.session;
-    return session === null ? undefined : this.executionJournals?.forSession(session.getSessionId());
   }
 
   /**
@@ -2463,24 +2460,13 @@ export class InteractiveSession
    */
   async abandonUnresolvedExecutions(): Promise<IAbandonedExecutions> {
     await this.ensureInitialized();
-    const journal = this.currentExecutionJournal();
-    if (journal === undefined)
-      return {
-        executionIds: [],
-        message: 'This session keeps no execution journal, so no managed execution can be pending.',
-      };
-    const abandoned = await abandonUnresolvedExecutions(
-      this.getSessionOrThrow(),
-      journal,
-      this.assertManagedRestartWriter,
-    );
+    const abandoned = await this.getSessionOrThrow().abandonUnresolvedExecutions();
     if (abandoned.executionIds.length > 0) this.persistCurrentSession();
     return abandoned;
   }
 
   clearConversationHistory(): void {
     const session = this.getSessionOrThrow();
-    revokeSessionManagedRestart(session, this.currentExecutionJournal(), this.assertManagedRestartWriter);
     session.clearHistory();
     this.histTracker.clearHistory();
     this.execCtrl.appViews.clear();

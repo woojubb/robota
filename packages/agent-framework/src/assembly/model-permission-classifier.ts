@@ -12,12 +12,33 @@ import { createSystemMessage, createUserMessage } from '@robota-sdk/agent-core';
 
 import { SIDE_CALL_PURPOSES } from '../interactive/side-call-usage.js';
 
+import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { IFrameworkHost } from '../host/framework-host.js';
 import type {
   IClassifiedCall,
   IClassifierVerdict,
   IPermissionClassifier,
 } from '@robota-sdk/agent-session';
+
+/** Why `auto` mode is refused under a managed provider, and what makes it available. */
+export const MANAGED_AUTO_REFUSAL =
+  'Auto mode is unavailable under a managed provider: its permission classifier must be built from an explicit model-step helperProvider, and the managed provider must declare isolatesHelperRequests. Configure a helperProvider, or use another permission mode.';
+
+/** The same classifier with every verdict request answered by `provider`, never the session's own. */
+export function askingProvider(
+  classifier: IPermissionClassifier,
+  provider: IAIProvider,
+): IPermissionClassifier {
+  return {
+    classify: (call, sideCall, signal) =>
+      classifier.classify(
+        call,
+        (purpose, request) =>
+          sideCall(purpose, { ...request, provider: request.provider ?? provider }),
+        signal,
+      ),
+  };
+}
 
 const MAX_VERDICT_TOKENS = 200;
 const MAX_ARGUMENTS_CHARS = 8_000;

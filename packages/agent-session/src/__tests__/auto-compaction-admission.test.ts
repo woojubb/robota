@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Session } from '../session.js';
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 import type { IAIProvider, IChatOptions, IHookTypeExecutor, TUniversalMessage } from '@robota-sdk/agent-core';
 
 const SMALL = 'auto-compact-small';
@@ -11,7 +11,7 @@ const LARGE = 'auto-compact-large';
 const sessions: Session[] = [];
 afterEach(async () => { await Promise.all(sessions.splice(0).map((session) => session.shutdown())); });
 
-function fixture(options: Partial<ISessionOptions> = {}, limits?: IAIProvider['modelLimits']) {
+function fixture(options: Partial<ISessionCommonOptions> = {}, limits?: IAIProvider['modelLimits']) {
   const requests: Array<{ messages: TUniversalMessage[]; options: IChatOptions }> = [];
   const defaultDeltas: string[] = [];
   const responseDeltas: string[] = [];

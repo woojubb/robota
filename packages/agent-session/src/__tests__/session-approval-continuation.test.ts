@@ -20,7 +20,7 @@ import type {
   TToolEffectAdmission,
   TToolParameters,
 } from '@robota-sdk/agent-core';
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 import { Session } from '../session.js';
 
 const sessions: Session[] = [];
@@ -29,7 +29,7 @@ afterEach(async () => {
   clearRegisteredToolProfiles();
 });
 const action: TScriptedTurn = { toolCalls: [{ name: 'act', args: {} }] };
-function fixture(turns: TScriptedTurn[], options: Partial<ISessionOptions> = {}) {
+function fixture(turns: TScriptedTurn[], options: Partial<ISessionCommonOptions> = {}) {
   const scripted = createScriptedProvider(turns);
   const effect = vi.fn(async () => 'effect result');
   const approval = vi.fn(async () => true);
@@ -90,7 +90,7 @@ function failWrite(
     await append(record);
   });
 }
-const allowed: Partial<ISessionOptions> = {
+const allowed: Partial<ISessionCommonOptions> = {
   permissions: { allow: ['act'], deny: [], ask: [] },
 };
 async function waiting() {

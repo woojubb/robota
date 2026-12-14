@@ -3,11 +3,11 @@ import { FunctionTool } from '@robota-sdk/agent-core';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
 import type { IAIProvider, IToolExecutionContext, IHookTypeExecutor } from '@robota-sdk/agent-core';
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 
 function fixture(
   execute: (context?: IToolExecutionContext) => Promise<string> = async () => 'ok',
-  overrides: Partial<ISessionOptions> = {},
+  overrides: Partial<ISessionCommonOptions> = {},
 ) {
   const chat = vi.fn<IAIProvider['chat']>();
   const handler = vi.fn(async () => true);

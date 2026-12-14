@@ -1,3 +1,7 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ExecutionCapabilityError } from '@robota-sdk/agent-core';
 import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
@@ -6,7 +10,9 @@ import { createSession } from '../create-session.js';
 import { createModelPermissionClassifier } from '../model-permission-classifier.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
-import type { IAIProvider, TExecutionJournalRecord } from '@robota-sdk/agent-core';
+import { NodeExecutionJournalStore } from '@robota-sdk/agent-session/node';
+
+import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { ICreateSessionOptions } from '../create-session-types.js';
 
 vi.mock('../model-permission-classifier.js', async (importOriginal) => {
@@ -70,15 +76,13 @@ function options(extra: Partial<ICreateSessionOptions>): ICreateSessionOptions {
     context: { agentsMd: '', projectNotesMd: '' },
     terminal,
     defaultTools: [],
+    journalSource: {
+      journals: new NodeExecutionJournalStore(mkdtempSync(join(tmpdir(), 'create-session-')), {
+        sealing: 'plain',
+      }),
+      assertWriter: () => undefined,
+    },
     ...extra,
-  };
-}
-
-function journal() {
-  const records: TExecutionJournalRecord[] = [];
-  return {
-    append: async (record: TExecutionJournalRecord) => void records.push(structuredClone(record)),
-    read: async (executionId: string) => records.filter((r) => r.executionId === executionId),
   };
 }
 
@@ -86,11 +90,14 @@ describe('createSession with a managed provider', () => {
   it('runs a turn: no provider timeout is set for it, not even the default', async () => {
     const provider = managed(false);
     const { session } = await createSession(options({ provider }));
-    await expect(session.runRecoverable('hi', { executionJournal: journal() })).resolves.toEqual({
-      status: 'completed',
-      response: 'managed answer',
-    });
+    await expect(session.run('hi')).resolves.toBe('managed answer');
     expect(provider.runs).toHaveLength(1);
+  });
+
+  it('refuses a managed provider with no journal source, naming what it needs', async () => {
+    await expect(
+      createSession(options({ provider: managed(true), journalSource: undefined })),
+    ).rejects.toThrow(/journalSource/);
   });
 
   it('refuses a managed helper provider by the capability it lacks', async () => {
@@ -135,10 +142,9 @@ describe('createSession with a managed provider', () => {
       const { session } = await createSession(
         options({ provider: managed(true), providerFactory }),
       );
-      expect(session.getHelperProvider()).toBeUndefined();
       expect(classifierFactory).not.toHaveBeenCalled();
       expect(() => session.setPermissionMode('auto')).toThrow();
-      await session.runRecoverable('hi', { executionJournal: journal() });
+      await session.run('hi');
       expect(providerFactory).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllEnvs();

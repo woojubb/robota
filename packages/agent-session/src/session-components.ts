@@ -19,7 +19,7 @@ import type {
 } from '@robota-sdk/agent-core';
 
 export function buildPermissionEnforcer(
-  options: ISessionOptions<TExecutionProvider>,
+  options: ISessionOptions,
   sessionId: string,
   cwd: string,
   getPermissionMode: () => TPermissionMode,
@@ -74,7 +74,7 @@ export function buildPermissionEnforcer(
  * left to trip a refusal on every later turn.
  */
 export function buildSessionTrackers(
-  options: ISessionOptions<TExecutionProvider>,
+  options: ISessionOptions,
   provider: TExecutionProvider,
   model: string,
   readContextWindow: () => number | undefined,
@@ -103,7 +103,7 @@ export function buildSessionTrackers(
 }
 
 export function buildConversationAgent(
-  options: ISessionOptions<TExecutionProvider>,
+  options: ISessionOptions,
   permissionEnforcer: PermissionEnforcer,
   tools: IToolWithEventService[],
   provider: TExecutionProvider,
