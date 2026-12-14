@@ -9,7 +9,6 @@ import {
   loadProductConfigSelection,
 } from '@robota-sdk/product-config/node';
 import { homedir } from 'node:os';
-import { withoutNativeFixtureEnvironment } from '../product/command-environment.js';
 import { robotaEnvironment } from '../../../../products/robota.mjs';
 
 import { createCliRuntimeContext } from '../product/runtime-context.js';
@@ -68,7 +67,7 @@ function resolveBaseRuntimeContext(options: IStartCliOptions): ICliRuntimeContex
       ? options.productRuntime
       : createCliRuntimeContext(options.productRuntime.config, options.productRuntime.environment, selectedArtifact, options.productRuntime.conversationMode);
   }
-  const suppliedEnvironment = withoutNativeFixtureEnvironment(options.environment ?? process.env);
+  const suppliedEnvironment = options.environment ?? process.env;
   const home = suppliedEnvironment.HOME ?? suppliedEnvironment.USERPROFILE ?? homedir();
   // Without a build identity, explicit library inputs remain a construction seam. The ordinary
   // binary uses its built-in identity rather than adopting a product from the ambient environment.
@@ -121,7 +120,7 @@ function resolveBaseRuntimeContext(options: IStartCliOptions): ICliRuntimeContex
   assertArtifactIdentity(config, embeddedIdentity);
   const prefix = config.identity.envPrefix;
   const fileEnvironment = normalizeProductEnvironment(
-    withoutNativeFixtureEnvironment(selection?.fileValues ?? {}),
+    selection?.fileValues ?? {},
     prefix,
   );
   const explicitEnvironment = normalizeProductEnvironment(environment, prefix);

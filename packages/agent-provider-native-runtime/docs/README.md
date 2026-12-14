@@ -21,12 +21,13 @@ the result with the same checks the provider uses. A host passes the same direct
 The Node CLI enables this provider only when `NATIVE_RUNTIME_ROOT` names a user-installed runtime
 root. The standalone binary directs you to the Node CLI when you select this provider.
 Select it with `"type": "native-runtime"` and reference your credential in the profile, for example
-`"apiKey": "$ENV:NATIVE_RUNTIME_TOKEN"`. This provider needs the macOS process sandbox and the
-CLI checks the installed runtime before running it. Install the runtime and configure the credential
-reference before selecting this profile.
+`"apiKey": "$ENV:NATIVE_RUNTIME_TOKEN"`. This provider needs the macOS process sandbox; the
+provider refuses a profile without an install root, and the first turn verifies the installed
+runtime. Install the runtime and configure the credential reference before selecting this profile.
 
-The workspace launcher starts the CLI from source with the built-in provider definitions and the
-native-runtime definition bound to the install root. A scoped install needs both the CLI and the
+The workspace launcher (`scripts/dev/native-runtime-cli.mjs`) starts the CLI from source and adds the
+native-runtime definition bound to the install root; the root flag and the fixture variables are the
+launcher's, not the CLI's. A scoped install needs both the CLI and the
 native provider:
 
 ```sh
