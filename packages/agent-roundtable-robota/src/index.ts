@@ -36,4 +36,5 @@ export {
 } from './checkpoint-codec';
 
 export { meterJournal } from './metering-journal';
+export { settledCallPricing } from './settled-pricing';
 export type { RuntimeEnforcement, SelectorEnforcement } from './enforcement';

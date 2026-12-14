@@ -72,6 +72,11 @@ export interface UsageReport {
   providerId?: string;
   modelId?: string;
   tokens?: UsageTokens;
+  /**
+   * What the reporter attests the call was charged. The host's pricing policy decides whether it is
+   * the call's cost. Absent means unknown, never zero.
+   */
+  charge?: Money;
   raw?: JsonValue;
   /** False marks a partial report that may still be replaced; true locks it. */
   final: boolean;
@@ -203,6 +208,10 @@ export interface TurnServices {
 /** A versioned cost function; changing the version requires explicit migration on reload. */
 export interface PricePolicy {
   version: string;
+  /**
+   * The stored cost of a settled call: the host's decision given the record, including the
+   * reporter's `charge`, which the policy may use or ignore.
+   */
   cost(record: UsageRecord): Money | null;
   /**
    * The most a call can cost given its declared bound, or null when it cannot be priced. Synchronous,

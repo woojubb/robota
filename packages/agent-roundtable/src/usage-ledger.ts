@@ -175,6 +175,11 @@ function validReport(report: UsageReport): void {
       'invalid-config',
       'Usage report tokens must be non-negative integers under recognized keys',
     );
+  if (report.charge !== undefined && !validBudgetCost(report.charge))
+    throw new RoundtableError(
+      'invalid-config',
+      'Usage report charge must be a currency and a non-negative integer micros string',
+    );
   canonicalJson({ tokens: report.tokens ?? null, raw: report.raw ?? null });
 }
 
@@ -184,6 +189,7 @@ function sameReport(a: UsageRecord & { status: 'settled' }, b: UsageReport): boo
     a.provenance === b.provenance &&
     a.final === b.final &&
     canonicalJson(a.tokens ?? null) === canonicalJson(b.tokens ?? null) &&
+    canonicalJson(a.charge ?? null) === canonicalJson(b.charge ?? null) &&
     canonicalJson(a.raw ?? null) === canonicalJson(b.raw ?? null)
   );
 }
@@ -271,6 +277,7 @@ export function settleUsage(
     provenance: report.provenance,
     final: report.final,
     ...(report.tokens !== undefined ? { tokens: report.tokens } : {}),
+    ...(report.charge !== undefined ? { charge: report.charge } : {}),
     ...(report.raw !== undefined ? { raw: report.raw } : {}),
   };
   const cost = pricing ? pricing.cost(settled) : null;

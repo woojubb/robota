@@ -5,6 +5,7 @@ import type {
   IExecutionJournal,
   IRecoverableExecutionJournal,
   TExecutionJournalRecord,
+  TProviderCallCost,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type { ModelCallIntent, TurnServices, UsageReport } from '@robota-sdk/agent-roundtable';
@@ -56,6 +57,11 @@ function modelIdentity() {
   };
 }
 
+/** The record core writes once a call's cost is final; the call's report waits for it. */
+function chargeRecord(cost: TProviderCallCost = { status: 'unknown', reason: 'no-rate' }) {
+  return { ...modelIdentity(), recordId: 'r1:charge', kind: 'model-charge' as const, cost };
+}
+
 function modelRequestRecord(): TExecutionJournalRecord {
   return { ...modelIdentity(), kind: 'model-request', messages: [], options: {} };
 }
@@ -102,7 +108,8 @@ describe('meterJournal (non-recoverable)', () => {
       kind: 'model-response',
       response: committed({ promptTokens: 10, completionTokens: 5, totalTokens: 15 }),
     });
-    expect(inner.append).toHaveBeenCalledOnce();
+    await metered.append(chargeRecord());
+    expect(inner.append).toHaveBeenCalledTimes(2);
     expect(svc.recorded).toEqual([
       {
         callId: 'call-1',
@@ -112,6 +119,49 @@ describe('meterJournal (non-recoverable)', () => {
         final: true,
       },
     ]);
+  });
+
+  it("waits for the call's charge record before reporting it, then reports the charge it states", async () => {
+    const svc = services();
+    const metered = meterJournal({ append: vi.fn(async () => {}) }, svc);
+    await metered.append({
+      ...modelIdentity(),
+      kind: 'model-response',
+      response: committed({ promptTokens: 10, completionTokens: 5, totalTokens: 15 }),
+    });
+    expect(svc.recorded).toEqual([]);
+    await metered.append(chargeRecord({ status: 'billed', amountMicroUsd: 1234 }));
+    expect(svc.recorded).toEqual([
+      {
+        callId: 'call-1',
+        outcome: 'completed',
+        provenance: 'reported',
+        tokens: { input: 10, output: 5 },
+        charge: { currency: 'USD', micros: '1234' },
+        final: true,
+      },
+    ]);
+  });
+
+  it('reports an estimated cost as a charge and an unknown one as none', async () => {
+    for (const [cost, charge] of [
+      [
+        { status: 'estimated', amountMicroUsd: 7 },
+        { currency: 'USD', micros: '7' },
+      ],
+      [{ status: 'unknown', reason: 'no-rate' }, undefined],
+    ] as const) {
+      const svc = services();
+      const metered = meterJournal({ append: vi.fn(async () => {}) }, svc);
+      await metered.append({
+        ...modelIdentity(),
+        kind: 'model-response',
+        response: committed({ promptTokens: 10, completionTokens: 5, totalTokens: 15 }),
+      });
+      await metered.append(chargeRecord(cost));
+      expect(svc.recorded[0]?.charge).toEqual(charge);
+      if (charge === undefined) expect(svc.recorded[0]).not.toHaveProperty('charge');
+    }
   });
 
   it('records the prompt-cache read and write a model-response reports', async () => {
@@ -129,6 +179,7 @@ describe('meterJournal (non-recoverable)', () => {
         cacheWriteTokens: 30,
       }),
     });
+    await metered.append(chargeRecord());
     expect(svc.recorded[0]).toMatchObject({
       provenance: 'reported',
       tokens: { input: 100, output: 5, cacheRead: 60, cacheWrite: 30 },
@@ -161,6 +212,7 @@ describe('meterJournal (non-recoverable)', () => {
       kind: 'model-response',
       response: response({ metadata: { inputTokens: 10, outputTokens: 5 } }),
     });
+    await metered.append(chargeRecord());
     expect(svc.recorded[0]).toMatchObject({
       callId: 'call-1',
       outcome: 'completed',
@@ -183,6 +235,7 @@ describe('meterJournal (non-recoverable)', () => {
         cacheWriteTokens: 150,
       }),
     });
+    await metered.append(chargeRecord());
     expect(svc.recorded[0]).toMatchObject({
       provenance: 'reported',
       tokens: { input: 1000, output: 20, cacheRead: 800, cacheWrite: 150 },
@@ -197,6 +250,7 @@ describe('meterJournal (non-recoverable)', () => {
       kind: 'model-response',
       response: committed({ promptTokens: 10, completionTokens: 5, incomplete: true }),
     });
+    await metered.append(chargeRecord());
     expect(svc.recorded[0]).toMatchObject({
       provenance: 'partial',
       tokens: { input: 10, output: 5 },
@@ -207,6 +261,7 @@ describe('meterJournal (non-recoverable)', () => {
     const svc = services();
     const metered = meterJournal({ append: vi.fn(async () => {}) }, svc);
     await metered.append({ ...modelIdentity(), kind: 'model-response', response: response() });
+    await metered.append(chargeRecord());
     expect(svc.recorded[0]).toMatchObject({ provenance: 'unknown' });
     expect(svc.recorded[0]).not.toHaveProperty('tokens');
   });
@@ -220,6 +275,7 @@ describe('meterJournal (non-recoverable)', () => {
       kind: 'model-response',
       response: committed({ promptTokens: 10.4, completionTokens: 5.6 }),
     });
+    await metered.append(chargeRecord());
     expect(svc.recorded[0]).toMatchObject({ provenance: 'unknown' });
     expect(svc.recorded[0]).not.toHaveProperty('tokens');
   });
@@ -234,6 +290,7 @@ describe('meterJournal (non-recoverable)', () => {
       kind: 'model-response',
       response: committed({ promptTokens: 10, completionTokens: -3 }),
     });
+    await metered.append(chargeRecord());
     expect(svc.recorded[0]).toMatchObject({ provenance: 'unknown' });
     expect(svc.recorded[0]).not.toHaveProperty('tokens');
   });

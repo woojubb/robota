@@ -55,6 +55,16 @@ function identity() {
   };
 }
 
+/** The record core writes once a call's cost is final; the call's report waits for it. */
+function unknownCharge(): Extract<TExecutionJournalRecord, { kind: 'model-charge' }> {
+  return {
+    ...identity(),
+    recordId: 'r1:charge',
+    kind: 'model-charge',
+    cost: { status: 'unknown', reason: 'no-rate' },
+  };
+}
+
 function modelRequest(
   options: Extract<TExecutionJournalRecord, { kind: 'model-request' }>['options'] = {
     maxTokens: 50,
@@ -201,11 +211,9 @@ describe('meterJournal with enforcement', () => {
     ] as const) {
       const svc = services();
       const { inner } = innerJournal();
-      await meterJournal(inner, svc, { ...enforcement, providerAttempts: attempts }).append({
-        ...identity(),
-        kind: 'model-response',
-        response: response(attested),
-      });
+      const metered = meterJournal(inner, svc, { ...enforcement, providerAttempts: attempts });
+      await metered.append({ ...identity(), kind: 'model-response', response: response(attested) });
+      await metered.append(unknownCharge());
       expect(svc.recorded[0]).toMatchObject({
         outcome: 'completed',
         provenance,
@@ -217,11 +225,9 @@ describe('meterJournal with enforcement', () => {
   it('settles a response with no attested usage as unknown, keeping the bound', async () => {
     const svc = services();
     const { inner } = innerJournal();
-    await meterJournal(inner, svc, enforcement).append({
-      ...identity(),
-      kind: 'model-response',
-      response: response(),
-    });
+    const metered = meterJournal(inner, svc, enforcement);
+    await metered.append({ ...identity(), kind: 'model-response', response: response() });
+    await metered.append(unknownCharge());
     expect(svc.recorded[0]).toMatchObject({ provenance: 'unknown' });
     expect(svc.recorded[0]?.tokens).toBeUndefined();
   });

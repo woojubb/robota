@@ -141,7 +141,7 @@ describe('a stopped run', () => {
 });
 
 describe('a model response that arrives after a stop', () => {
-  it('is journaled and its usage reported, for a metered participant', async () => {
+  it('is journaled and, with no charge to make its cost final, left unreported for a metered participant', async () => {
     const stop = new AbortController();
     const { entries, journal } = journalOf(() => {});
     const scripted = attested([{ text: 'late' }]);
@@ -179,8 +179,12 @@ describe('a model response that arrives after a stop', () => {
     stop.abort(new Error('stopped'));
     answer();
     await expect(running).rejects.toThrow('stopped');
-    expect(records(entries).map((record) => record.kind)).toContain('model-response');
-    expect(reported).toHaveLength(1);
+    const kinds = records(entries).map((record) => record.kind);
+    expect(kinds).toContain('model-response');
+    // The run stopped before the call's cost was final, so no charge was journaled and nothing is
+    // reported: the call keeps its bound counted, and recovery settles it from the journal.
+    expect(kinds).not.toContain('model-charge');
+    expect(reported).toEqual([]);
     await lease.release();
   });
 });

@@ -102,6 +102,7 @@ export function validateUsageState(
           typeof entry.final === 'boolean',
       );
       requireState(entry.tokens === undefined || validUsageTokens(entry.tokens));
+      requireState(entry.charge === undefined || validBudgetCost(entry.charge));
       if (entry.outcome === 'not-dispatched') {
         // Only recovery writes it: an admitted call, finally settled at zero with nothing reported or reconciled.
         requireState(
@@ -109,6 +110,7 @@ export function validateUsageState(
             entry.final === true &&
             entry.provenance === 'reported' &&
             entry.tokens === undefined &&
+            !Object.hasOwn(entry, 'charge') &&
             !Object.hasOwn(entry, 'raw') &&
             entry.reconciled === null &&
             (entry.price === null || record(entry.price).cost === null),
@@ -120,6 +122,7 @@ export function validateUsageState(
           !Object.hasOwn(entry, 'provenance') &&
           !Object.hasOwn(entry, 'final') &&
           !Object.hasOwn(entry, 'tokens') &&
+          !Object.hasOwn(entry, 'charge') &&
           !Object.hasOwn(entry, 'raw'),
       );
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ConversationState } from './conversation-state';
 import { RoundtableError } from './errors';
 import { budgetSpent, reconcileModelCall, recordCharge, type StoredBudget } from './usage-budget';
-import { reserveModelCall, spentLimit, type UsageContext } from './usage-ledger';
+import { reserveModelCall, settleUsage, spentLimit, type UsageContext } from './usage-ledger';
 import { applyCallSettlement } from './usage-settlement';
 import {
   summarizeUsage,
@@ -411,5 +411,51 @@ describe('summaries of a ledger with recovered calls', () => {
       notDispatchedCalls: 1,
       unpricedCalls: 0,
     });
+  });
+});
+
+describe('a report that carries the charge its reporter attests', () => {
+  const charged: UsageReport = { ...completed, charge: usd('42') };
+  const chargePolicy: PricePolicy = {
+    version: 'charge',
+    cost: (record) => (record.status === 'settled' ? (record.charge ?? null) : null),
+    bound: perToken.bound,
+  };
+
+  it('copies the charge onto the settled record, where a policy can store it as the cost', () => {
+    const state = stateOf(bothBudget);
+    admit(state, 'c1');
+    settleUsage(state, 2, ctx, charged, chargePolicy);
+    expect(state.snapshot.usage[0]).toMatchObject({
+      charge: usd('42'),
+      price: { version: 'charge', cost: usd('42') },
+    });
+    expect(budgetSpent(state.snapshot.usage, bothBudget)).toEqual({ tokens: 10n, cost: 42n });
+  });
+
+  it('leaves the stored cost to the host policy when it ignores the charge', () => {
+    const state = stateOf(bothBudget);
+    admit(state, 'c1');
+    settleUsage(state, 2, ctx, charged, perToken);
+    expect(state.snapshot.usage[0]).toMatchObject({
+      charge: usd('42'),
+      price: { version: 'per-token', cost: usd('10') },
+    });
+  });
+
+  it('stores no charge for a report that attests none', () => {
+    const state = stateOf(null);
+    admit(state, 'c1');
+    settleUsage(state, 2, ctx, completed, chargePolicy);
+    expect(state.snapshot.usage[0]).not.toHaveProperty('charge');
+    expect(state.snapshot.usage[0]).toMatchObject({ price: { cost: null } });
+  });
+
+  it('refuses a charge the load codec would refuse', () => {
+    const state = stateOf(null);
+    admit(state, 'c1');
+    expect(
+      refusal(() => settleUsage(state, 2, ctx, { ...completed, charge: usd('-1') }, chargePolicy)),
+    ).toMatchObject({ code: 'invalid-config' });
   });
 });

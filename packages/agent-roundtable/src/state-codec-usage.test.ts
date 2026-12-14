@@ -45,6 +45,7 @@ describe('the persisted usage ledger is validated on load', () => {
     'bad-cost',
     'reserved-with-report-fields',
     'settled-missing-outcome',
+    'bad-charge',
   ] as const)('rejects a malformed usage record: %s', async (corruption) => {
     const f = fixture();
     const store = new MemoryConversationStore();
@@ -79,6 +80,15 @@ describe('the persisted usage ledger is validated on load', () => {
     }
     if (corruption === 'settled-missing-outcome') {
       Object.assign(record, { status: 'settled', provenance: 'reported', final: true });
+    }
+    if (corruption === 'bad-charge') {
+      Object.assign(record, {
+        status: 'settled',
+        outcome: 'completed',
+        provenance: 'reported',
+        final: true,
+        charge: { currency: 'USD', micros: '-1' },
+      });
     }
     vi.spyOn(store, 'load').mockResolvedValue(envelope);
     await expect(
