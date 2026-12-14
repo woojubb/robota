@@ -225,7 +225,7 @@ export interface IPersonalUsageTotals {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
-  /** What the aggregate cost; `unpriced` counts the turns that could not be priced. */
+  /** What the aggregate cost; `unpriced` counts the calls, and stored records without a valid cost, that could not be priced. */
   cost: TUsageCost;
 }
 

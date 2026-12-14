@@ -132,9 +132,9 @@ function unpricedNote(report: TPersonalUsageReport): string | null {
   if (cost.status === 'unknown') return null;
   const count = cost.unpriced ?? 0;
   if (count === 0) return null;
-  const recordWord = count === 1 ? 'usage record' : 'usage records';
+  const callWord = count === 1 ? 'call' : 'calls';
   const verb = count === 1 ? 'is' : 'are';
-  return `${number.format(count)} ${recordWord} without a price ${verb} not included.`;
+  return `${number.format(count)} ${callWord} without a price ${verb} not included.`;
 }
 
 function UsageStats({ report }: { report: TPersonalUsageReport }): React.ReactElement {

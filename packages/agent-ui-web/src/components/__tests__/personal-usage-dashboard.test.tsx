@@ -106,7 +106,7 @@ function listingWith(
 }
 
 describe('cost: a priced total with a plain note about what was left out', () => {
-  it('shows the dollar total and marks it estimated, with no "unpriced turns" note when nothing was excluded', () => {
+  it('shows the dollar total and marks it estimated, with no unpriced-calls note when nothing was excluded', () => {
     const report = baseReport({
       totals: totals({ cost: { status: 'estimated', amountMicroUsd: 1_250_000 } }),
     });
@@ -127,7 +127,7 @@ describe('cost: a priced total with a plain note about what was left out', () =>
     render(<PersonalUsageContent state={dashboardState(report)} breakdown="model" setBreakdown={() => undefined} />);
 
     expect(screen.getByText('$1.25')).toBeTruthy();
-    expect(screen.getByText('2 usage records without a price are not included.')).toBeTruthy();
+    expect(screen.getByText('2 calls without a price are not included.')).toBeTruthy();
   });
 
   it('says billed beside a total whose priced parts were all billed', () => {
