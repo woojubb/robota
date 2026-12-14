@@ -190,13 +190,16 @@ describe('orphan reclamation at the first turn of a session', () => {
     expect(existsSync(at(SESSION, live.id, 'manifest.json'))).toBe(true);
   });
 
-  it('retries a partial removal a bounded number of times, then leaves it and starts the turn', async () => {
+  it('leaves an orphan whose removal stays partial and starts the turn', async () => {
     const { state, removals } = removableState(() => ({ status: 'partial', reason: 'concurrent' }));
     abandonedTurn(SESSION, 'turn-0001');
 
     const claimed = await (await storeOver(state)).beginTurn({ sessionId: SESSION, prompt: 'x' });
 
-    expect(removals).toEqual(Array(ORPHAN_REMOVAL_ATTEMPTS).fill(join(SESSION, 'turn-0001')));
+    // The real clock bounds these attempts too, so a slow runner may stop before the attempt limit.
+    expect(removals.length).toBeGreaterThan(0);
+    expect(removals.length).toBeLessThanOrEqual(ORPHAN_REMOVAL_ATTEMPTS);
+    expect(new Set(removals)).toEqual(new Set([join(SESSION, 'turn-0001')]));
     expect(existsSync(at(SESSION, 'turn-0001'))).toBe(true);
     expect(claimed.id).toBe('turn-0002');
   });
@@ -245,7 +248,9 @@ describe('reclaimOrphanTurns', () => {
   function listedState(
     turns: Record<string, { kind?: IWorkspaceDirectoryEntry['kind']; entries: unknown }>,
   ): { state: IEditCheckpointStateStorage; remove: ReturnType<typeof vi.fn> } {
-    const remove = vi.fn(() => ({ status: 'removed' as const }));
+    const remove = vi.fn<(path: string) => TWorkspaceDirectoryRemoval>(() => ({
+      status: 'removed',
+    }));
     const fail = (): never => {
       throw new Error('not used');
     };
@@ -298,6 +303,17 @@ describe('reclaimOrphanTurns', () => {
     }
   });
 
+  it('retries a partial removal a bounded number of times, then leaves it', () => {
+    const { state, remove } = listedState({ 'turn-0001': { entries: [] } });
+    remove.mockImplementation(() => ({ status: 'partial', reason: 'concurrent' }));
+
+    reclaimOrphanTurns(state, 's', lease(), () => 0);
+
+    expect(remove.mock.calls.map(([path]) => path)).toEqual(
+      Array(ORPHAN_REMOVAL_ATTEMPTS).fill(join('s', 'turn-0001')),
+    );
+  });
+
   it('stops removing once its time is spent', () => {
     const { state, remove } = listedState({
       'turn-0001': { entries: [] },
@@ -306,7 +322,7 @@ describe('reclaimOrphanTurns', () => {
     let clock = 0;
     remove.mockImplementation(() => {
       clock += 5_000;
-      return { status: 'removed' as const };
+      return { status: 'removed' };
     });
 
     reclaimOrphanTurns(state, 's', lease(), () => clock);
