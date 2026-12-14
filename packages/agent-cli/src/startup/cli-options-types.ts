@@ -14,6 +14,7 @@ import type {
 } from '@robota-sdk/agent-framework';
 import type { IOutputStyleSource } from '@robota-sdk/agent-product/preset';
 import type { IProductConfig, TConfigEnvironment } from '@robota-sdk/product-config';
+import type { IProviderAdditions } from '../product/provider-definitions.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { THostedRuntimeExecutorFactory } from '../hosted/hosted-runtime-types.js';
 import type { IOpenRouterConnectionHost } from './openrouter-connection-host.js';
@@ -36,6 +37,12 @@ export interface IStartCliOptions {
   productRuntime?: ICliRuntimeContext;
   commandModules?: readonly ICommandModule[];
   providerDefinitions?: readonly TProviderDefinition[];
+  /**
+   * Definitions this entry adds to the product's own provider set, with the environment variables
+   * they are composed from. Unlike `providerDefinitions`, additions leave the set the product's own,
+   * so child-process subagents rebuild it and the declared variables reach every child and restart.
+   */
+  providerAdditions?: IProviderAdditions;
   /** Host-owned credential connection port; never supplied by settings or a remote client. */
   providerConnectionHost?: IOpenRouterConnectionHost;
   /** Initial trusted-or-restricted workspace decision. Absence is Restricted. */

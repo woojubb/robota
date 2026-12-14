@@ -14,6 +14,7 @@ import {
 } from '@robota-sdk/agent-framework/node';
 
 import { startCli } from '../cli.js';
+import { productProviderDefinitions } from '../product/provider-definitions.js';
 import { runWorkspaceTrustCommand } from './workspace-trust-command.js';
 import {
   formatHeadlessWorkspaceTrustError,
@@ -152,8 +153,8 @@ describe('CLI workspace trust admission', () => {
     });
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
-    await expect(runWorkspaceTrustCommand(['--yes'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), service)).resolves.toBe(0);
-    await expect(runWorkspaceTrustCommand(['revoke', '--yes'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), service)).resolves.toBe(0);
+    await expect(runWorkspaceTrustCommand(['--yes'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions(), service)).resolves.toBe(0);
+    await expect(runWorkspaceTrustCommand(['revoke', '--yes'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions(), service)).resolves.toBe(0);
     const output = stdout.mock.calls.flat().join('');
     expect(output).toContain('Workspace trust: trusted');
     expect(output).toContain('Workspace trust: revoked');
@@ -174,7 +175,7 @@ describe('CLI workspace trust admission', () => {
     });
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
-    await expect(runWorkspaceTrustCommand(['status'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), service)).resolves.toBe(0);
+    await expect(runWorkspaceTrustCommand(['status'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions(), service)).resolves.toBe(0);
 
     const output = stdout.mock.calls.flat().join('');
     expect(output).toContain('Project sources');
@@ -213,7 +214,7 @@ describe('CLI workspace trust admission', () => {
     });
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
-    await expect(runWorkspaceTrustCommand(['status'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), service)).resolves.toBe(0);
+    await expect(runWorkspaceTrustCommand(['status'], cwd, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions(), service)).resolves.toBe(0);
 
     const output = stdout.mock.calls.flat().join('');
     expect(output).toContain('packages/example/AGENTS.md');

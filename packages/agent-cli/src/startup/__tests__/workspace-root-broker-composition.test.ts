@@ -16,6 +16,7 @@ import {
   createBrokeredWorkspaceTrust,
   staleBrokerMessage,
 } from '../workspace-root-broker-composition.js';
+import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -40,7 +41,14 @@ describe.skipIf(process.platform === 'win32')(
         return true;
       }) as never);
       try {
-        expect(await runWorkspaceTrustCommand(['status', '--json'], root, runtime)).toBe(0);
+        expect(
+          await runWorkspaceTrustCommand(
+            ['status', '--json'],
+            root,
+            runtime,
+            productProviderDefinitions(),
+          ),
+        ).toBe(0);
         expect(JSON.parse(output.join(''))).toMatchObject({
           state: 'identity-unavailable',
           workspace: root,
@@ -94,6 +102,7 @@ describe.skipIf(process.platform === 'win32')(
           ['--yes', '--desktop-approved-candidate', candidate],
           root,
           runtime,
+          productProviderDefinitions(),
         ),
       ).toBe(1);
       expect(await service.inspect(root)).toMatchObject({

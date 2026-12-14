@@ -14,6 +14,10 @@ import { hardenProductProcess } from './process-hardening.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
 import { startCliCore } from './cli-core.js';
 import { createProductSubagentComposition } from './product/subagent-composition.js';
+import {
+  modelStepProviderDefinitions,
+  productProviderDefinitions,
+} from './product/provider-definitions.js';
 import { parseCliArgs } from './utils/cli-args.js';
 import { optionArgv } from './utils/option-argv.js';
 import { assertLocalWorkerPosture } from './hosted/hosted-runtime-config.js';
@@ -31,7 +35,12 @@ if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
     installProductChildSessions(runtime);
     installCliDiagnostics(runtime.config.identity.cliName);
     assertLocalWorkerPosture(runtime.environment);
-    runSubagentWorkerMain(createProductSubagentComposition(runtime));
+    runSubagentWorkerMain(
+      createProductSubagentComposition(
+        runtime,
+        modelStepProviderDefinitions(productProviderDefinitions()),
+      ),
+    );
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exitCode = 1;

@@ -20,6 +20,7 @@ import {
 } from '../subagent-composition.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
+import { workerDefinitions } from '../../__tests__/helpers/worker-definitions.js';
 
 /** Roots sit, unmade, in one private per-run directory rather than at a fixed name under /tmp. */
 const PRIVATE_BASE = mkdtempSync(join(tmpdir(), 'test-product-subagent-composition-'));
@@ -55,7 +56,7 @@ describe('test-product composes its own child-process subagents', () => {
   it('a pack tool outside the default mirror reaches the child composition', () => {
     // Red against the old behaviour: a child built from `createDefaultTools()` cannot
     // contain this name, because no default tier contributes it.
-    const composition = createProductSubagentComposition(createTestProductRuntime(), createScratchPacks);
+    const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions(), createScratchPacks);
 
     expect(toolNames(composition.createTools({ cwd: CWD }))).toEqual([UNIQUE_TOOL_NAME]);
   });
@@ -63,7 +64,7 @@ describe('test-product composes its own child-process subagents', () => {
   it('dropping a pack drops its tools from the child (in the child too)', () => {
     // The invariant that was true in the parent and false in the child. With imported defaults the
     // child's surface is independent of the pack set, so an empty pack list would still yield tools.
-    const composition = createProductSubagentComposition(createTestProductRuntime(), () => []);
+    const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions(), () => []);
 
     expect(composition.createTools({ cwd: CWD })).toEqual([]);
   });
@@ -72,7 +73,7 @@ describe('test-product composes its own child-process subagents', () => {
     const parentNames = toolNames(
       createProductCapabilityPacks({ cwd: CWD }, createTestProductRuntime()).flatMap((p) => [...(p.tools ?? [])]),
     );
-    const childNames = toolNames(createProductSubagentComposition(createTestProductRuntime()).createTools({ cwd: CWD }));
+    const childNames = toolNames(createProductSubagentComposition(createTestProductRuntime(), workerDefinitions()).createTools({ cwd: CWD }));
 
     expect(childNames).toEqual(parentNames);
     expect(childNames.length).toBeGreaterThan(0);
@@ -81,7 +82,7 @@ describe('test-product composes its own child-process subagents', () => {
   it('the composition binds tools to the cwd it is given, not to a captured one', () => {
     // A child that inherited the parent's root read outside its own worktree. The root
     // travels through the call for exactly that reason.
-    const composition = createProductSubagentComposition(createTestProductRuntime());
+    const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions());
 
     const here = composition.createTools({ cwd: CWD });
     const there = composition.createTools({ cwd: join(PRIVATE_BASE, 'other-workspace') });
@@ -91,7 +92,7 @@ describe('test-product composes its own child-process subagents', () => {
   });
 
   it('carries test-product provider definitions, so a child resolves what the parent resolves', () => {
-    const { providerDefinitions } = createProductSubagentComposition(createTestProductRuntime());
+    const { providerDefinitions } = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions());
 
     expect(providerDefinitions.length).toBeGreaterThan(0);
     // `type` is the field `createProviderFromProfile` matches on — the one that threw
@@ -125,7 +126,7 @@ describe('test-product composes its own child-process subagents', () => {
 
   it('packTools is the one expression both processes read', () => {
     expect(toolNames(packTools({ cwd: CWD }, (context) => createProductCapabilityPacks(context, createTestProductRuntime())))).toEqual(
-      toolNames(createProductSubagentComposition(createTestProductRuntime()).createTools({ cwd: CWD })),
+      toolNames(createProductSubagentComposition(createTestProductRuntime(), workerDefinitions()).createTools({ cwd: CWD })),
     );
   });
 });
@@ -201,7 +202,7 @@ describe('the runner choice is packaging, not capability', () => {
     // when `includeGoalTool` is set. The child rebuilds the product's set at its own root, and the
     // goal tool is added by session assembly rather than by any pack — so before this it was missing
     // from one runner and present in the other, silently, because both paths succeed.
-    const composition = createProductSubagentComposition(createTestProductRuntime());
+    const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions());
 
     const withTier = composition
       .createTools({ cwd: CWD, sessionTiers: { includeGoalTool: true } })
@@ -213,7 +214,7 @@ describe('the runner choice is packaging, not capability', () => {
   it('omits it when the parent session did not, rather than adding it unconditionally', () => {
     // Parity means MATCHING the parent, not maximising. A child that always got the goal tool would
     // diverge from an in-process sibling in the other direction.
-    const composition = createProductSubagentComposition(createTestProductRuntime());
+    const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions());
 
     expect(composition.createTools({ cwd: CWD }).map((tool) => tool.getName())).not.toContain(
       'report_goal_status',
@@ -226,7 +227,7 @@ describe('the runner choice is packaging, not capability', () => {
   });
 
   it('leaves the pack tools identical either way — only the tier differs', () => {
-    const composition = createProductSubagentComposition(createTestProductRuntime());
+    const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions());
     const base = composition.createTools({ cwd: CWD }).map((tool) => tool.getName());
     const withTier = composition
       .createTools({ cwd: CWD, sessionTiers: { includeGoalTool: true } })
@@ -241,18 +242,18 @@ describe('the runner choice is packaging, not capability', () => {
  * where records live.
  *
  * The existing cases in this file all build the child's deps by hand, so none of them can see the
- * one arrangement that ships: `bin.ts` passes `createProductSubagentComposition()` with no arguments,
+ * one arrangement that ships: the entry passes `createProductSubagentComposition(runtime, definitions)`,
  * and if that composition registers no `openSessionStore`, every fork job dies in the worker with
  * "this composition opens no session store" AFTER `/fork` has already told the operator it worked.
  * That is what this asserts — against the product composition itself, not a hand-built one.
  */
 describe('the product composition can resume a forked record', () => {
   it('registers openSessionStore, which a fork job requires and nothing else supplies', () => {
-    expect(createProductSubagentComposition(createTestProductRuntime()).openSessionStore).toBeTypeOf('function');
+    expect(createProductSubagentComposition(createTestProductRuntime(), workerDefinitions()).openSessionStore).toBeTypeOf('function');
   });
 
   it('opens a store for the PARENT cwd, since a worktree-isolated child holds no records', async () => {
-    const composition = createProductSubagentComposition(createTestProductRuntime());
+    const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions());
     const store = await composition.openSessionStore?.({ cwd: CWD });
     // The port the resume path calls, present and callable — not merely a truthy object.
     expect(store).toBeDefined();
@@ -264,7 +265,7 @@ describe('the product composition can resume a forked record', () => {
 describe('a child builds one sandbox for its tools and its session', () => {
   it('builds the tools under the sandbox the worker hands it, not a second one', () => {
     const seen: IProductPackContext[] = [];
-    const composition = createProductSubagentComposition(createTestProductRuntime(), (context) => {
+    const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions(), (context) => {
       seen.push(context);
       return [];
     });
@@ -277,9 +278,9 @@ describe('a child builds one sandbox for its tools and its session', () => {
   });
 
   it('composes the sandbox with the approval it gives, whenever the host has a backend', () => {
-    const composed = createProductSubagentComposition(createTestProductRuntime()).createSandbox?.({ cwd: CWD });
+    const composed = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions()).createSandbox?.({ cwd: CWD });
 
-    expect(createProductSubagentComposition(createTestProductRuntime()).createSandbox).toBeDefined();
+    expect(createProductSubagentComposition(createTestProductRuntime(), workerDefinitions()).createSandbox).toBeDefined();
     // A host with no backend composes none; one with a backend hands over both halves together.
     if (composed !== undefined) expect(composed.commandSandbox).toBeDefined();
   });
@@ -308,7 +309,7 @@ describe('a child builds its sandbox from the parent’s live settings', () => {
   });
 
   it('composes the child sandbox from the settings the parent sent, not the files', () => {
-    const composed = createProductSubagentComposition(createTestProductRuntime()).createSandbox?.({
+    const composed = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions()).createSandbox?.({
       cwd: CWD,
       parentSettings: PARENT_SETTINGS,
     });
@@ -320,7 +321,7 @@ describe('a child builds its sandbox from the parent’s live settings', () => {
 
   it('refuses settings it cannot read rather than falling back to the files', () => {
     expect(() =>
-      createProductSubagentComposition(createTestProductRuntime()).createSandbox?.({
+      createProductSubagentComposition(createTestProductRuntime(), workerDefinitions()).createSandbox?.({
         cwd: CWD,
         parentSettings: { enabled: 'yes' },
       }),
@@ -387,7 +388,7 @@ describe('a running child follows the parent’s /sandbox changes', () => {
   });
 
   it('applies a change to the sandbox the child composed, and refuses one it cannot read', () => {
-    const composed = createProductSubagentComposition(createTestProductRuntime()).createSandbox?.({
+    const composed = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions()).createSandbox?.({
       cwd: CWD,
       parentSettings: SETTINGS,
     });

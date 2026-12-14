@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { createProductSubagentComposition } from '../subagent-composition.js';
 import type { IHookInput, IHookTypeExecutor } from '@robota-sdk/agent-core';
+import { workerDefinitions } from '../../__tests__/helpers/worker-definitions.js';
 
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })));
@@ -13,7 +14,10 @@ function fixture() {
   const cwd = mkdtempSync(join(tmpdir(), 'worker-hooks-'));
   roots.push(cwd);
   const input = { hook_event_name: 'PreToolUse', session_id: 'fixture', cwd } as IHookInput;
-  const composition = createProductSubagentComposition(createTestProductRuntime());
+  const composition = createProductSubagentComposition(
+    createTestProductRuntime(),
+    workerDefinitions(),
+  );
   return { cwd, input, composition };
 }
 function executor(executors: IHookTypeExecutor[], type: 'command' | 'http') {

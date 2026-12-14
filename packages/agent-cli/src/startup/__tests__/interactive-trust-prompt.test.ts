@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { askToTrustWorkspace, startsNewTuiSession, trustQuestionFor } from '../interactive-trust-prompt.js';
 import { resolveInitialCliWorkspaceProjectAccess } from '../workspace-project-composition.js';
+import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
 import { approveTestWorkspace, stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 
@@ -251,7 +252,7 @@ describe('test-product trust status --json', () => {
     }];
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
-      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, undefined, definitions)).toBe(0);
+      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, definitions)).toBe(0);
       expect(JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join(''))).not.toHaveProperty('providerEnvRefs');
 
       writeFileSync(projectSettings, JSON.stringify({
@@ -265,7 +266,7 @@ describe('test-product trust status --json', () => {
       stdout.mockClear();
       expect(await approveTestWorkspace(repo, runtime)).toBe(0);
       stdout.mockClear();
-      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, undefined, definitions)).toBe(0);
+      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, definitions)).toBe(0);
       const output = stdout.mock.calls.map(([text]) => String(text)).join('');
       const report = JSON.parse(output) as { state: string; providerEnvRefs: string[] };
       expect(report.state).toBe('trusted');
@@ -287,7 +288,7 @@ describe('test-product trust status --json', () => {
     const repo = untrustedRepository();
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
-      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }))).toBe(0);
+      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions())).toBe(0);
       const report = JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join('')) as {
         state: string;
         workspace: string;
@@ -308,7 +309,7 @@ describe('test-product trust status --json', () => {
       stdout.mockClear();
       expect(await approveTestWorkspace(repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }))).toBe(0);
       stdout.mockClear();
-      await runWorkspaceTrustCommand(['status', '--json'], repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }));
+      await runWorkspaceTrustCommand(['status', '--json'], repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions());
       expect(JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join(''))).toMatchObject({
         state: 'trusted',
         askable: false,

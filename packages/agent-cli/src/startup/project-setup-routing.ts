@@ -6,7 +6,7 @@ import { supportsWorkspaceProjectMutation } from '@robota-sdk/agent-framework/no
 import { runInitCommand, type IInitCommandOptions } from '../init/init-command.js';
 import {
   assertSelectedNativeRuntimeInstalled,
-  conversationProviderDefinitions,
+  startProviderDefinitions,
 } from '../product/provider-definitions.js';
 import {
   ensureConfig,
@@ -187,9 +187,7 @@ export async function runProjectSetupWithoutStores(input: {
       args,
       startOptions,
       terminal,
-      providerDefinitions:
-        startOptions.providerDefinitions ??
-        conversationProviderDefinitions(runtime.environment, workspace.settingsSources),
+      providerDefinitions: startProviderDefinitions(startOptions, runtime),
       workspace,
       providerConnectionHost: host.providerConnectionHost,
       orgPolicy: host.orgPolicy ?? undefined,

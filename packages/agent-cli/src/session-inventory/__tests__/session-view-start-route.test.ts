@@ -17,6 +17,7 @@ import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.
 import { createThemeSurface } from '../../startup/theme-surface.js';
 import { runWorkspaceTrustCommand } from '../../startup/workspace-trust-command.js';
 import { approveTestWorkspace, stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
+import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 import { runSessionViewCommand, type ISessionViewCommandOptions } from '../session-view-command.js';
 
@@ -48,7 +49,7 @@ describe('session view background start route', () => {
         env: expect.any(Object),
         productRuntime: expect.any(Object),
       });
-      expect(await runWorkspaceTrustCommand(['revoke', '--yes'], cwd, createTestProductRuntime())).toBe(0);
+      expect(await runWorkspaceTrustCommand(['revoke', '--yes'], cwd, createTestProductRuntime(), productProviderDefinitions())).toBe(0);
       await expect(options?.start?.(cwd)).rejects.toThrow(/Workspace trust is required/);
       expect(launchSupervisedSession).toHaveBeenCalledTimes(1);
       return 0;

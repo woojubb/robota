@@ -7,7 +7,6 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * that shapes a session is resolved: the process running it owns it. The terminal's own commands
  * run here too, as the plain TUI runs them.
  */
-import { productProviderDefinitions } from '../product/provider-definitions.js';
 import { createTerminalClientCommands } from '@robota-sdk/agent-product/command/node';
 import { SECURE_EDITOR_UNAVAILABLE } from '../product/product-profile.js';
 import { productSecureMode } from '../product/session-sealing.js';
@@ -43,8 +42,8 @@ export interface IAttachedAppContext {
   readonly productRuntime: ICliRuntimeContext;
   readonly cwd: string;
   readonly projectAccess: TWorkspaceProjectAccess;
-  /** The caller's provider catalogue, for display names; the built-in one otherwise. */
-  readonly providerDefinitions?: readonly TProviderDefinition[];
+  /** The provider catalogue of this invocation, for display names. */
+  readonly providerDefinitions: readonly TProviderDefinition[];
   /** `--safe-mode` loads no plugin commands. */
   readonly safeMode?: boolean;
 }
@@ -108,7 +107,7 @@ export function createAttachedAppRender(
       version: runtimeVersion(context.productRuntime),
       cliAdapter: createProductTuiCliAdapter(presentation.createDefaultTuiCliAdapter, {
         productRuntime: context.productRuntime,
-        providerDefinitions: context.providerDefinitions ?? productProviderDefinitions(),
+        providerDefinitions: context.providerDefinitions,
         reloadPluginCommandSource: (registry) =>
           reloadPluginCommandSource(
             registry,

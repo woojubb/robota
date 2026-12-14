@@ -13,6 +13,7 @@ import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broke
 import { createProductSubagentComposition } from '../subagent-composition.js';
 
 import type { BrokeredWorkspaceTrustService } from '@robota-sdk/agent-local-host';
+import { workerDefinitions } from '../../__tests__/helpers/worker-definitions.js';
 
 const roots: string[] = [];
 const trustServices: BrokeredWorkspaceTrustService[] = [];
@@ -37,7 +38,7 @@ async function fixture() {
   const identity = getWorkspaceProjectIdentity(access.authority);
   const resumeStore = { scope: 'project' as const, repositoryKey: identity.repositoryKey, worktreeRoot: identity.worktreeRoot };
   const parent = createCliWorkspaceComposition({ cwd, productRuntime: runtime, projectAccess: access });
-  const open = createProductSubagentComposition(runtime).openSessionStore;
+  const open = createProductSubagentComposition(runtime, workerDefinitions()).openSessionStore;
   if (open === undefined) throw new Error('Worker must open session stores');
   return { cwd, runtime, trust, parent, open, resumeStore };
 }

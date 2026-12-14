@@ -12,7 +12,7 @@ import { createInterface } from 'node:readline';
 
 import { applyDoctorRepair, renderDoctorReport, runDoctor } from '@robota-sdk/agent-product/command';
 import { createNodeDoctorDeps } from '@robota-sdk/agent-product/command/node';
-import { productProviderDefinitions } from '../product/provider-definitions.js';
+import { startProviderDefinitions } from '../product/provider-definitions.js';
 
 import { buildDoctorInputs, resolveDoctorProjectAccess } from './doctor-inputs.js';
 import { resolveCliRuntimeContext } from './product-bootstrap.js';
@@ -102,7 +102,7 @@ export async function runDoctorRoute(
     version: ctx.version,
     options: ctx.options,
     ...access,
-    providerDefinitions: ctx.options.providerDefinitions ?? productProviderDefinitions(),
+    providerDefinitions: startProviderDefinitions(ctx.options, runtime),
     env,
     ...(ctx.userHome === undefined ? {} : { userHome: ctx.userHome }),
   });

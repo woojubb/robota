@@ -1,62 +1,75 @@
 import { isManagedRunProvider, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
-import {
-  createNativeRuntimeProviderDefinition,
-  NATIVE_RUNTIME_PROVIDER_TYPE,
-} from '@robota-sdk/agent-provider-native-runtime';
+import { NATIVE_RUNTIME_PROVIDER_TYPE } from '@robota-sdk/agent-provider-native-runtime';
 import { readMergedProviderSettings, type TSettingsSource } from '@robota-sdk/agent-framework';
 
-import { NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV } from './command-environment.js';
+import { productJournalStorage, type IProductJournalStorage } from './session-stores.js';
 
-import type { INativeRuntimeProviderOptions } from '@robota-sdk/agent-provider-native-runtime';
 import type { IProviderDefinition, TProviderDefinition } from '@robota-sdk/agent-core';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
+import type { IStartCliOptions } from '../startup/cli-options-types.js';
+import type { ICliRuntimeContext } from './runtime-context.js';
 
-/**
- * The product's built-in provider registry, in one place for the parent session, the commands that read
- * provider metadata, and the child-process subagent worker, so all of them build the same providers.
- *
- * It is the built-in set plus one product choice: model-native web search is on for a profile that
- * does not mention `nativeWebTools`, wherever its definition declares native web search for that
- * profile. The SDK building blocks stay neutral — a provider only searches when its profile says so —
- * and this is where the product says so by default. A profile that sets `nativeWebTools` (including
- * `{ "webSearch": false }`) is used as written.
- *
- * Callers must not route this through `startCli({ providerDefinitions })`: a caller-supplied set
- * makes child-process subagents non-reproducible, and this one is the product's own.
- */
-export function productProviderDefinitions(): readonly IProviderDefinition[] {
-  return createDefaultProviderDefinitions().map((definition) =>
-    definition.nativeWebTools === undefined ? definition : withNativeWebSearchDefault(definition),
-  );
+/** What the product hands an entry's definition factory. */
+export interface IProductDefinitionInputs {
+  readonly environment: TConfigEnvironment;
+  /** Where a managed run restarts from; present only for a plain, persisted run. */
+  readonly sessionStorage?: IProductJournalStorage;
 }
 
-/** A configured root opts in. Keep saved profiles recognizable even if that root is no longer set. */
-export function conversationProviderDefinitions(
-  environment: TConfigEnvironment,
-  settingsSources: readonly TSettingsSource[],
-  restartStorage?: INativeRuntimeProviderOptions['restartStorage'],
+/** What an entry adds to the product's own provider set. */
+export interface IProviderAdditions {
+  /** Definitions the entry adds; the product's own set stays the product's and is not marked caller-supplied. */
+  readonly definitions: (inputs: IProductDefinitionInputs) => readonly TProviderDefinition[];
+  /** Environment variables those definitions are composed from; every child and restart environment carries them. */
+  readonly childEnvironment?: readonly string[];
+}
+
+/**
+ * The product's provider registry, in one place for the parent session, the commands that read
+ * provider metadata, and the child-process subagent worker, so all of them build the same providers.
+ *
+ * It is the built-in set, plus the definitions an entry adds, plus one product choice: model-native
+ * web search is on for a profile that does not mention `nativeWebTools`, wherever its definition
+ * declares native web search for that profile. The SDK building blocks stay neutral — a provider
+ * only searches when its profile says so — and this is where the product says so by default. A
+ * profile that sets `nativeWebTools` (including `{ "webSearch": false }`) is used as written.
+ *
+ * Callers must not route this through `startCli({ providerDefinitions })`: a caller-supplied set
+ * makes child-process subagents non-reproducible, and this one is the product's own. An entry adds
+ * its definitions through `startCli({ providerAdditions })`, which keeps the set reproducible.
+ */
+export function productProviderDefinitions(
+  additions: readonly TProviderDefinition[] = [],
 ): readonly TProviderDefinition[] {
-  const definitions = productProviderDefinitions();
-  const nativeRoot = environment['NATIVE_RUNTIME_ROOT'];
-  if (!nativeRoot?.trim()) {
-    const settings = readMergedProviderSettings(settingsSources);
-    if (
-      settings.provider?.name !== NATIVE_RUNTIME_PROVIDER_TYPE &&
-      !Object.values(settings.providers ?? {}).some(
-        ({ type }) => type === NATIVE_RUNTIME_PROVIDER_TYPE,
-      )
-    )
-      return definitions;
-  }
   return [
-    ...definitions,
-    createNativeRuntimeProviderDefinition({
-      nativeRoot,
-      reservedCredentialEnv: NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV,
-      ...(restartStorage === undefined ? {} : { restartStorage }),
-    }),
+    ...createDefaultProviderDefinitions().map((definition) =>
+      definition.nativeWebTools === undefined ? definition : withNativeWebSearchDefault(definition),
+    ),
+    ...additions,
   ];
+}
+
+/**
+ * The definitions of one invocation: the caller's own set when `startCli` was given one, otherwise
+ * the product's registry with what the entry added. Every site that lists or builds providers takes
+ * this, so they all see the same set for a profile. Only the session that runs conversations passes
+ * `persistsSession`: it is the one place the journal storage is asked for, which a command that
+ * holds no key holder (secure mode) cannot answer.
+ */
+export function startProviderDefinitions(
+  options: Pick<IStartCliOptions, 'providerDefinitions' | 'providerAdditions'>,
+  runtime: ICliRuntimeContext,
+  persistsSession = false,
+): readonly TProviderDefinition[] {
+  if (options.providerDefinitions !== undefined) return options.providerDefinitions;
+  const sessionStorage = productJournalStorage(runtime, persistsSession);
+  return productProviderDefinitions(
+    options.providerAdditions?.definitions({
+      environment: runtime.environment,
+      ...(sessionStorage === undefined ? {} : { sessionStorage }),
+    }),
+  );
 }
 
 /** Check the selected native install before generic startup checks whether its credential is usable. */
