@@ -1,5 +1,5 @@
 /**
- * A host that builds one provider for several sessions passes `providerOwnership: 'borrowed'` and closes
+ * A host that builds one provider for several sessions passes `execution: { providerOwnership: 'borrowed' }` and closes
  * the provider itself; a session shutting down must then leave it open, while an owning one closes it.
  */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -42,11 +42,15 @@ async function shutdownWith(extra: Record<string, unknown>): Promise<ReturnType<
 
 describe('provider ownership of an interactive session', () => {
   it('does not close a borrowed provider when the session shuts down', async () => {
-    expect(await shutdownWith({ providerOwnership: 'borrowed' })).not.toHaveBeenCalled();
+    expect(
+      await shutdownWith({ execution: { providerOwnership: 'borrowed' } }),
+    ).not.toHaveBeenCalled();
   });
 
   it('closes an owned provider, and the default is owned', async () => {
-    expect(await shutdownWith({ providerOwnership: 'owned' })).toHaveBeenCalledOnce();
+    expect(
+      await shutdownWith({ execution: { providerOwnership: 'owned' } }),
+    ).toHaveBeenCalledOnce();
     expect(await shutdownWith({})).toHaveBeenCalledOnce();
   });
 });

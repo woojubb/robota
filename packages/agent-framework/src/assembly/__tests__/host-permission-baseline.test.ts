@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { createSession } from '../create-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
-import type { ICreateSessionOptions } from '../create-session-types.js';
+import type { ICreateSessionOptions, ICreateSessionOptionsBase } from '../create-session-types.js';
+import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { PermissionEnforcer } from '@robota-sdk/agent-session';
 
 const testHost = createTestFrameworkHost();
@@ -18,7 +19,7 @@ const terminal: ICreateSessionOptions['terminal'] = {
   spinner: () => ({ stop: () => undefined, update: () => undefined }),
 };
 
-function options(extra: Partial<ICreateSessionOptions> = {}): ICreateSessionOptions {
+function options(extra: Partial<ICreateSessionOptionsBase> & { provider?: IAIProvider } = {}): ICreateSessionOptions {
   return {
     cwd: process.cwd(),
     host: testHost,

@@ -180,7 +180,7 @@ describe('createSkillsCommandModule', () => {
       cwd,
       projectAccess: await createTrustedProjectAccess(cwd),
       contributionSources: [createNodeHostContributionSource(cwd)],
-      skillRoots: [{ root: join('.agents', 'skills'), kind: 'skills' }],
+      skillRoots: [{ root: join('.agents', 'skills'), kind: 'skills' as const }],
       commandModules: [
         createSkillsCommandModule({
           contributionSources: [createNodeHostContributionSource(cwd)],

@@ -14,6 +14,10 @@ import type { IInteractiveSessionRecord, IInteractiveSessionStore } from './sess
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { TSessionResponseFormat } from '../assembly/create-session-types.js';
 import type { ICreateSessionOptions } from '../assembly/index.js';
+import type {
+  TInjectedSessionProviderOptions,
+  TSessionProviderOptions,
+} from '../assembly/session-provider-options.js';
 import type { ICapabilityDescriptor } from '../capabilities/types.js';
 import type { IEditCheckpointStore } from '../checkpoints/edit-checkpoint-types.js';
 import type { IOrgPolicy } from '../command-api/org-policy/org-policy-types.js';
@@ -37,16 +41,10 @@ import type { TSubagentRunnerFactory } from '../subagents/index.js';
 import type { IProviderErrorGuidance } from '../utils/error-humanizer.js';
 import type { TShellExecFn } from '../utils/skill-prompt.js';
 import type { TWorkspaceProjectAccess } from '../workspace-trust/index.js';
+import type { TGuardrail, TProviderCallObservation } from '@robota-sdk/agent-core';
 import type {
-  TExecutionProvider,
-  TGuardrail,
-  TProviderCallObservation,
-} from '@robota-sdk/agent-core';
-import type {
-  IAIProvider,
   TProviderDefinition,
   TProviderCredentialResolver,
-  TProviderOwnership,
   IToolWithEventService,
 } from '@robota-sdk/agent-core';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
@@ -66,12 +64,19 @@ import type { ExternalEventGrantHistory } from './external-event-ingress.js';
 export type TExternalEventVerifierFactory = (
   config: IAccessTokenVerifierConfig,
 ) => IAccessTokenVerifier;
-import type { IExecutionJournalStore, Session } from '@robota-sdk/agent-session';
+import type { Session } from '@robota-sdk/agent-session';
 import type { ISessionLogSink } from '@robota-sdk/agent-session';
 import type { ISandboxClient, IWorkspaceManifest } from '@robota-sdk/agent-tools';
 
-/** Standard construction: cwd + provider. Config/context loaded internally. */
-export interface IInteractiveSessionStandardOptions {
+/**
+ * Standard construction: cwd + provider. Config/context loaded internally. The provider is the
+ * seam's: a managed one runs the whole turn itself, so its turns go through `execution.journals`,
+ * and without that store it is refused.
+ */
+export type IInteractiveSessionStandardOptions = IInteractiveSessionStandardOptionsBase &
+  TSessionProviderOptions;
+
+export interface IInteractiveSessionStandardOptionsBase {
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
   /**
@@ -84,26 +89,6 @@ export interface IInteractiveSessionStandardOptions {
   /** Additive response style applied to the composed system prompt. */
   outputStyle?: IOutputStylePrompt;
   cwd: string;
-  /**
-   * A managed execution provider is accepted. It runs the whole turn itself, so its turns go through
-   * `executionJournals`; without that store a managed provider's turn is refused.
-   */
-  provider: TExecutionProvider;
-  /**
-   * Explicit model-step provider for side requests (naming, permission classification) when
-   * `provider` is managed; never derived from the environment. See `ICreateSessionOptions`.
-   */
-  helperProvider?: IAIProvider;
-  /**
-   * Whether the session closes `provider` when it shuts down. A host that builds one provider for
-   * several sessions passes `'borrowed'` and closes it itself; absent, the session owns it.
-   */
-  providerOwnership?: TProviderOwnership;
-  /**
-   * The durable journal the session's managed turns are written to and recovered from. Required for
-   * a managed `provider`; a model-step provider never touches it.
-   */
-  executionJournals?: IExecutionJournalStore;
   /**
    * `provider` is a placeholder that never calls a model — a host started this session
    * without a configured provider (a served runtime's first run). `getStatusSnapshot()` reports it so
@@ -338,8 +323,14 @@ export interface IInteractiveSessionStandardOptions {
   responseFormat?: TSessionResponseFormat;
 }
 
-/** Test/advanced construction: inject pre-built session directly. */
-export interface IInteractiveSessionInjectedOptions {
+/**
+ * Test/advanced construction: inject pre-built session directly. It names no provider, or the
+ * seam in full: the built Session already holds its provider.
+ */
+export type IInteractiveSessionInjectedOptions = IInteractiveSessionInjectedOptionsBase &
+  TInjectedSessionProviderOptions;
+
+export interface IInteractiveSessionInjectedOptionsBase {
   session: Session;
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
@@ -357,12 +348,7 @@ export interface IInteractiveSessionInjectedOptions {
   subagentHookEnvironmentNames?: ICreateSessionOptions['subagentHookEnvironmentNames'];
   observerFailureWarningCode?: ICreateSessionOptions['observerFailureWarningCode'];
   cwd: string;
-  provider?: IAIProvider;
-  /** See {@link IInteractiveSessionStandardOptions.helperProvider}. */
-  helperProvider?: IAIProvider;
-  /** See {@link IInteractiveSessionStandardOptions.executionJournals}. */
-  executionJournals?: IExecutionJournalStore;
-  /** See {@link IInteractiveSessionStandardOptions.setupRequired}. */
+  /** See {@link IInteractiveSessionStandardOptionsBase.setupRequired}. */
   setupRequired?: boolean;
   /** Trusted-or-restricted project decision made by the host. Absence is Restricted. */
   projectAccess?: TWorkspaceProjectAccess;

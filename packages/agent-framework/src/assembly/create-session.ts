@@ -12,7 +12,11 @@ import {
   requireCapability,
 } from '@robota-sdk/agent-core';
 import { Session } from '@robota-sdk/agent-session';
-import type { ISessionJournalPort, TSessionExecution } from '@robota-sdk/agent-session';
+import type {
+  IExecutionJournalStore,
+  ISessionJournalPort,
+  TSessionExecution,
+} from '@robota-sdk/agent-session';
 
 import { hostSessionPorts } from './host-session-ports.js';
 import { requireFrameworkHost } from '../host/require-framework-host.js';
@@ -48,13 +52,7 @@ import type {
 } from './create-session-types.js';
 import type { ICapabilityDescriptor } from '../capabilities/types.js';
 import type { IHookDefinitionSource } from '../config/config-merge.js';
-import type {
-  IAIProvider,
-  TExecutionProvider,
-  TProviderOwnership,
-  THooksConfig,
-  TGuardrail,
-} from '@robota-sdk/agent-core';
+import type { IAIProvider, THooksConfig, TGuardrail } from '@robota-sdk/agent-core';
 
 export type { ICreateSessionOptions, ICreateSessionResult } from './create-session-types.js';
 
@@ -100,26 +98,49 @@ function resolveGuardrailHooks(
 }
 
 /**
- * How the Session executes: a managed provider cannot run without the conversation's journal, so
- * a composition that names one and no journal is refused here with the reason.
+ * How the Session executes. The options' types already refuse a managed provider without a journal
+ * store, or a helper beside a model-step provider; a caller that cast past them is refused here with
+ * the reason, because a managed turn without its journal is a turn nothing can recover.
  */
-function sessionExecution(
-  provider: TExecutionProvider,
-  executionJournal: ISessionJournalPort | undefined,
-  providerOwnership: TProviderOwnership | undefined,
-): TSessionExecution {
-  const ownership = providerOwnership === undefined ? {} : { providerOwnership };
-  if (!isManagedRunProvider(provider))
-    return {
-      provider,
-      ...ownership,
-      ...(executionJournal === undefined ? {} : { executionJournal }),
-    };
-  if (executionJournal === undefined)
+function sessionExecution(options: ICreateSessionOptions, sessionId: string): TSessionExecution {
+  const { provider, execution } = options;
+  const journals = execution?.journals;
+  const ownership =
+    execution?.providerOwnership === undefined
+      ? {}
+      : { providerOwnership: execution.providerOwnership };
+  if (isManagedRunProvider(provider)) {
+    if (journals === undefined)
+      throw new Error(
+        'A managed provider needs `execution.journals`: the durable journals its turns are recorded in.',
+      );
+    return { provider, ...ownership, executionJournal: journalPort(options, sessionId, journals) };
+  }
+  if (execution?.helperProvider !== undefined)
     throw new Error(
-      'A managed provider needs `journalSource`: the durable journals its turns are recorded in.',
+      'A helper provider is for a managed provider: a model-step provider runs its own side requests.',
     );
-  return { provider, ...ownership, executionJournal };
+  return {
+    provider,
+    ...ownership,
+    ...(journals === undefined
+      ? {}
+      : { executionJournal: journalPort(options, sessionId, journals) }),
+  };
+}
+
+/** This session's journal and the proof this process may write it, taken once. */
+function journalPort(
+  options: ICreateSessionOptions,
+  sessionId: string,
+  journals: IExecutionJournalStore,
+): ISessionJournalPort {
+  const assertWriter = options.assertJournalWriter;
+  if (assertWriter === undefined)
+    throw new Error(
+      '`execution.journals` needs `assertJournalWriter`: the proof, per session, that this process may write them.',
+    );
+  return { journal: journals.forSession(sessionId), assertWriter: () => assertWriter(sessionId) };
 }
 
 /**
@@ -145,7 +166,7 @@ export async function createSession(
   }
   const provider = options.provider;
   const model = requireSessionModel(options);
-  const helperProvider = options.helperProvider;
+  const helperProvider = options.execution?.helperProvider;
   if (helperProvider !== undefined) modelStepProvider(helperProvider, 'the helper provider');
   // Whose classifier judges is a managed provider's own declaration, so that is routing, not refusal.
   const managed = isManagedRunProvider(provider);
@@ -153,6 +174,8 @@ export async function createSession(
     requireCapability(provider, 'modelRequests', 'subagents');
   const { cwd } = options;
   const sessionId = options.sessionId ?? createSessionId();
+  // Refused before anything is assembled: a composition that names no way to run is not built.
+  const execution = sessionExecution(options, sessionId);
   const skillCommandSource = new SkillCommandSource(
     options.contributionSources ?? [],
     options.skillRoots ?? [],
@@ -297,16 +320,7 @@ export async function createSession(
 
   const SessionWithAutoCompact = Session as TSessionConstructorWithAutoCompact;
   const session = new SessionWithAutoCompact({
-    ...sessionExecution(
-      provider,
-      options.journalSource === undefined
-        ? undefined
-        : {
-            journal: options.journalSource.journals.forSession(sessionId),
-            assertWriter: () => options.journalSource?.assertWriter(sessionId),
-          },
-      options.providerOwnership,
-    ),
+    ...execution,
     pathProtection: options.pathProtection,
     tools,
     ...(options.toolExecutionPolicy !== undefined

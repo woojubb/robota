@@ -101,7 +101,10 @@ describe('remote skill attribution', () => {
       skillRoots: [{ root: join('.agents', 'skills'), kind: 'skills' as const }],
       projectAccess: await createTrustedProjectAccessFixture(cwd),
       commandModules: [skillsModule],
-      promptHistory: { writer: { append: (entry) => void history.push(entry) }, project: cwd },
+      promptHistory: {
+        writer: { append: (entry: IPromptHistoryEntry) => void history.push(entry) },
+        project: cwd,
+      },
       livePromptTrace: {
         enqueue: traces,
         content: {

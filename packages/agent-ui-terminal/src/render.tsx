@@ -24,6 +24,7 @@ import { TerminalCapabilitiesProvider } from './terminal-capabilities-context.js
 import type { ITerminalCapabilityOverrides } from './terminal-capabilities-context.js';
 import { createFocusReportingWriter } from './terminal-focus-reporting.js';
 import { TerminalHandoffController } from './terminal-handoff-controller.js';
+import { sessionProviderOptions } from '@robota-sdk/agent-framework';
 import { TuiInteractionChannel } from './TuiInteractionChannel.js';
 import { WireTuiChannel } from './wire-tui-channel.js';
 
@@ -40,12 +41,9 @@ import type { ITuiCliAdapter } from './tui-cli-adapter.js';
 import type { ITuiInteractionChannelOptions } from './TuiInteractionChannel.js';
 import type { ITuiClientCommands } from './wire-tui-client-commands.js';
 import type {
-  IAIProvider,
   TProviderCredentialResolver,
   IToolWithEventService,
   IProviderDefinition,
-  TExecutionProvider,
-  TProviderOwnership,
 } from '@robota-sdk/agent-core';
 import type { TPermissionMode } from '@robota-sdk/agent-core';
 import type {
@@ -75,6 +73,7 @@ import type {
   IToolCallHandoffPolicy,
   ICreateSessionOptions,
   ILivePromptTracePort,
+  TSessionProviderOptions,
 } from '@robota-sdk/agent-framework';
 import type { TReducedMotionOverride } from '@robota-sdk/agent-interface/command';
 import type {
@@ -83,7 +82,13 @@ import type {
 } from '@robota-sdk/agent-interface/session';
 import type { ITransportRegistryView } from '@robota-sdk/agent-interface/transport';
 
-export interface IRenderOptions {
+/**
+ * The provider is the seam's: a model-step provider, or a managed one that runs its own loop and so
+ * needs `execution.journals`. The options carry it on by reference, never field by field.
+ */
+export type IRenderOptions = IRenderOptionsBase & TSessionProviderOptions;
+
+export interface IRenderOptionsBase {
   /** The platform the TUI's sessions run on; `{}` is a host with nothing to lend. */
   host: IFrameworkHost;
   cwd: string;
@@ -99,17 +104,6 @@ export interface IRenderOptions {
   /** Run no hook the settings layers declare (`--safe-mode`). */
   skipConfiguredHooks?: boolean;
   promptFileReferenceTag?: string;
-  /** A model-step provider, or a managed one that runs its own loop (then `executionJournals` is required). */
-  provider: TExecutionProvider;
-  /**
-   * The durable journal a managed provider's turns are recorded in. DECLARED, not spread through,
-   * for the reason `orgPolicy` below is: `toChannelOptions` copies field by field.
-   */
-  executionJournals?: TInteractiveSessionOptions['executionJournals'];
-  /** The model-step provider for a managed session's side requests (naming, permission classification). */
-  helperProvider?: IAIProvider;
-  /** `'borrowed'` when the host that built `provider` closes it; the sessions then never do. */
-  providerOwnership?: TProviderOwnership;
   providerErrorGuidance?: IProviderErrorGuidance;
   projectAccess?: TWorkspaceProjectAccess;
   projectSettingsPaths?: readonly IProjectSettingsPath[];
@@ -301,14 +295,7 @@ export function toChannelOptions(
     host: options.host,
     cwd: options.cwd,
     ...(options.livePromptTrace ? { livePromptTrace: options.livePromptTrace } : {}),
-    provider: options.provider,
-    ...(options.executionJournals !== undefined
-      ? { executionJournals: options.executionJournals }
-      : {}),
-    ...(options.helperProvider !== undefined ? { helperProvider: options.helperProvider } : {}),
-    ...(options.providerOwnership !== undefined
-      ? { providerOwnership: options.providerOwnership }
-      : {}),
+    ...sessionProviderOptions(options),
     ...(options.providerErrorGuidance !== undefined
       ? { providerErrorGuidance: options.providerErrorGuidance }
       : {}),

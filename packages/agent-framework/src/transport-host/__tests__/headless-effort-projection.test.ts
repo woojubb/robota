@@ -33,6 +33,7 @@ function projectedOptions(
   const channel = new HeadlessInteractionChannel({
     host: testHost,
     cwd: '/tmp',
+    provider: {},
     shellExec: () => '',
     ...(effort !== undefined ? { effort } : {}),
   } as unknown as IHeadlessInteractionChannelOptions);

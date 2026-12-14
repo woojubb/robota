@@ -23,7 +23,12 @@ const testHost = createTestFrameworkHost();
 function channelOptions(
   overrides: Partial<ITuiInteractionChannelOptions> = {},
 ): ITuiInteractionChannelOptions {
-  return { host: testHost, cwd: '/tmp', ...overrides } as ITuiInteractionChannelOptions;
+  return {
+    host: testHost,
+    cwd: '/tmp',
+    provider: {},
+    ...overrides,
+  } as ITuiInteractionChannelOptions;
 }
 
 describe('the TUI projection carries effort', () => {

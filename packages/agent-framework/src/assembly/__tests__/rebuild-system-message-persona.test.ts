@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSessionSystemPrompt } from '../create-session-runtime.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
-import type { ICreateSessionOptions } from '../create-session-types.js';
+import type { ICreateSessionOptionsBase } from '../create-session-types.js';
 import type { ISystemPromptParams } from '../../context/system-prompt-builder.js';
 import type { ITerminalOutput } from '@robota-sdk/agent-session';
 
@@ -35,7 +35,7 @@ function selfVerificationOnlyBuilder(params: ISystemPromptParams): string {
   return `PROMPT[selfVerification=${params.selfVerification ?? '<none>'}]`;
 }
 
-function makeOptions(persona?: string): ICreateSessionOptions {
+function makeOptions(persona?: string): ICreateSessionOptionsBase {
   return {
     host: testHost,
     cwd: process.cwd(),
@@ -52,7 +52,7 @@ function makeOptions(persona?: string): ICreateSessionOptions {
   };
 }
 
-function makeSelfVerificationOptions(selfVerification?: boolean): ICreateSessionOptions {
+function makeSelfVerificationOptions(selfVerification?: boolean): ICreateSessionOptionsBase {
   return {
     host: testHost,
     cwd: process.cwd(),

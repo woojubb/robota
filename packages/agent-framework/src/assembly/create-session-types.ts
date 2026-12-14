@@ -26,14 +26,11 @@ import type { IInteractiveSessionStore } from '../interactive/session-store-type
 import type { IReversibleExecutionOptions } from '../reversible-execution/index.js';
 import type { TSubagentRunnerFactory } from '../subagents/in-process-subagent-runner.js';
 import type {
-  IAIProvider,
   IContextWindowState,
   IToolWithEventService,
   IHookTypeExecutor,
-  TExecutionProvider,
   TGuardrail,
   TPermissionMode,
-  TProviderOwnership,
   TModelEffortSelection,
   TToolArgs,
   IUserInteraction,
@@ -42,7 +39,6 @@ import type { IResponseFormatConfig } from '@robota-sdk/agent-core';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { ICompactEvent } from '@robota-sdk/agent-interface/session';
 import type {
-  IExecutionJournalStore,
   Session,
   ISessionOptions,
   ITerminalOutput,
@@ -53,6 +49,7 @@ import type {
 } from '@robota-sdk/agent-session';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
 import type { IToolCallHandoffPolicy } from './tool-call-handoff-types.js';
+import type { TSessionProviderOptions } from './session-provider-options.js';
 import type {
   IComposedSystemPrompt,
   IProductPromptSection,
@@ -65,12 +62,6 @@ import type {
  * prose.
  */
 export type TSessionResponseFormat = IResponseFormatConfig;
-
-/** The journals of every session a host keeps and its proof, per session, that this process writes them. */
-export interface ISessionJournalSource {
-  readonly journals: IExecutionJournalStore;
-  readonly assertWriter: (sessionId: string) => void;
-}
 
 /**
  * The threshold vocabulary is owned by agent-session. This is the framework's OWN name
@@ -90,8 +81,14 @@ export type {
   IToolCallHandoffPolicy,
 } from './tool-call-handoff-types.js';
 
-/** Options for the createSession factory */
-export interface ICreateSessionOptions {
+/**
+ * Options for the createSession factory. The provider is the seam's: a managed provider is accepted, the
+ * session then omits the provider timeout, refuses subagents, and runs side requests only on the
+ * explicit helper.
+ */
+export type ICreateSessionOptions = ICreateSessionOptionsBase & TSessionProviderOptions;
+
+export interface ICreateSessionOptionsBase {
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
   readonly pathProtection?: IPathProtectionPolicy;
@@ -131,28 +128,10 @@ export interface ICreateSessionOptions {
    */
   resumeSessionStore?: IInteractiveSessionStore;
   /**
-   * Inject a pre-constructed provider (used by tests to avoid real API calls). A managed execution
-   * provider is accepted; the session then omits the provider timeout, refuses subagents, and
-   * runs side requests only on `helperProvider`.
+   * The proof, per session, that this process may write the journals `execution.journals` names; the
+   * host that owns the session record supplies it. Required whenever `execution.journals` is.
    */
-  provider?: TExecutionProvider;
-  /**
-   * The durable journals a managed `provider` cannot run without, and the per-session proof that
-   * this process may write them. The Session holds its own journal; the host that owns the record
-   * supplies the proof.
-   */
-  journalSource?: ISessionJournalSource;
-  /**
-   * Explicit model-step provider for side requests (permission classification, naming) when
-   * `provider` is managed. It is never inferred from environment variables or defaults, and a
-   * managed provider is refused here.
-   */
-  helperProvider?: IAIProvider;
-  /**
-   * Whether the session closes `provider` when it shuts down. A host that builds one provider for
-   * several sessions passes `'borrowed'` and closes it itself; absent, the session owns it.
-   */
-  providerOwnership?: TProviderOwnership;
+  assertJournalWriter?: (sessionId: string) => void;
   /** Custom permission handler (overrides terminal-based prompts, used by Ink UI) */
   permissionHandler?: TPermissionHandler;
   /** Host-authorized persistence for a project permission approved by the user. */

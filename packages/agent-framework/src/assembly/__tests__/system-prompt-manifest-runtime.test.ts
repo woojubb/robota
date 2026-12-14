@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSessionSystemPrompt } from '../create-session-runtime.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
-import type { ICreateSessionOptions } from '../create-session-types.js';
+import type { ICreateSessionOptionsBase } from '../create-session-types.js';
 import type { ITerminalOutput } from '@robota-sdk/agent-session';
 
 const testHost = createTestFrameworkHost();
@@ -18,7 +18,7 @@ const NOOP_TERMINAL: ITerminalOutput = {
   spinner: () => ({ stop: () => undefined, update: () => undefined }),
 };
 
-function options(overrides: Partial<ICreateSessionOptions> = {}): ICreateSessionOptions {
+function options(overrides: Partial<ICreateSessionOptionsBase> = {}): ICreateSessionOptionsBase {
   return {
     host: testHost,
     cwd: '/workspace',
@@ -35,7 +35,7 @@ function options(overrides: Partial<ICreateSessionOptions> = {}): ICreateSession
 }
 
 function build(
-  overrides: Partial<ICreateSessionOptions> = {},
+  overrides: Partial<ICreateSessionOptionsBase> = {},
 ): ReturnType<typeof buildSessionSystemPrompt> {
   return buildSessionSystemPrompt(
     options(overrides),

@@ -157,7 +157,7 @@ describe('InteractiveSession managed turns', () => {
     const managed = managedProvider({ frames: true });
     const store = journals();
     const session = interactive(managed.provider, {
-      executionJournals: store,
+      execution: { journals: store },
       additionalTools: [managed.tool],
     });
     await session.submit('go');
@@ -173,7 +173,7 @@ describe('InteractiveSession managed turns', () => {
 
   it('refuses a managed provider when the host supplied no journal, before any turn', () => {
     const managed = managedProvider();
-    expect(() => interactive(managed.provider)).toThrow(/executionJournals/);
+    expect(() => interactive(managed.provider)).toThrow(/execution\.journals/);
     expect(managed.provider.prepare).not.toHaveBeenCalled();
   });
 
@@ -197,7 +197,7 @@ describe('InteractiveSession managed turns', () => {
         };
       },
     };
-    const session = interactive(scripted.provider, { executionJournals: spied });
+    const session = interactive(scripted.provider, { execution: { journals: spied } });
     await session.submit('hi');
     expect(scripted.requests).toHaveLength(1);
     expect(append).not.toHaveBeenCalled();
@@ -222,7 +222,7 @@ describe('InteractiveSession managed turns', () => {
       options: {},
     } as TExecutionJournalRecord);
 
-    const session = interactive(managed.provider, { executionJournals: crashed });
+    const session = interactive(managed.provider, { execution: { journals: crashed } });
     await expect(session.submit('again')).rejects.toMatchObject({
       code: 'EXECUTION_RECOVERY_REQUIRED',
     });
@@ -244,7 +244,9 @@ describe('InteractiveSession managed turns', () => {
   });
 
   it('abandoning with nothing pending, or without a journal, changes nothing', async () => {
-    const withJournal = interactive(managedProvider().provider, { executionJournals: journals() });
+    const withJournal = interactive(managedProvider().provider, {
+      execution: { journals: journals() },
+    });
     expect(await withJournal.abandonUnresolvedExecutions()).toEqual({
       executionIds: [],
       message: 'No managed execution is waiting to be abandoned.',
@@ -275,7 +277,7 @@ describe('InteractiveSession managed restart', () => {
     const first = managedProvider({ restart: true, frames: true });
     const original = interactive(first.provider, {
       sessionStore: sessionStore(),
-      executionJournals: journals(),
+      execution: { journals: journals() },
       additionalTools: [first.tool],
     });
     await (
@@ -302,7 +304,7 @@ describe('InteractiveSession managed restart', () => {
     });
     const restored = interactive(next.provider, {
       sessionStore: sessionStore(),
-      executionJournals: journals(),
+      execution: { journals: journals() },
       resumeSessionId: id,
       additionalTools: [next.tool],
     });
@@ -330,7 +332,7 @@ describe('InteractiveSession managed restart', () => {
   it('refuses the older saved transcript when a newer durable seal survived', async () => {
     const source = interactive(managedProvider({ restart: true }).provider, {
       sessionStore: sessionStore(),
-      executionJournals: journals(),
+      execution: { journals: journals() },
     });
     await (
       await source.submit('first saved conversation')
@@ -353,7 +355,7 @@ describe('InteractiveSession managed restart', () => {
     const next = managedProvider({ restart: true });
     const restored = interactive(next.provider, {
       sessionStore: sessionStore(),
-      executionJournals: journals(),
+      execution: { journals: journals() },
       resumeSessionId: id,
     });
     await expect((await restored.submit('must not replay')).completed).rejects.toMatchObject({
@@ -369,7 +371,7 @@ describe('InteractiveSession managed restart', () => {
       const first = managedProvider({ restart: true, frames: true });
       const source = interactive(first.provider, {
         sessionStore: sessionStore(),
-        executionJournals: journals(),
+        execution: { journals: journals() },
         additionalTools: [first.tool],
       });
       await (
@@ -399,7 +401,7 @@ describe('InteractiveSession managed restart', () => {
       }
       const restored = interactive(provider, {
         sessionStore: sessionStore(),
-        executionJournals: journals(),
+        execution: { journals: journals() },
         resumeSessionId: id,
         additionalTools: change === 'tool projection' ? [] : [next.tool],
       });
@@ -415,7 +417,7 @@ describe('InteractiveSession managed restart', () => {
   it('retires a native position when a model-step turn takes over its conversation', async () => {
     const source = interactive(managedProvider({ restart: true }).provider, {
       sessionStore: sessionStore(),
-      executionJournals: journals(),
+      execution: { journals: journals() },
     });
     await (
       await source.submit('saved native turn')
@@ -427,7 +429,7 @@ describe('InteractiveSession managed restart', () => {
     const scripted = createScriptedProvider([{ text: 'plain continuation' }]);
     const switched = interactive(scripted.provider, {
       sessionStore: sessionStore(),
-      executionJournals: journals(),
+      execution: { journals: journals() },
       resumeSessionId: id,
     });
     await expect(
@@ -444,7 +446,7 @@ describe('InteractiveSession managed restart', () => {
   it('retires the saved position before a code rewind even if the rewind is interrupted', async () => {
     const source = interactive(managedProvider({ restart: true }).provider, {
       sessionStore: sessionStore(),
-      executionJournals: journals(),
+      execution: { journals: journals() },
     });
     await (
       await source.submit('saved turn')
@@ -475,7 +477,7 @@ describe('InteractiveSession managed restart', () => {
     const next = managedProvider({ restart: true });
     const restored = interactive(next.provider, {
       sessionStore: sessionStore(),
-      executionJournals: journals(),
+      execution: { journals: journals() },
       resumeSessionId: id,
     });
     await expect((await restored.submit('must not attach')).completed).rejects.toMatchObject({
@@ -519,7 +521,7 @@ describe('InteractiveSession over the file journal store', () => {
       },
     );
     const sessionStore = new NodeSessionStore(join(root, 'sessions'), { sealing: 'plain' });
-    const original = interactive(provider, { sessionStore, executionJournals: journals() });
+    const original = interactive(provider, { sessionStore, execution: { journals: journals() } });
     await expect((await original.submit('first')).completed).resolves.toMatchObject({
       response: 'one',
     });
@@ -543,7 +545,7 @@ describe('InteractiveSession over the file journal store', () => {
     const next = managedProvider({ restart: true });
     const restored = interactive(next.provider, {
       sessionStore: new NodeSessionStore(join(root, 'sessions'), { sealing: 'plain' }),
-      executionJournals: journals(),
+      execution: { journals: journals() },
       resumeSessionId: id,
     });
     await expect((await restored.submit('after restart')).completed).resolves.toMatchObject({
@@ -566,7 +568,9 @@ describe('InteractiveSession code rewind and the managed continuation', () => {
     '%s ends the continuation before the store is allowed to mutate',
     async (name, action) => {
       for (const outcome of ['finishes', 'fails'] as const) {
-        const session = interactive(managedProvider().provider, { executionJournals: journals() });
+        const session = interactive(managedProvider().provider, {
+          execution: { journals: journals() },
+        });
         await session.abandonUnresolvedExecutions();
         const invalidate = vi.spyOn(session.owner(), 'endManagedContinuation');
         const fixture = checkpointStore({});
@@ -584,7 +588,9 @@ describe('InteractiveSession code rewind and the managed continuation', () => {
   );
 
   it('switchCheckpointBranch ends the continuation before the store switches', async () => {
-    const session = interactive(managedProvider().provider, { executionJournals: journals() });
+    const session = interactive(managedProvider().provider, {
+      execution: { journals: journals() },
+    });
     await session.abandonUnresolvedExecutions();
     const invalidate = vi.spyOn(session.owner(), 'endManagedContinuation');
     const switchToCheckpoint = vi.fn(() => expect(invalidate).toHaveBeenCalledOnce());

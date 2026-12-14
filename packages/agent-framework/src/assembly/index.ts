@@ -6,6 +6,14 @@ export { createSession } from './create-session.js';
 export type { ICreateSessionOptions, ICreateSessionResult } from './create-session.js';
 // The session-level structured-output shape, named where it is declared.
 export type { TSessionResponseFormat } from './create-session-types.js';
+// The one execution value every layer that carries a session's provider intersects.
+export { sessionProviderOptions } from './session-provider-options.js';
+export type {
+  IManagedSessionExecutionOptions,
+  ISessionExecutionOptions,
+  TInjectedSessionProviderOptions,
+  TSessionProviderOptions,
+} from './session-provider-options.js';
 // The `toolCallHandoff` policy shape, named where it is declared.
 export type { IToolCallHandoffPolicy, IToolCallHandoffProvenance } from './create-session-types.js';
 export { deriveContextCapacityHint } from './context-capacity-hint.js';

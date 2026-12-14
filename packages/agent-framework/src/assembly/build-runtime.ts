@@ -17,7 +17,7 @@ import { BUILT_IN_AGENTS } from '../agents/built-in-agents.js';
 import { createInProcessSubagentRunner } from '../subagents/in-process-subagent-runner.js';
 import { requireSessionModel } from './session-model.js';
 
-import type { ICreateSessionOptions } from './create-session-types.js';
+import type { ICreateSessionOptionsBase } from './create-session-types.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { IAgentToolDeps } from '../tools/agent-tool.js';
 import type { IAIProvider, IToolWithEventService, IHookTypeExecutor } from '@robota-sdk/agent-core';
@@ -36,7 +36,7 @@ export interface IAgentRuntimeResult {
  * chose. A host that lends none leaves the executor's own line (a `console.warn` carrying the code).
  */
 function observerFailureReporter(
-  options: Pick<ICreateSessionOptions, 'host' | 'observerFailureWarningCode'>,
+  options: Pick<ICreateSessionOptionsBase, 'host' | 'observerFailureWarningCode'>,
 ): { onObserverFailure?: TObserverFailureReporter<TBackgroundTaskEvent> } {
   const report = options.host.reportObserverFailure;
   return report === undefined
@@ -45,7 +45,7 @@ function observerFailureReporter(
 }
 
 export function buildAgentRuntime(
-  options: ICreateSessionOptions,
+  options: ICreateSessionOptionsBase,
   sessionId: string,
   cwd: string,
   provider: IAIProvider,

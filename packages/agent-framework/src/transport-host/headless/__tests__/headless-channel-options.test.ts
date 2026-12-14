@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { IAIProvider } from '@robota-sdk/agent-core';
+import type { IAIProvider, IManagedRunProvider } from '@robota-sdk/agent-core';
+import type { IManagedSessionExecutionOptions } from '../../../assembly/session-provider-options.js';
 
 const sessionCtorSpy = vi.fn();
 
@@ -123,39 +124,30 @@ describe('HeadlessInteractionChannel session options', () => {
     expect(sessionCtorSpy.mock.calls[0]?.[0]).toMatchObject({ editCheckpointStore });
   });
 
-  it('forwards a managed provider with its journal and helper, and adds neither key without them', async () => {
-    const provider = { name: 'managed' } as never;
-    const executionJournals = {} as NonNullable<
-      IHeadlessInteractionChannelOptions['executionJournals']
-    >;
-    const helperProvider = {} as IAIProvider;
+  it('forwards the execution value by reference, and adds no execution key without one', async () => {
+    const provider = { kind: 'managed-run', name: 'managed' } as unknown as IManagedRunProvider;
+    const execution: IManagedSessionExecutionOptions = {
+      journals: {} as IManagedSessionExecutionOptions['journals'],
+      helperProvider: {} as IAIProvider,
+      providerOwnership: 'borrowed',
+    };
     const base = {
       host: testHost,
       cwd: process.cwd(),
-      provider,
       output: processOutput,
       outputFormat: 'text' as const,
       shellExec: () => '',
     };
 
-    await new HeadlessInteractionChannel({
-      ...base,
-      executionJournals,
-      helperProvider,
-      providerOwnership: 'borrowed',
-    }).run('hi');
-    expect(sessionCtorSpy.mock.calls[0]?.[0]).toMatchObject({
-      provider,
-      executionJournals,
-      helperProvider,
-      providerOwnership: 'borrowed',
-    });
+    await new HeadlessInteractionChannel({ ...base, provider, execution }).run('hi');
+    const first = sessionCtorSpy.mock.calls[0]?.[0] as { provider: unknown; execution: unknown };
+    expect(first.provider).toBe(provider);
+    expect(first.execution).toBe(execution);
+    expect('executionJournals' in first).toBe(false);
 
-    await new HeadlessInteractionChannel(base).run('hi');
+    await new HeadlessInteractionChannel({ ...base, provider: {} as IAIProvider }).run('hi');
     const bare = sessionCtorSpy.mock.calls[1]?.[0] as Record<string, unknown>;
-    expect('executionJournals' in bare).toBe(false);
-    expect('helperProvider' in bare).toBe(false);
-    expect('providerOwnership' in bare).toBe(false);
+    expect('execution' in bare).toBe(false);
   });
 
   it('forwards host model identifiers to the live session', async () => {

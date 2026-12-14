@@ -13,7 +13,7 @@ import { AgentExecutor } from '../hooks/agent-executor.js';
 import { PromptExecutor } from '../hooks/prompt-executor.js';
 import { requireSessionModel } from './session-model.js';
 
-import type { ICreateSessionOptions } from './create-session-types.js';
+import type { ICreateSessionOptionsBase } from './create-session-types.js';
 import type { IHookTypeExecutor } from '@robota-sdk/agent-core';
 
 /**
@@ -39,7 +39,7 @@ import type { IHookTypeExecutor } from '@robota-sdk/agent-core';
  * Seeding keeps the defaults from being dropped. The public InteractiveSession
  * option can explicitly omit the command and HTTP built-ins without affecting additive executors.
  */
-export function buildHookTypeExecutors(options: ICreateSessionOptions): IHookTypeExecutor[] {
+export function buildHookTypeExecutors(options: ICreateSessionOptionsBase): IHookTypeExecutor[] {
   const executors: IHookTypeExecutor[] = options.disableBuiltInHookExecutors
     ? []
     : [

@@ -3,7 +3,7 @@ import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { InteractiveSession } from '../interactive/interactive-session.js';
 import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { buildRuntimeSession } from './runtime-host.js';
-import type { SessionRecipe } from './runtime-host.js';
+import type { IInteractiveSessionStandardOptions } from '../interactive/interactive-session-options.js';
 import { assertTrustedProjectCoversCwd } from './trusted-project-cwd.js';
 import { createRestrictedWorkspaceProjectAccess } from '../workspace-trust/index.js';
 
@@ -90,7 +90,7 @@ export interface IAgentRuntime {
    * The recipe `createSession` builds from: what a runtime host or a session pool needs to build this
    * runtime's sessions itself, such as one per chat a client opens.
    */
-  sessionRecipe(opts: IHeadlessSessionOptions): SessionRecipe;
+  sessionRecipe(opts: IHeadlessSessionOptions): IInteractiveSessionStandardOptions;
 }
 
 export function createAgentRuntime(config: IAgentRuntimeConfig): IAgentRuntime {
@@ -106,7 +106,7 @@ export function createAgentRuntime(config: IAgentRuntimeConfig): IAgentRuntime {
     createRestrictedWorkspaceProjectAccess('identity-unavailable', config.cwd);
   assertTrustedProjectCoversCwd(config.host, projectAccess, config.cwd);
 
-  const sessionRecipe = (opts: IHeadlessSessionOptions): SessionRecipe => {
+  const sessionRecipe = (opts: IHeadlessSessionOptions): IInteractiveSessionStandardOptions => {
     const effectiveSessionStore = 'sessionStore' in opts ? opts.sessionStore : sessionStore;
     return {
       host: config.host,

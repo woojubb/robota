@@ -371,10 +371,10 @@ export class InteractiveSession
       !('session' in options && options.session) &&
       options.provider !== undefined &&
       isManagedRunProvider(options.provider) &&
-      options.executionJournals === undefined
+      options.execution?.journals === undefined
     )
       throw new Error(
-        'A managed provider needs `executionJournals`: its turns are recorded in durable journals and it cannot run without them.',
+        'A managed provider needs `execution.journals`: its turns are recorded in durable journals and it cannot run without them.',
       );
     this.sessionActivity = options.sessionActivity;
     const host = requireFrameworkHost(options.host, 'InteractiveSession');
@@ -421,8 +421,8 @@ export class InteractiveSession
       },
     });
     this.providerErrorGuidance = options.providerErrorGuidance;
-    this.executionJournals = options.executionJournals;
-    this.helperProvider = options.helperProvider;
+    this.executionJournals = options.execution?.journals;
+    this.helperProvider = options.execution?.helperProvider;
     this.promptFileReferenceTag = options.promptFileReferenceTag;
     this.resolveDefaultLoopPrompt = options.resolveDefaultLoopPrompt;
     this.userSettingsSources = options.userSettingsSources ?? [];
@@ -892,12 +892,7 @@ export class InteractiveSession
       pendingManagedRestoreOwner: this.pendingManagedRestoreOwner,
       ...(this.executionJournals === undefined
         ? {}
-        : {
-            journalSource: {
-              journals: this.executionJournals,
-              assertWriter: this.assertManagedRestartWriter,
-            },
-          }),
+        : { assertJournalWriter: this.assertManagedRestartWriter }),
       restoredSystemPrompt: this.restoredSystemPrompt,
       restoredSystemPromptManifest: this.restoredSystemPromptManifest,
       // `context` is optional here so this stays assignable to the narrower

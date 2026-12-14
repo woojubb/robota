@@ -172,13 +172,16 @@ describe('a host that lends less than the Node host', () => {
       cwd: workspace,
       ...extra,
     });
-  const created = (host: ICreateSessionOptions['host']): ICreateSessionOptions =>
+  const created = (
+    host: ICreateSessionOptions['host'],
+    runOn: ICreateSessionOptions['provider'] = provider,
+  ): ICreateSessionOptions =>
     ({
       host,
       config,
       context,
       terminal,
-      provider,
+      provider: runOn,
       defaultTools: [],
       cwd: workspace,
     }) as unknown as ICreateSessionOptions;
@@ -283,7 +286,7 @@ describe('a host that lends less than the Node host', () => {
     const call = { toolName: 'Bash', toolArgs: { command: 'ls' }, cwd: workspace };
 
     const { sideCall } = createSideCallPort(judging);
-    await createSession({ ...created(host), provider: judging });
+    await createSession(created(host, judging));
     await onlyOptions().permissionClassifier?.classify(call, sideCall);
     expect(readGitRemotes).toHaveBeenCalledExactlyOnceWith(workspace);
 

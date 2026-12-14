@@ -10,7 +10,7 @@ import {
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { createSideCallPort } from '../../__tests__/side-call-port.js';
 
-import type { ICreateSessionOptions } from '../create-session-types.js';
+import type { ICreateSessionOptions, ICreateSessionOptionsBase } from '../create-session-types.js';
 import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
 
 const testHost = createTestFrameworkHost();
@@ -138,7 +138,9 @@ describe('the git remotes the classifier names', () => {
 });
 
 describe('createSession and auto mode', () => {
-  function options(extra: Partial<ICreateSessionOptions> = {}): ICreateSessionOptions {
+  function options(
+    extra: Partial<ICreateSessionOptionsBase> & { provider?: IAIProvider } = {},
+  ): ICreateSessionOptions {
     return {
       cwd: process.cwd(),
       host: testHost,
