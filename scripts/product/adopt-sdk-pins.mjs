@@ -1,125 +1,121 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { gt, valid } from 'semver';
+import { parse, stringify } from 'yaml';
 
 import { isEntryPoint } from '../harness/entrypoint.mjs';
-import { listWorkspacePackageDirs } from '../harness/workspace-packages.mjs';
+import { listWorkspacePackageDirs, regenerateLockfile } from '../harness/workspace-packages.mjs';
 
-const registryAlias = /^npm:(@robota-sdk\/[^@]+)@([^@]+)$/u;
-const sections = ['dependencies', 'devDependencies', 'optionalDependencies'];
+const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+const alias = /^npm:(.+)@([^@]+)$/u;
 
-function git(root, ...args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8', timeout: 30_000 });
-}
-
-export function releasedSdkVersions(root, base, release) {
-  const resolve = (ref) =>
-    git(root, 'rev-parse', '--verify', '--end-of-options', ref + '^{commit}').trim();
-  const from = resolve(base);
-  const to = resolve(release);
-  git(root, 'merge-base', '--is-ancestor', from, to);
-  const changed = git(
-    root,
-    'diff',
-    '--name-only',
-    '-z',
-    '--diff-filter=M',
-    from,
-    to,
-    '--',
-    'packages/*/package.json',
-  );
-  const versions = new Map();
-  for (const file of changed.split('\0').filter(Boolean)) {
-    if (!/^packages\/[^/]+\/package\.json$/u.test(file)) continue;
-    const before = JSON.parse(git(root, 'show', from + ':' + file));
-    const after = JSON.parse(git(root, 'show', to + ':' + file));
-    if (after.private || after.name === '@robota-sdk/agent-cli' || after.name !== before.name)
-      continue;
-    if (after.name.startsWith('@robota-sdk/') && gt(after.version, before.version)) {
-      versions.set(after.name, after.version);
-    }
-  }
-  return versions;
-}
-
-export function updateSdkAliases(manifest, versions) {
-  const changes = [];
+// Moves every exact alias of a workspace package to that package's current workspace version.
+export function adoptWorkspaceVersions(manifest, workspaceVersions) {
+  const moves = [];
   for (const section of sections) {
-    for (const [name, specifier] of Object.entries(manifest[section] ?? {})) {
-      const match = registryAlias.exec(specifier);
-      if (!match || !valid(match[2])) continue;
-      const next = versions.get(match[1]);
-      if (!next || !gt(next, match[2])) continue;
-      const updated = 'npm:' + match[1] + '@' + next;
-      manifest[section][name] = updated;
-      changes.push({ name, from: specifier, to: updated });
+    for (const [name, from] of Object.entries(manifest[section] ?? {})) {
+      const match = alias.exec(from);
+      const current = match && workspaceVersions.get(match[1]);
+      if (!current || !valid(match[2]) || match[2] === current) continue;
+      if (gt(match[2], current))
+        throw new Error(`${name} pins ${from}, ahead of its workspace version ${current}`);
+      const to = `npm:${match[1]}@${current}`;
+      manifest[section][name] = to;
+      moves.push({ alias: name, from, to });
     }
   }
-  return changes;
+  return moves;
+}
+
+// Reports every workspace package that an importer pinning one by alias resolves at more than one version.
+export function splitSdkResolutions(lock, workspaceNames) {
+  const { importers = {}, snapshots = {} } = typeof lock === 'string' ? parse(lock) : lock;
+  const target = (name, version) => {
+    const real = /^(@?[^@(]+)@/u.exec(version);
+    return real ? [real[1], version.slice(real[1].length + 1)] : [name, version];
+  };
+  const lines = [];
+  for (const [importer, entry] of Object.entries(importers)) {
+    const roots = sections.flatMap((section) => Object.entries(entry[section] ?? {}));
+    if (
+      !roots.some(([, dep]) =>
+        workspaceNames.some((name) => dep.specifier?.startsWith(`npm:${name}@`)),
+      )
+    )
+      continue;
+    const seen = new Set();
+    const versions = new Map();
+    const visit = (name, version) => {
+      if (version.startsWith('link:')) return;
+      const [real, resolved] = target(name, version);
+      const key = `${real}@${resolved}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (workspaceNames.includes(real)) {
+        const base = resolved.replace(/\(.*$/u, '');
+        versions.set(real, new Set([...(versions.get(real) ?? []), base]));
+      }
+      const snapshot = snapshots[key];
+      for (const field of ['dependencies', 'optionalDependencies'])
+        for (const [dep, depVersion] of Object.entries(snapshot?.[field] ?? {}))
+          visit(dep, depVersion);
+    };
+    for (const [name, dep] of roots) visit(name, dep.version);
+    for (const [name, set] of versions)
+      if (set.size > 1) lines.push(`${importer}: ${name} at ${[...set].sort().join(', ')}`);
+  }
+  return lines;
 }
 
 function main() {
-  const [base, release, mode, extra] = process.argv.slice(2);
-  if (!base || !release || (mode && mode !== '--apply') || extra) {
-    throw new Error(
-      'Usage: node scripts/product/adopt-sdk-pins.mjs <before-release> <release> [--apply]',
-    );
-  }
-  const root = git(process.cwd(), 'rev-parse', '--show-toplevel').trim();
-  const versions = releasedSdkVersions(root, base, release);
-  const updates = [];
-  for (const dir of listWorkspacePackageDirs(root)) {
+  const apply = process.argv[2] === '--apply';
+  if (process.argv.length > 3 || (process.argv[2] && !apply))
+    throw new Error('Usage: node scripts/product/adopt-sdk-pins.mjs [--apply]');
+  const root = path.resolve(import.meta.dirname, '../..');
+  const manifests = listWorkspacePackageDirs(root).map((dir) => {
     const file = path.join(dir, 'package.json');
     const original = readFileSync(file, 'utf8');
-    const manifest = JSON.parse(original);
-    const changes = updateSdkAliases(manifest, versions);
-    if (changes.length) {
-      const relative = path.relative(root, file);
-      updates.push({
-        file,
-        relative,
-        original,
-        contents: JSON.stringify(manifest, null, 2) + '\n',
-      });
-      for (const change of changes) {
-        process.stdout.write(
-          relative + ' ' + change.name + ' ' + change.from + ' -> ' + change.to + '\n',
-        );
-      }
+    return { file, original, manifest: JSON.parse(original) };
+  });
+  const versions = new Map(manifests.map(({ manifest }) => [manifest.name, manifest.version]));
+  const names = [...versions.keys()];
+  const lockFile = path.join(root, 'pnpm-lock.yaml');
+  const originalLock = readFileSync(lockFile, 'utf8');
+  const changed = [];
+  for (const entry of manifests) {
+    for (const move of adoptWorkspaceVersions(entry.manifest, versions)) {
+      changed.push(entry);
+      console.log(`${path.relative(root, entry.file)} ${move.alias} ${move.from} -> ${move.to}`);
     }
   }
-  if (mode !== '--apply' || updates.length === 0) return;
-
-  const lock = path.join(root, 'pnpm-lock.yaml');
-  const originalLock = readFileSync(lock);
-  git(
-    root,
-    'diff',
-    'HEAD',
-    '--quiet',
-    '--',
-    'pnpm-lock.yaml',
-    ...updates.map(({ relative }) => relative),
-  );
+  const report = (lines) => lines.forEach((line) => console.log(`split ${line}`));
+  if (!apply) return report(splitSdkResolutions(originalLock, names));
   try {
-    for (const { file, contents } of updates) writeFileSync(file, contents);
-    const options = { cwd: root, stdio: 'inherit', timeout: 120_000 };
-    if (process.platform === 'win32') {
-      execFileSync(
-        'cmd.exe',
-        ['/d', '/s', '/c', 'pnpm.cmd install --lockfile-only --ignore-scripts'],
-        options,
-      );
-    } else {
-      execFileSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], options);
+    for (const { file, manifest } of new Set(changed))
+      writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
+    // Drop every resolution of a workspace-published package, keeping links to workspace sources, so
+    // regeneration resolves each one afresh to a single version.
+    const lock = parse(originalLock);
+    const published = (key) => names.some((name) => key.startsWith(`${name}@`));
+    for (const table of [lock.packages ?? {}, lock.snapshots ?? {}])
+      for (const key of Object.keys(table)) if (published(key)) delete table[key];
+    for (const entry of Object.values(lock.importers ?? {}))
+      for (const section of sections)
+        for (const [name, dep] of Object.entries(entry[section] ?? {}))
+          if (names.includes(name) && !String(dep.version).startsWith('link:'))
+            delete entry[section][name];
+    writeFileSync(lockFile, stringify(lock));
+    regenerateLockfile(root);
+    const split = splitSdkResolutions(readFileSync(lockFile, 'utf8'), names);
+    if (split.length) {
+      report(split);
+      throw new Error('The regenerated lockfile still resolves a package at more than one version');
     }
   } catch (error) {
-    for (const { file, original } of updates) writeFileSync(file, original);
-    writeFileSync(lock, originalLock);
+    for (const { file, original } of manifests) writeFileSync(file, original);
+    writeFileSync(lockFile, originalLock);
     throw error;
   }
 }

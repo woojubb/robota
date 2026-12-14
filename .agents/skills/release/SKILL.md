@@ -11,7 +11,8 @@ npm environment. Use one release PR; do not create a separate version-bump PR or
 1. Fetch develop and main. Branch from current develop and include any version metadata already on main
    before running `pnpm run version`. Keep that integration on the release branch, not in an extra promotion PR.
    Generate versions with the repository command, never by hand. Open this branch's PR against main.
-   Changesets may warn about the product's exact npm aliases; keep those pins until an explicit SDK upgrade.
+   Changesets may warn about the product's exact npm aliases; keep those pins until an explicit SDK upgrade
+   (`node scripts/product/adopt-sdk-pins.mjs --apply` in its own PR once the versions are on npm).
    Reuse recorded source checks; run only checks needed by changed source. For a CLI release, record the
    installed CLI's normal prompt and its `/cost` result with disposable HOME/product state.
 2. Merge the release PR. A CLI version bump tags its exact main commit and starts native and desktop builds.
