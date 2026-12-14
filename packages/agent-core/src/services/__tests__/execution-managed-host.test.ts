@@ -502,9 +502,11 @@ describe('managed continuation identity', () => {
 
   it('refuses a binding that belongs to a different Session', () => {
     const controller = new AbortController();
+    const managedProvider = createScriptedManagedProvider([]).provider;
     const config = { defaultModel: { provider: 'p', model: 'm' } } as TAgentExecutionConfig;
     const run = (bindingSessionId: string) =>
       assertManagedRunPreflight(
+        managedProvider,
         [],
         {
           sessionId: 'session',

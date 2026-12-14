@@ -205,7 +205,7 @@ describe('Session side calls', () => {
     expect(observed[0]).toMatchObject({ providerId: 'next', modelId: 'gpt-4o-mini' });
   });
 
-  it('refuses a side call on a managed provider with the managed-run error', async () => {
+  it('refuses a side call on a managed provider with a capability refusal', async () => {
     const { session, observed } = fixture(provider('main', 'x'));
     const managed = {
       kind: 'managed-run',
@@ -216,7 +216,10 @@ describe('Session side calls', () => {
     };
     await expect(
       session.sideCall('advisor', { provider: managed as never, messages: [], options: {} }),
-    ).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'modelRequests',
+    });
     expect(observed).toEqual([]);
   });
 });

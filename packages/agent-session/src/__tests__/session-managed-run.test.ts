@@ -369,7 +369,11 @@ describe('managed Session turn', () => {
         executionJournal: f.journal,
         peerTurn: true,
       }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'requestOptions',
+      use: 'withholdHostedTools',
+    });
     expect(run).not.toHaveBeenCalled();
     expect(hook).not.toHaveBeenCalled();
     expect(f.effect).not.toHaveBeenCalled();

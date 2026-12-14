@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { ConversationAgent } from './conversation-agent';
 import { AbstractAIProvider } from '../abstracts/abstract-ai-provider';
 import { readProviderCallObservation } from '../services/provider-call-observation';
-import { ManagedRunUnavailableError } from '../interfaces/managed-provider';
 
 import type { IChatOptions } from '../interfaces/provider';
 import type { TUniversalMessage } from '../interfaces/messages';
@@ -113,7 +112,7 @@ describe('ConversationAgent.sideCall', () => {
     expect(events[0]![1]).toMatchObject({ providerId: 'own', modelId: 'gpt-4o-mini' });
   });
 
-  it('refuses a managed provider with the managed-run error and observes nothing', async () => {
+  it('refuses a managed provider with a capability refusal and observes nothing', async () => {
     const agent = agentOn(new GatedProvider('own'));
     const events: string[] = [];
     const managed = {
@@ -132,7 +131,11 @@ describe('ConversationAgent.sideCall', () => {
         options: {},
         onExecutionEvent: (event) => events.push(event),
       }),
-    ).rejects.toBeInstanceOf(ManagedRunUnavailableError);
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'modelRequests',
+      use: 'a side call',
+    });
     expect(events).toEqual([]);
   });
 

@@ -21,7 +21,8 @@ describe('generateSessionName', () => {
   it('visibly refuses a managed provider rather than starting another run for naming', async () => {
     const { provider, runs } = createScriptedManagedProvider([], { name: 'managed' });
     await expect(generateSessionName(sideCall, provider, 'first message')).rejects.toMatchObject({
-      code: 'MANAGED_RUN_UNAVAILABLE',
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'modelRequests',
     });
     expect(runs).toHaveLength(0);
   });
