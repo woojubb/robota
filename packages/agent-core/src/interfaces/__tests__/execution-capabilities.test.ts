@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ConversationAgent } from '../../core/conversation-agent';
+import type { TAgentExecutionConfig } from '../agent';
 import { createScriptedManagedProvider } from '../../testing/scripted-managed-provider';
 import { createScriptedProvider } from '../../testing/scripted-provider';
 import { FunctionTool } from '../../tool-registry';
@@ -111,6 +112,80 @@ describe('requireCapability', () => {
       expect.objectContaining({ capability: 'modelRequests', use: 'a title' }),
     );
   });
+});
+
+describe('every capability is refused at its real entry point', () => {
+  const NAME = 'native';
+  const messages = [
+    {
+      id: 'user-1',
+      role: 'user' as const,
+      content: 'hi',
+      state: 'complete' as const,
+      timestamp: new Date(),
+    },
+  ];
+  // The journal is never read: the refusal comes before any resume work starts.
+  const resumeBase = { executionId: 'execution-1', journal: {} as never };
+
+  // Core has no compaction call site in this slice, so that capability has no row here; the
+  // direct requireCapability table above still exercises it.
+  const ENTRY_POINTS: ReadonlyArray<
+    readonly [
+      TExecutionCapability,
+      string,
+      (agent: ConversationAgent, config: TAgentExecutionConfig) => unknown,
+    ]
+  > = [
+    [
+      'modelRequests',
+      'sideCall',
+      (agent) => agent.sideCall('a-purpose', { messages, options: {} }),
+    ],
+    [
+      'requestOptions',
+      'assertManagedRunSupported',
+      (agent) => agent.assertManagedRunSupported({ ephemeralSystemContext: 'recalled' }),
+    ],
+    ['replyStreaming', 'runStream', (agent) => agent.runStream('hi').next()],
+    ['reconfiguration', 'configure', (agent, config) => agent.configure(config)],
+    ['parkedApprovals', 'resume', (agent) => agent.resume(resumeBase)],
+    [
+      'parkedApprovals',
+      'resumeToolCalls',
+      (agent) => agent.resumeToolCalls({ ...resumeBase, callId: 'call-1' }),
+    ],
+  ];
+
+  it.each(ENTRY_POINTS)(
+    'refuses %s from %s without running the managed provider',
+    async (capability, _entry, invoke) => {
+      const scripted = createScriptedManagedProvider([], { name: NAME });
+      const config: TAgentExecutionConfig = {
+        name: 'managed-entry-points',
+        aiProviders: [scripted.provider],
+        defaultModel: { provider: NAME, model: 'm' },
+      };
+      const agent = new ConversationAgent(config);
+      try {
+        let refusal: unknown;
+        try {
+          await invoke(agent, config);
+        } catch (error) {
+          refusal = error;
+        }
+        expect(refusal).toBeInstanceOf(ExecutionCapabilityError);
+        expect(refusal).toMatchObject({
+          code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+          provider: NAME,
+          capability,
+        });
+        expect(scripted.runs).toEqual([]);
+      } finally {
+        await agent.destroy();
+      }
+    },
+  );
 });
 
 describe('managed errors', () => {
