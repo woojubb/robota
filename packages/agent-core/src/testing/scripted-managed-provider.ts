@@ -134,7 +134,7 @@ function violatingHost(host: IManagedTurnHost, input: IManagedTurnInput, v: TMan
     emit: async (event) => {
       if (v === 'usage-after-submission') return void late.push(event);
       const repeated = event.kind === 'usage' && reported.has(event.frameId);
-      reported.add(event.frameId);
+      if (event.kind !== 'activity') reported.add(event.frameId);
       if (v !== 'changed-repeat-usage' || !repeated || event.kind !== 'usage')
         return host.emit(event);
       const cacheReadTokens = (event.usage.cacheReadTokens ?? 0) + 1;

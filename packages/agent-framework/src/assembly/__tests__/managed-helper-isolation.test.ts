@@ -56,9 +56,14 @@ function modelStep(name: string): IAIProvider {
   } as never;
 }
 
-function managed(isolated: boolean) {
-  const { provider, runs } = createScriptedManagedProvider([{ reply: 'managed answer' }], {
+function managed(
+  isolated: boolean,
+  script: Parameters<typeof createScriptedManagedProvider>[0] = [{ reply: 'managed answer' }],
+  stopWithinMs = 0,
+) {
+  const { provider, runs } = createScriptedManagedProvider(script, {
     name: 'managed',
+    stopWithinMs,
     ...(isolated && { isolatesHelperRequests: true as const }),
   });
   return Object.assign(provider, { runs });
@@ -107,11 +112,26 @@ function options(
 }
 
 describe('createSession with a managed provider', () => {
-  it('runs a turn: no provider timeout is set for it, not even the default', async () => {
+  it('runs a turn under the default provider timeout', async () => {
     const provider = managed(false);
     const { session } = await createSession(options(managedRun(provider)));
     await expect(session.run('hi')).resolves.toBe('managed answer');
     expect(provider.runs).toHaveLength(1);
+  });
+
+  it('applies the configured provider timeout to the native run instead of refusing or dropping it', async () => {
+    const stalled = managed(false, [() => new Promise<never>(() => {})], 20);
+    const { session } = await createSession(
+      options(managedRun(stalled), {
+        config: {
+          defaultTrustLevel: 'safe',
+          provider: { name: 'test', model: 'test-model', apiKey: undefined, timeout: 40 },
+          permissions: { allow: [], deny: [] },
+          env: {},
+        },
+      }),
+    );
+    await expect(session.run('hi')).rejects.toThrow('idle timeout after 40ms');
   });
 
   it('refuses a cast that gives it no journal store, naming what it needs', async () => {

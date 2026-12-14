@@ -46,10 +46,12 @@ function fixture(
       | 'autoCompactThreshold'
       | 'permissionClassifier'
       | 'autoModeRefusal'
+      | 'providerTimeout'
     >
   > = {},
   continuation?: TManagedContinuation['mode'],
   isolatesHelperRequests?: true,
+  stopWithinMs?: number,
 ) {
   const records: TExecutionJournalRecord[] = [];
   const store = inMemorySessionJournal();
@@ -68,6 +70,7 @@ function fixture(
     version: 'fixture',
     continuation,
     isolatesHelperRequests,
+    stopWithinMs,
   });
   vi.spyOn(provider, 'prepare');
   const effect = vi.fn(async (value: number) => `effect:${value}`);
@@ -644,6 +647,15 @@ describe('managed Session turn', () => {
       expect(f.effect).toHaveBeenCalledTimes(2);
     });
 
+    it('keeps the idle clock still while the prompt waits, however long the answer takes', async () => {
+      const handler = vi.fn(
+        () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 150)),
+      );
+      const f = fixture(runCall(), { ...ask, permissionHandler: handler, providerTimeout: 30 });
+      await expect(f.session.run('perform actions')).resolves.toBe('finished');
+      expect(f.effect).toHaveBeenCalledOnce();
+    });
+
     it('saves no answer and runs no effect when the turn is cancelled during the prompt', async () => {
       let asked!: () => void;
       const prompted = new Promise<void>((resolve) => (asked = resolve));
@@ -663,6 +675,42 @@ describe('managed Session turn', () => {
       expect(f.records.some((record) => record.kind === 'tool-response')).toBe(false);
       expect(f.effect).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('a managed run that does not stop', () => {
+  it('ends the turn as a failure at its declared bound and releases its connection once', async () => {
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => (started = resolve));
+    const f = fixture(
+      () => {
+        started();
+        return new Promise<never>(() => undefined);
+      },
+      { checkpointHistory: () => {} },
+      'live',
+      undefined,
+      20,
+    );
+    const turn = f.session.run('perform actions').then(
+      () => 'resolved',
+      (error: unknown) => error,
+    );
+    await running;
+    f.session.abort();
+
+    await expect(turn).resolves.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
+    expect(f.released).toHaveLength(1);
+  });
+
+  it('fails a silent run at the configured idle bound and releases its connection once', async () => {
+    const f = fixture(
+      () => new Promise<never>(() => undefined),
+      { providerTimeout: 30, checkpointHistory: () => {} },
+      'live',
+    );
+    await expect(f.session.run('perform actions')).rejects.toThrow('idle timeout after 30ms');
+    expect(f.released).toHaveLength(1);
   });
 });
 

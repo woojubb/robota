@@ -104,6 +104,7 @@ describe('assertManagedOptions', () => {
         name: 'agent',
         maxExecutionRounds: 0,
         responseFormat: { type: 'text' },
+        timeout: 1000,
       }),
     ).not.toThrow();
   });
@@ -115,7 +116,6 @@ describe('assertManagedOptions', () => {
     [MANAGED_MODEL_CONFIG, { temperature: 0 }, 'temperature'],
     [MANAGED_MODEL_CONFIG, { effort: 'high' }, 'effort'],
     [MANAGED_AGENT_CONFIG, { retryAttempts: 2 }, 'retryAttempts'],
-    [MANAGED_AGENT_CONFIG, { timeout: 1000 }, 'timeout'],
     [MANAGED_AGENT_CONFIG, { responseFormat: { type: 'json_object' } }, 'responseFormat'],
   ] as const)('refuses a non-neutral %#', (table, value, key) => {
     expect(() => assertManagedOptions(provider, table, value)).toThrow(

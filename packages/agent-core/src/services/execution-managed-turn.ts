@@ -1,4 +1,7 @@
 import { createManagedToolExecutor } from './execution-managed-host';
+import { startManagedLiveness } from './execution-managed-liveness';
+import type { IManagedLiveness } from './execution-managed-liveness';
+import { ManagedProtocolError } from '../interfaces/execution-capabilities';
 import { resolveContextWindow } from '../context/context-window';
 import { assertManagedTurnActive, unavailable } from './execution-managed-run';
 import { appendExecutionRecord, managedFailureRecord } from './execution-journal';
@@ -170,6 +173,8 @@ export async function runPreparedManagedTurn(input: {
     let closeFailure = undefined as { error: unknown } | undefined;
     let closed = false;
     let frameSubmitted = false;
+    // Started with the run; an event or a frame that the host accepted keeps it from going idle.
+    let liveness: IManagedLiveness | undefined;
     const latch = (error: unknown): void => {
       // A frame cut because the port closed is a consequence of closing, which reports its own failure.
       if (closed) return;
@@ -186,6 +191,10 @@ export async function runPreparedManagedTurn(input: {
       try {
         assertOpen();
         const saved = structuredClone(event);
+        if (saved?.kind === 'activity') {
+          liveness?.touch();
+          return;
+        }
         if (!saved || typeof saved.frameId !== 'string' || saved.frameId.length === 0)
           throw unavailable('Managed provider emitted an invalid frame event');
         if (saved.kind === 'thinking-delta' && typeof saved.text === 'string')
@@ -204,6 +213,7 @@ export async function runPreparedManagedTurn(input: {
               previous.cacheWriteTokens !== value.cacheWriteTokens
             )
               throw unavailable('Managed frame usage changed between two reports');
+            liveness?.touch();
             return;
           }
           usageByFrame.set(saved.frameId, value);
@@ -220,6 +230,7 @@ export async function runPreparedManagedTurn(input: {
             });
           }
         } else throw unavailable('Managed provider emitted an invalid frame event');
+        liveness?.touch();
       } catch (error) {
         latch(error);
         throw error;
@@ -240,28 +251,59 @@ export async function runPreparedManagedTurn(input: {
         latch(error);
         throw error;
       }
-      const resolved: unknown = await turn.run({
+      const running = startManagedLiveness({
+        idleMs: config.timeout,
+        stopWithinMs: provider.stopWithinMs,
         signal,
-        emit,
-        execute: (frame) => {
-          frameSubmitted = true;
-          try {
-            assertOpen();
-            return currentExecutor.execute(frame).catch((error: unknown) => {
-              latch(error);
-              throw error;
-            });
-          } catch (error) {
-            latch(error);
-            return Promise.reject(error);
-          }
-        },
+        onIdle: (idleMs) => latch(new Error(`Managed turn idle timeout after ${idleMs}ms`)),
       });
+      liveness = running;
+      const run = Promise.resolve(
+        turn.run({
+          signal,
+          emit,
+          execute: (frame) => {
+            frameSubmitted = true;
+            try {
+              assertOpen();
+              // The frame is in the host's hands until its receipts return or it fails.
+              const release = running.hold();
+              return currentExecutor
+                .execute(frame)
+                .catch((error: unknown) => {
+                  latch(error);
+                  throw error;
+                })
+                .finally(release);
+            } catch (error) {
+              latch(error);
+              return Promise.reject(error);
+            }
+          },
+        }),
+      );
+      // A run the host abandoned may still settle; nothing reads it then.
+      run.catch(() => {});
+      const resolved: unknown = await Promise.race([
+        run,
+        running.overran.then((): never => {
+          // The port closes on the run that would not stop; the first failure the host latched stays the cause.
+          hostFailure ??= {
+            error: new ManagedProtocolError(
+              provider.name,
+              `did not settle within ${provider.stopWithinMs}ms of the host's abort`,
+            ),
+          };
+          closed = true;
+          throw hostFailure.error;
+        }),
+      ]);
       ran = { threw: false, outcome: readManagedTurnOutcome(resolved) };
     } catch (error) {
       ran = { threw: true, error };
     } finally {
       closed = true;
+      liveness?.dispose();
       try {
         await currentExecutor.close();
       } catch (error) {
