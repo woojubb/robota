@@ -34,12 +34,7 @@ describe('projectVendorModels', () => {
     }
     expect(tables.limits?.models['alpha-20250101']).toEqual({ contextWindow: 100, maxOutput: 10 });
     expect(tables.catalog.map((entry) => entry.id)).toEqual(['alpha']);
-    expect(tables.catalog[0]).toMatchObject({
-      displayName: 'Alpha',
-      contextWindow: 100,
-      lifecycle: 'active',
-      lastVerifiedAt: '2026-01-02',
-    });
+    expect(tables.catalog[0]).toEqual({ id: 'alpha', displayName: 'Alpha', lifecycle: 'active' });
   });
 
   it('dates the effort table by the effort source', () => {

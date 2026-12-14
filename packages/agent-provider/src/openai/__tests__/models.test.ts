@@ -55,13 +55,13 @@ describe('OpenAI model rows', () => {
     const ids = OPENAI_TABLES.catalog.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const entry of OPENAI_TABLES.catalog) {
-      expect(entry.contextWindow).toBeGreaterThan(0);
+      expect(OPENAI_TABLES.limits?.models[entry.id]?.contextWindow).toBeGreaterThan(0);
       expect(OPENAI_MODELS.snapshots?.[entry.id]).toBeUndefined();
     }
     expect(ids).not.toContain('o3');
   });
 
   it('still discovers models live instead of offering a catalog', () => {
-    expect(createOpenAIProviderDefinition().modelCatalog?.status).toBe('unavailable');
+    expect(createOpenAIProviderDefinition().modelCatalog).toBeUndefined();
   });
 });

@@ -46,7 +46,7 @@ describe('createAnthropicProviderDefinition', () => {
 
   it('offers active and deprecated models and omits retired models from the catalog', () => {
     const definition = createAnthropicProviderDefinition();
-    const entries = definition.modelCatalog?.entries;
+    const entries = definition.modelCatalog;
 
     expect(definition.defaults?.model).toBe('claude-sonnet-4-6');
     expect(entries).toEqual(

@@ -120,7 +120,7 @@ describe('Anthropic model rows', () => {
     const ids = ANTHROPIC_TABLES.catalog.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const entry of ANTHROPIC_TABLES.catalog) {
-      expect(entry.contextWindow).toBeGreaterThan(0);
+      expect(ANTHROPIC_TABLES.limits?.models[entry.id]?.contextWindow).toBeGreaterThan(0);
       expect(ANTHROPIC_MODELS.snapshots?.[entry.id]).toBeUndefined();
     }
     expect(ids).not.toContain('claude-sonnet-4-5');

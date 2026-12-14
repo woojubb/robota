@@ -5,7 +5,7 @@ import {
   DEFAULT_QWEN_PROVIDER_BASE_URL,
   DEFAULT_QWEN_PROVIDER_MODEL,
 } from './defaults';
-import { QWEN_MODELS, QWEN_TABLES } from './models';
+import { QWEN_TABLES } from './models';
 import { QwenProvider } from './provider';
 import { probeOpenAICompatibleProfile } from '../openai-compatible/index.js';
 
@@ -47,12 +47,7 @@ export function createQwenProviderDefinition(): IProviderDefinition {
       apiKey: DEFAULT_QWEN_PROVIDER_API_KEY_REFERENCE,
       baseURL: DEFAULT_QWEN_PROVIDER_BASE_URL,
     },
-    modelCatalog: {
-      status: 'fallback',
-      sourceUrl: QWEN_MODELS.sources.models.sourceUrl,
-      lastVerifiedAt: QWEN_MODELS.sources.models.verifiedAt,
-      entries: QWEN_TABLES.catalog,
-    },
+    modelCatalog: QWEN_TABLES.catalog,
     setupHelpLinks: QWEN_SETUP_HELP_LINKS,
     setupSteps: [
       {

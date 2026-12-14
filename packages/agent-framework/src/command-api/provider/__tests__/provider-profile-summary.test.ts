@@ -12,10 +12,7 @@ import type { IProviderDefinition } from '@robota-sdk/agent-core';
 const ANTHROPIC: IProviderDefinition = {
   type: 'anthropic',
   displayName: 'Anthropic',
-  modelCatalog: {
-    status: 'live',
-    entries: [{ id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6' }],
-  },
+  modelCatalog: [{ id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6' }],
   credentialRequirement: { anyOf: ['apiKey'] },
   createProvider: () => {
     throw new Error('not used');
@@ -25,7 +22,6 @@ const ANTHROPIC: IProviderDefinition = {
 const LOCAL: IProviderDefinition = {
   type: 'local',
   displayName: 'Local',
-  modelCatalog: { status: 'unavailable' },
   createProvider: () => {
     throw new Error('not used');
   },

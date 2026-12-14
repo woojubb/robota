@@ -20,7 +20,7 @@ import type {
   TProviderSettingsDocument,
 } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
-import type { IModelListSnapshot } from '@robota-sdk/agent-interface/session';
+import type { IModelCatalogEntry, IModelListSnapshot } from '@robota-sdk/agent-interface/session';
 
 type TModelCommandContext = ICommandHostSessionAccess & ICommandHostUserInteraction;
 
@@ -122,6 +122,11 @@ async function pickModel(
   return executeModelCommand(context, response.values[0], options);
 }
 
+/** The model's label, followed by its lifecycle tag when it is a preview or deprecated. */
+function modelLabelWithTag(model: IModelCatalogEntry): string {
+  return model.lifecycle === undefined ? model.label : `${model.label} (${model.lifecycle})`;
+}
+
 function formatModelListText(snapshot: IModelListSnapshot): string {
   const lines: string[] = [];
   for (const group of snapshot.groups) {
@@ -131,7 +136,7 @@ function formatModelListText(snapshot: IModelListSnapshot): string {
         model.id === snapshot.currentModel && group.profileName === snapshot.currentProfile
           ? '*'
           : '-';
-      lines.push(`  ${marker} ${model.label}`);
+      lines.push(`  ${marker} ${modelLabelWithTag(model)}`);
     }
   }
   return lines.join('\n');
@@ -141,7 +146,7 @@ function formatModelOptionLabel(
   snapshot: IModelListSnapshot,
   profileName: string,
   providerLabel: string,
-  model: { id: string; label: string },
+  model: IModelCatalogEntry,
 ): string {
   const marker =
     model.id === snapshot.currentModel && profileName === snapshot.currentProfile ? '* ' : '';
@@ -149,7 +154,7 @@ function formatModelOptionLabel(
     (group) => group.providerLabel === providerLabel,
   ).length;
   const disambiguator = sharedLabelCount > 1 ? ` (${profileName})` : '';
-  return `${marker}${providerLabel}: ${model.label}${disambiguator}`;
+  return `${marker}${providerLabel}: ${modelLabelWithTag(model)}${disambiguator}`;
 }
 
 /**

@@ -75,15 +75,7 @@ export function projectVendorModels(models: IVendorModels): IVendorModelTables {
   for (const [id, row] of Object.entries(models.rows)) {
     const lifecycle = row.lifecycle ?? 'active';
     if (lifecycle === 'unavailable') continue;
-    const contextWindow = sources.limits === undefined ? undefined : row.limits?.contextWindow;
-    catalog.push({
-      id,
-      displayName: row.displayName,
-      ...(contextWindow !== undefined && { contextWindow }),
-      lifecycle,
-      sourceUrl: sources.models.sourceUrl,
-      lastVerifiedAt: sources.models.verifiedAt,
-    });
+    catalog.push({ id, displayName: row.displayName, lifecycle });
   }
   return {
     ...(limits && { limits }),

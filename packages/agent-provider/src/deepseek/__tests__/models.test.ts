@@ -77,7 +77,7 @@ describe('DeepSeek model rows', () => {
     const ids = DEEPSEEK_TABLES.catalog.map((entry) => entry.id);
     expect(ids).toEqual(['deepseek-flash', 'deepseek-v4-pro']);
     for (const entry of DEEPSEEK_TABLES.catalog) {
-      expect(entry.contextWindow).toBeGreaterThan(0);
+      expect(DEEPSEEK_TABLES.limits?.models[entry.id]?.contextWindow).toBeGreaterThan(0);
       expect(DEEPSEEK_MODELS.snapshots?.[entry.id]).toBeUndefined();
     }
   });

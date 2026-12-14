@@ -65,7 +65,7 @@ describe('createDeepSeekProviderDefinition', () => {
         masked: true,
       },
     ]);
-    expect(definition.modelCatalog?.entries?.map((entry) => entry.id)).toEqual([
+    expect(definition.modelCatalog?.map((entry) => entry.id)).toEqual([
       'deepseek-flash',
       'deepseek-v4-pro',
     ]);

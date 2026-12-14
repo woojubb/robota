@@ -34,7 +34,7 @@ console.log(`  defaults.model: ${def.defaults?.model}`);
 console.log(`  defaults.apiKey: ${def.defaults?.apiKey}`);
 console.log(`  defaults.baseURL: ${def.defaults?.baseURL}`);
 console.log(`  requiresApiKey: ${def.requiresApiKey}`);
-console.log(`  modelCatalog.entries: ${def.modelCatalog?.entries?.map((e) => e.id).join(', ')}`);
+console.log(`  modelCatalog.entries: ${def.modelCatalog?.map((e) => e.id).join(', ')}`);
 
 check('type === "deepseek"', def.type === 'deepseek');
 check('displayName === "DeepSeek"', def.displayName === 'DeepSeek');
@@ -49,7 +49,7 @@ check(
 );
 check('requiresApiKey === true', def.requiresApiKey === true);
 
-const entries = def.modelCatalog?.entries ?? [];
+const entries = def.modelCatalog ?? [];
 const activeIds = entries.filter((e) => e.lifecycle === 'active').map((e) => e.id);
 const offeredIds = entries.map((e) => e.id);
 

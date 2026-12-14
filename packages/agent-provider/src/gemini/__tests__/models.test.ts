@@ -51,7 +51,9 @@ describe('Gemini model rows', () => {
   it('offers every row with a declared context window, once each', () => {
     const ids = GEMINI_TABLES.catalog.map((entry) => entry.id);
     expect(ids).toEqual(['gemini-3-flash-preview', 'gemini-3.1-pro-preview']);
-    for (const entry of GEMINI_TABLES.catalog) expect(entry.contextWindow).toBeGreaterThan(0);
+    for (const entry of GEMINI_TABLES.catalog) {
+      expect(GEMINI_TABLES.limits?.models[entry.id]?.contextWindow).toBeGreaterThan(0);
+    }
   });
 
   it('has the definition default as an active or preview row', () => {

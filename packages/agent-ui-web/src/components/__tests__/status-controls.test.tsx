@@ -78,7 +78,8 @@ const modelList: TModelListSnapshot = {
       providerLabel: 'Anthropic',
       models: [
         { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
-        { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' },
+        { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', lifecycle: 'deprecated' },
+        { id: 'claude-next', label: 'Claude Next', lifecycle: 'preview' },
       ],
     },
     {
@@ -113,7 +114,10 @@ describe('StatusRow — model control', () => {
     expect(within(menu).getByText('Anthropic')).toBeTruthy();
     expect(within(menu).getByText('OpenAI')).toBeTruthy();
     expect(within(menu).getByRole('menuitemradio', { name: 'Claude Sonnet 4.6' })).toBeTruthy();
-    expect(within(menu).getByRole('menuitemradio', { name: 'Claude Haiku 4.5' })).toBeTruthy();
+    expect(
+      within(menu).getByRole('menuitemradio', { name: 'Claude Haiku 4.5 (deprecated)' }),
+    ).toBeTruthy();
+    expect(within(menu).getByRole('menuitemradio', { name: 'Claude Next (preview)' })).toBeTruthy();
     expect(within(menu).getByRole('menuitemradio', { name: 'GPT-5.1' })).toBeTruthy();
   });
 
@@ -125,7 +129,9 @@ describe('StatusRow — model control', () => {
       screen.getByRole('menuitemradio', { name: 'Claude Sonnet 4.6' }).getAttribute('aria-checked'),
     ).toBe('true');
     expect(
-      screen.getByRole('menuitemradio', { name: 'Claude Haiku 4.5' }).getAttribute('aria-checked'),
+      screen
+        .getByRole('menuitemradio', { name: 'Claude Haiku 4.5 (deprecated)' })
+        .getAttribute('aria-checked'),
     ).toBe('false');
   });
 
@@ -135,7 +141,7 @@ describe('StatusRow — model control', () => {
     render(<StatusRow {...baseProps({ onSilentCommand, onManageProviders })} />);
     fireEvent.click(screen.getByRole('button', { name: 'model: claude-sonnet-4-6' }));
 
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Claude Haiku 4.5' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Claude Haiku 4.5 (deprecated)' }));
 
     expect(onSilentCommand).toHaveBeenCalledWith('model', 'claude-haiku-4-5');
     expect(onManageProviders).not.toHaveBeenCalled();

@@ -15,13 +15,10 @@ import type { IProviderDefinition } from '@robota-sdk/agent-core';
 const ANTHROPIC: IProviderDefinition = {
   type: 'anthropic',
   displayName: 'Anthropic',
-  modelCatalog: {
-    status: 'live',
-    entries: [
-      { id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6' },
-      { id: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5' },
-    ],
-  },
+  modelCatalog: [
+    { id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6' },
+    { id: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5' },
+  ],
   createProvider: () => {
     throw new Error('not used');
   },
@@ -30,7 +27,6 @@ const ANTHROPIC: IProviderDefinition = {
 const OPENAI: IProviderDefinition = {
   type: 'openai',
   displayName: 'OpenAI',
-  modelCatalog: { status: 'unavailable' },
   createProvider: () => {
     throw new Error('not used');
   },
@@ -38,7 +34,7 @@ const OPENAI: IProviderDefinition = {
 
 const NO_DISPLAY_NAME: IProviderDefinition = {
   type: 'mystery',
-  modelCatalog: { status: 'fallback', entries: [] },
+  modelCatalog: [],
   createProvider: () => {
     throw new Error('not used');
   },
@@ -75,7 +71,7 @@ describe('buildModelListSnapshot', () => {
     ]);
   });
 
-  it('falls back to just the configured model when the catalog is unavailable', () => {
+  it('offers just the configured model when the definition declares no catalog', () => {
     const providers: Record<string, IProviderProfileSettings> = {
       'my-openai': { type: 'openai', model: 'gpt-5.1' },
     };
@@ -97,6 +93,50 @@ describe('buildModelListSnapshot', () => {
       { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' },
       { id: 'claude-legacy', label: 'claude-legacy' },
     ]);
+  });
+
+  it('offers a deprecated entry tagged and never an unavailable one', () => {
+    const lifecycle: IProviderDefinition = {
+      type: 'lifecycle',
+      displayName: 'Lifecycle',
+      modelCatalog: [
+        { id: 'gone', displayName: 'Gone', lifecycle: 'unavailable' },
+        { id: 'old', displayName: 'Old', lifecycle: 'deprecated' },
+        { id: 'beta', displayName: 'Beta', lifecycle: 'preview' },
+        { id: 'current', displayName: 'Current', lifecycle: 'active' },
+      ],
+      createProvider: () => {
+        throw new Error('not used');
+      },
+    };
+    const providers: Record<string, IProviderProfileSettings> = {
+      lifecycle: { type: 'lifecycle', model: 'current' },
+    };
+
+    const snapshot = buildModelListSnapshot(providers, 'lifecycle', 'current', [lifecycle]);
+
+    expect(snapshot.groups[0]!.models).toEqual([
+      { id: 'old', label: 'Old', lifecycle: 'deprecated' },
+      { id: 'beta', label: 'Beta', lifecycle: 'preview' },
+      { id: 'current', label: 'Current' },
+    ]);
+  });
+
+  it("keeps the profile's own model when the catalog lists it as unavailable", () => {
+    const lifecycle: IProviderDefinition = {
+      type: 'lifecycle',
+      modelCatalog: [{ id: 'gone', displayName: 'Gone', lifecycle: 'unavailable' }],
+      createProvider: () => {
+        throw new Error('not used');
+      },
+    };
+    const providers: Record<string, IProviderProfileSettings> = {
+      lifecycle: { type: 'lifecycle', model: 'gone' },
+    };
+
+    const snapshot = buildModelListSnapshot(providers, 'lifecycle', 'gone', [lifecycle]);
+
+    expect(snapshot.groups[0]!.models).toEqual([{ id: 'gone', label: 'gone' }]);
   });
 
   it('skips a profile missing type or model — it could not run via /provider switch either', () => {

@@ -6,7 +6,7 @@
  * inputs, so the TUI picker, the `list-models` wire response and the id a person types all agree on
  * exactly the same models — never three separately-scraped lists.
  *
- * Only CONFIGURED profiles are ever listed (`modelCatalog` is descriptive, not an
+ * Only CONFIGURED profiles are ever listed (`modelCatalog` is discovery, not an
  * offer to run): a model with no profile behind it cannot appear here, so nothing offered can fail to
  * run for lacking a profile.
  */
@@ -23,25 +23,30 @@ function providerLabel(definition: TProviderDefinition | undefined, profile: IPr
 }
 
 /**
- * One profile's offered models: its provider's catalog entries when the catalog has any, otherwise
- * just the profile's own configured model (a `status: 'unavailable'` catalog, or one with no
- * `entries`, is the provider declaring it has nothing more specific to offer).
+ * One profile's offered models: its provider's catalog entries that can be offered (an `unavailable`
+ * entry is not), each carrying a `preview` or `deprecated` lifecycle as a tag; a definition with no
+ * catalog offers just the profile's own configured model.
  *
  * The profile's configured model is always present in the result, even when the catalog's entries do
  * not happen to list it — the current model must always be markable, and a model no longer in a
- * refreshed catalog must not silently disappear from what the profile offers.
+ * refreshed catalog must not silently disappear from what the profile offers. When the catalog lists
+ * it as unavailable it is still the profile's own model: it stays, untagged.
  */
 function modelsForProfile(
   profile: IProviderProfileSettings,
   definition: TProviderDefinition | undefined,
 ): IModelCatalogEntry[] {
-  const catalog = definition?.modelCatalog;
-  const catalogEntries =
-    catalog !== undefined && catalog.status !== 'unavailable' ? (catalog.entries ?? []) : [];
-  const entries: IModelCatalogEntry[] = catalogEntries.map((entry) => ({
-    id: entry.id,
-    label: entry.displayName,
-  }));
+  const entries: IModelCatalogEntry[] = [];
+  for (const entry of definition?.modelCatalog ?? []) {
+    if (entry.lifecycle === 'unavailable') continue;
+    entries.push({
+      id: entry.id,
+      label: entry.displayName,
+      ...(entry.lifecycle === 'preview' || entry.lifecycle === 'deprecated'
+        ? { lifecycle: entry.lifecycle }
+        : {}),
+    });
+  }
   if (typeof profile.model === 'string' && profile.model.length > 0) {
     if (!entries.some((entry) => entry.id === profile.model)) {
       entries.push({ id: profile.model, label: profile.model });

@@ -28,11 +28,6 @@ export function createVercelAIGatewayProviderDefinition(): IProviderDefinition {
       baseURL: DEFAULT_VERCEL_AI_GATEWAY_PROVIDER_BASE_URL,
     },
     requiresApiKey: true,
-    modelCatalog: {
-      status: 'unavailable',
-      sourceUrl: 'https://vercel.com/ai-gateway/models',
-      message: 'Discover available gateway model IDs live from GET /v1/models.',
-    },
     setupHelpLinks: [
       {
         kind: 'official',

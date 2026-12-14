@@ -16,7 +16,6 @@ function buildOptions(): IProviderCommandModuleOptions {
     {
       type: 'anthropic',
       displayName: 'Anthropic',
-      modelCatalog: { status: 'unavailable' },
       createProvider: () => {
         throw new Error('not used');
       },

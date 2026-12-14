@@ -1,6 +1,6 @@
 import { readNativeWebSearchOption, readStatedModelsOption } from '@robota-sdk/agent-core';
 
-import { GEMINI_MODELS, GEMINI_TABLES } from './models.js';
+import { GEMINI_TABLES } from './models.js';
 import { GeminiProvider } from './provider';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
@@ -36,12 +36,7 @@ export function createGeminiProviderDefinition(): IProviderDefinition {
     },
     // the SDK embeds this endpoint; declared here for the pre-session doctor only.
     endpoint: { host: 'generativelanguage.googleapis.com', port: 443 },
-    modelCatalog: {
-      status: 'fallback',
-      sourceUrl: GEMINI_MODELS.sources.models.sourceUrl,
-      lastVerifiedAt: GEMINI_MODELS.sources.models.verifiedAt,
-      entries: GEMINI_TABLES.catalog,
-    },
+    modelCatalog: GEMINI_TABLES.catalog,
     setupHelpLinks: GEMINI_SETUP_HELP_LINKS,
     setupSteps: [
       {

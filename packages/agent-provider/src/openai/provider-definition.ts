@@ -38,11 +38,6 @@ export function createOpenAIProviderDefinition(): IProviderDefinition {
     },
     // the SDK embeds this endpoint; declared here for the pre-session doctor only.
     endpoint: { host: 'api.openai.com', port: 443 },
-    modelCatalog: {
-      status: 'unavailable',
-      sourceUrl: 'https://platform.openai.com/docs/api-reference/models/list',
-      message: 'OpenAI model availability should be discovered live from GET /v1/models.',
-    },
     setupHelpLinks: OPENAI_SETUP_HELP_LINKS,
     setupSteps: [
       {

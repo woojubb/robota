@@ -25,7 +25,7 @@ const providerDefinitions: readonly IProviderDefinition[] = [
     type: 'anthropic',
     displayName: 'anthropic',
     defaults: { model: 'm' },
-    modelCatalog: { status: 'live', entries: [{ id: 'm', displayName: 'm' }] },
+    modelCatalog: [{ id: 'm', displayName: 'm' }],
     createProvider: () => {
       throw new Error('not used');
     },
@@ -34,7 +34,6 @@ const providerDefinitions: readonly IProviderDefinition[] = [
     type: 'openai',
     displayName: 'openai',
     defaults: { apiKey: `$ENV:${KEY}` },
-    modelCatalog: { status: 'unavailable' },
     requiresApiKey: true,
     createProvider: () => {
       throw new Error('not used');

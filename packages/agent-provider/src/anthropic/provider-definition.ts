@@ -5,7 +5,7 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { registerClaudeModels } from './claude-models.js';
-import { ANTHROPIC_MODELS, ANTHROPIC_TABLES } from './models.js';
+import { ANTHROPIC_TABLES } from './models.js';
 import { AnthropicProvider } from './provider';
 
 export const DEFAULT_ANTHROPIC_PROVIDER_MODEL = 'claude-sonnet-4-6';
@@ -38,12 +38,7 @@ export function createAnthropicProviderDefinition(): IProviderDefinition {
     },
     // the SDK embeds this endpoint; declared here for the pre-session doctor only.
     endpoint: { host: 'api.anthropic.com', port: 443 },
-    modelCatalog: {
-      status: 'fallback',
-      sourceUrl: ANTHROPIC_MODELS.sources.models.sourceUrl,
-      lastVerifiedAt: ANTHROPIC_MODELS.sources.models.verifiedAt,
-      entries: ANTHROPIC_TABLES.catalog,
-    },
+    modelCatalog: ANTHROPIC_TABLES.catalog,
     setupHelpLinks: ANTHROPIC_SETUP_HELP_LINKS,
     setupSteps: [
       {

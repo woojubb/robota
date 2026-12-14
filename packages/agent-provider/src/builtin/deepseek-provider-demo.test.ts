@@ -29,7 +29,7 @@ it('verifies real offline definitions/composition and reports a catalog mismatch
       `
     import { createDeepSeekProviderDefinition } from '@robota-sdk/agent-provider/deepseek';
     const catalog = createDeepSeekProviderDefinition().modelCatalog;
-    const entry = catalog.entries.find((value) => value.id === 'deepseek-flash');
+    const entry = catalog.find((value) => value.id === 'deepseek-flash');
     entry.lifecycle = 'deprecated';
     await import(${JSON.stringify(example.href)});
   `,
