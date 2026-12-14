@@ -5,6 +5,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+import { regenerateLockfile } from '../harness/workspace-packages.mjs';
+
 const require = createRequire(import.meta.url);
 const executable = (packageName, entry) =>
   path.join(path.dirname(require.resolve(`${packageName}/package.json`)), entry);
@@ -56,15 +58,7 @@ export function generateVersion(workspace) {
   const cliPath = path.join(workspace, 'packages/agent-cli/package.json');
   const previousCliVersion = JSON.parse(readFileSync(cliPath, 'utf8')).version;
   run(process.execPath, [executable('@changesets/cli', 'bin.js'), 'version'], workspace);
-  if (process.platform === 'win32') {
-    run(
-      'cmd.exe',
-      ['/d', '/s', '/c', 'pnpm.cmd install --lockfile-only --ignore-scripts'],
-      workspace,
-    );
-  } else {
-    run('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], workspace);
-  }
+  regenerateLockfile(workspace);
   if (JSON.parse(readFileSync(cliPath, 'utf8')).version !== previousCliVersion) updateFeature(workspace);
   const changed = output('git', ['diff', '--name-only', '-z', '--diff-filter=ACM'], workspace)
     .split('\0')

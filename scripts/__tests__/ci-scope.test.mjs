@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { assertNativeGate, selectScope } from '../ci.mjs';
+import { assertNativeGate, cliSourceWorkspaces, selectScope } from '../ci.mjs';
 
 const roots = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -167,4 +167,10 @@ it('still builds native binaries for every other full plan', () => {
   f.commit();
   expect(selectScope({ cwd: f.root, event: 'pull_request', base: f.base }).native).toBe(true);
   expect(selectScope({ cwd: f.root, event: 'workflow_dispatch', base: f.base }).native).toBe(true);
+});
+
+it('replays the CLI wire for each workspace the CLI pins and for no other', () => {
+  const f = fixture();
+  f.write('packages/agent-cli/package.json', { name: '@fixture/cli', devDependencies: { '@fixture/extra': 'npm:@fixture/extra@1.0.0' } });
+  expect([...cliSourceWorkspaces(f.root)].sort()).toEqual(['packages/agent-cli', 'packages/agent-extra']);
 });
