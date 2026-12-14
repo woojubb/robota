@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import OpenAI from 'openai';
+import { describe, expect, it } from 'vitest';
 
-import { estimateCallCost, readCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage, estimateCallCost, readCallUsage } from '@robota-sdk/agent-core';
 
 import { OPENAI_TABLES } from '../models.js';
+import { OpenAIProvider } from '../provider.js';
 
 import type { IChatOptions, IModelPrice } from '@robota-sdk/agent-core';
 
@@ -76,10 +78,6 @@ describe('OpenAI model prices', () => {
   ])(
     'uses model $model to price a Chat Completions reply',
     async ({ reported, requested, model, micro }) => {
-      vi.resetModules();
-      const { default: OpenAI } = await import('openai');
-      const { OpenAIProvider } = await import('../provider.js');
-      const core = await import('@robota-sdk/agent-core');
       const client = new OpenAI({
         apiKey: 'test-key',
         maxRetries: 0,
@@ -103,7 +101,7 @@ describe('OpenAI model prices', () => {
         defaultModel: requested,
       });
       const states: Parameters<NonNullable<IChatOptions['onSettlement']>>[0][] = [];
-      const response = await provider.chat([core.createUserMessage('Make a title')], {
+      const response = await provider.chat([createUserMessage('Make a title')], {
         onSettlement: (statement) => states.push(statement),
       });
       expect(response.metadata?.['model']).toBe(model);
