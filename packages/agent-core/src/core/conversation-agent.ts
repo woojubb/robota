@@ -1,6 +1,7 @@
 import { ConversationAgentBase } from './conversation-agent-base';
 import { validateAgentConfig } from './agent-config-manager';
 import { createConfiguredTools, createConversationId } from './agent-construction';
+import { resolveContextWindow } from '../context/context-window';
 import { createAgentDelegates } from './agent-delegate-factory';
 import {
   emitCreatedEvent,
@@ -121,7 +122,15 @@ export class ConversationAgent
     };
 
     this.aiProviders = createConfiguredProviders(config); // See its docblock for why here
-    this.tools = createConfiguredTools(() => this.config);
+    this.tools = createConfiguredTools(
+      () => this.config,
+      () =>
+        resolveContextWindow(
+          this.config.contextMaxTokens,
+          this.aiProviders.getCurrentExecutionProviderInstance(),
+          this.config.defaultModel.model,
+        ),
+    );
     this.agentFactory = new AgentFactory();
     this.conversationHistory = new ConversationHistory();
     this.eventEmitter = createModuleEventEmitter();

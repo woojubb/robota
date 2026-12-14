@@ -55,6 +55,7 @@ function fixture(
     ...(eventService && { eventService }),
     aiProviders: [scripted.provider],
     defaultModel: { provider: scripted.provider.name, model: 'test-model' },
+    contextMaxTokens: 200_000,
     ...(plugin && { plugins: [plugin] }),
     tools: [
       replacement ??

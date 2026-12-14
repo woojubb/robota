@@ -4,13 +4,12 @@
  * "On by default" means default-on as a THRESHOLD policy, never unconditional deferral: at the nine
  * resident built-ins of today's tree the answer is `'off'`, so nothing regresses, and it switches
  * itself on when a tool set crosses the documented band — more than fifteen deferrable tools, or
- * deferrable schemas worth a tenth of the model's context window. An explicit setting wins over both.
+ * deferrable schemas worth a tenth of the context window the run is planned against. An explicit setting wins over both.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { estimateToolSchemaTokens } from '../../context/estimation';
-import { clearRegisteredModelMetadata, registerModelMetadata } from '../../context/models';
 import {
   TOOL_SEARCH_CONTEXT_WINDOW_SHARE,
   TOOL_SEARCH_DEFERRABLE_COUNT_THRESHOLD,
@@ -19,7 +18,6 @@ import {
 
 import type { IToolSchema } from '../../interfaces/tool-schema';
 
-const MODEL = 'policy-test-model';
 /** Small on purpose, so a handful of ordinary-sized schemas can cross the ten-percent share. */
 const CONTEXT_WINDOW = 4_000;
 /**
@@ -28,7 +26,6 @@ const CONTEXT_WINDOW = 4_000;
  * schemas happened to reach a tenth of a deliberately narrow window", and the `>` / `>=` boundary
  * the case below pins would be measuring the wrong branch.
  */
-const WIDE_MODEL = 'policy-test-model-wide';
 const WIDE_CONTEXT_WINDOW = 1_000_000;
 const SMALL_DESCRIPTION_LENGTH = 20;
 /** Three of these serialise to more than 10 % of a 4 000-token window at four chars per token. */
@@ -66,41 +63,27 @@ const NINE_RESIDENT_BUILTINS = [
 ].map((name) => tool(name));
 
 describe('resolveToolSearchMode', () => {
-  beforeEach(() => {
-    registerModelMetadata(
-      {
-        id: MODEL,
-        name: 'Policy Test Model',
-        contextWindow: CONTEXT_WINDOW,
-        maxOutput: 1_000,
-      },
-      {
-        id: WIDE_MODEL,
-        name: 'Policy Test Model (wide window)',
-        contextWindow: WIDE_CONTEXT_WINDOW,
-        maxOutput: 1_000,
-      },
-    );
-  });
-  afterEach(() => {
-    clearRegisteredModelMetadata();
-  });
-
   it("is 'off' for the current nine resident built-ins with no deferrable tool", () => {
-    expect(resolveToolSearchMode({}, MODEL, NINE_RESIDENT_BUILTINS)).toBe('off');
+    expect(resolveToolSearchMode({}, CONTEXT_WINDOW, NINE_RESIDENT_BUILTINS)).toBe('off');
   });
 
   it("is 'on' when sixteen deferrable tools are present — the count band", () => {
     expect(TOOL_SEARCH_DEFERRABLE_COUNT_THRESHOLD).toBe(15);
     // Against the wide window, so nothing but the count can have decided this.
     expect(
-      resolveToolSearchMode({}, WIDE_MODEL, [...NINE_RESIDENT_BUILTINS, ...deferrable(16)]),
+      resolveToolSearchMode({}, WIDE_CONTEXT_WINDOW, [
+        ...NINE_RESIDENT_BUILTINS,
+        ...deferrable(16),
+      ]),
     ).toBe('on');
   });
 
   it("stays 'off' at exactly fifteen deferrable tools — the band is 'more than', not 'at least'", () => {
     expect(
-      resolveToolSearchMode({}, WIDE_MODEL, [...NINE_RESIDENT_BUILTINS, ...deferrable(15)]),
+      resolveToolSearchMode({}, WIDE_CONTEXT_WINDOW, [
+        ...NINE_RESIDENT_BUILTINS,
+        ...deferrable(15),
+      ]),
     ).toBe('off');
   });
 
@@ -110,40 +93,53 @@ describe('resolveToolSearchMode', () => {
       TOOL_SEARCH_CONTEXT_WINDOW_SHARE,
     );
     expect(
-      resolveToolSearchMode({}, WIDE_MODEL, [...NINE_RESIDENT_BUILTINS, ...deferrable(16)]),
+      resolveToolSearchMode({}, WIDE_CONTEXT_WINDOW, [
+        ...NINE_RESIDENT_BUILTINS,
+        ...deferrable(16),
+      ]),
     ).toBe('on');
     // Share alone — three tools, far below the count band, but a tenth of the narrow window.
     expect(
-      resolveToolSearchMode({}, MODEL, [
+      resolveToolSearchMode({}, CONTEXT_WINDOW, [
         ...NINE_RESIDENT_BUILTINS,
         ...deferrable(3, LARGE_DESCRIPTION_LENGTH),
       ]),
     ).toBe('on');
   });
 
-  it("is 'on' when three deferrable tools exceed ten percent of the model's context window", () => {
+  it("is 'on' when three deferrable tools exceed ten percent of the context window the run is planned against", () => {
     expect(TOOL_SEARCH_CONTEXT_WINDOW_SHARE).toBe(0.1);
     const large = deferrable(3, LARGE_DESCRIPTION_LENGTH);
-    expect(resolveToolSearchMode({}, MODEL, [...NINE_RESIDENT_BUILTINS, ...large])).toBe('on');
+    expect(resolveToolSearchMode({}, CONTEXT_WINDOW, [...NINE_RESIDENT_BUILTINS, ...large])).toBe(
+      'on',
+    );
     // The control: the same three tools with small schemas do not engage — it is the share of the
     // window that decided, not the presence of a deferrable tool.
-    expect(resolveToolSearchMode({}, MODEL, [...NINE_RESIDENT_BUILTINS, ...deferrable(3)])).toBe(
-      'off',
-    );
+    expect(
+      resolveToolSearchMode({}, CONTEXT_WINDOW, [...NINE_RESIDENT_BUILTINS, ...deferrable(3)]),
+    ).toBe('off');
+  });
+
+  it('follows the count rule only when no window is known', () => {
+    // Three large schemas reach the share band on a narrow window but cannot be measured on none.
+    const byShare = [...NINE_RESIDENT_BUILTINS, ...deferrable(3, LARGE_DESCRIPTION_LENGTH)];
+    expect(resolveToolSearchMode({}, undefined, byShare)).toBe('off');
+    expect(resolveToolSearchMode({}, undefined, [...byShare, ...deferrable(16)])).toBe('on');
+    expect(resolveToolSearchMode({ toolSearch: 'on' }, undefined, byShare)).toBe('on');
   });
 
   it("honours an explicit 'off' in both engaging cases", () => {
     const byCount = [...NINE_RESIDENT_BUILTINS, ...deferrable(16)];
     const byShare = [...NINE_RESIDENT_BUILTINS, ...deferrable(3, LARGE_DESCRIPTION_LENGTH)];
-    expect(resolveToolSearchMode({ toolSearch: 'off' }, MODEL, byCount)).toBe('off');
-    expect(resolveToolSearchMode({ toolSearch: 'off' }, MODEL, byShare)).toBe('off');
+    expect(resolveToolSearchMode({ toolSearch: 'off' }, CONTEXT_WINDOW, byCount)).toBe('off');
+    expect(resolveToolSearchMode({ toolSearch: 'off' }, CONTEXT_WINDOW, byShare)).toBe('off');
   });
 
   it("honours an explicit 'on' below the threshold, and 'auto' is the unset default", () => {
     const belowBand = [...NINE_RESIDENT_BUILTINS, ...deferrable(1)];
-    expect(resolveToolSearchMode({ toolSearch: 'on' }, MODEL, belowBand)).toBe('on');
-    expect(resolveToolSearchMode({ toolSearch: 'auto' }, MODEL, belowBand)).toBe(
-      resolveToolSearchMode({}, MODEL, belowBand),
+    expect(resolveToolSearchMode({ toolSearch: 'on' }, CONTEXT_WINDOW, belowBand)).toBe('on');
+    expect(resolveToolSearchMode({ toolSearch: 'auto' }, CONTEXT_WINDOW, belowBand)).toBe(
+      resolveToolSearchMode({}, CONTEXT_WINDOW, belowBand),
     );
   });
 
@@ -154,6 +150,8 @@ describe('resolveToolSearchMode', () => {
       ...schema,
       description: 'r'.repeat(LARGE_DESCRIPTION_LENGTH),
     }));
-    expect(resolveToolSearchMode({}, MODEL, [...heavyResidents, ...deferrable(1)])).toBe('off');
+    expect(resolveToolSearchMode({}, CONTEXT_WINDOW, [...heavyResidents, ...deferrable(1)])).toBe(
+      'off',
+    );
   });
 });

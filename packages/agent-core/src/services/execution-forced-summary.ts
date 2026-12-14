@@ -1,5 +1,6 @@
 import { announceAppend } from './execution-event-helpers';
 import { captureExecutionCheckpoint } from './execution-checkpoint';
+import { resolveContextWindow } from '../context/context-window';
 import { callProvider } from './provider-call';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
@@ -177,6 +178,12 @@ export async function forceSummaryCall(
               fullContext,
               config,
               maxRounds,
+              resolveContextWindow(
+                config.contextMaxTokens,
+                resolved.provider,
+                config.defaultModel.model,
+                executionId,
+              ),
               loadedDeferredTools,
               'summary',
             ),

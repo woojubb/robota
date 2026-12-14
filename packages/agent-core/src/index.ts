@@ -398,6 +398,7 @@ export {
   registerModelMetadata,
   readTokenUsageFromMessage,
   readTokenUsageFromMetadata,
+  resolveContextWindow,
   estimateCallCost,
   foldCosts,
   foldCalls,

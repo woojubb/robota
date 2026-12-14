@@ -131,10 +131,12 @@ export function assertManagedFrameHistory(
     store,
     previous.checkpoint.round,
     SilentLogger,
-    {
-      contextLimit: previous.checkpoint.contextLimit,
-      cumulativeInputTokens: recoveredInputTokens(previous),
-    },
+    previous.checkpoint.contextLimit === undefined
+      ? undefined
+      : {
+          contextLimit: previous.checkpoint.contextLimit,
+          cumulativeInputTokens: recoveredInputTokens(previous),
+        },
   );
   const expected = store.getMessages();
   for (let index = base.length; index < expected.length; index++) {

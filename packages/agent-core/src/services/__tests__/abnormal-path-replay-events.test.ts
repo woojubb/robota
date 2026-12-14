@@ -187,15 +187,15 @@ describe('diagnostic appends announce themselves', () => {
   });
 
   it('a hard-capacity block emits history_mutation for the diagnostic it records', async () => {
-    // The block measures against the MODEL's context window (`getModelContextWindow`), not a config
-    // key, so it is triggered the way it triggers in production: with an input that genuinely does
-    // not fit. 780k chars is ~195k tokens, past 95% of the 200k default window.
+    // The block measures against the window the host states, so it is triggered with an input that
+    // genuinely does not fit: 780k chars is ~195k tokens, past 95% of a stated 200k window.
     const scripted = createScriptedProvider([{ text: 'never reached' }]);
     const events: ICapturedEvent[] = [];
     const agent = new ConversationAgent({
       name: 'core-033-capacity',
       aiProviders: [scripted.provider],
       defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
+      contextMaxTokens: 200_000,
       logging: { level: 'silent', enabled: false },
     } as IAgentConfig);
 

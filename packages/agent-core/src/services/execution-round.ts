@@ -19,6 +19,7 @@ import {
   LAST_MESSAGES_SLICE,
 } from './execution-types';
 import { captureExecutionCheckpoint } from './execution-checkpoint';
+import { resolveContextWindow } from '../context/context-window';
 import * as executionUsage from './execution-usage';
 import { callPluginHook } from './plugin-hook-dispatcher';
 import { presentMessageOrigins } from './message-origin';
@@ -71,6 +72,13 @@ export async function executeRound(
     round: currentRound,
     maxRounds,
   });
+  // Resolved once per round, with the run's identity, for the stop, the tool-result budget and the checkpoint.
+  const contextWindow = resolveContextWindow(
+    config.contextMaxTokens,
+    resolved.provider,
+    config.defaultModel.model,
+    executionId,
+  );
   const conversationMessages = conversationStore.getMessages();
   // The request marks each peer-driven message as a peer's; the stored history is left as sent.
   const requestMessages = presentMessageOrigins(conversationMessages);
@@ -134,6 +142,7 @@ export async function executeRound(
       conversationStore,
       logger,
       { fullContext, executionId, conversationId },
+      contextWindow,
     )
   ) {
     return true;
@@ -183,6 +192,7 @@ export async function executeRound(
             fullContext,
             config,
             maxRounds,
+            contextWindow,
             deps.toolExecutionService.getLoadedDeferredTools(),
           )
         : undefined,
@@ -319,6 +329,7 @@ export async function executeRound(
       ? { journal: fullContext.executionJournal, parentCallId: providerCallId }
       : undefined,
     fullContext.sessionId,
+    contextWindow,
   );
 
   if (applyToolOutcome(toolOutcome, roundState, logger)) return true;

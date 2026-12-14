@@ -31,12 +31,14 @@ export interface IManagedRunHarnessOptions extends IScriptedManagedProviderOptio
   plugins?: TPluginWithHooks[];
   /** Committed history from earlier turns; the turn then continues a verified connection. */
   earlier?: TUniversalMessage[];
+  /** The host's stated context budget; the scripted provider declares none. */
+  contextMaxTokens?: number;
 }
 
 /** Drives a scripted managed provider (see `createScriptedManagedProvider`) through the host. */
 export function createManagedRunHarness(
   script: readonly TManagedStep[],
-  { plugins, earlier, ...providerOptions }: IManagedRunHarnessOptions = {},
+  { plugins, earlier, contextMaxTokens, ...providerOptions }: IManagedRunHarnessOptions = {},
 ) {
   const { provider } = createScriptedManagedProvider(script, providerOptions);
   const records: TExecutionJournalRecord[] = [];
@@ -59,6 +61,7 @@ export function createManagedRunHarness(
     name: 'managed-harness',
     aiProviders: [],
     defaultModel: { provider: provider.name, model: 'managed-model' },
+    ...(contextMaxTokens !== undefined && { contextMaxTokens }),
   };
   const events: Array<{ name: string; data: unknown }> = [];
   const context = {

@@ -62,6 +62,7 @@ export const MANAGED_AGENT_CONFIG = {
   systemMessage: 'not-a-request-option',
   systemPrompt: 'not-a-request-option',
   contextCapacityHint: 'not-a-request-option',
+  contextMaxTokens: 'not-a-request-option',
   conversationId: 'not-a-request-option',
   sessionId: 'not-a-request-option',
   userId: 'not-a-request-option',

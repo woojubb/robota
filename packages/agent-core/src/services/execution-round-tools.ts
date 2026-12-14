@@ -5,7 +5,6 @@ import {
   isUnknownToolExecutionResult,
 } from './execution-round-tool-results';
 import { type IExecutionRoundState } from './execution-types';
-import { getModelContextWindow } from '../context/models';
 import { SameToolInputLoopError } from '../utils/errors';
 import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
 import { attachToolBatchJournal } from './execution-tool-journal';
@@ -95,6 +94,8 @@ export async function executeAndRecordToolCalls(
   traceContext?: IRunTraceContext,
   journalContext?: IToolBatchJournalContext,
   sessionId?: string,
+  // The window the caller planned with; a recovered batch uses its checkpoint's, present or absent.
+  contextWindow?: number,
 ): Promise<IToolResultsOutcome> {
   const { toolExecutionService, logger, eventEmitter } = deps;
   let assistantToolCalls = inputToolCalls;
@@ -313,9 +314,8 @@ export async function executeAndRecordToolCalls(
     })),
   );
 
-  const contextLimit =
-    effectiveJournalContext?.recovery?.checkpoint.contextLimit ??
-    getModelContextWindow(config?.defaultModel?.model ?? '');
+  const recovering = effectiveJournalContext?.recovery;
+  const contextLimit = recovering ? recovering.checkpoint.contextLimit : contextWindow;
   const messageCountBeforeToolResults = conversationStore.getMessages().length;
   const toolResultsOutcome = addToolResultsToHistory(
     assistantToolCalls,
@@ -323,7 +323,9 @@ export async function executeAndRecordToolCalls(
     conversationStore,
     currentRound,
     logger,
-    { contextLimit, cumulativeInputTokens: roundState.cumulativeInputTokens },
+    contextLimit === undefined
+      ? undefined
+      : { contextLimit, cumulativeInputTokens: roundState.cumulativeInputTokens },
   );
   emitCommittedToolMessages(
     conversationStore,

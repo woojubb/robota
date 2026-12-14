@@ -2,7 +2,6 @@ import type { IExecutionRoundCheckpoint } from '../interfaces/execution-journal'
 import type { TAgentExecutionConfig as IAgentConfig } from '../interfaces/agent';
 import type { TUniversalMessage } from '../interfaces/messages';
 import type { IExecutionContext, IExecutionRoundState } from './execution-types';
-import { getModelContextWindow } from '../context/models';
 
 /** Capture canonical history and data-only execution position before a journaled invocation. */
 export function captureExecutionCheckpoint(
@@ -11,6 +10,7 @@ export function captureExecutionCheckpoint(
   context: IExecutionContext,
   config: IAgentConfig,
   maxRounds: number,
+  contextLimit: number | undefined,
   loadedDeferredTools?: string[],
   kind: 'round' | 'summary' = 'round',
 ): IExecutionRoundCheckpoint {
@@ -19,7 +19,7 @@ export function captureExecutionCheckpoint(
     effectAdmission: 'required',
     messages,
     round: state.currentRound,
-    contextLimit: getModelContextWindow(config.defaultModel.model),
+    ...(contextLimit !== undefined && { contextLimit }),
     cumulativeInputTokens: state.cumulativeInputTokens,
     sameToolInputCounts: [...state.sameToolInputCounts],
     maxSameToolInputs: context.maxSameToolInputs ?? config.maxSameToolInputs,
