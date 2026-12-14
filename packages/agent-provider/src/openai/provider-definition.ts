@@ -1,10 +1,9 @@
-import { readNativeWebSearchOption } from '@robota-sdk/agent-core';
-import { probeOpenAICompatibleProfile } from '../openai-compatible/index';
+import { readNativeWebSearchOption, readStatedModelsOption } from '@robota-sdk/agent-core';
+import { parseExtraBody, probeOpenAICompatibleProfile } from '../openai-compatible/index';
 
-import { parseExtraBody } from './extra-body';
 import { registerOpenAIModelPrices } from './model-prices.js';
 import { OpenAIProvider } from './provider';
-import { parseParallelToolCalls } from './parallel-tool-policy';
+import { parseOpenAIParallelToolCalls } from './parallel-tool-policy';
 
 import type { TOpenAIApiSurface } from './types';
 import type {
@@ -36,8 +35,6 @@ export function createOpenAIProviderDefinition(): IProviderDefinition {
     displayName: 'OpenAI',
     description: 'GPT series — general-purpose assistant. API key required.',
     category: 'cloud-paid',
-    // Interim provider-level cost, migrated from the former llm-text-openai node.
-    costPerTokenUsd: 0.001,
     defaults: {
       apiKey: DEFAULT_OPENAI_PROVIDER_API_KEY_REFERENCE,
     },
@@ -71,13 +68,14 @@ export function createOpenAIProviderDefinition(): IProviderDefinition {
     nativeWebTools: (profile, environment) =>
       runsOpenAIHostedTools(profile) && !environment['OPENAI_BASE_URL'] ? ['webSearch'] : [],
     createProvider: (config) => {
-      const parallelToolCalls = parseParallelToolCalls(
+      const parallelToolCalls = parseOpenAIParallelToolCalls(
         config.options?.parallelToolCalls,
         config.options?.apiSurface,
       );
       const extraBody = parseExtraBody(config.options?.extraBody);
       const apiSurface = readApiSurface(config.options);
       const webSearch = readNativeWebSearchOption('openai', config.options);
+      const models = readStatedModelsOption('openai', config.options);
       if (webSearch && !runsOpenAIHostedTools(config)) {
         throw new Error(
           "Provider openai profile uses an OpenAI-compatible endpoint or Chat Completions; hosted web search runs only on OpenAI's own Responses API. Connect an MCP server that offers web search.",
@@ -93,6 +91,7 @@ export function createOpenAIProviderDefinition(): IProviderDefinition {
         ...(webSearch && { nativeWebTools: { webSearch: true } }),
         ...(config.options?.durableOperations === true && { durableOperations: true }),
         defaultModel: config.model,
+        ...(models !== undefined && { models }),
       });
     },
   };

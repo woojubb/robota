@@ -1,31 +1,42 @@
 import { AbstractAIProvider, ConfigurationError, randomId } from '@robota-sdk/agent-core';
 import { createModelEffortOutcome } from '@robota-sdk/agent-core';
-import { PERMISSIVE_TOOL_SCHEMA_PROFILE, STRICT_TOOL_SCHEMA_PROFILE } from '@robota-sdk/agent-core';
+import { STRICT_TOOL_SCHEMA_PROFILE } from '@robota-sdk/agent-core';
 import { resolveModelEffort } from '@robota-sdk/agent-core';
 import { SilentLogger } from '@robota-sdk/agent-core';
 import { traceHeadersFor } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 
 import {
+  assertExtraBodyExecutor,
+  OPENAI_WIRE_TOOL_SCHEMA_PROFILE,
+  parseExtraBody,
+} from '../openai-compatible/index';
+
+import {
   chatStreamWithOpenAIChatCompletions,
   chatWithOpenAIChatCompletions,
 } from './chat-completions-chat';
-import { assertExtraBodyExecutor, parseExtraBody } from './extra-body';
-import { OPENAI_MODEL_EFFORT_TABLE } from './model-effort-table';
-import { assertParallelToolCallsExecutor, parseParallelToolCalls } from './parallel-tool-policy';
+import { servesOpenAIEndpoint } from './endpoint';
 import { registerOpenAIModelPrices } from './model-prices.js';
-import { OpenAIResponseParser } from './parsers/response-parser';
+import { OPENAI_TABLES } from './models.js';
+import {
+  assertParallelToolCallsExecutor,
+  parseOpenAIParallelToolCalls,
+} from './parallel-tool-policy';
 import { chatStreamWithOpenAIResponsesApi, chatWithOpenAIResponsesApi } from './responses-chat';
 import { modelOffersWebSearch } from './responses-web-search';
 
 import type { IPayloadLogger } from './interfaces/payload-logger';
-import type { IOpenAIProviderOptions, TOpenAIApiSurface, TOpenAIExtraBody } from './types';
+import type { TOpenAICompatibleExtraBody } from '../openai-compatible/index';
+import type { IOpenAIProviderOptions, TOpenAIApiSurface } from './types';
 import type {
   TUniversalMessage,
   IChatOptions,
   IAssistantMessage,
   IProviderCapabilities,
   IProviderModelEffortTable,
+  IProviderModelLimitsTable,
+  IProviderModelPriceTable,
   IProviderNativeWebToolCapability,
   IToolSchemaProjectionProfile,
   TTextDeltaCallback,
@@ -47,9 +58,8 @@ export class OpenAIProvider extends AbstractAIProvider {
   private readonly options: IOpenAIProviderOptions;
   private readonly apiSurface: TOpenAIApiSurface;
   private readonly parallelToolCalls: boolean | undefined;
-  private readonly extraBody: TOpenAIExtraBody | undefined;
+  private readonly extraBody: TOpenAICompatibleExtraBody | undefined;
   private readonly payloadLogger: IPayloadLogger | undefined;
-  private readonly responseParser: OpenAIResponseParser;
   // A reply's items belong to the account that made them and OpenAI keeps them for a limited time,
   // so only the instance that recorded them sends them back, which also leaves out a process that
   // restarted.
@@ -64,10 +74,13 @@ export class OpenAIProvider extends AbstractAIProvider {
   onTextDelta?: TTextDeltaCallback;
 
   constructor(options: IOpenAIProviderOptions) {
-    super(options.logger || SilentLogger);
+    super(options.logger || SilentLogger, options.models);
     registerOpenAIModelPrices();
     this.options = options;
-    this.parallelToolCalls = parseParallelToolCalls(options.parallelToolCalls, options.apiSurface);
+    this.parallelToolCalls = parseOpenAIParallelToolCalls(
+      options.parallelToolCalls,
+      options.apiSurface,
+    );
     assertParallelToolCallsExecutor(this.parallelToolCalls, options.executor !== undefined);
     this.extraBody = parseExtraBody(options.extraBody);
     assertExtraBodyExecutor(this.extraBody, options.executor !== undefined);
@@ -93,7 +106,6 @@ export class OpenAIProvider extends AbstractAIProvider {
       }
     }
 
-    this.responseParser = new OpenAIResponseParser(this.logger);
     this.payloadLogger = options.payloadLogger;
   }
 
@@ -147,7 +159,7 @@ export class OpenAIProvider extends AbstractAIProvider {
       parallelToolCalls: this.parallelToolCalls,
       extraBody: this.extraBody,
       payloadLogger: this.payloadLogger,
-      responseParser: this.responseParser,
+      logger: this.logger,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(resolvedOptions),
     });
@@ -221,7 +233,7 @@ export class OpenAIProvider extends AbstractAIProvider {
       parallelToolCalls: this.parallelToolCalls,
       extraBody: this.extraBody,
       payloadLogger: this.payloadLogger,
-      responseParser: this.responseParser,
+      logger: this.logger,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(resolvedOptions),
     });
@@ -238,7 +250,12 @@ export class OpenAIProvider extends AbstractAIProvider {
    * the one where a structured request is least likely to be enforced by whatever is on the far end.
    */
   endpointIsVendorDefault(): boolean {
-    return this.options.baseURL === undefined;
+    return this.servesVendorEndpoint();
+  }
+
+  /** The one endpoint condition: the cost rule, the effort table and the vendor-default answers share it. */
+  protected override servesVendorEndpoint(): boolean {
+    return servesOpenAIEndpoint(this.client, this.executor !== undefined);
   }
 
   /**
@@ -265,11 +282,25 @@ export class OpenAIProvider extends AbstractAIProvider {
   }
 
   override effortTable(): IProviderModelEffortTable | undefined {
-    return !this.executor &&
-      this.apiSurface === 'responses' &&
-      this.effectiveBaseUrl() === 'https://api.openai.com/v1'
-      ? OPENAI_MODEL_EFFORT_TABLE
+    return this.apiSurface === 'responses' && this.servesVendorEndpoint()
+      ? OPENAI_TABLES.effort
       : undefined;
+  }
+
+  /** Facts the vendor published are the model's own, so they answer on any endpoint. */
+  protected override limitsTable(): IProviderModelLimitsTable | undefined {
+    return OPENAI_TABLES.limits;
+  }
+
+  /** The table is the standard tier's list price: a selected service tier has no price here. */
+  protected override priceTable(): IProviderModelPriceTable | undefined {
+    return this.selectsNonStandardServiceTier() ? undefined : OPENAI_TABLES.price;
+  }
+
+  /** The tier is chosen through the extra request body; unset, null and `default` are the standard tier. */
+  private selectsNonStandardServiceTier(): boolean {
+    const tier = this.extraBody?.['service_tier'];
+    return tier !== undefined && tier !== null && tier !== 'default';
   }
 
   private resolveEffortOptions(options: IChatOptions | undefined): IChatOptions | undefined {
@@ -291,12 +322,7 @@ export class OpenAIProvider extends AbstractAIProvider {
   protected override projectionProfile(): IToolSchemaProjectionProfile | undefined {
     return this.options.strictTools
       ? { ...STRICT_TOOL_SCHEMA_PROFILE, providerName: 'openai' }
-      : {
-          ...PERMISSIVE_TOOL_SCHEMA_PROFILE,
-          providerName: 'openai',
-          arraysDeclareItems: true,
-          objectsDeclareProperties: true,
-        };
+      : { ...OPENAI_WIRE_TOOL_SCHEMA_PROFILE, providerName: 'openai' };
   }
 
   /**

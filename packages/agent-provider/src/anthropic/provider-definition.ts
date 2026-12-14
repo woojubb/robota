@@ -1,22 +1,13 @@
 import {
   type IProviderDefinition,
-  type IProviderModelCatalogEntry,
-  type TProviderModelLifecycle,
   readNativeWebSearchOption,
+  readStatedModelsOption,
 } from '@robota-sdk/agent-core';
 
-import { CLAUDE_MODELS } from './claude-models.js';
-import {
-  ANTHROPIC_MODEL_LAST_VERIFIED_AT,
-  ANTHROPIC_MODEL_SOURCE_URL,
-} from './model-catalog-metadata.js';
+import { registerClaudeModels } from './claude-models.js';
 import { registerAnthropicModelPrices } from './model-prices.js';
+import { ANTHROPIC_MODELS, ANTHROPIC_TABLES } from './models.js';
 import { AnthropicProvider } from './provider';
-
-export {
-  ANTHROPIC_MODEL_LAST_VERIFIED_AT,
-  ANTHROPIC_MODEL_SOURCE_URL,
-} from './model-catalog-metadata.js';
 
 export const DEFAULT_ANTHROPIC_PROVIDER_MODEL = 'claude-sonnet-4-6';
 export const DEFAULT_ANTHROPIC_PROVIDER_API_KEY_ENV = 'ANTHROPIC_API_KEY';
@@ -24,14 +15,6 @@ export const DEFAULT_ANTHROPIC_PROVIDER_API_KEY_REFERENCE = `$ENV:${DEFAULT_ANTH
 const ANTHROPIC_API_KEY_URL = 'https://platform.claude.com/settings/keys';
 const ANTHROPIC_SETUP_SOURCE_URL = 'https://platform.claude.com/docs/en/api/overview';
 const ANTHROPIC_SETUP_LAST_VERIFIED_AT = '2026-05-08';
-const ANTHROPIC_MODEL_LIFECYCLE: Readonly<Partial<Record<string, TProviderModelLifecycle>>> = {
-  // The advertised catalog excludes retired models; historical metadata remains registered.
-  // https://platform.claude.com/docs/en/about-claude/model-deprecations
-  'claude-sonnet-4-5': 'unavailable',
-  'claude-sonnet-4-5-20250929': 'unavailable',
-  'claude-opus-4-5': 'deprecated',
-  'claude-opus-4-5-20251101': 'deprecated',
-};
 const ANTHROPIC_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLinks']> = [
   {
     kind: 'api-key',
@@ -43,6 +26,7 @@ const ANTHROPIC_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLink
 ];
 
 export function createAnthropicProviderDefinition(): IProviderDefinition {
+  registerClaudeModels();
   registerAnthropicModelPrices();
   return {
     type: 'anthropic',
@@ -50,8 +34,6 @@ export function createAnthropicProviderDefinition(): IProviderDefinition {
     description: 'Claude series — strong at coding tasks. API key required.',
     category: 'cloud-paid',
     nativeWebTools: () => ['webSearch'],
-    // Interim provider-level cost, migrated from the former llm-text-anthropic node.
-    costPerTokenUsd: 0.003,
     defaults: {
       model: DEFAULT_ANTHROPIC_PROVIDER_MODEL,
       apiKey: DEFAULT_ANTHROPIC_PROVIDER_API_KEY_REFERENCE,
@@ -60,9 +42,9 @@ export function createAnthropicProviderDefinition(): IProviderDefinition {
     endpoint: { host: 'api.anthropic.com', port: 443 },
     modelCatalog: {
       status: 'fallback',
-      sourceUrl: ANTHROPIC_MODEL_SOURCE_URL,
-      lastVerifiedAt: ANTHROPIC_MODEL_LAST_VERIFIED_AT,
-      entries: buildAnthropicModelCatalogEntries(),
+      sourceUrl: ANTHROPIC_MODELS.sources.models.sourceUrl,
+      lastVerifiedAt: ANTHROPIC_MODELS.sources.models.verifiedAt,
+      entries: ANTHROPIC_TABLES.catalog,
     },
     setupHelpLinks: ANTHROPIC_SETUP_HELP_LINKS,
     setupSteps: [
@@ -82,35 +64,18 @@ export function createAnthropicProviderDefinition(): IProviderDefinition {
     // The Anthropic SDK falls back to these when no base URL is configured, and adds a bearer
     // token from the second.
     destinationEnvironment: ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'],
-    createProvider: (config) =>
-      new AnthropicProvider({
+    createProvider: (config) => {
+      const models = readStatedModelsOption('anthropic', config.options);
+      return new AnthropicProvider({
         apiKey: requireAnthropicApiKey(config.apiKey),
         ...(config.baseURL !== undefined && { baseURL: config.baseURL }),
         ...(config.timeout !== undefined && { timeout: config.timeout }),
         ...(readNativeWebSearchOption('anthropic', config.options) && { enableWebTools: true }),
         defaultModel: config.model,
-      }),
+        ...(models !== undefined && { models }),
+      });
+    },
   };
-}
-
-function buildAnthropicModelCatalogEntries(): IProviderModelCatalogEntry[] {
-  const seen = new Set<string>();
-  const entries: IProviderModelCatalogEntry[] = [];
-  for (const model of Object.values(CLAUDE_MODELS)) {
-    const lifecycle = ANTHROPIC_MODEL_LIFECYCLE[model.id] ?? 'active';
-    if (lifecycle === 'unavailable' || seen.has(model.name)) continue;
-    seen.add(model.name);
-    entries.push({
-      id: model.id,
-      displayName: model.name,
-      contextWindow: model.contextWindow,
-      capabilities: ['tools', 'vision', 'json_schema', 'reasoning', 'streaming'],
-      lifecycle,
-      sourceUrl: ANTHROPIC_MODEL_SOURCE_URL,
-      lastVerifiedAt: ANTHROPIC_MODEL_LAST_VERIFIED_AT,
-    });
-  }
-  return entries;
 }
 
 function requireAnthropicApiKey(apiKey: string | undefined): string {

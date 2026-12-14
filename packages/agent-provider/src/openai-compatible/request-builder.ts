@@ -1,10 +1,14 @@
 import { modelDeclaresCapability } from '@robota-sdk/agent-core';
 
+import { extraBodyWire } from './extra-body';
 import {
   convertToOpenAICompatibleMessages,
   convertToOpenAICompatibleTools,
 } from './message-converter';
+import { parallelToolCallsWire } from './parallel-tool-policy';
 import { toOpenAICompatibleToolChoice } from './tool-choice';
+
+import type { TOpenAICompatibleExtraBody } from './extra-body';
 
 import type {
   IChatOptions,
@@ -43,6 +47,21 @@ export interface IOpenAICompatibleRequestInput {
    * means no emission.
    */
   capabilityTable?: IProviderCapabilityTable;
+  /**
+   * `declared-only` (the default) gates the field on the table as above. `as-asked` sends the
+   * field the caller asked for, for a provider whose endpoint is known to accept it: a schema with
+   * no table, JSON mode, and nothing for `text`, which is the endpoint's own default.
+   */
+  structuredOutput?: 'declared-only' | 'as-asked';
+  /**
+   * Top-level fields sent below every field this builder writes, so an extra can add a field and
+   * can never replace one.
+   */
+  extraBody?: TOpenAICompatibleExtraBody;
+  /** The parallel tool-call policy; sent only with tools, which it constrains. */
+  parallelToolCalls?: boolean;
+  /** Declare each function `strict: true`. */
+  strictTools?: boolean;
 }
 
 /**
@@ -63,6 +82,10 @@ export function buildOpenAICompatibleRequestParams({
   options,
   defaultModel,
   capabilityTable,
+  structuredOutput,
+  extraBody,
+  parallelToolCalls,
+  strictTools,
 }: IOpenAICompatibleRequestInput): TSharedOpenAICompatibleRequestParams {
   const model = options?.model ?? defaultModel;
   if (!model) {
@@ -72,15 +95,17 @@ export function buildOpenAICompatibleRequestParams({
   }
 
   const requestParams = {
+    ...extraBodyWire(extraBody),
     model,
     messages: convertToOpenAICompatibleMessages(messages),
     ...(options?.temperature !== undefined && { temperature: options.temperature }),
     ...(options?.maxTokens !== undefined && { max_tokens: options.maxTokens }),
     ...(options?.tools && {
-      tools: convertToOpenAICompatibleTools(options.tools),
+      tools: convertToOpenAICompatibleTools(options.tools, { strict: strictTools === true }),
       tool_choice: toOpenAICompatibleToolChoice(options.toolChoice),
+      ...parallelToolCallsWire(parallelToolCalls),
     }),
-    ...buildResponseFormat(options?.responseFormat, model, capabilityTable),
+    ...buildResponseFormat(options?.responseFormat, model, capabilityTable, structuredOutput),
   };
 
   return requestParams as TSharedOpenAICompatibleRequestParams;
@@ -95,7 +120,7 @@ export function buildOpenAICompatibleRequestParams({
  *   mode request reaches it as `response_format: { type: 'json_object' }`. A schema request does
  *   not, because DeepSeek takes no schema parameter: the structured-output guard in `agent-core`
  *   turns it into a JSON mode request before it reaches the provider.
- * - `text` is sent only for a model that declares `json_schema`.
+ * - `text` is sent only for a model that declares `json_schema`, and never as asked.
  *
  * Gated on the declaration rather than sent unconditionally because the documented deployment
  * targets include servers that reject unknown parameters. `modelDeclaresCapability` returns
@@ -106,11 +131,14 @@ function buildResponseFormat(
   responseFormat: IChatOptions['responseFormat'],
   model: string,
   capabilityTable: IProviderCapabilityTable | undefined,
+  structuredOutput: 'declared-only' | 'as-asked' = 'declared-only',
 ): { response_format?: OpenAI.Chat.ChatCompletionCreateParams['response_format'] } {
   if (!responseFormat) return {};
-  const declaresSchema = modelDeclaresCapability(capabilityTable, model, 'json_schema') === true;
+  const asAsked = structuredOutput === 'as-asked';
+  const declaresSchema =
+    asAsked || modelDeclaresCapability(capabilityTable, model, 'json_schema') === true;
   const declaresJsonObject =
-    modelDeclaresCapability(capabilityTable, model, 'json_object') === true;
+    asAsked || modelDeclaresCapability(capabilityTable, model, 'json_object') === true;
 
   if (responseFormat.type === 'json_schema') {
     // allow-fallback: a model that does not DECLARE `json_schema` keeps the documented universal
@@ -128,7 +156,10 @@ function buildResponseFormat(
     };
   }
 
-  if (declaresSchema || (responseFormat.type === 'json_object' && declaresJsonObject)) {
+  if (responseFormat.type === 'text') {
+    return !asAsked && declaresSchema ? { response_format: { type: 'text' } } : {};
+  }
+  if (declaresJsonObject || declaresSchema) {
     return { response_format: { type: responseFormat.type } };
   }
   // allow-fallback: a model that declares neither capability is not sent a field its endpoint may

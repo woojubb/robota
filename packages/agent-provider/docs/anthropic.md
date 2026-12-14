@@ -46,8 +46,10 @@ agent-core validation loop instead.
 
 A reasoning-effort selection (`defaultModel.effort` on a `ConversationAgent` agent, or `effort` on a chat call)
 is sent as `output_config.effort` for models in the provider's verified effort table. The table
-applies only when `baseURL` is not set: a gateway's behavior is not Anthropic's, so the provider
-claims no effort support there.
+applies only on Anthropic's own endpoint: not behind an executor, and the client's effective base
+URL (including one redirected by the environment) is Anthropic's. A gateway's behavior is not
+Anthropic's, so the provider claims no effort support there, sends no cache breakpoints and states
+no list price.
 
 ### Server-side web search
 
@@ -100,9 +102,14 @@ Any other key or value is an error rather than a silently disabled search.
 | `client`         | `Anthropic` | A pre-built `@anthropic-ai/sdk` client, used instead of `apiKey` (for authentication set up outside the API-key flow). |
 | `executor`       | `IExecutor` | Delegates chat calls to an executor instead of calling the API directly.                                               |
 | `enableWebTools` | `boolean`   | Attach Anthropic's server-side `web_search` tool to requests (default: off). See above.                                |
+| `models`         | `object`    | Facts for models the provider's table does not list, by model ID (for example `{ maxOutput, contextWindow }`).         |
 
-For OpenAI-protocol gateways (Vercel AI Gateway, LiteLLM, OpenRouter), use
-`@robota-sdk/agent-provider/openai` with the gateway's `baseURL` and model slug instead.
+For OpenAI-protocol gateways, use the service's own provider (for example
+`@robota-sdk/agent-provider/vercel-ai-gateway`), or `@robota-sdk/agent-provider/openai` with the gateway's
+`baseURL` and model slug, instead.
+
+A request's `max_tokens` is the call's `maxTokens`, else the model's own output limit from the table or
+`models`. A model with neither is refused before any request is sent.
 
 ## Errors
 

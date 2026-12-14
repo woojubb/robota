@@ -1,3 +1,5 @@
+import type { ISourceDated } from './model-facts';
+
 /** Provider-neutral native effort controls. `auto` is selection state, not a control. */
 export type TModelEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
@@ -28,9 +30,7 @@ export interface IModelEffortCapability {
 }
 
 /** Source-dated provider data. Core owns the shape but never provides the data. */
-export interface IProviderModelEffortTable {
-  verifiedAt: string;
-  sourceUrl: string;
+export interface IProviderModelEffortTable extends ISourceDated {
   models: Readonly<Record<string, IModelEffortCapability>>;
 }
 

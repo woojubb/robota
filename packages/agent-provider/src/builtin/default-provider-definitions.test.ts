@@ -7,7 +7,7 @@ import { createDefaultProviderDefinitions } from './default-provider-definitions
  * ByteDance is a media/video provider and remains outside the chat provider set.
  */
 describe('createDefaultProviderDefinitions (golden)', () => {
-  it('appends OpenRouter while preserving the original chat provider order', () => {
+  it('appends OpenRouter, Groq and the Vercel AI Gateway while preserving the original chat provider order', () => {
     const types = createDefaultProviderDefinitions().map((d) => d.type);
     expect(types).toEqual([
       'anthropic',
@@ -17,25 +17,79 @@ describe('createDefaultProviderDefinitions (golden)', () => {
       'qwen',
       'deepseek',
       'openrouter',
+      'groq',
+      'vercel-ai-gateway',
     ]);
+  });
+
+  it('offers Groq as its own service and leaves the model to the profile', () => {
+    const groq = createDefaultProviderDefinitions().find(
+      (definition) => definition.type === 'groq',
+    );
+    expect(groq?.defaults?.model).toBeUndefined();
+    expect(groq?.defaults?.baseURL).toBe('https://api.groq.com/openai/v1');
+    expect(groq?.setupSteps?.find((step) => step.key === 'model')).toMatchObject({
+      required: true,
+    });
+    const provider = groq?.createProvider({
+      name: 'groq',
+      model: 'openai/gpt-oss-20b',
+      apiKey: 'fixture-key',
+    });
+    expect(provider?.name).toBe('groq');
+    expect(provider?.endpointIsVendorDefault?.()).toBe(true);
+  });
+
+  it('offers the Vercel AI Gateway as its own service and leaves the model to the profile', () => {
+    const gateway = createDefaultProviderDefinitions().find(
+      (definition) => definition.type === 'vercel-ai-gateway',
+    );
+    expect(gateway?.defaults?.model).toBeUndefined();
+    expect(gateway?.defaults?.baseURL).toBe('https://ai-gateway.vercel.sh/v1');
+    expect(gateway?.defaults?.apiKey).toBe('$ENV:AI_GATEWAY_API_KEY');
+    expect(gateway?.setupSteps?.find((step) => step.key === 'model')).toMatchObject({
+      required: true,
+    });
+    expect(() =>
+      gateway?.createProvider({ name: 'vercel-ai-gateway', model: 'openai/gpt-oss-20b' }),
+    ).toThrow('Provider vercel-ai-gateway requires apiKey');
+    expect(() =>
+      gateway?.createProvider({
+        name: 'vercel-ai-gateway',
+        model: 'openai/gpt-oss-20b',
+        apiKey: 'fixture-key',
+        options: { durableOperations: {} },
+      }),
+    ).toThrow('does not support durableOperations');
+    const provider = gateway?.createProvider({
+      name: 'vercel-ai-gateway',
+      model: 'openai/gpt-oss-20b',
+      apiKey: 'fixture-key',
+    });
+    expect(provider?.name).toBe('vercel-ai-gateway');
+    expect(provider?.endpointIsVendorDefault?.()).toBe(false);
+  });
+
+  it('offers OpenRouter as its own service with browser and key setup', () => {
+    const definitions = createDefaultProviderDefinitions();
+    const router = definitions.find((definition) => definition.type === 'openrouter');
+    expect(definitions.filter((d) => d.type.startsWith('openrouter'))).toHaveLength(1);
+    expect(router?.connectionMethods).toEqual(['api-key', 'browser']);
+    expect(router?.defaults?.baseURL).toBe('https://openrouter.ai/api/v1');
+    expect(router?.setupSteps?.some((step) => step.key === 'baseURL')).toBe(false);
+    const provider = router?.createProvider({
+      name: 'openrouter',
+      model: 'anthropic/claude-sonnet-4.6',
+      apiKey: 'fixture-key',
+    });
+    expect(provider?.name).toBe('openrouter');
+    expect(provider?.endpointIsVendorDefault?.()).toBe(false);
   });
 
   it('every definition exposes a createProvider factory', () => {
     for (const definition of createDefaultProviderDefinitions()) {
       expect(typeof definition.createProvider).toBe('function');
     }
-  });
-
-  it('carries the interim per-provider cost migrated from the former llm-text vendor nodes', () => {
-    const costByType = Object.fromEntries(
-      createDefaultProviderDefinitions().map((d) => [d.type, d.costPerTokenUsd]),
-    );
-    // Migrated verbatim from each deleted llm-text-<vendor> node's COST_PER_TOKEN_USD scalar.
-    expect(costByType.anthropic).toBe(0.003);
-    expect(costByType.openai).toBe(0.001);
-    expect(costByType.gemini).toBe(0.0005);
-    expect(costByType.deepseek).toBe(0.0001);
-    expect(costByType.qwen).toBe(0.0002);
   });
 
   it('declares native web search exactly where a profile can switch it on', () => {

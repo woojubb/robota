@@ -9,8 +9,6 @@
  * The claim and the date are the ones this repository already made.
  */
 
-import { ANTHROPIC_MODEL_LAST_VERIFIED_AT } from './model-catalog-metadata.js';
-
 import type { IProviderCapabilityTable } from '@robota-sdk/agent-core';
 
 export const ANTHROPIC_CAPABILITY_TABLE: IProviderCapabilityTable = {
@@ -23,5 +21,6 @@ export const ANTHROPIC_CAPABILITY_TABLE: IProviderCapabilityTable = {
   // tree that declares it; Gemini has no equivalent feature, and the OpenAI provider publishes no
   // capability table at all, so its documented support is not expressible here.
   vendorDefault: ['tools', 'vision', 'json_schema', 'reasoning', 'streaming', 'tool_search'],
-  verifiedAt: ANTHROPIC_MODEL_LAST_VERIFIED_AT,
+  // The date this claim was last checked; it is not the model tables' date.
+  verifiedAt: '2026-12-01',
 };

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import {
+  createScriptedManagedProvider,
+  createScriptedProvider,
+} from '@robota-sdk/agent-core/testing';
 import { ConversationAgent, clearRegisteredToolProfiles } from '@robota-sdk/agent-core';
 import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { SelectionContext, TurnServices } from '@robota-sdk/agent-roundtable';
@@ -43,15 +46,7 @@ function routingProvider(scripted: ReturnType<typeof createScriptedProvider>): I
   });
 }
 
-function managedProvider(): IAIProvider {
-  return {
-    kind: 'managed-run',
-    name: 'managed',
-    version: '1',
-    run: vi.fn(),
-    validateConfig: () => true,
-  } as unknown as IAIProvider;
-}
+const managedProvider = () => createScriptedManagedProvider([], { name: 'managed', version: '1' });
 
 describe('sessionParticipant: callers outside the journal are refused before the first call', () => {
   function participantFor(provider: IAIProvider, extra: Partial<SessionHostOptions> = {}) {
@@ -83,10 +78,12 @@ describe('sessionParticipant: callers outside the journal are refused before the
 
   it('refuses a managed-run provider', async () => {
     const managed = managedProvider();
-    await expect(open(participantFor(managed))).rejects.toMatchObject({
+    await expect(
+      open(participantFor(managed.provider as unknown as IAIProvider)),
+    ).rejects.toMatchObject({
       code: 'unmetered-caller',
     });
-    expect((managed as unknown as { run: unknown }).run).not.toHaveBeenCalled();
+    expect(managed.runs).toHaveLength(0);
   });
 
   it.each(['prompt', 'agent'] as const)(
@@ -148,7 +145,7 @@ describe('runtimeParticipant: callers outside the journal are refused before the
   it('refuses a managed-run provider and destroys the agent', async () => {
     const destroy = vi.fn(async () => {});
     const agent = {
-      getConfig: () => ({ aiProviders: [managedProvider()] }),
+      getConfig: () => ({ aiProviders: [managedProvider().provider] }),
       destroy,
     } as unknown as ConversationAgent;
     const participant = runtimeParticipant({

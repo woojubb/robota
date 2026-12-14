@@ -11,6 +11,7 @@ export * from './validation';
 export * from './error-utils';
 export * from './errors';
 export { ExecutionJournalError } from './execution-journal-error';
+export { ExecutionRefusedError } from './execution-refused-error';
 export { ExecutionSuspendedError } from './execution-suspended-error';
 export { isExecutionControlError } from './execution-control-error';
 export {
@@ -25,6 +26,8 @@ export * from './periodic-task';
 export {
   buildTraceparent,
   isMintedSpanId,
+  isOpaqueTelemetryId,
+  isTelemetryLabel,
   outboundTraceContextFor,
   providerCallSpanId,
   spanIdFromMintedId,

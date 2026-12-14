@@ -2,7 +2,11 @@ import type { TUniversalMessage } from '@robota-sdk/agent-core';
 
 /** The subset of the OpenAI SDK's `APIPromise` this module depends on. */
 interface IWithResponseCapable<T> {
-  withResponse?: () => Promise<{ data: T; request_id?: string | null }>;
+  withResponse?: () => Promise<{
+    data: T;
+    request_id?: string | null;
+    response?: { url: string; redirected?: boolean };
+  }>;
 }
 
 /**
@@ -10,15 +14,23 @@ interface IWithResponseCapable<T> {
  * `.withResponse()` when the client exposes it. DeepSeek, Qwen, and Gemma all run on the `openai`
  * SDK, so their Chat Completions (and Qwen's Responses) calls return the same `APIPromise`. A test
  * double or older client that resolves to a plain value has no `withResponse`, so this falls back
- * to the awaited value with no ID — never a fabricated one.
+ * to the awaited value with no ID and no response URL — never a fabricated one, and so never a call
+ * whose charge can be read.
  */
 export async function awaitWithProviderRequestId<T>(
   call: PromiseLike<T> & IWithResponseCapable<T>,
-): Promise<{ data: T; providerRequestId?: string }> {
+): Promise<{
+  data: T;
+  providerRequestId?: string;
+  responseUrl?: string;
+  responseRedirected?: boolean;
+}> {
   if (typeof call.withResponse === 'function') {
-    const { data, request_id } = await call.withResponse();
+    const { data, request_id, response } = await call.withResponse();
     return {
       data,
+      ...(response?.url && { responseUrl: response.url }),
+      ...(response?.redirected && { responseRedirected: true }),
       ...(typeof request_id === 'string' && request_id.length > 0 && { providerRequestId: request_id }),
     };
   }

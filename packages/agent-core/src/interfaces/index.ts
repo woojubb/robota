@@ -87,6 +87,12 @@ export type {
   TProviderOptionValueBase,
 } from './provider';
 export type {
+  TProviderCallCost,
+  TProviderCallUsage,
+  TProviderCostUnknownReason,
+} from './provider-settlement';
+export type { TProviderCallObservation, TProviderCallSource } from './provider-call-observation';
+export type {
   TManagedToolBatch,
   IManagedToolReceipt,
   IManagedTurnInput,
@@ -115,6 +121,16 @@ export type {
   ISubprocessTraceEnv,
   TSubprocessTraceClass,
 } from './trace-context';
+export { readStatedModelsOption } from './model-facts';
+export type {
+  IModelFactsPort,
+  IModelLimits,
+  IProviderModelLimitsTable,
+  IProviderModelPriceTable,
+  ISourceDated,
+  IStatedModelFacts,
+  TStatedModels,
+} from './model-facts';
 export { createModelEffortOutcome, resolveModelEffort } from './model-effort-capability';
 export type {
   IModelEffortCapability,

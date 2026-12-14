@@ -29,6 +29,7 @@ import type {
 } from '@robota-sdk/agent-framework';
 import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
+import type { IRunScope } from './run-scope.js';
 
 /** The user-settings key naming the provider profile that serves a managed session's side requests. */
 export const HELPER_PROVIDER_SETTING_KEY = 'helperProvider';
@@ -45,6 +46,8 @@ export interface IManagedRunCompositionInput {
   readonly settingsSources: readonly TSettingsSource[];
   readonly providerDefinitions: readonly TProviderDefinition[];
   readonly resolveProviderCredential?: TProviderCredentialResolver;
+  /** Closes the helper provider, built here, when the run ends. */
+  readonly scope: IRunScope;
 }
 
 export interface IManagedRunComposition {
@@ -77,6 +80,7 @@ async function resolveHelperProvider(
         : await input.resolveProviderCredential(settings);
     const helper = createProviderFromConfig(resolved, input.providerDefinitions);
     if (isManagedRunProvider(helper)) throw new ManagedHelperProviderError(helper.name);
+    input.scope.add('Helper provider', () => closeRunProvider(helper));
     return { helperProvider: helper };
   } catch (error) {
     // An explicit helper that cannot be built must not silently become no helper.

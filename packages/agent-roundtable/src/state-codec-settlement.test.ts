@@ -10,7 +10,7 @@ import {
 } from './index';
 import type { ConversationState } from './conversation-state';
 
-const usd = (minorUnits: string) => ({ currency: 'USD', minorUnits });
+const usd = (micros: string) => ({ currency: 'USD', micros });
 
 const perToken: PricePolicy = {
   version: 'per-token',

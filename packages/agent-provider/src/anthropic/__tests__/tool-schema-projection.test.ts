@@ -59,7 +59,7 @@ function emptyStreamEvents(): AsyncIterable<Record<string, unknown>> {
   const events: Array<Record<string, unknown>> = [
     {
       type: 'message_start',
-      message: { usage: { input_tokens: 1, output_tokens: 0 }, model: 'claude-3-opus-20240229' },
+      message: { usage: { input_tokens: 1, output_tokens: 0 }, model: 'claude-sonnet-4-6' },
     },
     { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } },
     { type: 'message_stop' },
@@ -108,7 +108,7 @@ describe('Anthropic conformance over shared fixtures', () => {
     ];
 
     await provider.chat([createUserMessage('hello')], {
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
       tools,
     });
 
@@ -133,7 +133,7 @@ describe('Anthropic conformance over shared fixtures', () => {
       fixtures.deepNesting,
     ];
     await provider.chat([createUserMessage('hello')], {
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
       tools: rejected,
     });
 
@@ -152,7 +152,7 @@ describe('Anthropic conformance over shared fixtures', () => {
 
     const tools = [...fixtures.oneInvalidAmongMany] as IToolSchema[];
     await provider.chat([createUserMessage('hello')], {
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
       tools,
     });
 
@@ -171,7 +171,7 @@ describe('Anthropic conformance over shared fixtures', () => {
 
     const tools = [...fixtures.oneInvalidAmongMany] as IToolSchema[];
     for await (const _chunk of provider.chatStream([createUserMessage('hello')], {
-      model: 'claude-3-opus-20240229',
+      model: 'claude-sonnet-4-6',
       tools,
     })) {
       // drain

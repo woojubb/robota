@@ -13,6 +13,7 @@ import type { TUniversalMessage } from '../interfaces/messages';
 import type { IChatOptions } from '../interfaces/provider';
 import { createAbortError } from '../utils/abort-classification';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
+import { ExecutionRefusedError } from '../utils/execution-refused-error';
 
 type TProviderChat = (
   messages: TUniversalMessage[],
@@ -44,7 +45,6 @@ export async function callProviderWithIdleTimeout(
   const controller = new AbortController();
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let settled = false;
-  let inferenceComplete = false;
   let providerCall: Promise<TUniversalMessage> | undefined;
   let rejectGuard: ((reason: Error) => void) | undefined;
 
@@ -63,7 +63,7 @@ export async function callProviderWithIdleTimeout(
   };
 
   const resetIdleTimer = (): void => {
-    if (normalizedTimeoutMs === undefined || settled || inferenceComplete) return;
+    if (normalizedTimeoutMs === undefined || settled) return;
     clearIdleTimer();
     idleTimer = setTimeout(() => {
       failWith(new Error(`Provider call idle timeout after ${normalizedTimeoutMs}ms`));
@@ -94,12 +94,6 @@ export async function callProviderWithIdleTimeout(
       resetIdleTimer();
       originalOnThinkingDelta?.(delta);
     },
-    onInferenceComplete: (): void => {
-      if (inferenceComplete || settled) return;
-      inferenceComplete = true;
-      clearIdleTimer();
-      options.onInferenceComplete?.();
-    },
   };
 
   resetIdleTimer();
@@ -121,7 +115,8 @@ export async function callProviderWithIdleTimeout(
         () => {},
         (error: unknown) => {
           // Cancellation must not turn failed persistence into a successful interrupted result.
-          if (error instanceof ExecutionJournalError) throw error;
+          if (error instanceof ExecutionJournalError || error instanceof ExecutionRefusedError)
+            throw error;
         },
       );
   }

@@ -1,4 +1,13 @@
-import type { IExecutor, ILogger, TProviderOptionValueBase } from '@robota-sdk/agent-core';
+import type {
+  IOpenAICompatibleProviderOptions,
+  TOpenAICompatibleExtraBody,
+} from '../openai-compatible/index.js';
+import type {
+  IExecutor,
+  ILogger,
+  TProviderOptionValueBase,
+  TStatedModels,
+} from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 export type TDeepSeekThinkingMode = 'enabled' | 'disabled';
@@ -15,28 +24,24 @@ export type TDeepSeekProviderOptionValue =
   | undefined
   | null
   | IDeepSeekThinkingConfig
+  | TOpenAICompatibleExtraBody
   | OpenAI
   | ILogger
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TDeepSeekProviderOptionValue[]
   | { [key: string]: TDeepSeekProviderOptionValue };
 
-export interface IDeepSeekProviderOptions {
+export interface IDeepSeekProviderOptions extends IOpenAICompatibleProviderOptions {
   [key: string]: TDeepSeekProviderOptionValue;
 
-  apiKey?: string;
   /**
    * API base URL (default: DeepSeek's OpenAI-compatible endpoint).
    * Any OpenAI-compatible server works — gateways (LiteLLM, OpenRouter), vLLM,
    * Ollama, LM Studio; model ids are passed through verbatim.
    */
   baseURL?: string;
-  timeout?: number;
-  defaultModel?: string;
   thinking?: TDeepSeekThinkingMode;
   reasoningEffort?: TDeepSeekReasoningEffort;
-  client?: OpenAI;
-  executor?: IExecutor;
-  logger?: ILogger;
 }

@@ -50,6 +50,7 @@ import type { IComposedSystemPrompt } from '../context/system-prompt-types.js';
 import type {
   IContextWindowState,
   IHistoryEntry,
+  TProviderCallObservation,
   TToolArgs,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
@@ -219,6 +220,7 @@ export interface IAsyncInitDeps {
     /** The source's view of the result, for a surface that can host one; never model context. */
     view?: IToolAppView;
   }) => void;
+  onProviderCall: (observation: TProviderCallObservation) => void;
   checkpointHistory: () => void;
   executeModelCommand: (command: string, args: string) => Promise<ICommandResult | null>;
   isModelCommandInvocable: (command: string) => boolean;
@@ -316,6 +318,7 @@ export async function initializeInteractiveSessionAsync(
     onCompactEvent: deps.onCompactEvent,
     onUsageRecorded: deps.onUsageRecorded,
     onToolExecution: deps.onToolExecution,
+    onProviderCall: deps.onProviderCall,
     bare: options.bare,
     ...(options.orgPolicy?.disableAutoMode === true ? { disableAutoMode: true } : {}),
     ...(options.skipConfiguredHooks === true ? { skipConfiguredHooks: true } : {}),

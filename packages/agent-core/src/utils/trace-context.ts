@@ -11,6 +11,25 @@ import type {
 
 const TRACE_ID = /^(?!0{32}$)[0-9a-f]{32}$/;
 const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/;
+const OPAQUE_TELEMETRY_ID = /^[A-Za-z0-9_-]{1,128}$/u;
+const TELEMETRY_LABEL = /^[A-Za-z0-9._:/-]{1,128}$/u;
+
+/**
+ * Whether `value` may leave the process as a provider or model label in telemetry: 1 to 128 ASCII
+ * letters, digits and `._:/-`, so a label can carry neither whitespace, control characters nor a
+ * non-ASCII lookalike.
+ */
+export function isTelemetryLabel(value: unknown): value is string {
+  return typeof value === 'string' && TELEMETRY_LABEL.test(value);
+}
+
+/**
+ * Whether `value` may leave the process as a tool-call or provider-request ID in telemetry: 1 to 128
+ * ASCII letters, digits, `_` and `-`. The vendor chooses such an ID, so only this shape is trusted.
+ */
+export function isOpaqueTelemetryId(value: unknown): value is string {
+  return typeof value === 'string' && OPAQUE_TELEMETRY_ID.test(value);
+}
 
 /**
  * The span ID an operation is exported under, derived from the ID core mints before it runs (a

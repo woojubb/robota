@@ -24,7 +24,7 @@ export type {
   TExecutionJournalStoreErrorCode,
   TExecutionSealReason,
 } from './execution-journal-store.js';
-export type { IProviderCallTraceObservation, ISessionRunOptions } from './session-types.js';
+export type { ISessionRunOptions } from './session-types.js';
 export type {
   ISessionOptions,
   ISessionShutdownOptions,

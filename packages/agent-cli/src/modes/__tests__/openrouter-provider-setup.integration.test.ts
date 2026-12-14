@@ -4,7 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createOpenRouterProviderDefinition } from '@robota-sdk/agent-provider/builtin';
+import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 import { createProviderCommandModule } from '@robota-sdk/agent-product/command';
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import {
@@ -145,7 +145,10 @@ async function fixture(
     openBrowser,
     acquireKey: acquireOpenRouterKey,
   });
-  const definition = createOpenRouterProviderDefinition();
+  const definition = createDefaultProviderDefinitions().find(
+    (candidate) => candidate.type === 'openrouter',
+  );
+  if (definition === undefined) throw new Error('The built-in providers include OpenRouter');
   const sources = [createNodeHostSettingsSource('user', settingsPath)];
   let model = 'setup-required';
   let provider: IAIProvider = createSetupPlaceholderProvider();

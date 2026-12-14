@@ -1,4 +1,5 @@
 import type { TUniversalMessage, IToolCall } from './messages';
+import type { IModelFactsPort } from './model-facts';
 import type { IProviderCapabilityTable } from './model-capability';
 import type { TModelFallbackCallback } from './model-fallback';
 import type {
@@ -181,9 +182,6 @@ export interface IChatOptions extends IProviderSpecificOptions {
    *  sends no reasoning text never calls it. Where the model reasons in separate pieces, each later
    *  piece starts on a new paragraph (`\n\n`), so the deltas read as paragraphs when concatenated. */
   onThinkingDelta?: TThinkingDeltaCallback;
-  /** Signal a complete generation before independently bounded provider bookkeeping.
-   *  Ends the inference idle guard while retaining caller cancellation. */
-  onInferenceComplete?: () => void;
   /** Callback for provider-owned native SDK request/response/stream payload capture. */
   onProviderNativeRawPayload?: TProviderNativeRawPayloadCallback;
   /** AbortSignal for cancelling the provider call */
@@ -226,7 +224,7 @@ export interface IChatOptions extends IProviderSpecificOptions {
  * Provider-agnostic AI Provider interface
  * This interface uses only TUniversalMessage types and avoids provider-specific types
  */
-export interface IAIProvider {
+export interface IAIProvider extends IModelFactsPort {
   /** Provider identifier */
   readonly name: string;
   /** Provider version */

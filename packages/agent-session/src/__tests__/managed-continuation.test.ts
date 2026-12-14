@@ -1,19 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { IManagedRunProvider, IToolSchema, TUniversalMessage } from '@robota-sdk/agent-core';
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { ManagedContinuation } from '../managed-continuation.js';
 
-function provider(): IManagedRunProvider {
-  return {
-    kind: 'managed-run',
-    name: 'unit',
-    version: 'unit',
-    continuation: 'live-process',
-    validateConfig: () => true,
-    run: async () => {
-      throw new Error('not used');
-    },
-  };
-}
+const provider = (): IManagedRunProvider =>
+  createScriptedManagedProvider([], { name: 'unit', continuation: 'live-process' }).provider;
 
 const system: TUniversalMessage = {
   id: 'system',

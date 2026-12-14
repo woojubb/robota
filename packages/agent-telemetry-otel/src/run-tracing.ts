@@ -4,6 +4,9 @@ import {
   PROVIDER_CALL_EVENTS,
   PluginCategory,
   PluginPriority,
+  isOpaqueTelemetryId,
+  isTelemetryLabel,
+  readProviderCallObservation,
   spanIdFromMintedId,
 } from '@robota-sdk/agent-core';
 
@@ -56,12 +59,7 @@ export interface IOtelTracing {
   startRun(parent: SpanContext, propagation?: IOtelRunPropagation): IOtelRunTracing;
 }
 
-const ID = /^[A-Za-z0-9_-]{1,128}$/u;
-const LABEL = /^[A-Za-z0-9._:/-]{1,128}$/u;
 const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/u;
-const OUTCOMES = new Set(['success', 'failure', 'interrupted']);
-const DISPOSITIONS = new Set(['invoked', 'cache-hit', 'preflight-refused']);
-const PROVENANCES = new Set(['complete', 'partial', 'absent']);
 
 type TOutcome = IProviderCallTraceEntry['outcome'];
 
@@ -78,44 +76,44 @@ interface IPendingToolBody {
   readonly signal: AbortSignal | undefined;
 }
 
-const text = (value: unknown, pattern: RegExp): string | undefined =>
-  typeof value === 'string' && pattern.test(value) ? value : undefined;
-const count = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-const instant = (value: unknown): value is string =>
-  typeof value === 'string' && !Number.isNaN(Date.parse(value));
+const opaqueId = (value: unknown): string | undefined =>
+  isOpaqueTelemetryId(value) ? value : undefined;
 
-/** A provider-call child from agent-core's content-free completion event, or undefined when malformed. */
+/**
+ * A provider-call child from agent-core's completion observation, or undefined when the event is
+ * malformed or the call has no span of its own: a managed request has no interval and a side call
+ * no round.
+ */
 function providerChild(data: Record<string, unknown>, parent: SpanContext): TSpannedChild | undefined {
-  const callId = text(data['callId'], ID);
+  const call = readProviderCallObservation(data);
+  if (call === undefined || call.kind !== 'call' || call.source.kind === 'side') return undefined;
+  const callId = opaqueId(call.callId);
   const spanId = callId === undefined ? undefined : spanIdFromMintedId(callId);
-  if (spanId === undefined || !SPAN_ID.test(spanId) || !instant(data['startedAt']) || !instant(data['endedAt']) ||
-    !OUTCOMES.has(data['outcome'] as string) || !count(data['round']) || data['round'] < 1) return undefined;
-  const disposition = DISPOSITIONS.has(data['disposition'] as string)
-    ? data['disposition'] as IProviderCallTraceEntry['disposition'] : undefined;
-  const provenance = PROVENANCES.has(data['usageProvenance'] as string)
-    ? data['usageProvenance'] as IProviderCallTraceEntry['usageProvenance'] : undefined;
-  const complete = provenance === 'complete' &&
-    count(data['promptTokens']) && count(data['completionTokens']) && count(data['totalTokens']);
-  const providerId = text(data['providerId'], LABEL);
-  const modelId = text(data['modelId'], LABEL);
-  const providerRequestId = disposition === 'invoked' ? text(data['providerRequestId'], ID) : undefined;
+  if (spanId === undefined || !SPAN_ID.test(spanId)) return undefined;
+  const invoked = call.disposition === 'invoked' ? call : undefined;
+  const providerId = isTelemetryLabel(invoked?.providerId) ? invoked?.providerId : undefined;
+  const modelId = isTelemetryLabel(invoked?.modelId) ? invoked?.modelId : undefined;
+  const requestId = opaqueId(invoked?.requestId);
+  const usage = invoked?.usage;
+  const cost = invoked?.cost;
   return {
     kind: 'provider',
     trace: {
       callId, traceId: parent.traceId, parentSpanId: parent.spanId, spanId,
-      startedAt: data['startedAt'], endedAt: data['endedAt'], outcome: data['outcome'] as TOutcome,
-      round: data['round'],
-      ...(disposition ? { disposition } : {}),
+      startedAt: call.startedAt, endedAt: call.endedAt, outcome: call.outcome as TOutcome,
+      round: call.source.round,
+      disposition: call.disposition,
       ...(providerId ? { providerId } : {}),
       ...(modelId ? { modelId } : {}),
-      ...(provenance ? { usageProvenance: complete || provenance !== 'complete' ? provenance : 'partial' } : {}),
-      ...(complete ? {
-        promptTokens: data['promptTokens'] as number,
-        completionTokens: data['completionTokens'] as number,
-        totalTokens: data['totalTokens'] as number,
+      ...(usage ? { usageProvenance: usage.provenance } : {}),
+      ...(usage?.provenance === 'complete' ? {
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        totalTokens: usage.totalTokens,
       } : {}),
-      ...(providerRequestId ? { providerRequestId } : {}),
+      ...(cost?.status === 'billed' ? { billedCostUsd: cost.amountMicroUsd / 1_000_000 } : {}),
+      ...(cost?.status === 'estimated' ? { estimatedCostUsd: cost.amountMicroUsd / 1_000_000 } : {}),
+      ...(requestId ? { providerRequestId: requestId } : {}),
     },
   };
 }
@@ -171,12 +169,12 @@ class OtelToolBodyPlugin extends AbstractPlugin {
   override async beforeToolCall(_toolName: string, parameters: TToolParameters,
     context?: IToolExecutionContext): Promise<void> {
     guarded(() => {
-      const bodyId = text(context?.toolBodyId, ID);
+      const bodyId = opaqueId(context?.toolBodyId);
       const spanId = bodyId === undefined ? undefined : spanIdFromMintedId(bodyId);
       if (spanId === undefined || !SPAN_ID.test(spanId)) return;
       this.pending.set(parameters, {
         startedAtMs: Date.now(), spanId, executionId: executionIdOf(context),
-        toolCallId: text(context?.executionId, ID), signal: context?.signal,
+        toolCallId: opaqueId(context?.executionId), signal: context?.signal,
       });
     });
   }
@@ -209,7 +207,7 @@ export function createOtelTracing(options: IOtelTracingOptions): IOtelTracing {
         traceId: run.parent.traceId, parentSpanId: run.parent.spanId, spanId: body.spanId,
         startedAt, endedAt: new Date(Math.max(Date.now(), body.startedAtMs)).toISOString(), outcome,
         ...(body.toolCallId ? { toolCallId: body.toolCallId } : {}),
-        ...(text(toolName, LABEL) ? { toolName } : {}),
+        ...(isTelemetryLabel(toolName) ? { toolName } : {}),
       },
     };
     record(tracer, idGenerator, run.parent, projectTraceChild(child, run.parent.traceId, run.parent.spanId, mode));

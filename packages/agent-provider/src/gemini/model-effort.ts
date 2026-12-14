@@ -7,45 +7,20 @@ import {
   type TTextDeltaCallback,
 } from '@robota-sdk/agent-core';
 
-import { GEMINI_PRO_PREVIEW_MODEL } from './model-catalog-metadata.js';
-
 import type { IGeminiThinkingConfig } from './types';
 
-/**
- * Generate Content effort capabilities verified against
- * https://ai.google.dev/gemini-api/docs/thinking on 2026-12-02.
- *
- * Gemini 2.5 exposes a numeric `thinkingBudget`; this adapter deliberately does
- * not invent an ordinal-to-budget conversion, so only verified `thinkingLevel`
- * models appear here.
- */
-export const GEMINI_MODEL_EFFORT_TABLE: IProviderModelEffortTable = {
-  verifiedAt: '2026-12-02',
-  sourceUrl: 'https://ai.google.dev/gemini-api/docs/thinking',
-  models: {
-    'gemini-3-flash-preview': {
-      supportedEfforts: ['minimal', 'low', 'medium', 'high'],
-      defaultEffort: 'high',
-      nativeControlId: 'thinkingConfig.thinkingLevel',
-    },
-    [GEMINI_PRO_PREVIEW_MODEL]: {
-      supportedEfforts: ['low', 'medium', 'high'],
-      defaultEffort: 'high',
-      nativeControlId: 'thinkingConfig.thinkingLevel',
-    },
-  },
-};
-
+/** Resolves an effort request against the table the caller's endpoint supports, or against none. */
 export function resolveGeminiEffortOptions(
   options: IChatOptions | undefined,
   defaultModel: string | undefined,
+  table: IProviderModelEffortTable | undefined,
 ): IChatOptions | undefined {
   if (options?.effort === undefined || options.effortResolution !== undefined) return options;
   const model = options.model ?? defaultModel;
   if (model === undefined) return options;
   return {
     ...options,
-    effortResolution: resolveModelEffort(GEMINI_MODEL_EFFORT_TABLE, model, options.effort),
+    effortResolution: resolveModelEffort(table, model, options.effort),
   };
 }
 

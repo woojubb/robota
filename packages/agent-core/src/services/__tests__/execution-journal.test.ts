@@ -4,6 +4,8 @@ import { createScriptedProvider, type TScriptedTurn } from '../../testing/script
 import { FunctionTool } from '../../tool-registry';
 import type { IRunOptions } from '../../interfaces/run-options';
 import type { TExecutionJournalRecord } from '../../interfaces/execution-journal';
+import { ExecutionJournalError } from '../../utils/execution-journal-error';
+import { ExecutionRefusedError } from '../../utils/execution-refused-error';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -487,11 +489,8 @@ describe('awaited execution journal through public ConversationAgent runs', () =
       expect(completed).toHaveLength(forcedSummary ? 2 : 1);
       expect(completed.at(-1)).toMatchObject({
         disposition: 'invoked',
-        providerRequestId: forcedSummary ? 'request-2' : 'request-1',
-        usageProvenance: 'complete',
-        promptTokens: 12,
-        completionTokens: 3,
-        totalTokens: 15,
+        requestId: forcedSummary ? 'request-2' : 'request-1',
+        usage: { provenance: 'complete', promptTokens: 12, completionTokens: 3, totalTokens: 15 },
       });
     },
   );
@@ -769,5 +768,98 @@ describe('awaited execution journal through public ConversationAgent runs', () =
     expect(streamed).toContain('action completed');
     expect(effect).toHaveBeenCalledOnce();
     expect(requests).toHaveLength(3);
+  });
+});
+
+describe('a host refusing the boundary a journal record announces', () => {
+  const refusal = { code: 'budget-limit', message: 'No budget left' };
+
+  it('ends the run with the refusal before dispatch and commits no failure text', async () => {
+    const { agent, requests } = fixture([{ text: 'done' }]);
+    const error = await agent
+      .run('test', {
+        executionJournal: {
+          append: async (record) => {
+            if (record.kind === 'model-request') throw new ExecutionRefusedError(refusal);
+          },
+        },
+      })
+      .then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+    expect(error).toBeInstanceOf(ExecutionRefusedError);
+    expect(error).not.toBeInstanceOf(ExecutionJournalError);
+    expect(error).toMatchObject({ code: 'EXECUTION_REFUSED', refusal });
+    expect(requests).toHaveLength(0);
+    expect(JSON.stringify(agent.getHistory())).not.toContain('Request failed');
+  });
+
+  it('ends a streamed run with the refusal as well', async () => {
+    const { agent, requests } = fixture([{ text: 'done' }]);
+    await expect(
+      execute(
+        agent,
+        {
+          executionJournal: {
+            append: async (record) => {
+              if (record.kind === 'model-request') throw new ExecutionRefusedError(refusal);
+            },
+          },
+        },
+        true,
+      ),
+    ).rejects.toBeInstanceOf(ExecutionRefusedError);
+    expect(requests).toHaveLength(0);
+    expect(JSON.stringify(agent.getHistory())).not.toContain('Request failed');
+  });
+
+  it('stops a tool effect refused at its start record', async () => {
+    const { agent, effect } = fixture([{ toolCalls: [{ name: 'act', args: {} }] }, { text: 'x' }]);
+    await expect(
+      agent.run('act', {
+        executionJournal: {
+          append: async (record) => {
+            if (record.kind === 'tool-effect-start') throw new ExecutionRefusedError(refusal);
+          },
+        },
+      }),
+    ).rejects.toBeInstanceOf(ExecutionRefusedError);
+    expect(effect).not.toHaveBeenCalled();
+  });
+
+  it('propagates out of a nested agent run a tool executes instead of becoming a tool failure', async () => {
+    const inner = fixture([{ text: 'inner' }]);
+    const nested = vi.fn(async () => {
+      await inner.agent.run('inner', {
+        executionJournal: {
+          append: async (record) => {
+            if (record.kind === 'model-request') throw new ExecutionRefusedError(refusal);
+          },
+        },
+      });
+      return 'unreachable';
+    });
+    const { agent, requests } = fixture(
+      [{ toolCalls: [{ name: 'act', args: {} }] }, { text: 'after' }],
+      nested,
+    );
+    await expect(agent.run('act')).rejects.toBeInstanceOf(ExecutionRefusedError);
+    expect(nested).toHaveBeenCalledOnce();
+    expect(inner.requests).toHaveLength(0);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('still surfaces a refusal on a record that announces no boundary as a journal failure', async () => {
+    const { agent } = fixture([{ text: 'done' }]);
+    await expect(
+      agent.run('test', {
+        executionJournal: {
+          append: async (record) => {
+            if (record.kind === 'model-response') throw new ExecutionRefusedError(refusal);
+          },
+        },
+      }),
+    ).rejects.toBeInstanceOf(ExecutionJournalError);
   });
 });

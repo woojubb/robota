@@ -225,7 +225,7 @@ The prompt/completion/total token-usage shape is owned once in this package; no 
 
 ## Provider Capabilities
 
-Generic layers must query a provider's capabilities through one function rather than branching on provider identity. The loop never chooses a substitute model, since it cannot build providers; a provider that can answer on another model says where a run's request goes and when it moved, and every record of the call — the request announcement, the call observation, the committed reply and the response cache key — names the model that actually answered, so usage and cost are never charged to, nor a cached answer served as, a model that did not run. Provider-native "web tools" (server-side search/fetch) are a distinct concept from this package's own local function tools of the same name: a provider can _support_ a native web capability without that capability being _enabled_ for a given instance — whoever constructs the provider decides, and no generic layer switches it on afterwards — and requesting a native web tool for one call must be checked and rejected before transport execution when the provider doesn't support or hasn't enabled it — failing before any network activity starts, not partway through a stream.
+Generic layers must query a provider's capabilities through one function rather than branching on provider identity. The loop never chooses a substitute model, since it cannot build providers; a provider that can answer on another model says where a run's request goes and when it moved, and every record of the call — the request announcement, the call observation, the committed reply and the response cache key — names the model that actually answered, so usage and cost are never charged to, nor a cached answer served as, a model that did not run. Every provider may state the limits and price of the model a request goes to: what whoever built it stated answers first, then the adapter's verified tables, and a table price only while the provider serves the vendor's own endpoint, because silence is never a number and a price holds only where it was published. Provider-native "web tools" (server-side search/fetch) are a distinct concept from this package's own local function tools of the same name: a provider can _support_ a native web capability without that capability being _enabled_ for a given instance — whoever constructs the provider decides, and no generic layer switches it on afterwards — and requesting a native web tool for one call must be checked and rejected before transport execution when the provider doesn't support or hasn't enabled it — failing before any network activity starts, not partway through a stream.
 
 For model-level (rather than provider-level) capabilities, a model's capability table is asked before falling back to the vendor's stated default, and a capability the catalog has said nothing about is reported as genuinely unknown rather than coerced into `false` — silence about a capability is not a denial of it, and callers that need to act on silence must state their own assumption explicitly rather than have one assumed for them.
 
@@ -284,10 +284,16 @@ If a run is aborted mid-stream, partial content already produced is preserved in
 
 ## Execution Loop and Error Handling
 
-Each attempted provider round, including a forced-summary call, emits one content-free completion observation with its actual
-start/end time, round number, and success/failure/interruption outcome. It describes the shared
+Each attempted provider round, including a forced-summary call, emits one content-free completion observation once its cost is final:
+its source, actual start/end time and success/failure/interruption outcome, and for a call that reached the adapter the
+usage the adapter attested and the cost in whole micro-USD. It describes the shared
 provider-call boundary (which may be served from cache), not proof of an outbound network request;
-request and response bodies belong only to their separate execution events and, when configured, the execution journal. Tool queue observations describe submission until selection for pre-dispatch admission or refusal, excluding admission, permission and body work; they never certify an effect or replace a settlement, and observer failure cannot change execution.
+request and response bodies belong only to their separate execution events and, when configured, the execution journal.
+The event's data is the observation itself, built in one place; observations of a run can arrive out of round order, so a
+consumer keys them by call ID, and one reader rebuilds the value from validated fields across the untyped event hop,
+assuming nothing about how call IDs are minted. A charge the adapter reported wins over its route estimate, which wins over the registered
+list price; a call that failed or was interrupted states no cost, and a managed provider's native request is observed with an unknown
+cost because its provider states none. Tool queue observations describe submission until selection for pre-dispatch admission or refusal, excluding admission, permission and body work; they never certify an effect or replace a settlement, and observer failure cannot change execution.
 
 The default round budget for one run is a fixed number of model/tool rounds, overridable per-run or per-config (run-scoped values win); a budget of zero disables the round cap entirely and leaves stopping to abort, the context-window guard, and provider timeouts.
 
@@ -311,7 +317,9 @@ boundary whose loss would leave that ambiguous is awaited before the runtime cro
 events or observations never stand in for it. A tool's effect is recorded with the arguments it
 actually runs with, since wrappers may change them after dispatch. A rejected write fails the run instead of becoming
 a model-visible or retryable tool failure, because a retried effect could run twice; further
-dispatch stops while effects already running settle.
+dispatch stops while effects already running settle. A host refuses the boundary a record announces
+by rejecting its write with a refusal, which ends the run as a refusal rather than a persistence
+failure.
 
 Continuation resumes a compatible execution from its latest settled model response without new
 input, reusing every durable settlement instead of repeating it and keeping the limits and tool

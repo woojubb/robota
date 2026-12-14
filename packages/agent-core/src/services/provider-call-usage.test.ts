@@ -77,8 +77,8 @@ describe('provider-reported usage verification', () => {
         totalTokens: Number.MAX_SAFE_INTEGER,
       },
     ],
-  ] as const)('rejects inconsistent or unsafe complete counts', (metadata, usage) => {
-    expect(verifiedProviderCallUsage(message(metadata, usage))).toEqual({ provenance: 'absent' });
+  ] as const)('demotes inconsistent or unsafe complete counts to partial', (metadata, usage) => {
+    expect(verifiedProviderCallUsage(message(metadata, usage))).toEqual({ provenance: 'partial' });
   });
 
   it('never treats defaulted or partial counters as complete', () => {
@@ -97,7 +97,7 @@ describe('provider-reported usage verification', () => {
     ).toEqual({ provenance: 'partial' });
   });
 
-  it('carries an attested cache read that is part of the prompt, and drops one that is not', () => {
+  it('carries an attested cache read that is part of the prompt, and demotes a call whose read is not', () => {
     expect(
       verifiedProviderCallUsage(
         message(
@@ -119,15 +119,10 @@ describe('provider-reported usage verification', () => {
           { promptTokens: 10, completionTokens: 2, totalTokens: 12, cacheReadTokens: 11 },
         ),
       ),
-    ).toEqual({
-      provenance: 'complete',
-      promptTokens: 10,
-      completionTokens: 2,
-      totalTokens: 12,
-    });
+    ).toEqual({ provenance: 'partial' });
   });
 
-  it('carries an attested cache write beside the read, and drops both when together they exceed the prompt', () => {
+  it('carries an attested cache write beside the read, and demotes a call whose parts together exceed the prompt', () => {
     expect(
       verifiedProviderCallUsage(
         message(
@@ -155,12 +150,7 @@ describe('provider-reported usage verification', () => {
         },
       ),
     );
-    expect(inconsistent).toEqual({
-      provenance: 'complete',
-      promptTokens: 1000,
-      completionTokens: 20,
-      totalTokens: 1020,
-    });
+    expect(inconsistent).toEqual({ provenance: 'partial' });
 
     expect(
       verifiedProviderCallUsage(
@@ -169,6 +159,6 @@ describe('provider-reported usage verification', () => {
           { promptTokens: 10, completionTokens: 2, totalTokens: 12, cacheWriteTokens: -1 },
         ),
       ),
-    ).not.toHaveProperty('cacheWriteTokens');
+    ).toEqual({ provenance: 'partial' });
   });
 });

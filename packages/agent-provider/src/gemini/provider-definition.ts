@@ -1,19 +1,10 @@
-import { readNativeWebSearchOption } from '@robota-sdk/agent-core';
+import { readNativeWebSearchOption, readStatedModelsOption } from '@robota-sdk/agent-core';
 
-import {
-  GEMINI_MODEL_LAST_VERIFIED_AT,
-  GEMINI_MODEL_SOURCE_URL,
-  GEMINI_PRO_PREVIEW_MODEL,
-} from './model-catalog-metadata.js';
 import { registerGeminiModelPrices } from './model-prices.js';
+import { GEMINI_MODELS, GEMINI_TABLES } from './models.js';
 import { GeminiProvider } from './provider';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
-
-export {
-  GEMINI_MODEL_LAST_VERIFIED_AT,
-  GEMINI_MODEL_SOURCE_URL,
-} from './model-catalog-metadata.js';
 
 export const DEFAULT_GEMINI_PROVIDER_API_KEY_ENV = 'GEMINI_API_KEY';
 export const DEFAULT_GEMINI_PROVIDER_API_KEY_REFERENCE = `$ENV:${DEFAULT_GEMINI_PROVIDER_API_KEY_ENV}`;
@@ -41,8 +32,6 @@ export function createGeminiProviderDefinition(): IProviderDefinition {
     category: 'cloud-free',
     // Google Search is not declared for a host's default, though a profile can ask for it: Google's
     // terms attach conditions to showing and storing grounded results that only the host can meet.
-    // Interim provider-level cost, migrated from the former llm-text-gemini node.
-    costPerTokenUsd: 0.0005,
     defaults: {
       model: DEFAULT_GEMINI_PROVIDER_MODEL,
       apiKey: DEFAULT_GEMINI_PROVIDER_API_KEY_REFERENCE,
@@ -51,26 +40,9 @@ export function createGeminiProviderDefinition(): IProviderDefinition {
     endpoint: { host: 'generativelanguage.googleapis.com', port: 443 },
     modelCatalog: {
       status: 'fallback',
-      sourceUrl: GEMINI_MODEL_SOURCE_URL,
-      lastVerifiedAt: GEMINI_MODEL_LAST_VERIFIED_AT,
-      entries: [
-        {
-          id: DEFAULT_GEMINI_PROVIDER_MODEL,
-          displayName: 'Gemini 3 Flash Preview',
-          capabilities: ['tools', 'vision', 'json_schema', 'reasoning', 'streaming'],
-          lifecycle: 'preview',
-          sourceUrl: GEMINI_MODEL_SOURCE_URL,
-          lastVerifiedAt: GEMINI_MODEL_LAST_VERIFIED_AT,
-        },
-        {
-          id: GEMINI_PRO_PREVIEW_MODEL,
-          displayName: 'Gemini 3.1 Pro Preview',
-          capabilities: ['tools', 'vision', 'json_schema', 'reasoning', 'streaming'],
-          lifecycle: 'preview',
-          sourceUrl: GEMINI_MODEL_SOURCE_URL,
-          lastVerifiedAt: GEMINI_MODEL_LAST_VERIFIED_AT,
-        },
-      ],
+      sourceUrl: GEMINI_MODELS.sources.models.sourceUrl,
+      lastVerifiedAt: GEMINI_MODELS.sources.models.verifiedAt,
+      entries: GEMINI_TABLES.catalog,
     },
     setupHelpLinks: GEMINI_SETUP_HELP_LINKS,
     setupSteps: [
@@ -96,12 +68,15 @@ export function createGeminiProviderDefinition(): IProviderDefinition {
       'GOOGLE_VERTEX_BASE_URL',
       'GOOGLE_APPLICATION_CREDENTIALS',
     ],
-    createProvider: (config) =>
-      new GeminiProvider({
+    createProvider: (config) => {
+      const models = readStatedModelsOption('gemini', config.options);
+      return new GeminiProvider({
         apiKey: requireApiKey(config.apiKey),
         defaultModel: config.model,
         ...(readNativeWebSearchOption('gemini', config.options) && { enableWebTools: true }),
-      }),
+        ...(models !== undefined && { models }),
+      });
+    },
   };
 }
 

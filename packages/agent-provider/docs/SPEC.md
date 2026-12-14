@@ -20,8 +20,9 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
 - The package declares `sideEffects: false`. The one import-time effect is deliberate and safe under that flag: a
   Claude model module registers its models with the core registry, and only the code that uses those models imports it.
   List prices are contributed explicitly instead, because a bundler may drop a module whose only job is a top-level
-  call: each vendor registers the prices of the models it describes when its provider or definition is created, and a
-  vendor whose billing is not a fixed per-token rate registers none.
+  call: each vendor registers the prices of the models it describes when its provider or definition is created; a price
+  that holds only on one endpoint is not registered by model name, and its provider applies it to the calls that
+  endpoint answered. A vendor whose billing is not a fixed per-token rate registers none.
 - Among framework packages this package depends on `@robota-sdk/agent-core` only; `agent-framework`,
   `agent-session` and every higher-layer package must never be imported. A vendor subpath imports no other vendor
   subpath. A provider that speaks the OpenAI wire protocol builds on `./openai-compatible`, `./google` extends
@@ -39,13 +40,6 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
 ### Overview
 
 Anthropic Claude provider implementation, built on the `@anthropic-ai/sdk`.
-
-### Module ordering
-
-Within the package, the shared source-URL/verification-date constants used by both the provider
-definition and the capability table have a single owner module, and the definition re-exports them
-rather than the capability table depending on the definition — so importing the definition first as
-native ESM cannot read an uninitialized value through that path.
 
 ### Diagnostic endpoint
 
@@ -86,7 +80,7 @@ that quietly left search off would look like a working configuration.
 
 ### Overview
 
-The OpenAI provider (`openai` SDK) requests generation policy without hiding returned calls or guaranteeing result validity; callers own call-count and argument validation, and hosts own tool execution. Extra request-body fields a caller supplies are forwarded unchanged and are the caller's to interpret: they can never replace a field the provider writes or one its response parsing depends on, and the provider's own reports (effort outcome, capabilities) describe only what it writes. They belong to the provider's construction, so a configuration that would route them through an executor, whose contract carries no request body, is refused rather than dropped. The OpenAI-compatible protocol base lives in this package, in `./openai-compatible`, and `./openai` imports it directly.
+The OpenAI provider (`openai` SDK) requests generation policy without hiding returned calls or guaranteeing result validity; callers own call-count and argument validation, and hosts own tool execution. Extra request-body fields a caller supplies to this provider, or to a provider built on the OpenAI-compatible base, are forwarded unchanged and are the caller's to interpret: they can never replace a field the provider writes or one its response parsing depends on, and the provider's own reports (effort outcome, capabilities) describe only what it writes. They belong to the provider's construction, so a configuration that would route them through an executor, whose contract carries no request body, is refused rather than dropped. The OpenAI-compatible protocol base lives in this package, in `./openai-compatible`, and `./openai` imports it directly.
 
 ### Design Decisions
 
@@ -116,7 +110,7 @@ A tool schema the projector rejects (non-object root, a prototype-key property n
 
 This package declares no per-model capability table for OpenAI, since none has been verified — inventing one would be a fabricated claim. The framework's miss policy already handles this silence correctly: a provider that declares nothing is sent a structured request unchanged.
 
-It does declare whether the configured endpoint is the vendor default, as a boolean rather than a capability-table field, so a provider with no table can still answer that question. This matters because setting a custom base URL also switches the API surface to Chat Completions, which is the surface least likely to honor a structured-output parameter; a structured request through such a gateway is reported with an "unverified endpoint" provenance rather than being claimed as enforced.
+It does declare whether the configured endpoint is the vendor default, as a boolean rather than a capability-table field, so a provider with no table can still answer that question. One condition answers it, the cost rule and the effort table alike: not behind an executor, and the base URL the client sends to is OpenAI's. Pointed at any other endpoint, the `openai` provider is a plain protocol client: the cost is unknown and the vendor's list prices, effort table and vendor-default answers do not apply. Setting a custom base URL also switches the API surface to Chat Completions, the surface least likely to honor a structured-output parameter, so a structured request through such an endpoint is reported with an "unverified endpoint" provenance rather than being claimed as enforced.
 
 #### Log file permissions
 
@@ -170,14 +164,16 @@ compatibility alias.
   provider has no `baseURL` option because the vendor SDK embeds its endpoint, and no setup, persistence or
   provider-construction path reads `endpoint`.
 
-## DeepSeek, Qwen and Gemma, and the OpenAI-compatible protocol base (`./deepseek`, `./qwen`, `./gemma` and `./openai-compatible`)
+## The OpenAI-compatible family (`./openai-compatible` and the providers built on it)
 
 ### Purpose
 
-OpenAI-compatible providers (DeepSeek, Qwen, Gemma) and the shared protocol implementation used by
-them and by `./openai` preserve admitted observations, call identity
-and host source attribution without treating the wire role of native vision data as contributor
-authority.
+A provider that speaks the OpenAI wire protocol is built on the base's one provider class and makes its Chat Completions calls through the base's one shared call, so cancellation, raw-payload observation, request identity and origin evidence are the same for every provider built on it. Such a provider contributes only what is its own: request fields, reply projection, a capability table and a charge source. Admitted observations, call identity and host source attribution are preserved without treating the wire role of native vision data as contributor authority.
+
+### Cost
+
+- A service with behaviour of its own is its own provider, even when it speaks another vendor's protocol.
+- A provider of the OpenAI wire family states a call's cost only for a call its own endpoint answered: the client is pointed at that endpoint and the response came from it without a redirect. On any other endpoint it is a plain protocol client and the cost is unknown, because billing is not inferred from protocol compatibility.
 
 ### Executor delegation
 
@@ -235,7 +231,5 @@ Bytedance (ModelArk) video-generation provider implementing `IVideoGenerationPro
 ### Purpose
 
 Composition leaf that aggregates the built-in provider definitions a host composes: the chat
-provider definitions, the media provider definitions (image and video generation), and a default
-per-role model map (`DEFAULT_ROLE_MODELS`) — an app-workflow opinion that the neutral role-model
-contract in `agent-core` deliberately does not embed. Video generation is a media provider, so the
-chat definitions leave it out.
+provider definitions and the media provider definitions (image and video generation). Video
+generation is a media provider, so the chat definitions leave it out.

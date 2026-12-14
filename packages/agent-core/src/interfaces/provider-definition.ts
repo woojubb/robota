@@ -158,23 +158,6 @@ export interface IProviderDefinition<P extends TExecutionProvider = IAIProvider>
     environment: Readonly<Record<string, string | undefined>>,
   ) => readonly (keyof IProviderNativeWebToolRequest)[];
   defaults?: IProviderProfileDefaults;
-  /**
-   * Optional enforced model allowlist. Distinct from {@link modelCatalog}: the catalog
-   * is the *descriptive* model inventory (often `status:'unavailable'` with no entries), whereas
-   * `allowedModels` is the *enforced* execution allowlist — a node rejects a requested model outside it.
-   * When present it should be a subset/override consistent with `modelCatalog.entries[].id`, not a second
-   * drifting inventory. Absent means no allowlist enforcement (any model the provider accepts is allowed).
-   */
-  allowedModels?: readonly string[];
-  /**
-   * INTERIM provider-level cost per token in USD, migrated verbatim from the per-vendor
-   * LLM nodes' single `COST_PER_TOKEN_USD` scalar. Per-model list prices belong in the price registry
-   * (`registerModelPrices`), not on catalog entries; this flat scalar is a fidelity-preserving interim
-   * used only while model catalogs are `status:'unavailable'` (no per-model entries to attach cost to).
-   * Consumed by the collapsed `llm-text` node's cost estimate. Absent
-   * means cost is unknown for this provider and estimators must degrade explicitly.
-   */
-  costPerTokenUsd?: number;
   modelCatalog?: IProviderModelCatalog;
   setupHelpLinks?: readonly IProviderSetupHelpLink[];
   setupSteps?: readonly IProviderSetupStepDefinition[];

@@ -1,5 +1,11 @@
+import type { TOpenAICompatibleExtraBody } from '../openai-compatible/index';
 import type { IPayloadLogger } from './interfaces/payload-logger';
-import type { IExecutor, ILogger, TProviderOptionValueBase } from '@robota-sdk/agent-core';
+import type {
+  IExecutor,
+  ILogger,
+  TProviderOptionValueBase,
+  TStatedModels,
+} from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 export type TOpenAIApiSurface = 'responses' | 'chat-completions';
@@ -21,18 +27,6 @@ export interface IOpenAINativeWebToolsOptions {
   webFetch?: boolean;
 }
 
-/** A JSON value sent through {@link IOpenAIProviderOptions.extraBody}. */
-export type TOpenAIExtraBodyValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly TOpenAIExtraBodyValue[]
-  | { readonly [key: string]: TOpenAIExtraBodyValue };
-
-/** Top-level request-body fields sent through {@link IOpenAIProviderOptions.extraBody}. */
-export type TOpenAIExtraBody = Readonly<Record<string, TOpenAIExtraBodyValue>>;
-
 /**
  * Valid provider option value types
  */
@@ -45,11 +39,12 @@ export type TOpenAIProviderOptionValue =
   | IOpenAIJsonSchemaDefinition
   | IOpenAINativeWebToolsOptions
   | IOpenAIResponsesReasoningOptions
-  | TOpenAIExtraBody
+  | TOpenAICompatibleExtraBody
   | OpenAI
   | IPayloadLogger
   | ILogger
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TOpenAIProviderOptionValue[]
   | { [key: string]: TOpenAIProviderOptionValue };
@@ -64,6 +59,12 @@ export interface IOpenAIProviderOptions {
    * Additional provider-specific options
    */
   [key: string]: TOpenAIProviderOptionValue;
+
+  /**
+   * Limits and prices stated for models, by model ID. A stated member wins over the vendor's table, and a
+   * model the table does not list is described only by what is stated here.
+   */
+  models?: TStatedModels;
 
   /**
    * OpenAI API key (required when client is not provided)
@@ -94,9 +95,16 @@ export interface IOpenAIProviderOptions {
    * Point this at ANY OpenAI-compatible endpoint — this provider is a protocol
    * client, not an OpenAI-vendor lock:
    *
-   * - AI gateways: Vercel AI Gateway, LiteLLM, OpenRouter, …
-   * - Hosted compatibles: Azure OpenAI, Groq, Together, …
+   * - Self-hosted gateways such as LiteLLM, which serve other vendors' models
+   * - Hosted compatibles: Azure OpenAI, Together, …
    * - Local/self-hosted: vLLM, Ollama, LM Studio, …
+   *
+   * A service with a provider of its own is reached through that provider, which also knows what
+   * the service charges.
+   *
+   * Pointed at any endpoint other than OpenAI's, this provider is a plain protocol client: the
+   * cost of a call is unknown, and the vendor's list prices, effort table and vendor-default
+   * answers do not apply.
    *
    * Setting `baseURL` switches the default {@link apiSurface} to
    * `'chat-completions'` for broad endpoint compatibility (official OpenAI calls
@@ -107,10 +115,10 @@ export interface IOpenAIProviderOptions {
    *
    * @example
    * ```ts
-   * // Vercel AI Gateway with a non-OpenAI model slug
+   * // A gateway serving a non-OpenAI model slug
    * new OpenAIProvider({
-   *   apiKey: process.env.AI_GATEWAY_API_KEY,
-   *   baseURL: 'https://ai-gateway.vercel.sh/v1',
+   *   apiKey: process.env.GATEWAY_API_KEY,
+   *   baseURL: 'https://gateway.example.com/v1',
    *   defaultModel: 'anthropic/claude-sonnet-4-5',
    * });
    * ```
@@ -191,7 +199,7 @@ export interface IOpenAIProviderOptions {
    * options). Copied at construction; an empty object is the same as omitting it. Fields the
    * provider manages and non-JSON values are rejected, and it cannot be used with an executor.
    */
-  readonly extraBody?: TOpenAIExtraBody;
+  readonly extraBody?: TOpenAICompatibleExtraBody;
 
   /**
    * Hosted web search on OpenAI's own Responses API: `{ webSearch: true }` adds a `web_search` tool

@@ -10,7 +10,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import {
+  createScriptedManagedProvider,
+  createScriptedProvider,
+} from '@robota-sdk/agent-core/testing';
 
 import { createNodeHostSettingsSource } from '../../../config/node-host-settings-source.js';
 import { checkSettingsDocument } from '../settings-check.js';
@@ -65,13 +68,7 @@ afterEach(() => {
 describe('managed provider profiles', () => {
   it('accepts inferred heterogeneous and mixed definition arrays', () => {
     const step = createScriptedProvider([{ text: 'ok' }]).provider;
-    const managed: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed',
-      version: 'test',
-      run: vi.fn(),
-      validateConfig: () => true,
-    };
+    const managed = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const heterogeneous = [
       { type: 'first', createProvider: () => ({ ...step, first: true }) },
       { type: 'second', createProvider: () => ({ ...step, second: true }) },
@@ -96,13 +93,7 @@ describe('managed provider profiles', () => {
   });
 
   it('uses the same settings and definition registry for a managed provider', () => {
-    const provider: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'managed',
-      version: 'test',
-      run: vi.fn(),
-      validateConfig: () => true,
-    };
+    const provider = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const definition: IProviderDefinition<IManagedRunProvider> = {
       type: 'managed',
       createProvider: () => provider,

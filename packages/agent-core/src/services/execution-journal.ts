@@ -11,6 +11,7 @@ import type { TManagedToolBatch } from '../interfaces/managed-provider';
 import type { IToolSchema } from '../interfaces/tool-schema';
 import type { IChatOptions } from '../interfaces/provider';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
+import { ExecutionRefusedError } from '../utils/execution-refused-error';
 import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
 import { isUniversalValueEqual } from '../utils/universal-value-equal';
 import { assertRawJournalPolicyRecords } from './execution-batch-policy';
@@ -28,6 +29,12 @@ export async function appendExecutionRecord(
   try {
     await journal.append(structuredClone(record));
   } catch (error) {
+    // Only the records that announce a boundary can be refused; elsewhere a refusal is a failed write.
+    if (
+      error instanceof ExecutionRefusedError &&
+      (record.kind === 'model-request' || record.kind === 'tool-effect-start')
+    )
+      throw error;
     throw new ExecutionJournalError(record, error);
   }
 }

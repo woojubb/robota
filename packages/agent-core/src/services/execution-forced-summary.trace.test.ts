@@ -40,12 +40,15 @@ describe('forced-summary provider lifecycle', () => {
     const completion = events.find((event) => event.name === PROVIDER_CALL_EVENTS.COMPLETED)!.data;
     expect(completion).toMatchObject({
       disposition: 'invoked',
-      usageProvenance: 'complete',
-      promptTokens: 20,
-      completionTokens: 5,
-      totalTokens: 25,
-      cacheReadTokens: 10,
-      cacheWriteTokens: 4,
+      source: { kind: 'summary', round: 3 },
+      usage: {
+        provenance: 'complete',
+        promptTokens: 20,
+        completionTokens: 5,
+        totalTokens: 25,
+        cacheReadTokens: 10,
+        cacheWriteTokens: 4,
+      },
     });
     expect(addAssistantMessage).toHaveBeenCalledWith(
       'private summary',
@@ -80,7 +83,7 @@ describe('forced-summary provider lifecycle', () => {
       { warn: vi.fn() } as never,
     );
     const completion = events.find((event) => event.name === PROVIDER_CALL_EVENTS.COMPLETED)!.data;
-    expect(completion['providerRequestId']).toBe('req_forced_1');
+    expect(completion['requestId']).toBe('req_forced_1');
   });
   it('keeps a committed summary as the answer when only announcing it fails', async () => {
     const addAssistantMessage = vi.fn();
@@ -150,10 +153,15 @@ describe('forced-summary provider lifecycle', () => {
 
       const completions = events.filter((event) => event.name === PROVIDER_CALL_EVENTS.COMPLETED);
       expect(completions).toHaveLength(1);
-      expect(completions[0]!.data).toMatchObject({ round: 3, outcome });
+      expect(completions[0]!.data).toMatchObject({
+        source: { kind: 'summary', round: 3 },
+        outcome,
+      });
       expect(completions[0]!.data).toMatchObject({
         disposition: 'invoked',
-        usageProvenance: 'absent',
+        usage: { provenance: 'absent' },
+        // A call that did not succeed states no cost; one that did has no price registered here.
+        cost: { status: 'unknown', reason: outcome === 'success' ? 'no-rate' : 'not-reported' },
         providerId: 'private-provider',
         modelId: 'private-model',
       });

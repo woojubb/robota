@@ -103,7 +103,7 @@ describe('withTailBreakpoint', () => {
 });
 
 describe('Anthropic request breakpoints', () => {
-  let mockClient: { messages: { create: ReturnType<typeof vi.fn> } };
+  let mockClient: { baseURL: string; messages: { create: ReturnType<typeof vi.fn> } };
 
   const conversation: TUniversalMessage[] = [
     {
@@ -146,12 +146,15 @@ describe('Anthropic request breakpoints', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockClient = { messages: { create: vi.fn().mockImplementation(async () => endedStream()) } };
+    mockClient = {
+      baseURL: 'https://api.anthropic.com',
+      messages: { create: vi.fn().mockImplementation(async () => endedStream()) },
+    };
   });
 
   it('marks the end of the system prompt and the end of the history, and nothing else', async () => {
     const provider = new AnthropicProvider({ client: mockClient as unknown as Anthropic });
-    await provider.chat(conversation, { model: 'claude-test' });
+    await provider.chat(conversation, { model: 'claude-sonnet-4-6' });
 
     const params = mockClient.messages.create.mock.calls[0]?.[0];
     expect(params.system).toEqual([{ type: 'text', text: 'You are helpful', cache_control: MARK }]);
@@ -165,11 +168,11 @@ describe('Anthropic request breakpoints', () => {
   it('shows the model the same text with and without the markers', async () => {
     const vendor = new AnthropicProvider({ client: mockClient as unknown as Anthropic });
     const gateway = new AnthropicProvider({
-      client: mockClient as unknown as Anthropic,
+      client: { ...mockClient, baseURL: 'https://gateway.example.test' } as unknown as Anthropic,
       baseURL: 'https://gateway.example.test',
     });
-    await vendor.chat(conversation, { model: 'claude-test' });
-    await gateway.chat(conversation, { model: 'claude-test' });
+    await vendor.chat(conversation, { model: 'claude-sonnet-4-6' });
+    await gateway.chat(conversation, { model: 'claude-sonnet-4-6' });
 
     const strip = (params: unknown): unknown =>
       JSON.parse(JSON.stringify(params).replace(/,"cache_control":\{"type":"ephemeral"\}/g, ''));
@@ -198,10 +201,10 @@ describe('Anthropic request breakpoints', () => {
 
   it('sends no marker to a configured gateway', async () => {
     const provider = new AnthropicProvider({
-      client: mockClient as unknown as Anthropic,
+      client: { ...mockClient, baseURL: 'https://gateway.example.test' } as unknown as Anthropic,
       baseURL: 'https://gateway.example.test',
     });
-    await provider.chat(conversation, { model: 'claude-test' });
+    await provider.chat(conversation, { model: 'claude-sonnet-4-6' });
 
     const params = mockClient.messages.create.mock.calls[0]?.[0];
     expect(params.system).toBe('You are helpful');
@@ -210,8 +213,8 @@ describe('Anthropic request breakpoints', () => {
 
   it('moves the tail marker forward with the history and keeps the system block the same', async () => {
     const provider = new AnthropicProvider({ client: mockClient as unknown as Anthropic });
-    await provider.chat(conversation.slice(0, 2), { model: 'claude-test' });
-    await provider.chat(conversation, { model: 'claude-test' });
+    await provider.chat(conversation.slice(0, 2), { model: 'claude-sonnet-4-6' });
+    await provider.chat(conversation, { model: 'claude-sonnet-4-6' });
 
     const [first, second] = mockClient.messages.create.mock.calls.map((call) => call[0]);
     expect(first.system).toEqual(second.system);
@@ -236,7 +239,7 @@ describe('Anthropic request breakpoints', () => {
         { id: '0', role: 'system', content: '   ', state: 'complete', timestamp: new Date() },
         conversation[1]!,
       ],
-      { model: 'claude-test' },
+      { model: 'claude-sonnet-4-6' },
     );
 
     const params = mockClient.messages.create.mock.calls[0]?.[0];

@@ -1,4 +1,8 @@
-import type { IToolAppView, TUniversalMessagePart } from '@robota-sdk/agent-core';
+import type {
+  IToolAppView,
+  TProviderCallObservation,
+  TUniversalMessagePart,
+} from '@robota-sdk/agent-core';
 import type { IPathProtectionPolicy } from '@robota-sdk/agent-core';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { ICapabilityDescriptor } from '../capabilities/types.js';
@@ -231,6 +235,8 @@ export interface ICreateSessionOptions {
     /** The source's view of the result, for a surface that can host one; never model context. */
     view?: IToolAppView;
   }) => void;
+  /** Callback when a provider call settles with its cost final; see `ISessionOptions.onProviderCall`. */
+  onProviderCall?: (observation: TProviderCallObservation) => void;
   /** Callback when context is compacted */
   onCompact?: (summary: string) => void;
   /** Callback with structured compaction metadata */

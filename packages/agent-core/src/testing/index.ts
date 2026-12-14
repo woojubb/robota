@@ -8,6 +8,22 @@
 export { createScriptedProvider } from './scripted-provider.js';
 export type { IScriptedProvider, TScriptedTurn } from './scripted-provider.js';
 
+export {
+  createScriptedManagedProvider,
+  managedFinalReply,
+  managedToolFrame,
+  managedTurnInput,
+} from './scripted-managed-provider.js';
+export type {
+  IScriptedManagedProvider,
+  IScriptedManagedProviderOptions,
+  TManagedStep,
+  TManagedViolation,
+} from './scripted-managed-provider.js';
+export { createManagedRunHarness } from './managed-run-harness.js';
+export { MANAGED_PROVIDER_CONFORMANCE } from './managed-provider-conformance.js';
+export type { IManagedConformanceCase } from './managed-provider-conformance.js';
+
 export { createRecordingProvider, createReplayProvider } from './cassette-provider.js';
 export type {
   ICassette,

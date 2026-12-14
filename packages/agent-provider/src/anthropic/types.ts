@@ -1,5 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
-import type { IExecutor, TProviderOptionValueBase } from '@robota-sdk/agent-core';
+import type { IExecutor, TProviderOptionValueBase, TStatedModels } from '@robota-sdk/agent-core';
 
 /**
  * Valid provider option value types
@@ -12,6 +12,7 @@ export type TAnthropicProviderOptionValue =
   | null
   | Anthropic
   | IExecutor
+  | TStatedModels
   | TProviderOptionValueBase
   | TAnthropicProviderOptionValue[]
   | { [key: string]: TAnthropicProviderOptionValue };
@@ -55,10 +56,16 @@ export interface IAnthropicProviderOptions {
    * API base URL (default: Anthropic's official endpoint).
    * Point this at any Anthropic-Messages-API-compatible endpoint — e.g. a
    * proxy/gateway that speaks the Messages protocol. For OpenAI-protocol
-   * gateways (Vercel AI Gateway, LiteLLM, OpenRouter) use the OpenAI provider's
-   * `baseURL` with a gateway model slug instead.
+   * gateways use the service's own provider, or the OpenAI provider's
+   * `baseURL` with a gateway model slug, instead.
    */
   baseURL?: string;
+
+  /**
+   * Limits and prices stated for models, by model ID. A stated member wins over the vendor's table, and a
+   * model the table does not list can be used without `maxTokens` once its `maxOutput` is stated here.
+   */
+  models?: TStatedModels;
 
   /**
    * Anthropic client instance (optional: will be created from apiKey if not provided)

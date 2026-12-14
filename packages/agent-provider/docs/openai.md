@@ -3,9 +3,12 @@
 OpenAI provider for the Robota SDK, built on the official `openai` SDK. `OpenAIProvider` implements
 the `@robota-sdk/agent-core` provider contract, so a `ConversationAgent` agent can run on OpenAI models with
 streaming and tool calling. It is a protocol client rather than a vendor lock: set `baseURL` and the
-same provider talks to any OpenAI-compatible endpoint (AI gateways such as Vercel AI Gateway,
-LiteLLM or OpenRouter, Azure OpenAI, vLLM, Ollama, LM Studio), with model ids passed through
-verbatim.
+same provider talks to any OpenAI-compatible endpoint (a self-hosted gateway such as LiteLLM, Azure
+OpenAI, vLLM, Ollama, LM Studio), with model ids passed through verbatim. A service that has a provider
+of its own, such as OpenRouter, Groq or the Vercel AI Gateway, is reached through that provider, which
+also reads what the service charges. Pointed at any other endpoint, the `openai` provider is a plain
+protocol client: the cost is unknown, and the vendor's list prices, effort table and vendor-default
+answers do not apply.
 
 ## Installation
 
@@ -42,8 +45,8 @@ import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
 // An OpenAI-protocol gateway serving a non-OpenAI model
 const provider = new OpenAIProvider({
-  apiKey: process.env.AI_GATEWAY_API_KEY,
-  baseURL: 'https://ai-gateway.vercel.sh/v1',
+  apiKey: process.env.GATEWAY_API_KEY,
+  baseURL: 'https://gateway.example.com/v1',
 });
 // then: defaultModel: { provider: 'openai', model: 'anthropic/claude-sonnet-4-5' }
 // (a gateway model slug, passed through to the gateway as written)
@@ -178,7 +181,7 @@ required; the constructor throws otherwise.
 | `timeout`                   | `number`                                   | Request timeout in milliseconds.                                                                                |
 | `strictTools`               | `boolean`                                  | Closes tool object schemas and requests OpenAI strict function calling (see above).                             |
 | `parallelToolCalls`         | `boolean`                                  | Captured native parallel function-call generation policy; omitted by default and incompatible with executors.   |
-| `extraBody`                 | `TOpenAIExtraBody`                         | JSON fields merged into every request body; provider-managed fields are rejected (see above).                   |
+| `extraBody`                 | `TOpenAICompatibleExtraBody`               | JSON fields merged into every request body; provider-managed fields are rejected (see above).                   |
 | `responseFormat`            | `'text' \| 'json_object' \| 'json_schema'` | Response format; `'json_schema'` uses `jsonSchema`.                                                             |
 | `jsonSchema`                | `IOpenAIJsonSchemaDefinition`              | Schema for Structured Outputs when `responseFormat` is `'json_schema'`.                                         |
 | `reasoning`                 | `IOpenAIResponsesReasoningOptions`         | Responses API reasoning controls (`effort`, `summary`).                                                         |

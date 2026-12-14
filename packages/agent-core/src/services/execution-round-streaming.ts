@@ -5,11 +5,13 @@ import { callProviderWithCache } from './execution-round-provider';
 import { resolveToolChoiceForRound } from './execution-service-helpers';
 import { isAbortFailure } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id';
+import { buildProviderCallObservation } from './provider-call-observation';
 import type { IProviderCallSettlement } from './provider-call-usage';
 import { resolveProviderCallTraceContext } from './execution-trace-context';
 import { PROVIDER_CALL_EVENTS, PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
 import { moveModelRoute, openModelRoute, routeModel, routeProvider } from './execution-model-route';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
+import { ExecutionRefusedError } from '../utils/execution-refused-error';
 import type { IExecutionRoundCheckpoint } from '../interfaces/execution-journal';
 
 import type { IAssembledProviderRequest } from './execution-round-provider';
@@ -116,7 +118,7 @@ export async function callRoundProviderWithEvents(
     disposition: 'preflight-refused',
   };
   let settlement: IProviderCallSettlement | undefined;
-  let journalFailure: ExecutionJournalError | undefined;
+  let journalFailure: ExecutionJournalError | ExecutionRefusedError | undefined;
   let outcome: 'success' | 'failure' | 'interrupted' = 'failure';
   let assembled: IAssembledProviderRequest | undefined;
   const announceRequest = (request: IAssembledProviderRequest): void => {
@@ -294,7 +296,10 @@ export async function callRoundProviderWithEvents(
     outcome = 'success';
     return response;
   } catch (providerError) {
-    if (providerError instanceof ExecutionJournalError) {
+    if (
+      providerError instanceof ExecutionJournalError ||
+      providerError instanceof ExecutionRefusedError
+    ) {
       journalFailure = providerError;
       conversationStore.discardPending();
       throw providerError;
@@ -342,40 +347,29 @@ export async function callRoundProviderWithEvents(
     });
     return null;
   } finally {
-    const usage = settlement?.usage ?? { provenance: 'absent' as const };
     // A single content-free lifecycle observation per attempted provider round. This is emitted
     // even when the provider fails or the turn is interrupted; it contains no request/response.
     observeExecutionCleanup(() => {
-      fullContext.onExecutionEvent?.(PROVIDER_CALL_EVENTS.COMPLETED, {
-        executionId,
-        conversationId: fullContext.conversationId,
-        round: currentRound,
-        startedAt: new Date(dispatch.startedAtMs ?? startedAtMs).toISOString(),
-        endedAt: new Date(Math.max(Date.now(), dispatch.startedAtMs ?? startedAtMs)).toISOString(),
-        outcome,
-        callId,
-        disposition: dispatch.disposition,
-        ...(dispatch.disposition === 'invoked' && {
-          providerId: routeProvider(route, resolved),
-          ...(dispatch.model !== undefined && { modelId: dispatch.model }),
-          ...(settlement?.providerRequestId !== undefined && {
-            providerRequestId: settlement.providerRequestId,
+      fullContext.onExecutionEvent?.(
+        PROVIDER_CALL_EVENTS.COMPLETED,
+        { ...buildProviderCallObservation({
+          callId,
+          executionId,
+          ...(fullContext.conversationId !== undefined && {
+            conversationId: fullContext.conversationId,
           }),
-        }),
-        usageProvenance: usage.provenance,
-        ...('promptTokens' in usage &&
-          usage.promptTokens !== undefined && {
-            promptTokens: usage.promptTokens,
-            completionTokens: usage.completionTokens,
-            totalTokens: usage.totalTokens,
-            ...(usage.billedCostUsd !== undefined && { billedCostUsd: usage.billedCostUsd }),
-            ...(usage.estimatedCostUsd !== undefined && { estimatedCostUsd: usage.estimatedCostUsd }),
-            ...(usage.cacheReadTokens !== undefined && { cacheReadTokens: usage.cacheReadTokens }),
-            ...(usage.cacheWriteTokens !== undefined && {
-              cacheWriteTokens: usage.cacheWriteTokens,
-            }),
+          source: { kind: 'round', round: currentRound },
+          startedAtMs: dispatch.startedAtMs ?? startedAtMs,
+          endedAtMs: Date.now(),
+          outcome,
+          disposition: dispatch.disposition,
+          ...(dispatch.disposition === 'invoked' && {
+            providerId: routeProvider(route, resolved),
+            ...(dispatch.model !== undefined && { modelId: dispatch.model }),
           }),
-      } as TExecutionEventData);
+          ...(settlement !== undefined && { settlement }),
+        }) },
+      );
     }, journalFailure);
   }
 }

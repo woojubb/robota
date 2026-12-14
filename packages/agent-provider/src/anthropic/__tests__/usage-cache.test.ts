@@ -27,7 +27,7 @@ function streamOf(
   onYield?: (index: number) => void,
 ): AsyncIterable<Record<string, unknown>> {
   const events: Array<Record<string, unknown>> = [
-    { type: 'message_start', message: { usage: start, model: 'claude-test' } },
+    { type: 'message_start', message: { usage: start, model: 'claude-sonnet-4-6' } },
     { type: 'content_block_start', index: 0, content_block: { type: 'text' } },
     { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'hello' } },
     { type: 'content_block_stop', index: 0 },
@@ -106,7 +106,7 @@ describe('Anthropic non-streaming response usage', () => {
     type: 'message',
     role: 'assistant',
     content: [{ type: 'text', text: 'hi' }],
-    model: 'claude-test',
+    model: 'claude-sonnet-4-6',
     stop_reason: 'end_turn',
     stop_sequence: null,
     usage,
@@ -163,7 +163,7 @@ describe('Anthropic streamed response usage', () => {
         cache_creation_input_tokens: 60,
       }),
     );
-    const result = await provider.chat(userMessage, { model: 'claude-test' });
+    const result = await provider.chat(userMessage, { model: 'claude-sonnet-4-6' });
 
     expect(result.metadata).toMatchObject({
       inputTokens: 1000,
@@ -183,7 +183,7 @@ describe('Anthropic streamed response usage', () => {
 
   it('records no cache read when the stream reported none', async () => {
     mockClient.messages.create.mockResolvedValue(streamOf({ input_tokens: 40, output_tokens: 0 }));
-    const result = await provider.chat(userMessage, { model: 'claude-test' });
+    const result = await provider.chat(userMessage, { model: 'claude-sonnet-4-6' });
 
     expect(result.metadata).toMatchObject({ inputTokens: 40, outputTokens: 50 });
     expect(result.metadata).not.toHaveProperty('cacheReadTokens');
@@ -193,7 +193,7 @@ describe('Anthropic streamed response usage', () => {
     mockClient.messages.create.mockResolvedValue(
       streamOf({ input_tokens: 0, output_tokens: 0 }, { input_tokens: 1019, output_tokens: 4 }),
     );
-    const result = await provider.chat(userMessage, { model: 'claude-test' });
+    const result = await provider.chat(userMessage, { model: 'claude-sonnet-4-6' });
 
     expect(result.metadata).toMatchObject({
       inputTokens: 1019,
@@ -211,7 +211,7 @@ describe('Anthropic streamed response usage', () => {
     mockClient.messages.create.mockResolvedValue(
       streamOf({ input_tokens: 500, output_tokens: 0, cache_read_input_tokens: 300 }),
     );
-    const result = await provider.chat(userMessage, { model: 'claude-test' });
+    const result = await provider.chat(userMessage, { model: 'claude-sonnet-4-6' });
 
     expect(result.metadata).toMatchObject({
       inputTokens: 800,
@@ -227,7 +227,7 @@ describe('Anthropic streamed response usage', () => {
         { output_tokens: 5, cache_read_input_tokens: 900, cache_creation_input_tokens: null },
       ),
     );
-    const result = await provider.chat(userMessage, { model: 'claude-test' });
+    const result = await provider.chat(userMessage, { model: 'claude-sonnet-4-6' });
 
     expect(result.metadata).toMatchObject({
       inputTokens: 1000,
@@ -253,7 +253,7 @@ describe('Anthropic streamed response usage', () => {
       ),
     );
     const result = await provider.chat(userMessage, {
-      model: 'claude-test',
+      model: 'claude-sonnet-4-6',
       signal: controller.signal,
     });
 

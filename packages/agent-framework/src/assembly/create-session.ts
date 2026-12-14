@@ -320,6 +320,7 @@ export async function createSession(
     onThinkingDelta: options.onThinkingDelta,
     onContextUpdate: options.onContextUpdate,
     onToolExecution: options.onToolExecution,
+    ...(options.onProviderCall !== undefined ? { onProviderCall: options.onProviderCall } : {}),
     promptForApproval: options.promptForApproval,
     onCompact: options.onCompact,
     onCompactEvent: options.onCompactEvent,

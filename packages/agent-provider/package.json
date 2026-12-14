@@ -94,6 +94,39 @@
         "default": "./dist/deepseek/index.cjs"
       }
     },
+    "./openrouter": {
+      "source": "./src/openrouter/index.ts",
+      "import": {
+        "types": "./dist/openrouter/index.d.ts",
+        "default": "./dist/openrouter/index.js"
+      },
+      "require": {
+        "types": "./dist/openrouter/index.d.cts",
+        "default": "./dist/openrouter/index.cjs"
+      }
+    },
+    "./groq": {
+      "source": "./src/groq/index.ts",
+      "import": {
+        "types": "./dist/groq/index.d.ts",
+        "default": "./dist/groq/index.js"
+      },
+      "require": {
+        "types": "./dist/groq/index.d.cts",
+        "default": "./dist/groq/index.cjs"
+      }
+    },
+    "./vercel-ai-gateway": {
+      "source": "./src/vercel-ai-gateway/index.ts",
+      "import": {
+        "types": "./dist/vercel-ai-gateway/index.d.ts",
+        "default": "./dist/vercel-ai-gateway/index.js"
+      },
+      "require": {
+        "types": "./dist/vercel-ai-gateway/index.d.cts",
+        "default": "./dist/vercel-ai-gateway/index.cjs"
+      }
+    },
     "./qwen": {
       "source": "./src/qwen/index.ts",
       "import": {

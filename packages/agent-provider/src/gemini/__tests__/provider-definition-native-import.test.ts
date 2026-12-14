@@ -2,14 +2,14 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
-it('loads the provider definition first in native ESM with verified capability metadata', () => {
+it('loads the provider definition first in native ESM with capability metadata that names the model source', () => {
   const definitionUrl = new URL('../provider-definition.ts', import.meta.url).href;
   const tableUrl = new URL('../capability-table.ts', import.meta.url).href;
   const code = `
     const definition = await import(${JSON.stringify(definitionUrl)});
     const table = await import(${JSON.stringify(tableUrl)});
-    if (table.GEMINI_CAPABILITY_TABLE.verifiedAt !== definition.GEMINI_MODEL_LAST_VERIFIED_AT ||
-        table.GEMINI_CAPABILITY_TABLE.sourceUrl !== definition.GEMINI_MODEL_SOURCE_URL) {
+    const catalog = definition.createGeminiProviderDefinition().modelCatalog;
+    if (table.GEMINI_CAPABILITY_TABLE.sourceUrl !== catalog.sourceUrl) {
       throw new Error('Gemini capability metadata drifted');
     }
   `;

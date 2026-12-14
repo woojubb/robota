@@ -20,9 +20,9 @@ the system's text editor). Paste your key after the `=` of its line, for example
 save. The agent reads the file each time it starts; a variable already exported in your shell wins.
 
 A model gateway that speaks the OpenAI API works the same way: give its address and the gateway's
-model id, for example `configure --type openai --base-url https://ai-gateway.vercel.sh/v1 --model
-deepseek/deepseek-v4.1-flash --api-key-env AI_GATEWAY_API_KEY`, or `--type openrouter` with
-`OPENROUTER_API_KEY`.
+model id, for example `configure --type vercel-ai-gateway --model deepseek/deepseek-v4.1-flash --api-key-env
+AI_GATEWAY_API_KEY`, or `--type openrouter` with `OPENROUTER_API_KEY`. Other gateways that speak the
+OpenAI API take `--type openai --base-url <url>`.
 
 `start` prints a loopback URL and an access code. Open the URL, type the code, and you are in. It also
 prints an HTTP API address and the bearer for scripts.

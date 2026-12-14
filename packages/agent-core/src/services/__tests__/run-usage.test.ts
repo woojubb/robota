@@ -147,12 +147,14 @@ describe('prompt-cache reads reach the committed reply and the provider-call eve
       });
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
       expect(completed?.data).toMatchObject({
-        usageProvenance: 'complete',
-        promptTokens: 1000,
-        completionTokens: 20,
-        totalTokens: 1020,
-        cacheReadTokens: 800,
-        cacheWriteTokens: 150,
+        usage: {
+          provenance: 'complete',
+          promptTokens: 1000,
+          completionTokens: 20,
+          totalTokens: 1020,
+          cacheReadTokens: 800,
+          cacheWriteTokens: 150,
+        },
       });
     } finally {
       await agent.destroy();
@@ -174,8 +176,8 @@ describe('prompt-cache reads reach the committed reply and the provider-call eve
         'cacheReadTokens',
       );
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
-      expect(completed?.data).not.toHaveProperty('cacheReadTokens');
-      expect(completed?.data).not.toHaveProperty('cacheWriteTokens');
+      expect(completed?.data['usage']).not.toHaveProperty('cacheReadTokens');
+      expect(completed?.data['usage']).not.toHaveProperty('cacheWriteTokens');
     } finally {
       await agent.destroy();
     }
@@ -326,6 +328,52 @@ describe('a committed reply’s usage feeds the context estimate as input plus o
       expect(estimateContextTokensFromMessages(throughToolRound).providerTokens).toBe(5100);
       expect(estimateContextTokensFromMessages(history).providerTokens).toBe(5250);
       expect(history.at(-1)?.metadata?.['usageProvenance']).toBe('partial');
+    } finally {
+      await agent.destroy();
+    }
+  });
+});
+
+describe('a total that disagrees with its parts is partial on every path', () => {
+  it('marks the provider-call event and the committed message partial', async () => {
+    const { agent, events, onExecutionEvent } = build([
+      {
+        text: 'answer',
+        usage: { promptTokens: 100, completionTokens: 10, totalTokens: 999 },
+        provenance: 'complete',
+      },
+    ]);
+    try {
+      await agent.run('question', { onExecutionEvent });
+
+      const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
+      expect(completed?.data['usage']).toEqual({ provenance: 'partial' });
+      expect(assistants(agent).at(-1)?.metadata?.['usageProvenance']).toBe('partial');
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it('marks cache parts larger than the prompt partial on both', async () => {
+    const { agent, events, onExecutionEvent } = build([
+      {
+        text: 'answer',
+        usage: {
+          promptTokens: 100,
+          completionTokens: 10,
+          totalTokens: 110,
+          cacheReadTokens: 80,
+          cacheWriteTokens: 40,
+        },
+        provenance: 'complete',
+      },
+    ]);
+    try {
+      await agent.run('question', { onExecutionEvent });
+
+      const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
+      expect(completed?.data['usage']).toEqual({ provenance: 'partial' });
+      expect(assistants(agent).at(-1)?.metadata?.['usageProvenance']).toBe('partial');
     } finally {
       await agent.destroy();
     }

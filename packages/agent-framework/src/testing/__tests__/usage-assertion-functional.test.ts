@@ -1,7 +1,7 @@
 /**
  * Token-usage assertions through the functional harness.
  *
- * Drives a REAL InteractiveSession with a scripted provider that reports token usage, then asserts
+ * Drives a REAL InteractiveSession with a scripted provider that reports attested token usage, then asserts
  * the per-source usage breakdown and a budget — the mechanism that turns wrong/excessive token usage
  * into a failing test.
  */
@@ -25,8 +25,14 @@ describe('Token-usage assertions via the scripted-session harness', () => {
     async () => {
       harness = scriptedSession({
         turns: [
-          { text: 'first answer', usage: { inputTokens: 100, outputTokens: 40 } },
-          { text: 'second answer', usage: { inputTokens: 60, outputTokens: 20 } },
+          {
+            text: 'first answer',
+            usage: { inputTokens: 100, outputTokens: 40, provenance: 'complete' },
+          },
+          {
+            text: 'second answer',
+            usage: { inputTokens: 60, outputTokens: 20, provenance: 'complete' },
+          },
         ],
       });
 
