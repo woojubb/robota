@@ -7,6 +7,7 @@ import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 
 import { createAgentRuntime, createSessionRunFn, runEval } from '../src/index.js';
 import { createTestFrameworkHost } from '../src/testing/framework-host.js';
+import { pricedTurnUsd } from './outcome-cost.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -98,7 +99,7 @@ try {
         success: report.passed,
         toolSteps: result.toolSummaries.length,
         elapsedMs: performance.now() - start,
-        costUsd: result.usage?.costStatus !== 'unknown' ? (result.usage?.costUsd ?? null) : null,
+        costUsd: pricedTurnUsd(result.usage),
       });
     }
   }

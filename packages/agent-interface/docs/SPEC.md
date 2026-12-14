@@ -77,7 +77,7 @@ A canonical usage observation may also carry an optional prompt-execution root i
 only the prompt call through its first terminal callback, not final turn settlement — that
 first-callback outcome may later differ from the observation's turn outcome. Related child-span
 entries (provider-call, tool-body) carry the same root linkage and timing. A provider-call child may
-also carry only the usage the adapter stated, for a cost estimate. No entry ever carries prompt,
+also carry the usage the adapter stated and what that call cost. No entry ever carries prompt,
 response, tool, user, or session content.
 
 A bounded live prompt-trace projection exposes only this execution evidence, plus correlation IDs
@@ -111,10 +111,11 @@ how it relates to the types here.
 
 ### Error Taxonomy
 
-This subpath declares no error type and throws nothing. `IUsageSnapshot.costStatus` distinguishes
-`unknown` / `estimated` / `exact`, which is a statement about **confidence in a measurement**, not a
-failure — local price-table calculations are estimates even for an exact model ID, while an unpriced
-model yields `unknown` and no `costUsd`.
+This subpath declares no error type and throws nothing. A cost's `status` (`billed`, `estimated`,
+`unknown`) is a statement about **confidence in a measurement**, not a failure: `billed` is a charge
+the provider stated, `estimated` includes a list-price calculation, and `unknown` means nothing could
+be priced. A total that left a part out carries how many parts it left out beside its status, so
+a partial sum never reads as a complete one.
 
 ## `command` — commands
 

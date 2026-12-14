@@ -3,6 +3,8 @@
  * callers (e.g. a CLI command) own writing to stdout.
  */
 
+import { formatUsageCost } from './usage-cost.js';
+
 import type { IAggregateReport, ISessionTimingReport, ITimingInterval } from './types.js';
 import type { IUsageBySourceReport } from './usage.js';
 
@@ -10,11 +12,6 @@ function fmtTokens(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return `${n}`;
-}
-
-/** `~` marks an estimate or incomplete aggregate, never an invoice amount. */
-function fmtCost(usd: number, exact: boolean): string {
-  return `${exact ? '' : '~'}$${usd.toFixed(4)}`;
 }
 
 /**
@@ -28,14 +25,14 @@ export function formatUsageReport(report: IUsageBySourceReport): string {
   lines.push(
     `  total ${fmtTokens(report.totalTokens)} (prompt ${fmtTokens(report.promptTokens)} · completion ${fmtTokens(report.completionTokens)})`,
   );
-  lines.push(`  cost ${fmtCost(report.costUsd, report.costExact)}`);
+  lines.push(`  cost ${formatUsageCost(report.cost)}`);
   if (report.bySource.length === 0) {
     lines.push('  (no usage recorded)');
   } else {
     lines.push('  by source (most tokens first):');
     for (const s of report.bySource) {
       lines.push(
-        `    ${s.label.padEnd(24)} ${String(s.percentage).padStart(5)}%  ${fmtTokens(s.totalTokens).padStart(7)}  ${fmtCost(s.costUsd, s.costExact).padStart(10)}  (${s.turns} turn${s.turns === 1 ? '' : 's'})`,
+        `    ${s.label.padEnd(24)} ${String(s.percentage).padStart(5)}%  ${fmtTokens(s.totalTokens).padStart(7)}  ${formatUsageCost(s.cost)}  (${s.turns} turn${s.turns === 1 ? '' : 's'})`,
       );
     }
     if (report.topConsumer) {

@@ -7,6 +7,7 @@ import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { createWorkspaceMemoryStore, InteractiveSession, runEval } from '../src/index.js';
 import { createTrustedProjectStateFixture } from '../src/testing/trusted-project-state-fixture.js';
 import { createTestFrameworkHost } from '../src/testing/framework-host.js';
+import { pricedTurnUsd } from './outcome-cost.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -139,25 +140,19 @@ try {
           success: false,
           elapsedMs: firstElapsedMs,
           toolSteps: firstResult.toolSummaries.length,
-          costUsd:
-            firstResult.usage?.costStatus !== 'unknown'
-              ? (firstResult.usage?.costUsd ?? null)
-              : null,
+          costUsd: pricedTurnUsd(firstResult.usage),
         },
         {
           outcome: 'source-corrected',
           success: true,
           elapsedMs: secondElapsedMs,
           toolSteps: result.toolSummaries.length,
-          costUsd: result.usage?.costStatus !== 'unknown' ? (result.usage?.costUsd ?? null) : null,
+          costUsd: pricedTurnUsd(result.usage),
         },
       ],
       costPerSuccess:
-        firstResult.usage?.costUsd !== undefined &&
-        result.usage?.costUsd !== undefined &&
-        firstResult.usage.costStatus !== 'unknown' &&
-        result.usage.costStatus !== 'unknown'
-          ? firstResult.usage.costUsd + result.usage.costUsd
+        pricedTurnUsd(firstResult.usage) !== null && pricedTurnUsd(result.usage) !== null
+          ? pricedTurnUsd(firstResult.usage)! + pricedTurnUsd(result.usage)!
           : null,
       passed: report.passed,
       falseDonePassed: falseDone.passed,

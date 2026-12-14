@@ -41,8 +41,10 @@ function usageEntry(
       contextUsedTokens: total,
       contextMaxTokens: 200_000,
       contextUsedPercentage: 0,
-      costStatus: opts.costUsd !== undefined ? 'exact' : 'unknown',
-      ...(opts.costUsd !== undefined ? { costUsd: opts.costUsd } : {}),
+      cost:
+        opts.costUsd !== undefined
+          ? { status: 'estimated', amountMicroUsd: Math.round(opts.costUsd * 1_000_000) }
+          : { status: 'unknown', unpriced: 1 },
       ...(opts.source ? { source: opts.source } : {}),
     },
   };
@@ -60,7 +62,7 @@ function spanEntry(op: string, durationMs: number): IHistoryEntry<ISpanEntry> {
 }
 
 describe('cost-by-source + span timeline', () => {
-  it('sums exact per-turn cost per source and across the session', () => {
+  it('folds each turn cost per source and across the session', () => {
     const worker: IUsageSource = { scope: 'subagent', id: 'w1', label: 'worker 1' };
     const report = summarizeUsageBySource({
       id: 'sess-cost',
@@ -71,23 +73,22 @@ describe('cost-by-source + span timeline', () => {
       ],
     });
 
-    expect(report.costUsd).toBeCloseTo(0.035, 6);
-    expect(report.costExact).toBe(false);
+    expect(report.cost).toEqual({ status: 'estimated', amountMicroUsd: 35_000 });
     const main = report.bySource.find((s) => s.label === 'main thread');
     const w1 = report.bySource.find((s) => s.label === 'worker 1');
-    expect(main?.costUsd).toBeCloseTo(0.03, 6);
-    expect(w1?.costUsd).toBeCloseTo(0.005, 6);
+    expect(main?.cost).toEqual({ status: 'estimated', amountMicroUsd: 30_000 });
+    expect(w1?.cost).toEqual({ status: 'estimated', amountMicroUsd: 5_000 });
   });
 
-  it('marks the aggregate inexact and contributes 0 when a turn is unpriced', () => {
+  it('sums the priced turns and counts the one that is unpriced', () => {
     const report = summarizeUsageBySource({
       id: 'sess-unpriced',
       history: [usageEntry(100, { costUsd: 0.01 }), usageEntry(200) /* unpriced */],
     });
 
-    expect(report.costUsd).toBeCloseTo(0.01, 6);
-    expect(report.costExact).toBe(false);
-    expect(report.bySource[0]?.costExact).toBe(false);
+    const folded = { status: 'estimated', amountMicroUsd: 10_000, unpriced: 1 };
+    expect(report.cost).toEqual(folded);
+    expect(report.bySource[0]?.cost).toEqual(folded);
   });
 
   it('groups sub-turn spans under their owning turn (the turn whose usage-summary follows them)', () => {
@@ -130,7 +131,7 @@ describe('analytics stays a pure read-model (no cap enforcement)', () => {
       id: 'sess-huge',
       history: [usageEntry(1_000_000, { costUsd: 9_999.99 })],
     });
-    expect(report.costUsd).toBeCloseTo(9_999.99, 2);
+    expect(report.cost).toEqual({ status: 'estimated', amountMicroUsd: 9_999_990_000 });
   });
 
   it('the reducer source imports no runtime plugin and enforces no budget (placement)', () => {

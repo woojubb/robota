@@ -326,7 +326,7 @@ describe('MessageList rendering', () => {
           contextUsedTokens: 150,
           contextMaxTokens: 1000,
           contextUsedPercentage: 15,
-          costStatus: 'unknown',
+          cost: { status: 'unknown', unpriced: 1 },
         },
       },
     ];
@@ -356,7 +356,7 @@ describe('MessageList rendering', () => {
           completionTokens: 50,
           totalTokens: 150,
           contextUsedTokens: 150,
-          costStatus: 'unknown',
+          cost: { status: 'unknown', unpriced: 1 },
         },
       },
     ];
@@ -381,8 +381,7 @@ describe('MessageList rendering', () => {
           completionTokens: 400,
           totalTokens: 3400,
           contextUsedTokens: 0,
-          costStatus: 'estimated',
-          costUsd: 0.05,
+          cost: { status: 'estimated', amountMicroUsd: 50_000 },
           source: { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' },
         },
       },

@@ -3,6 +3,8 @@
 // ── Usage and run-trace contracts ───
 export type {
   IUsageSource,
+  TUsageCost,
+  TUsageCallUsage,
   IUsageSnapshot,
   ISpanEntry,
   IUsageSourceTotals,

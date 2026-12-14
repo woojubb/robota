@@ -25,8 +25,8 @@ lifecycle/persistence (`agent-session`) and from any CLI shell.
 - For an explicit OTLP usage export, this package only projects normalized, de-duplicated stored
   observations and root-validated provider calls into separate content-free aggregate snapshots,
   emitting Gauges rather than additive Sums so repeating an export cannot claim new usage or add
-  call totals to turn totals. Provider-reported charges retain their billed provenance, while
-  list-price estimates, unknown costs, and unknown token splits stay distinguishable. Network delivery belongs to the CLI, never to this
+  call totals to turn totals. Provider-reported charges stay billed, while
+  list-price estimates, unknown costs, and unknown token splits stay distinguishable, and a total that left a part unpriced says how many. Network delivery belongs to the CLI, never to this
   pure package.
 - A request a session made beside its turns (a title, advice, a permission verdict, a compaction) is
   recorded in the one record shape every call has: an observation naming the route that answered, with a

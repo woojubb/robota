@@ -5,6 +5,7 @@ import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createOtelTracing, createStructuralIdGenerator } from '../index.js';
+import { projectTraceChild } from '../projection.js';
 
 import type { TOtelProjectionMode } from '../index.js';
 import type { SpanContext } from '@opentelemetry/api';
@@ -42,7 +43,12 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function tracedRun(mode: TOtelProjectionMode, options: { fail?: boolean; ids?: boolean; observe?: boolean; billedCostUsd?: number } = {}) {
+async function tracedRun(mode: TOtelProjectionMode, options: {
+    fail?: boolean;
+    ids?: boolean;
+    observe?: boolean;
+    cost?: { status: 'billed' | 'estimated'; amountMicroUsd: number };
+  } = {}) {
   const exporter = new InMemorySpanExporter();
   const idGenerator = createStructuralIdGenerator();
   const provider = new TracerProvider({
@@ -58,9 +64,7 @@ async function tracedRun(mode: TOtelProjectionMode, options: { fail?: boolean; i
       usage: {
         inputTokens: 12,
         outputTokens: 3,
-        ...(options.billedCostUsd !== undefined && {
-          cost: { status: 'billed' as const, amountMicroUsd: Math.round(options.billedCostUsd * 1_000_000) },
-        }),
+        ...(options.cost !== undefined && { cost: options.cost }),
       },
     },
     { text: 'done' },
@@ -124,12 +128,48 @@ describe('createOtelTracing', () => {
   });
 
   it('records the charge a billed call settled with', async () => {
-    const { spans } = await tracedRun('agent', { billedCostUsd: 0.0012 });
+    const { spans } = await tracedRun('agent', { cost: { status: 'billed', amountMicroUsd: 1_200 } });
     const [billed] = byName(spans, 'agent.provider_call');
     expect(billed?.attributes).toMatchObject({
       'agent.provider.cost.usd.billed': 0.0012,
-      'agent.cost.provenance': 'provider-reported',
+      'agent.cost.status': 'billed',
     });
+  });
+
+  it.each([
+    [{ status: 'billed', amountMicroUsd: 1_200 }],
+    [{ status: 'estimated', amountMicroUsd: 340 }],
+    [undefined],
+  ] as const)('gives a live span the cost attributes its stored entry gets (%j)', async (cost) => {
+    const { spans } = await tracedRun('agent', cost === undefined ? {} : { cost });
+    const [live] = byName(spans, 'agent.provider_call');
+    const stored = projectTraceChild(
+      {
+        kind: 'provider',
+        trace: {
+          traceId: '1234567890abcdef1234567890abcdef',
+          parentSpanId: '1234567890abcdef',
+          spanId: 'abcdef1234567890',
+          startedAt: '2026-10-17T00:00:00.100Z',
+          endedAt: '2026-10-17T00:00:01.300Z',
+          outcome: 'success',
+          round: 1,
+          disposition: 'invoked',
+          cost: cost === undefined ? { status: 'unknown', unpriced: 1 } : cost,
+        },
+      },
+      '1234567890abcdef1234567890abcdef',
+      '1234567890abcdef',
+      'agent',
+    );
+    const costOf = (attributes: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(attributes).filter(
+          ([key]) => key.startsWith('agent.provider.cost.') || key.startsWith('agent.cost.'),
+        ),
+      );
+    expect(costOf(live?.attributes ?? {})).toEqual(costOf(stored.attributes));
+    expect(Object.keys(costOf(stored.attributes))).toContain('agent.cost.status');
   });
 
   it('records no charge for a call that settled without one', async () => {

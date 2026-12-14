@@ -26,7 +26,7 @@ import {
 import { createStdioAdapter } from '@robota-sdk/agent-mcp/node';
 import { ReplayProvider } from '@robota-sdk/agent-provider-replay';
 
-import { summarizeTrials, type IOutcomeTrial } from './outcome-report.js';
+import { pricedTurnUsd, summarizeTrials, type IOutcomeTrial } from './outcome-report.js';
 import { assertStaleState, type IStateObservation } from './outcome-state.js';
 import { NodeFileSystem, createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
@@ -236,7 +236,7 @@ try {
         throw new Error('Plugin outcome gate returned the wrong verdict');
       trials.push({
         success: report.passed,
-        costUsd: result.usage?.costStatus !== 'unknown' ? (result.usage?.costUsd ?? null) : null,
+        costUsd: pricedTurnUsd(result.usage),
       });
       console.log(
         JSON.stringify({
@@ -251,7 +251,7 @@ try {
           replay: true,
           pairedIds,
           elapsedMs: performance.now() - start,
-          costUsd: result.usage?.costStatus !== 'unknown' ? (result.usage?.costUsd ?? null) : null,
+          costUsd: pricedTurnUsd(result.usage),
           stale,
           passed: report.passed,
           effects: observed.effects,

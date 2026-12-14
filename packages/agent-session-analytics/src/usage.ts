@@ -7,11 +7,14 @@
  * and asserted by the testing framework (budget gates). Pure: no I/O, no process concerns.
  */
 
-import type { IHistoryEntry } from '@robota-sdk/agent-core';
+import { costPart, sumCosts } from './usage-cost.js';
+import { usageSnapshot } from './personal-usage-decode.js';
+
+import type { IHistoryEntry, TUniversalValue } from '@robota-sdk/agent-core';
 import type {
   ISpanEntry,
-  IUsageSnapshot,
   IUsageSource,
+  TUsageCost,
   IUsageSourceTotals,
   IRunTraceSpan,
   IRunTraceTurn,
@@ -49,12 +52,6 @@ function sourceLabel(source: IUsageSource): string {
   return source.label ?? (source.id ? `${source.scope} ${source.id}` : source.scope);
 }
 
-function isUsageSummaryEntry(entry: IHistoryEntry): entry is IHistoryEntry<IUsageSnapshot> {
-  return (
-    entry.type === USAGE_SUMMARY_ENTRY_TYPE && typeof entry.data === 'object' && entry.data !== null
-  );
-}
-
 function isSpanEntry(entry: IHistoryEntry): entry is IHistoryEntry<ISpanEntry> {
   if (entry.type !== SPAN_ENTRY_TYPE || typeof entry.data !== 'object' || entry.data === null) {
     return false;
@@ -77,9 +74,10 @@ function roundPercentage(part: number, whole: number): number {
  * the per-operation span timeline.
  *
  * Token/cost: usage snapshots with no `source` are attributed to the main thread; sources are grouped
- * by `<scope>:<id>` and sorted by total tokens descending with the top consumer surfaced. Cost sums
- * each turn's known `IUsageSnapshot.costUsd` (unpriced turns contribute 0). Historical `exact`
- * snapshots were local price-table estimates, so they cannot certify billed cost.
+ * by `<scope>:<id>` and sorted by total tokens descending with the top consumer surfaced. A snapshot is
+ * read through the one decoder, so a malformed cost is an unknown one; a source's and the session's
+ * cost fold each turn's cost, so the total carries how many calls, and stored turns without a valid
+ * cost, were unpriced.
  *
  * Timeline: history is a chronological timeline where each turn ends with its `usage-summary` entry,
  * so the `span` entries that appear before a given usage-summary are the sub-turn spans of THAT turn.
@@ -94,8 +92,8 @@ export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySour
   let sessionPrompt = 0;
   let sessionCompletion = 0;
   let sessionTotal = 0;
-  let sessionCost = 0;
-  let sessionCostExact = true;
+  const sessionCosts: TUsageCost[] = [];
+  const costsByKey = new Map<string, TUsageCost[]>();
 
   const timeline: IRunTraceTurn[] = [];
   let pendingSpans: IRunTraceSpan[] = [];
@@ -118,24 +116,21 @@ export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySour
       pendingSpans.push({ spanId: span.spanId, op: span.op, durationMs: span.durationMs });
       continue;
     }
-    if (!isUsageSummaryEntry(entry)) continue;
-
-    const snapshot = entry.data as IUsageSnapshot;
+    if (entry.type !== USAGE_SUMMARY_ENTRY_TYPE) continue;
+    const snapshot = usageSnapshot(entry.data as TUniversalValue);
+    if (snapshot === undefined) continue;
     const source = snapshot.source ?? MAIN_THREAD_SOURCE;
     const key = sourceKey(source);
     const prompt = snapshot.promptTokens ?? 0;
     const completion = snapshot.completionTokens ?? 0;
     const total = snapshot.totalTokens;
-    // Historical `exact` labels were local price-table estimates, not billed values. Preserve the
-    // amount while keeping the aggregate's exactness claim false.
-    const turnCost = snapshot.costUsd ?? 0;
-    const turnPriced = false;
+    const turnCost = costPart(snapshot.cost);
 
     sessionPrompt += prompt;
     sessionCompletion += completion;
     sessionTotal += total;
-    sessionCost += turnCost;
-    if (!turnPriced) sessionCostExact = false;
+    sessionCosts.push(turnCost);
+    costsByKey.set(key, [...(costsByKey.get(key) ?? []), turnCost]);
 
     const existing = totalsByKey.get(key);
     if (existing) {
@@ -143,8 +138,6 @@ export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySour
       existing.completionTokens += completion;
       existing.totalTokens += total;
       existing.turns += 1;
-      existing.costUsd += turnCost;
-      if (!turnPriced) existing.costExact = false;
     } else {
       totalsByKey.set(key, {
         key,
@@ -155,8 +148,7 @@ export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySour
         totalTokens: total,
         turns: 1,
         percentage: 0,
-        costUsd: turnCost,
-        costExact: turnPriced,
+        cost: { status: 'unknown' },
       });
     }
 
@@ -168,7 +160,11 @@ export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySour
   flushTurn(MAIN_THREAD_SOURCE);
 
   const bySource = [...totalsByKey.values()]
-    .map((totals) => ({ ...totals, percentage: roundPercentage(totals.totalTokens, sessionTotal) }))
+    .map((totals) => ({
+      ...totals,
+      percentage: roundPercentage(totals.totalTokens, sessionTotal),
+      cost: sumCosts(costsByKey.get(totals.key) ?? []),
+    }))
     .sort((left, right) => right.totalTokens - left.totalTokens);
 
   return {
@@ -176,8 +172,7 @@ export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySour
     totalTokens: sessionTotal,
     promptTokens: sessionPrompt,
     completionTokens: sessionCompletion,
-    costUsd: sessionCost,
-    costExact: sessionCostExact,
+    cost: sumCosts(sessionCosts),
     bySource,
     ...(bySource[0] ? { topConsumer: bySource[0] } : {}),
     timeline,

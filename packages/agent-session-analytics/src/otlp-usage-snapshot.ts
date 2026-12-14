@@ -1,5 +1,6 @@
 import { createOtlpPromptRootTraces } from './otlp-prompt-root-traces.js';
 import { normalizeRecord } from './personal-usage-decode.js';
+import { costPart } from './usage-cost.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
@@ -38,11 +39,12 @@ export function createOtlpUsageSnapshot(
       if (usage.promptTokens === undefined || usage.completionTokens === undefined) {
         unknownTokenSplitObservations += 1;
       }
-      if (usage.costStatus === 'unknown' || usage.costUsd === undefined) {
+      const cost = costPart(usage.cost);
+      if (cost.status === 'unknown') {
         unknownCostObservations += 1;
       } else {
-        knownCost += usage.costUsd;
-        if (usage.costStatus === 'estimated') estimatedCostObservations += 1;
+        knownCost += cost.amountMicroUsd / 1_000_000;
+        if (cost.status === 'estimated') estimatedCostObservations += 1;
       }
     }
   }

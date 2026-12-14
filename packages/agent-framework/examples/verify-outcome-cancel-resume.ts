@@ -7,6 +7,7 @@ import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { createAgentRuntime, runEval, type InteractiveSession } from '../src/index.js';
 import { createNodeHostSessionStore } from '../src/node.js';
 import { createTestFrameworkHost } from '../src/testing/framework-host.js';
+import { pricedTurnUsd } from './outcome-cost.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -110,28 +111,19 @@ try {
           success: false,
           elapsedMs: firstElapsedMs,
           toolSteps: interrupted.toolSummaries.length,
-          costUsd:
-            interrupted.usage?.costStatus !== 'unknown'
-              ? (interrupted.usage?.costUsd ?? null)
-              : null,
+          costUsd: pricedTurnUsd(interrupted.usage),
         },
         {
           outcome: 'resumed',
           success: true,
           elapsedMs: resumedElapsedMs,
           toolSteps: resumedResult.toolSummaries.length,
-          costUsd:
-            resumedResult.usage?.costStatus !== 'unknown'
-              ? (resumedResult.usage?.costUsd ?? null)
-              : null,
+          costUsd: pricedTurnUsd(resumedResult.usage),
         },
       ],
       costPerSuccess:
-        interrupted.usage?.costUsd !== undefined &&
-        resumedResult.usage?.costUsd !== undefined &&
-        interrupted.usage.costStatus !== 'unknown' &&
-        resumedResult.usage.costStatus !== 'unknown'
-          ? interrupted.usage.costUsd + resumedResult.usage.costUsd
+        pricedTurnUsd(interrupted.usage) !== null && pricedTurnUsd(resumedResult.usage) !== null
+          ? pricedTurnUsd(interrupted.usage)! + pricedTurnUsd(resumedResult.usage)!
           : null,
       interruptedPassed: report.passed,
       resumedOutcome: true,

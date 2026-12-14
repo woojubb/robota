@@ -28,7 +28,7 @@ function usageEntry(total: number, source?: IUsageSource): IHistoryEntry<IUsageS
       contextUsedTokens: total,
       contextMaxTokens: 200_000,
       contextUsedPercentage: 0,
-      costStatus: 'exact',
+      cost: { status: 'estimated', amountMicroUsd: 1_000 },
       ...(source ? { source } : {}),
     },
   };

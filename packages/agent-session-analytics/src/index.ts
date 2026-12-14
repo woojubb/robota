@@ -23,6 +23,7 @@ export { createOtlpUsageSnapshot } from './otlp-usage-snapshot.js';
 export { createOtlpPromptRootTraces } from './otlp-prompt-root-traces.js';
 export { createOtlpPromptEvents } from './otlp-prompt-events.js';
 export { formatPersonalUsageReport } from './personal-usage-format.js';
+export { formatMicroUsd, formatUsageCost } from './usage-cost.js';
 export type { IPersonalUsageSnapshot } from './personal-usage.js';
 export type {
   IPersonalUsageReport,
