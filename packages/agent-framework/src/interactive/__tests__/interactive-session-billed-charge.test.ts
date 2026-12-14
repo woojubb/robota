@@ -84,25 +84,31 @@ describe('InteractiveSession billed charges', () => {
 
       expect(requests.mock.calls).toEqual([[true], [false]]);
 
+      // A turn whose priced calls were all billed is recorded billed; one without a charge is an
+      // unpriced part, not a figure.
+      const turnCost =
+        turnCharge === undefined
+          ? { status: 'unknown' as const, unpriced: 1 }
+          : { status: 'billed' as const, amountMicroUsd: 125_000 };
       const usage = session.getSessionUsage();
-      expect(usage[0]?.costUsd).toBe(turnCharge);
       expect(usage).toEqual([
+        expect.objectContaining({ completionTokens: 3, cost: turnCost }),
         expect.objectContaining({
           completionTokens: 3,
-          costStatus: turnCharge === undefined ? 'unknown' : 'estimated',
-        }),
-        expect.objectContaining({
-          completionTokens: 3,
-          costUsd: 0.25,
+          cost: { status: 'billed', amountMicroUsd: 250_000 },
           source: { scope: 'tool', id: 'session-title', label: 'Session title' },
         }),
       ]);
       const history = session.getFullHistory();
       const report = summarizeUsageBySource({ id: 'fixture-session', history });
-      expect(report.costUsd).toBe(0.25 + (turnCharge ?? 0));
+      expect(report.cost).toEqual(
+        turnCharge === undefined
+          ? { status: 'billed', amountMicroUsd: 250_000, unpriced: 1 }
+          : { status: 'billed', amountMicroUsd: 375_000 },
+      );
       const recordedCost = {
-        estimatedCostUsd: null,
-        ...(turnCharge !== undefined && { billedCostUsd: turnCharge }),
+        usage: { provenance: 'complete', promptTokens: 2, completionTokens: 3, totalTokens: 5 },
+        cost: turnCost,
       };
       const calls = history.filter((entry) => entry.type === 'provider-call-trace');
       expect(calls).toEqual([
@@ -121,9 +127,6 @@ describe('InteractiveSession billed charges', () => {
       );
       const batch = enqueue.mock.calls[0]?.[0];
       expect(JSON.stringify(batch)).not.toMatch(/A private first prompt|Hello|fixture-session/);
-      if (turnCharge === undefined) {
-        expect(batch?.children[0]).not.toHaveProperty('trace.billedCostUsd');
-      }
     } finally {
       await session.shutdown();
       rmSync(cwd, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-import { isTokenCount } from '@robota-sdk/agent-core';
+import { readCallUsage, readCostTotal } from '@robota-sdk/agent-core';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
@@ -207,57 +207,41 @@ function enrichProviderSpan(
     return span;
   }
   metrics.invoked += 1;
-  const provenance = data['usageProvenance'];
-  if (provenance === 'partial') {
-    usageCoverage.partial += 1;
-    metrics.unknownCost += 1;
-    return span;
+  // Usage and cost are read through core's readers: a claim that does not hold is partial usage, and
+  // a malformed cost is an unknown one, never a number. The attributes match the live span's.
+  const usage = readCallUsage(data['usage']);
+  const cost = readCostTotal(data['cost']);
+  const attrs: IOtlpSpan['attributes'][number][] = [...span.attributes];
+  const claimedComplete = isRecord(data['usage']) && data['usage']['provenance'] === 'complete';
+  if (usage.provenance === 'partial') {
+    // A stored `complete` that does not hold is invalid evidence, not partial usage.
+    if (claimedComplete) usageCoverage.invalid += 1;
+    else usageCoverage.partial += 1;
   }
-  if (provenance === 'absent' || provenance === undefined) {
-    usageCoverage.absent += 1;
-    metrics.unknownCost += 1;
-    return span;
+  if (usage.provenance === 'absent') usageCoverage.absent += 1;
+  if (usage.provenance === 'complete') {
+    metrics.completeUsage += 1;
+    metrics.inputTokens += usage.promptTokens;
+    metrics.outputTokens += usage.completionTokens;
+    attrs.push(
+      { key: 'agent.provider.usage.input_tokens', value: { intValue: String(usage.promptTokens) } },
+      { key: 'agent.provider.usage.output_tokens', value: { intValue: String(usage.completionTokens) } },
+    );
   }
-  const input = data['promptTokens'];
-  const output = data['completionTokens'];
-  const total = data['totalTokens'];
-  if (
-    provenance !== 'complete' || !isTokenCount(input) || !isTokenCount(output) ||
-    !Number.isSafeInteger(input + output) || total !== input + output
-  ) {
-    usageCoverage.invalid += 1;
-    metrics.unknownCost += 1;
-    return span;
-  }
-  metrics.completeUsage += 1;
-  metrics.inputTokens += input;
-  metrics.outputTokens += output;
-  const attrs: IOtlpSpan['attributes'][number][] = [
-    ...span.attributes,
-    { key: 'agent.provider.usage.input_tokens', value: { intValue: String(input) } },
-    { key: 'agent.provider.usage.output_tokens', value: { intValue: String(output) } },
-  ];
-  const billed = data['billedCostUsd'];
-  if (billed !== undefined) {
-    if (typeof billed === 'number' && Number.isFinite(billed) && billed >= 0) {
-      metrics.billedCostUsd += billed;
-      metrics.billedCalls += 1;
-      attrs.push(
-        { key: 'agent.provider.cost.usd.billed', value: { doubleValue: billed } },
-        { key: 'agent.cost.provenance', value: { stringValue: 'provider-reported' } },
-      );
-    } else {
-      metrics.unknownCost += 1;
-    }
-    return { ...span, attributes: attrs };
-  }
-  const estimated = data['estimatedCostUsd'];
-  if (typeof estimated !== 'number' || !Number.isFinite(estimated) || estimated < 0) {
+  if (cost.status === 'unknown') {
     metrics.unknownCost += 1;
   } else {
-    metrics.estimatedCostUsd += estimated;
-    attrs.push({ key: 'agent.provider.cost.usd.estimated', value: { doubleValue: estimated } });
+    const usd = cost.amountMicroUsd / 1_000_000;
+    if (cost.status === 'billed') {
+      metrics.billedCostUsd += usd;
+      metrics.billedCalls += 1;
+      attrs.push({ key: 'agent.provider.cost.usd.billed', value: { doubleValue: usd } });
+    } else {
+      metrics.estimatedCostUsd += usd;
+      attrs.push({ key: 'agent.provider.cost.usd.estimated', value: { doubleValue: usd } });
+    }
   }
+  if (data['cost'] !== undefined) attrs.push({ key: 'agent.cost.status', value: { stringValue: cost.status } });
   return { ...span, attributes: attrs };
 }
 
@@ -382,9 +366,7 @@ export function createOtlpPromptRootTraces(
     if (child.kind === 'provider' && isRecord(child.data) &&
       (child.data['disposition'] === 'cache-hit' || child.data['disposition'] === 'preflight-refused')) {
       providerUsage.nonInvoked += 1;
-      if (child.data['promptTokens'] !== undefined || child.data['completionTokens'] !== undefined ||
-        child.data['totalTokens'] !== undefined || child.data['usageProvenance'] === 'complete' ||
-        child.data['billedCostUsd'] !== undefined) {
+      if (child.data['usage'] !== undefined || child.data['cost'] !== undefined) {
         providerUsage.invalid += 1;
       }
       continue;

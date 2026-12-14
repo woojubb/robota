@@ -16,10 +16,11 @@ A surface that shows the cost of a turn reads an `IUsageSnapshot`:
 import type { IUsageSnapshot } from '@robota-sdk/agent-interface/analytics';
 
 function formatUsage(usage: IUsageSnapshot): string {
+  const { cost: total } = usage;
   const cost =
-    usage.costUsd === undefined
+    total.status === 'unknown'
       ? 'cost unknown'
-      : `${usage.costStatus === 'estimated' ? '~' : ''}$${usage.costUsd.toFixed(4)}`;
+      : `${total.status === 'estimated' ? '~' : ''}$${(total.amountMicroUsd / 1_000_000).toFixed(4)}`;
   const context =
     usage.contextUsedPercentage === undefined
       ? `${usage.contextUsedTokens} tokens of context`
@@ -31,14 +32,16 @@ function formatUsage(usage: IUsageSnapshot): string {
 `contextMaxTokens` and `contextUsedPercentage` are present together and absent when the session had no
 known context window; a surface then shows `contextUsedTokens` alone.
 
-`costStatus` states confidence in the number, not success or failure: an unpriced model is
-`unknown` and has no `costUsd`, and a cost computed from a local price table is `estimated`.
+A cost's `status` states confidence in the number, not success or failure: an unpriced model is
+`unknown` and has no amount, a cost computed from a local price table is `estimated`, and a charge
+the provider stated is `billed`. The amount is an integer number of micro-USD, and `unpriced` counts
+the parts a total left out.
 
 ## What it defines
 
 | Family                     | Main types                                                                                                                                                                                  |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Per-turn usage             | `IUsageSnapshot`, `IUsageSource`, `IUsageObservation`, `IUsageModelShare`, `TUsageSurface`                                                                                                  |
+| Per-turn usage             | `IUsageSnapshot`, `IUsageSource`, `IUsageObservation`, `IUsageModelShare`, `TUsageSurface`, `TUsageCost`, `TUsageCallUsage`                                                                 |
 | Per-session report         | `IUsageBySourceReport`, `IUsageSourceTotals`, `IRunTraceTurn`, `IRunTraceSpan`, `ISpanEntry`                                                                                                |
 | Live prompt trace          | `ILivePromptTraceBatch`, `ILivePromptTimingTotals`, `ILivePromptDurationTotal`, `ILivePromptQueueSummary`, `IProviderCallTraceEntry`, `IToolBodyTraceEntry`, `IToolPermissionDecisionEntry` |
 | Opt-in live content        | `ILivePromptContentPolicy`, `ILivePromptContentBatch`, `ILivePromptContentItem`, `ILivePromptContentToolRef`, `TLivePromptContentKind`, `TLivePromptContentOmitted`                         |

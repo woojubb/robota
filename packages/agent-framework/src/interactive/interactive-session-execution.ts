@@ -7,8 +7,6 @@
 import {
   foldCalls,
   isAbortFailure,
-  isMintedSpanId,
-  providerCallSpanId,
   randomId,
   SPAN_EVENTS,
   PROVIDER_FALLBACK_EVENTS,
@@ -34,7 +32,6 @@ import type {
   TEventListener,
 } from '@robota-sdk/agent-core';
 import type {
-  IProviderCallTraceEntry,
   IUsageSource,
   ISpanEntry,
 } from '@robota-sdk/agent-interface/analytics';
@@ -140,9 +137,8 @@ export function createUsageSummaryEntry(usage: IUsageSnapshot): IHistoryEntry<IU
  * Build a usage-summary entry attributed to a non-main source (a subagent /
  * background task) so the parent session log can report token usage per source. Context fields are
  * not meaningful for a child run and are left at 0; the usage reducer only reads the token totals.
- * Cost is NOT derived here (no model id is in scope for the child run), so `costStatus: 'unknown'`
- * and `costUsd` is omitted — honoring the invariant "costUsd present iff costStatus !==
- * 'unknown'" (the `kind: 'exact'` still reflects exact TOKENS).
+ * Cost is NOT derived here (no model id is in scope for the child run), so it is unknown and counts
+ * as one unpriced part (the `kind: 'exact'` still reflects exact TOKENS).
  */
 export function createSourceUsageSummaryEntry(
   totals: ITokenUsage,
@@ -155,7 +151,7 @@ export function createSourceUsageSummaryEntry(
     promptTokens: totals.promptTokens,
     completionTokens: totals.completionTokens,
     contextUsedTokens: 0,
-    costStatus: 'unknown',
+    cost: { status: 'unknown', unpriced: 1 },
     source,
   });
 }
@@ -342,8 +338,8 @@ export function collectSpanEntries(
 
 /**
  * The turn's usage as its provider calls reported it: tokens and cost fold from the observations,
- * keyed by call ID. The turn is `exact` when every counted call had complete usage. Its cost is
- * stated only when no call is unpriced, since a total that left a call out would understate spend.
+ * keyed by call ID. The turn is `exact` when every counted call had complete usage. Its cost is the
+ * fold of its calls' costs: the sum of the priced calls, with how many calls could not be priced.
  */
 function extractTurnUsage(
   contextState: IContextWindowState,
@@ -351,11 +347,6 @@ function extractTurnUsage(
 ): IUsageSnapshot | undefined {
   const totals = foldCalls(providerCalls);
   if (totals.calls === totals.usageUnknown) return undefined;
-  const { cost } = totals;
-  const costUsd =
-    cost.status !== 'unknown' && cost.unpriced === undefined
-      ? cost.amountMicroUsd / 1_000_000
-      : undefined;
   return {
     kind: totals.usageUnknown === 0 ? 'exact' : 'estimated',
     scope: 'turn',
@@ -368,58 +359,7 @@ function extractTurnUsage(
         contextMaxTokens: contextState.maxTokens,
         contextUsedPercentage: contextState.usedPercentage,
       }),
-    costStatus: costUsd !== undefined ? 'estimated' : 'unknown',
-    ...(costUsd !== undefined ? { costUsd } : {}),
-  };
-}
-
-/**
- * The flat history entry for a timed provider call under the turn's prompt root, or undefined when
- * the call has no span of its own: a side call has no round, a managed request no interval, and a
- * call ID that does not yield a minted span ID has no span a provider could have been told about.
- * The request ID is live-projection only and is not part of the persisted entry.
- */
-export function toProviderCallTraceEntry(
-  call: TProviderCallObservation,
-  root: { readonly traceId: string; readonly spanId: string },
-): { readonly data: IProviderCallTraceEntry; readonly requestId?: string } | undefined {
-  if (call.kind !== 'call' || call.source.kind === 'side') return undefined;
-  const spanId = providerCallSpanId(call.callId);
-  if (!isMintedSpanId(spanId)) return undefined;
-  const invoked = call.disposition === 'invoked' ? call : undefined;
-  const { usage, cost } = invoked ?? {};
-  const complete = usage?.provenance === 'complete' ? usage : undefined;
-  const cacheRead = complete?.cacheReadTokens;
-  const cacheWrite = complete?.cacheWriteTokens;
-  return {
-    data: {
-      traceId: root.traceId,
-      parentSpanId: root.spanId,
-      spanId,
-      startedAt: call.startedAt,
-      endedAt: call.endedAt,
-      outcome: call.outcome,
-      round: call.source.round,
-      callId: call.callId,
-      disposition: call.disposition,
-      ...(invoked && { providerId: invoked.providerId }),
-      ...(invoked?.modelId !== undefined && { modelId: invoked.modelId }),
-      ...(usage && { usageProvenance: usage.provenance }),
-      ...(complete && {
-        promptTokens: complete.promptTokens,
-        completionTokens: complete.completionTokens,
-        totalTokens: complete.totalTokens,
-        ...(cost?.status === 'billed'
-          ? { billedCostUsd: cost.amountMicroUsd / 1_000_000, estimatedCostUsd: null }
-          : {
-              estimatedCostUsd:
-                cost?.status === 'estimated' ? cost.amountMicroUsd / 1_000_000 : null,
-            }),
-        ...(cacheRead !== undefined && { cacheReadTokens: cacheRead }),
-        ...(cacheWrite !== undefined && { cacheWriteTokens: cacheWrite }),
-      }),
-    },
-    ...(invoked?.requestId !== undefined && { requestId: invoked.requestId }),
+    cost: totals.cost,
   };
 }
 

@@ -115,7 +115,7 @@ describe('runEval — metric is a pure fn over the full IExecutionResult; runner
       contextUsedTokens: 15,
       contextMaxTokens: 1000,
       contextUsedPercentage: 1.5,
-      costStatus: 'unknown',
+      cost: { status: 'unknown', unpriced: 1 },
     };
     const wrote: IToolSummary = { name: 'Write', args: '{}' };
 

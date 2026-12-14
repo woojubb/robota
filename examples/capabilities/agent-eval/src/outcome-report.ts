@@ -1,3 +1,20 @@
+/** A turn's cost in USD when every call of it was priced; null otherwise, so unknown pricing never reads as zero. */
+export function pricedTurnUsd(
+  usage:
+    | {
+        readonly cost: {
+          readonly status: string;
+          readonly amountMicroUsd?: number;
+          readonly unpriced?: number;
+        };
+      }
+    | undefined,
+): number | null {
+  const cost = usage?.cost;
+  if (cost === undefined || cost.status === 'unknown' || cost.unpriced !== undefined) return null;
+  return (cost.amountMicroUsd ?? 0) / 1_000_000;
+}
+
 /** Consumer-owned trial aggregation. Unknown pricing must not become zero cost. */
 export interface IOutcomeTrial {
   readonly success: boolean;

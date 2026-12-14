@@ -12,18 +12,17 @@ Aggregating, exporting and delivering spans and metrics belong to the host's Ope
 
 - The projection carries only what the batch carries. A trace batch is content-free, and so is its
   projection: no prompt, completion, tool argument or tool result can appear in a span or metric.
-  A charge the provider stated as billed retains its billed provenance on the call span.
+  A call's cost keeps its status word (billed, estimated or unknown) on the call span, with its amount when it has one.
 - Span identity is Robota's identity. Every span keeps the trace and span ID Robota minted and sent in
   `traceparent`, and every child's parent is the prompt root, so a recipient's spans join the trace.
   A host whose `TracerProvider` does not use the structural ID generator keeps the trace and parent
   but not the child span IDs, because the OpenTelemetry API cannot choose a span's ID.
-- A billed provider call carries the charge its adapter reported, read from the same observation every other consumer
-  reads; a call without an interval of its own (a managed request) or without a round has no span.
+- A provider call carries the cost its entry states, read through core's reader so a live span and a stored one say the same; a call without an interval of its own (a managed request) or without a round has no span.
 - The run observer records a span only for a run the host started tracing under a sampled span —
   never for an agent run nested inside it — and a failure to record
   never changes the run: the span is lost, never the provider call or tool result.
-- `agent` mode is the naming the CLI's OTLP export has always used; a host switching to this package
-  in that mode changes nothing a collector sees.
+- `agent` mode is the naming the CLI's OTLP export uses, so the CLI and a host in that mode name the
+  same facts the same way and one collector reads both.
 - In the GenAI modes a fact the GenAI conventions define uses the convention's name, and a fact they
   do not define keeps its `agent.*` name rather than being dropped or renamed into the `gen_ai`
   namespace.

@@ -230,41 +230,50 @@ describe('content-free OTLP prompt root trace projection', () => {
       type: 'provider-call-trace', data: {
         traceId: TRACE_ID, parentSpanId: SPAN_ID, spanId: 'abcdef1234567890',
         startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
-        outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
+        outcome: 'success', round: 1, disposition: 'invoked',
         providerId: 'secret-provider', modelId: 'priced-model', callId: 'secret-call',
-        promptTokens: 100, completionTokens: 50, totalTokens: 150, estimatedCostUsd: 0.00075,
+        usage: { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+        cost: { status: 'estimated', amountMicroUsd: 750 },
       },
     });
     const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');
     expect(result.callMetrics).toMatchObject({ invoked: 1, completeUsage: 1, inputTokens: 100, outputTokens: 50, estimatedCostUsd: 0.00075 });
     expect(spans(result)[1]?.attributes).toContainEqual({ key: 'agent.provider.usage.input_tokens', value: { intValue: '100' } });
     expect(spans(result)[1]?.attributes).toContainEqual({ key: 'agent.provider.cost.usd.estimated', value: { doubleValue: 0.00075 } });
+    expect(spans(result)[1]?.attributes).toContainEqual({ key: 'agent.cost.status', value: { stringValue: 'estimated' } });
     expect(JSON.stringify(result.payload)).not.toMatch(/secret|priced-model|callId|modelId|providerId/);
 
-    (session.history![1]!.data as Record<string, unknown>)['totalTokens'] = 999;
+    ((session.history![1]!.data as Record<string, unknown>)['usage'] as Record<string, unknown>)['totalTokens'] = 999;
     const invalid = createOtlpPromptRootTraces([session], 'test-version', 'agent');
     expect(invalid.coverage.providerUsage.invalid).toBe(1);
     expect(invalid.coverage.providerChildren.exported).toBe(1);
-    expect(spans(invalid)[1]?.attributes).toEqual([{ key: 'agent.provider.outcome', value: { stringValue: 'success' } }]);
+    expect(invalid.callMetrics.completeUsage).toBe(0);
+    expect(spans(invalid)[1]?.attributes.map(({ key }) => key)).not.toContain('agent.provider.usage.input_tokens');
   });
 
-  it.each([0, 0.125, -1, '2'])('projects billed amount %s without list-price fallback', (billedCostUsd) => {
+  it.each([
+    [{ status: 'billed', amountMicroUsd: 0 }, 0],
+    [{ status: 'billed', amountMicroUsd: 125_000 }, 0.125],
+    [{ status: 'billed', amountMicroUsd: -1 }, undefined],
+    [{ status: 'billed', amountMicroUsd: '2' }, undefined],
+  ])('projects billed cost %j without list-price fallback', (cost, billedUsd) => {
     const session = record('session', [root()]);
     session.history!.push({
       id: 'provider', timestamp: new Date('2026-09-24T00:01:00.000Z'), category: 'event',
       type: 'provider-call-trace', data: {
         traceId: TRACE_ID, parentSpanId: SPAN_ID, spanId: 'abcdef1234567890',
         startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
-        outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
-        modelId: 'gpt-4o', promptTokens: 100, completionTokens: 50, totalTokens: 150,
-        estimatedCostUsd: 0.00075, billedCostUsd,
+        outcome: 'success', round: 1, disposition: 'invoked',
+        modelId: 'gpt-4o',
+        usage: { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+        cost,
       },
     });
 
     const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');
-    const valid = billedCostUsd === 0 || billedCostUsd === 0.125;
+    const valid = billedUsd !== undefined;
     expect(result.callMetrics).toMatchObject({
-      billedCostUsd: valid ? billedCostUsd : 0,
+      billedCostUsd: billedUsd ?? 0,
       billedCalls: valid ? 1 : 0,
       unknownCost: valid ? 0 : 1,
       estimatedCostUsd: 0,
@@ -272,28 +281,33 @@ describe('content-free OTLP prompt root trace projection', () => {
     const attributes = spans(result)[1]?.attributes ?? [];
     expect(attributes.find(({ key }) => key === 'agent.provider.cost.usd.estimated')).toBeUndefined();
     expect(attributes.find(({ key }) => key === 'agent.provider.cost.usd.billed')?.value)
-      .toEqual(valid ? { doubleValue: billedCostUsd } : undefined);
-    expect(attributes.find(({ key }) => key === 'agent.cost.provenance')?.value)
-      .toEqual(valid ? { stringValue: 'provider-reported' } : undefined);
+      .toEqual(valid ? { doubleValue: billedUsd } : undefined);
+    expect(attributes.find(({ key }) => key === 'agent.cost.status')?.value)
+      .toEqual({ stringValue: valid ? 'billed' : 'unknown' });
   });
 
   it('exports the recorded cache-adjusted estimate and ignores an invalid amount', () => {
-    const expected = (100 * 2.5 + 800 * 0.25 + 100 * 3 + 100 * 10) / 1_000_000;
+    const expectedMicroUsd = 100 * 2.5 + 800 * 0.25 + 100 * 3 + 100 * 10;
+    const expected = expectedMicroUsd / 1_000_000;
     const session = record('session', [root()]);
     session.history!.push({
       id: 'provider', timestamp: new Date('2026-09-24T00:01:00.000Z'), category: 'event',
       type: 'provider-call-trace', data: {
         traceId: TRACE_ID, parentSpanId: SPAN_ID, spanId: 'abcdef1234567890',
         startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
-        outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
-        modelId: 'cached-model', promptTokens: 1000, completionTokens: 100, totalTokens: 1100,
-        cacheReadTokens: 800, cacheWriteTokens: 100, estimatedCostUsd: expected,
+        outcome: 'success', round: 1, disposition: 'invoked',
+        modelId: 'cached-model',
+        usage: {
+          provenance: 'complete', promptTokens: 1000, completionTokens: 100, totalTokens: 1100,
+          cacheReadTokens: 800, cacheWriteTokens: 100,
+        },
+        cost: { status: 'estimated', amountMicroUsd: expectedMicroUsd },
       },
     });
     const cached = createOtlpPromptRootTraces([session], 'test-version', 'agent');
     expect(cached.callMetrics.estimatedCostUsd).toBeCloseTo(expected, 10);
 
-    (session.history![1]!.data as Record<string, unknown>)['estimatedCostUsd'] = -1;
+    ((session.history![1]!.data as Record<string, unknown>)['cost'] as Record<string, unknown>)['amountMicroUsd'] = -1;
     const ignored = createOtlpPromptRootTraces([session], 'test-version', 'agent');
     expect(ignored.callMetrics).toMatchObject({ estimatedCostUsd: 0, unknownCost: 1 });
   });
@@ -303,13 +317,14 @@ describe('content-free OTLP prompt root trace projection', () => {
     const providerCall = {
       traceId: TRACE_ID, parentSpanId: SPAN_ID,
       startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
-      outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
-      modelId: 'gpt-4o', promptTokens: 100, completionTokens: 50, totalTokens: 150,
+      outcome: 'success', round: 1, disposition: 'invoked',
+      modelId: 'gpt-4o',
+      usage: { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150 },
     };
     for (const [index, pricing] of [
       { spanId: 'aaaaaaaaaaaaaaaa' },
-      { spanId: 'bbbbbbbbbbbbbbbb', estimatedCostUsd: 0.00025 },
-      { spanId: 'cccccccccccccccc', estimatedCostUsd: null },
+      { spanId: 'bbbbbbbbbbbbbbbb', cost: { status: 'estimated', amountMicroUsd: 250 } },
+      { spanId: 'cccccccccccccccc', cost: { status: 'unknown', unpriced: 1 } },
       { spanId: 'dddddddddddddddd', modelId: 'gpt-4o-unregistered' },
     ].entries()) {
       session.history!.push({
@@ -331,8 +346,9 @@ describe('content-free OTLP prompt root trace projection', () => {
       type: 'provider-call-trace', data: {
         traceId: TRACE_ID, parentSpanId: SPAN_ID, spanId: 'abcdef1234567890',
         startedAt: '2026-09-24T00:00:59.100Z', endedAt: '2026-09-24T00:00:59.900Z',
-        outcome: 'success', round: 1, disposition: 'invoked', usageProvenance: 'complete',
-        modelId: 'claude-sonnet-4-5', promptTokens: 100, completionTokens: 50, totalTokens: 150,
+        outcome: 'success', round: 1, disposition: 'invoked',
+        modelId: 'claude-sonnet-4-5',
+        usage: { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150 },
       },
     });
     const result = createOtlpPromptRootTraces([session], 'test-version', 'agent');

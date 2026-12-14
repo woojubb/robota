@@ -232,18 +232,23 @@ it.skipIf(process.platform === 'win32')(
 
         const entries = history();
         // The adapter states the tokens it saw but, behind an environment-redirected base URL,
-        // cannot state a cost: the cost is unknown, not a figure, not the endpoint's own bill.
+        // cannot state a cost: the cost is unknown, counted as one unpriced call, not a figure and
+        // not the endpoint's own bill.
+        const unpricedCall = { status: 'unknown', unpriced: 1 };
         const observation = entries.find((entry) => entry.type === 'usage-observation')?.data;
         expect(observation).toMatchObject({
-          usage: { promptTokens: 10_000, completionTokens: 200, costStatus: 'unknown' },
+          usage: { promptTokens: 10_000, completionTokens: 200, cost: unpricedCall },
         });
-        expect(observation).not.toHaveProperty('usage.costUsd');
         expect(entries.find((entry) => entry.type === 'provider-call-trace')?.data).toMatchObject({
-          estimatedCostUsd: null,
-          promptTokens: 10_000,
-          completionTokens: 200,
-          cacheReadTokens: 9_000,
-          cacheWriteTokens: 600,
+          usage: {
+            provenance: 'complete',
+            promptTokens: 10_000,
+            completionTokens: 200,
+            totalTokens: 10_200,
+            cacheReadTokens: 9_000,
+            cacheWriteTokens: 600,
+          },
+          cost: unpricedCall,
         });
       },
     );

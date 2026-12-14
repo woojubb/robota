@@ -23,7 +23,7 @@ function provider(overrides: Partial<TProviderTrace> = {}): TChild {
       traceId: TRACE, parentSpanId: ROOT, spanId: '2222222222222222', outcome: 'success', round: 1,
       startedAt: '2026-10-17T00:00:00.100Z', endedAt: '2026-10-17T00:00:01.300Z',
       disposition: 'invoked', providerId: 'anthropic', modelId: 'claude-sonnet-4-5',
-      usageProvenance: 'complete', promptTokens: 120, completionTokens: 30, totalTokens: 150,
+      usage: { provenance: 'complete', promptTokens: 120, completionTokens: 30, totalTokens: 150 },
       ...overrides,
     },
   };
@@ -67,8 +67,8 @@ describe('projectLivePromptMetricSamples', () => {
       provider(),
       permission,
       tool(),
-      provider({ outcome: 'failure', providerId: 'my-gateway', modelId: undefined, usageProvenance: 'partial',
-        promptTokens: undefined, completionTokens: undefined, totalTokens: undefined,
+      provider({ outcome: 'failure', providerId: 'my-gateway', modelId: undefined,
+        usage: { provenance: 'partial' },
         startedAt: '2026-10-17T00:00:01.900Z', endedAt: '2026-10-17T00:00:02.500Z' }),
     ]), { mode: 'gen_ai', agentName: 'robota' });
 
@@ -108,15 +108,19 @@ describe('projectLivePromptMetricSamples', () => {
 
   it('records 0 tokens under the unknown modality unless usage is complete', () => {
     for (const usage of [
-      { usageProvenance: 'partial' as const, promptTokens: 7, completionTokens: 3 },
-      { usageProvenance: 'absent' as const, promptTokens: undefined, completionTokens: undefined },
-      { usageProvenance: undefined, promptTokens: 7, completionTokens: 3 },
-      { usageProvenance: 'complete' as const, promptTokens: 7, completionTokens: undefined },
-      { usageProvenance: 'complete' as const, promptTokens: -1, completionTokens: 3 },
-      { usageProvenance: 'complete' as const, promptTokens: 1.5, completionTokens: 3 },
-      { usageProvenance: 'complete' as const, promptTokens: Number.MAX_SAFE_INTEGER + 1, completionTokens: 3 },
+      { provenance: 'partial' as const, promptTokens: 7, completionTokens: 3 },
+      { provenance: 'absent' as const },
+      { provenance: 'complete' as const, promptTokens: 7 },
+      { provenance: 'complete' as const, promptTokens: -1, completionTokens: 3, totalTokens: 2 },
+      { provenance: 'complete' as const, promptTokens: 1.5, completionTokens: 3, totalTokens: 4.5 },
+      {
+        provenance: 'complete' as const,
+        promptTokens: Number.MAX_SAFE_INTEGER + 1,
+        completionTokens: 3,
+        totalTokens: Number.MAX_SAFE_INTEGER + 4,
+      },
     ]) {
-      const samples = projectLivePromptMetricSamples(batch([provider({ ...usage, totalTokens: undefined })]), { mode: 'gen_ai' });
+      const samples = projectLivePromptMetricSamples(batch([provider({ usage: usage as never })]), { mode: 'gen_ai' });
       const tokens = samples.filter((sample) => sample.name.includes('tokens'));
       expect(tokens).toHaveLength(4);
       expect(tokens.map((sample) => sample.value)).toEqual([0, 0, 0, 0]);

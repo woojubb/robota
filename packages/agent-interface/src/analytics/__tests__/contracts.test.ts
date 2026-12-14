@@ -11,6 +11,7 @@ import type {
   IUsageSnapshot,
   IUsageSource,
   IUsageSourceTotals,
+  TUsageCost,
 } from '../index.js';
 
 /**
@@ -23,13 +24,13 @@ import type {
 describe('analytics contract surface', () => {
   it('exports the per-turn usage snapshot', () => {
     expectTypeOf<IUsageSnapshot>().toHaveProperty('totalTokens');
-    expectTypeOf<IUsageSnapshot>().toHaveProperty('costStatus');
+    expectTypeOf<IUsageSnapshot>().toHaveProperty('cost');
   });
 
   it('attributes usage to an execution source', () => {
     expectTypeOf<IUsageSource>().toHaveProperty('scope');
     expectTypeOf<IUsageSourceTotals>().toHaveProperty('key');
-    expectTypeOf<IUsageSourceTotals>().toHaveProperty('costExact');
+    expectTypeOf<IUsageSourceTotals>().toHaveProperty('cost');
   });
 
   it('exports the run-trace read model that crosses the sidecar boundary', () => {
@@ -49,6 +50,6 @@ describe('analytics contract surface', () => {
 
   it('counts what a total left unpriced, and carries a content-free first-seen timestamp per session', () => {
     expectTypeOf<IPersonalUsageReport>().toHaveProperty('sessionFirstSeen');
-    expectTypeOf<IPersonalUsageTotals>().toHaveProperty('unpricedTurns');
+    expectTypeOf<IPersonalUsageTotals['cost']>().toEqualTypeOf<TUsageCost>();
   });
 });

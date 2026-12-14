@@ -1,6 +1,6 @@
 import type { ILivePromptTraceBatch, IProviderCallTraceEntry } from '@robota-sdk/agent-interface/analytics';
 
-import { isTokenCount } from '@robota-sdk/agent-core';
+import { readCallUsage } from '@robota-sdk/agent-core';
 
 import { genAiProviderName, label } from './projection.js';
 import type { TOtelAttributes, TOtelProjectionMode } from './projection.js';
@@ -43,8 +43,6 @@ const seconds = (startedAt: string, endedAt: string): number | undefined => {
   const value = (Date.parse(endedAt) - Date.parse(startedAt)) / 1000;
   return Number.isFinite(value) && value >= 0 ? value : undefined;
 };
-const tokenCount = (value: unknown): number | undefined =>
-  isTokenCount(value) ? value : undefined;
 
 function providerCallSamples(trace: IProviderCallTraceEntry, mode: IOtelMetricSampleOptions['mode']): IOtelMetricSample[] {
   const providerName = genAiProviderName(trace.providerId);
@@ -63,11 +61,9 @@ function providerCallSamples(trace: IProviderCallTraceEntry, mode: IOtelMetricSa
   const attributes: TOtelAttributes = trace.outcome === 'failure' ? { ...base, ...ERROR_TYPE } : base;
   // Without a complete count the conventions ask for 0, not for a missing sample; providers do not
   // report usage per modality, so the counters' modality is `unknown`.
-  const promptTokens = tokenCount(trace.promptTokens);
-  const completionTokens = tokenCount(trace.completionTokens);
-  const known = trace.usageProvenance === 'complete' && promptTokens !== undefined && completionTokens !== undefined;
-  const input = known ? promptTokens : 0;
-  const output = known ? completionTokens : 0;
+  const usage = trace.usage === undefined ? undefined : readCallUsage(trace.usage);
+  const input = usage?.provenance === 'complete' ? usage.promptTokens : 0;
+  const output = usage?.provenance === 'complete' ? usage.completionTokens : 0;
   const counterAttributes: TOtelAttributes = { ...base, 'gen_ai.token.modality': 'unknown' };
   const duration = seconds(trace.startedAt, trace.endedAt);
   const tokens = (name: string, value: number): IOtelMetricSample => ({

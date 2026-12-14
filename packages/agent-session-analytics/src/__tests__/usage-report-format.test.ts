@@ -29,8 +29,10 @@ function usageEntry(total: number, costUsd?: number): IHistoryEntry<IUsageSnapsh
       contextUsedTokens: total,
       contextMaxTokens: 200_000,
       contextUsedPercentage: 0,
-      costStatus: costUsd !== undefined ? 'exact' : 'unknown',
-      ...(costUsd !== undefined ? { costUsd } : {}),
+      cost:
+        costUsd !== undefined
+          ? { status: 'estimated', amountMicroUsd: Math.round(costUsd * 1_000_000) }
+          : { status: 'unknown', unpriced: 1 },
     },
   };
 }
@@ -53,18 +55,18 @@ describe('formatUsageReport renders cost + trace timeline', () => {
     });
     const text = formatUsageReport(report);
 
-    expect(text).toContain('cost ~$0.0300');
+    expect(text).toContain('cost $0.0300 (estimated)');
     expect(text).toContain('main thread');
     // per-source cost column present
     expect(text).toMatch(/main thread.*\$0\.0300/);
   });
 
-  it('marks an inexact aggregate with ~ when a turn is unpriced', () => {
+  it('says how many turns are unpriced beside the priced total', () => {
     const report = summarizeUsageBySource({
       id: 'sess-inexact',
       history: [usageEntry(100, 0.01), usageEntry(200) /* unpriced */],
     });
-    expect(formatUsageReport(report)).toContain('cost ~$0.0100');
+    expect(formatUsageReport(report)).toContain('cost $0.0100 (estimated, 1 unpriced)');
   });
 
   it('renders the span timeline grouped under its owning turn', () => {

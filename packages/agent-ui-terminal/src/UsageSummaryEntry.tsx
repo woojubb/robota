@@ -1,4 +1,4 @@
-import { formatTokenCount } from '@robota-sdk/agent-core';
+import { formatTokenCount, readCostTotal } from '@robota-sdk/agent-core';
 import { Box } from 'ink';
 import React from 'react';
 
@@ -6,7 +6,7 @@ import { Text } from './SafeText.js';
 import { usePalette } from './theme/index.js';
 
 import type { IHistoryEntry } from '@robota-sdk/agent-core';
-import type { IUsageSnapshot } from '@robota-sdk/agent-interface/analytics';
+import type { IUsageSnapshot, TUsageCost } from '@robota-sdk/agent-interface/analytics';
 
 const TOKEN_COMPACT_THRESHOLD = 1000;
 
@@ -24,7 +24,7 @@ export default function UsageSummaryEntry({ entry }: { entry: IHistoryEntry }): 
     usage.source !== undefined && usage.source.scope !== 'main' ? usage.source : undefined;
   const sourceLabel = source ? (source.label ?? source.id ?? source.scope) : undefined;
   const context = source ? '' : ` · Context ${formatContext(usage)}`;
-  const costLabel = usage.costStatus === 'unknown' ? 'cost unknown' : `cost ${usage.costStatus}`;
+  const costLabel = formatCostStatus(readCostTotal(usage.cost));
 
   return (
     <Box flexDirection="column" marginBottom={1}>
@@ -38,6 +38,12 @@ export default function UsageSummaryEntry({ entry }: { entry: IHistoryEntry }): 
       </Box>
     </Box>
   );
+}
+
+/** The status of a turn's cost, and how many of its parts were left out of it. */
+function formatCostStatus(cost: TUsageCost): string {
+  const unpriced = cost.unpriced === undefined ? '' : ` (${cost.unpriced} unpriced)`;
+  return `cost ${cost.status}${unpriced}`;
 }
 
 function formatUsageTokenCount(tokens: number): string {

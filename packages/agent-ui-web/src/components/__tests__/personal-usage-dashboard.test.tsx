@@ -27,8 +27,7 @@ const totals = (overrides: Partial<TPersonalUsageReport['totals']> = {}) => ({
   promptTokens: 30,
   completionTokens: 12,
   totalTokens: 42,
-  costUsd: 0,
-  costStatus: 'unknown' as const,
+  cost: { status: 'unknown' } as TPersonalUsageReport['totals']['cost'],
   ...overrides,
 });
 
@@ -108,7 +107,9 @@ function listingWith(
 
 describe('cost: a priced total with a plain note about what was left out', () => {
   it('shows the dollar total and marks it estimated, with no "unpriced turns" note when nothing was excluded', () => {
-    const report = baseReport({ totals: totals({ costUsd: 1.25, costStatus: 'estimated' }) });
+    const report = baseReport({
+      totals: totals({ cost: { status: 'estimated', amountMicroUsd: 1_250_000 } }),
+    });
     const { container } = render(
       <PersonalUsageContent state={dashboardState(report)} breakdown="model" setBreakdown={() => undefined} />,
     );
@@ -121,16 +122,42 @@ describe('cost: a priced total with a plain note about what was left out', () =>
 
   it('shows a short note only when some usage was excluded from the total', () => {
     const report = baseReport({
-      totals: totals({ costUsd: 1.25, costStatus: 'estimated', unpricedTurns: 2 }),
+      totals: totals({ cost: { status: 'estimated', amountMicroUsd: 1_250_000, unpriced: 2 } }),
     });
     render(<PersonalUsageContent state={dashboardState(report)} breakdown="model" setBreakdown={() => undefined} />);
 
     expect(screen.getByText('$1.25')).toBeTruthy();
-    expect(screen.getByText('2 turns without a price are not included.')).toBeTruthy();
+    expect(screen.getByText('2 usage records without a price are not included.')).toBeTruthy();
+  });
+
+  it('says billed beside a total whose priced parts were all billed', () => {
+    const report = baseReport({
+      totals: totals({ cost: { status: 'billed', amountMicroUsd: 1_250_000 } }),
+    });
+    const { container } = render(
+      <PersonalUsageContent state={dashboardState(report)} breakdown="model" setBreakdown={() => undefined} />,
+    );
+
+    expect(container.textContent).toContain('· billed');
+  });
+
+  it.each([
+    [4_200, '$0.0042'],
+    [9_999, '$0.0100'],
+    [100, '$0.0001'],
+    [50, '<$0.0001'],
+    [0, '$0.00'],
+  ])('does not show a sub-cent total of %i micro-USD as zero', (amountMicroUsd, shown) => {
+    const report = baseReport({
+      totals: totals({ cost: { status: 'estimated', amountMicroUsd } }),
+    });
+    render(<PersonalUsageContent state={dashboardState(report)} breakdown="model" setBreakdown={() => undefined} />);
+
+    expect(screen.getByText(shown)).toBeTruthy();
   });
 
   it('shows Unknown, not a dollar figure, only when nothing at all could be priced', () => {
-    const report = baseReport({ totals: totals({ costUsd: 0, costStatus: 'unknown' }) });
+    const report = baseReport({ totals: totals({ cost: { status: 'unknown' } }) });
     render(<PersonalUsageContent state={dashboardState(report)} breakdown="model" setBreakdown={() => undefined} />);
 
     expect(screen.getByText('Unknown')).toBeTruthy();
@@ -141,7 +168,7 @@ describe('cost: a priced total with a plain note about what was left out', () =>
 describe('session buttons and the stored-session panel show names, never raw ids', () => {
   function reportWithSession(overrides: Partial<TPersonalUsageReport> = {}) {
     return baseReport({
-      totals: totals({ costUsd: 1.25, costStatus: 'estimated' }),
+      totals: totals({ cost: { status: 'estimated', amountMicroUsd: 1_250_000 } }),
       byModel: [
         {
           key: 'scripted-model',
@@ -150,8 +177,7 @@ describe('session buttons and the stored-session panel show names, never raw ids
           promptTokens: 30,
           completionTokens: 12,
           totalTokens: 42,
-          costUsd: 1.25,
-          costStatus: 'estimated',
+          cost: { status: 'estimated', amountMicroUsd: 1_250_000 },
           sessionIds: ['session_15f05245-abc'],
         },
       ],
@@ -183,8 +209,7 @@ describe('session buttons and the stored-session panel show names, never raw ids
           promptTokens: 30,
           completionTokens: 12,
           totalTokens: 42,
-          costUsd: 0,
-          costStatus: 'unknown',
+          cost: { status: 'unknown' },
           sessionIds: ['session_untracked'],
         },
       ],
@@ -206,8 +231,7 @@ describe('session buttons and the stored-session panel show names, never raw ids
           promptTokens: 30,
           completionTokens: 12,
           totalTokens: 42,
-          costUsd: 0,
-          costStatus: 'unknown',
+          cost: { status: 'unknown' },
           sessionIds: ['session_elsewhere'],
         },
       ],
@@ -232,8 +256,7 @@ describe('session buttons and the stored-session panel show names, never raw ids
         totalTokens: 42,
         promptTokens: 30,
         completionTokens: 12,
-        costUsd: 1.25,
-        costExact: false,
+        cost: { status: 'estimated', amountMicroUsd: 1250000 },
         bySource: [],
         timeline: [],
       } as unknown as TPersonalUsageDashboardState['storedSessionUsageReport'],
@@ -257,8 +280,7 @@ describe('breakdown tabs and surface labels', () => {
           promptTokens: 30,
           completionTokens: 12,
           totalTokens: 42,
-          costUsd: 0,
-          costStatus: 'unknown',
+          cost: { status: 'unknown' },
           sessionIds: [],
         },
       ],
@@ -270,8 +292,7 @@ describe('breakdown tabs and surface labels', () => {
           promptTokens: 30,
           completionTokens: 12,
           totalTokens: 42,
-          costUsd: 0,
-          costStatus: 'unknown',
+          cost: { status: 'unknown' },
           sessionIds: [],
         },
       ],
@@ -290,8 +311,7 @@ describe('breakdown tabs and surface labels', () => {
       promptTokens: 1,
       completionTokens: 1,
       totalTokens: 2,
-      costUsd: 0,
-      costStatus: 'unknown' as const,
+      cost: { status: 'unknown' as const },
       sessionIds: [],
     });
     const report = baseReport({
@@ -325,7 +345,7 @@ describe('coverage note: plain sentences, only for what was actually excluded', 
   it('says nothing when nothing was excluded', () => {
     render(
       <PersonalUsageContent
-        state={dashboardState(baseReport({ totals: totals({ costUsd: 1, costStatus: 'estimated' }) }))}
+        state={dashboardState(baseReport({ totals: totals({ cost: { status: 'estimated', amountMicroUsd: 1_000_000 } }) }))}
         breakdown="model"
         setBreakdown={() => undefined}
       />,
@@ -335,7 +355,7 @@ describe('coverage note: plain sentences, only for what was actually excluded', 
 
   it('describes unsupported sessions in plain words, not "Coverage: N unsupported sessions"', () => {
     const report = baseReport({
-      totals: totals({ costUsd: 1, costStatus: 'estimated' }),
+      totals: totals({ cost: { status: 'estimated', amountMicroUsd: 1_000_000 } }),
       coverage: {
         validSessions: 1,
         corruptSessions: 0,
@@ -367,8 +387,7 @@ describe('current-session line: plain words, and no zero-turn clutter', () => {
         totalTokens,
         promptTokens: 0,
         completionTokens: 0,
-        costUsd: 0,
-        costExact: false,
+        cost: { status: 'unknown' },
         bySource: [],
         timeline: Array.from({ length: timelineLength }, (_, index) => ({
           turnIndex: index,

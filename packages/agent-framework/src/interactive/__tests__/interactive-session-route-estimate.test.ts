@@ -15,34 +15,26 @@ describe('InteractiveSession request-route estimates', () => {
   it.each([
     {
       cost: { status: 'estimated' as const, amountMicroUsd: 125_000 },
-      costUsd: 0.125,
-      traceEstimate: 0.125,
-      costStatus: 'estimated',
+      turnCost: { status: 'estimated' as const, amountMicroUsd: 125_000 },
     },
     {
       cost: { status: 'estimated' as const, amountMicroUsd: 0 },
-      costUsd: 0,
-      traceEstimate: 0,
-      costStatus: 'estimated',
+      turnCost: { status: 'estimated' as const, amountMicroUsd: 0 },
     },
     {
       cost: { status: 'unknown' as const, reason: 'no-rate' as const },
-      costUsd: undefined,
-      traceEstimate: null,
-      costStatus: 'unknown',
+      turnCost: { status: 'unknown' as const, unpriced: 1 },
     },
     {
       cost: { status: 'unknown' as const, reason: 'usage-incomplete' as const },
-      costUsd: undefined,
-      traceEstimate: null,
-      costStatus: 'unknown',
+      turnCost: { status: 'unknown' as const, unpriced: 1 },
     },
   ])('uses the stated cost $cost consistently for a turn and its trace', async ({
-    cost, costUsd, traceEstimate, costStatus,
+    cost, turnCost,
   }) => {
     const model = 'route-estimate-fixture';
     const cwd = mkdtempSync(join(tmpdir(), 'robota-route-estimate-'));
-    const titleEstimate = 0.25;
+    const titleEstimate = 250_000;
     const usage = { inputTokens: 2_000, outputTokens: 3_000, provenance: 'complete' as const };
     const { provider, requests } = createScriptedProvider([
       { text: 'A fixture response', usage: { ...usage, cost } },
@@ -69,30 +61,28 @@ describe('InteractiveSession request-route estimates', () => {
       await vi.waitFor(() => expect(session.getName()).toBe('fixture-session'));
 
       const [turnUsage, titleUsage] = session.getSessionUsage();
-      expect(turnUsage).toMatchObject({ costStatus, completionTokens: 3_000 });
-      expect(turnUsage?.costUsd).toBe(costUsd);
+      expect(turnUsage).toMatchObject({ cost: turnCost, completionTokens: 3_000 });
       expect(titleUsage).toMatchObject({
-        costStatus: 'estimated',
-        costUsd: titleEstimate,
+        cost: { status: 'estimated', amountMicroUsd: titleEstimate },
         source: { id: 'session-title' },
       });
       const history = session.getFullHistory();
-      expect(summarizeUsageBySource({ id: 'fixture-session', history }).costUsd).toBe(
-        titleEstimate + (costUsd ?? 0),
-      );
+      const total = summarizeUsageBySource({ id: 'fixture-session', history }).cost;
+      expect(total.status).toBe('estimated');
+      expect(total).toMatchObject({
+        amountMicroUsd: titleEstimate + (turnCost.status === 'unknown' ? 0 : turnCost.amountMicroUsd),
+      });
       const calls = history.filter((entry) => entry.type === 'provider-call-trace');
       expect(calls).toHaveLength(1);
-      expect(calls[0]?.data).toMatchObject({ estimatedCostUsd: traceEstimate });
-      expect(calls[0]?.data).not.toHaveProperty('billedCostUsd');
+      expect(calls[0]?.data).toMatchObject({ cost: turnCost });
       expect(enqueue).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           children: [expect.objectContaining({
             kind: 'provider',
-            trace: expect.objectContaining({ estimatedCostUsd: traceEstimate }),
+            trace: expect.objectContaining({ cost: turnCost }),
           })],
         }),
       );
-      expect(enqueue.mock.calls[0]?.[0].children[0]).not.toHaveProperty('trace.billedCostUsd');
       expect(requests).toHaveLength(2);
     } finally {
       await session.shutdown();
@@ -124,13 +114,15 @@ describe('InteractiveSession request-route estimates', () => {
     try {
       await (await session.submit('A fixture prompt')).completed;
       const [turnUsage] = session.getSessionUsage();
-      expect(turnUsage).toMatchObject({ costStatus: 'unknown', completionTokens: 3_000 });
-      expect(turnUsage?.costUsd).toBeUndefined();
+      expect(turnUsage).toMatchObject({
+        cost: { status: 'unknown', unpriced: 1 },
+        completionTokens: 3_000,
+      });
       const summary = summarizeUsageBySource({
         id: 'off-endpoint',
         history: session.getFullHistory(),
       });
-      expect(summary.costUsd ?? 0).toBe(0);
+      expect(summary.cost).toEqual({ status: 'unknown', unpriced: 1 });
     } finally {
       await session.shutdown();
       rmSync(cwd, { recursive: true, force: true });

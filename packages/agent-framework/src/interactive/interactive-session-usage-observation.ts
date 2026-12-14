@@ -124,21 +124,13 @@ export function attributeTurnModels(
     return { answeredBy: { providerId: groups[0]!.providerId, modelId: groups[0]!.modelId } };
   }
   return {
-    modelShares: groups.map(({ providerId, modelId, usageUnknown, cost, ...totals }) => {
-      // A share's cost is stated only when every one of its calls was counted and priced.
-      const costUsd =
-        usageUnknown === 0 && cost.status !== 'unknown' && cost.unpriced === undefined
-          ? cost.amountMicroUsd / 1_000_000
-          : undefined;
-      return {
-        providerId,
-        modelId,
-        promptTokens: totals.promptTokens,
-        completionTokens: totals.completionTokens,
-        totalTokens: totals.totalTokens,
-        costStatus: costUsd !== undefined ? ('estimated' as const) : ('unknown' as const),
-        ...(costUsd !== undefined ? { costUsd } : {}),
-      };
-    }),
+    modelShares: groups.map(({ providerId, modelId, cost, promptTokens, completionTokens, totalTokens }) => ({
+      providerId,
+      modelId,
+      promptTokens,
+      completionTokens,
+      totalTokens,
+      cost,
+    })),
   };
 }

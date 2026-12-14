@@ -1,3 +1,5 @@
+import { foldCosts } from '@robota-sdk/agent-core';
+
 import { createUsageSummaryEntry } from './interactive-session-execution.js';
 import { createUsageObservationEntry } from './interactive-session-usage-observation.js';
 
@@ -56,7 +58,6 @@ export function sideCallUsageEntries(
   }
   const { usage, cost } = observation;
   const source = sideCallSource(observation.source.purpose, observation.modelId);
-  const costUsd = cost.status === 'unknown' ? undefined : cost.amountMicroUsd / 1_000_000;
   const snapshot: IUsageSnapshot = {
     kind: 'exact',
     scope: 'turn',
@@ -64,9 +65,7 @@ export function sideCallUsageEntries(
     promptTokens: usage.promptTokens,
     completionTokens: usage.completionTokens,
     contextUsedTokens: 0,
-    ...(costUsd !== undefined
-      ? { costStatus: 'estimated' as const, costUsd }
-      : { costStatus: 'unknown' as const }),
+    cost: foldCosts([cost]),
     ...(source !== undefined && { source }),
   };
   return [

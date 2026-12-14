@@ -1,3 +1,4 @@
+import { costPart, sumCosts } from './usage-cost.js';
 import {
   normalizeActivities,
   normalizeRecord,
@@ -12,6 +13,7 @@ import type {
   IPersonalUsageRequest,
   IPersonalUsageTotals,
   IUsageSource,
+  TUsageCost,
 } from '@robota-sdk/agent-interface/analytics';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
@@ -36,11 +38,8 @@ interface IMutableTotals {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
-  costUsd: number;
-  hasUnknownCost: boolean;
-  hasEstimatedCost: boolean;
-  /** Turns (not advisor/tool shares) whose cost could not be priced; a subset of `hasUnknownCost`. */
-  unpricedTurns: number;
+  /** One part per observation: its cost, folded when the aggregate is read. */
+  costs: TUsageCost[];
 }
 
 function createMutableTotals(): IMutableTotals {
@@ -51,10 +50,7 @@ function createMutableTotals(): IMutableTotals {
     promptTokens: 0,
     completionTokens: 0,
     totalTokens: 0,
-    costUsd: 0,
-    hasUnknownCost: false,
-    hasEstimatedCost: false,
-    unpricedTurns: 0,
+    costs: [],
   };
 }
 
@@ -110,13 +106,7 @@ function addObservation(target: IMutableTotals, item: INormalizedObservation): v
   target.promptTokens += usage?.promptTokens ?? 0;
   target.completionTokens += usage?.completionTokens ?? 0;
   target.totalTokens += usage?.totalTokens ?? 0;
-  target.costUsd += usage?.costUsd ?? 0;
-  if (usage?.costStatus === 'estimated') {
-    target.hasEstimatedCost = true;
-  } else {
-    target.hasUnknownCost = true;
-    if (isTurn) target.unpricedTurns += 1;
-  }
+  target.costs.push(costPart(usage?.cost));
 }
 
 /**
@@ -139,10 +129,7 @@ function modelDimensions(
       const key = keyOf(share);
       const current = byKey.get(key)?.observation.usage;
       const usage = item.observation.usage;
-      const costStatus =
-        share.costStatus === 'unknown' || current?.costStatus === 'unknown'
-          ? ('unknown' as const)
-          : ('estimated' as const);
+      const cost = sumCosts(current === undefined ? [share.cost] : [current.cost, share.cost]);
       byKey.set(key, {
         ...item,
         observation: {
@@ -162,10 +149,7 @@ function modelDimensions(
             promptTokens: (current?.promptTokens ?? 0) + share.promptTokens,
             completionTokens: (current?.completionTokens ?? 0) + share.completionTokens,
             totalTokens: (current?.totalTokens ?? 0) + share.totalTokens,
-            costStatus,
-            ...(costStatus === 'estimated' && {
-              costUsd: (current?.costUsd ?? 0) + (share.costUsd ?? 0),
-            }),
+            cost,
           },
         },
       });
@@ -182,12 +166,7 @@ function freezeTotals(totals: IMutableTotals): IPersonalUsageTotals {
     promptTokens: totals.promptTokens,
     completionTokens: totals.completionTokens,
     totalTokens: totals.totalTokens,
-    costUsd: totals.costUsd,
-    // `costUsd` already sums every priced turn regardless of what else in the aggregate is unpriced,
-    // so one unpriced observation (a legacy row, an unknown model, an unpriced advisor call) must never
-    // by itself turn an otherwise-priced total into `unknown` — only the absence of ANY priced turn does.
-    costStatus: totals.hasEstimatedCost ? 'estimated' : 'unknown',
-    ...(totals.unpricedTurns > 0 ? { unpricedTurns: totals.unpricedTurns } : {}),
+    cost: sumCosts(totals.costs),
   };
 }
 
@@ -214,8 +193,7 @@ function dimensions(
       promptTokens: frozen.promptTokens,
       completionTokens: frozen.completionTokens,
       totalTokens: frozen.totalTokens,
-      costUsd: frozen.costUsd,
-      costStatus: frozen.costStatus,
+      cost: frozen.cost,
       sessionIds,
     }))
     .sort(

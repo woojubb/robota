@@ -617,7 +617,7 @@ describe('AdvisorController', () => {
     await controller(billed).consult(request({ sideCall }));
     expect(observations[0]).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 424_200 } });
     const recorded = sideCallUsageEntries(observations[0]!)!;
-    expect((recorded[1]?.data as { costUsd?: number }).costUsd).toBe(0.4242);
+    expect(recorded[1]?.data).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 424_200 } });
   });
 });
 
@@ -768,7 +768,7 @@ describe('Advisor tool in assembled sessions', () => {
       type: 'usage-observation',
       data: { modelId: 'advisor-model', providerId: 'vendor-b' },
     });
-    expect((recorded[1]?.data as { costUsd?: number }).costUsd).toBe(0.0048);
+    expect(recorded[1]?.data).toMatchObject({ cost: { status: 'estimated', amountMicroUsd: 4_800 } });
     expect(session.getSessionTokenUsage()).toBeUndefined();
   });
 
@@ -799,8 +799,7 @@ describe('Advisor tool in assembled sessions', () => {
       cost: { status: 'estimated', amountMicroUsd: 2_340 },
     });
     const recorded = sideCallUsageEntries(observed[0]!)!;
-    const costUsd = (recorded[1]?.data as { costUsd?: number }).costUsd;
-    expect(costUsd).toBeCloseTo(2_340 / 1_000_000, 10);
+    expect(recorded[1]?.data).toMatchObject({ cost: { status: 'estimated', amountMicroUsd: 2_340 } });
   });
 
   it('asks for consent once the main model is switched to another destination', async () => {

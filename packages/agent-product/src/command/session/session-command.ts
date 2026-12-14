@@ -1,4 +1,9 @@
-import { confirmAction, isArtifactLockedError, isConfirmed } from '@robota-sdk/agent-core';
+import {
+  confirmAction,
+  foldCosts,
+  isArtifactLockedError,
+  isConfirmed,
+} from '@robota-sdk/agent-core';
 import {
   RENAME_COMMAND_USAGE,
   abandonUnresolvedCommandExecutions,
@@ -14,6 +19,7 @@ import {
 import { formatTokens, formatUsd } from './model-pricing.js';
 import { registeredUnlockCommand } from '../key-custody/registered-unlock-command.js';
 
+import type { TCostTotal } from '@robota-sdk/agent-core';
 import type {
   ICommandHostCatalog,
   ICommandHostNoCapability,
@@ -23,6 +29,8 @@ import type {
   ISessionUsageRecord,
 } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
+
+const MICRO_USD_PER_USD = 1_000_000;
 
 export const CLEAR_COMMAND_MESSAGE = 'Conversation cleared.';
 
@@ -113,43 +121,31 @@ type TCostCommandContext = ICommandHostSessionAccess & ICommandHostWorkspace;
 interface ICostTotals {
   inputTokens: number;
   outputTokens: number;
-  /** Absent when nothing could be priced. */
-  costUsd?: number;
-  /** Some usage could not be priced, so the cost is a lower bound. */
-  partial: boolean;
+  /** The folded cost of the records: the sum of the priced ones, with how many were not priced. */
+  cost: TCostTotal;
   /** The models the cost was priced on. */
   models: string[];
 }
 
 /**
  * Total the session's usage records by the cost each one was recorded with. A record without a
- * recorded cost is never priced here, so it leaves the total partial.
+ * recorded cost is never priced here, so it counts as unpriced in the total.
  */
 function totalSessionUsage(
   records: readonly ISessionUsageRecord[],
   modelId: string | undefined,
 ): ICostTotals | undefined {
   if (records.length === 0) return undefined;
-  const totals: ICostTotals = { inputTokens: 0, outputTokens: 0, partial: false, models: [] };
+  const totals = { inputTokens: 0, outputTokens: 0 };
   const models = new Set<string>();
-  let cost = 0;
-  let priced = false;
   for (const record of records) {
     totals.inputTokens += record.promptTokens;
     totals.outputTokens += record.completionTokens;
+    if (record.cost.status === 'unknown') continue;
     const consulted = record.source?.scope === 'tool';
-    const recordCost = record.costUsd;
-    if (recordCost === undefined) {
-      totals.partial = true;
-      continue;
-    }
-    cost += recordCost;
-    priced = true;
     models.add(consulted ? (record.source?.label ?? 'another model') : (modelId ?? 'main model'));
   }
-  if (priced) totals.costUsd = cost;
-  totals.models = [...models];
-  return totals;
+  return { ...totals, cost: foldCosts(records.map((record) => record.cost)), models: [...models] };
 }
 
 function buildCostOutput(context: TCostCommandContext): {
@@ -176,15 +172,17 @@ function buildCostOutput(context: TCostCommandContext): {
     data.inputTokens = totals.inputTokens;
     data.outputTokens = totals.outputTokens;
 
-    const cost = totals.costUsd;
-    if (cost !== undefined) {
+    const { cost } = totals;
+    if (cost.status !== 'unknown') {
       const priced =
         totals.models.length > 1 ? `mixed: ${totals.models.join(', ')}` : (totals.models[0] ?? '');
-      const note = totals.partial ? '; some usage could not be priced' : '';
-      lines.push(`Cost:     ${formatUsd(cost)}  (${priced}${note})`);
-      data.estimatedCostUsd = cost;
+      const unpriced = cost.unpriced ?? 0;
+      const note = unpriced > 0 ? `; ${unpriced} could not be priced` : '';
+      lines.push(
+        `Cost:     ${formatUsd(cost.amountMicroUsd / MICRO_USD_PER_USD)}  (${cost.status}: ${priced}${note})`,
+      );
+      data.cost = cost;
       data.costModels = totals.models;
-      if (totals.partial) data.costPartial = true;
     }
   } else {
     lines.push('Tokens:   not yet available (no turns completed)');

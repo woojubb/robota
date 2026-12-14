@@ -29,7 +29,7 @@ function batch(overrides: Partial<ILivePromptTraceBatch> = {}): ILivePromptTrace
           traceId: TRACE, parentSpanId: ROOT, spanId: PROVIDER, outcome: 'success', round: 1,
           startedAt: '2026-10-17T00:00:00.100Z', endedAt: '2026-10-17T00:00:01.300Z',
           disposition: 'invoked', providerId: 'anthropic', modelId: 'claude-sonnet-4-5',
-          usageProvenance: 'complete', promptTokens: 120, completionTokens: 30, totalTokens: 150,
+          usage: { provenance: 'complete', promptTokens: 120, completionTokens: 30, totalTokens: 150 },
           providerRequestId: 'req_01',
         },
       },
@@ -123,22 +123,27 @@ describe('projectLivePromptTrace', () => {
   });
 
   it.each([
-    ['invoked', 0, 150, true],
-    ['invoked', 0.125, 150, true],
-    ['invoked', -1, 150, false],
-    ['invoked', Number.NaN, 150, false],
-    ['invoked', 0.125, 149, false],
-    ['cache-hit', 0.125, 150, false],
-  ] as const)('projects valid billed amounts (%s, %s, %s)', (disposition, billedCostUsd, totalTokens, valid) => {
+    ['invoked', { status: 'billed', amountMicroUsd: 0 }, { 'agent.provider.cost.usd.billed': 0, 'agent.cost.status': 'billed' }],
+    ['invoked', { status: 'billed', amountMicroUsd: 125_000 }, { 'agent.provider.cost.usd.billed': 0.125, 'agent.cost.status': 'billed' }],
+    ['invoked', { status: 'estimated', amountMicroUsd: 42 }, { 'agent.provider.cost.usd.estimated': 0.000042, 'agent.cost.status': 'estimated' }],
+    ['invoked', { status: 'estimated', amountMicroUsd: 42, unpriced: 2 }, { 'agent.provider.cost.usd.estimated': 0.000042, 'agent.cost.status': 'estimated' }],
+    ['invoked', { status: 'unknown', unpriced: 1 }, { 'agent.cost.status': 'unknown' }],
+    ['invoked', { status: 'billed', amountMicroUsd: -1 }, { 'agent.cost.status': 'unknown' }],
+    ['invoked', { status: 'billed', amountMicroUsd: Number.NaN }, { 'agent.cost.status': 'unknown' }],
+    ['invoked', { status: 'billed', amountMicroUsd: 0.5 }, { 'agent.cost.status': 'unknown' }],
+    ['cache-hit', { status: 'billed', amountMicroUsd: 125_000 }, {}],
+  ] as const)('projects the %s call cost %j as %j', (disposition, cost, expected) => {
     const base = batch();
     const child = base.children.find((event) => event.kind === 'provider');
     if (!child) throw new Error('Missing provider fixture');
     const fixture = batch({
-      children: [{ ...child, trace: { ...child.trace, disposition, billedCostUsd, totalTokens } }],
+      children: [{ ...child, trace: { ...child.trace, disposition, cost } }],
     });
-    const attributes = projectLivePromptTrace(fixture, { mode: 'gen_ai' }).children[0]?.attributes;
-    expect(attributes?.['agent.provider.cost.usd.billed']).toBe(valid ? billedCostUsd : undefined);
-    expect(attributes?.['agent.cost.provenance']).toBe(valid ? 'provider-reported' : undefined);
+    const attributes = projectLivePromptTrace(fixture, { mode: 'gen_ai' }).children[0]?.attributes ?? {};
+    const costKeys = Object.keys(attributes).filter(
+      (key) => key.startsWith('agent.provider.cost.') || key.startsWith('agent.cost.'),
+    );
+    expect(Object.fromEntries(costKeys.map((key) => [key, attributes[key]]))).toEqual(expected);
   });
 
   it('keeps the CLI attribute order and no error.type in agent mode', () => {
@@ -254,7 +259,8 @@ describe('projectLivePromptTrace', () => {
           kind: 'provider',
           trace: {
             ...(base.children[0] as { trace: object }).trace,
-            usageProvenance: 'partial', providerRequestId: 'req 01\nsecret',
+            usage: { provenance: 'partial', promptTokens: 120, completionTokens: 30, totalTokens: 150 },
+            providerRequestId: 'req 01\nsecret',
           } as never,
         },
         { kind: 'tool', trace: { ...(base.children[2] as { trace: object }).trace, toolCallId: 'x'.repeat(129) } as never },

@@ -1,9 +1,9 @@
+import { formatUsageCost } from './usage-cost.js';
+
 import type {
   IPersonalUsageDimension,
   IPersonalUsageReport,
 } from '@robota-sdk/agent-interface/analytics';
-
-const COST_DECIMAL_PLACES = 4;
 
 function dimensionLines(title: string, values: readonly IPersonalUsageDimension[]): string[] {
   return [
@@ -13,17 +13,14 @@ function dimensionLines(title: string, values: readonly IPersonalUsageDimension[
       ? ['(none)']
       : values.map(
           (value) =>
-            `${value.label}  ${value.turns} turns  ${value.totalTokens} tokens  cost ${value.costStatus === 'unknown' ? 'unknown' : `$${value.costUsd.toFixed(COST_DECIMAL_PLACES)}`}`,
+            `${value.label}  ${value.turns} turns  ${value.totalTokens} tokens  cost ${formatUsageCost(value.cost)}`,
         )),
   ];
 }
 
 /** Render the provider-neutral personal-usage report for the terminal surface. */
 export function formatPersonalUsageReport(report: IPersonalUsageReport): string {
-  const cost =
-    report.totals.costStatus === 'unknown'
-      ? 'unknown'
-      : `$${report.totals.costUsd.toFixed(COST_DECIMAL_PLACES)} (${report.totals.costStatus})`;
+  const cost = formatUsageCost(report.totals.cost);
   return [
     `Personal usage — ${report.period} (${report.timezone})`,
     `${report.interval.startDate} → ${report.interval.endDate}`,

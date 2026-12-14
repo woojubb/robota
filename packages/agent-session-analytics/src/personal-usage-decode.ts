@@ -1,3 +1,5 @@
+import { readCostTotal } from '@robota-sdk/agent-core';
+
 import type { IHistoryEntry, IUniversalObjectValue, TUniversalValue } from '@robota-sdk/agent-core';
 import type {
   IPersonalUsageActivity,
@@ -39,21 +41,11 @@ function isMetric(value: TUniversalValue): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-function isCostStatus(value: TUniversalValue): value is IUsageSnapshot['costStatus'] {
-  return value === 'unknown' || value === 'estimated' || value === 'exact';
-}
-
 function hasValidOptionalMetrics(value: IUniversalObjectValue): boolean {
   return (
     (value['promptTokens'] === undefined || isMetric(value['promptTokens'])) &&
     (value['completionTokens'] === undefined || isMetric(value['completionTokens']))
   );
-}
-
-function hasValidCost(value: IUniversalObjectValue): boolean {
-  const status = value['costStatus'];
-  if (!isCostStatus(status)) return false;
-  return status === 'unknown' ? value['costUsd'] === undefined : isMetric(value['costUsd']);
 }
 
 type TRequiredUsageMetrics = {
@@ -112,13 +104,14 @@ function usageSource(value: TUniversalValue): IUsageSource | undefined {
   return { scope, ...(id ? { id } : {}), ...(label ? { label } : {}) };
 }
 
-function usageSnapshot(value: TUniversalValue): IUsageSnapshot | undefined {
+/** One stored turn snapshot, or undefined when its token counts are not readable. A malformed cost reads as an unknown one. */
+export function usageSnapshot(value: TUniversalValue): IUsageSnapshot | undefined {
   if (!isRecord(value)) return undefined;
   if (value['kind'] !== 'exact' && value['kind'] !== 'estimated') return undefined;
-  if (value['scope'] !== 'turn' || !hasValidOptionalMetrics(value) || !hasValidCost(value)) {
+  if (value['scope'] !== 'turn' || !hasValidOptionalMetrics(value)) {
     return undefined;
   }
-  if (!hasRequiredMetrics(value) || !isCostStatus(value['costStatus'])) {
+  if (!hasRequiredMetrics(value)) {
     return undefined;
   }
   const source = usageSource(value['source']);
@@ -133,11 +126,9 @@ function usageSnapshot(value: TUniversalValue): IUsageSnapshot | undefined {
           contextUsedPercentage: value['contextUsedPercentage'],
         }
       : {}),
-    // Historical `exact` meant a local price-table calculation, not an invoice.
-    costStatus: value['costStatus'] === 'exact' ? 'estimated' : value['costStatus'],
+    cost: readCostTotal(value['cost']),
     ...(isMetric(value['promptTokens']) ? { promptTokens: value['promptTokens'] } : {}),
     ...(isMetric(value['completionTokens']) ? { completionTokens: value['completionTokens'] } : {}),
-    ...(isMetric(value['costUsd']) ? { costUsd: value['costUsd'] } : {}),
     ...(source ? { source } : {}),
   };
 }
@@ -146,15 +137,13 @@ function modelShare(value: TUniversalValue): IUsageModelShare | undefined {
   if (!isRecord(value)) return undefined;
   const providerId = optionalString(value['providerId']);
   const modelId = optionalString(value['modelId']);
-  const { promptTokens, completionTokens, totalTokens, costStatus, costUsd } = value;
+  const { promptTokens, completionTokens, totalTokens } = value;
   if (
     !providerId ||
     !modelId ||
     !isMetric(promptTokens) ||
     !isMetric(completionTokens) ||
-    !isMetric(totalTokens) ||
-    (costStatus !== 'unknown' && costStatus !== 'estimated') ||
-    (costStatus === 'estimated' ? !isMetric(costUsd) : costUsd !== undefined)
+    !isMetric(totalTokens)
   ) {
     return undefined;
   }
@@ -164,8 +153,7 @@ function modelShare(value: TUniversalValue): IUsageModelShare | undefined {
     promptTokens,
     completionTokens,
     totalTokens,
-    costStatus,
-    ...(costStatus === 'estimated' && isMetric(costUsd) ? { costUsd } : {}),
+    cost: readCostTotal(value['cost']),
   };
 }
 

@@ -446,15 +446,23 @@ describe('createSessionCommandModule', () => {
     return executor.execute('cost', costContext(records, modelId), '');
   }
 
+  const unpriced = { status: 'unknown', unpriced: 1 } as const;
+
   const advisorRecord: ISessionUsageRecord = {
     promptTokens: 5_000,
     completionTokens: 2_000,
-    costUsd: 1.5,
+    cost: { status: 'estimated', amountMicroUsd: 1_500_000 },
     source: { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' },
   };
 
   it('shows token counts and the recorded cost when session has usage data', async () => {
-    const result = await cost([{ promptTokens: 45_000, completionTokens: 12_000, costUsd: 0.5 }]);
+    const result = await cost([
+      {
+        promptTokens: 45_000,
+        completionTokens: 12_000,
+        cost: { status: 'estimated', amountMicroUsd: 500_000 },
+      },
+    ]);
 
     expect(result?.success).toBe(true);
     expect(result?.message).toContain('45,000');
@@ -462,57 +470,74 @@ describe('createSessionCommandModule', () => {
     expect(result?.message).toContain('$');
     expect((result?.data as Record<string, unknown>)?.inputTokens).toBe(45_000);
     expect((result?.data as Record<string, unknown>)?.outputTokens).toBe(12_000);
-    expect((result?.data as Record<string, unknown>)?.estimatedCostUsd).toBe(0.5);
+    expect((result?.data as Record<string, unknown>)?.cost).toEqual({
+      status: 'estimated',
+      amountMicroUsd: 500_000,
+    });
+    expect(result?.message).toContain('(estimated: main-model)');
   });
 
   it('totals the recorded costs of main and advisor usage', async () => {
     const result = await cost([
-      { promptTokens: 40_000, completionTokens: 10_000, costUsd: 0.25 },
+      {
+        promptTokens: 40_000,
+        completionTokens: 10_000,
+        cost: { status: 'estimated', amountMicroUsd: 250_000 },
+      },
       advisorRecord,
     ]);
     const data = result?.data as Record<string, unknown>;
 
     expect(data.inputTokens).toBe(45_000);
     expect(data.outputTokens).toBe(12_000);
-    expect(data.estimatedCostUsd).toBeCloseTo(1.75, 10);
+    expect(data.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_750_000 });
     expect(result?.message).toContain('mixed: main-model, Advisor (big-model)');
   });
 
   describe('usage recorded without a cost', () => {
     it.each(['main-model', 'unpriced-model'])(
-      'leaves the total partial, whatever model %s the session is on',
+      'counts the unpriced record, whatever model %s the session is on',
       async (modelId) => {
         const result = await cost(
-          [{ promptTokens: 40_000, completionTokens: 10_000 }, advisorRecord],
+          [{ promptTokens: 40_000, completionTokens: 10_000, cost: unpriced }, advisorRecord],
           modelId,
         );
         const data = result?.data as Record<string, unknown>;
-        expect(data.estimatedCostUsd).toBe(1.5);
-        expect(data.costPartial).toBe(true);
-        expect(result?.message).toContain('some usage could not be priced');
+        expect(data.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_500_000, unpriced: 1 });
+        expect(result?.message).toContain('1 could not be priced');
       },
     );
   });
 
   it('reports no cost when no usage carries one', async () => {
-    const result = await cost([{ promptTokens: 40_000, completionTokens: 10_000 }]);
+    const result = await cost([{ promptTokens: 40_000, completionTokens: 10_000, cost: unpriced }]);
     const data = result?.data as Record<string, unknown>;
     expect(data.inputTokens).toBe(40_000);
-    expect(data.estimatedCostUsd).toBeUndefined();
+    expect(data.cost).toBeUndefined();
     expect(result?.message).not.toContain('Cost:');
   });
 
   it('keeps explicitly unknown turn costs out of the total', async () => {
     const result = await cost([
-      { promptTokens: 40_000, completionTokens: 10_000, costStatus: 'unknown' },
+      { promptTokens: 40_000, completionTokens: 10_000, cost: unpriced },
       advisorRecord,
     ]);
     expect(result?.data).toMatchObject({
       inputTokens: 45_000,
       outputTokens: 12_000,
-      estimatedCostUsd: 1.5,
-      costPartial: true,
+      cost: { status: 'estimated', amountMicroUsd: 1_500_000, unpriced: 1 },
     });
+  });
+
+  it('says billed when every priced record was billed', async () => {
+    const result = await cost([
+      {
+        promptTokens: 1_000,
+        completionTokens: 100,
+        cost: { status: 'billed', amountMicroUsd: 2_000_000 },
+      },
+    ]);
+    expect(result?.message).toContain('(billed: main-model)');
   });
 
   it('refuses any argument to /cost, including the retired budget subcommand', async () => {

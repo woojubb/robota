@@ -16,7 +16,19 @@ const number = new Intl.NumberFormat('en-US');
 const PERCENT = 100;
 const MINIMUM_BAR_PERCENT = 2;
 const MONTH_DAY_OFFSET = 'YYYY-'.length;
-const COST_DECIMAL_PLACES = 2;
+const MICRO_USD_PER_USD = 1_000_000;
+const CENT_DECIMAL_PLACES = 2;
+const SUB_CENT_DECIMAL_PLACES = 4;
+const ONE_CENT = 0.01;
+const SMALLEST_SHOWN_USD = 0.0001;
+
+/** A dollar amount in cents, or in fractions of a cent when it is under one, so a small total is never shown as zero. */
+function formatCostAmount(amountMicroUsd: number): string {
+  const usd = amountMicroUsd / MICRO_USD_PER_USD;
+  if (usd >= ONE_CENT || amountMicroUsd === 0) return `$${usd.toFixed(CENT_DECIMAL_PLACES)}`;
+  if (usd < SMALLEST_SHOWN_USD) return `<$${SMALLEST_SHOWN_USD.toFixed(SUB_CENT_DECIMAL_PLACES)}`;
+  return `$${usd.toFixed(SUB_CENT_DECIMAL_PLACES)}`;
+}
 
 function StatusPanel({ children }: { children: React.ReactNode }): React.ReactElement {
   return (
@@ -115,21 +127,20 @@ export function CurrentSessionPanel({
 }
 
 /** Only meaningful beside a shown dollar figure — "Unknown" already says nothing was priced. */
-function unpricedTurnsNote(report: TPersonalUsageReport): string | null {
-  if (report.totals.costStatus === 'unknown') return null;
-  const count = report.totals.unpricedTurns ?? 0;
+function unpricedNote(report: TPersonalUsageReport): string | null {
+  const { cost } = report.totals;
+  if (cost.status === 'unknown') return null;
+  const count = cost.unpriced ?? 0;
   if (count === 0) return null;
-  const turnWord = count === 1 ? 'turn' : 'turns';
+  const recordWord = count === 1 ? 'usage record' : 'usage records';
   const verb = count === 1 ? 'is' : 'are';
-  return `${number.format(count)} ${turnWord} without a price ${verb} not included.`;
+  return `${number.format(count)} ${recordWord} without a price ${verb} not included.`;
 }
 
 function UsageStats({ report }: { report: TPersonalUsageReport }): React.ReactElement {
-  const cost =
-    report.totals.costStatus === 'unknown'
-      ? 'Unknown'
-      : `$${report.totals.costUsd.toFixed(COST_DECIMAL_PLACES)}`;
-  const note = unpricedTurnsNote(report);
+  const { cost: total } = report.totals;
+  const cost = total.status === 'unknown' ? 'Unknown' : formatCostAmount(total.amountMicroUsd);
+  const note = unpricedNote(report);
   return (
     <section aria-label="Usage totals">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -139,7 +150,7 @@ function UsageStats({ report }: { report: TPersonalUsageReport }): React.ReactEl
         <Stat
           label="Cost"
           value={cost}
-          {...(report.totals.costStatus === 'estimated' ? { note: 'estimated' } : {})}
+          {...(total.status === 'unknown' ? {} : { note: total.status })}
         />
       </div>
       {note ? <p className="mt-2 text-[13px] text-subtle">{note}</p> : null}
