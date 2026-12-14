@@ -27,7 +27,10 @@ describe('tool search with the loader hidden by a deny rule', () => {
       toolSearch: 'on',
       isToolVisible: (name: string) => name !== TOOL_SEARCH_TOOL_NAME,
     } as unknown as IAgentConfig;
-    const tools = createConfiguredTools(() => config);
+    const tools = createConfiguredTools(
+      () => config,
+      () => undefined,
+    );
     await tools.initialize();
     tools.addTool(schema('Read'), async () => 'ok');
     tools.addTool(schema(TOOL_SEARCH_TOOL_NAME), async () => 'ok');

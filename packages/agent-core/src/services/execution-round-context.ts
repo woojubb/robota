@@ -1,6 +1,5 @@
 import { announceAppend } from './execution-event-helpers';
 import { estimateContextTokensFromMessages } from '../context/estimation';
-import { getModelContextWindow } from '../context/models';
 
 import type { IExecutionContext, IExecutionRoundState } from './execution-types';
 import type { TAgentExecutionConfig as IAgentConfig } from '../interfaces/agent';
@@ -32,11 +31,11 @@ export interface IContextCapacityDecision {
 
 export function getContextCapacityDecision(
   messages: readonly TUniversalMessage[],
-  model: string,
+  contextWindow: number,
   usageFloorTokens: number,
 ): IContextCapacityDecision {
   const estimate = estimateContextTokensFromMessages(messages, { usageFloorTokens });
-  const contextLimit = getModelContextWindow(model);
+  const contextLimit = contextWindow;
   const thresholdTokens = contextLimit * CONTEXT_HARD_BLOCK_THRESHOLD;
   const usedPercentage =
     contextLimit > 0 ? Math.round((estimate.usedTokens / contextLimit) * 10_000) / 100 : 100;
@@ -68,13 +67,16 @@ export function handleContextCapacityBlock(
   // argument because three more positionals on a six-positional function is a signature nobody can
   // read at the call site.
   announce: { fullContext: IExecutionContext; executionId: string; conversationId: string },
+  // The window the round planned with. Without one nothing is blocked.
+  contextWindow: number | undefined,
 ): boolean {
+  if (contextWindow === undefined) return false;
   // The round number was also passed in, alongside the `roundState` it is read from — one value
   // arriving twice is one value that can disagree with itself.
   const currentRound = roundState.currentRound;
   const contextDecision = getContextCapacityDecision(
     conversationMessages,
-    config.defaultModel.model,
+    contextWindow,
     roundState.cumulativeInputTokens,
   );
   if (!contextDecision.shouldBlock) return false;

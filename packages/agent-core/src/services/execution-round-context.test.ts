@@ -60,6 +60,7 @@ function runCapacityBlock(config: IAgentConfig): string {
     // event, so it is given a context that records nothing; the event itself is asserted end-to-end
     // in `__tests__/abnormal-path-replay-events.test.ts`.
     { fullContext: {} as IExecutionContext, executionId: 'exec-test', conversationId: 'conv-test' },
+    200_000,
   );
   expect(blocked).toBe(true);
   expect(addAssistantMessage).toHaveBeenCalledTimes(1);

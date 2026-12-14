@@ -23,6 +23,8 @@ function fixture(options: Partial<ISessionOptions> = {}) {
   const provider: IAIProvider = {
     name: 'admission-provider', version: '1', supportsTools: () => true, validateConfig: () => true,
     generateResponse: vi.fn(),
+    // Core plans its capacity stop against the window the provider declares for the model.
+    modelLimits: (model) => (model === SMALL ? { contextWindow: 1000, maxOutput: 100 } : model === LARGE ? { contextWindow: 2000, maxOutput: 100 } : undefined),
     async chat(messages, chatOptions = {}) {
       requests.push({ messages: structuredClone(messages), options: chatOptions });
       const content = chatOptions.toolChoice === 'none' ? 'compact summary' : 'normal response';

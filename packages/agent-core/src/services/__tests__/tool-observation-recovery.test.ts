@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AbstractPlugin } from '../../abstracts/abstract-plugin';
 import { ConversationAgent } from '../../core/conversation-agent';
-import { registerModelMetadata } from '../../context/models';
 import { FunctionTool } from '../../tool-registry';
 import { createScriptedProvider, type TScriptedTurn } from '../../testing/scripted-provider';
 import { ARGUMENT_DECODE_ERROR_CODE, UNKNOWN_TOOL_ERROR_CODE } from '../tool-execution-constants';
@@ -79,12 +78,12 @@ function fixture(
       return response;
     };
   const model = 'tool-observation-fixture';
-  registerModelMetadata({ id: model, name: model, contextWindow: 10000, maxOutput: 100 });
   const observer = new OutcomeObserver();
   const agent = new ConversationAgent({
     name: 'tool-observation-fixture',
     aiProviders: [scripted.provider],
     defaultModel: { provider: scripted.provider.name, model },
+    contextMaxTokens: 10000,
     plugins: [observer],
     tools: [
       new FunctionTool(

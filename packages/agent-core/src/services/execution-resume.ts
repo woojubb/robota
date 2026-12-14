@@ -91,10 +91,12 @@ function validateHistory(
     formatted,
     batch.checkpoint.round,
     deps.logger,
-    {
-      contextLimit: batch.checkpoint.contextLimit,
-      cumulativeInputTokens: recoveredInputTokens(batch),
-    },
+    batch.checkpoint.contextLimit === undefined
+      ? undefined
+      : {
+          contextLimit: batch.checkpoint.contextLimit,
+          cumulativeInputTokens: recoveredInputTokens(batch),
+        },
   );
   for (let index = 1; index < suffix.length; index++) {
     const expected = formatted.getMessages()[base.length + index];
