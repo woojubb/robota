@@ -74,20 +74,51 @@ export type TManagedTurnEvent =
   | { kind: 'thinking-delta'; frameId: string; text: string }
   | { kind: 'usage'; frameId: string; usage: ITokenUsageWithPromptCache };
 
-/** A text final frame carries no deferred actions or unverified native continuation. */
-export type TManagedTurnResult = Pick<IAssistantMessage, 'id' | 'role' | 'timestamp' | 'state'> & {
-  content: string;
-  toolCalls?: never;
-  metadata?: never;
-  parts?: never;
-};
+/**
+ * How the provider attests that its native turn ended, as plain data the host reads without
+ * running any provider code. A provider rejects only for what it cannot attest.
+ */
+export type TManagedTurnOutcome =
+  | {
+      readonly kind: 'completed';
+      readonly reply: { readonly id: string; readonly content: string };
+    }
+  /** The host's cancel was stopped cleanly and the connection kept; `partial` is the cut-off reply. */
+  | {
+      readonly kind: 'interrupted';
+      readonly partial?: { readonly id: string; readonly content: string };
+    }
+  /** The model service refused the request before any reply or tool activity. */
+  | {
+      readonly kind: 'rejected';
+      readonly messageId: string;
+      readonly failure: { readonly status?: number; readonly type?: string };
+    };
 
-/** The adapter's positively identified terminal rejection before tool work. */
-export interface IManagedTurnFailure {
-  readonly kind: 'api-rejected';
+/** What the host settled for one managed turn, handed to the Session once its records are committed. */
+export interface IManagedTurnSettlement {
+  readonly executionId: string;
+  readonly outcome: TManagedTurnOutcome['kind'];
+  /** The reply, the interrupted message (the host's own when no partial was kept) or the recorded rejection. */
   readonly messageId: string;
-  /** The verified terminal HTTP status. */
-  readonly status: 400 | 403 | 422;
+  /** Frames and actions whose journal append was acknowledged this turn, a frame a cancel cut included. */
+  readonly frameIds: readonly string[];
+  readonly actionIds: readonly string[];
+}
+
+/** The binding after a settled turn: one more revision, its frames and actions appended; undefined when an identity repeats. */
+export function advanceManagedBinding(
+  binding: IManagedConnectionBinding,
+  settled: Pick<IManagedTurnSettlement, 'frameIds' | 'actionIds'>,
+): IManagedConnectionBinding | undefined {
+  const actionFrontier = [...binding.actionFrontier, ...settled.actionIds];
+  const frameIds = [...binding.frameIds, ...settled.frameIds];
+  if (
+    new Set(actionFrontier).size !== actionFrontier.length ||
+    new Set(frameIds).size !== frameIds.length
+  )
+    return undefined;
+  return { ...binding, revision: binding.revision + 1, actionFrontier, frameIds };
 }
 
 /** Host-owned operations available only while the session turn is active. */
@@ -100,11 +131,6 @@ export interface IManagedTurnHost {
    * a frame already submitted is refused and ends the turn.
    */
   emit(event: TManagedTurnEvent): Promise<void>;
-  /**
-   * Report a positively verified terminal native rejection before any tool work. Throw the returned
-   * error to end the turn. The host independently checks the turn and owns the committed failure.
-   */
-  settleFailure?(failure: IManagedTurnFailure): Error;
   /**
    * The host journals and validates the complete frame before admitting any of its effects.
    * Receipts are returned only after the corresponding results are durable.
@@ -123,12 +149,10 @@ export interface IManagedTurnAdmission {
   /** Refuse a fork, compaction or changed tool projection before native input. */
   assertHistory(messages: readonly TUniversalMessage[]): void;
   /**
-   * Called when the provider stopped the person's cancelled turn and kept its live process,
-   * after the turn's records are in the conversation store.
+   * Called once, when the provider attested how the turn ended and the host committed its records.
+   * A turn that ends without a settlement leaves the continuation ended.
    */
-  onInterrupted?(): void;
-  /** Called after an attested native failure has been recorded by the host. */
-  onSettledFailure?(error: Error): void;
+  settle(settlement: IManagedTurnSettlement): void;
 }
 
 /** A provider that owns its native run and submits each complete tool batch to the host. */
@@ -156,7 +180,7 @@ export interface IManagedRunProvider extends IModelFactsPort {
    * helper provider with its own credentials and context. Without it `auto` mode stays refused.
    */
   readonly isolatesHelperRequests?: true;
-  run(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnResult>;
+  run(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnOutcome>;
   validateConfig(): boolean;
   dispose?(): Promise<void>;
   close?(): Promise<void>;
@@ -177,22 +201,6 @@ export class ManagedRunUnavailableError extends Error {
       `Managed execution is not available for provider ${provider}${reason ? `: ${reason}` : ''}`,
     );
     this.name = 'ManagedRunUnavailableError';
-  }
-}
-
-/**
- * A cancelled managed turn that the provider stopped without ending its live process. The process
- * keeps what the turn did, so the conversation can go on from it. `partial` is the cut-off reply
- * text the process kept, if any; the host records it as an interrupted reply.
- */
-export class ManagedTurnInterruptedError extends Error {
-  readonly code = 'MANAGED_TURN_INTERRUPTED';
-  readonly partial: { readonly id: string; readonly content: string } | undefined;
-
-  constructor(provider: string, partial?: { readonly id: string; readonly content: string }) {
-    super(`Managed turn on provider ${provider} was cancelled`);
-    this.name = 'ManagedTurnInterruptedError';
-    this.partial = partial === undefined ? undefined : { id: partial.id, content: partial.content };
   }
 }
 

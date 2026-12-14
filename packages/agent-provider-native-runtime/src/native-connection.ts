@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { isUniversalValueEqual, ManagedTurnInterruptedError } from '@robota-sdk/agent-core';
+import * as core from '@robota-sdk/agent-core';
+import { isUniversalValueEqual } from '@robota-sdk/agent-core';
 import { ensureOwnerOnlyDirectory } from '@robota-sdk/agent-core/node';
 
 import type {
@@ -419,7 +420,9 @@ export class NativeConnection implements INativeTurnConnection {
       throw settledFailure;
     } catch (error) {
       if (settledFailure !== undefined && error === settledFailure) throw error;
-      if (error instanceof ManagedTurnInterruptedError) {
+      // Read from core when a turn is cut, not when this module loads: the CLI links the adapter into
+      // every process, and only a configured native runtime ever runs a turn.
+      if (error instanceof core.ManagedTurnInterruptedError) {
         const position =
           this.#setup.transcript !== undefined && !this.#closed
             ? turn.interruptionRestartPosition(prompt.content, error.partial)

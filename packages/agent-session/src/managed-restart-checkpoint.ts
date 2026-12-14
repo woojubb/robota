@@ -2,6 +2,8 @@ import {
   ExecutionRecoveryError,
   assertSettledManagedExecution,
   encodeJournalValue,
+  isUniversalValueEqual,
+  managedFailureRecord,
   sha256Hex,
 } from '@robota-sdk/agent-core';
 import type {
@@ -163,7 +165,7 @@ function finalManagedExecution(snapshot: ISessionConversationSnapshot) {
     if (
       user?.role !== 'user' ||
       user.metadata?.executionId !== executionId ||
-      final.metadata?.managedTurnOutcome !== undefined
+      final.metadata?.providerError === true
     )
       return undefined;
     return { executionId, message: final, user, outcome: 'interrupted' as const };
@@ -174,10 +176,7 @@ function finalManagedExecution(snapshot: ISessionConversationSnapshot) {
   return {
     executionId,
     message: final,
-    outcome:
-      final.metadata?.managedTurnOutcome === 'settled-failure'
-        ? ('settled-failure' as const)
-        : undefined,
+    outcome: final.metadata?.providerError === true ? ('settled-failure' as const) : undefined,
   };
 }
 
@@ -209,17 +208,12 @@ function failureIsJournaled(
   model: string,
 ): boolean {
   const [record] = records;
-  const recordId = `${executionId}:managed-failure`;
   return (
     records.length === 1 &&
-    record?.kind === 'managed-failure' &&
-    Object.keys(record).length === 7 &&
-    record.executionId === executionId &&
-    record.recordId === recordId &&
-    record.callId === recordId &&
-    record.messageId === messageId &&
-    record.providerId === provider &&
-    record.modelId === model
+    isUniversalValueEqual(
+      record,
+      managedFailureRecord({ executionId, providerId: provider, modelId: model, messageId }),
+    )
   );
 }
 

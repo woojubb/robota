@@ -53,7 +53,10 @@ describe('a managed turn inside the turn frame', () => {
 
     const result = await f.execute();
 
-    expect(result).toMatchObject({ success: false, error: { message: 'native process crashed' } });
+    expect(result).toMatchObject({
+      success: false,
+      error: { message: expect.stringContaining('native process crashed') },
+    });
     expect(hooks.filter((hook) => hook === 'onError')).toHaveLength(1);
     expect(names.filter((name) => name === EXECUTION_ERROR)).toHaveLength(1);
     expect(names.filter((name) => name === EXECUTION_START)).toHaveLength(1);
@@ -110,7 +113,7 @@ describe('a managed turn inside the turn frame', () => {
       assertActive: () => {},
       beforeNativeInput: () => {},
       assertHistory: () => {},
-      onInterrupted: interrupted,
+      settle: interrupted,
     };
     try {
       const reply = await agent.run('do the work', {

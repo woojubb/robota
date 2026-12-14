@@ -99,9 +99,9 @@ export type {
   IManagedToolReceipt,
   IManagedTurnInput,
   TManagedTurnEvent,
-  TManagedTurnResult,
+  TManagedTurnOutcome,
+  IManagedTurnSettlement,
   IManagedTurnHost,
-  IManagedTurnFailure,
   IManagedTurnAdmission,
   IManagedConnectionBinding,
   IManagedRestartPosition,
@@ -109,10 +109,10 @@ export type {
   TExecutionProvider,
 } from './managed-provider';
 export {
+  advanceManagedBinding,
   isManagedRunProvider,
   ManagedHelperProviderError,
   ManagedRunUnavailableError,
-  ManagedTurnInterruptedError,
 } from './managed-provider';
 export type { IExecutionCapabilities, TExecutionCapability } from './execution-capabilities';
 export {

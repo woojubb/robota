@@ -1,4 +1,5 @@
 import { announceAppend } from './execution-event-helpers';
+import { commitProviderFailure } from './execution-provider-failure';
 import { captureExecutionCheckpoint } from './execution-checkpoint';
 import { resolveContextWindow } from '../context/context-window';
 import { callProvider } from './provider-call';
@@ -274,19 +275,22 @@ export async function forceSummaryCall(
     roundState.providerFailure = forceErr;
     const errMsg = forceErr instanceof Error ? forceErr.message : String(forceErr);
     logger.error('Forced summary call failed', { error: errMsg, round: roundState.currentRound });
-    // The same event fields a failed round announces — the session-log codec decodes exactly those.
-    const failureEvent = {
-      round: roundState.currentRound,
+    // The same event fields a failed round announces — the session-log codec decodes exactly those;
+    // `forcedSummary` rides on the message only, so a reader can tell a failed summary from a failed
+    // tool round.
+    commitProviderFailure({
+      store: conversationStore,
+      context: fullContext,
       executionId,
-      providerId: routeProvider(route, resolved),
-      modelId: routeModel(route, resolved.aiProviderInfo.model),
-      providerError: true,
-    };
-    // On the message only, so a reader can tell a failed summary from a failed tool round.
-    conversationStore.addAssistantMessage(`Request failed: ${errMsg}`, [], {
-      ...failureEvent,
-      forcedSummary: true,
+      conversationId,
+      content: `Request failed: ${errMsg}`,
+      event: {
+        round: roundState.currentRound,
+        executionId,
+        providerId: routeProvider(route, resolved),
+        modelId: routeModel(route, resolved.aiProviderInfo.model),
+      },
+      messageOnly: { forcedSummary: true },
     });
-    announceAppend(conversationStore, fullContext, executionId, conversationId, failureEvent);
   }
 }

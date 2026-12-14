@@ -1,8 +1,14 @@
-import { ExecutionRecoveryError, isUniversalValueEqual, randomId } from '@robota-sdk/agent-core';
+import {
+  ExecutionRecoveryError,
+  advanceManagedBinding,
+  isUniversalValueEqual,
+  randomId,
+} from '@robota-sdk/agent-core';
 import type {
   IManagedConnectionBinding,
   IManagedRestartPosition,
   IManagedRunProvider,
+  IManagedTurnSettlement,
   IToolSchema,
   TExecutionProvider,
   TUniversalMessage,
@@ -228,36 +234,25 @@ export class ManagedContinuation {
   /** Record the committed prefix. Never throws: the turn is already committed. */
   commit(
     fence: IManagedTurnFence,
+    settlement: IManagedTurnSettlement,
     committed: {
       provider: TExecutionProvider;
       model: string;
       history: TUniversalMessage[];
       tools: IToolSchema[];
-      settledActions: readonly string[];
-      frameIds: readonly string[];
     },
   ): IManagedConnectionBinding | undefined {
     if (fence.epoch !== this.epoch) return;
-    const actionFrontier = [...fence.binding.actionFrontier, ...committed.settledActions];
-    const frameIds = [...fence.binding.frameIds, ...committed.frameIds];
-    if (
-      new Set(actionFrontier).size !== actionFrontier.length ||
-      new Set(frameIds).size !== frameIds.length
-    )
-      return;
+    const binding = advanceManagedBinding(fence.binding, settlement);
+    if (binding === undefined) return;
     this.live = {
       provider: committed.provider,
       model: committed.model,
       history: structuredClone(committed.history),
       tools: structuredClone(committed.tools),
-      binding: {
-        ...fence.binding,
-        revision: fence.binding.revision + 1,
-        actionFrontier,
-        frameIds,
-      },
+      binding,
     };
     this.poisoned = false;
-    return structuredClone(this.live.binding);
+    return structuredClone(binding);
   }
 }
