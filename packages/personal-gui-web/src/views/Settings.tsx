@@ -61,6 +61,11 @@ export function SettingsView({ api }: { readonly api: IPersonalApi }): React.Rea
               In use: {settings.activeProvider.type} / {settings.activeProvider.model}
             </p>
           )}
+          {settings.contextWindowNote !== undefined && (
+            <p className="break-words text-[13px] text-muted-foreground">
+              {settings.contextWindowNote}
+            </p>
+          )}
           {settings.providerManaged === true ? (
             <p className="text-[13px] text-muted-foreground">
               Your host manages the provider and model.

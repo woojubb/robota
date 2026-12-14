@@ -14,6 +14,7 @@ import type {
   IAIProvider,
   IChatOptions,
   IModelFallbackNotice,
+  IModelLimits,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
@@ -34,6 +35,8 @@ class ScriptedProvider implements IAIProvider {
   readonly version = '1.0.0';
   readonly calls: Array<{ messages: TUniversalMessage[]; options: IChatOptions }> = [];
   private readonly script: TBehavior[];
+  /** What this instance states about each model, by ID; nothing for a model it lists no row for. */
+  limits: Record<string, IModelLimits> = {};
 
   constructor(
     readonly name: string,
@@ -49,6 +52,10 @@ class ScriptedProvider implements IAIProvider {
     this.calls.push({ messages, options });
     const behavior = this.script[Math.min(this.calls.length - 1, this.script.length - 1)]!;
     return behavior(options);
+  }
+
+  modelLimits(model: string): IModelLimits | undefined {
+    return this.limits[model];
   }
 
   generateResponse(): never {
@@ -374,26 +381,23 @@ describe('FallbackProvider', () => {
   });
 
   describe('when the request must keep its context window (compaction)', () => {
-    const windows: Record<string, number> = {
-      'claude-primary': 200_000,
-      'small-model': 32_000,
-      'large-model': 1_000_000,
-    };
-    const contextWindowOf = (model: string): number | undefined => windows[model];
-
-    it('skips a smaller window and a model whose window is unknown', async () => {
+    it('accepts a candidate of another vendor whose declared window is large enough, and passes over smaller or silent ones', async () => {
       const primary = new ScriptedProvider('anthropic', fail(overloaded()));
+      primary.limits = { 'claude-primary': { contextWindow: 200_000 } };
       const small = new ScriptedProvider('openai');
-      const unknown = new ScriptedProvider('gemini');
-      const large = new ScriptedProvider('openai-large', answer('large'));
+      small.limits = { 'small-model': { contextWindow: 32_000 } };
+      const silent = new ScriptedProvider('gemini');
+      const large = new ScriptedProvider('other-vendor', answer('large'));
+      large.limits = { 'large-model': { contextWindow: 1_000_000 } };
+      const notices: IModelFallbackNotice[] = [];
       const provider = new FallbackProvider(
         primary,
         [
           target(small, 'small-model'),
-          target(unknown, 'mystery-model'),
+          target(silent, 'mystery-model'),
           target(large, 'large-model'),
         ],
-        { contextWindowOf },
+        { onFallback: (notice) => notices.push(notice) },
       );
 
       const response = await provider.chat(MESSAGES, {
@@ -403,16 +407,47 @@ describe('FallbackProvider', () => {
 
       expect(response.content).toBe('large');
       expect(small.calls).toHaveLength(0);
-      expect(unknown.calls).toHaveLength(0);
+      expect(silent.calls).toHaveLength(0);
+      expect(notices).toEqual([
+        {
+          from: { provider: 'anthropic', model: 'claude-primary' },
+          to: { provider: 'other-vendor', model: 'large-model' },
+          reason: expect.anything(),
+        },
+      ]);
+    });
+
+    it('does not report a passed-over candidate as unreachable or as a fallback, and rethrows the failure', async () => {
+      const thrown = overloaded();
+      const primary = new ScriptedProvider('anthropic', fail(thrown));
+      primary.limits = { 'claude-primary': { contextWindow: 200_000 } };
+      const small = new ScriptedProvider('openai');
+      small.limits = { 'small-model': { contextWindow: 32_000 } };
+      const unreachable: string[] = [];
+      const notices: IModelFallbackNotice[] = [];
+      const provider = new FallbackProvider(primary, [target(small, 'small-model')], {
+        onUnreachable: (entry) => unreachable.push(entry.ref.model),
+        onFallback: (notice) => notices.push(notice),
+      });
+
+      await expect(
+        provider.chat(MESSAGES, {
+          model: 'claude-primary',
+          preserveContextWindow: true,
+          onModelFallback: (notice) => notices.push(notice),
+        }),
+      ).rejects.toBe(thrown);
+      expect(unreachable).toEqual([]);
+      expect(notices).toEqual([]);
+      expect(small.calls).toHaveLength(0);
     });
 
     it('does not move at all when the requested model’s window is unknown', async () => {
       const thrown = overloaded();
       const primary = new ScriptedProvider('anthropic', fail(thrown));
       const large = new ScriptedProvider('openai-large', answer('large'));
-      const provider = new FallbackProvider(primary, [target(large, 'large-model')], {
-        contextWindowOf,
-      });
+      large.limits = { 'large-model': { contextWindow: 1_000_000 } };
+      const provider = new FallbackProvider(primary, [target(large, 'large-model')]);
 
       await expect(
         provider.chat(MESSAGES, { model: 'unregistered-primary', preserveContextWindow: true }),
@@ -423,12 +458,31 @@ describe('FallbackProvider', () => {
     it('a normal turn may still use a smaller window', async () => {
       const primary = new ScriptedProvider('anthropic', fail(overloaded()));
       const small = new ScriptedProvider('openai', answer('small'));
-      const provider = new FallbackProvider(primary, [target(small, 'small-model')], {
-        contextWindowOf,
-      });
+      const provider = new FallbackProvider(primary, [target(small, 'small-model')]);
 
       const response = await provider.chat(MESSAGES, { model: 'claude-primary' });
       expect(response.content).toBe('small');
+    });
+  });
+
+  describe('the model facts it states for a run', () => {
+    it('answers for the fallback instance after the run moved, and for the primary without a run', async () => {
+      const primary = new ScriptedProvider('anthropic', fail(overloaded()));
+      primary.limits = { 'claude-primary': { contextWindow: 200_000 } };
+      const next = new ScriptedProvider('openai', answer('next'));
+      next.limits = { 'gpt-next': { contextWindow: 400_000, maxOutput: 8_000 } };
+      const provider = new FallbackProvider(primary, [target(next, 'gpt-next')]);
+
+      expect(provider.modelLimits('claude-primary', 'run-1')).toEqual({ contextWindow: 200_000 });
+      await provider.chat(MESSAGES, { model: 'claude-primary', executionId: 'run-1' });
+
+      expect(provider.modelLimits('claude-primary', 'run-1')).toEqual({
+        contextWindow: 400_000,
+        maxOutput: 8_000,
+      });
+      expect(provider.modelLimits('claude-primary', 'run-2')).toEqual({ contextWindow: 200_000 });
+      expect(provider.modelLimits('claude-primary')).toEqual({ contextWindow: 200_000 });
+      expect(provider.modelPrice('claude-primary', 'run-1')).toBeUndefined();
     });
   });
 });

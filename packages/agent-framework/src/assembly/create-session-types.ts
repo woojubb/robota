@@ -297,6 +297,8 @@ export interface ICreateSessionOptions {
    */
   temperature?: number;
   maxOutputTokens?: number;
+  /** The host's context budget. It wins over the window the provider declares and survives model changes. */
+  contextMaxTokens?: number;
   /** Text to append to the generated system prompt. */
   appendSystemPrompt?: string;
   /**

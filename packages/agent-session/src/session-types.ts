@@ -211,7 +211,7 @@ export interface ISessionOptions<P extends TExecutionProvider = IAIProvider> {
    * `DEFAULT_CONTEXT_CAPACITY_HINT` applies.
    */
   contextCapacityHint?: string;
-  /** Override context max tokens (otherwise derived from model name) */
+  /** The host's context budget. It wins over the window the provider declares and survives model changes. */
   contextMaxTokens?: number;
   /** Auto-compact threshold as a 0-1 fraction. Set false to disable automatic compaction. */
   autoCompactThreshold?: TAutoCompactThreshold;

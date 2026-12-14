@@ -10,11 +10,7 @@
  * same run go straight to that model, and the next run starts on the primary again.
  */
 
-import {
-  classifyProviderFailure,
-  ExecutionCapabilityError,
-  findModelDefinition,
-} from '@robota-sdk/agent-core';
+import { classifyProviderFailure, ExecutionCapabilityError } from '@robota-sdk/agent-core';
 
 import { runWithRoleFallback } from './role-model-routing.js';
 
@@ -22,6 +18,8 @@ import type {
   IAIProvider,
   IChatOptions,
   IModelFallbackNotice,
+  IModelLimits,
+  IModelPrice,
   IModelRef,
   IProviderRequest,
   IRawProviderResponse,
@@ -42,8 +40,6 @@ export interface IFallbackModelTarget {
 }
 
 export interface IFallbackProviderOptions {
-  /** Context window of a model, or `undefined` when unknown. Defaults to the registered metadata. */
-  contextWindowOf?: (model: string) => number | undefined;
   /** Told once per entry that could not be built. */
   onUnreachable?: (target: IFallbackModelTarget, error: unknown) => void;
   /** Told of every move, beside the request's own `onModelFallback`; for a host with no turn view. */
@@ -70,6 +66,16 @@ class UnreachableFallbackError extends Error {
   }
 }
 
+/** A candidate the request was not sent to because its declared window cannot hold the request. */
+class PassedOverFallbackError extends Error {
+  constructor(readonly ref: IModelRef) {
+    super(
+      `Fallback model ${ref.model} (${ref.provider}) was passed over: it does not declare a context window at least as large as the requested model's`,
+    );
+    this.name = 'PassedOverFallbackError';
+  }
+}
+
 type TBuilt = { provider: IAIProvider } | { error: unknown };
 
 export class FallbackProvider implements IAIProvider {
@@ -78,7 +84,8 @@ export class FallbackProvider implements IAIProvider {
   private readonly built = new Map<number, Promise<TBuilt>>();
   /** Chain position each recent run moved to; a run not listed is on the primary. */
   private readonly runPositions = new Map<string, number>();
-  private readonly contextWindowOf: (model: string) => number | undefined;
+  /** The instance of each chain position whose provider has been awaited, so a fact can be read synchronously. */
+  private readonly resolved = new Map<number, IAIProvider>();
 
   capabilityTable?: IAIProvider['capabilityTable'];
   effortTable?: IAIProvider['effortTable'];
@@ -93,8 +100,6 @@ export class FallbackProvider implements IAIProvider {
   ) {
     this.name = primary.name;
     this.version = primary.version;
-    this.contextWindowOf =
-      options.contextWindowOf ?? ((model) => findModelDefinition(model)?.contextWindow);
     // What the loop asks of "the provider" is asked of the primary: its capabilities decide how the
     // request is assembled, and the request is assembled once. Only present when the primary has it,
     // because an absent method and one that answers nothing mean different things to the loop.
@@ -134,6 +139,20 @@ export class FallbackProvider implements IAIProvider {
     return this.refAt(this.startPosition(executionId), model);
   }
 
+  /** The limits the model serving this run's route states: the primary's for a call with no run. */
+  modelLimits(model: string, executionId?: string): IModelLimits | undefined {
+    return this.statedByServing(model, executionId, (provider, served) =>
+      provider.modelLimits?.(served, executionId),
+    );
+  }
+
+  /** The price the model serving this run's route states: the primary's for a call with no run. */
+  modelPrice(model: string, executionId?: string): IModelPrice | undefined {
+    return this.statedByServing(model, executionId, (provider, served) =>
+      provider.modelPrice?.(served, executionId),
+    );
+  }
+
   async chat(
     messages: TUniversalMessage[],
     options: IChatOptions = {},
@@ -143,7 +162,7 @@ export class FallbackProvider implements IAIProvider {
       return this.primary.chat(messages, delegatedOptions(options));
     }
     const { executionId, signal } = options;
-    const positions = this.candidatePositions(model, options);
+    const positions = this.candidatePositions(options);
     const refs = positions.map((position) => this.refAt(position, model));
     const positionOf = new Map(refs.map((ref, index) => [ref, positions[index]!]));
 
@@ -163,6 +182,11 @@ export class FallbackProvider implements IAIProvider {
     const run = async (ref: IModelRef): Promise<TUniversalMessage> => {
       const position = positionOf.get(ref)!;
       const provider = await this.providerAt(position);
+      if (position > 0 && options.preserveContextWindow === true) {
+        if (!this.keepsContextWindow(model, ref.model, provider)) {
+          throw new PassedOverFallbackError(ref);
+        }
+      }
       if (failed !== undefined) {
         const notice = { from: failed.ref, to: ref, reason: failed.reason };
         options.onModelFallback?.(notice);
@@ -184,13 +208,19 @@ export class FallbackProvider implements IAIProvider {
     const shouldRetry = (error: unknown): boolean =>
       !(error instanceof ExecutionCapabilityError) &&
       (error instanceof UnreachableFallbackError ||
+        error instanceof PassedOverFallbackError ||
         (!streamed && classifyProviderFailure(error, signal).switchable));
 
     try {
       return await runWithRoleFallback(refs, run, shouldRetry);
     } catch (error) {
       // An entry that could not be built says nothing about the request; the last real failure does.
-      if (error instanceof UnreachableFallbackError && failed !== undefined) throw failed.error;
+      if (
+        (error instanceof UnreachableFallbackError || error instanceof PassedOverFallbackError) &&
+        failed !== undefined
+      ) {
+        throw failed.error;
+      }
       throw error;
     }
   }
@@ -234,35 +264,42 @@ export class FallbackProvider implements IAIProvider {
     return { provider, model: fallbackModel };
   }
 
-  /**
-   * The chain positions this request may use: from where its run stands, skipping any model whose
-   * context window is smaller than the requested one's when the request asks for that.
-   */
-  private candidatePositions(model: string, options: IChatOptions): number[] {
+  /** The chain positions this request may use: from where its run stands to the end of the chain. */
+  private candidatePositions(options: IChatOptions): number[] {
     const positions: number[] = [];
     for (
       let position = this.startPosition(options.executionId);
       position <= this.fallbacks.length;
       position++
     ) {
-      if (
-        position > 0 &&
-        options.preserveContextWindow === true &&
-        !this.keepsContextWindow(model, this.fallbacks[position - 1]!.ref.model)
-      ) {
-        continue;
-      }
       positions.push(position);
     }
     return positions;
   }
 
-  /** Only a window known to be at least as large counts; an unknown one on either side proves nothing. */
-  private keepsContextWindow(requested: string, candidate: string): boolean {
-    const candidateWindow = this.contextWindowOf(candidate);
-    const requestedWindow = this.contextWindowOf(requested);
+  /**
+   * Only a window known to be at least as large counts; an unknown one on either side proves
+   * nothing. The requested model's is what the primary states for it, the candidate's what the
+   * candidate states for its own model.
+   */
+  private keepsContextWindow(requested: string, candidate: string, provider: IAIProvider): boolean {
+    const candidateWindow = provider.modelLimits?.(candidate)?.contextWindow;
+    const requestedWindow = this.primary.modelLimits?.(requested)?.contextWindow;
     if (candidateWindow === undefined || requestedWindow === undefined) return false;
     return candidateWindow >= requestedWindow;
+  }
+
+  /** Asks the instance serving this run's route, with the model it serves; undefined when it is not built yet. */
+  private statedByServing<T>(
+    model: string,
+    executionId: string | undefined,
+    ask: (provider: IAIProvider, served: string) => T | undefined,
+  ): T | undefined {
+    const position = this.startPosition(executionId);
+    if (position === 0) return ask(this.primary, model);
+    const instance = this.resolved.get(position);
+    if (instance === undefined) return undefined;
+    return ask(instance, this.refAt(position, model).model);
   }
 
   private async providerAt(position: number): Promise<IAIProvider> {
@@ -288,6 +325,7 @@ export class FallbackProvider implements IAIProvider {
       if (result.error instanceof ExecutionCapabilityError) throw result.error;
       throw new UnreachableFallbackError(target, result.error);
     }
+    this.resolved.set(position, result.provider);
     return result.provider;
   }
 

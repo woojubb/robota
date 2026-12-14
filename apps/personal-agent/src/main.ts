@@ -175,11 +175,14 @@ export async function main(
       process.stderr.write(`configure needs --type and --model\n${USAGE}\n`);
       return 2;
     }
+    // The operator's stated model facts are not a flag of this command; saving a profile keeps them.
+    const stated = loadConfig(stateDir).provider?.options;
     const provider = {
       type: values.type,
       model: values.model,
       ...(values['base-url'] !== undefined && { baseURL: values['base-url'] }),
       ...(values['api-key-env'] !== undefined && { apiKeyEnv: values['api-key-env'] }),
+      ...(stated !== undefined && { options: stated }),
     };
     // Build it once so a profile that cannot work is refused here rather than at the first turn.
     createProviderFromProfile(provider, merged);
@@ -253,22 +256,28 @@ async function runAgent(options: IRunAgentOptions): Promise<number> {
   const clientMetadataUrl = clientMetadataUrlFrom(merged);
   // Where the add form looks for services to suggest: the public registry unless the owner changes or turns it off.
   const registryUrl = registryUrlFrom(merged);
-  const activity = channel === undefined ? undefined : createUnitActivity();
-  const capabilities = createPersonalCapabilities({
-    stateDir,
-    environment: merged,
-    ...(activity !== undefined && { activity }),
-    providerAuthority: { managed: managedProvider !== undefined, active: profile },
-    ...(connectorHosts.length > 0 && { connectorAllowedHosts: connectorHosts }),
-    ...(clientMetadataUrl !== undefined && { connectorClientMetadataUrl: clientMetadataUrl }),
-    ...(registryUrl !== undefined && { connectorRegistryUrl: registryUrl }),
-  });
   const serving = await createPersonalServingProvider(
     profile,
     environment,
     stateDir,
     managedProvider === undefined ? merged : environment,
   );
+  const contextWindow = serving.provider.modelLimits?.(profile.model)?.contextWindow;
+  const activity = channel === undefined ? undefined : createUnitActivity();
+  const capabilities = createPersonalCapabilities({
+    stateDir,
+    environment: merged,
+    ...(activity !== undefined && { activity }),
+    providerAuthority: {
+      managed: managedProvider !== undefined,
+      active: profile,
+      // Said in the settings when nobody states it: usage then has no maximum and nothing compacts by itself.
+      ...(contextWindow !== undefined && { contextWindow }),
+    },
+    ...(connectorHosts.length > 0 && { connectorAllowedHosts: connectorHosts }),
+    ...(clientMetadataUrl !== undefined && { connectorClientMetadataUrl: clientMetadataUrl }),
+    ...(registryUrl !== undefined && { connectorRegistryUrl: registryUrl }),
+  });
   const local = await startLocalMode({
     stateDir,
     provider: serving.provider,

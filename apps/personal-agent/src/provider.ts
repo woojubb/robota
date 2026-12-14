@@ -21,12 +21,24 @@ export function providerFromLaunchEnvironment(
   }
   const baseURL = environment['PERSONAL_AGENT_BASE_URL'];
   const apiKeyEnv = environment['PERSONAL_AGENT_API_KEY_ENV'];
+  const contextWindow = launchContextWindow(environment['PERSONAL_AGENT_CONTEXT_WINDOW']);
   return {
     type,
     model,
     ...(baseURL && { baseURL }),
     ...(apiKeyEnv && { apiKeyEnv }),
+    // A launcher states the window of a model no provider table lists, as a saved profile would.
+    ...(contextWindow !== undefined && { options: { models: { [model]: { contextWindow } } } }),
   };
+}
+
+function launchContextWindow(value: string | undefined): number | undefined {
+  if (value === undefined || value.trim() === '') return undefined;
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) {
+    throw new Error('PERSONAL_AGENT_CONTEXT_WINDOW must be a positive whole number of tokens');
+  }
+  return parsed;
 }
 
 export function createProviderFromProfile(
@@ -49,6 +61,7 @@ export function createProviderFromProfile(
     model: profile.model,
     ...(apiKey !== undefined && { apiKey }),
     ...(profile.baseURL !== undefined && { baseURL: profile.baseURL }),
+    ...(profile.options !== undefined && { options: profile.options }),
   });
 }
 

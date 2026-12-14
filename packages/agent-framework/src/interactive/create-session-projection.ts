@@ -112,6 +112,9 @@ export function buildCreateSessionOptions(
     ...(options.productSections !== undefined ? { productSections: options.productSections } : {}),
     ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
     ...(options.maxOutputTokens !== undefined ? { maxOutputTokens: options.maxOutputTokens } : {}),
+    ...(options.contextMaxTokens !== undefined
+      ? { contextMaxTokens: options.contextMaxTokens }
+      : {}),
     appendSystemPrompt: options.appendSystemPrompt,
     ...(options.outputStyle !== undefined ? { outputStyle: options.outputStyle } : {}),
     ...(options.persona !== undefined ? { persona: options.persona } : {}),

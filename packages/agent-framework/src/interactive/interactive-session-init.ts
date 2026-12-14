@@ -324,6 +324,9 @@ export async function initializeInteractiveSessionAsync(
     allowedTools: options.allowedTools,
     deniedTools: options.deniedTools,
     model: options.model,
+    ...(options.contextMaxTokens !== undefined
+      ? { contextMaxTokens: options.contextMaxTokens }
+      : {}),
     ...(options.effort !== undefined ? { effort: options.effort } : {}),
     appendSystemPrompt: options.appendSystemPrompt,
     ...(options.outputStyle !== undefined ? { outputStyle: options.outputStyle } : {}),

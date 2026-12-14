@@ -4,7 +4,7 @@
  * Extracted from Session to separate context monitoring from conversation management.
  */
 
-import { estimateContextTokensFromMessages, getModelContextWindow } from '@robota-sdk/agent-core';
+import { estimateContextTokensFromMessages } from '@robota-sdk/agent-core';
 
 import type { IContextWindowState, TUniversalMessage } from '@robota-sdk/agent-core';
 
@@ -18,48 +18,43 @@ export type TAutoCompactThreshold = number | false;
 
 export class ContextWindowTracker {
   private contextUsedTokens = 0;
-  private contextMaxTokens: number;
-  private readonly contextMaxTokensOverride: number | undefined;
   private autoCompactThreshold: TAutoCompactThreshold;
 
+  /**
+   * `readWindow` is asked every time the window matters, so a model switch or a provider swap is
+   * followed with nothing to update here. It answers undefined when nobody stated a window.
+   */
   constructor(
-    model: string,
-    contextMaxTokens?: number,
+    private readonly readWindow: () => number | undefined,
     autoCompactThreshold?: TAutoCompactThreshold,
   ) {
-    this.contextMaxTokensOverride = contextMaxTokens;
-    this.contextMaxTokens = contextMaxTokens ?? getModelContextWindow(model);
     this.autoCompactThreshold = normalizeAutoCompactThreshold(autoCompactThreshold);
   }
 
-  /** Get current context window state */
+  /** Get current context window state; the window share is absent when no window is known. */
   getContextState(): IContextWindowState {
-    const usedPercentage = Math.min(
-      PERCENT,
-      (this.contextUsedTokens / this.contextMaxTokens) * PERCENT,
-    );
+    const maxTokens = this.readWindow();
+    if (maxTokens === undefined) return { usedTokens: this.contextUsedTokens };
+    const usedPercentage = Math.min(PERCENT, (this.contextUsedTokens / maxTokens) * PERCENT);
     return {
-      maxTokens: this.contextMaxTokens,
+      maxTokens,
       usedTokens: this.contextUsedTokens,
       usedPercentage: Math.round(usedPercentage * PERCENT) / PERCENT,
       remainingPercentage: Math.round((PERCENT - usedPercentage) * PERCENT) / PERCENT,
     };
   }
 
-  /** Whether auto-compaction threshold has been exceeded */
+  /** Whether auto-compaction threshold has been exceeded; never when no window is known. */
   shouldAutoCompact(requestMessages?: TUniversalMessage[]): boolean {
     if (this.autoCompactThreshold === false) {
       return false;
     }
+    const maxTokens = this.readWindow();
+    if (maxTokens === undefined) return false;
     const usedTokens = requestMessages
       ? estimateContextTokensFromMessages(requestMessages).usedTokens
       : this.contextUsedTokens;
-    return usedTokens >= this.contextMaxTokens * this.autoCompactThreshold;
-  }
-
-  /** Follow the active model unless the host supplied its own context budget. */
-  setModel(model: string): void {
-    this.contextMaxTokens = this.contextMaxTokensOverride ?? getModelContextWindow(model);
+    return usedTokens >= maxTokens * this.autoCompactThreshold;
   }
 
   /** The auto-compaction policy for this tracker. */

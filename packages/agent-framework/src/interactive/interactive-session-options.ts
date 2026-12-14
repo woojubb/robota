@@ -208,6 +208,8 @@ export interface IInteractiveSessionStandardOptions {
   effort?: ICreateSessionOptions['effort'];
   temperature?: number;
   maxOutputTokens?: number;
+  /** The host's context budget. It wins over the window the provider declares and survives model changes. */
+  contextMaxTokens?: number;
   /** Text to append to the system prompt. */
   appendSystemPrompt?: string;
   /** Preset persona block composed as a `source: 'persona'` system-prompt section (priority 5). */

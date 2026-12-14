@@ -93,7 +93,7 @@ function createContext(
     model: 'test-model',
     agent,
     aiProvider: createProvider(),
-    contextTracker: new ContextWindowTracker('test-model', undefined, false),
+    contextTracker: new ContextWindowTracker(() => undefined, false),
     hooks: hooks as unknown as Record<string, unknown>,
     hookTypeExecutors: [executor],
     sessionStartStdout: '',
