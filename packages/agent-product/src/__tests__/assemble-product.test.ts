@@ -58,7 +58,7 @@ describe('assembleProduct — capability fold', () => {
       { type: 'first', createProvider: () => ({ ...step, first: true }) },
       { type: 'second', createProvider: () => ({ ...step, second: true }) },
     ];
-    const mixed = [...heterogeneous, { type: 'managed', createProvider: () => managed }];
+    const mixed = [...heterogeneous, { type: 'managed', executionKind: 'managed-run' as const, createProvider: () => managed }];
     const legacy: IAIProvider | undefined = assembleProduct({
       id: 'legacy', providerDefinitions: heterogeneous, providerSettings: { name: 'first', model: 'm' },
     }).provider;
@@ -73,6 +73,7 @@ describe('assembleProduct — capability fold', () => {
     const provider = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const definition: IProviderDefinition<IManagedRunProvider> = {
       type: 'managed',
+      executionKind: 'managed-run',
       createProvider: () => provider,
     };
     const product = assembleProduct({
@@ -97,7 +98,9 @@ describe('assembleProduct — capability fold', () => {
     const provider = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const product = assembleProduct({
       id: 'managed-product',
-      providerDefinitions: [{ type: 'managed', createProvider: () => provider }],
+      providerDefinitions: [
+        { type: 'managed', executionKind: 'managed-run', createProvider: () => provider },
+      ],
       providerSettings: { name: 'managed', model: 'test-model' },
     });
     const options = product.buildRuntimeOptions({

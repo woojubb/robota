@@ -178,4 +178,49 @@ describe('org policy enforcement in provider commands', () => {
 
     expect(completed?.success).toBe(true);
   });
+
+  it('refuses a literal key during edit for a definition that holds credentials by reference', async () => {
+    vi.stubEnv('HELD_KEY', 'resolved-value');
+    const held: IProviderDefinition = {
+      type: 'held',
+      displayName: 'Held',
+      defaults: { model: 'm' },
+      setupSteps: [{ key: 'apiKey', title: 'Held key', masked: true }],
+      credentialRequirement: { anyOf: ['apiKey'], held: 'reference' },
+      createProvider: () => {
+        throw new Error('not used');
+      },
+    };
+    const merged: TProviderSettingsDocument = {
+      currentProvider: 'held',
+      providers: { held: { type: 'held', model: 'm', apiKey: '$ENV:HELD_KEY' } },
+    };
+    const writes: TProviderSettingsDocument[] = [];
+    const module = createProviderCommandModule({
+      providerDefinitions: [held],
+      settings: {
+        readMergedSettings: () => merged,
+        readTargetSettings: () => merged,
+        writeTargetSettings: (next) => writes.push(next),
+      },
+      env: process.env,
+    });
+    const { context, requests } = scriptedContext([
+      { type: 'answer', values: ['held'] },
+      { type: 'answer', values: ['edit'] },
+      { type: 'answer', values: [], text: 'literal-secret' },
+      { type: 'answer', values: [], text: '$ENV:HELD_KEY' },
+    ]);
+
+    const completed = await new SystemCommandExecutor([...(module.systemCommands ?? [])]).execute(
+      'provider',
+      context,
+      'list',
+    );
+
+    expect(completed?.success).toBe(true);
+    expect(requests[3]?.description).toContain('environment reference');
+    expect(JSON.stringify(writes)).not.toContain('literal-secret');
+    expect(writes[0]?.providers?.held?.apiKey).toBe('$ENV:HELD_KEY');
+  });
 });
