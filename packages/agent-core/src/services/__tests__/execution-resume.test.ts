@@ -932,6 +932,19 @@ describe('provider-free journal continuation', () => {
     ).toEqual(['{"value":1}', '{"value":2}']);
   });
 
+  it('announces a recovered batch only as history, never as a live batch', async () => {
+    const saved = await stoppedAt('model-response', true);
+    const fresh = fixture();
+    const names: string[] = [];
+    await fresh.agent.resumeToolCalls({
+      ...saved,
+      onExecutionEvent: (event) => void names.push(event),
+    });
+    expect(names).toContain('history_mutation');
+    expect(names).not.toContain('tool_batch_started');
+    expect(names).not.toContain('tool_execution_result');
+  });
+
   it('isolates tool start and completion events from admitted inputs and settled results', async () => {
     const saved = await stoppedAt('model-response', true);
     const events = new ObservableEventService();

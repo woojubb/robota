@@ -7,7 +7,9 @@ import type {
   IResumeToolCallsResult,
 } from '../interfaces/execution-journal';
 import { runExecutionLoop, finalizeExecution } from './execution-pipeline';
-import { executeManagedRun } from './execution-managed-run';
+import { prepareManagedRun } from './execution-managed-run';
+import { runManagedTurn } from './execution-managed-turn';
+import { announceAppend } from './execution-event-helpers';
 import {
   resolveProviderAndTools,
   validateProvider,
@@ -48,11 +50,37 @@ import type {
   TToolParameters,
 } from '../interfaces/tool';
 import type { TMetadata } from '../interfaces/types';
-import type { ConversationHistory } from '../managers/conversation-history-manager';
+import type {
+  ConversationHistory,
+  ConversationStore,
+} from '../managers/conversation-history-manager';
 import type { ExecutionCacheService } from './cache/execution-cache-service';
 
 // Re-export constants for public API compatibility
 export { EXECUTION_EVENTS, EXECUTION_EVENT_PREFIX } from './execution-constants';
+
+/** What the frame needs from a turn's kind: its store, its START, and the middle of the turn. */
+interface IPreparedTurn {
+  store: ConversationStore;
+  announceStart(): void;
+  run(turn: {
+    roundState: IExecutionRoundState;
+    turnMessageId: string | undefined;
+  }): Promise<ICoreExecutionResult>;
+}
+
+function newRoundState(): IExecutionRoundState {
+  return {
+    toolsExecuted: [],
+    toolCallOutcomes: [],
+    currentRound: 0,
+    runningAssistantCount: 0,
+    lastTrackedAssistantMessage: undefined,
+    cumulativeInputTokens: 0,
+    consecutiveUnknownToolFailureRounds: 0,
+    sameToolInputCounts: new Map(),
+  };
+}
 
 /** Orchestrates the execution pipeline: AI provider, tool execution, and plugin lifecycle. */
 export class ExecutionService {
@@ -249,7 +277,12 @@ export class ExecutionService {
     return [...this.plugins];
   }
 
-  /** Execute the full pipeline with centralized history management */
+  /**
+   * One turn, whichever kind of provider answers it. The frame owns what every turn does the same
+   * way: refusals before START, the user message and its hooks, the classification of how the turn
+   * ended, and the failure announcement. A kind supplies only what lies between the hooks and the
+   * reply.
+   */
   async execute(
     input: string,
     messages: TUniversalMessage[],
@@ -269,202 +302,219 @@ export class ExecutionService {
       context,
     );
 
+    this.eventEmitter.prepareOwnerPathBases(conversationId);
+    try {
+      this.logger.debug('Starting execution pipeline', {
+        executionId,
+        conversationId,
+        messageCount: messages.length,
+        hasContext: !!context,
+      });
+      // A refusal of either kind precedes START: nothing has been announced or written.
+      const turn = await this.prepareTurn(input, messages, config, fullContext);
+      turn.announceStart();
+      const conversationStore = turn.store;
+      const roundState = newRoundState();
+      // Where this turn begins in the store: the result describes the turn, not the whole history.
+      let turnMessageId: string | undefined;
+
+      try {
+        conversationStore.addUserMessage(
+          input,
+          userMessageMetadata(executionId, context?.driverId, context?.turnSource),
+        );
+        const userMessage = conversationStore.getMessages().at(-1);
+        turnMessageId = userMessage?.id;
+        announceAppend(conversationStore, fullContext, executionId, conversationId);
+        this.eventEmitter.emitUserMessageEvent(input, conversationId, executionId);
+
+        await callPluginHook(
+          this.plugins,
+          'beforeRun',
+          {
+            input,
+            ...(context?.metadata ? { metadata: context.metadata as TMetadata } : {}),
+          },
+          this.logger,
+        );
+        // The execution-level hook, with the ids and the conversation so far.
+        const pluginExecutionContext = { executionId, conversationId };
+        if (userMessage) {
+          await callPluginHook(
+            this.plugins,
+            'onMessageAdded',
+            { message: userMessage, executionContext: pluginExecutionContext },
+            this.logger,
+          );
+        }
+        for (const hookName of ['beforeExecution', 'beforeConversation'] as const) {
+          await callPluginHook(
+            this.plugins,
+            hookName,
+            { messages: conversationStore.getMessages(), executionContext: pluginExecutionContext },
+            this.logger,
+          );
+        }
+
+        return await turn.run({ roundState, turnMessageId });
+      } catch (error) {
+        if (isExecutionControlError(error)) throw error;
+        // Classified from the SIGNAL and the error's own name, never from its prose. The
+        // substring test that stood here returned `success: true, interrupted: true` for any provider
+        // failure whose message happened to contain "abort".
+        //
+        // The aborted turn answers with what it committed (the partial text, marked interrupted in the
+        // store) and the tools that did run — the same reading of the store a completed turn gets.
+        if (isAbortFailure(error, context?.signal)) {
+          return {
+            ...buildFinalResult(
+              conversationStore,
+              executionId,
+              startTime,
+              roundState.toolsExecuted,
+              { turnMessageId, interrupted: true },
+            ),
+            interrupted: true,
+          };
+        }
+        await handleExecutionError(
+          error,
+          fullContext,
+          startTime,
+          conversationId,
+          executionId,
+          this.plugins,
+          this.logger,
+          this.eventEmitter,
+        );
+        // A failed result carries the error itself — never error text disguised
+        // as a response. agentRun throws result.error so callers receive a rejection.
+        return {
+          response: '',
+          messages: [],
+          tokensUsed: 0,
+          toolsExecuted: [],
+          duration: Date.now() - startTime.getTime(),
+          executionId,
+          success: false,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+    } finally {
+      this.eventEmitter.resetOwnerPathBases();
+    }
+  }
+
+  /** Settle what the turn's kind can be refused for, and hand the frame what it needs to run it. */
+  private async prepareTurn(
+    input: string,
+    messages: TUniversalMessage[],
+    config: IAgentConfig,
+    fullContext: IExecutionContext,
+  ): Promise<IPreparedTurn> {
+    const { executionId, conversationId } = fullContext;
     const selected = this.aiProviders.getCurrentProvider();
     const candidate = selected
       ? this.aiProviders.getExecutionProvider(selected.provider)
       : undefined;
     if (selected && candidate && isManagedRunProvider(candidate)) {
-      this.eventEmitter.prepareOwnerPathBases(conversationId);
-      try {
-        return await executeManagedRun({
-          input,
-          messages,
-          config,
-          context: fullContext,
-          provider: candidate,
-          selected,
-          conversationHistory: this.conversationHistory,
-          tools: this.tools,
-          toolExecutionService: this.toolExecutionService,
-          plugins: this.plugins,
-          logger: this.logger,
-          eventEmitter: this.eventEmitter,
-        });
-      } finally {
-        this.eventEmitter.resetOwnerPathBases();
-      }
+      const prepared = await prepareManagedRun({
+        input,
+        messages,
+        config,
+        context: fullContext,
+        provider: candidate,
+        selected,
+        conversationHistory: this.conversationHistory,
+        tools: this.tools,
+        eventEmitter: this.eventEmitter,
+      });
+      return {
+        store: prepared.store,
+        announceStart: prepared.announceStart,
+        run: ({ roundState, turnMessageId }) =>
+          runManagedTurn({
+            input,
+            config,
+            context: fullContext,
+            provider: candidate,
+            selected,
+            journal: prepared.journal,
+            store: prepared.store,
+            projectedTools: prepared.projectedTools,
+            roundState,
+            turnMessageId,
+            toolExecutionService: this.toolExecutionService,
+            plugins: this.plugins,
+            logger: this.logger,
+            eventEmitter: this.eventEmitter,
+          }),
+      };
     }
-
-    this.eventEmitter.prepareOwnerPathBases(conversationId);
-
-    this.logger.debug('Starting execution pipeline', {
-      executionId,
-      conversationId,
-      messageCount: messages.length,
-      hasContext: !!context,
-    });
 
     const resolved = resolveProviderAndTools(this.aiProviders, this.tools, config);
-    this.eventEmitter.emitExecutionStartEvent(
-      input,
-      config,
-      messages,
-      resolved,
-      conversationId,
-      executionId,
-    );
-
-    const conversationStore = initializeConversationStore(
+    const store = initializeConversationStore(
       this.conversationHistory,
-      conversationId,
+      conversationId!,
       messages,
       config,
       executionId,
     );
-
-    // Where this turn begins in the store: the result describes the turn, not the whole history.
-    let turnMessageId: string | undefined;
-    const roundState: IExecutionRoundState = {
-      toolsExecuted: [],
-      toolCallOutcomes: [],
-      currentRound: 0,
-      runningAssistantCount: 0,
-      lastTrackedAssistantMessage: undefined,
-      cumulativeInputTokens: 0,
-      consecutiveUnknownToolFailureRounds: 0,
-      sameToolInputCounts: new Map(),
-    };
-
-    try {
-      const messageCountBeforeUser = conversationStore.getMessages().length;
-      conversationStore.addUserMessage(
-        input,
-        userMessageMetadata(executionId, context?.driverId, context?.turnSource),
-      );
-      const userMessage = conversationStore.getMessages().at(-1);
-      turnMessageId = userMessage?.id;
-      if (userMessage) {
-        fullContext.onExecutionEvent?.('history_mutation', {
-          executionId,
-          conversationId,
-          mutation: 'append_message',
-          index: messageCountBeforeUser,
-          message: userMessage,
-        });
-      }
-      this.eventEmitter.emitUserMessageEvent(input, conversationId, executionId);
-
-      await callPluginHook(
-        this.plugins,
-        'beforeRun',
-        {
+    return {
+      store,
+      announceStart: () =>
+        this.eventEmitter.emitExecutionStartEvent(
           input,
-          ...(context?.metadata ? { metadata: context.metadata as TMetadata } : {}),
-        },
-        this.logger,
-      );
-      // The execution-level hook, with the ids and the conversation so far.
-      const pluginExecutionContext = { executionId, conversationId };
-      if (userMessage) {
-        await callPluginHook(
-          this.plugins,
-          'onMessageAdded',
-          { message: userMessage, executionContext: pluginExecutionContext },
-          this.logger,
-        );
-      }
-      for (const hookName of ['beforeExecution', 'beforeConversation'] as const) {
-        await callPluginHook(
-          this.plugins,
-          hookName,
-          { messages: conversationStore.getMessages(), executionContext: pluginExecutionContext },
-          this.logger,
-        );
-      }
+          config,
+          messages,
+          resolved,
+          conversationId!,
+          executionId,
+        ),
+      run: async ({ roundState, turnMessageId }) => {
+        validateProvider(resolved);
 
-      validateProvider(resolved);
-
-      for (const msg of conversationStore.getMessages()) {
-        if (msg.role === 'assistant') {
-          roundState.runningAssistantCount++;
-          roundState.lastTrackedAssistantMessage = msg as IAssistantMessage;
+        for (const msg of store.getMessages()) {
+          if (msg.role === 'assistant') {
+            roundState.runningAssistantCount++;
+            roundState.lastTrackedAssistantMessage = msg as IAssistantMessage;
+          }
         }
-      }
 
-      await runExecutionLoop(
-        conversationStore,
-        conversationId,
-        executionId,
-        fullContext,
-        config,
-        resolved,
-        roundState,
-        context?.signal,
-        {
-          toolExecutionService: this.toolExecutionService,
-          plugins: this.plugins,
-          logger: this.logger,
-          eventEmitter: this.eventEmitter,
-          cacheService: this.cacheService,
-        },
-      );
+        await runExecutionLoop(
+          store,
+          conversationId!,
+          executionId,
+          fullContext,
+          config,
+          resolved,
+          roundState,
+          fullContext.signal,
+          {
+            toolExecutionService: this.toolExecutionService,
+            plugins: this.plugins,
+            logger: this.logger,
+            eventEmitter: this.eventEmitter,
+            cacheService: this.cacheService,
+          },
+        );
 
-      return finalizeExecution(
-        input,
-        conversationStore,
-        executionId,
-        startTime,
-        roundState,
-        conversationId,
-        turnMessageId,
-        context?.signal?.aborted ?? false,
-        context,
-        this.plugins,
-        this.logger,
-        this.eventEmitter,
-      );
-    } catch (error) {
-      if (isExecutionControlError(error)) throw error;
-      // Classified from the SIGNAL and the error's own name, never from its prose. The
-      // substring test that stood here returned `success: true, interrupted: true` for any provider
-      // failure whose message happened to contain "abort".
-      //
-      // The aborted turn answers with what it committed (the partial text, marked interrupted in the
-      // store) and the tools that did run — the same reading of the store a completed turn gets.
-      if (isAbortFailure(error, context?.signal)) {
-        return {
-          ...buildFinalResult(conversationStore, executionId, startTime, roundState.toolsExecuted, {
-            turnMessageId,
-            interrupted: true,
-          }),
-          interrupted: true,
-        };
-      }
-      await handleExecutionError(
-        error,
-        fullContext,
-        startTime,
-        conversationId,
-        executionId,
-        this.plugins,
-        this.logger,
-        this.eventEmitter,
-      );
-      // A failed result carries the error itself — never error text disguised
-      // as a response. agentRun throws result.error so callers receive a rejection.
-      return {
-        response: '',
-        messages: [],
-        tokensUsed: 0,
-        toolsExecuted: [],
-        duration: Date.now() - startTime.getTime(),
-        executionId,
-        success: false,
-        error: error instanceof Error ? error : new Error(String(error)),
-      };
-    } finally {
-      this.eventEmitter.resetOwnerPathBases();
-    }
+        return finalizeExecution(
+          input,
+          store,
+          executionId,
+          fullContext.startTime,
+          roundState,
+          conversationId!,
+          turnMessageId,
+          fullContext.signal?.aborted ?? false,
+          fullContext,
+          this.plugins,
+          this.logger,
+          this.eventEmitter,
+        );
+      },
+    };
   }
 
   /** Execute with streaming response */

@@ -149,8 +149,8 @@ describe('managed frame usage', () => {
     expect(observations).toEqual([
       {
         kind: 'managed-request',
-        callId: 'execution:final-frame',
-        executionId: 'execution',
+        callId: `${f.executionId()}:final-frame`,
+        executionId: f.executionId(),
         conversationId: 'conversation',
         frameId: 'final-frame',
         providerId: expect.any(String),
@@ -292,7 +292,7 @@ describe('managed frame usage', () => {
         throw new Error('Expected two journaled frames');
       const settled = second.checkpoint.messages.filter((message) => message.role === 'tool');
       expect(settled.map(isOmitted)).toEqual([false, omitted]);
-      const batch = recoverToolBatch(f.records.slice(0, next), 'execution', first.callId);
+      const batch = recoverToolBatch(f.records.slice(0, next), f.executionId(), first.callId);
       expect(() => assertManagedFrameHistory(batch, second.checkpoint.messages)).not.toThrow();
     },
   );
@@ -343,7 +343,7 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
       cutOff,
     ]);
     const result = await f.execute();
-    expect(result.error).toMatchObject({ name: 'AbortError' });
+    expect(result).toMatchObject({ success: true, interrupted: true });
     const frames = f
       .history()
       .filter((message) => message.role === 'assistant' && message.state === 'complete');
@@ -365,7 +365,7 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
   it('appends nothing for a blank cut-off reply but still reports the interruption', async () => {
     const f = setup([() => f.abort.abort(), { interrupt: { id: 'partial-1', content: '  ' } }]);
     const result = await f.execute();
-    expect(result.success).toBe(false);
+    expect(result).toMatchObject({ success: true, interrupted: true });
     expect(f.history().map((message) => message.role)).toEqual(['user']);
     expect(f.interruptions).toHaveLength(1);
   });

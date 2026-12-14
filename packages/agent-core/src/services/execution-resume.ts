@@ -6,7 +6,7 @@ import type {
 } from '../interfaces/execution-journal';
 import type { TUniversalMessage } from '../interfaces/messages';
 import type { IManagedToolReceipt } from '../interfaces/managed-provider';
-import type { TAgentExecutionConfig } from '../interfaces/agent';
+import type { TAgentExecutionConfig, TExecutionEventCallback } from '../interfaces/agent';
 import { ConversationStore } from '../managers/conversation-history-manager';
 import { createAbortError } from '../utils/abort-classification';
 import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
@@ -127,6 +127,8 @@ export async function restoreJournaledRound(
   deps: IRoundDependencies,
   prepared?: { batch: IRecoveredToolBatch; records: readonly TExecutionJournalRecord[] },
   config?: TAgentExecutionConfig,
+  /** Where a batch the host is running now reports its tool events; a recovery passes none. */
+  liveObserver?: TExecutionEventCallback,
 ): Promise<IRestoredExecutionRound> {
   const before = recoveryValueKey(store.getMessages());
   const beforeReceiptHistory = options.includeReceipts
@@ -235,7 +237,11 @@ export async function restoreJournaledRound(
         deps,
         config && { ...config, maxSameToolInputs: batch.checkpoint.maxSameToolInputs },
         options.signal,
-        undefined,
+        // The messages are announced below, once they are in the store; the batch announces the rest.
+        liveObserver &&
+          ((event, data) => {
+            if (event !== 'history_mutation') liveObserver(event, data);
+          }),
         batch.checkpoint.maxSameToolInputs,
         undefined,
         {
