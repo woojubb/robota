@@ -1,17 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  FunctionTool,
-  ManagedTurnInterruptedError,
-  sumMessagesUsage,
-} from '@robota-sdk/agent-core';
+import { FunctionTool, sumMessagesUsage } from '@robota-sdk/agent-core';
 import type {
+  ConversationAgent,
   IAIProvider,
   IManagedRunProvider,
   IManagedTurnHost,
   TExecutionJournalRecord,
   TManagedToolBatch,
   TManagedTurnEvent,
-  TManagedTurnResult,
+  TManagedTurnOutcome,
   IManagedTurnInput,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
@@ -328,11 +325,11 @@ describe('managed Session turn', () => {
         ({
           ...frame('invalid-final', [['hidden-call', 1]]),
           content: 'pretend the action ran',
-        }) as unknown as TManagedTurnResult,
+        }) as unknown as TManagedTurnOutcome,
     );
     await expect(
       f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    ).rejects.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
     expect(f.effect).not.toHaveBeenCalled();
     expect(f.records).toHaveLength(0);
   });
@@ -979,9 +976,9 @@ describe('refusals before native input', () => {
             await host.emit({ kind: 'usage', frameId: `long-frame-${index}`, usage });
             await host.execute(frame(`long-frame-${index}`, [[`long-call-${index}`, index]]));
           }
-        const reply = finalFrame(`long-final-${seen.length}`, `answer-${seen.length}`);
-        await host.emit({ kind: 'usage', frameId: reply.id, usage });
-        return reply;
+        const id = `long-final-${seen.length}`;
+        await host.emit({ kind: 'usage', frameId: id, usage });
+        return finalFrame(id, `answer-${seen.length}`);
       },
       {
         checkpointHistory: () => {},
@@ -1138,12 +1135,104 @@ describe('managed helper isolation', () => {
   });
 });
 
+/** Wraps whatever the agent's run rejects with, as a layer between core and the Session would. */
+function wrapFailures(session: Session): void {
+  const agent = (session as unknown as { agent: ConversationAgent }).agent;
+  const original = agent.run.bind(agent);
+  vi.spyOn(agent, 'run').mockImplementation((...args) =>
+    original(...args).catch((error: unknown) => {
+      throw new Error('wrapped', { cause: error });
+    }),
+  );
+}
+
+describe('rejected managed turn on a live process', () => {
+  const rejection = (status = 400): TManagedTurnOutcome => ({
+    kind: 'rejected',
+    messageId: 'native-rejection',
+    failure: { status },
+  });
+
+  function rejectedFirst(first: IManagedRunProvider['run']) {
+    const seen: IManagedTurnInput[] = [];
+    const f = fixture(
+      async (input, host) => {
+        seen.push(input);
+        if (seen.length > 1) return finalFrame(`after-${seen.length}`, 'continued');
+        return first(input, host);
+      },
+      { checkpointHistory: () => {} },
+      'live-process',
+    );
+    return { f, seen };
+  }
+
+  it('keeps the conversation and continues on the same connection', async () => {
+    const { f, seen } = rejectedFirst(async () => rejection());
+    await expect(
+      f.session.runRecoverable('first', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(f.session.getHistory().at(-1)).toMatchObject({
+      id: 'native-rejection',
+      metadata: { providerError: true },
+    });
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    expect(seen[1].binding).toMatchObject({
+      connectionId: seen[0].binding.connectionId,
+      revision: seen[0].binding.revision + 1,
+    });
+  });
+
+  it('keeps the connection when something wraps the failure between core and the Session', async () => {
+    const { f, seen } = rejectedFirst(async () => rejection());
+    wrapFailures(f.session);
+    await expect(
+      f.session.runRecoverable('first', { executionJournal: f.journal }),
+    ).rejects.toThrow('wrapped');
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    expect(seen[1].binding.connectionId).toBe(seen[0].binding.connectionId);
+  });
+
+  it('ends the conversation for a failure the provider threw', async () => {
+    const { f } = rejectedFirst(async () => {
+      throw Object.assign(new Error('forbidden'), { status: 403 });
+    });
+    await expect(
+      f.session.runRecoverable('first', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({ code: 'AUTHENTICATION_ERROR' });
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_RECOVERY_REQUIRED',
+      message: expect.stringMatching(/its last turn did not end in a state/),
+    });
+    expect(f.provider.run).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the conversation for a rejection after a frame', async () => {
+    const { f } = rejectedFirst(async (_input, host) => {
+      await host.execute(frame('frame-1', [['call-1', 1]]));
+      return rejection();
+    });
+    await expect(
+      f.session.runRecoverable('first', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+  });
+});
+
 describe('cancelled managed turn on a live process', () => {
   const poisoned = /its last turn did not end in a state/;
 
   /** Runs one turn that waits for the person's cancel, then reports it as the provider chooses. */
   function cancellable(
-    onCancel: (host: IManagedTurnHost) => Promise<never>,
+    onCancel: (host: IManagedTurnHost) => Promise<TManagedTurnOutcome>,
     before?: (host: IManagedTurnHost) => Promise<void>,
   ) {
     const seen: IManagedTurnInput[] = [];
@@ -1180,9 +1269,11 @@ describe('cancelled managed turn on a live process', () => {
     return { f, seen, cancelFirst };
   }
 
-  const interrupted = (partial?: { id: string; content: string }) => async () => {
-    throw new ManagedTurnInterruptedError('managed-fixture', partial);
-  };
+  const interrupted =
+    (partial?: { id: string; content: string }) => async (): Promise<TManagedTurnOutcome> => ({
+      kind: 'interrupted',
+      ...(partial === undefined ? {} : { partial }),
+    });
 
   it('keeps the cut-off reply and continues the conversation on the same connection', async () => {
     const { f, seen, cancelFirst } = cancellable(
@@ -1243,6 +1334,18 @@ describe('cancelled managed turn on a live process', () => {
     expect(rejectedEvent).toBe(reason);
   });
 
+  it('keeps the connection when something wraps the failure between core and the Session', async () => {
+    const { f, seen, cancelFirst } = cancellable(
+      interrupted({ id: 'cut-off', content: 'half an answ' }),
+    );
+    wrapFailures(f.session);
+    await cancelFirst();
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).resolves.toEqual({ status: 'completed', response: 'continued' });
+    expect(seen[1].binding.connectionId).toBe(seen[0].binding.connectionId);
+  });
+
   it('records no reply for a blank cut-off and still continues', async () => {
     const { f, seen, cancelFirst } = cancellable(interrupted({ id: 'blank', content: '   ' }));
     await cancelFirst();
@@ -1256,7 +1359,7 @@ describe('cancelled managed turn on a live process', () => {
   it('ends the conversation when the provider reports an interruption nobody asked for', async () => {
     const f = fixture(
       async () => {
-        throw new ManagedTurnInterruptedError('managed-fixture', { id: 'x', content: 'text' });
+        return { kind: 'interrupted', partial: { id: 'x', content: 'text' } };
       },
       { checkpointHistory: () => {} },
       'live-process',

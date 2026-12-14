@@ -32,6 +32,25 @@ export async function appendExecutionRecord(
   }
 }
 
+/** The one record a rejected managed turn leaves in its journal, built here so readers compare to it. */
+export function managedFailureRecord(identity: {
+  executionId: string;
+  providerId: string;
+  modelId: string;
+  messageId: string;
+}): Extract<TExecutionJournalRecord, { kind: 'managed-failure' }> {
+  const recordId = `${identity.executionId}:managed-failure`;
+  return {
+    kind: 'managed-failure',
+    recordId,
+    callId: recordId,
+    executionId: identity.executionId,
+    providerId: identity.providerId,
+    modelId: identity.modelId,
+    messageId: identity.messageId,
+  };
+}
+
 /** Commit a complete managed assistant frame before any of its tool actions can be journaled. */
 export async function commitManagedToolFrame(
   journal: IRecoverableExecutionJournal,

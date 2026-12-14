@@ -116,22 +116,25 @@ async function submitsFreshFrameIdentities(violation?: TManagedViolation): Promi
   assert.deepEqual(f.toolEffects, [2]);
 }
 
-async function reportsOnlyAttestedRejections(violation?: TManagedViolation): Promise<void> {
+async function rejectsOnlyBeforeAnyFrame(violation?: TManagedViolation): Promise<void> {
   for (const status of [400, 403, 422] as const) {
     const messageId = 'native-rejection';
-    const f = createManagedRunHarness([{ fail: { kind: 'api-rejected', messageId, status } }], {
-      violation,
-      continuation: 'live-process',
-    });
+    const f = createManagedRunHarness(
+      [{ end: { kind: 'rejected', messageId, failure: { status } } }],
+      { violation, continuation: 'live-process' },
+    );
     const result = await f.execute();
-    const message = `The native API rejected the request (HTTP ${status}).`;
-    assertMatch(result, { success: false, error: { message } });
-    assert.deepEqual(f.settledFailures, [result.error]);
+    const message = `The model service rejected the request (HTTP ${status}).`;
+    assert.equal(result.success, false);
+    assert.ok(result.error?.message.includes(message), 'the typed failure states the rejection');
+    assert.deepEqual(f.settlements, [
+      { executionId: f.executionId(), outcome: 'rejected', messageId, frameIds: [], actionIds: [] },
+    ]);
     assertMatch(f.history().at(-1), {
       role: 'assistant',
       id: messageId,
       content: message,
-      metadata: { managedTurnOutcome: 'settled-failure' },
+      metadata: { providerError: true },
     });
     assert.deepEqual(f.records, [
       {
@@ -167,7 +170,8 @@ async function keepsCutOffReplyUnderFreshIdentity(violation?: TManagedViolation)
     },
   });
   assert.ok(!(last?.metadata && 'usage' in last.metadata));
-  assert.equal(f.interruptions.length, 1);
+  assert.equal(f.settlements.length, 1);
+  assertMatch(f.settlements[0], { outcome: 'interrupted', messageId: 'partial-1' });
   const appended = f.events.filter(
     (event) =>
       event.name === 'history_mutation' &&
@@ -198,9 +202,9 @@ export const MANAGED_PROVIDER_CONFORMANCE: readonly IManagedConformanceCase[] = 
     run: submitsFreshFrameIdentities,
   },
   {
-    name: 'reports a terminal rejection only with an attested status',
-    violation: 'unattested-rejection',
-    run: reportsOnlyAttestedRejections,
+    name: 'ends a turn as rejected only before any frame was submitted',
+    violation: 'rejection-after-frame',
+    run: rejectsOnlyBeforeAnyFrame,
   },
   {
     name: 'ends a cancelled turn with a cut-off reply under a fresh message identity',

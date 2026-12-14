@@ -1,7 +1,10 @@
 import { createManagedToolExecutor } from './execution-managed-host';
 import { resolveContextWindow } from '../context/context-window';
 import { assertManagedRunPreflight, unavailable } from './execution-managed-run';
-import { appendExecutionRecord } from './execution-journal';
+import { appendExecutionRecord, managedFailureRecord } from './execution-journal';
+import { commitProviderFailure } from './execution-provider-failure';
+import { readManagedTurnOutcome, settleManagedTurn } from './execution-managed-settlement';
+import type { IManagedTurnFacts } from './execution-managed-settlement';
 import { finalizeExecution } from './execution-pipeline';
 import { commitAnnounced } from './execution-event-helpers';
 import { PROVIDER_CALL_EVENTS } from '../event-service/span-events';
@@ -11,18 +14,20 @@ import { readCallUsage } from '../context/call-cost';
 import type { ICommittedUsageMetadata } from './execution-usage';
 import { callPluginHook, type TPluginWithHooks } from './plugin-hook-dispatcher';
 import type { ToolExecutionService } from './tool-execution-service';
-import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
+import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionSuspendedError } from '../utils/execution-suspended-error';
-import { createAbortError, isAbortFailure } from '../utils/abort-classification';
-import { ManagedTurnInterruptedError } from '../interfaces/managed-provider';
+import { createAbortError } from '../utils/abort-classification';
+import { randomId } from '../utils/random-id';
 import type { TAgentExecutionConfig } from '../interfaces/agent';
-import type { IRecoverableExecutionJournal } from '../interfaces/execution-journal';
+import type {
+  IRecoverableExecutionJournal,
+  TExecutionJournalRecord,
+} from '../interfaces/execution-journal';
 import type {
   IManagedRunProvider,
-  IManagedTurnFailure,
   IManagedTurnInput,
   TManagedTurnEvent,
-  TManagedTurnResult,
+  TManagedTurnOutcome,
 } from '../interfaces/managed-provider';
 import type { ITokenUsageWithPromptCache } from '../interfaces/token-usage';
 import type { IToolSchema } from '../interfaces/tool-schema';
@@ -34,67 +39,6 @@ import type {
   IExecutionContext,
   IExecutionRoundState,
 } from './execution-types';
-
-function captureFinal(value: TManagedTurnResult): { id: string; content: string; timestamp: Date } {
-  let frame: TManagedTurnResult;
-  try {
-    frame = structuredClone(value);
-  } catch {
-    throw unavailable('Managed final frame cannot be captured');
-  }
-  if (
-    !frame ||
-    typeof frame !== 'object' ||
-    Array.isArray(frame) ||
-    Object.getPrototypeOf(frame) !== Object.prototype ||
-    Object.keys(frame).some(
-      (key) => !['id', 'role', 'content', 'timestamp', 'state'].includes(key),
-    ) ||
-    frame.role !== 'assistant' ||
-    typeof frame.id !== 'string' ||
-    frame.id.length === 0 ||
-    typeof frame.content !== 'string' ||
-    frame.content.trim().length === 0 ||
-    !(frame.timestamp instanceof Date) ||
-    !Number.isFinite(frame.timestamp.getTime()) ||
-    frame.state !== 'complete'
-  )
-    throw unavailable('Managed provider returned an invalid final frame');
-  return { id: frame.id, content: frame.content, timestamp: frame.timestamp };
-}
-
-/** Read only the provider's own data fields, without invoking accessors or echoing its output. */
-function captureTerminalFailure(
-  failure: unknown,
-): { messageId: string; status: IManagedTurnFailure['status'] } | undefined {
-  try {
-    if (
-      typeof failure !== 'object' ||
-      failure === null ||
-      Object.getPrototypeOf(failure) !== Object.prototype
-    )
-      return undefined;
-    const fields = Object.getOwnPropertyDescriptors(failure);
-    const { kind, messageId: identity, status: reportedStatus } = fields;
-    const messageId: unknown = identity?.value;
-    const status: unknown = reportedStatus?.value;
-    if (
-      Reflect.ownKeys(fields).length !== 3 ||
-      kind?.enumerable !== true ||
-      kind.value !== 'api-rejected' ||
-      identity?.enumerable !== true ||
-      typeof messageId !== 'string' ||
-      !/^[a-zA-Z0-9_-]{1,96}$/u.test(messageId) ||
-      reportedStatus?.enumerable !== true ||
-      (status !== 400 && status !== 403 && status !== 422)
-    )
-      return undefined;
-    return { messageId, status };
-  } catch {
-    // A provider object's inspection hooks can fail with arbitrary errors.
-    return undefined;
-  }
-}
 
 function invalidCacheCount(value: number | undefined): boolean {
   return value !== undefined && (!Number.isSafeInteger(value) || value < 0);
@@ -219,21 +163,20 @@ export async function runManagedTurn(input: {
       earlierFrameIds: context.managedTurn!.binding.frameIds,
     });
     executor = currentExecutor;
-    let hostFailure: unknown;
-    let hostFailed = false;
+    // Closures write these, so their declared type is the union and no assignment narrows it.
+    let hostFailure = undefined as { error: unknown } | undefined;
+    let closeFailure = undefined as { error: unknown } | undefined;
     let closed = false;
-    let attemptedTools = false;
-    let attestedFailure: { messageId: string; error: Error } | undefined;
+    let frameSubmitted = false;
     const latch = (error: unknown): void => {
-      if (!hostFailed) {
-        hostFailed = true;
-        hostFailure = error;
-      }
-      controller.abort(hostFailure);
+      // A frame cut because the port closed is a consequence of closing, which reports its own failure.
+      if (closed) return;
+      hostFailure ??= { error };
+      controller.abort(hostFailure.error);
     };
     const assertOpen = (): void => {
-      if (hostFailed) throw hostFailure;
-      if (closed || attestedFailure) throw unavailable('Managed turn has ended');
+      if (hostFailure) throw hostFailure.error;
+      if (closed) throw unavailable('Managed turn has ended');
       context.managedTurn!.assertActive();
       signal.throwIfAborted();
     };
@@ -280,20 +223,6 @@ export async function runManagedTurn(input: {
         throw error;
       }
     };
-    const settleFailure = (failure: IManagedTurnFailure): Error => {
-      try {
-        assertOpen();
-        const saved = attemptedTools ? undefined : captureTerminalFailure(failure);
-        if (saved === undefined)
-          throw unavailable('Managed provider reported an invalid terminal failure');
-        const error = new Error(`The native API rejected the request (HTTP ${saved.status}).`);
-        attestedFailure = { messageId: saved.messageId, error };
-        return error;
-      } catch (error) {
-        latch(error);
-        throw error;
-      }
-    };
     const providerInput: IManagedTurnInput = structuredClone({
       messages: store.getMessages(),
       tools: projectedTools,
@@ -307,26 +236,26 @@ export async function runManagedTurn(input: {
         : {}),
       options: { executionId },
     });
-    let result: TManagedTurnResult | undefined;
-    let runFailure: unknown;
-    let runFailed = false;
-    let closeFailure: unknown;
-    let closeFailed = false;
+    let ran: IManagedTurnFacts['ran'];
     try {
-      await callPluginHook(
-        plugins,
-        'beforeProviderCall',
-        { messages: store.getMessages() },
-        logger,
-      );
-      context.managedTurn!.beforeNativeInput();
-      result = await provider.run(providerInput, {
+      try {
+        await callPluginHook(
+          plugins,
+          'beforeProviderCall',
+          { messages: store.getMessages() },
+          logger,
+        );
+        context.managedTurn!.beforeNativeInput();
+      } catch (error) {
+        // The host's own step before the provider ran is the host's failure.
+        latch(error);
+        throw error;
+      }
+      const resolved: unknown = await provider.run(providerInput, {
         signal,
         emit,
-        ...(provider.continuation === 'live-process' &&
-          context.managedTurn!.onSettledFailure && { settleFailure }),
         execute: (frame) => {
-          attemptedTools = true;
+          frameSubmitted = true;
           try {
             assertOpen();
             return currentExecutor.execute(frame).catch((error: unknown) => {
@@ -339,135 +268,135 @@ export async function runManagedTurn(input: {
           }
         },
       });
-      currentExecutor.assertHealthy();
+      ran = { threw: false, outcome: readManagedTurnOutcome(resolved) };
     } catch (error) {
-      runFailure = error;
-      runFailed = true;
+      ran = { threw: true, error };
     } finally {
       closed = true;
       try {
         await currentExecutor.close();
       } catch (error) {
-        closeFailure = error;
-        closeFailed = true;
+        closeFailure = { error };
       }
     }
-    // A cancel the provider stopped without ending its process keeps what the turn did. Anything
-    // else that went wrong during the turn is a plain failure and is handled below.
-    const wasCancelled = (error: unknown): boolean =>
-      error === turnSignal.reason || isAbortFailure(error);
-    const interrupted =
-      runFailed &&
-      runFailure instanceof ManagedTurnInterruptedError &&
-      turnSignal.aborted &&
-      (!hostFailed || wasCancelled(hostFailure)) &&
-      (!closeFailed || wasCancelled(closeFailure));
-    if (interrupted) {
-      const partial = (runFailure as ManagedTurnInterruptedError).partial;
-      if (partial !== undefined && partial.content.trim().length > 0) {
-        const committed = await journal.read(executionId);
-        if (
-          store.getMessages().some((message) => message.id === partial.id) ||
-          committed.some(
-            (record) => record.kind === 'managed-frame' && record.response.id === partial.id,
-          )
-        )
-          throw new ExecutionRecoveryError(
-            'EXECUTION_RECOVERY_CONFLICT',
-            'Managed interrupted reply reused a committed message identity',
-          );
-        const savedPartial = commitAnnounced(store, context, executionId, conversationId, {
+
+    // What the host saw, gathered once: the journal as it stands and the identity the outcome names.
+    let records: readonly TExecutionJournalRecord[] = [];
+    let unreadable: { error: unknown } | undefined;
+    try {
+      records = await journal.read(executionId);
+    } catch (error) {
+      unreadable = { error };
+    }
+    const outcome = ran.threw ? undefined : ran.outcome;
+    const named =
+      outcome?.kind === 'completed'
+        ? outcome.reply.id
+        : outcome?.kind === 'interrupted'
+          ? outcome.partial?.id
+          : outcome?.messageId;
+    let inactive: IManagedTurnFacts['inactive'];
+    try {
+      assertManagedRunPreflight(provider, [], context, config);
+    } catch (error) {
+      inactive = { error };
+    }
+    const persistence =
+      [hostFailure, closeFailure].find(
+        (failure) => failure?.error instanceof ExecutionJournalError,
+      ) ?? unreadable;
+    const verdict = settleManagedTurn({
+      provider: provider.name,
+      ran,
+      ...(persistence && { persistenceFailure: persistence }),
+      ...(hostFailure && { hostFailure }),
+      ...(closeFailure && { closeFailure }),
+      ...(turnSignal.aborted && { cancel: { reason: turnSignal.reason as unknown } }),
+      frameSubmitted,
+      journalEmpty: records.length === 0,
+      identityUsed:
+        named !== undefined &&
+        (store.getMessages().some((message) => message.id === named) ||
+          records.some(
+            (record) => record.kind === 'managed-frame' && record.response.id === named,
+          )),
+      ...(inactive && { inactive }),
+    });
+    if (verdict.kind === 'failed') throw verdict.error;
+
+    const metadata = (id: string) => ({
+      executionId,
+      providerId: provider.name,
+      modelId: selected.model,
+      ...requestUsage(reported(usageByFrame.get(id))),
+    });
+    const settle = (settled: TManagedTurnOutcome['kind'], messageId: string): void =>
+      context.managedTurn!.settle({
+        executionId,
+        outcome: settled,
+        messageId,
+        ...currentExecutor.acknowledged(),
+      });
+
+    if (verdict.kind === 'interrupted') {
+      const { partial } = verdict;
+      const saved =
+        partial &&
+        commitAnnounced(store, context, executionId, conversationId, {
           id: partial.id,
           role: 'assistant',
           content: partial.content,
           timestamp: new Date(),
           state: 'interrupted',
-          metadata: {
-            executionId,
-            providerId: provider.name,
-            modelId: selected.model,
-            ...requestUsage(reported(usageByFrame.get(partial.id))),
-          },
+          metadata: metadata(partial.id),
         });
-        await callPluginHook(plugins, 'onMessageAdded', { message: savedPartial }, logger);
-      }
-      context.managedTurn!.onInterrupted?.();
+      settle('interrupted', partial?.id ?? randomId());
+      if (saved) await callPluginHook(plugins, 'onMessageAdded', { message: saved }, logger);
       // The turn ends as the person's cancel, whatever the provider called the stop.
-      throw createAbortError('Managed turn cancelled', runFailure);
+      throw createAbortError('Managed turn cancelled', turnSignal.reason);
     }
-    if (closeFailed) {
-      const closeWasAbort =
-        typeof closeFailure === 'object' &&
-        closeFailure !== null &&
-        'name' in closeFailure &&
-        closeFailure.name === 'AbortError';
-      if (hostFailed && closeWasAbort) throw hostFailure;
-      throw closeFailure;
-    }
-    if (hostFailed) throw hostFailure;
-    if (attestedFailure !== undefined) {
-      if (!runFailed || runFailure !== attestedFailure.error || attemptedTools)
-        throw unavailable('Managed provider did not end with its reported terminal failure');
-      currentExecutor.assertHealthy();
-      assertManagedRunPreflight(provider, [], context, config);
-      const { messageId, error } = attestedFailure;
-      const records = await journal.read(executionId);
-      assertManagedRunPreflight(provider, [], context, config);
-      if (records.length !== 0 || store.getMessages().some((message) => message.id === messageId))
-        throw unavailable('Managed terminal failure conflicts with the turn journal or history');
-      const recordId = `${executionId}:managed-failure`;
-      await appendExecutionRecord(journal, {
-        kind: 'managed-failure',
-        recordId,
-        callId: recordId,
-        executionId,
-        providerId: provider.name,
-        modelId: selected.model,
-        messageId,
-      });
-      assertManagedRunPreflight(provider, [], context, config);
-      const message = commitAnnounced(store, context, executionId, conversationId, {
-        id: messageId,
-        role: 'assistant',
-        content: error.message,
-        timestamp: new Date(),
-        state: 'complete',
-        metadata: {
+
+    if (verdict.kind === 'rejected') {
+      const { messageId, sentence, error } = verdict;
+      await appendExecutionRecord(
+        journal,
+        managedFailureRecord({
           executionId,
           providerId: provider.name,
           modelId: selected.model,
-          managedTurnOutcome: 'settled-failure',
-          ...requestUsage(reported(usageByFrame.get(messageId))),
-        },
+          messageId,
+        }),
+      );
+      assertManagedRunPreflight(provider, [], context, config);
+      commitProviderFailure({
+        store,
+        context,
+        executionId,
+        conversationId,
+        content: sentence,
+        messageId,
+        event: { executionId, providerId: provider.name, modelId: selected.model },
+        messageOnly: { ...requestUsage(reported(usageByFrame.get(messageId))) },
       });
-      await callPluginHook(plugins, 'onMessageAdded', { message }, logger);
-      context.managedTurn!.onSettledFailure?.(error);
+      settle('rejected', messageId);
+      await callPluginHook(
+        plugins,
+        'onMessageAdded',
+        { message: store.getMessages().at(-1)! },
+        logger,
+      );
       throw error;
     }
-    if (runFailed) throw runFailure;
-    assertManagedRunPreflight(provider, [], context, config);
-    const final = captureFinal(result!);
-    const committed = await journal.read(executionId);
-    assertManagedRunPreflight(provider, [], context, config);
-    if (
-      store.getMessages().some((message) => message.id === final.id) ||
-      committed.some((record) => record.kind === 'managed-frame' && record.response.id === final.id)
-    )
-      throw new ExecutionRecoveryError(
-        'EXECUTION_RECOVERY_CONFLICT',
-        'Managed final frame reused a committed message identity',
-      );
+
     const savedFinal = commitAnnounced(store, context, executionId, conversationId, {
-      ...final,
+      id: verdict.reply.id,
       role: 'assistant',
+      content: verdict.reply.content,
+      timestamp: new Date(),
       state: 'complete',
-      metadata: {
-        executionId,
-        providerId: provider.name,
-        modelId: selected.model,
-        ...requestUsage(reported(usageByFrame.get(final.id))),
-      },
+      metadata: metadata(verdict.reply.id),
     });
+    settle('completed', verdict.reply.id);
     context.onExecutionEvent?.('assistant_message_committed', {
       executionId,
       conversationId,

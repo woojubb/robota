@@ -152,7 +152,7 @@ describe('managed host tool boundary', () => {
       { name: 'managed-provider' },
     );
     const result = await runWith(provider, f);
-    expect(result.content).toBe('done');
+    expect(result).toMatchObject({ kind: 'completed', reply: { content: 'done' } });
     f.assertHealthy();
     expect(f.effects).toHaveBeenCalledTimes(4);
     expect(f.seenSessionIds).toEqual(['session', 'session', 'session', 'session']);
@@ -415,7 +415,7 @@ describe('managed host tool boundary', () => {
       },
     ]);
     const reported = await runWith(provider, f);
-    expect(reported.content).toBe('done');
+    expect(reported).toMatchObject({ kind: 'completed', reply: { content: 'done' } });
     expect(() => f.assertHealthy()).toThrow(/Execution journal failed at tool-result/);
   });
 
@@ -517,6 +517,7 @@ describe('managed continuation identity', () => {
             assertActive: () => {},
             beforeNativeInput: () => {},
             assertHistory: () => {},
+            settle: () => {},
           },
         },
         config,

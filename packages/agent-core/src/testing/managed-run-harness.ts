@@ -8,7 +8,10 @@ import { DEFAULT_ABSTRACT_EVENT_SERVICE } from '../event-service/index.js';
 import type { TAgentExecutionConfig } from '../interfaces/agent.js';
 import type { IEventService } from '../interfaces/event-service.js';
 import type { TExecutionJournalRecord } from '../interfaces/execution-journal.js';
-import type { IManagedTurnAdmission } from '../interfaces/managed-provider.js';
+import type {
+  IManagedTurnAdmission,
+  IManagedTurnSettlement,
+} from '../interfaces/managed-provider.js';
 import type { TUniversalMessage } from '../interfaces/messages.js';
 import type { IToolSchema } from '../interfaces/tool-schema.js';
 import { AIProviders } from '../managers/ai-provider-manager.js';
@@ -34,6 +37,8 @@ export interface IManagedRunHarnessOptions extends IScriptedManagedProviderOptio
   contextMaxTokens?: number;
   /** Receives the turn's execution events; defaults to the silent service. */
   eventService?: IEventService;
+  /** Runs inside the `act` tool, before its effect is recorded. */
+  onEffect?: (value: number) => void | Promise<void>;
 }
 
 /** Drives a scripted managed provider (see `createScriptedManagedProvider`) through the host. */
@@ -44,6 +49,7 @@ export function createManagedRunHarness(
     earlier,
     contextMaxTokens,
     eventService,
+    onEffect,
     ...providerOptions
   }: IManagedRunHarnessOptions = {},
 ) {
@@ -59,15 +65,13 @@ export function createManagedRunHarness(
     },
   };
   const abort = new AbortController();
-  const interruptions: true[] = [];
-  const settledFailures: Error[] = [];
+  const settlements: IManagedTurnSettlement[] = [];
   const managedTurn: IManagedTurnAdmission = {
     binding: { ...managedTurnInput().binding, revision: earlier ? 1 : 0 },
     assertActive: () => {},
     beforeNativeInput: () => {},
     assertHistory: () => {},
-    onInterrupted: () => void interruptions.push(true),
-    onSettledFailure: (error) => void settledFailures.push(error),
+    settle: (settlement) => void settlements.push(settlement),
   };
   const config: TAgentExecutionConfig = {
     name: 'managed-harness',
@@ -88,6 +92,7 @@ export function createManagedRunHarness(
   const tools = new Tools({ resolveToolSearchMode: () => 'off' });
   tools.addTool(HARNESS_TOOL, async (parameters, toolContext) => {
     await toolContext!.beforeToolEffect!(parameters);
+    await onEffect?.(Number(parameters.value));
     toolEffects.push(Number(parameters.value));
     return `effect:${parameters.value}`;
   });
@@ -107,8 +112,8 @@ export function createManagedRunHarness(
     abort,
     /** The turn's execution ID, known once the turn has begun. */
     executionId: () => executionId,
-    interruptions,
-    settledFailures,
+    /** What the host handed the Session, in order: at most one per turn. */
+    settlements,
     events,
     records,
     toolEffects,

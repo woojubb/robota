@@ -36,14 +36,17 @@ function commit(live: ManagedContinuation, p: IManagedRunProvider, settled: stri
     hasStore: true,
   });
   live.begin(p, fence);
-  live.commit(fence, {
-    provider: p,
-    model: 'm',
-    history: [system, user],
-    tools: [tool],
-    settledActions: settled,
-    frameIds: [],
-  });
+  live.commit(
+    fence,
+    {
+      executionId: 'execution',
+      outcome: 'completed',
+      messageId: 'reply',
+      frameIds: [],
+      actionIds: settled,
+    },
+    { provider: p, model: 'm', history: [system, user], tools: [tool] },
+  );
 }
 
 function admit(

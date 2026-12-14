@@ -1,10 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
-import {
-  isUniversalValueEqual,
-  ManagedTurnInterruptedError,
-  sha256Hex,
-} from '@robota-sdk/agent-core';
+import * as core from '@robota-sdk/agent-core';
+import { isUniversalValueEqual, sha256Hex } from '@robota-sdk/agent-core';
 
 import type {
   IManagedToolReceipt,
@@ -1285,7 +1282,8 @@ export class NativeTurn {
             this.#provider,
             `the native runtime finished the cancelled turn without delivering the host result for ${id}`,
           );
-    throw new ManagedTurnInterruptedError(this.#provider, this.#partial());
+    // Read from core when a turn is cut, not when this module loads (see native-connection.ts).
+    throw new core.ManagedTurnInterruptedError(this.#provider, this.#partial());
   }
 
   /** The SDK identity of the exact final assistant frame accepted by the host. */

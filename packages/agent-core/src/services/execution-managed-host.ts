@@ -40,10 +40,23 @@ export function createManagedToolExecutor(input: {
   execute(frame: TManagedToolBatch): Promise<readonly IManagedToolReceipt[]>;
   assertHealthy(): void;
   getState(): IExecutionRoundState;
+  /** The frames and actions whose journal append was acknowledged, in the order they were. */
+  acknowledged(): { frameIds: string[]; actionIds: string[] };
   /** Revoke the callback and settle any in-flight frame before releasing turn ownership. */
   close(): Promise<void>;
 } {
-  const { journal, store, conversationId, context, config, deps, contextWindow } = input;
+  const { store, conversationId, context, config, deps, contextWindow } = input;
+  // What the journal acknowledged, counted at the append: a frame a cancel cut still counts.
+  const acknowledgedFrames = new Set<string>();
+  const acknowledgedActions = new Set<string>();
+  const journal: IRecoverableExecutionJournal = {
+    read: (executionId) => input.journal.read(executionId),
+    append: async (record) => {
+      await input.journal.append(record);
+      if (record.kind === 'managed-frame') acknowledgedFrames.add(record.response.id);
+      else if (record.kind === 'tool-result') acknowledgedActions.add(record.actionId);
+    },
+  };
   const tools = structuredClone(input.tools);
   const maxRounds = resolveMaxExecutionRounds(config, context);
   const controller = new AbortController();
@@ -223,6 +236,10 @@ export function createManagedToolExecutor(input: {
       signal.throwIfAborted();
     },
     getState: () => state,
+    acknowledged: () => ({
+      frameIds: [...acknowledgedFrames],
+      actionIds: [...acknowledgedActions],
+    }),
     close: () => {
       if (closing) return closing;
       closed = true;
