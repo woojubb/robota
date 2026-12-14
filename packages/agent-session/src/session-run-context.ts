@@ -1,6 +1,6 @@
 import type { ContextWindowTracker } from './context-window-tracker.js';
 import type { TSessionLogData } from './session-logger.js';
-import type { IProviderCallTraceObservation, ISessionOptions } from './session-types.js';
+import type { ISessionOptions } from './session-types.js';
 import type {
   ConversationAgent,
   TExecutionProvider,
@@ -50,7 +50,7 @@ export interface IRunContext {
   onThinkingDelta?: TThinkingDeltaCallback;
   onContextUpdate?: (state: IContextWindowState) => void;
   onToolExecution?: ISessionOptions['onToolExecution'];
-  emitProviderCallCompleted?: (observation: IProviderCallTraceObservation) => void;
+  onProviderCall?: ISessionOptions['onProviderCall'];
   /** Tell the session's owner a request moved to another model, so it can say so. */
   emitProviderFallback?: (notice: IModelFallbackNotice) => void;
   knownToolNames?: readonly string[];

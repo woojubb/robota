@@ -489,11 +489,8 @@ describe('awaited execution journal through public ConversationAgent runs', () =
       expect(completed).toHaveLength(forcedSummary ? 2 : 1);
       expect(completed.at(-1)).toMatchObject({
         disposition: 'invoked',
-        providerRequestId: forcedSummary ? 'request-2' : 'request-1',
-        usageProvenance: 'complete',
-        promptTokens: 12,
-        completionTokens: 3,
-        totalTokens: 15,
+        requestId: forcedSummary ? 'request-2' : 'request-1',
+        usage: { provenance: 'complete', promptTokens: 12, completionTokens: 3, totalTokens: 15 },
       });
     },
   );

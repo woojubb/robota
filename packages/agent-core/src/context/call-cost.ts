@@ -9,6 +9,7 @@
 
 import type { ITokenUsageWithPromptCache } from '../interfaces/provider';
 import type { TProviderCallCost, TProviderCallUsage } from '../interfaces/provider-settlement';
+import type { TProviderCallObservation } from '../interfaces/provider-call-observation';
 import type { IModelPrice, IModelRates } from './model-pricing';
 
 /** A token count: a safe integer >= 0. */
@@ -162,6 +163,16 @@ function roundUpOnce(microUsd: number): number {
   return Math.ceil(microUsd);
 }
 
+/**
+ * A stated USD charge as micro-USD, rounded up once like an estimate; undefined when the charge is
+ * not a finite number >= 0 or does not fit a safe integer.
+ */
+export function usdToMicroUsd(usd: unknown): number | undefined {
+  if (typeof usd !== 'number' || !Number.isFinite(usd) || usd < 0) return undefined;
+  const microUsd = roundUpOnce(usd * 1_000_000);
+  return isMicroUsdAmount(microUsd) ? microUsd : undefined;
+}
+
 function validRate(rate: number | undefined): boolean {
   return rate === undefined || (Number.isFinite(rate) && rate >= 0);
 }
@@ -210,4 +221,105 @@ export function estimateCallCost(
   const amountMicroUsd = roundUpOnce(microUsd);
   if (!isMicroUsdAmount(amountMicroUsd)) return { status: 'unknown', reason: 'no-rate' };
   return { status: 'estimated', amountMicroUsd };
+}
+
+/** What a set of calls used and cost, folded by {@link foldCalls}. */
+export interface ICallTotals {
+  /** The distinct calls folded: invoked calls and managed requests, each counted once by call ID. */
+  readonly calls: number;
+  /** The calls whose usage was not complete; their tokens are in none of the sums. */
+  readonly usageUnknown: number;
+  readonly promptTokens: number;
+  readonly completionTokens: number;
+  readonly totalTokens: number;
+  /** Present only when a folded call reported it. */
+  readonly cacheReadTokens?: number;
+  readonly cacheWriteTokens?: number;
+  readonly cost: TCostTotal;
+}
+
+/** The calls of one model, with the totals of just those calls. */
+export interface IModelCallTotals extends ICallTotals {
+  readonly providerId: string;
+  readonly modelId: string;
+}
+
+/** Whether an observation is a call the provider was asked to answer (it has usage and a cost). */
+function isPricedCall(
+  call: TProviderCallObservation,
+): call is Extract<TProviderCallObservation, { readonly usage: unknown }> {
+  return call.kind === 'managed-request' || call.disposition === 'invoked';
+}
+
+/**
+ * Fold observations into token and cost totals. A call reported twice is one call: the first report
+ * counts. Only calls with usage and a cost take part; a cache hit or a refused call spent nothing.
+ * Tokens sum only complete usage, and `usageUnknown` counts the calls left out of them; the cost is
+ * {@link foldCosts} over every call, so one unknown cost shows in `cost.unpriced`.
+ */
+export function foldCalls(calls: Iterable<TProviderCallObservation>): ICallTotals {
+  const seen = new Set<string>();
+  const costs: TProviderCallCost[] = [];
+  let counted = 0;
+  let usageUnknown = 0;
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let cacheReadTokens: number | undefined;
+  let cacheWriteTokens: number | undefined;
+  for (const call of calls) {
+    if (!isPricedCall(call) || seen.has(call.callId)) continue;
+    seen.add(call.callId);
+    counted += 1;
+    costs.push(call.cost);
+    const { usage } = call;
+    if (usage.provenance !== 'complete') {
+      usageUnknown += 1;
+      continue;
+    }
+    promptTokens += usage.promptTokens;
+    completionTokens += usage.completionTokens;
+    if (usage.cacheReadTokens !== undefined) {
+      cacheReadTokens = (cacheReadTokens ?? 0) + usage.cacheReadTokens;
+    }
+    if (usage.cacheWriteTokens !== undefined) {
+      cacheWriteTokens = (cacheWriteTokens ?? 0) + usage.cacheWriteTokens;
+    }
+  }
+  return {
+    calls: counted,
+    usageUnknown,
+    promptTokens,
+    completionTokens,
+    totalTokens: promptTokens + completionTokens,
+    ...(cacheReadTokens !== undefined && { cacheReadTokens }),
+    ...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
+    cost: foldCosts(costs),
+  };
+}
+
+/**
+ * Fold observations per model, in the order each model first appears. A call that names no model
+ * (an invoked call whose adapter did not say) belongs to none of them.
+ */
+export function foldCallsByModel(calls: Iterable<TProviderCallObservation>): IModelCallTotals[] {
+  const groups = new Map<
+    string,
+    { providerId: string; modelId: string; calls: TProviderCallObservation[] }
+  >();
+  for (const call of calls) {
+    if (!isPricedCall(call) || call.modelId === undefined) continue;
+    const key = `${call.providerId}\u0000${call.modelId}`;
+    const group = groups.get(key) ?? {
+      providerId: call.providerId,
+      modelId: call.modelId,
+      calls: [],
+    };
+    group.calls.push(call);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(({ providerId, modelId, calls: own }) => ({
+    providerId,
+    modelId,
+    ...foldCalls(own),
+  }));
 }

@@ -131,9 +131,11 @@ round trip — a local round trip must be lossless.
   turn ownership, so a resumed session's execution remains tied to the same identity.
 - A provided idle-timeout value is enforced per provider call and its timer refreshes on
   streamed reply and reasoning text, since a model that is only reasoning is still working.
-- Provider-round and permitted-tool-body completions are forwarded to the session's event bus as
-  content-free observations (time, round, outcome, and a tool body's tool name — a label, never its
-  arguments or output), scoped to the active run; an observer failure can never replace the tool result.
+- A provider call that settles is handed to the host's `onProviderCall` as the observation agent-core's reader
+  rebuilds from the run's event, never as the raw event, and a call ID that is not a UUID still reaches it. A
+  permitted tool body's completion is forwarded to the session's event bus as a content-free observation (time,
+  outcome, and the tool's name — a label, never its arguments or output), scoped to the active run; an observer
+  failure can never replace the tool result or fail the run.
 - An omitted turn/round cap means the session run has no core round cap and is instead bounded by
   abort, context-window checks, provider idle timeout, and runtime-level controls.
 - The context-update callback fires twice per turn: once before the provider call (estimated,

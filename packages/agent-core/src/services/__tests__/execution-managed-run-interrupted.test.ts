@@ -12,6 +12,7 @@ import {
 import type { TManagedStep, TManagedViolation } from '../../testing';
 import { assertManagedFrameHistory } from '../execution-recovery-history';
 import { recoverToolBatch } from '../execution-recovery-state';
+import { readProviderCallObservation } from '../provider-call-observation';
 import { sumMessagesUsage } from '../execution-usage';
 import type { TPluginWithHooks } from '../plugin-hook-dispatcher';
 
@@ -128,6 +129,29 @@ describe('managed frame usage', () => {
       totalTokens: 10,
       cacheReadTokens: 3,
     });
+  });
+
+  it('delivers each reported request once as an observation that states no cost', async () => {
+    const event = { kind: 'usage', frameId: 'final-frame', usage: triple } as const;
+    const f = setup([{ emit: event }, { emit: event }]);
+
+    await expect(f.execute()).resolves.toMatchObject({ success: true });
+    const observations = f.events
+      .filter((entry) => entry.name === 'provider_call_completed')
+      .map((entry) => readProviderCallObservation(entry.data as Record<string, unknown>));
+    expect(observations).toEqual([
+      {
+        kind: 'managed-request',
+        callId: 'execution:final-frame',
+        executionId: 'execution',
+        conversationId: 'conversation',
+        frameId: 'final-frame',
+        providerId: expect.any(String),
+        modelId: 'managed-model',
+        usage: { provenance: 'complete', ...triple },
+        cost: { status: 'unknown', reason: 'not-reported' },
+      },
+    ]);
   });
 
   it.each([

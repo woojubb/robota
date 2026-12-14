@@ -12,6 +12,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { EditCheckpointStore } from '../../checkpoints/edit-checkpoint-store.js';
 import { InteractiveSession } from '../interactive-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { invokedCall, reportProviderCall } from './report-provider-call.js';
 
 import type { TInteractiveSessionOptions } from '../interactive-session.js';
 import type { IExecutionResult, IToolState } from '../types.js';
@@ -155,40 +156,26 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
 
   it('persists an explicit provider child linked to the prompt root without provider content', async () => {
     const mockSession = createMockSession({ runResult: 'private response' });
-    let listener: ((event: string, data: Record<string, unknown>) => void) | undefined;
-    mockSession.getEventService.mockReturnValue({
-      subscribe: vi.fn((callback: (event: string, data: Record<string, unknown>) => void) => {
-        listener = callback;
-      }),
-      unsubscribe: vi.fn(),
-    });
     let observedAt = '';
     mockSession.run.mockImplementation(async () => {
       observedAt = new Date().toISOString();
-      listener?.('provider_call_completed', {
-        timestamp: new Date(),
+      const call = invokedCall({
+        callId: '123e4567-e89b-42d3-a456-426614174000',
         startedAt: observedAt,
         endedAt: observedAt,
-        outcome: 'success',
-        round: 1,
-        callId: '123e4567-e89b-42d3-a456-426614174000',
-        disposition: 'invoked',
-        providerId: 'openai',
         modelId: 'gpt-4o',
-        usageProvenance: 'complete',
-        promptTokens: 100,
-        completionTokens: 50,
-        totalTokens: 150,
-        cacheReadTokens: 60,
-        cacheWriteTokens: 30,
+        usage: {
+          provenance: 'complete',
+          promptTokens: 100,
+          completionTokens: 50,
+          totalTokens: 150,
+          cacheReadTokens: 60,
+          cacheWriteTokens: 30,
+        },
       });
-      listener?.('provider_call_completed', {
-        startedAt: observedAt,
-        endedAt: observedAt,
-        outcome: 'success',
-        round: 1,
-        callId: '123e4567-e89b-42d3-a456-426614174000',
-      });
+      reportProviderCall(session, call);
+      // A call reported twice is one call.
+      reportProviderCall(session, call);
       return 'private response';
     });
     const session = new InteractiveSession({
@@ -244,20 +231,21 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
         outcome: 'success',
         executionId: 'call-123',
       });
-      listener?.('provider_call_completed', {
-        startedAt: at,
-        endedAt: at,
-        outcome: 'success',
-        round: 1,
-        callId: '123e4567-e89b-42d3-a456-426614174000',
-        disposition: 'invoked',
-        providerId: 'openai',
-        modelId: 'gpt-4o',
-        usageProvenance: 'complete',
-        promptTokens: 100,
-        completionTokens: 50,
-        totalTokens: 150,
-      });
+      reportProviderCall(
+        session,
+        invokedCall({
+          callId: '123e4567-e89b-42d3-a456-426614174000',
+          startedAt: at,
+          endedAt: at,
+          modelId: 'gpt-4o',
+          usage: {
+            provenance: 'complete',
+            promptTokens: 100,
+            completionTokens: 50,
+            totalTokens: 150,
+          },
+        }),
+      );
       listener?.('tool.tool_body_completed', {
         toolBodyId: globalThis.crypto.randomUUID(),
         startedAt: 'private malformed timestamp',
@@ -271,12 +259,11 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
         outcome: 'success',
         executionId: 42,
       });
-      listener?.('provider_call_completed', {
-        startedAt: at,
-        endedAt: at,
-        outcome: 'success',
-        round: 0,
-      });
+      // A call ID that yields no span ID has no span a provider could have been told about.
+      reportProviderCall(
+        session,
+        invokedCall({ callId: 'not-a-span-source', startedAt: at, endedAt: at }),
+      );
       return 'private response';
     });
     const enqueue = vi.fn();
@@ -317,17 +304,16 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     });
     const at = new Date().toISOString();
     mockSession.run.mockImplementation(async () => {
-      listener?.('provider_call_completed', {
-        startedAt: at,
-        endedAt: at,
-        outcome: 'success',
-        round: 1,
-        callId: '123e4567-e89b-42d3-a456-426614174000',
-        disposition: 'invoked',
-        providerId: 'openai',
-        modelId: 'gpt-4o',
-        providerRequestId: 'req_live_only_1',
-      });
+      reportProviderCall(
+        session,
+        invokedCall({
+          callId: '123e4567-e89b-42d3-a456-426614174000',
+          startedAt: at,
+          endedAt: at,
+          modelId: 'gpt-4o',
+          requestId: 'req_live_only_1',
+        }),
+      );
       return 'private response';
     });
     const enqueue = vi.fn();
@@ -1719,5 +1705,55 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     expect(toolEnds.length).toBe(1);
     expect((toolStarts[0]!.data as { toolName: string }).toolName).toBe('Read');
     expect((toolEnds[0]!.data as { result: string }).result).toBe('success');
+  });
+});
+
+describe('InteractiveSession — a managed provider turn', () => {
+  it("takes the turn's usage from the requests its provider reported, and states no cost", async () => {
+    // The committed reply carries no usage of its own: the turn's tokens exist only as the
+    // observations of the native requests it made.
+    const mockSession = createMockSession({ runResult: 'managed answer' });
+    mockSession.run.mockImplementation(async () => {
+      for (const [frameId, tokens] of [
+        ['frame-1', [8, 2]],
+        ['frame-2', [20, 4]],
+      ] as const) {
+        reportProviderCall(session, {
+          kind: 'managed-request',
+          callId: `execution-1:${frameId}`,
+          executionId: 'execution-1',
+          frameId,
+          providerId: 'managed-provider',
+          modelId: 'managed-model',
+          usage: {
+            provenance: 'complete',
+            promptTokens: tokens[0],
+            completionTokens: tokens[1],
+            totalTokens: tokens[0] + tokens[1],
+          },
+          cost: { status: 'unknown', reason: 'not-reported' },
+        });
+      }
+      return 'managed answer';
+    });
+    const session = new InteractiveSession({
+      host: testHost,
+      session: mockSession as never,
+      cwd: '/tmp',
+    });
+
+    await session.submit('work');
+
+    const [usage] = session.getSessionUsage();
+    expect(usage).toMatchObject({ promptTokens: 28, completionTokens: 6, costStatus: 'unknown' });
+    expect(usage).not.toHaveProperty('costUsd');
+    expect(recordedObservation(session)).toMatchObject({
+      providerId: 'managed-provider',
+      modelId: 'managed-model',
+    });
+    // A managed request has no interval, so it has no span.
+    expect(session.getFullHistory().some((entry) => entry.type === 'provider-call-trace')).toBe(
+      false,
+    );
   });
 });

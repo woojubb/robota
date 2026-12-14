@@ -329,6 +329,12 @@ export {
 } from './event-service/span-events';
 export type { TSpanEvent, ISpanCompletionEventData } from './event-service/span-events';
 export { generateSpanId } from './event-service/event-service';
+export {
+  buildProviderCallObservation,
+  buildManagedRequestObservation,
+  readProviderCallObservation,
+} from './services/provider-call-observation';
+export type { IProviderCallObservationInput } from './services/provider-call-observation';
 
 // Event constants (SSOT — do not hardcode strings)
 export { EXECUTION_EVENTS, EXECUTION_EVENT_PREFIX } from './services/execution-service';
@@ -397,12 +403,14 @@ export {
   calculateModelCost,
   estimateCallCost,
   foldCosts,
+  foldCalls,
+  foldCallsByModel,
   isMicroUsdAmount,
   isTokenCount,
   readCallUsage,
   readCostTotal,
 } from './context/index.js';
-export type { TCostTotal } from './context/index.js';
+export type { TCostTotal, ICallTotals, IModelCallTotals } from './context/index.js';
 
 // Hooks
 export type {

@@ -4,7 +4,7 @@ import {
   readModelFallbackNotice,
   createLogger,
   isModelEffort,
-  isTokenCount,
+  readProviderCallObservation,
   runHooks,
   traceEnvFor,
 } from '@robota-sdk/agent-core';
@@ -15,7 +15,6 @@ import {
 } from './session-tool-execution-bridge.js';
 import type { TSessionLogData } from './session-logger.js';
 import type { IRunContext } from './session-run-context.js';
-import type { IProviderCallTraceObservation } from './session-types.js';
 
 const logger = createLogger('SessionRunObservation');
 
@@ -131,55 +130,17 @@ export function createRunObservers(
           );
           ctx.emitProviderFallback?.(notice);
         }
-      } else if (event === PROVIDER_CALL_EVENTS.COMPLETED && ctx.emitProviderCallCompleted) {
-        // Forward an allowlist, not the generic event envelope, across the session boundary.
-        const observation = data as Record<string, unknown>;
-        if (
-          Number.isSafeInteger(observation['round']) &&
-          (observation['round'] as number) > 0 &&
-          typeof observation['startedAt'] === 'string' &&
-          typeof observation['endedAt'] === 'string' &&
-          (observation['outcome'] === 'success' ||
-            observation['outcome'] === 'failure' ||
-            observation['outcome'] === 'interrupted')
-        ) {
-          ctx.emitProviderCallCompleted({
-            round: observation['round'] as number,
-            startedAt: observation['startedAt'],
-            endedAt: observation['endedAt'],
-            outcome: observation['outcome'],
-            ...(typeof observation['callId'] === 'string' &&
-              /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-                observation['callId'],
-              ) && { callId: observation['callId'] }),
-            ...((observation['disposition'] === 'invoked' ||
-              observation['disposition'] === 'cache-hit' ||
-              observation['disposition'] === 'preflight-refused') && {
-              disposition: observation['disposition'],
-            }),
-            ...(typeof observation['providerId'] === 'string' &&
-              observation['providerId'].length > 0 &&
-              observation['providerId'].length <= 128 &&
-              [...observation['providerId']].every((char) => char.charCodeAt(0) >= 32) && {
-                providerId: observation['providerId'],
-              }),
-            ...(typeof observation['modelId'] === 'string' &&
-              observation['modelId'].length > 0 &&
-              observation['modelId'].length <= 128 &&
-              [...observation['modelId']].every((char) => char.charCodeAt(0) >= 32) && {
-                modelId: observation['modelId'],
-              }),
-            ...((observation['usageProvenance'] === 'complete' ||
-              observation['usageProvenance'] === 'partial' ||
-              observation['usageProvenance'] === 'absent') && {
-              usageProvenance: observation['usageProvenance'],
-            }),
-            ...forwardedCompleteUsage(observation),
-            ...(observation['disposition'] === 'invoked' &&
-              typeof observation['providerRequestId'] === 'string' && {
-                providerRequestId: observation['providerRequestId'],
-              }),
-          });
+      } else if (event === PROVIDER_CALL_EVENTS.COMPLETED && ctx.onProviderCall) {
+        // The reader is the allowlist across the untyped event hop: the host gets a rebuilt value.
+        const observation = readProviderCallObservation(data);
+        if (observation !== undefined) {
+          try {
+            ctx.onProviderCall(observation);
+          } catch (error) {
+            logger.warn('provider call observer failed', {
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
         }
       }
       // Recompute and emit context per agentic round so the status bar
@@ -195,60 +156,5 @@ export function createRunObservers(
     ...(onTextDelta && { onTextDelta }),
     // Reasoning text is not the reply, so it is not in the session log's text-delta record.
     ...(ctx.onThinkingDelta && { onThinkingDelta: ctx.onThinkingDelta }),
-  };
-}
-
-/**
- * The token counts of a call whose usage the agent core attested as complete. The cache read and
- * write are subsets of the prompt: each is forwarded only when both are safe counts that together
- * fit in the prompt, and otherwise neither is.
- */
-function forwardedCompleteUsage(
-  observation: Record<string, unknown>,
-): Pick<
-  IProviderCallTraceObservation,
-  | 'promptTokens'
-  | 'completionTokens'
-  | 'totalTokens'
-  | 'cacheReadTokens'
-  | 'cacheWriteTokens'
-  | 'billedCostUsd'
-  | 'estimatedCostUsd'
-> {
-  const { promptTokens, completionTokens, totalTokens, cacheReadTokens, cacheWriteTokens } =
-    observation;
-  if (
-    observation['usageProvenance'] !== 'complete' ||
-    !isTokenCount(promptTokens) ||
-    !isTokenCount(completionTokens) ||
-    !isTokenCount(totalTokens) ||
-    totalTokens !== promptTokens + completionTokens
-  ) {
-    return {};
-  }
-  const cacheOk =
-    (cacheReadTokens === undefined || isTokenCount(cacheReadTokens)) &&
-    (cacheWriteTokens === undefined || isTokenCount(cacheWriteTokens)) &&
-    ((cacheReadTokens as number | undefined) ?? 0) + ((cacheWriteTokens as number | undefined) ?? 0) <=
-      promptTokens;
-  const { billedCostUsd, estimatedCostUsd } = observation;
-  const invoked = observation['disposition'] === 'invoked';
-  return {
-    promptTokens,
-    completionTokens,
-    totalTokens,
-    ...(invoked &&
-      (billedCostUsd === null ||
-        (typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0)) &&
-      { billedCostUsd }),
-    ...(invoked && estimatedCostUsd !== undefined && {
-      estimatedCostUsd:
-        typeof estimatedCostUsd === 'number' && Number.isFinite(estimatedCostUsd) && estimatedCostUsd >= 0
-          ? estimatedCostUsd
-          : null,
-    }),
-    ...(cacheOk && cacheReadTokens !== undefined && { cacheReadTokens: cacheReadTokens as number }),
-    ...(cacheOk &&
-      cacheWriteTokens !== undefined && { cacheWriteTokens: cacheWriteTokens as number }),
   };
 }

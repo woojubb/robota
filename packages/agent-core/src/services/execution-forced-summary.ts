@@ -4,6 +4,7 @@ import { callJournaledProvider } from './execution-journal';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
 import { callProviderWithIdleTimeout } from './execution-round-provider';
+import { buildProviderCallObservation } from './provider-call-observation';
 import { PROVIDER_CALL_EVENTS, PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
 import {
   moveModelRoute,
@@ -223,42 +224,25 @@ export async function forceSummaryCall(
       else if (isAbortFailure(error, fullContext.signal)) providerOutcome = 'interrupted';
       throw error;
     } finally {
-      const usage = settlement?.usage ?? { provenance: 'absent' as const };
       observeExecutionCleanup(() => {
-        fullContext.onExecutionEvent?.(PROVIDER_CALL_EVENTS.COMPLETED, {
-          executionId,
-          conversationId,
-          round: roundState.currentRound,
-          startedAt: new Date(dispatch.startedAtMs ?? startedAtMs).toISOString(),
-          endedAt: new Date(
-            Math.max(Date.now(), dispatch.startedAtMs ?? startedAtMs),
-          ).toISOString(),
-          outcome: providerOutcome,
-          callId,
-          disposition: dispatch.invoked ? 'invoked' : 'preflight-refused',
-          ...(dispatch.invoked && {
-            providerId: routeProvider(route, resolved),
-            modelId: routeModel(route, resolved.aiProviderInfo.model),
-            ...(settlement?.providerRequestId !== undefined && {
-              providerRequestId: settlement.providerRequestId,
+        fullContext.onExecutionEvent?.(
+          PROVIDER_CALL_EVENTS.COMPLETED,
+          { ...buildProviderCallObservation({
+            callId,
+            executionId,
+            conversationId,
+            source: { kind: 'summary', round: roundState.currentRound },
+            startedAtMs: dispatch.startedAtMs ?? startedAtMs,
+            endedAtMs: Date.now(),
+            outcome: providerOutcome,
+            disposition: dispatch.invoked ? 'invoked' : 'preflight-refused',
+            ...(dispatch.invoked && {
+              providerId: routeProvider(route, resolved),
+              modelId: routeModel(route, resolved.aiProviderInfo.model),
             }),
-          }),
-          usageProvenance: usage.provenance,
-          ...('promptTokens' in usage &&
-            usage.promptTokens !== undefined && {
-              promptTokens: usage.promptTokens,
-              completionTokens: usage.completionTokens,
-              totalTokens: usage.totalTokens,
-              ...(usage.billedCostUsd !== undefined && { billedCostUsd: usage.billedCostUsd }),
-              ...(usage.estimatedCostUsd !== undefined && { estimatedCostUsd: usage.estimatedCostUsd }),
-              ...(usage.cacheReadTokens !== undefined && {
-                cacheReadTokens: usage.cacheReadTokens,
-              }),
-              ...(usage.cacheWriteTokens !== undefined && {
-                cacheWriteTokens: usage.cacheWriteTokens,
-              }),
-            }),
-        } as TExecutionEventData);
+            ...(settlement !== undefined && { settlement }),
+          }) },
+        );
       }, journalFailure);
     }
 
