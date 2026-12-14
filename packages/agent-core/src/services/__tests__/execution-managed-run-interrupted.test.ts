@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readTokenUsageFromMessage } from '../../context/token-usage';
-import {
-  ManagedTurnInterruptedError,
-  type IManagedToolReceipt,
-} from '../../interfaces/managed-provider';
+import { ManagedProtocolError } from '../../interfaces/execution-capabilities';
+import type { IManagedToolReceipt } from '../../interfaces/managed-provider';
+import { AuthenticationError, ProviderError, RateLimitError } from '../../utils/errors';
+import { classifyProviderFailure } from '../../utils/provider-failure';
 import {
   createManagedRunHarness,
   managedFinalReply,
@@ -29,65 +29,131 @@ const setup = (
     contextMaxTokens,
   });
 
-describe('settled managed API rejections', () => {
-  const rejection = { kind: 'api-rejected', messageId: 'native-rejection' } as const;
+describe('rejected managed outcomes', () => {
+  const rejected = (failure: object, messageId = 'native-rejection') =>
+    ({ kind: 'rejected', messageId, failure }) as never;
 
-  it('commits the usage of the rejected request on the settled-failure message', async () => {
+  it('commits the usage of the rejected request on the recorded rejection', async () => {
     const f = setup([
       {
         emit: {
           kind: 'usage',
-          frameId: rejection.messageId,
+          frameId: 'native-rejection',
           usage: { promptTokens: 7, completionTokens: 0, totalTokens: 7 },
         },
       },
-      { fail: { ...rejection, status: 400 } },
+      { end: rejected({ status: 400 }) },
     ]);
     await f.execute();
     expect(f.history().at(-1)).toMatchObject({
-      id: rejection.messageId,
+      id: 'native-rejection',
+      content: 'The model service rejected the request (HTTP 400).',
       metadata: {
-        managedTurnOutcome: 'settled-failure',
+        providerError: true,
         inputTokens: 7,
         outputTokens: 0,
         totalTokens: 7,
         usageProvenance: 'complete',
       },
     });
+    expect(f.settlements).toMatchObject([{ outcome: 'rejected', messageId: 'native-rejection' }]);
   });
 
   it.each([
-    {},
-    { status: 401 },
-    { status: 429 },
-    { status: '403' },
-    { status: undefined },
-    { status: 403, output: 'upstream detail' },
-    { status: 403, [Symbol('output')]: 'upstream detail' },
-  ])('refuses unsupported or unexpected evidence (%j)', async (reported) => {
-    const f = setup([{ fail: { ...rejection, ...reported } as never }]);
-    await expect(f.execute()).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: 'Managed provider reported an invalid terminal failure',
-    });
-    expect(f.settledFailures).toHaveLength(0);
+    [400, ProviderError, 'invalid-request'],
+    [403, AuthenticationError, 'authentication'],
+    [429, RateLimitError, 'rate-limit'],
+    [529, ProviderError, 'overloaded'],
+  ])(
+    'reaches the wire classification of its status %s as a typed failure',
+    async (status, type, reason) => {
+      const f = setup([{ end: rejected({ status }) }]);
+      const result = await f.execute();
+      expect(result.success).toBe(false);
+      expect(result.error).toBeInstanceOf(type);
+      expect(classifyProviderFailure(result.error).reason).toBe(reason);
+    },
+  );
+
+  it('carries the vendor error type and keeps the vendor out of the history', async () => {
+    const f = setup([{ end: rejected({ status: 400, type: 'invalid_request_error' }) }]);
+    const result = await f.execute();
+    expect(result.error).toMatchObject({ status: 400, type: 'invalid_request_error' });
+    expect(f.history().at(-1)?.content).toBe('The model service rejected the request (HTTP 400).');
+  });
+
+  it('states a rejection that names neither a status nor a type', async () => {
+    const f = setup([{ end: rejected({}) }]);
+    const result = await f.execute();
+    expect(result.success).toBe(false);
+    expect(f.history().at(-1)?.content).toBe('The model service rejected the request.');
+  });
+
+  it.each([
+    ['an unknown kind', { kind: 'refused' }],
+    ['an extra field', { ...(rejected({ status: 400 }) as object), output: 'upstream detail' }],
+    ['a symbol field', { ...(rejected({ status: 400 }) as object), [Symbol('x')]: 1 }],
+    ['a status that is not a number', rejected({ status: '403' })],
+    ['a status outside HTTP', rejected({ status: 99 })],
+    ['a failure with extra text', rejected({ status: 403, output: 'upstream detail' })],
+    ['a type that is prose', rejected({ type: 'a long\nupstream sentence' })],
+    ['an unsafe message identity', rejected({ status: 400 }, 'native rejection!')],
+    ['a missing failure', { kind: 'rejected', messageId: 'native-rejection' }],
+    ['a completed outcome without a reply', { kind: 'completed' }],
+    [
+      'a completed outcome with a blank reply',
+      { kind: 'completed', reply: { id: 'r', content: ' ' } },
+    ],
+    ['a non-object', 'done'],
+  ])('refuses %s as a protocol violation and records nothing', async (_name, outcome) => {
+    const f = setup([{ end: outcome as never }]);
+    await expect(f.execute()).rejects.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
+    expect(f.settlements).toHaveLength(0);
     expect(f.records).toEqual([]);
+    expect(f.history().map((message) => message.role)).toEqual(['user']);
   });
 
   it('rejects an accessor without evaluating its upstream error', async () => {
     const getter = vi.fn(() => {
       throw new Error('upstream detail');
     });
-    const reported = Object.defineProperty({ ...rejection }, 'status', {
-      enumerable: true,
-      get: getter,
-    });
-    const f = setup([{ fail: reported as never }]);
-    await expect(f.execute()).rejects.toThrow(
-      'Managed provider reported an invalid terminal failure',
-    );
+    const failure = Object.defineProperty({}, 'status', { enumerable: true, get: getter });
+    const f = setup([{ end: rejected(failure) }]);
+    await expect(f.execute()).rejects.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
     expect(getter).not.toHaveBeenCalled();
     expect(f.records).toEqual([]);
+  });
+
+  it('refuses a rejection that follows a submitted frame', async () => {
+    const f = setup([
+      { execute: toolFrame('frame-1', [['call-1', 1]]) },
+      { end: rejected({ status: 400 }) },
+    ]);
+    await expect(f.execute()).rejects.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
+    expect(f.records.some((record) => record.kind === 'managed-failure')).toBe(false);
+    expect(f.settlements).toHaveLength(0);
+  });
+});
+
+describe('a thrown run', () => {
+  it('becomes a typed failure by its data, so a vendor status survives', async () => {
+    const f = setup([{ fail: Object.assign(new Error('forbidden'), { status: 403 }) }]);
+    const result = await f.execute();
+    expect(result.error).toBeInstanceOf(AuthenticationError);
+    expect(classifyProviderFailure(result.error).reason).toBe('authentication');
+    expect(f.settlements).toHaveLength(0);
+  });
+
+  it('keeps an error already in the taxonomy as it is', async () => {
+    const thrown = new ManagedProtocolError('provider', 'a rule');
+    const f = setup([{ fail: thrown }]);
+    await expect(f.execute()).rejects.toBe(thrown);
+  });
+
+  it('is read by data: an error of another copy of the package classifies the same', async () => {
+    const foreign = Object.assign(new Error('slow down'), { status: 429, name: 'RateLimitError' });
+    const f = setup([{ fail: foreign }]);
+    expect(classifyProviderFailure((await f.execute()).error).reason).toBe('rate-limit');
   });
 });
 
@@ -362,21 +428,66 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
     });
   });
 
+  it('settles with the frames and actions the journal acknowledged, a frame the cancel cut included', async () => {
+    const f = createManagedRunHarness(
+      [
+        { execute: toolFrame('frame-1', [['call-1', 1]]) },
+        async (_input, host) => {
+          await host
+            .execute(
+              toolFrame('frame-2', [
+                ['call-2', 2],
+                ['call-3', 3],
+              ]),
+            )
+            .catch(() => {});
+        },
+        { interrupt: { id: 'partial-1', content: 'half an answ' } },
+      ],
+      {
+        continuation: 'live-process',
+        onEffect: (value) => {
+          if (value === 2) f.abort.abort();
+        },
+      },
+    );
+    await expect(f.execute()).resolves.toMatchObject({ success: true, interrupted: true });
+    const acknowledged = f.records.flatMap((record) =>
+      record.kind === 'tool-result' ? [record.actionId] : [],
+    );
+    expect(acknowledged).toHaveLength(3);
+    expect(f.settlements).toEqual([
+      {
+        executionId: f.executionId(),
+        outcome: 'interrupted',
+        messageId: 'partial-1',
+        frameIds: ['frame-1', 'frame-2'],
+        actionIds: acknowledged,
+      },
+    ]);
+  });
+
+  it('settles under an identity of its own when no cut-off reply was kept', async () => {
+    const f = setup([() => f.abort.abort(), { interrupt: { id: 'partial-1', content: ' ' } }]);
+    await f.execute();
+    const [settlement] = f.settlements;
+    expect(settlement?.messageId).toEqual(expect.any(String));
+    expect(settlement?.messageId).not.toBe('partial-1');
+  });
+
   it('appends nothing for a blank cut-off reply but still reports the interruption', async () => {
     const f = setup([() => f.abort.abort(), { interrupt: { id: 'partial-1', content: '  ' } }]);
     const result = await f.execute();
     expect(result).toMatchObject({ success: true, interrupted: true });
     expect(f.history().map((message) => message.role)).toEqual(['user']);
-    expect(f.interruptions).toHaveLength(1);
+    expect(f.settlements).toMatchObject([{ outcome: 'interrupted' }]);
   });
 
   it('is only a failure when the person did not cancel the turn', async () => {
     const f = setup([{ interrupt: { id: 'partial-1', content: 'x' } }]);
-    const result = await f.execute();
-    expect(result.success).toBe(false);
-    expect(result.error).toBeInstanceOf(ManagedTurnInterruptedError);
+    await expect(f.execute()).rejects.toBeInstanceOf(ManagedProtocolError);
     expect(f.history().map((message) => message.role)).toEqual(['user']);
-    expect(f.interruptions).toHaveLength(0);
+    expect(f.settlements).toHaveLength(0);
   });
 
   it('is only a failure when a host failure other than an abort was latched', async () => {
@@ -389,13 +500,13 @@ describe('cancelled managed turn that the provider stopped cleanly', () => {
     ]);
     await expect(f.execute()).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
     expect(f.history().map((message) => message.role)).toEqual(['user']);
-    expect(f.interruptions).toHaveLength(0);
+    expect(f.settlements).toHaveLength(0);
   });
 
   it('refuses a cut-off reply that reuses a committed message identity', async () => {
     const f = setup([() => f.abort.abort(), cutOff], [], 'reused-message-identity');
     await expect(f.execute()).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_CONFLICT' });
     expect(f.history().map((message) => message.role)).toEqual(['user']);
-    expect(f.interruptions).toHaveLength(0);
+    expect(f.settlements).toHaveLength(0);
   });
 });

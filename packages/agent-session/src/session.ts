@@ -81,7 +81,7 @@ import type {
   TExecutionProvider,
   IProviderRegistrationOptions,
   IExecutionJournal,
-  TExecutionJournalRecord,
+  IManagedTurnSettlement,
   IContextWindowState,
   IEventService,
   IToolSchema,
@@ -328,10 +328,8 @@ export class Session extends SessionBase {
     const { signal } = controller;
     // What a managed turn settled, kept outside the try so a clean cancel can still record it.
     let fence: IManagedTurnFence | undefined;
-    const settledActions = new Set<string>();
-    const settledFrames = new Set<string>();
-    let interruptedCleanly = false;
-    let settledFailure: Error | undefined;
+    // Written by the admission's `settle`, so no assignment narrows it here.
+    let settlement = undefined as IManagedTurnSettlement | undefined;
     let commitManagedTurn: (() => Promise<void>) | undefined;
     let releaseToolProjection: (() => void) | undefined;
     // Whether the reply to a peer exists is decided per turn.
@@ -408,33 +406,20 @@ export class Session extends SessionBase {
             canonicalizePath: this.canonicalizePath,
           })
         : undefined;
-      // A settled action or frame counts only once its append was acknowledged.
-      const trackedJournal =
-        hostJournal && managedProvider && 'read' in hostJournal
-          ? {
-              ...hostJournal,
-              append: async (record: TExecutionJournalRecord) => {
-                await hostJournal.append(record);
-                if (record.kind === 'tool-result') settledActions.add(record.actionId);
-                if (record.kind === 'managed-frame') settledFrames.add(record.response.id);
-              },
-            }
-          : hostJournal;
-      const runOptions = trackedJournal
-        ? { ...options, executionJournal: trackedJournal }
-        : options;
+      const runOptions = hostJournal ? { ...options, executionJournal: hostJournal } : options;
       if (managedProvider?.continuation === 'live-process' && fence) {
         const admitted = fence;
         commitManagedTurn = async () => {
           const history = this.agent.getHistory();
           const tools = this.agent.getOfferedToolSchemas();
-          const settled = { settledActions: [...settledActions], frameIds: [...settledFrames] };
-          const binding = this.managedContinuation.commit(admitted, {
+          // A turn the provider never attested leaves its continuation ended.
+          if (settlement === undefined) return;
+          const settled = settlement;
+          const binding = this.managedContinuation.commit(admitted, settled, {
             provider: this.aiProvider,
             model: this.model,
             history,
             tools,
-            ...settled,
           });
           if (
             binding &&
@@ -452,7 +437,8 @@ export class Session extends SessionBase {
                 binding,
                 tools,
                 readJournal: hostJournal.read.bind(hostJournal),
-                ...settled,
+                settledActions: settled.actionIds,
+                frameIds: settled.frameIds,
               });
               if (checkpoint && this.managedContinuation.isCurrent(binding)) {
                 restartHost.assertWriter(this.sessionId);
@@ -483,11 +469,8 @@ export class Session extends SessionBase {
                 if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
                 this.managedContinuation.begin(managedProvider!, fence!);
               },
-              onInterrupted: () => {
-                interruptedCleanly = true;
-              },
-              onSettledFailure: (error) => {
-                settledFailure = error;
+              settle: (settled) => {
+                settlement = settled;
               },
               assertActive: () => {
                 if (!this.turnClaim.holds(controller))
@@ -540,8 +523,10 @@ export class Session extends SessionBase {
       if (
         saved &&
         this.pendingExecution === undefined &&
-        ((settledFailure !== undefined && error === settledFailure && !signal.aborted) ||
-          (interruptedCleanly && signal.aborted))
+        // A rejection the provider attested keeps the connection, as does a cancel it stopped
+        // cleanly; a thrown failure ends it, whatever wrapped the error on its way here.
+        ((settlement?.outcome === 'rejected' && !signal.aborted) ||
+          (settlement?.outcome === 'interrupted' && signal.aborted))
       )
         await commitManagedTurn?.();
       throw error;

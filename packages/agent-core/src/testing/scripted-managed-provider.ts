@@ -4,15 +4,13 @@
  * makes it break exactly one host obligation, which is how a conformance case proves it can fail.
  */
 
-import { ManagedTurnInterruptedError } from '../interfaces/managed-provider.js';
 import type {
   IManagedRunProvider,
-  IManagedTurnFailure,
   IManagedTurnHost,
   IManagedTurnInput,
   TManagedToolBatch,
   TManagedTurnEvent,
-  TManagedTurnResult,
+  TManagedTurnOutcome,
 } from '../interfaces/managed-provider.js';
 
 export type TManagedViolation =
@@ -20,7 +18,7 @@ export type TManagedViolation =
   | 'changed-repeat-usage'
   | 'overlapping-frames'
   | 'reused-frame-identity'
-  | 'unattested-rejection'
+  | 'rejection-after-frame'
   | 'reused-message-identity';
 
 /**
@@ -30,13 +28,15 @@ export type TManagedViolation =
 export type TManagedStep =
   | { emit: TManagedTurnEvent }
   | { execute: TManagedToolBatch }
-  | { fail: IManagedTurnFailure }
+  | { end: TManagedTurnOutcome }
+  /** The run throws this value. */
+  | { fail: unknown }
   | { interrupt: { id: string; content: string } }
   | { reply: string | { id: string; content: string } }
   | ((
       input: IManagedTurnInput,
       host: IManagedTurnHost,
-    ) => Promise<TManagedTurnResult | void> | TManagedTurnResult | void);
+    ) => Promise<TManagedTurnOutcome | void> | TManagedTurnOutcome | void);
 
 export interface IScriptedManagedProviderOptions extends Partial<
   Pick<
@@ -82,8 +82,8 @@ export function managedToolFrame(
   };
 }
 
-export function managedFinalReply(id = 'final-frame', content = 'done'): TManagedTurnResult {
-  return { id, role: 'assistant', content, timestamp: new Date(), state: 'complete' };
+export function managedFinalReply(id = 'final-frame', content = 'done'): TManagedTurnOutcome {
+  return { kind: 'completed', reply: { id, content } };
 }
 
 /** The input a Session gives a first turn: nothing committed and a fresh connection. */
@@ -128,12 +128,6 @@ function violatingHost(host: IManagedTurnHost, input: IManagedTurnInput, v: TMan
       await flush();
       return receipts;
     },
-    ...(host.settleFailure && {
-      settleFailure: (failure) =>
-        host.settleFailure!(
-          v === 'unattested-rejection' ? { ...failure, status: 401 as never } : failure,
-        ),
-    }),
   };
   const settle = async () => {
     for (const outcome of await Promise.allSettled(open))
@@ -167,16 +161,19 @@ export function createScriptedManagedProvider(
           if (result) return result;
         } else if ('emit' in step) await host.emit(step.emit);
         else if ('execute' in step) await host.execute(step.execute);
-        else if ('fail' in step) {
-          if (!host.settleFailure) throw new Error('The host offers no terminal failure');
-          throw host.settleFailure(step.fail);
+        else if ('fail' in step) throw step.fail;
+        else if ('end' in step) {
+          // The violation: the rejection comes after a frame was already submitted.
+          if (violation === 'rejection-after-frame' && step.end.kind === 'rejected')
+            await host.execute(managedToolFrame('violation-frame', [['violation-call', 0]]));
+          return step.end;
         } else if ('interrupt' in step) {
           const committed = input.messages.at(-1);
           const reuse = violation === 'reused-message-identity' && committed;
-          throw new ManagedTurnInterruptedError(name, {
-            ...step.interrupt,
-            ...(reuse && { id: committed.id }),
-          });
+          return {
+            kind: 'interrupted',
+            partial: { ...step.interrupt, ...(reuse && { id: committed.id }) },
+          };
         } else {
           await settle();
           const { id, content } =

@@ -8,7 +8,7 @@ export * from './interfaces';
 export { snapshotToolProvenance, withToolProvenance } from './utils/tool-provenance';
 export * from './abstracts';
 export * from './utils';
-export { assertSettledManagedExecution } from './services/execution-journal';
+export { assertSettledManagedExecution, managedFailureRecord } from './services/execution-journal';
 export { assertRawJournalPolicyRecords } from './services/execution-batch-policy';
 export { assertManagedOptions } from './services/execution-managed-preflight';
 export type {

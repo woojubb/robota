@@ -1,4 +1,4 @@
-import { announceAppend } from './execution-event-helpers';
+import { commitProviderFailure } from './execution-provider-failure';
 import { callPluginHook } from './plugin-hook-dispatcher';
 import { createAssistantMessage } from '../managers/conversation-message-factory';
 import { callProviderWithCache } from './execution-round-provider';
@@ -318,23 +318,21 @@ export async function callRoundProviderWithEvents(
     onProviderFailure?.(providerError);
     const errMsg = providerError instanceof Error ? providerError.message : String(providerError);
     logger.error('[ROUND] Provider call failed', { error: errMsg, round: currentRound });
-    conversationStore.addAssistantMessage(`Request failed: ${errMsg}`, [], {
-      round: currentRound,
-      usageObservationId,
-      executionId,
-      providerId: routeProvider(route, resolved),
-      modelId: routeModel(route, resolved.aiProviderInfo.model),
-      providerError: true,
-    });
     // Announced like every other append. A failed turn is precisely when a reader goes to
     // the session log, and this record was the one message the log never contained.
-    announceAppend(conversationStore, fullContext, executionId, fullContext.conversationId, {
-      round: currentRound,
-      usageObservationId,
+    commitProviderFailure({
+      store: conversationStore,
+      context: fullContext,
       executionId,
-      providerId: routeProvider(route, resolved),
-      modelId: routeModel(route, resolved.aiProviderInfo.model),
-      providerError: true,
+      conversationId: fullContext.conversationId,
+      content: `Request failed: ${errMsg}`,
+      event: {
+        round: currentRound,
+        usageObservationId,
+        executionId,
+        providerId: routeProvider(route, resolved),
+        modelId: routeModel(route, resolved.aiProviderInfo.model),
+      },
     });
     return null;
   }

@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ExecutionRecoveryError,
   FunctionTool,
-  ManagedTurnInterruptedError,
   isManagedRunProvider,
   sha256Hex,
 } from '@robota-sdk/agent-core';
@@ -15,7 +14,6 @@ import type {
   IManagedTurnHost,
   IManagedTurnInput,
   TManagedToolBatch,
-  TManagedTurnResult,
 } from '@robota-sdk/agent-core';
 
 import {
@@ -444,7 +442,7 @@ describe('a managed turn through the durable journal', () => {
         );
         markStarted();
         await stopped;
-        throw new ManagedTurnInterruptedError('managed-fixture', partial);
+        return { kind: 'interrupted', partial };
       },
       { sessionStore },
       {
@@ -574,12 +572,11 @@ describe('a managed turn through the durable journal', () => {
     const first = process_(
       async (input, host) => {
         if (input.binding.revision === 0) {
-          if (!host.settleFailure) throw new Error('Host does not accept terminal failures');
-          throw host.settleFailure({
-            kind: 'api-rejected',
+          return {
+            kind: 'rejected',
             messageId: position.nativeMessageId,
-            status: 400,
-          });
+            failure: { status: 400 },
+          };
         }
         return continuation(input);
       },
@@ -588,7 +585,7 @@ describe('a managed turn through the durable journal', () => {
     );
 
     await expect(runJournaledTurn(first.session, first.journal, 'try', writer)).rejects.toThrow(
-      'The native API rejected the request (HTTP 400).',
+      'The model service rejected the request (HTTP 400).',
     );
     expect(first.effect).not.toHaveBeenCalled();
     expect(first.session.getPendingExecution()).toBeUndefined();
@@ -598,7 +595,7 @@ describe('a managed turn through the durable journal', () => {
     expect(failure).toMatchObject({
       id: position.nativeMessageId,
       role: 'assistant',
-      metadata: { managedTurnOutcome: 'settled-failure' },
+      metadata: { providerError: true },
     });
     const executionId = failure?.metadata?.executionId;
     if (typeof executionId !== 'string') throw new Error('Expected journal identity');
@@ -668,20 +665,19 @@ describe('a managed turn through the durable journal', () => {
     expect(nextInput?.restartPosition).toEqual(mode === 'reopened process' ? position : undefined);
   });
 
-  it('does not accept a reported terminal failure after host tool work', async () => {
+  it('does not accept a rejection after host tool work', async () => {
     const captureRestartPosition = vi.fn();
     const p = process_(
       async (_input, host) => {
         await host.execute(frame('frame-1', 'call-1', 1));
-        if (!host.settleFailure) throw new Error('Host does not accept terminal failures');
-        throw host.settleFailure({ kind: 'api-rejected', messageId: 'native-error', status: 400 });
+        return { kind: 'rejected', messageId: 'native-error', failure: { status: 400 } };
       },
       { checkpointHistory: () => undefined },
       { continuation: 'live-process', restartFromCheckpoint: true, captureRestartPosition },
     );
     const writer = { assertManagedRestartWriter: () => undefined };
     await expect(runJournaledTurn(p.session, p.journal, 'try', writer)).rejects.toThrow(
-      'Managed provider reported an invalid terminal failure',
+      'rejected the turn after a frame',
     );
     expect(p.effect).toHaveBeenCalledOnce();
     expect(captureRestartPosition).not.toHaveBeenCalled();
