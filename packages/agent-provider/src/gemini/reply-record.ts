@@ -11,11 +11,13 @@ export interface IGeminiReplyRecord {
   parts: Part[];
   queries: Set<string>;
   citations: Set<string>;
+  /** Whether the reply shows any sign of search, listed query or not. */
+  searched: boolean;
   searchSuggestionsHtml?: string;
 }
 
 export function createGeminiReplyRecord(): IGeminiReplyRecord {
-  return { parts: [], queries: new Set(), citations: new Set() };
+  return { parts: [], queries: new Set(), citations: new Set(), searched: false };
 }
 
 /** `converted` is that response as a universal message: its tool calls hold the IDs history will use. */
@@ -30,6 +32,7 @@ export function recordGeminiResponse(
   let callIndex = 0;
   for (const part of candidate?.content?.parts ?? []) {
     for (const query of readSearchToolQueries(part)) record.queries.add(query);
+    if (part.toolCall?.toolType === 'GOOGLE_SEARCH_WEB') record.searched = true;
     if (part.inlineData !== undefined || part.fileData !== undefined) continue;
     if (part.functionCall === undefined) {
       record.parts.push(part);
@@ -42,6 +45,12 @@ export function recordGeminiResponse(
     );
   }
   const grounding = candidate?.groundingMetadata;
+  if (
+    (grounding?.webSearchQueries?.length ?? 0) > 0 ||
+    (grounding?.groundingChunks?.length ?? 0) > 0
+  ) {
+    record.searched = true;
+  }
   for (const query of grounding?.webSearchQueries ?? []) record.queries.add(query);
   for (const chunk of grounding?.groundingChunks ?? []) {
     if (chunk.web?.uri !== undefined) record.citations.add(chunk.web.uri);
@@ -56,6 +65,16 @@ function readSearchToolQueries(part: Part): string[] {
   return Array.isArray(queries)
     ? queries.filter((query): query is string => typeof query === 'string')
     : [];
+}
+
+/**
+ * The billable non-token units a recorded reply shows. The reply does not report the billed search
+ * count (uncited queries are billed too), so the listed queries are only a floor: any sign of search
+ * counts at least one, which leaves the call without an estimate.
+ */
+export function geminiReplyUnits(record: IGeminiReplyRecord): Readonly<Record<string, number>> {
+  const searches = Math.max(record.queries.size, record.searched ? 1 : 0);
+  return { googleSearchQuery: searches };
 }
 
 /**

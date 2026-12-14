@@ -214,16 +214,19 @@ export abstract class AbstractAIProvider<TConfig = IProviderRuntimeConfig> imple
   /**
    * The cost this provider states for a request it answered: the stated or vendor-table price of
    * `model` applied to the counts, and only while this provider serves the vendor's own endpoint.
-   * Anywhere else the vendor's rates are not the ones in force, so the cost is unknown.
+   * Anywhere else the vendor's rates are not the ones in force, so the cost is unknown. `units` are
+   * the counts of billable things that are not tokens, which the cost includes at the price's unit rates.
    */
   protected estimatedCost(
     model: string | undefined,
     usage: IProviderCallStatement['usage'],
+    units?: Readonly<Record<string, number>>,
   ): TProviderCallCost {
     if (!this.servesVendorEndpoint()) return { status: 'unknown', reason: 'unverified-endpoint' };
     return estimateCallCost(
       model === undefined ? undefined : this.modelPrice(model),
       readCallUsage(usage),
+      units,
     );
   }
 

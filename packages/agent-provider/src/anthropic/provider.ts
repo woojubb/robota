@@ -314,6 +314,7 @@ export class AnthropicProvider extends AbstractAIProvider {
     this.publishModelEffortOutcome(resolvedOptions);
     this.stateCall(resolvedOptions, {
       usage: tracker.stated(resolvedOptions.signal?.aborted === true),
+      units: tracker.units(),
       requestId,
     });
   }
@@ -322,7 +323,7 @@ export class AnthropicProvider extends AbstractAIProvider {
   private stateCall(options: IChatOptions, evidence: IAnthropicCallEvidence): void {
     options.onSettlement?.({
       ...(evidence.usage !== undefined && { usage: evidence.usage }),
-      cost: this.estimatedCost(options.model, evidence.usage),
+      cost: this.estimatedCost(options.model, evidence.usage, evidence.units),
       ...(evidence.requestId !== undefined && { requestId: evidence.requestId }),
     });
   }

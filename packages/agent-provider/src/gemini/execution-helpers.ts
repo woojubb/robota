@@ -11,6 +11,7 @@ import { readGeminiResponseId } from './provider-request-id';
 import { mapGeminiUsageMetadata } from './usage';
 import {
   createGeminiReplyRecord,
+  geminiReplyUnits,
   geminiReplyMetadata,
   recordGeminiResponse,
   type IGeminiReplyRecord,
@@ -32,6 +33,8 @@ export interface IGeminiCallWire {
   /** The requested model. */
   readonly model: string;
   readonly usage?: IProviderCallStatement['usage'];
+  /** Counts of billable things that are not tokens, by unit name. */
+  readonly units?: Readonly<Record<string, number>>;
   readonly requestId?: string;
 }
 
@@ -99,6 +102,7 @@ export async function executeDirect(
   settle?.({
     model,
     ...(usage !== undefined && { usage }),
+    units: geminiReplyUnits(record),
     ...(requestId !== undefined && { requestId }),
   });
   return {
@@ -163,6 +167,7 @@ export async function* executeDirectStream(
       settle({
         model,
         usage: wire.usage ?? { incomplete: true },
+        units: geminiReplyUnits(record),
         ...(wire.requestId !== undefined && { requestId: wire.requestId }),
       });
     }

@@ -406,6 +406,77 @@ describe('estimateCallCost', () => {
       reason: 'no-rate',
     });
   });
+
+  describe('units that are not tokens', () => {
+    const withSearch: IModelPrice = { ...price, unitRates: { webSearch: 0.01 } };
+
+    it('is unknown when an observed unit has no rate', () => {
+      const unpriced = { status: 'unknown', reason: 'unit-unpriced' };
+      expect(estimateCallCost(price, complete(1000, 100), { webSearch: 2 })).toEqual(unpriced);
+      expect(estimateCallCost(withSearch, complete(1000, 100), { other: 1 })).toEqual(unpriced);
+      expect(
+        estimateCallCost({ ...price, unitRates: { webSearch: -1 } }, complete(1, 1), {
+          webSearch: 1,
+        }),
+      ).toEqual(unpriced);
+      expect(
+        estimateCallCost({ ...price, unitRates: { webSearch: Number.NaN } }, complete(1, 1), {
+          webSearch: 1,
+        }),
+      ).toEqual(unpriced);
+      // A name inherited from Object.prototype is not a rate.
+      expect(estimateCallCost(withSearch, complete(1, 1), { toString: 1 })).toEqual(unpriced);
+    });
+
+    it('adds count times rate to the one rounded sum', () => {
+      // 1000 * 3 + 100 * 15 = 4500 micro-USD of tokens; 2 searches at 0.01 USD are 20000 micro-USD.
+      expect(estimateCallCost(withSearch, complete(1000, 100), { webSearch: 2 })).toEqual({
+        status: 'estimated',
+        amountMicroUsd: 24_500,
+      });
+      // A fraction of a micro-USD from tokens and units rounds up once over the sum.
+      const cheap: IModelPrice = {
+        inputPerMillion: 0.3,
+        outputPerMillion: 0.3,
+        unitRates: { call: 0.0000003 },
+      };
+      expect(estimateCallCost(cheap, complete(1, 0), { call: 1 })).toEqual({
+        status: 'estimated',
+        amountMicroUsd: 1,
+      });
+    });
+
+    it('needs no rate for a unit counted zero, and ignores an absent units argument', () => {
+      expect(estimateCallCost(price, complete(1000, 100), { webSearch: 0 })).toEqual({
+        status: 'estimated',
+        amountMicroUsd: 4500,
+      });
+      expect(estimateCallCost(withSearch, complete(1000, 100), {})).toEqual({
+        status: 'estimated',
+        amountMicroUsd: 4500,
+      });
+    });
+
+    it('is unknown, never silently free, when a count is not a whole number >= 0', () => {
+      for (const count of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(estimateCallCost(withSearch, complete(1, 1), { webSearch: count })).toEqual({
+          status: 'unknown',
+          reason: 'usage-incomplete',
+        });
+      }
+    });
+
+    it('reports a missing price and incomplete usage before the units', () => {
+      expect(estimateCallCost(undefined, complete(1, 1), { webSearch: 1 })).toEqual({
+        status: 'unknown',
+        reason: 'no-rate',
+      });
+      expect(estimateCallCost(price, { provenance: 'absent' }, { webSearch: 1 })).toEqual({
+        status: 'unknown',
+        reason: 'usage-incomplete',
+      });
+    });
+  });
 });
 
 describe('foldCalls', () => {

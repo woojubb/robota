@@ -111,6 +111,22 @@ describe('readStatedModelsOption', () => {
     expect(parsed?.['a']?.price?.longPrompt?.aboveInputTokens).toBe(200000);
   });
 
+  it('parses per-unit rates and rejects an unusable one', () => {
+    const parsed = readStatedModelsOption('p', {
+      models: {
+        a: { price: { inputPerMillion: 1, outputPerMillion: 2, unitRates: { webSearch: 0.01 } } },
+      },
+    });
+    expect(parsed?.['a']?.price?.unitRates).toEqual({ webSearch: 0.01 });
+    expect(() =>
+      readStatedModelsOption('p', {
+        models: {
+          a: { price: { inputPerMillion: 1, outputPerMillion: 2, unitRates: { webSearch: -1 } } },
+        },
+      }),
+    ).toThrow('models.a.price.unitRates.webSearch must be a non-negative finite number');
+  });
+
   it('throws on an unknown key, naming the provider and key', () => {
     expect(() => readStatedModelsOption('acme', { models: { a: { window: 1 } } })).toThrow(
       /acme.*a\.window/,
