@@ -1,5 +1,6 @@
 import { EXECUTION_EVENTS } from './execution-constants';
 import { createManagedToolExecutor } from './execution-managed-host';
+import { resolveContextWindow } from '../context/context-window';
 import {
   assertManagedOptions,
   MANAGED_AGENT_CONFIG,
@@ -337,6 +338,12 @@ export async function executeManagedRun(input: {
       tools: projectedTools,
       state: roundState,
       deps: { toolExecutionService, plugins, logger, eventEmitter },
+      contextWindow: resolveContextWindow(
+        config.contextMaxTokens,
+        provider,
+        config.defaultModel.model,
+        context.executionId,
+      ),
       claimFrameUsage: (frameId) => {
         submittedFrames.add(frameId);
         return reported(usageByFrame.get(frameId));

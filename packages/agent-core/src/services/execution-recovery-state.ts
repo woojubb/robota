@@ -311,8 +311,8 @@ function validateBatch(
   if (
     !Number.isSafeInteger(checkpoint.round) ||
     checkpoint.round < 1 ||
-    !Number.isFinite(checkpoint.contextLimit) ||
-    checkpoint.contextLimit <= 0 ||
+    (checkpoint.contextLimit !== undefined &&
+      (!Number.isFinite(checkpoint.contextLimit) || checkpoint.contextLimit <= 0)) ||
     !Number.isFinite(checkpoint.cumulativeInputTokens) ||
     checkpoint.cumulativeInputTokens < 0 ||
     !Array.isArray(checkpoint.messages) ||

@@ -27,6 +27,8 @@ export function createManagedToolExecutor(input: {
   tools: readonly IToolSchema[];
   state: IExecutionRoundState;
   deps: IRoundDependencies;
+  /** The window the host planned with, resolved over the managed provider; absent when it states none. */
+  contextWindow?: number;
   /**
    * Usage arrives only as host events, so a frame cannot carry its own. Each newly submitted frame
    * claims the report of the native request that produced it, which the journaled frame records.
@@ -41,7 +43,7 @@ export function createManagedToolExecutor(input: {
   /** Revoke the callback and settle any in-flight frame before releasing turn ownership. */
   close(): Promise<void>;
 } {
-  const { journal, store, conversationId, context, config, deps } = input;
+  const { journal, store, conversationId, context, config, deps, contextWindow } = input;
   const tools = structuredClone(input.tools);
   const maxRounds = resolveMaxExecutionRounds(config, context);
   const controller = new AbortController();
@@ -110,6 +112,7 @@ export function createManagedToolExecutor(input: {
       context,
       config,
       maxRounds,
+      contextWindow,
       deps.toolExecutionService.getLoadedDeferredTools(),
     );
     // The journal records the request's usage as a model-step response carries it, so recovery

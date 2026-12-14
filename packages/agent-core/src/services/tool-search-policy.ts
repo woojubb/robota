@@ -13,7 +13,6 @@
  */
 
 import { estimateToolSchemaTokens } from '../context/estimation';
-import { getModelContextWindow } from '../context/models';
 import { isDeferredTool } from '../tool-registry/tool-residency';
 
 import type { IToolSchema } from '../interfaces/tool-schema';
@@ -22,7 +21,7 @@ import type { TToolSearchMode, TToolSearchSetting } from '../interfaces/tool-sea
 /** Deferral engages when MORE than this many deferrable tools are registered. */
 export const TOOL_SEARCH_DEFERRABLE_COUNT_THRESHOLD = 15;
 
-/** …or when the deferrable schemas' estimated tokens reach this share of the model's context window. */
+/** …or when the deferrable schemas' estimated tokens reach this share of the window the run is planned against. */
 export const TOOL_SEARCH_CONTEXT_WINDOW_SHARE = 0.1;
 
 /** What the policy reads from an agent config — `IAgentConfig` satisfies it. */
@@ -38,16 +37,17 @@ export interface IToolSearchPolicyConfig {
  */
 export function resolveToolSearchMode(
   config: IToolSearchPolicyConfig,
-  modelId: string,
+  contextWindow: number | undefined, // undefined: the count threshold alone decides
   tools: readonly IToolSchema[],
 ): TToolSearchMode {
   const setting = config.toolSearch ?? 'auto';
   if (setting !== 'auto') return setting;
   const deferrable = tools.filter(isDeferredTool);
-  // Decided before any window lookup, so a tree with nothing deferrable never asks about a model it
-  // may not have registered metadata for.
+  // Decided before any window lookup, so a tree with nothing deferrable never asks about a window.
   if (deferrable.length === 0) return 'off';
   if (deferrable.length > TOOL_SEARCH_DEFERRABLE_COUNT_THRESHOLD) return 'on';
-  const share = estimateToolSchemaTokens(deferrable) / getModelContextWindow(modelId);
+  // A silent provider states no window: the count rule alone decides.
+  if (contextWindow === undefined) return 'off';
+  const share = estimateToolSchemaTokens(deferrable) / contextWindow;
   return share >= TOOL_SEARCH_CONTEXT_WINDOW_SHARE ? 'on' : 'off';
 }

@@ -91,7 +91,8 @@ export interface IExecutionRoundCheckpoint {
   effectAdmission: 'required';
   messages: TUniversalMessage[];
   round: number;
-  contextLimit: number;
+  /** Absent when the round was planned without a window. */
+  contextLimit?: number;
   cumulativeInputTokens: number;
   sameToolInputCounts: Array<[string, number]>;
   maxSameToolInputs?: number;

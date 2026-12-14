@@ -10,6 +10,8 @@ export {
 } from './estimation.js';
 export { readTokenUsageFromMessage, readTokenUsageFromMetadata } from './token-usage.js';
 
+export { resolveContextWindow } from './context-window.js';
+
 // Model definitions (SSOT)
 export type { IModelDefinition } from './models.js';
 export {

@@ -20,7 +20,14 @@ const setup = (
   script: readonly TManagedStep[],
   plugins: TPluginWithHooks[] = [],
   violation?: TManagedViolation,
-) => createManagedRunHarness(script, { plugins, violation, continuation: 'live-process' });
+  contextMaxTokens?: number,
+) =>
+  createManagedRunHarness(script, {
+    plugins,
+    violation,
+    continuation: 'live-process',
+    contextMaxTokens,
+  });
 
 describe('settled managed API rejections', () => {
   const rejection = { kind: 'api-rejected', messageId: 'native-rejection' } as const;
@@ -255,16 +262,21 @@ describe('managed frame usage', () => {
   ])(
     'floors the tool results of a frame whose usage is $size identically on replay',
     async ({ usage, omitted }) => {
-      const f = setup([
-        { emit: { kind: 'usage', frameId: 'frame-1', usage } },
-        {
-          execute: toolFrame('frame-1', [
-            ['call-1', 1],
-            ['call-2', 2],
-          ]),
-        },
-        { execute: toolFrame('frame-2', [['call-3', 3]]) },
-      ]);
+      const f = setup(
+        [
+          { emit: { kind: 'usage', frameId: 'frame-1', usage } },
+          {
+            execute: toolFrame('frame-1', [
+              ['call-1', 1],
+              ['call-2', 2],
+            ]),
+          },
+          { execute: toolFrame('frame-2', [['call-3', 3]]) },
+        ],
+        [],
+        undefined,
+        200_000,
+      );
       await expect(f.execute()).resolves.toMatchObject({ success: true });
       const isOmitted = (message: { metadata?: Record<string, unknown> }) =>
         message.metadata?.resultOmitted === true;

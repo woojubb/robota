@@ -52,7 +52,7 @@ describe('execution-round helpers', () => {
     it('does not hard-block at approximately 80k / 200k effective usage', () => {
       const decision = getContextCapacityDecision(
         [userMessage('x'.repeat(320_000))],
-        'claude-haiku-4-5',
+        200_000,
         0,
       );
 
@@ -65,7 +65,7 @@ describe('execution-round helpers', () => {
     it('hard-blocks true near-capacity usage and exposes diagnostic values', () => {
       const decision = getContextCapacityDecision(
         [userMessage('x'.repeat(780_000))],
-        'claude-haiku-4-5',
+        200_000,
         0,
       );
 

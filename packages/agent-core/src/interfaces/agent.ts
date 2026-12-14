@@ -134,6 +134,8 @@ export interface IAgentConfig {
   // System configuration
   systemMessage?: string;
   systemPrompt?: string;
+  /** The host's context budget. It wins over what the provider declares. */
+  contextMaxTokens?: number;
   /**
    * Remediation hint appended to the core-emitted context hard-capacity notice. The core
    * default is product-neutral; a surface tier may inject product-specific wording here
