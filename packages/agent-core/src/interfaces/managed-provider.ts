@@ -8,6 +8,7 @@ import type { IModelFactsPort } from './model-facts';
 import type { IAIProvider } from './provider';
 import type { ITokenUsageWithPromptCache } from './token-usage';
 import type { IToolSchema } from './tool-schema';
+import type { TToolParameters } from './types';
 
 /** A complete assistant frame whose calls must be admitted together by the host. */
 export type TManagedToolBatch = Omit<IAssistantMessage, 'toolCalls'> & {
@@ -30,23 +31,30 @@ export interface IManagedTurnInput {
   readonly model: string;
   /** Host-owned live connection fence. A reconstructed Session cannot recreate it. */
   readonly binding: IManagedConnectionBinding;
-  /** Verified native prefix to attach before sending this turn. Present only after reconstruction. */
+  /** The host-checked position to attach before sending this turn. Present only after reconstruction. */
   readonly restart?: IManagedRestartPosition;
 }
 
-/** Opaque transcript identity made of the native session and message identifiers. */
+/**
+ * What a restartable provider proves about its native conversation after a settled turn. The host
+ * checks `claims` against its own saved conversation and stores `state` without reading it; only
+ * the provider that wrote `state` interprets it. Digests are lowercase hex SHA-256 of the UTF-8 text.
+ */
 export interface IManagedRestartPosition {
-  readonly nativeSessionId: string;
-  readonly nativeMessageId: string;
-  /** A runtime-proved fingerprint of the private prefix, when the adapter validates one. */
-  readonly nativeTranscriptDigest?: string;
-  /** Binds the marker in nativeMessageId to SHA-256 digests of the exact saved prompt and reply. */
-  readonly interruption?: {
-    readonly nativePromptId: string;
-    readonly nativeAssistantId: string;
-    readonly hostMessageId: string;
-    readonly promptDigest: string;
-    readonly replyDigest: string;
+  /** What the host checks against its own saved conversation. */
+  readonly claims:
+    | { readonly after: 'completed' | 'rejected'; readonly messageId: string }
+    | {
+        readonly after: 'interrupted';
+        readonly messageId: string;
+        readonly promptDigest: string;
+        readonly replyDigest: string;
+      };
+  /** Provider-owned; the host stores it and hands it back unread. */
+  readonly state: {
+    readonly kind: string;
+    readonly version: number;
+    readonly value: TToolParameters;
   };
 }
 
@@ -164,7 +172,9 @@ export type TManagedPreparation =
 
 /**
  * How a provider continues a conversation across turns. `release` ends one connection and is
- * called at most once for each connection id the host opened; a provider frees what it holds for it.
+ * called once for each connection the host ends; a restart reuses the saved binding's connection
+ * id, so an id can be released again for the connection that restart opened. A provider frees what
+ * it holds for it.
  */
 export type TManagedContinuation =
   /** Only a fresh conversation runs. */

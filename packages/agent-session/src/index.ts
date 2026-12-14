@@ -21,11 +21,17 @@ export type { IAbandonedExecutions, IJournaledSessionRunOptions } from './manage
 export type {
   IExecutionJournalStore,
   IExecutionSeal,
-  IManagedRestartCheckpoint,
   ISessionExecutionJournal,
+  ISessionJournalPort,
   TExecutionJournalStoreErrorCode,
   TExecutionSealReason,
 } from './execution-journal-store.js';
+export { verifyManagedRestart } from './managed-restart-checkpoint.js';
+export type {
+  IManagedRestartCheckpoint,
+  TRestartVerification,
+} from './managed-restart-checkpoint.js';
+export { retireRestartPosition, sealRestartPosition } from './managed-restart-ledger.js';
 export type { ISessionRunOptions } from './session-types.js';
 export type {
   ISessionOptions,

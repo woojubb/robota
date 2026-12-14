@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FunctionTool, randomId } from '@robota-sdk/agent-core';
+import { FunctionTool } from '@robota-sdk/agent-core';
 import {
   createScriptedManagedProvider,
   createScriptedProvider,
@@ -19,6 +19,7 @@ import {
 } from '@robota-sdk/agent-core/testing';
 import type {
   IManagedConnectionBinding,
+  IManagedRestartPosition,
   IManagedRunProvider,
   IManagedTurnInput,
   TExecutionJournalRecord,
@@ -67,7 +68,7 @@ function managedProvider(
     [
       (input) => options.beforeRun?.(input),
       ...(options.frames ? [{ execute: frame() }] : []),
-      () => managedFinalReply(`final-${randomId()}`, 'managed answer'),
+      (input) => managedFinalReply(`final-${input.binding.revision}`, 'managed answer'),
     ],
     {
       name: 'managed-fixture',
@@ -75,8 +76,8 @@ function managedProvider(
       ...(options.restart && {
         continuation: 'restartable' as const,
         position: (binding: IManagedConnectionBinding) => ({
-          nativeSessionId: 'native-conversation',
-          nativeMessageId: `native-frame-${binding.revision}`,
+          claims: { after: 'completed' as const, messageId: `final-${binding.revision - 1}` },
+          state: { kind: 'fixture', version: 1, value: { frame: binding.revision } },
         }),
       }),
     },
@@ -288,8 +289,10 @@ describe('InteractiveSession managed restart', () => {
     const id = original.owner().getSessionId();
     const execution = finalExecutionId(original);
     const journal = journals().forSession(id);
-    const position = journal.managedRestart?.checkpointOf(execution)?.managedCheckpoint;
-    expect(position?.version).toBe(2);
+    expect(journal.restartPosition.current()).toBe(execution);
+    const position = (await journal.sealOf(execution))?.evidence as unknown as
+      { binding: IManagedConnectionBinding; position: IManagedRestartPosition } | undefined;
+    expect(position?.position.claims).toEqual({ after: 'completed', messageId: 'final-0' });
     expect(first.effect).toHaveBeenCalledOnce();
     await original.shutdown();
 
@@ -298,7 +301,7 @@ describe('InteractiveSession managed restart', () => {
       beforeRun: (input) => {
         if (input.restart) {
           expect(sessionStore().hasWriter(id)).toBe(true);
-          expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+          expect(journal.restartPosition.current()).toBeUndefined();
         }
       },
     });
@@ -322,7 +325,7 @@ describe('InteractiveSession managed restart', () => {
     expect(first.effect).toHaveBeenCalledOnce();
     expect(savedRecord(id).messages.map((message) => message.content)).toContain('save this turn');
     const nextSeal = await journal.sealOf(finalExecutionId(restored));
-    expect(nextSeal?.managedCheckpoint?.binding.revision).toBe(2);
+    expect((nextSeal?.evidence as { binding?: { revision?: number } })?.binding?.revision).toBe(2);
     await (
       await restored.submit('same process')
     ).completed;
@@ -349,9 +352,9 @@ describe('InteractiveSession managed restart', () => {
     // Model a power loss that retained the durable journal and lost the newer conversation save.
     sessionStore().save(older);
     const journal = journals().forSession(id);
-    expect((await journal.sealOf(olderExecution))?.managedCheckpoint).toBeDefined();
-    expect((await journal.sealOf(newerExecution))?.managedCheckpoint).toBeDefined();
-    expect(journal.managedRestart?.checkpointOf(olderExecution)).toBeUndefined();
+    expect((await journal.sealOf(olderExecution))?.evidence).toBeDefined();
+    expect((await journal.sealOf(newerExecution))?.evidence).toBeDefined();
+    expect(journal.restartPosition.current()).toBe(newerExecution);
     const next = managedProvider({ restart: true });
     const restored = interactive(next.provider, {
       sessionStore: sessionStore(),
@@ -410,7 +413,7 @@ describe('InteractiveSession managed restart', () => {
         ended: 'restart-unavailable',
       });
       expect(next.provider.prepare).not.toHaveBeenCalled();
-      expect(journals().forSession(id).managedRestart?.checkpointOf(execution)).toBeDefined();
+      expect(journals().forSession(id).restartPosition.current()).toBe(execution);
     },
   );
 
@@ -439,8 +442,8 @@ describe('InteractiveSession managed restart', () => {
     });
     expect(scripted.requests).toHaveLength(1);
     const journal = journals().forSession(id);
-    expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
-    expect((await journal.sealOf(execution))?.managedCheckpoint).toBeDefined();
+    expect(journal.restartPosition.current()).toBeUndefined();
+    expect((await journal.sealOf(execution))?.evidence).toBeDefined();
   });
 
   it('retires the saved position before a code rewind even if the rewind is interrupted', async () => {
@@ -457,16 +460,16 @@ describe('InteractiveSession managed restart', () => {
     await expect(source.restoreEditCheckpoint('c')).rejects.toMatchObject({
       name: 'EditCheckpointsUnavailableError',
     });
-    expect(journal.managedRestart?.checkpointOf(execution)).toBeDefined();
+    expect(journal.restartPosition.current()).toBe(execution);
     source.tracker().restoreActiveBranch({ branchId: 'main', checkpointId: 'c' });
     const restoreActiveBranch = vi.fn(() => {
-      expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+      expect(journal.restartPosition.current()).toBeUndefined();
     });
     source.tracker().setEditCheckpointStore(
       checkpointStore({
         restoreActiveBranch,
         restoreToCheckpoint: async () => {
-          expect(journal.managedRestart?.checkpointOf(execution)).toBeUndefined();
+          expect(journal.restartPosition.current()).toBeUndefined();
           throw new Error('rewind interrupted');
         },
       }),

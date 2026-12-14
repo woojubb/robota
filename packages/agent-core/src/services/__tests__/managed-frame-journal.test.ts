@@ -10,7 +10,7 @@ import { ConversationStore } from '../../managers/conversation-store';
 import { Tools } from '../../managers/tool-manager';
 import { SilentLogger } from '../../utils/logger';
 import { ExecutionEventEmitter } from '../execution-event-emitter';
-import { commitManagedToolFrame } from '../execution-journal';
+import { commitManagedToolFrame, readManagedExecution } from '../execution-journal';
 import { recoverToolBatch } from '../execution-recovery-state';
 import { resumeJournaledToolCalls } from '../execution-resume';
 import { ToolExecutionService } from '../tool-execution-service';
@@ -194,6 +194,49 @@ describe('managed assistant frame journal', () => {
     expect(recoverToolBatch(f.records, 'execution', 'managed-frame-call-two').response).toEqual(
       next,
     );
+  });
+
+  it('reads a settled execution through the same walker the commit uses', async () => {
+    const f = fixture();
+    const owner = { kind: 'any-host', version: 7, state: { stamp: 'opaque' } };
+    f.identity.checkpoint = { ...f.checkpoint, owner };
+    await commitManagedToolFrame(f.journal, f.identity, f.frame);
+    const { outcome } = await settle(f);
+
+    const read = readManagedExecution(f.records, {
+      executionId: 'execution',
+      settledBy: outcome.messages,
+    });
+    expect(read).toEqual({
+      frameIds: ['assistant-frame'],
+      actionIds: [expect.any(String)],
+      route: { providerId: 'managed-provider', modelId: 'managed-model', tools: [schema] },
+      // A host's stamp, whatever its version, comes back untouched: core never judges it.
+      owners: [owner],
+    });
+    expect(read.actionIds).toHaveLength(1);
+
+    // The last frame's results must be in the conversation the caller says it settled by.
+    expect(() =>
+      readManagedExecution(f.records, {
+        executionId: 'execution',
+        settledBy: [f.checkpoint.messages[0]!],
+      }),
+    ).toThrow();
+    expect(() =>
+      readManagedExecution(f.records.slice(0, 1), {
+        executionId: 'execution',
+        settledBy: outcome.messages,
+      }),
+    ).toThrow(/unsettled tool calls/u);
+    expect(() => readManagedExecution(f.records, { executionId: 'another' })).toThrow(
+      /another execution/u,
+    );
+    expect(readManagedExecution([], { executionId: 'execution' })).toEqual({
+      frameIds: [],
+      actionIds: [],
+      owners: [],
+    });
   });
 
   it('refuses a conflicting replay of an already committed frame', async () => {

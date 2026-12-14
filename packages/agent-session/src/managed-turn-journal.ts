@@ -7,10 +7,7 @@ import { unresolvedExecutionMessage } from './execution-journal-store.js';
 import type { ISessionExecutionJournal } from './execution-journal-store.js';
 import type { Session } from './session.js';
 import type { ISessionRunOptions } from './session-types.js';
-import {
-  managedRestartSealReason,
-  revokeManagedRestartCheckpoint,
-} from './managed-restart-checkpoint.js';
+import { retireRestartPosition, sealRestartPosition } from './managed-restart-ledger.js';
 
 export interface IJournaledSessionRunOptions extends ISessionRunOptions {
   /** Verify the live writer claim on the record named by this Session. */
@@ -34,10 +31,9 @@ export async function runJournaledTurn(
   rawInput?: string,
 ): Promise<string> {
   const { assertManagedRestartWriter, ...runOptions } = options ?? {};
-  const managedRestartHost =
-    assertManagedRestartWriter && journal.managedRestart
-      ? { assertWriter: assertManagedRestartWriter, journal }
-      : undefined;
+  const managedRestartHost = assertManagedRestartWriter
+    ? { assertWriter: () => assertManagedRestartWriter(session.getSessionId()), journal }
+    : undefined;
   const unresolved = await journal.unresolved();
   if (unresolved.length > 0)
     throw new ExecutionRecoveryError(
@@ -60,13 +56,13 @@ export async function runJournaledTurn(
         ...runOptions,
         executionJournal: tracked,
         ...(managedRestartHost === undefined ? {} : { managedRestartHost }),
-        sealManagedCheckpoint: async (managedCheckpoint) => {
-          const { executionId } = managedCheckpoint;
-          await journal.seal(executionId, {
-            reason: managedRestartSealReason(managedCheckpoint),
-            managedCheckpoint,
-          });
-          executions.delete(executionId);
+        sealManagedCheckpoint: async (checkpoint) => {
+          if (managedRestartHost === undefined) return;
+          const { executionId } = checkpoint;
+          // Once the seal is acknowledged the execution is no longer this turn's to seal.
+          await sealRestartPosition(managedRestartHost, executionId, checkpoint, () =>
+            executions.delete(executionId),
+          );
         },
       },
       rawInput,
@@ -99,18 +95,15 @@ export function revokeSessionManagedRestart(
   journal: ISessionExecutionJournal | undefined,
   assertWriter: (sessionId: string) => void,
 ): void {
-  if (!journal?.managedRestart) return;
-  revokeManagedRestartCheckpoint(
-    {
-      journal,
-      assertWriter: (sessionId) => {
-        if (session.isRunning())
-          throw new SessionBusyError('Cannot invalidate a managed restart position during a turn');
-        assertWriter(sessionId);
-      },
+  if (!journal) return;
+  retireRestartPosition({
+    journal,
+    assertWriter: () => {
+      if (session.isRunning())
+        throw new SessionBusyError('Cannot invalidate a managed restart position during a turn');
+      assertWriter(session.getSessionId());
     },
-    session.getSessionId(),
-  );
+  });
 }
 
 export interface IAbandonedExecutions {
