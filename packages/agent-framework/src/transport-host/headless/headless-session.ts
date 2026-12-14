@@ -1,3 +1,4 @@
+import type { TExecutionProvider, TModelEffortSelection } from '@robota-sdk/agent-core';
 import type {
   ISessionCommands,
   ISessionEvents,
@@ -6,6 +7,13 @@ import type {
   ISessionTurnSubmission,
 } from '@robota-sdk/agent-interface/session';
 
+/** What a headless run reads from the session to report its effort. */
+export interface IHeadlessEffortSource {
+  getModelId(): string | undefined;
+  getModelEffort(): TModelEffortSelection;
+  getExecutionProvider(): TExecutionProvider;
+}
+
 /** Session roles required by the headless runner and transport. */
 export interface IHeadlessSession
   extends
@@ -13,4 +21,7 @@ export interface IHeadlessSession
     ISessionEvents,
     ISessionCommands,
     ISessionGoal,
-    ISessionIdentity {}
+    Omit<ISessionIdentity, 'getSession'> {
+  /** The effort source is read only when the run reports effort. */
+  getSession(): ReturnType<ISessionIdentity['getSession']> & Partial<IHeadlessEffortSource>;
+}

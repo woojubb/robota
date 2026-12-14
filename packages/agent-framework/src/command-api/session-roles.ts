@@ -12,6 +12,7 @@ import type {
   IContextWindowState,
   IExecutionCapabilities,
   IHistoryEntry,
+  IModelEffortCapability,
   IToolSchema,
   IToolWithEventService,
   TModelEffortSelection,
@@ -103,6 +104,8 @@ export interface ICommandSessionModel {
   applyModelOptions(options: IModelReapplyOptions): void | Promise<void>;
   /** Read the model-effort selection for the next model call. */
   getModelEffort(): TModelEffortSelection;
+  /** What the session's provider declares about effort for the active model, or undefined. */
+  getModelEffortCapability(): IModelEffortCapability | undefined;
   /**
    * Re-apply the preset's `agentName` to the live agent.
    *

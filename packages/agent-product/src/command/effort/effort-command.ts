@@ -1,55 +1,65 @@
 import { MODEL_EFFORT_VALUES, selectAction } from '@robota-sdk/agent-core';
-import {
-  EFFORT_LEVEL_LABELS,
-  parseModelEffort,
-  resolveModelEffort,
-} from '@robota-sdk/agent-framework';
+import { EFFORT_LEVEL_LABELS, parseModelEffort } from '@robota-sdk/agent-framework';
 
 import type {
   ICommandHostAdapterAccess,
-  ICommandHostAdapters,
   ICommandHostSessionAccess,
   ICommandHostUserInteraction,
   ICommandHostWorkspace,
-  IModelEffortResolution,
   TEffortSelection,
 } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
-import type { IModelEffortCapability } from '@robota-sdk/agent-core';
+import type { IModelEffortCapability, TModelEffort } from '@robota-sdk/agent-core';
 
-const EFFORT_SELECTIONS: readonly TEffortSelection[] = ['auto', ...MODEL_EFFORT_VALUES];
+/** Every selection the command knows; the active model narrows it when the command runs. */
+export const EFFORT_SELECTIONS: readonly TEffortSelection[] = ['auto', ...MODEL_EFFORT_VALUES];
 
-export function effortChoices(
-  capability: IModelEffortCapability | null | undefined,
+const NO_EFFORT_LEVELS = 'This model has no effort levels, so it uses its default.';
+
+/** What the active model offers, or none when it states no usable effort table entry. */
+function effortChoices(
+  capability: IModelEffortCapability | undefined,
 ): readonly TEffortSelection[] {
-  if (capability === undefined) return EFFORT_SELECTIONS;
-  if (capability === null || !capability.supportedEfforts.includes(capability.defaultEffort)) {
+  if (capability === undefined || !capability.supportedEfforts.includes(capability.defaultEffort)) {
     return [];
   }
   return ['auto', ...capability.supportedEfforts];
 }
 
-/**
- * Re-exported for callers already importing it from here; the canonical definition moved
- * to `agent-framework` (`effort/effort-resolution.ts`) so headless `/goal` output (in that same
- * package) can use the same labels without a circular dependency on the `command` subpath.
- */
-export { EFFORT_LEVEL_LABELS };
+/** The tier the selection means for this model: `auto` is the model's own default. */
+function effectiveEffort(
+  selection: TEffortSelection,
+  capability: IModelEffortCapability,
+): TModelEffort | null {
+  if (selection === 'auto') return capability.defaultEffort;
+  return capability.supportedEfforts.includes(selection) ? selection : null;
+}
 
-/**
- * Plain outcome text, replacing the earlier `Model effort: requested=…, effective=…,
- * source=…, disposition=…` internal-field dump. `not-applied` means the model has no matching native
- * control at all — the earlier fields carried no information a person could act on for that case, so
- * it gets its own plain sentence instead of a label.
- */
-function formatEffortMessage(resolution: {
-  requested: TEffortSelection;
-  disposition: string;
-}): string {
-  if (resolution.disposition === 'not-applied') {
-    return "This model doesn't support effort levels, so it will use its default.";
+function formatEffortMessage(
+  selection: TEffortSelection,
+  capability: IModelEffortCapability,
+): string {
+  const effective = effectiveEffort(selection, capability);
+  if (effective === null) {
+    return `Effort: ${EFFORT_LEVEL_LABELS[selection]}, which this model does not offer (it supports: ${effortChoices(capability).join(', ')}).`;
   }
-  return `Effort: ${EFFORT_LEVEL_LABELS[resolution.requested]}`;
+  if (selection === 'auto') return `Effort: Auto (${EFFORT_LEVEL_LABELS[effective]})`;
+  return `Effort: ${EFFORT_LEVEL_LABELS[selection]}`;
+}
+
+function effortData(
+  selection: TEffortSelection,
+  capability: IModelEffortCapability,
+): ICommandResult['data'] {
+  const effective = effectiveEffort(selection, capability);
+  return {
+    effort: {
+      selection,
+      effective,
+      disposition:
+        effective === null ? 'not-applied' : selection === 'auto' ? 'model-default' : 'exact',
+    },
+  };
 }
 
 async function askForEffort(
@@ -69,28 +79,11 @@ async function askForEffort(
   return parseModelEffort(selected, '/effort');
 }
 
-function readCurrentResolution(
-  context: ICommandHostAdapterAccess & ICommandHostSessionAccess,
-  capability?: IModelEffortCapability,
-): IModelEffortResolution {
-  const adapter = context.getCommandHostAdapters?.().effort;
-  if (adapter !== undefined) return adapter.getResolution();
-  const selection = context.getSession().getModelEffort();
-  return resolveModelEffort({
-    command: selection,
-    modelDefault: capability?.defaultEffort ?? (selection === 'auto' ? 'high' : selection),
-  });
-}
-
-function readAdapters(context: ICommandHostAdapterAccess): ICommandHostAdapters {
-  return context.getCommandHostAdapters?.() ?? {};
-}
-
 function persistEffortSelection(
   context: ICommandHostAdapterAccess,
   selection: TEffortSelection,
 ): void {
-  const settings = readAdapters(context).settings;
+  const settings = context.getCommandHostAdapters?.().settings;
   if (settings === undefined || selection === 'max') return;
   const current = settings.read();
   if (selection === 'auto') {
@@ -101,56 +94,51 @@ function persistEffortSelection(
   settings.write({ ...current, effort: selection });
 }
 
+/**
+ * Reads the session's selection and what its serving provider declares for the active model when it
+ * runs, so the choices and the reported tier follow `/model` with nothing to keep in step.
+ */
 export async function executeEffortCommand(
   context: ICommandHostAdapterAccess &
     ICommandHostSessionAccess &
     ICommandHostUserInteraction &
     ICommandHostWorkspace,
   args: string,
-  capability?: IModelEffortCapability | null,
 ): Promise<ICommandResult> {
+  const session = context.getSession();
+  const capability = session.getModelEffortCapability();
   const choices = effortChoices(capability);
-  if (choices.length === 0) {
-    return { message: 'This model uses its default effort.', success: args.trim() === '' };
+  if (capability === undefined || choices.length === 0) {
+    return { message: NO_EFFORT_LEVELS, success: args.trim() === '' };
   }
-  let selection: TEffortSelection | undefined;
+
+  let requested: TEffortSelection | undefined;
   try {
-    selection = parseModelEffort(args.trim() || undefined, '/effort');
-    if (selection === undefined) selection = await askForEffort(context, choices);
+    requested = parseModelEffort(args.trim() || undefined, '/effort');
+    if (requested === undefined) requested = await askForEffort(context, choices);
   } catch (error) {
     return { message: error instanceof Error ? error.message : String(error), success: false };
   }
 
-  const current = readCurrentResolution(context, capability ?? undefined);
-  if (selection === undefined) {
+  if (requested === undefined) {
+    const current = session.getModelEffort();
     return {
-      message: formatEffortMessage(current),
+      message: formatEffortMessage(current, capability),
       success: true,
-      data: { effort: current },
+      data: effortData(current, capability),
     };
   }
-  if (!choices.includes(selection)) {
+  if (!choices.includes(requested)) {
     return {
       message: `This model supports these effort levels: ${choices.join(', ')}.`,
       success: false,
     };
   }
 
-  const adapter = readAdapters(context).effort;
-  let resolution;
   try {
-    resolution =
-      adapter === undefined
-        ? resolveModelEffort({
-            command: selection,
-            modelDefault: capability?.defaultEffort ?? current.effective,
-          })
-        : await adapter.apply(selection, context.getSession());
-    if (adapter === undefined) {
-      await context.getSession().applyModelOptions({ effort: selection });
-    }
+    await session.applyModelOptions({ effort: requested });
     if (context.getCommandInvocationSource() === 'user') {
-      persistEffortSelection(context, selection);
+      persistEffortSelection(context, requested);
     }
   } catch (error) {
     return {
@@ -160,8 +148,8 @@ export async function executeEffortCommand(
   }
 
   return {
-    message: formatEffortMessage(resolution),
+    message: formatEffortMessage(requested, capability),
     success: true,
-    data: { effort: resolution },
+    data: effortData(requested, capability),
   };
 }
