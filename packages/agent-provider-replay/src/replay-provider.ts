@@ -9,7 +9,7 @@
  * A log that passes `validateSessionReplayLogEntries`
  * (agent-session) is guaranteed to carry a response for every recorded provider call.
  */
-import { AbstractAIProvider } from '@robota-sdk/agent-core';
+import { AbstractAIProvider, readCommittedUsage } from '@robota-sdk/agent-core';
 import {
   decodeSessionLogEntries,
   resolveSessionLogExternalPayloads,
@@ -17,7 +17,12 @@ import {
   SessionLogPayloadResolutionError,
 } from '@robota-sdk/agent-session';
 
-import type { IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IChatOptions,
+  IProviderCallStatement,
+  TStatedModels,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import type { IExternalPayloadSource } from '@robota-sdk/agent-session';
 
 export interface IReplayProviderOptions {
@@ -27,6 +32,8 @@ export interface IReplayProviderOptions {
   readonly name?: string;
   /** Provider version (default `1.0.0`). */
   readonly version?: string;
+  /** What the profile states about its models, by model ID; the replay declares no facts of its own. */
+  readonly models?: TStatedModels;
   /** Explicit source for references anywhere in the supplied versioned log. */
   readonly externalPayloadSource?: IExternalPayloadSource;
   /** Maximum nested external-payload references for direct construction or file loading. */
@@ -43,7 +50,7 @@ export class ReplayProvider extends AbstractAIProvider {
   private cursor = 0;
 
   constructor(options: IReplayProviderOptions) {
-    super();
+    super(undefined, options.models);
     this.name = options.name ?? 'replay';
     this.version = options.version ?? '1.0.0';
     this.responses = extractRecordedResponses(options);
@@ -56,7 +63,7 @@ export class ReplayProvider extends AbstractAIProvider {
 
   override chat(
     _messages: TUniversalMessage[],
-    _options?: IChatOptions,
+    options?: IChatOptions,
   ): Promise<TUniversalMessage> {
     const next = this.responses[this.cursor];
     if (next === undefined) {
@@ -68,6 +75,7 @@ export class ReplayProvider extends AbstractAIProvider {
       );
     }
     this.cursor += 1;
+    options?.onSettlement?.(statementOf(next));
     return Promise.resolve(next);
   }
 
@@ -83,6 +91,27 @@ export class ReplayProvider extends AbstractAIProvider {
   override supportsTools(): boolean {
     return true;
   }
+}
+
+/**
+ * What the replay states for a call: the usage the recording committed on the reply, read as the
+ * engine reads any committed reply, and no cost, because a replay carries no rate to price it at.
+ */
+function statementOf(response: TUniversalMessage): IProviderCallStatement {
+  const usage = readCommittedUsage(response);
+  return {
+    ...(usage.provenance !== 'absent' && {
+      usage: {
+        ...(usage.promptTokens !== undefined && { promptTokens: usage.promptTokens }),
+        ...(usage.completionTokens !== undefined && { completionTokens: usage.completionTokens }),
+        ...(usage.totalTokens !== undefined && { totalTokens: usage.totalTokens }),
+        ...(usage.cacheReadTokens !== undefined && { cacheReadTokens: usage.cacheReadTokens }),
+        ...(usage.cacheWriteTokens !== undefined && { cacheWriteTokens: usage.cacheWriteTokens }),
+        ...(usage.provenance === 'partial' && { incomplete: true as const }),
+      },
+    }),
+    cost: { status: 'unknown', reason: 'not-reported' },
+  };
 }
 
 /** Pull the normalized provider responses out of recorded session-log lines, in order. */

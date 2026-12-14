@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { describe, it, expect } from 'vitest';
 
+import type { IProviderCallStatement } from '@robota-sdk/agent-core';
+
 import { ReplayProvider } from '../replay-provider.js';
 import { SessionLogPayloadResolutionError } from '@robota-sdk/agent-session';
 import { NodeExternalPayloadSource } from '@robota-sdk/agent-session/node';
@@ -68,6 +70,54 @@ describe('ReplayProvider', () => {
     expect(res.content).toBe('Hi!');
     expect(res.timestamp).toBeInstanceOf(Date);
     await expect(provider.chat([])).rejects.toThrow(/exhausted/);
+  });
+
+  it('states the usage a recorded reply committed, with no cost, and states nothing for a reply that recorded none', async () => {
+    const reply = (id: string, metadata?: Record<string, unknown>) =>
+      line('provider_response_normalized', {
+        executionId: 'e1',
+        conversationId: 'c1',
+        round: 0,
+        toolCallsCount: 0,
+        response: {
+          role: 'assistant',
+          content: id,
+          id,
+          timestamp: '2026-06-28T00:00:01.000Z',
+          state: 'complete',
+          ...(metadata ? { metadata } : {}),
+        },
+      });
+    const provider = new ReplayProvider({
+      entries: [
+        reply('counted', { usageProvenance: 'complete', inputTokens: 12, outputTokens: 4 }),
+        reply('cut-short', { usageProvenance: 'partial', inputTokens: 7 }),
+        reply('uncounted'),
+      ],
+    });
+    const stated: IProviderCallStatement[] = [];
+    const options = { onSettlement: (statement: IProviderCallStatement) => stated.push(statement) };
+
+    await provider.chat([], options);
+    await provider.chat([], options);
+    await provider.chat([], options);
+
+    const unknown = { status: 'unknown', reason: 'not-reported' };
+    expect(stated).toEqual([
+      { usage: { promptTokens: 12, completionTokens: 4, totalTokens: 16 }, cost: unknown },
+      { usage: { promptTokens: 7, incomplete: true }, cost: unknown },
+      { cost: unknown },
+    ]);
+  });
+
+  it('answers model limits from the models the profile states, and from nothing else', () => {
+    const stated = new ReplayProvider({
+      entries: [],
+      models: { 'replayed-model': { contextWindow: 64_000 } },
+    });
+    expect(stated.modelLimits('replayed-model')).toEqual({ contextWindow: 64_000 });
+    expect(stated.modelLimits('other-model')).toBeUndefined();
+    expect(new ReplayProvider({ entries: [] }).modelLimits('replayed-model')).toBeUndefined();
   });
 
   it('replays a tool-call turn, then the final completion', async () => {

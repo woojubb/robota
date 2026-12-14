@@ -17,6 +17,7 @@ import {
 } from '@robota-sdk/agent-transport';
 import { describe, expect, it, vi } from 'vitest';
 
+import { MODEL_STEP_CAPABILITIES } from '../../__tests__/helpers/execution-capabilities.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { createSetupPlaceholderProvider } from '../../startup/setup-placeholder-provider.js';
 import { buildServeSessionOptions } from '../serve-mode.js';
@@ -62,6 +63,7 @@ function fixture(initialSettings: TProviderSettingsDocument = {}) {
     getModelId: () => 'setup-required',
     getPermissionMode: () => 'default',
     getModelEffort: () => 'auto',
+    getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES,
     swapProvider: vi.fn(),
   };
   const session = new InteractiveSession({

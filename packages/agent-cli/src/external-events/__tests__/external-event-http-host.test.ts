@@ -190,7 +190,7 @@ async function start(
     content: 'MODEL-OUTPUT',
     timestamp: new Date(),
   }));
-  const session = new InteractiveSession({
+  const session = new InteractiveSession({ model: 'test-model',
     host: testHost,
     cwd: process.cwd(),
     provider: {

@@ -88,6 +88,7 @@ describe('a replayed tool call executes against the live tool set', () => {
       hookTypeExecutors: [],
       tools: [probe] as never,
       provider,
+      model: 'recorded-model',
       systemMessage: 'test',
       terminal: TERMINAL,
       cwd: '/tmp/replay-2302',

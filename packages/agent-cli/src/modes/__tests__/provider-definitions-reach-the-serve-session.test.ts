@@ -1,3 +1,4 @@
+import { MODEL_STEP_CAPABILITIES } from '../../__tests__/helpers/execution-capabilities.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 /**
  * A served session (`the product daemon start`, `the product --serve`) needs the same provider
@@ -52,6 +53,7 @@ const DEFINITIONS: readonly IProviderDefinition[] = [
 describe('provider definitions reach a served session', () => {
   it('buildServeSessionOptions forwards them into the session options', () => {
     const options = buildServeSessionOptions({
+      provider: {} as never,
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -68,6 +70,7 @@ describe('provider definitions reach a served session', () => {
     // the honest shape for "this surface did not provide them" — see the identical reasoning in the
     // TUI's own version of this case.
     const options = buildServeSessionOptions({
+      provider: {} as never,
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -119,6 +122,7 @@ describe('provider definitions reach a served session', () => {
         getSystemMessage: vi.fn().mockReturnValue('system'),
         getToolSchemas: vi.fn().mockReturnValue([]),
         getEventService: () => ({ subscribe: () => {}, unsubscribe: () => {} }),
+        getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES,
         swapProvider: vi.fn(),
       };
 

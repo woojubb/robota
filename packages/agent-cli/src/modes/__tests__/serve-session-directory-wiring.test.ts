@@ -16,7 +16,8 @@ import type { Mock } from 'vitest';
 import { createServeSessionDirectory } from '@robota-sdk/agent-framework';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
-import type { IServeModeOptions } from '../serve-mode.js';
+import type { IAIProvider } from '@robota-sdk/agent-core';
+import type { IServeModeOptions, IServeModeOptionsBase } from '../serve-mode.js';
 import type { InteractiveSession, SessionSlot } from '@robota-sdk/agent-framework';
 import type { ISessionLoopState } from '@robota-sdk/agent-interface/session';
 
@@ -148,7 +149,7 @@ function serveOptions(
       sessionName: 'launch-name',
       ...overrides.args,
     } as unknown as IServeModeOptions['args'],
-    provider: {} as IServeModeOptions['provider'],
+    provider: {} as IAIProvider,
     sessionStore: {
       save: () => undefined,
       load: () => ({ status: 'missing' }),

@@ -29,6 +29,7 @@ import { createNativeRuntimeProviderDefinition } from '@robota-sdk/agent-provide
 import { nativeRuntimeProviderAdditions } from '../../product/native-runtime-additions.js';
 import { startProviderDefinitions } from '../../product/provider-definitions.js';
 import { parseCliArgs } from '../../utils/cli-args.js';
+import { MODEL_STEP_CAPABILITIES } from '../../__tests__/helpers/execution-capabilities.js';
 
 const NOOP_TERMINAL: ITerminalOutput = {
   write: () => {},
@@ -411,7 +412,14 @@ describe('provider startup', () => {
       throw new Error('Missing provider or model command.');
     const plain = {
       getUserInteraction: () => undefined,
-      getSession: () => ({ getModelId: () => 'gpt-4o' }),
+      getSession: () => ({
+        getModelId: () => 'gpt-4o',
+        getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES,
+      }),
+      // The command puts the saved profile in place itself; the session refuses a native one.
+      switchProvider: async (profile: string) => {
+        if (profile === 'native') throw new Error('this session cannot take that provider');
+      },
     } as unknown as ICommandHostContext;
     const picker = {
       ...plain,
@@ -424,14 +432,15 @@ describe('provider startup', () => {
       success: false,
       message: expect.stringContaining('test-product --provider <profile>'),
     };
-    await expect(provider.execute(plain, 'switch native')).resolves.toMatchObject(guidance);
-    await expect(provider.execute(picker, 'list')).resolves.toMatchObject(guidance);
-    await expect(model.execute(plain, 'fixture-native-model')).resolves.toMatchObject(guidance);
-    expect(readFileSync(settingsPath, 'utf8')).toBe(original);
+    const refused = { success: false, message: expect.stringContaining('Could not switch') };
+    await expect(provider.execute(plain, 'switch native')).resolves.toMatchObject(refused);
+    await expect(provider.execute(picker, 'list')).resolves.toMatchObject(refused);
+    await expect(model.execute(plain, 'fixture-native-model')).resolves.toMatchObject(refused);
+    // A refused switch writes the previous document back, so it is the same document, not the same bytes.
+    expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toEqual(JSON.parse(original));
 
     await expect(provider.execute(plain, 'switch other')).resolves.toMatchObject({
       success: true,
-      hostActions: [{ type: 'provider-hot-swap', profileName: 'other' }],
     });
     expect(readUserSettings(home)).toMatchObject({ currentProvider: 'other' });
 
@@ -441,8 +450,8 @@ describe('provider startup', () => {
       ...plain,
       getUserInteraction: () => createStartupProviderInteraction(async () => 'new-model'),
     };
-    await expect(provider.execute(edit, 'edit native')).resolves.toMatchObject(guidance);
-    expect(readFileSync(settingsPath, 'utf8')).toBe(nativeCurrent);
+    await expect(provider.execute(edit, 'edit native')).resolves.toMatchObject(refused);
+    expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toEqual(JSON.parse(nativeCurrent));
 
     const applyModelOptions = vi.fn();
     const getModelId = vi.fn(() => 'startup-model-override');
@@ -450,6 +459,7 @@ describe('provider startup', () => {
       ...plain,
       getSession: () => ({
         getModelId,
+        getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES,
         getExecutionProvider: () => ({ kind: 'managed-run', name: 'native-runtime' }),
         applyModelOptions,
       }),
@@ -504,16 +514,22 @@ describe('provider startup', () => {
         .find(({ name }) => name === 'provider');
       if (provider === undefined) throw new Error('Missing provider command.');
       const result = await provider.execute(
-        { getUserInteraction: () => undefined } as ICommandHostContext,
+        {
+          getUserInteraction: () => undefined,
+          getSession: () => ({ getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES }),
+          // The session takes the effective provider unless it is the native one, which it refuses.
+          switchProvider: async () => {
+            if (!success) throw new Error('this session cannot take that provider');
+          },
+        } as unknown as ICommandHostContext,
         'switch shared',
       );
       expect(result.success).toBe(success);
       if (success) {
-        expect(result.hostActions).toEqual([{ type: 'provider-hot-swap', profileName: 'shared' }]);
         expect(readUserSettings(home)).toMatchObject({ currentProvider: 'shared' });
       } else {
-        expect(result.message).toContain('--provider <profile>');
-        expect(readFileSync(settingsPath, 'utf8')).toBe(userBefore);
+        expect(result.message).toContain('Could not switch');
+        expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toEqual(JSON.parse(userBefore));
       }
       expect(readFileSync(projectSettingsPath, 'utf8')).toBe(projectBefore);
     },

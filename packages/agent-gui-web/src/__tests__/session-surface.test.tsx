@@ -20,6 +20,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** What a session on a plain model-step provider offers. */
+const CAPABILITIES: NonNullable<IWsSessionState['sessionStatus']>['capabilities'] = {
+  modelRequests: true,
+  requestOptions: true,
+  replyStreaming: true,
+  compaction: true,
+  reconfiguration: true,
+  parkedApprovals: true,
+  continuation: 'history',
+};
+
 function stubState(over: Partial<IWsSessionState> = {}): IWsSessionState {
   return {
     status: 'connected',
@@ -275,6 +286,7 @@ describe('SessionSurface', () => {
         effort: 'high',
         context: { usedPercentage: 42, usedTokens: 42, maxTokens: 100, remainingPercentage: 58 },
         goal: null,
+        capabilities: CAPABILITIES,
       },
       commandCatalog: {
         commands: [
@@ -326,6 +338,23 @@ describe('SessionSurface', () => {
     expect(state.openSettings).toHaveBeenCalledWith('providers');
   });
 
+  it('shows the tokens in use, with no percentage, when the model has no known window', () => {
+    const state = stubState({
+      sessionStatus: {
+        sessionId: 's',
+        model: 'unlisted-model',
+        permissionMode: 'default',
+        effort: 'auto',
+        context: { usedTokens: 1500 },
+        goal: null,
+        capabilities: CAPABILITIES,
+      },
+    });
+    render(<SessionSurface state={state} />);
+    expect(screen.getByLabelText('context 1,500 tokens used')).toBeTruthy();
+    expect(screen.queryByLabelText(/context \d+% used/)).toBeNull();
+  });
+
   it('a goal in progress shows above the composer and can be stopped', () => {
     const goal = {
       id: 'g',
@@ -342,6 +371,7 @@ describe('SessionSurface', () => {
       permissionMode: 'default',
       effort: 'auto',
       context: { usedPercentage: 1, usedTokens: 1, maxTokens: 100, remainingPercentage: 99 },
+      capabilities: CAPABILITIES,
     };
     const state = stubState({ sessionStatus: { ...status, goal } } as Partial<IWsSessionState>);
     const { rerender } = render(<SessionSurface state={state} />);
@@ -473,8 +503,7 @@ describe('SessionSurface', () => {
         promptTokens: 900,
         completionTokens: 300,
         totalTokens: 1200,
-        costUsd: 0.42,
-        costStatus: 'exact',
+        cost: { status: 'billed', amountMicroUsd: 420_000 },
       },
       daily: [
         {
@@ -487,8 +516,7 @@ describe('SessionSurface', () => {
             promptTokens: 90,
             completionTokens: 30,
             totalTokens: 120,
-            costUsd: 0.04,
-            costStatus: 'exact',
+            cost: { status: 'billed', amountMicroUsd: 40_000 },
           },
         },
       ],
@@ -500,8 +528,7 @@ describe('SessionSurface', () => {
           promptTokens: 900,
           completionTokens: 300,
           totalTokens: 1200,
-          costUsd: 0.42,
-          costStatus: 'exact',
+          cost: { status: 'billed', amountMicroUsd: 420_000 },
           sessionIds: ['a', 'b', 'c'],
         },
       ],
@@ -515,7 +542,7 @@ describe('SessionSurface', () => {
         corruptSessions: 0,
         unsupportedSessions: 0,
         duplicateObservations: 0,
-        legacyObservations: 0,
+        invalidObservations: 0,
         unknownModelObservations: 0,
         unknownProviderObservations: 0,
         unknownSurfaceObservations: 0,
@@ -580,8 +607,7 @@ describe('SessionSurface', () => {
         promptTokens: 0,
         completionTokens: 0,
         totalTokens: 0,
-        costUsd: 0,
-        costStatus: 'unknown',
+        cost: { status: 'unknown' },
       },
       daily: [],
       byModel: [],
@@ -595,7 +621,7 @@ describe('SessionSurface', () => {
         corruptSessions: 0,
         unsupportedSessions: 0,
         duplicateObservations: 0,
-        legacyObservations: 0,
+        invalidObservations: 0,
         unknownModelObservations: 0,
         unknownProviderObservations: 0,
         unknownSurfaceObservations: 0,
@@ -821,8 +847,9 @@ describe('first run: setup mode', () => {
     model: 'setup-required',
     permissionMode: 'default',
     effort: 'auto',
-    context: { usedPercentage: 0, usedTokens: 0, maxTokens: 0, remainingPercentage: 100 },
+    context: { usedTokens: 0 },
     goal: null,
+    capabilities: CAPABILITIES,
     setupRequired: true,
   };
 

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -471,19 +472,9 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
 });
 
 describe('modelStepProviderDefinitions', () => {
-  const managed: IManagedRunProvider = {
-    kind: 'managed-run',
+  const managed: IManagedRunProvider = createScriptedManagedProvider([{ reply: 'done' }], {
     name: 'managed',
-    version: 'test',
-    validateConfig: () => true,
-    run: async () => ({
-      id: 'final',
-      role: 'assistant',
-      content: 'done',
-      state: 'complete',
-      timestamp: new Date(),
-    }),
-  };
+  }).provider;
   const definitions: TProviderDefinition[] = [
     { type: 'managed', displayName: 'Managed', createProvider: () => managed },
     ...productProviderDefinitions(),
@@ -493,7 +484,7 @@ describe('modelStepProviderDefinitions', () => {
     const [wrapped] = modelStepProviderDefinitions(definitions);
     expect(wrapped?.displayName).toBe('Managed');
     expect(() => wrapped?.createProvider({ name: 'managed', model: 'm' })).toThrow(
-      /Managed execution is not available for provider managed: it runs whole turns itself/,
+      /a use that sends model requests itself needs modelRequests, which provider managed does not offer/,
     );
   });
 

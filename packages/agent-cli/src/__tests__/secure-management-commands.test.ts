@@ -518,7 +518,7 @@ describe('project setup commands, in secure conversations', () => {
   it('runs the interactive setup from its own prompts and builds no store', async () => {
     prompts.answers.push(
       [/Choose \[1-4\]/u, '1'],
-      [/Provider \[1-7\]/u, '2'],
+      [/Provider \[1-9\]/u, '2'],
       [/OpenAI model: /u, 'gpt-scripted'],
       [/OpenAI API key/u, '$ENV:TEST_PROVIDER_KEY'],
       [/Response language/u, ''],
@@ -652,7 +652,7 @@ describe('project setup commands, in plain conversations', () => {
   it('runs the interactive setup with the same prompts and result as in secure conversations', async () => {
     const answers = [
       [/Choose \[1-4\]/u, '1'],
-      [/Provider \[1-7\]/u, '2'],
+      [/Provider \[1-9\]/u, '2'],
       [/OpenAI model: /u, 'gpt-scripted'],
       [/OpenAI API key/u, '$ENV:TEST_PROVIDER_KEY'],
       [/Response language/u, 'en'],

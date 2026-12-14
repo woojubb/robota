@@ -20,8 +20,9 @@ export function richBatch(): ILivePromptTraceBatch {
       { kind: 'provider', trace: {
         traceId: TRACE, parentSpanId: ROOT, spanId: '1111111111111111', outcome: 'success', round: 1,
         startedAt: '2026-10-17T00:00:00.100Z', endedAt: '2026-10-17T00:00:01.300Z', disposition: 'invoked',
-        providerId: 'anthropic', modelId: 'claude-sonnet-4-5', usageProvenance: 'complete',
-        promptTokens: 120, completionTokens: 30, totalTokens: 150, providerRequestId: 'req_01',
+        providerId: 'anthropic', modelId: 'claude-sonnet-4-5',
+        usage: { provenance: 'complete', promptTokens: 120, completionTokens: 30, totalTokens: 150 },
+        providerRequestId: 'req_01',
       } },
       { kind: 'permission', decision: { traceId: TRACE, parentSpanId: ROOT, decidedAt: '2026-10-17T00:00:01.400Z', decision: 'allowed', toolCallId: 'toolu_01' } },
       { kind: 'tool', trace: {
@@ -31,7 +32,7 @@ export function richBatch(): ILivePromptTraceBatch {
       { kind: 'provider', trace: {
         traceId: TRACE, parentSpanId: ROOT, spanId: '3333333333333333', outcome: 'interrupted', round: 2,
         startedAt: '2026-10-17T00:00:01.900Z', endedAt: '2026-10-17T00:00:02.500Z', disposition: 'invoked',
-        providerId: 'my-gateway', usageProvenance: 'partial',
+        providerId: 'my-gateway', usage: { provenance: 'partial', promptTokens: 10 },
       } },
     ],
     omittedChildren: { provider: 1, tool: 0, permission: 2 },
@@ -45,7 +46,7 @@ export function completeBatch(): ILivePromptTraceBatch {
     ...batch,
     // The first call records the estimate its token counts cost at the published rates.
     children: batch.children.map((child, index) => index === 0 && child.kind === 'provider'
-      ? { ...child, trace: { ...child.trace, estimatedCostUsd: (120 * 3 + 30 * 15) / 1_000_000 } }
+      ? { ...child, trace: { ...child.trace, cost: { status: 'estimated', amountMicroUsd: 120 * 3 + 30 * 15 } } }
       : child),
     omittedChildren: { provider: 0, tool: 0, permission: 2 },
   };

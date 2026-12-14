@@ -1,4 +1,4 @@
-import { isManagedRunProvider, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
+import { modelStepProvider } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 
 import { productJournalStorage } from './session-stores.js';
@@ -78,14 +78,10 @@ export function modelStepProviderDefinitions(
 ): readonly IProviderDefinition[] {
   return definitions.map((definition) => ({
     ...definition,
-    createProvider: (config) => {
-      const provider = definition.createProvider(config);
-      if (isManagedRunProvider(provider))
-        throw new ManagedRunUnavailableError(
-          provider.name,
-          'it runs whole turns itself, and this use sends model requests',
-        );
-      return provider;
-    },
+    createProvider: (config) =>
+      modelStepProvider(
+        definition.createProvider(config),
+        'a use that sends model requests itself',
+      ),
   }));
 }

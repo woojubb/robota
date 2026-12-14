@@ -59,7 +59,6 @@ describe('the preset surface projection is declared once', () => {
       enableParallelSubagents: true,
       selfVerification: true,
       effort: 'high',
-      effortResolution: undefined,
       temperature: 0.2,
       maxOutputTokens: 4096,
       language: 'ko',
@@ -96,20 +95,14 @@ describe('the preset surface projection is declared once', () => {
     expect(surface.maxOutputTokens).toBe(4096);
   });
 
-  it('keeps an auto selection for the provider boundary instead of projecting its display fallback', () => {
+  it('keeps an explicit auto selection for the provider boundary', () => {
     const surface = buildPresetSurfaceOptions(
       createTestProductRuntime(), {} as IResolvedPresetOptions,
       'acme',
       'default',
       undefined,
       undefined,
-      {
-        requested: 'auto',
-        effective: 'high',
-        source: 'model-default',
-        disposition: 'model-default',
-        modelDefault: 'high',
-      },
+      'auto',
     );
 
     expect(surface.effort).toBe('auto');

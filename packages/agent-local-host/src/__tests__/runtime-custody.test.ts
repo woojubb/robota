@@ -369,7 +369,7 @@ describe.skipIf(process.platform === 'win32')('owner decisions over a real link'
     let closeSession: InteractiveSession | undefined;
     const started = await certified({ binderFactory: (primary) => {
       const build = (id: string | undefined, acceptedDigest?: string, resumeAdmissionSignal?: AbortSignal): InteractiveSession => {
-        const built = new InteractiveSession({ host: testHost, cwd, provider: createScriptedProvider([{ text: 'ok' }]).provider,
+        const built = new InteractiveSession({ host: testHost, cwd, provider: createScriptedProvider([{ text: 'ok' }]).provider, model: 'scripted-model',
           bare: id !== delayedId && id !== closeId, defaultTools: [], sessionStore: store, resumeSessionId: id, acceptedDigest, resumeAdmissionSignal,
           ...(id === delayedId || id === closeId ? { memoryStore: {
             loadStartupMemory: async () => {

@@ -50,7 +50,7 @@ __PRODUCT_CLI_NAME__ --configure-provider router --type openrouter --model anthr
 ```
 
 `--type` is one of `anthropic`, `openai`, `gemini` (alias `google`), `gemma` (any OpenAI-compatible
-local server), `qwen`, `deepseek` or `openrouter`. `--api-key-env` stores a reference to an environment variable
+local server), `qwen`, `deepseek`, `openrouter`, `groq` or `vercel-ai-gateway`. `--api-key-env` stores a reference to an environment variable
 instead of the key itself. `--settings-scope user|project-local` chooses which settings file receives
 the profile. See [Local LLM Setup](./local-llm.md) for local servers and
 [Providers](./providers.md) for what each provider supports.
@@ -576,7 +576,10 @@ confirmation before saving; without an interactive confirmation, the CLI cannot 
   auto-compact policy. See [Context Management](./context-management.md).
 - `/rewind` lists edit checkpoints; `inspect`, `restore` (or `code`), `rollback`, `fork`, `switch` and
   `branches` work with them. Checkpoints need a trusted folder.
-- `/cost` shows the session's token usage and estimated cost.
+- `/cost` shows the session's token usage and cost, with how the cost was stated (billed or estimated)
+  and how many calls could not be priced. A model with no known context window shows tokens without
+  a maximum, and the CLI tells you once at startup; state the window in the profile as
+  `options.models["<model>"].contextWindow`.
 
 ## Usage, logs and evals
 

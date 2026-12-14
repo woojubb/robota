@@ -9,9 +9,9 @@ import type { IParsedCliArgs } from '../utils/cli-args.js';
 
 import type {
   ICreateSessionOptions,
-  IModelEffortResolution,
   IOutputStylePrompt,
   IProductPromptSection,
+  TEffortSelection,
   TSessionResponseFormat,
 } from '@robota-sdk/agent-framework';
 import type { IResolvedPresetOptions } from '@robota-sdk/agent-product/preset';
@@ -60,8 +60,6 @@ export interface IPresetSurfaceOptions {
   enableParallelSubagents?: boolean;
   selfVerification?: boolean;
   effort?: ICreateSessionOptions['effort'];
-  /** Structured source/effective metadata for command and headless reporting. */
-  effortResolution: IModelEffortResolution | undefined;
   /**
    * The model group's other two dials. The live `/preset` path has always applied both
    * through `applyModelOptions`; startup applied neither, so one session held two answers for the
@@ -153,7 +151,7 @@ export function buildPresetSurfaceOptions(
   permissionMode: ICreateSessionOptions['permissionMode'] | undefined,
   cli?: { cwd: string; args: IParsedCliArgs },
   outputStyle?: IOutputStylePrompt,
-  effortResolution?: IModelEffortResolution,
+  effort?: TEffortSelection,
 ): IPresetSurfaceOptions {
   const cliAppendSystemPrompt =
     cli !== undefined ? buildAppendSystemPrompt(cli.cwd, cli.args) : undefined;
@@ -180,10 +178,7 @@ export function buildPresetSurfaceOptions(
     ...(resolved.selfVerification !== undefined
       ? { selfVerification: resolved.selfVerification }
       : {}),
-    ...((effortResolution?.requested ?? resolved.effort) !== undefined
-      ? { effort: effortResolution?.requested ?? resolved.effort }
-      : {}),
-    effortResolution,
+    ...((effort ?? resolved.effort) !== undefined ? { effort: effort ?? resolved.effort } : {}),
     ...(resolved.temperature !== undefined ? { temperature: resolved.temperature } : {}),
     ...(resolved.maxOutputTokens !== undefined
       ? { maxOutputTokens: resolved.maxOutputTokens }
@@ -212,17 +207,12 @@ export function buildPresetSurfaceOptions(
  */
 export function toSessionOptions(surface: IPresetSurfaceOptions): Omit<
   IPresetSurfaceOptions,
-  'systemPrompt' | 'cliAppendSystemPrompt' | 'effortResolution'
+  'systemPrompt' | 'cliAppendSystemPrompt'
 > & {
   presetSystemPrompt?: string;
   appendSystemPrompt?: string;
 } {
-  const {
-    systemPrompt,
-    cliAppendSystemPrompt,
-    effortResolution: _effortResolution,
-    ...rest
-  } = surface;
+  const { systemPrompt, cliAppendSystemPrompt, ...rest } = surface;
   return {
     ...rest,
     ...(systemPrompt !== undefined ? { presetSystemPrompt: systemPrompt } : {}),

@@ -97,6 +97,7 @@ it.runIf(process.platform === 'linux')(
     );
     const deps: IInProcessSubagentRunnerDeps = {
       host: createTestFrameworkHost(),
+      model: 'test-model',
       config: {
         defaultTrustLevel: 'moderate',
         currentProvider: 'openai',

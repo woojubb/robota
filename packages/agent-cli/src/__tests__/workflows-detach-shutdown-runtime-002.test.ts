@@ -211,6 +211,7 @@ describe('the served host owns a live detached /workflows run', () => {
       session: {
         host: testHost,
         provider: scripted.provider,
+        model: 'test-model',
         cwd: root,
         projectAccess: access,
         commandModules: [workflowsModule],

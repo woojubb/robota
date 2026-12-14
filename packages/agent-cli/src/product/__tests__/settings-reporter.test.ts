@@ -105,6 +105,15 @@ function setup(options: {
       effort: 'auto',
       context: { usedTokens: 0, maxTokens: 1, usedPercentage: 0, remainingPercentage: 100 },
       goal: null,
+      capabilities: {
+        modelRequests: true,
+        requestOptions: true,
+        replyStreaming: true,
+        compaction: true,
+        reconfiguration: true,
+        parkedApprovals: true,
+        continuation: 'history',
+      },
     }),
   });
   const commandHostAdapters: ICommandHostAdapters = {

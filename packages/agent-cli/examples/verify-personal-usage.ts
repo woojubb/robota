@@ -30,8 +30,7 @@ const usage = {
   contextUsedTokens: 42,
   contextMaxTokens: 200_000,
   contextUsedPercentage: 0.021,
-  costStatus: 'estimated' as const,
-  costUsd: 0.0042,
+  cost: { status: 'estimated' as const, amountMicroUsd: 4_200 },
 };
 
 const record: IInteractiveSessionRecord = {
@@ -65,13 +64,6 @@ const record: IInteractiveSessionRecord = {
       },
     },
     {
-      id: 'usage-summary_scenario-turn',
-      timestamp: now,
-      category: 'event',
-      type: 'usage-summary',
-      data: usage,
-    },
-    {
       id: 'tool-start_scenario-turn',
       timestamp: now,
       category: 'event',
@@ -100,7 +92,7 @@ try {
   const report = JSON.parse(json.stdout) as {
     schemaVersion: number;
     daily: Array<{ partial: boolean }>;
-    totals: { sessions: number; turns: number; totalTokens: number; costStatus: string };
+    totals: { sessions: number; turns: number; totalTokens: number; cost: { status: string } };
     byModel: Array<{ key: string }>;
     byActivity: Array<{ key: string; count: number }>;
   };
@@ -109,7 +101,7 @@ try {
     report.totals.sessions !== 1 ||
     report.totals.turns !== 1 ||
     report.totals.totalTokens !== 42 ||
-    report.totals.costStatus !== 'estimated' ||
+    report.totals.cost.status !== 'estimated' ||
     report.daily.length !== 30 ||
     report.daily.at(-1)?.partial !== true ||
     report.byModel[0]?.key !== 'scenario-model' ||

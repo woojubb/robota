@@ -148,7 +148,7 @@ describe('live metric semantic-convention modes', () => {
       kind: 'provider', trace: {
         traceId: richBatch().root.traceId, parentSpanId: richBatch().root.spanId, spanId: '4444444444444444',
         outcome: 'success', round: 1, startedAt: start, endedAt: end, disposition: 'invoked', providerId: 'anthropic', modelId,
-        usageProvenance: 'complete', promptTokens: 100, completionTokens: 10, totalTokens: 110,
+        usage: { provenance: 'complete', promptTokens: 100, completionTokens: 10, totalTokens: 110 },
       },
     });
     const batch: ILivePromptTraceBatch = { ...completeBatch(), children: [
@@ -256,8 +256,8 @@ describe('live metric semantic-convention modes', () => {
         const [provider] = completeBatch().children;
         if (provider?.kind !== 'provider') throw new Error('Expected a provider child');
         return { kind: 'provider', trace: {
-          ...provider.trace, providerId, modelId: 'gateway-model', usageProvenance: 'complete',
-          promptTokens, completionTokens, totalTokens: promptTokens + completionTokens,
+          ...provider.trace, providerId, modelId: 'gateway-model',
+          usage: { provenance: 'complete', promptTokens, completionTokens, totalTokens: promptTokens + completionTokens },
         } };
       };
       const batch: ILivePromptTraceBatch = { ...completeBatch(), children: [

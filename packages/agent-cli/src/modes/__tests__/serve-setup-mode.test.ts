@@ -1,3 +1,4 @@
+import { MODEL_STEP_CAPABILITIES } from '../../__tests__/helpers/execution-capabilities.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 /**
  * A served runtime with no provider configured starts in setup mode instead of exiting:
@@ -32,6 +33,7 @@ const testHost = createTestFrameworkHost();
 describe('a served runtime starts in setup mode with no provider', () => {
   it('buildServeSessionOptions forwards setupRequired', () => {
     const options = buildServeSessionOptions({
+      provider: {} as never,
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -45,6 +47,7 @@ describe('a served runtime starts in setup mode with no provider', () => {
 
   it('omits the key entirely when setup is not required, rather than setting it false', () => {
     const options = buildServeSessionOptions({
+      provider: {} as never,
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -98,6 +101,7 @@ describe('a served runtime starts in setup mode with no provider', () => {
         getModelId: () => 'setup-required',
         getPermissionMode: () => 'default',
         getModelEffort: () => 'auto',
+        getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES,
         swapProvider: vi.fn(),
       };
 

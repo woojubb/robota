@@ -125,7 +125,7 @@ describe('MCP HTTP trace propagation through a real session', () => {
       { text: 'done' },
     ]);
     const enqueue = vi.fn();
-    const session = new InteractiveSession({
+    const session = new InteractiveSession({ model: 'test-model',
       host: testHost,
       cwd: home,
       provider: scripted.provider,
