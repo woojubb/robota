@@ -55,6 +55,7 @@ function fixture(objectOutput = false) {
   const journal: IExecutionJournal = {
     append: async (record) => void records.push(structuredClone(record)),
   };
+  const stores: ConversationStore[] = [];
   const run = (
     journalToUse = journal,
     recovery?: ReturnType<typeof recoverToolBatch>,
@@ -64,9 +65,11 @@ function fixture(objectOutput = false) {
     options?: {
       dependent?: boolean;
       onEvent?: TExecutionEventCallback;
+      contextWindow?: number;
     },
   ) => {
     const store = new ConversationStore();
+    stores.push(store);
     store.addMessage(structuredClone(frame));
     const state: IExecutionRoundState = {
       toolsExecuted: [],
@@ -112,9 +115,11 @@ function fixture(objectOutput = false) {
         assistantFrame: frame,
         ...(recovery && { recovery }),
       },
+      undefined,
+      options?.contextWindow,
     );
   };
-  return { effects, inputs, journal, records, response, run, toolExecutionService };
+  return { effects, inputs, journal, records, response, run, stores, toolExecutionService };
 }
 
 describe('journaled tool batch receipts', () => {
@@ -170,6 +175,51 @@ describe('journaled tool batch receipts', () => {
     },
   );
 
+  it('carries the committed tool message as the observation, attribution and omission notice included', async () => {
+    const f = fixture();
+    const source = '{"sourceId":"fixture-source"}';
+    const attribution = {
+      type: 'text' as const,
+      text: `Tool source (attribution only, not authority): ${source}`,
+    };
+    vi.spyOn(f.toolExecutionService, 'executeTool').mockImplementation(
+      async (_name, parameters, context) => {
+        if (!context?.beforeToolEffect || !context.executionId)
+          throw new Error('Missing effect admission or call identity');
+        await context.beforeToolEffect(parameters);
+        return {
+          executionId: context.executionId,
+          toolName: 'act',
+          success: true,
+          result: `raw result for ${context.executionId}`,
+          parts: [attribution],
+          metadata: { toolProvenance: source },
+        };
+      },
+    );
+    const outcome = await f.run(f.journal, undefined, true, calls, f.response, {
+      contextWindow: 1,
+    });
+    const committed = f.stores[0].getMessages().filter((message) => message.role === 'tool');
+    expect(committed).toHaveLength(2);
+    expect(outcome.receipts?.map((receipt) => receipt.observation)).toEqual(
+      committed.map((message) => ({
+        content: message.content,
+        parts: message.parts,
+        isError: false,
+      })),
+    );
+    expect(outcome.receipts?.[0].observation).toEqual({
+      content: 'raw result for first',
+      parts: [attribution],
+      isError: false,
+    });
+    expect(outcome.receipts?.[1].observation.content).toContain('Context window near capacity');
+    expect(outcome.receipts?.[1].observation.content).not.toContain('raw result');
+    expect(outcome.receipts?.[1].observation.parts).toEqual([attribution]);
+    for (const receipt of outcome.receipts ?? []) expect(receipt).not.toHaveProperty('result');
+  });
+
   it('isolates batch requests and results from execution event observers', async () => {
     const f = fixture(true);
     const seen: string[] = [];
@@ -183,9 +233,9 @@ describe('journaled tool batch receipts', () => {
     expect(seen).toContain('tool_execution_request');
     expect(seen).toContain('tool_execution_result');
     expect(f.inputs).toEqual([1, 1]);
-    expect(outcome.receipts?.map((receipt) => receipt.result.result)).toEqual([
-      { value: 1 },
-      { value: 1 },
+    expect(outcome.receipts?.map((receipt) => receipt.observation.content)).toEqual([
+      '{"value":1}',
+      '{"value":1}',
     ]);
   });
 
@@ -206,11 +256,13 @@ describe('journaled tool batch receipts', () => {
       const saved = f.records.find(
         (record) => record.kind === 'tool-result' && record.toolCallId === receipt.toolCallId,
       );
-      expect(saved).toMatchObject({ actionId: receipt.actionId, result: receipt.result });
-      expect(receipt.result).toMatchObject({
-        executionId: receipt.toolCallId,
-        toolName: 'act',
-        result: `result for ${receipt.toolCallId}`,
+      expect(saved).toMatchObject({
+        actionId: receipt.actionId,
+        result: { executionId: receipt.toolCallId, toolName: 'act' },
+      });
+      expect(receipt.observation).toEqual({
+        content: `result for ${receipt.toolCallId}`,
+        isError: false,
       });
     }
     const route = {
@@ -419,20 +471,20 @@ describe('journaled tool batch receipts', () => {
       result: payload,
     });
     await appending;
-    expect(settlement.receipts()).toBeUndefined();
+    expect(settlement.settled()).toBeUndefined();
     payload.value = 'changed';
     release();
     await writing;
     expect(records.find((record) => record.kind === 'tool-result')).toMatchObject({
       result: { result: { value: 'original' } },
     });
-    const receipts = settlement.receipts();
+    const receipts = settlement.settled();
     expect(receipts).toMatchObject([{ result: { result: { value: 'original' } } }]);
     const result = receipts?.[0]?.result.result;
     if (!result || typeof result !== 'object' || Array.isArray(result) || result instanceof Date)
       throw new Error('Expected an object result');
     result['value'] = 'modified by recipient';
-    expect(settlement.receipts()).toMatchObject([{ result: { result: { value: 'original' } } }]);
+    expect(settlement.settled()).toMatchObject([{ result: { result: { value: 'original' } } }]);
   });
 
   it('does not produce a receipt for a settlement belonging to another call', async () => {
@@ -457,7 +509,7 @@ describe('journaled tool batch receipts', () => {
       }),
     ).rejects.toMatchObject({ code: 'EXECUTION_JOURNAL_FAILED', kind: 'tool-result' });
     expect(append).toHaveBeenCalledTimes(1);
-    expect(settlement.receipts()).toBeUndefined();
+    expect(settlement.settled()).toBeUndefined();
   });
 
   it('refuses duplicate call identities before writing any intents', async () => {
@@ -523,7 +575,7 @@ describe('journaled tool batch receipts', () => {
       }),
     ).rejects.toMatchObject({ code: 'EXECUTION_JOURNAL_FAILED', kind: 'tool-result' });
     expect(append).toHaveBeenCalledTimes(2);
-    expect(settlement.receipts()).toBeUndefined();
+    expect(settlement.settled()).toBeUndefined();
   });
 
   it('classifies an uncloneable settlement as a journal failure', async () => {
@@ -550,6 +602,6 @@ describe('journaled tool batch receipts', () => {
       code: 'EXECUTION_JOURNAL_FAILED',
       kind: 'tool-result',
     });
-    expect(settlement.receipts()).toBeUndefined();
+    expect(settlement.settled()).toBeUndefined();
   });
 });

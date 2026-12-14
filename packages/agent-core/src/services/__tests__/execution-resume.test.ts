@@ -173,7 +173,11 @@ describe('provider-free journal continuation', () => {
       const record = saved.records.find(
         (item) => item.kind === 'tool-result' && item.toolCallId === receipt.toolCallId,
       );
-      expect(record).toMatchObject({ actionId: receipt.actionId, result: receipt.result });
+      expect(record).toMatchObject({ actionId: receipt.actionId });
+      const committed = first.messages.find(
+        (message) => message.role === 'tool' && message.toolCallId === receipt.toolCallId,
+      );
+      expect(committed).toMatchObject({ content: receipt.observation.content });
     }
     expect(fresh.effect).toHaveBeenCalledTimes(2);
     const ordinary = await fresh.agent.resumeToolCalls(saved);
@@ -669,8 +673,7 @@ describe('provider-free journal continuation', () => {
       const first = await fresh.agent.resumeToolCalls({ ...saved, includeReceipts: true });
       expect(policy).toHaveBeenCalledTimes(1);
       expect(fresh.effect).toHaveBeenCalledTimes(1);
-      expect(first.receipts?.[0].result.success).toBe(false);
-      expect(first.receipts?.[1].result.metadata?.errorCode).toBe('tool_call_skipped');
+      expect(first.receipts?.map((receipt) => receipt.observation.isError)).toEqual([true, true]);
       expect(
         (await fresh.agent.resumeToolCalls({ ...saved, includeReceipts: true })).receipts,
       ).toEqual(first.receipts);
@@ -769,7 +772,7 @@ describe('provider-free journal continuation', () => {
         { result: { success: false } },
         { result: { success: false, metadata: { errorCode: 'tool_call_skipped' } } },
       ]);
-      if (includeReceipts) expect(result.receipts?.[0].result.success).toBe(false);
+      if (includeReceipts) expect(result.receipts?.[0].observation.isError).toBe(true);
     },
   );
 
@@ -851,9 +854,9 @@ describe('provider-free journal continuation', () => {
     outputs[0].value = 'changed';
     release();
     const first = await pending;
-    expect(first.receipts?.map((receipt) => receipt.result.result)).toEqual([
-      { value: 'original' },
-      { value: 'original' },
+    expect(first.receipts?.map((receipt) => receipt.observation.content)).toEqual([
+      '{"value":"original"}',
+      '{"value":"original"}',
     ]);
     expect(
       first.messages.filter((message) => message.role === 'tool').map((m) => m.content),
@@ -894,7 +897,7 @@ describe('provider-free journal continuation', () => {
     release();
     const resumed = await pending;
     expect(fresh.effect.mock.calls.map(([parameters]) => parameters.n).sort()).toEqual([1, 2]);
-    expect(resumed.receipts?.map((receipt) => receipt.result.result)).toEqual([
+    expect(resumed.receipts?.map((receipt) => receipt.observation.content)).toEqual([
       'result 1',
       'result 2',
     ]);
@@ -923,9 +926,9 @@ describe('provider-free journal continuation', () => {
     });
     expect(observedTools).toBe(2);
     expect(fresh.effect.mock.calls.map(([parameters]) => parameters.n).sort()).toEqual([1, 2]);
-    expect(outcome.receipts?.map((receipt) => receipt.result.result)).toEqual([
-      { value: 1 },
-      { value: 2 },
+    expect(outcome.receipts?.map((receipt) => receipt.observation.content)).toEqual([
+      '{"value":1}',
+      '{"value":2}',
     ]);
     expect(
       outcome.messages.filter((message) => message.role === 'tool').map((m) => m.content),
@@ -966,9 +969,9 @@ describe('provider-free journal continuation', () => {
     expect(starts).toBe(2);
     expect(completions).toBe(2);
     expect(fresh.effect.mock.calls.map(([parameters]) => parameters.n).sort()).toEqual([1, 2]);
-    expect(result.receipts?.map((receipt) => receipt.result.result)).toEqual([
-      { value: 1 },
-      { value: 2 },
+    expect(result.receipts?.map((receipt) => receipt.observation.content)).toEqual([
+      '{"value":1}',
+      '{"value":2}',
     ]);
     expect(
       result.messages.filter((message) => message.role === 'tool').map((m) => m.content),
@@ -992,7 +995,7 @@ describe('provider-free journal continuation', () => {
     );
     const fresh = fixture(undefined, tool);
     const first = await fresh.agent.resumeToolCalls({ ...saved, includeReceipts: true });
-    expect(first.receipts?.map((receipt) => receipt.result.result)).toEqual([
+    expect(first.receipts?.map((receipt) => receipt.observation.content)).toEqual([
       'result 1',
       'result 2',
     ]);
@@ -1024,7 +1027,7 @@ describe('provider-free journal continuation', () => {
       const first = await fresh.agent.resumeToolCalls({ ...saved, includeReceipts: true });
       expect(effect).toHaveBeenCalledTimes(2);
       expect(
-        first.receipts?.every((receipt) => receipt.result.metadata?.errorCode !== errorCode),
+        first.receipts?.every((receipt) => receipt.observation.content.includes('failed')),
       ).toBe(true);
       const repeated = await fresh.agent.resumeToolCalls({ ...saved, includeReceipts: true });
       expect(repeated.receipts).toEqual(first.receipts);
@@ -1051,11 +1054,7 @@ describe('provider-free journal continuation', () => {
     }
     const fresh = fixture(new Observer());
     const first = await fresh.agent.resumeToolCalls({ ...saved, includeReceipts: true });
-    expect(
-      first.receipts?.every(
-        (receipt) => receipt.result.metadata?.errorCode !== 'tool_call_skipped',
-      ),
-    ).toBe(true);
+    expect(first.receipts?.every((receipt) => !receipt.observation.isError)).toBe(true);
     expect(
       (await fresh.agent.resumeToolCalls({ ...saved, includeReceipts: true })).receipts,
     ).toEqual(first.receipts);
