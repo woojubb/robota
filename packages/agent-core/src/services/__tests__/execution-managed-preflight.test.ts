@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { ConversationAgent } from '../../core/conversation-agent';
-import type { IRunOptions, TAgentExecutionConfig } from '../../interfaces/agent';
+import type {
+  IManagedRunOptions,
+  IRunOptions,
+  TAgentExecutionConfig,
+} from '../../interfaces/agent';
 import { createScriptedManagedProvider } from '../../testing/scripted-managed-provider';
 import {
   assertManagedOptions,
@@ -29,6 +33,20 @@ describe('option tables are total', () => {
     >;
     MANAGED_RUN_OPTIONS satisfies Record<keyof IRunOptions, unknown>;
     expect(Object.keys(MANAGED_RUN_OPTIONS)).toContain('ephemeralSystemContext');
+  });
+});
+
+describe('the managed run options', () => {
+  it('are exactly the options the table honours', () => {
+    type THonoured = {
+      [K in keyof typeof MANAGED_RUN_OPTIONS]: (typeof MANAGED_RUN_OPTIONS)[K] extends 'honoured'
+        ? K
+        : never;
+    }[keyof typeof MANAGED_RUN_OPTIONS];
+    expectTypeOf<keyof IManagedRunOptions>().toEqualTypeOf<THonoured>();
+    expect(Object.values(MANAGED_RUN_OPTIONS).filter((rule) => rule === 'honoured')).toHaveLength(
+      10,
+    );
   });
 });
 

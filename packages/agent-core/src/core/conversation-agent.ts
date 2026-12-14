@@ -43,6 +43,7 @@ import type {
   IAgentConfig,
   TAgentExecutionConfig,
   IRunOptions,
+  IManagedRunOptions,
   IAgent,
   TRunOptionsWithOutput,
 } from '../interfaces/agent';
@@ -54,7 +55,7 @@ import type {
   IToolSchema,
   IProviderRegistrationOptions,
 } from '../interfaces/provider';
-import type { TExecutionProvider } from '../interfaces/managed-provider';
+import type { IManagedTurnAdmission, TExecutionProvider } from '../interfaces/managed-provider';
 import { isManagedRunProvider } from '../interfaces/managed-provider';
 import { modelStepProvider, requireCapability } from '../interfaces/execution-capabilities';
 import type { TExecutionCapability } from '../interfaces/execution-capabilities';
@@ -68,8 +69,8 @@ import type { Tools } from '../managers/tool-manager';
 import type { EventEmitterPlugin } from '../plugins/event-emitter-plugin';
 import type { IJsonSchemaOutput } from '../schema/structured-output';
 import type { ExecutionService } from '../services/execution-service';
-import { assertManagedRunPreflight } from '../services/execution-managed-run';
-import { assertManagedOptions, MANAGED_RUN_OPTIONS } from '../services/execution-managed-preflight';
+import { assertManagedOptionTables } from '../services/execution-managed-run';
+import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
 import type { ZodType, TypeOf } from 'zod';
 
 export type { TAgentStatsMetadata } from './agent-config-manager';
@@ -300,8 +301,7 @@ export class ConversationAgent
     this.assertNotDestroyed();
     return this.runQueue.run(options.signal, async () => {
       await this.sideCalls.settled(options.signal);
-      this.assertProviderRunnable(options.managedTurn !== undefined);
-      this.assertManagedRunSupported(options);
+      this.assertProviderRunnable();
       await this.ensureFullyInitialized();
       try {
         if (options.output) {
@@ -315,12 +315,40 @@ export class ConversationAgent
     });
   }
 
-  /** Refuse an unsupported managed request before Session executes prompt hooks. */
+  /**
+   * One managed turn through the shared frame, entered only here: a managed provider is refused by
+   * `run()`, and a managed admission is not an option of it. Resolves the reply, or the committed
+   * text of an interrupted turn, as `run()` does.
+   */
+  async runManagedTurn(
+    input: string,
+    admission: IManagedTurnAdmission,
+    options: IManagedRunOptions,
+  ): Promise<string> {
+    this.assertNotDestroyed();
+    return this.runQueue.run(options.signal, async () => {
+      await this.sideCalls.settled(options.signal);
+      this.assertProviderRunnable(true);
+      const provider = this.aiProviders.getCurrentExecutionProviderInstance();
+      if (!provider || !isManagedRunProvider(provider))
+        throw new ExecutionRecoveryError(
+          'EXECUTION_RECOVERY_REQUIRED',
+          'A managed turn needs a managed-run provider',
+        );
+      await this.ensureFullyInitialized();
+      try {
+        return await agentRun(this.executionDeps(), input, options, undefined, admission);
+      } finally {
+        this.resetEphemeralHistory();
+      }
+    });
+  }
+
+  /** Refuse an option or configuration a managed provider cannot honour, before a Session executes prompt hooks. */
   assertManagedRunSupported(options: IRunOptions): void {
     const provider = this.aiProviders.getCurrentExecutionProviderInstance();
     if (!provider || !isManagedRunProvider(provider)) return;
-    assertManagedOptions(provider, MANAGED_RUN_OPTIONS, options);
-    assertManagedRunPreflight(provider, this.getHistory(), options, this.config);
+    assertManagedOptionTables(provider, options, this.config);
   }
 
   runStream<S extends ZodType>(

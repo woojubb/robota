@@ -27,6 +27,7 @@ export type {
   TAgentExecutionConfig,
   IAgentTemplate,
   IRunOptions,
+  IManagedRunOptions,
   TExecutionEventCallback,
   TExecutionEventData,
 } from './agent';
@@ -103,6 +104,8 @@ export type {
   IManagedTurnSettlement,
   IManagedTurnHost,
   IManagedTurnAdmission,
+  IManagedPreparedTurn,
+  TManagedPreparation,
   IManagedConnectionBinding,
   IManagedRestartPosition,
   IManagedRunProvider,
