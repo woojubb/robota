@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 
 import { PRODUCT_MODEL_ALIASES } from '../../product/model-aliases.js';
-import { contextWindowNotice } from '../context-window-notice.js';
+import { contextWindowNotice, createStartupNoticeDelivery } from '../context-window-notice.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
 
@@ -23,6 +23,21 @@ describe('the context window notice', () => {
 
   it('says nothing for a model whose window the provider states', () => {
     expect(contextWindowNotice(providerStating({ listed: 64_000 }), 'listed')).toBeUndefined();
+  });
+});
+
+describe('delivering a startup notice into the TUI transcript', () => {
+  it('adds the notice to the first channel only, and nothing when there is none', () => {
+    const added: unknown[] = [];
+    const channel = { stateManager: { addEntry: (entry: unknown) => added.push(entry) } };
+    const deliver = createStartupNoticeDelivery('window unknown');
+    deliver(channel);
+    deliver(channel);
+    expect(added).toHaveLength(1);
+    expect(JSON.stringify(added[0])).toContain('window unknown');
+
+    createStartupNoticeDelivery(undefined)(channel);
+    expect(added).toHaveLength(1);
   });
 });
 

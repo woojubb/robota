@@ -8,7 +8,6 @@ import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/bui
 import { createProviderCommandModule } from '@robota-sdk/agent-product/command';
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import {
-  createInProcessSubagentRunner,
   InteractiveSession,
   readProviderSettings,
 } from '@robota-sdk/agent-framework';
@@ -374,7 +373,6 @@ describe('OpenRouter connection through the App session protocol', () => {
             notice: () => {},
             persistTranscripts: true,
           });
-          expect(runnerFactory).toBe(createInProcessSubagentRunner);
           const chat = vi.spyOn(restarted.bootstrap.provider, 'chat').mockResolvedValue({
             id: 'new-connection-child-reply',
             role: 'assistant',

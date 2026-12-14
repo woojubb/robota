@@ -67,7 +67,10 @@ import {
   toSessionOptions,
   withAppendedSystemPrompt,
 } from './startup/preset-surface-options.js';
-import { contextWindowNotice } from './startup/context-window-notice.js';
+import {
+  contextWindowNotice,
+  createStartupNoticeDelivery,
+} from './startup/context-window-notice.js';
 import { resolveCliModelEffort } from './startup/effort-resolution.js';
 import { resolveOutputStyle, selectOutputStyleId } from './startup/output-style-selection.js';
 import { bindAssembledCollaborators } from './product/assembled-collaborators.js';
@@ -1080,7 +1083,9 @@ async function runCliCore(
   const { providerOptions } = managedRun;
 
   const windowNotice = setupRequired ? undefined : contextWindowNotice(provider, modelId);
-  if (windowNotice !== undefined) {
+  // The TUI shows it in its own transcript, after the screen-reader announcement it must not precede.
+  const deliverWindowNotice = createStartupNoticeDelivery(tuiSurface ? windowNotice : undefined);
+  if (windowNotice !== undefined && !tuiSurface) {
     if (args.printMode) process.stderr.write(`${windowNotice}\n`);
     else terminal.writeLine(windowNotice);
   }
@@ -1472,6 +1477,7 @@ async function runCliCore(
       (channel: ILiveKeyCustodyChannel) => {
         setRemoteControlChannel(channel);
         keyCustody?.setChannel(keyCustodyChannelOf(channel));
+        deliverWindowNotice(channel);
       },
       startPeers,
     ),

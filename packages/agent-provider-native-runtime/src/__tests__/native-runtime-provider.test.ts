@@ -156,6 +156,11 @@ const withParts = (message: TUniversalMessage): TUniversalMessage => ({
   parts: [{ type: 'text', text: 'x' }],
 });
 
+// The adapter runs only where it can confine the native process, which is macOS alone. Windows
+// cannot open a directory to flush it, so a restart position is never proved there; the platform is
+// refused at selection, so these cases exercise code no Windows host can reach.
+const NO_DURABLE_DIRECTORY = process.platform === 'win32';
+
 describe('a positively identified native API rejection', () => {
   const failureId = REJECTION_MESSAGE_ID;
   const failedTurn = rejectedTurn;
@@ -809,7 +814,7 @@ describe('NativeRuntimeProvider', () => {
       expect(input.binding.sessionId).toBe('session.with.dot');
     });
 
-    it('proves a position after a settled turn, keeps its transcript once the host sealed it, and resumes from it', async () => {
+    it.skipIf(NO_DURABLE_DIRECTORY)('proves a position after a settled turn, keeps its transcript once the host sealed it, and resumes from it', async () => {
       const { native, fake, input, committed, nativeSessionId } = await settled();
       const continuation = native.continuation;
       if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
@@ -848,7 +853,7 @@ describe('NativeRuntimeProvider', () => {
       expect(resumedRun.fake.userMessages).toEqual(['Next']);
     });
 
-    it('removes the transcript of a connection whose position was never sealed', async () => {
+    it.skipIf(NO_DURABLE_DIRECTORY)('removes the transcript of a connection whose position was never sealed', async () => {
       const { native, fake, committed } = await settled();
       const continuation = native.continuation;
       if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
@@ -858,7 +863,7 @@ describe('NativeRuntimeProvider', () => {
       expect(() => readdirSync(scratch)).toThrow();
     });
 
-    it('refuses a position this provider did not write, one the claims contradict, and a changed transcript', async () => {
+    it.skipIf(NO_DURABLE_DIRECTORY)('refuses a position this provider did not write, one the claims contradict, and a changed transcript', async () => {
       const { native, input, committed } = await settled();
       const continuation = native.continuation;
       if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
@@ -897,7 +902,7 @@ describe('NativeRuntimeProvider', () => {
       ).rejects.toThrow('the private native transcript no longer matches the saved position');
     });
 
-    it('refuses to attach a position where nothing can be restarted or where the connection still lives', async () => {
+    it.skipIf(NO_DURABLE_DIRECTORY)('refuses to attach a position where nothing can be restarted or where the connection still lives', async () => {
       const { native, input, committed } = await settled();
       const continuation = native.continuation;
       if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
