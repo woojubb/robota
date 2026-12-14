@@ -160,16 +160,8 @@ export interface IManagedRunProvider extends IModelFactsPort {
   close?(): Promise<void>;
 }
 
-/** Explicit model-step form for registries that use the discriminated contract. */
-export interface IModelStepProvider extends IAIProvider {
-  readonly kind: 'model-step';
-}
-
-/** Both new execution forms can be narrowed directly by their kind. */
-export type TDiscriminatedExecutionProvider = IModelStepProvider | IManagedRunProvider;
-
-/** Untagged model-step providers remain accepted during the compatibility window. */
-export type TExecutionProvider = IAIProvider | TDiscriminatedExecutionProvider;
+/** The provider slot: a chat provider or a managed-run provider. */
+export type TExecutionProvider = IAIProvider | IManagedRunProvider;
 
 export class ManagedRunUnavailableError extends Error {
   readonly code = 'MANAGED_RUN_UNAVAILABLE';

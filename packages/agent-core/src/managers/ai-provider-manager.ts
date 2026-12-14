@@ -2,7 +2,8 @@ import { AbstractManager } from '../abstracts/abstract-manager';
 import { ConfigurationError, ValidationError } from '../utils/errors';
 import { logger } from '../utils/logger';
 import { Validator } from '../utils/validation';
-import { isManagedRunProvider, ManagedRunUnavailableError } from '../interfaces/managed-provider';
+import { isManagedRunProvider } from '../interfaces/managed-provider';
+import { modelStepProvider } from '../interfaces/execution-capabilities';
 
 import type { IExecutionProviderManager } from '../interfaces/manager';
 import type {
@@ -164,9 +165,7 @@ export class AIProviders extends AbstractManager implements IExecutionProviderMa
    */
   getProvider(name: string): IAIProvider | undefined {
     const provider = this.getExecutionProvider(name);
-    if (provider && isManagedRunProvider(provider))
-      throw new ManagedRunUnavailableError(provider.name);
-    return provider;
+    return provider && modelStepProvider(provider, 'read a registered provider as a chat provider');
   }
 
   /** Get either provider execution contract. */
@@ -247,9 +246,7 @@ export class AIProviders extends AbstractManager implements IExecutionProviderMa
    */
   getCurrentProviderInstance(): IAIProvider | undefined {
     const provider = this.getCurrentExecutionProviderInstance();
-    if (provider && isManagedRunProvider(provider))
-      throw new ManagedRunUnavailableError(provider.name);
-    return provider;
+    return provider && modelStepProvider(provider, 'read the selected provider as a chat provider');
   }
 
   /** Get the selected instance without narrowing its execution contract. */
@@ -280,9 +277,10 @@ export class AIProviders extends AbstractManager implements IExecutionProviderMa
 
     for (const [name, registration] of this.providers) {
       if (regex.test(name)) {
-        if (isManagedRunProvider(registration.provider))
-          throw new ManagedRunUnavailableError(registration.provider.name);
-        result[name] = registration.provider;
+        result[name] = modelStepProvider(
+          registration.provider,
+          'read registered providers as chat providers',
+        );
       }
     }
 

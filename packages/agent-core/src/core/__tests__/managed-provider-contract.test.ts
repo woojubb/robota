@@ -6,11 +6,8 @@ import { FunctionTool } from '../../tool-registry';
 import { createProviderFromConfig } from '../../providers/provider-factory';
 import { findProviderDefinition } from '../../interfaces/provider-definition';
 import { AIProviders } from '../../managers/ai-provider-manager';
-import type {
-  IModelStepProvider,
-  TDiscriminatedExecutionProvider,
-  TExecutionProvider,
-} from '../../interfaces/managed-provider';
+import { isManagedRunProvider } from '../../interfaces/managed-provider';
+import type { TExecutionProvider } from '../../interfaces/managed-provider';
 import type {
   IAIProvider,
   IAIProviderManager,
@@ -62,7 +59,7 @@ describe('provider execution contract', () => {
           // Consume the stream until its refusal.
         }
       };
-      await expect(consume()).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
+      await expect(consume()).rejects.toMatchObject({ code: 'EXECUTION_CAPABILITY_UNAVAILABLE' });
       expect(agent.getHistory()).toEqual(before);
     } finally {
       await agent.destroy();
@@ -113,7 +110,7 @@ describe('provider execution contract', () => {
           aiProviders: [managed],
           defaultModel: { provider: managed.name, model: 'managed-model' },
         }),
-      ).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
+      ).rejects.toMatchObject({ code: 'EXECUTION_CAPABILITY_UNAVAILABLE' });
       await expect(
         agent.updateConfiguration({
           name: 'changed',
@@ -214,18 +211,17 @@ describe('provider execution contract', () => {
     manager.addProvider(managed.name, managed);
     expect(manager.getExecutionProvider(managed.name)).toBe(managed);
     expect(manager.getExecutionProviders()[managed.name]).toBe(managed);
-    expect(() => legacy.getProvider(managed.name)).toThrow(/Managed execution is not available/);
-    expect(() => legacy.getProviders()).toThrow(/Managed execution is not available/);
+    expect(() => legacy.getProvider(managed.name)).toThrow(/does not offer/);
+    expect(() => legacy.getProviders()).toThrow(/does not offer/);
     await manager.dispose();
   });
 
-  it('accepts heterogeneous registries and explicitly tagged model-step providers', () => {
+  it('accepts heterogeneous registries of chat and managed providers', () => {
     const step = createScriptedProvider([{ text: 'answer' }]).provider;
     const { provider: managed } = managedProvider();
-    const tagged: IModelStepProvider = { ...step, kind: 'model-step' };
-    const direct: TExecutionProvider = { ...step, kind: 'model-step' };
-    const narrow = (provider: TDiscriminatedExecutionProvider) =>
-      provider.kind === 'managed-run' ? provider.run : provider.chat;
+    const direct: TExecutionProvider = step;
+    const narrow = (provider: TExecutionProvider) =>
+      isManagedRunProvider(provider) ? provider.run : provider.chat;
     const heterogeneous = [
       { type: 'first', createProvider: () => ({ ...step, first: true }) },
       { type: 'second', createProvider: () => ({ ...step, second: true }) },
@@ -243,8 +239,8 @@ describe('provider execution contract', () => {
     expect(findProviderDefinition(mixed, 'managed')?.type).toBe('managed');
     expect(legacyResult.name).toBe(step.name);
     expect(mixedResult).toBe(managed);
-    expect(narrow(tagged)).toBe(step.chat);
-    expect(direct).toMatchObject({ kind: 'model-step' });
+    expect(narrow(direct)).toBe(step.chat);
+    expect(narrow(managed)).toBe(managed.run);
   });
 
   it('registers a managed provider but refuses the turn before provider or tool effects', async () => {
@@ -272,14 +268,16 @@ describe('provider execution contract', () => {
     const before = agent.getHistory();
     try {
       expect(agent.getExecutionConfig().aiProviders).toEqual([provider]);
-      expect(() => agent.getConfig()).toThrow(/Managed execution is not available/);
-      await expect(agent.run('hello')).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
+      expect(() => agent.getConfig()).toThrow(/does not offer/);
+      await expect(agent.run('hello')).rejects.toMatchObject({
+        code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      });
       const streamed = async () => {
         for await (const _chunk of agent.runStream('hello')) {
           // Consume the complete stream.
         }
       };
-      await expect(streamed()).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
+      await expect(streamed()).rejects.toMatchObject({ code: 'EXECUTION_CAPABILITY_UNAVAILABLE' });
       expect(runs).toHaveLength(0);
       expect(execute).not.toHaveBeenCalled();
       expect(agent.getHistory()).toEqual(before);
@@ -306,7 +304,9 @@ describe('provider execution contract', () => {
       defaultModel: { provider: provider.name, model: 'test-model' },
     });
     try {
-      await expect(agent.run('first')).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
+      await expect(agent.run('first')).rejects.toMatchObject({
+        code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      });
       agent.swapDefaultProvider(stepProvider, 'test-model');
       await expect(agent.run('second')).resolves.toBe('model-step answer');
       expect(runs).toHaveLength(0);

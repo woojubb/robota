@@ -48,9 +48,15 @@ import type {
 import type { IEventService, IAgentEventData } from '../interfaces/event-service';
 import type { IHistoryEntry } from '../interfaces/messages';
 import type { ISideCallRequest } from '../interfaces/side-call';
-import type { IToolSchema, IProviderRegistrationOptions } from '../interfaces/provider';
+import type {
+  IAIProvider,
+  IToolSchema,
+  IProviderRegistrationOptions,
+} from '../interfaces/provider';
 import type { TExecutionProvider } from '../interfaces/managed-provider';
-import { isManagedRunProvider, ManagedRunUnavailableError } from '../interfaces/managed-provider';
+import { isManagedRunProvider } from '../interfaces/managed-provider';
+import { modelStepProvider, requireCapability } from '../interfaces/execution-capabilities';
+import type { TExecutionCapability } from '../interfaces/execution-capabilities';
 import type {
   IToolExecutionContext,
   IToolExecutionResult,
@@ -62,6 +68,7 @@ import type { EventEmitterPlugin } from '../plugins/event-emitter-plugin';
 import type { IJsonSchemaOutput } from '../schema/structured-output';
 import type { ExecutionService } from '../services/execution-service';
 import { assertManagedRunPreflight } from '../services/execution-managed-run';
+import { assertManagedOptions, MANAGED_RUN_OPTIONS } from '../services/execution-managed-preflight';
 import type { ZodType, TypeOf } from 'zod';
 
 export type { TAgentStatsMetadata } from './agent-config-manager';
@@ -172,8 +179,7 @@ export class ConversationAgent
     const selected = config.aiProviders.find(
       (provider) => provider.name === config.defaultModel.provider,
     );
-    if (selected && isManagedRunProvider(selected))
-      throw new ManagedRunUnavailableError(selected.name);
+    if (selected) requireCapability(selected, 'reconfiguration', 'reconfigure the agent');
     const current = this.aiProviders.getCurrentProvider();
     const registered = this.aiProviders.getExecutionProviders();
     const ownershipOf = (ownership: TAgentExecutionConfig['providerOwnership'], name: string) =>
@@ -244,7 +250,7 @@ export class ConversationAgent
     this.assertNotDestroyed();
     return this.runQueue.run(options.signal, async () => {
       await this.sideCalls.settled(options.signal);
-      this.assertProviderRunnable();
+      this.assertProviderRunnable(false, 'parkedApprovals', 'resume a parked turn');
       await this.ensureFullyInitialized();
       const result = await this.executionService.resume(this.conversationId, options, this.config);
       if (!result.success) throw result.error ?? new Error('Execution continuation failed');
@@ -261,7 +267,7 @@ export class ConversationAgent
     this.assertNotDestroyed();
     return this.runQueue.run(options.signal, async () => {
       await this.sideCalls.settled(options.signal);
-      this.assertProviderRunnable();
+      this.assertProviderRunnable(false, 'parkedApprovals', 'resume a parked tool batch');
       await this.ensureFullyInitialized();
       return this.executionService.resumeToolCalls(this.conversationId, options, this.config);
     });
@@ -304,8 +310,8 @@ export class ConversationAgent
   assertManagedRunSupported(options: IRunOptions): void {
     const provider = this.aiProviders.getCurrentExecutionProviderInstance();
     if (!provider || !isManagedRunProvider(provider)) return;
-    if (options.output) throw new ManagedRunUnavailableError(provider.name);
-    assertManagedRunPreflight(this.getHistory(), options, this.config);
+    assertManagedOptions(provider, MANAGED_RUN_OPTIONS, options);
+    assertManagedRunPreflight(provider, this.getHistory(), options, this.config);
   }
 
   runStream<S extends ZodType>(
@@ -328,7 +334,7 @@ export class ConversationAgent
     let admitted = false;
     try {
       await this.sideCalls.settled(options.signal);
-      this.assertProviderRunnable();
+      this.assertProviderRunnable(false, 'replyStreaming', 'stream a reply');
       await this.ensureFullyInitialized();
       admitted = true;
       if (options.output) {
@@ -357,7 +363,11 @@ export class ConversationAgent
     }
   }
 
-  private assertProviderRunnable(allowManaged = false): void {
+  private assertProviderRunnable(
+    allowManaged = false,
+    capability: TExecutionCapability = 'modelRequests',
+    use = 'run a turn outside a session',
+  ): void {
     const current = this.aiProviders.getCurrentProvider();
     if (
       current &&
@@ -367,9 +377,7 @@ export class ConversationAgent
       throw new Error('Provider selection conflicts with the agent configuration');
     }
     const provider = this.aiProviders.getCurrentExecutionProviderInstance();
-    if (provider && isManagedRunProvider(provider) && !allowManaged) {
-      throw new ManagedRunUnavailableError(provider.name);
-    }
+    if (provider && !allowManaged) requireCapability(provider, capability, use);
   }
 
   /** One run at a time, per instance. */
@@ -391,16 +399,14 @@ export class ConversationAgent
     if (provider === undefined) {
       return Promise.reject(new Error('A side call needs a provider and the agent has none'));
     }
-    if (isManagedRunProvider(provider)) {
-      return Promise.reject(
-        new ManagedRunUnavailableError(
-          provider.name,
-          'a side call cannot run on a managed provider',
-        ),
-      );
+    let chat: IAIProvider;
+    try {
+      chat = modelStepProvider(provider, 'a side call');
+    } catch (error) {
+      return Promise.reject(error);
     }
     return this.sideCalls.track(
-      runSideCall(this.conversationId, provider, purpose, request, this.config.timeout),
+      runSideCall(this.conversationId, chat, purpose, request, this.config.timeout),
     );
   }
 
@@ -485,10 +491,9 @@ export class ConversationAgent
     const config = this.getExecutionConfig();
     return {
       ...config,
-      aiProviders: config.aiProviders.map((provider) => {
-        if (isManagedRunProvider(provider)) throw new ManagedRunUnavailableError(provider.name);
-        return provider;
-      }),
+      aiProviders: config.aiProviders.map((provider) =>
+        modelStepProvider(provider, 'read the configuration as chat providers'),
+      ),
     };
   }
 
