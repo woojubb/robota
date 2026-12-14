@@ -14,8 +14,8 @@ import {
   confirmAction,
   createSystemMessage,
   createUserMessage,
-  getModelContextWindow,
   isConfirmed,
+  resolveContextWindow,
 } from '@robota-sdk/agent-core';
 
 import {
@@ -47,8 +47,6 @@ export interface IAdvisorTarget {
    * already send it — two endpoints of one provider type are two destinations.
    */
   readonly destination: string;
-  /** Defaults to the model's known window. */
-  readonly contextWindow?: number;
 }
 
 /** Host-supplied: build the provider a spec names. Throws when the profile does not exist. */
@@ -340,6 +338,17 @@ export class AdvisorController {
         ),
       );
     }
+    // The advisor sizes its request as a fraction of its own model's window: asked of that instance,
+    // and a model nobody states a window for is declined before anything is sent.
+    const contextWindow = resolveContextWindow(undefined, target.provider, target.model);
+    if (contextWindow === undefined) {
+      return unused(
+        declined(
+          target.model,
+          `${target.model} declares no context window; state it in the profile's options.models`,
+        ),
+      );
+    }
     if (!(await this.hasConsent(target, request))) {
       return unused(
         declined(
@@ -352,7 +361,7 @@ export class AdvisorController {
       systemPrompt: request.systemPrompt,
       history: request.history,
       ...(request.question !== undefined ? { question: request.question } : {}),
-      contextWindow: target.contextWindow ?? getModelContextWindow(target.model),
+      contextWindow,
     });
     if (built === undefined) return unused(declined(target.model, 'context too large'));
 

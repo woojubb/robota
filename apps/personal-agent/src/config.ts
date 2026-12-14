@@ -20,6 +20,8 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import type { TUniversalValue } from '@robota-sdk/agent-core';
+
 export interface IProviderProfile {
   /** A provider definition type (or alias), such as `anthropic`, `openai` or `openai-compatible`. */
   readonly type: string;
@@ -27,6 +29,12 @@ export interface IProviderProfile {
   readonly baseURL?: string;
   /** The environment variable that holds the API key; the key itself is never written. */
   readonly apiKeyEnv?: string;
+  /**
+   * What the operator states to the provider, read by its definition. `models` is keyed by model ID and
+   * states `contextWindow`, `maxOutput` and `price`: the way to give a window to a model no provider
+   * table lists, such as one reached through a gateway or a local server.
+   */
+  readonly options?: Readonly<Record<string, TUniversalValue>>;
 }
 
 export interface IPersonalAgentConfig {
@@ -99,6 +107,11 @@ function isConfig(value: unknown): value is IPersonalAgentConfig {
     typeof profile['type'] === 'string' &&
     typeof profile['model'] === 'string' &&
     (profile['baseURL'] === undefined || typeof profile['baseURL'] === 'string') &&
-    (profile['apiKeyEnv'] === undefined || typeof profile['apiKeyEnv'] === 'string')
+    (profile['apiKeyEnv'] === undefined || typeof profile['apiKeyEnv'] === 'string') &&
+    (profile['options'] === undefined || isRecord(profile['options']))
   );
+}
+
+function isRecord(value: unknown): value is Record<string, TUniversalValue> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

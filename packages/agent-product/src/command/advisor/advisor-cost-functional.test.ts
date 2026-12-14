@@ -18,6 +18,7 @@ function advisorProvider(): IAIProvider {
   return {
     name: 'advisor-vendor',
     version: 'test',
+    modelLimits: () => ({ contextWindow: 200_000 }),
     chat: vi.fn(async (_messages: unknown, options?: IChatOptions) => {
       options?.onSettlement?.({
         usage: { promptTokens: 3_000, completionTokens: 400, totalTokens: 3_400 },

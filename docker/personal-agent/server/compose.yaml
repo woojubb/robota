@@ -20,6 +20,7 @@ services:
       PERSONAL_AGENT_MODEL: ${PERSONAL_AGENT_MODEL:?set PERSONAL_AGENT_MODEL in .env}
       PERSONAL_AGENT_BASE_URL: ${PERSONAL_AGENT_BASE_URL:-}
       PERSONAL_AGENT_API_KEY_ENV: ${PERSONAL_AGENT_API_KEY_ENV:?set PERSONAL_AGENT_API_KEY_ENV in .env}
+      PERSONAL_AGENT_CONTEXT_WINDOW: ${PERSONAL_AGENT_CONTEXT_WINDOW:-}
     # The provider key, in an owner-only file beside this one; never in .env or the compose file.
     env_file:
       - secrets.env

@@ -11,6 +11,7 @@ import {
   isManagedRunProvider,
   isUniversalValueEqual,
   requireCapability,
+  resolveContextWindow,
 } from '@robota-sdk/agent-core';
 
 import { SessionBase } from './session-base.js';
@@ -248,6 +249,7 @@ export class Session extends SessionBase {
       options,
       provider,
       this.model,
+      () => resolveContextWindow(options.contextMaxTokens, this.aiProvider, this.model),
       this.sessionId,
       this.cwd,
       this.sideCallPort,

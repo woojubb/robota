@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { FunctionTool, registerModelMetadata } from '@robota-sdk/agent-core';
+import { FunctionTool } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -81,6 +81,9 @@ function gatedProvider(): {
     async generateResponse() {
       return { content: 'unused' };
     },
+    // The window the compaction test plans against; every other model is stated by nobody.
+    modelLimits: (model: string) =>
+      model === 'fork-log-compact-test' ? { contextWindow: 2000, maxOutput: 100 } : undefined,
     supportsTools: () => true,
     validateConfig: () => true,
   } as unknown as IAIProvider;
@@ -296,7 +299,6 @@ describe('an in-process job that takes follow-up input', () => {
     });
     it('retains job turns when a real inherited fork auto-compacts', async () => {
       const model = 'fork-log-compact-test';
-      registerModelMetadata({ id: model, name: model, contextWindow: 2000, maxOutput: 100 });
       const sessions = join(cwd, 'sessions');
       mkdirSync(sessions, { mode: 0o700 });
       const store = new NodeSessionStore(sessions, { sealing: 'plain' });

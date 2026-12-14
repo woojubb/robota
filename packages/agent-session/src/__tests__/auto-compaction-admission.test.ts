@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CONTEXT_WINDOW, registerModelMetadata } from '@robota-sdk/agent-core';
 
 import { Session } from '../session.js';
 import type { ISessionOptions } from '../session-types.js';
@@ -8,15 +7,11 @@ import type { IAIProvider, IChatOptions, IHookTypeExecutor, TUniversalMessage } 
 
 const SMALL = 'auto-compact-small';
 const LARGE = 'auto-compact-large';
-registerModelMetadata(
-  { id: SMALL, name: SMALL, contextWindow: 1000, maxOutput: 100 },
-  { id: LARGE, name: LARGE, contextWindow: 2000, maxOutput: 100 },
-);
 
 const sessions: Session[] = [];
 afterEach(async () => { await Promise.all(sessions.splice(0).map((session) => session.shutdown())); });
 
-function fixture(options: Partial<ISessionOptions> = {}) {
+function fixture(options: Partial<ISessionOptions> = {}, limits?: IAIProvider['modelLimits']) {
   const requests: Array<{ messages: TUniversalMessage[]; options: IChatOptions }> = [];
   const defaultDeltas: string[] = [];
   const responseDeltas: string[] = [];
@@ -24,7 +19,7 @@ function fixture(options: Partial<ISessionOptions> = {}) {
     name: 'admission-provider', version: '1', supportsTools: () => true, validateConfig: () => true,
     generateResponse: vi.fn(),
     // Core plans its capacity stop against the window the provider declares for the model.
-    modelLimits: (model) => (model === SMALL ? { contextWindow: 1000, maxOutput: 100 } : model === LARGE ? { contextWindow: 2000, maxOutput: 100 } : undefined),
+    modelLimits: limits ?? ((model) => (model === SMALL ? { contextWindow: 1000, maxOutput: 100 } : model === LARGE ? { contextWindow: 2000, maxOutput: 100 } : undefined)),
     async chat(messages, chatOptions = {}) {
       requests.push({ messages: structuredClone(messages), options: chatOptions });
       const content = chatOptions.toolChoice === 'none' ? 'compact summary' : 'normal response';
@@ -85,7 +80,7 @@ describe('automatic compaction admission', () => {
     expect(requests[1].options).toMatchObject({ model: SMALL, toolChoice: 'none' });
   });
 
-  it('preserves usage and a changed threshold on effort-only updates and falls back for an unknown model', async () => {
+  it('preserves usage and a changed threshold on effort-only updates and states no window for a model nobody states', async () => {
     const { session } = fixture({ model: LARGE });
     seed(session, 900);
     session.setAutoCompactThreshold(0.6);
@@ -93,8 +88,44 @@ describe('automatic compaction admission', () => {
     await session.applyModelOptions({ effort: 'high' });
     expect(session.getContextState()).toEqual(before);
     await session.applyModelOptions({ model: 'auto-compact-unregistered' });
-    expect(session.getContextState()).toMatchObject({ maxTokens: DEFAULT_CONTEXT_WINDOW, usedTokens: 900 });
+    expect(session.getContextState()).toEqual({ usedTokens: 900 });
     expect(session.getAutoCompactThreshold()).toBe(0.6);
+  });
+
+  it('plans against the window the provider declares and compacts at its share', async () => {
+    const declared = () => ({ contextWindow: 1_000_000 });
+    const { session, requests } = fixture({ model: 'declared-million' }, declared);
+    seed(session, 834_000);
+    expect(session.getContextState()).toMatchObject({ maxTokens: 1_000_000, usedTokens: 834_000 });
+    await session.run('continue');
+    expect(requests).toHaveLength(1);
+    seed(session, 835_000);
+    await session.run('continue');
+    expect(requests[1].options.toolChoice).toBe('none');
+  });
+
+  it('runs without a maximum or automatic compaction when nothing states a window', async () => {
+    const { session, requests } = fixture({ model: 'silent-model' }, () => undefined);
+    seed(session, 900_000);
+    expect(session.getContextState()).toEqual({ usedTokens: 900_000 });
+    await expect(session.run('continue')).resolves.toBe('normal response');
+    expect(requests).toHaveLength(1);
+  });
+
+  it('follows a provider swap to another declared window', async () => {
+    const { session, provider } = fixture({ model: SMALL });
+    seed(session, 900);
+    expect(session.getContextState()).toMatchObject({ maxTokens: 1000 });
+    session.swapProvider({ ...provider, modelLimits: () => ({ contextWindow: 5000 }) }, 'swapped');
+    expect(session.getContextState()).toMatchObject({ maxTokens: 5000, usedTokens: 900 });
+  });
+
+  it('lets a host budget win over what the provider declares and survive a model switch', async () => {
+    const { session } = fixture({ model: LARGE, contextMaxTokens: 1500 });
+    seed(session, 900);
+    expect(session.getContextState()).toMatchObject({ maxTokens: 1500 });
+    await session.applyModelOptions({ model: SMALL });
+    expect(session.getContextState()).toMatchObject({ maxTokens: 1500 });
   });
 
   it('compacts retained history before a large pending input crosses the hard capacity limit', async () => {

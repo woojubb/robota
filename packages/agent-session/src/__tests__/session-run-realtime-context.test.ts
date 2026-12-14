@@ -83,7 +83,7 @@ function createContext(
     agent,
     aiProvider: createProvider(),
     // autoCompactThreshold=false so executeRun never tries to compact in this test.
-    contextTracker: new ContextWindowTracker('test-model', undefined, false),
+    contextTracker: new ContextWindowTracker(() => undefined, false),
     hooks: undefined,
     hookTypeExecutors: [],
     sessionStartStdout: '',

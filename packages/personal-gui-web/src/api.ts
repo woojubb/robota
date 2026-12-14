@@ -70,6 +70,10 @@ export interface IProviderSettings {
 export interface ISettings {
   readonly provider?: IProviderSettings;
   readonly activeProvider?: Pick<IProviderSettings, 'type' | 'model'>;
+  /** The window the serving provider states for the active model. */
+  readonly contextWindow?: number;
+  /** Present when nobody states a window for the active model: what that means and where to state it. */
+  readonly contextWindowNote?: string;
   readonly providerManaged?: boolean;
   readonly providerRestartRequired?: boolean;
   readonly providerTypes: readonly string[];

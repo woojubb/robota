@@ -1,4 +1,4 @@
-import { readNativeWebSearchOption } from '@robota-sdk/agent-core';
+import { readNativeWebSearchOption, readStatedModelsOption } from '@robota-sdk/agent-core';
 
 import {
   DEFAULT_OPENROUTER_PROVIDER_API_KEY_REFERENCE,
@@ -76,12 +76,14 @@ export function createOpenRouterProviderDefinition(): IProviderDefinition {
       }
       const parallelToolCalls = parseParallelToolCalls(config.options?.parallelToolCalls);
       const extraBody = parseExtraBody(config.options?.extraBody);
+      const models = readStatedModelsOption('openrouter', config.options);
       return new OpenRouterProvider({
         apiKey: config.apiKey,
         baseURL: config.baseURL ?? DEFAULT_OPENROUTER_PROVIDER_BASE_URL,
         ...(config.timeout !== undefined && { timeout: config.timeout }),
         ...(parallelToolCalls !== undefined && { parallelToolCalls }),
         ...(extraBody !== undefined && { extraBody }),
+        ...(models !== undefined && { models }),
         defaultModel: config.model,
       });
     },

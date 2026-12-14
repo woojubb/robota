@@ -152,8 +152,11 @@ round trip — a local round trip must be lossless.
 - The automatic-compaction trigger is a `0 < value <= 1` fraction of the context window
   (default `0.835`), or `false` to disable it for an embedding runtime that manages compaction
   externally; it can be changed after construction and takes effect on the next `run()`. The
-  window and summarization model follow the active model, while an explicit host context budget
-  and its automatic-compaction policy survive model changes. A provider without the compaction
+  window is asked of the provider the session holds, for the active model, whenever it matters, so a
+  model switch or a provider swap is followed; an explicit host context budget wins over it and,
+  with the automatic-compaction policy, survives both. When nobody states a window the session
+  reports usage without a maximum, applies no window-relative policy, and still runs. The
+  summarization model follows the active model. A provider without the compaction
   capability holds its own context: its tracker is built with the trigger off, a numeric threshold
   configured for it is refused, its context state is still reported, and the provider's own limit is
   the bound.

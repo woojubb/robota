@@ -56,6 +56,8 @@ import type { ICaseActionSnapshot } from './case-action.js';
 export interface IProviderAuthority {
   readonly managed: boolean;
   readonly active?: IProviderProfile;
+  /** The context window the serving provider states for the active model; absent when nobody does. */
+  readonly contextWindow?: number;
 }
 
 export interface IPersonalApiOptions {
@@ -150,6 +152,11 @@ function summary(page: IWikiPage) {
   };
 }
 
+/** What the settings say when the serving provider states no window for the active model. */
+function unknownWindowNote(model: string): string {
+  return `No context window is known for ${model}: usage is shown without a maximum and the conversation is never compacted automatically. State it in the provider profile as options.models["${model}"].contextWindow.`;
+}
+
 export function providerTypes(): string[] {
   return createDefaultProviderDefinitions().map((definition) => definition.type);
 }
@@ -159,14 +166,15 @@ function providerRestartRequired(saved: IProviderProfile, active: IProviderProfi
     saved.type !== active.type ||
     saved.model !== active.model ||
     saved.baseURL !== active.baseURL ||
-    saved.apiKeyEnv !== active.apiKeyEnv
+    saved.apiKeyEnv !== active.apiKeyEnv ||
+    JSON.stringify(saved.options) !== JSON.stringify(active.options)
   );
 }
 
 export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
   const { wiki, goals, cases, delivery, ideas, spaces, sideChats, layout, browser } = options;
   const { notificationAddress, notifications } = options;
-  const { active, managed = false } = options.providerAuthority ?? {};
+  const { active, managed = false, contextWindow } = options.providerAuthority ?? {};
   const activeProvider =
     active === undefined ? undefined : { type: active.type, model: active.model };
   /** A space as the page shows it: its pinned pages that still exist, and the opening they make. */
@@ -592,6 +600,9 @@ export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
       return ok({
         ...(provider !== undefined && { provider }),
         ...(activeProvider !== undefined && { activeProvider }),
+        ...(contextWindow !== undefined && { contextWindow }),
+        ...(active !== undefined &&
+          contextWindow === undefined && { contextWindowNote: unknownWindowNote(active.model) }),
         providerManaged: managed,
         providerRestartRequired:
           !managed &&
@@ -621,11 +632,14 @@ export function createPersonalApi(options: IPersonalApiOptions): TPersonalApi {
         throw new BadRequest('baseURL must be a URL');
       if (apiKeyEnv !== undefined && !ENV_NAME.test(apiKeyEnv))
         throw new BadRequest('apiKeyEnv must be an environment variable name');
+      // The form does not edit the operator's stated model facts; saving a profile keeps them.
+      const stated = loadConfig(options.stateDir).provider?.options;
       const provider: IProviderProfile = {
         type,
         model: text(body, 'model')!,
         ...(baseURL !== undefined && { baseURL }),
         ...(apiKeyEnv !== undefined && { apiKeyEnv }),
+        ...(stated !== undefined && { options: stated }),
       };
       try {
         // Built once so a profile that cannot work is refused now, not at the next start.

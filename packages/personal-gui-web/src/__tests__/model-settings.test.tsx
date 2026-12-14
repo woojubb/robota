@@ -60,6 +60,18 @@ describe('Personal Agent model settings', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it('says when no context window is known for the model in use', async () => {
+    mountSettings({
+      ...sharedSettings,
+      providerTypes: ['openai'],
+      activeProvider: { type: 'openai', model: 'gateway-model' },
+      contextWindowNote:
+        'No context window is known for gateway-model: state it in options.models.',
+    });
+    const region = within(await screen.findByRole('region', { name: 'Model' }));
+    expect(region.getByText(/No context window is known for gateway-model/u)).toBeTruthy();
+  });
+
   it('shows pending standalone settings and clears provider-specific fields when the provider changes', async () => {
     const save = mountSettings({
       ...sharedSettings,

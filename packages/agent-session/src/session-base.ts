@@ -189,7 +189,6 @@ export abstract class SessionBase {
 
   protected setActiveModel(model: string): void {
     this.model = model;
-    this.contextTracker.setModel(model);
     this.compactionOrchestrator.setModel(model);
   }
 

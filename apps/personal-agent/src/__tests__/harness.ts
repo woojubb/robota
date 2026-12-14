@@ -91,6 +91,8 @@ export async function startHarness(
     server?: import('../local-mode.js').IServerExposure;
     guiPort?: number;
     providerManaged?: boolean;
+    /** The window the serving provider states for the model, when it states one. */
+    contextWindow?: number;
     /** The clock delivery reads the local day and time from. */
     deliveryClock?: () => Date;
     /** Whether the agent's own browser can run, instead of looking for a Chromium on this machine. */
@@ -126,7 +128,11 @@ export async function startHarness(
   const capabilities = createPersonalCapabilities({
     stateDir,
     environment,
-    providerAuthority: { managed: options.providerManaged ?? false, active: profile },
+    providerAuthority: {
+      managed: options.providerManaged ?? false,
+      active: profile,
+      ...(options.contextWindow !== undefined && { contextWindow: options.contextWindow }),
+    },
     // Goals run when a test asks, never on a timer.
     goalTickMs: 0,
     // So does the digest.

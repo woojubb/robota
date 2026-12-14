@@ -440,7 +440,10 @@ docker compose -f docker/personal-agent/compose.yaml logs   # the URL, access co
 
 The container takes its model from the `PERSONAL_AGENT_PROVIDER`, `PERSONAL_AGENT_MODEL`,
 `PERSONAL_AGENT_BASE_URL` and `PERSONAL_AGENT_API_KEY_ENV` variables at every start, which replaces a
-model chosen in Settings before it takes effect: change the variables instead. Local mode
+model chosen in Settings before it takes effect: change the variables instead.
+`PERSONAL_AGENT_CONTEXT_WINDOW` states the model's context window in tokens for a model no provider
+table lists, such as one reached through a gateway; without a known window, usage shows no maximum
+and the conversation is never compacted automatically. Local mode
 serves only loopback, so this Compose bundle shares the host's network (Linux). The state lives in
 the `personal-agent-state` volume. `docker/personal-agent/smoke.sh` checks a built image against a
 fixture model.
