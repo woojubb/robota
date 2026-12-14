@@ -64,6 +64,9 @@ import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 import type { IWorkspaceProjectAuthority } from '@robota-sdk/agent-framework';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
+// A crashed write's temp owner: never this worker's pid, which the store sweep treats as its own.
+const OTHER_PID = process.pid + 1;
+
 const CANARY = 'CANARY-9d3f-sealed-by-secure-migrate';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const linux = process.platform === 'linux';
@@ -241,7 +244,7 @@ async function seedStateRoot(): Promise<void> {
   const sessions = runtime.layout.userPaths.sessions;
   new NodeSessionStore(sessions, { sealing: 'plain' }).save(record('user_saved', cwd));
   writeFileSync(join(sessions, 'user_corrupt.json'), `{"schemaVersion":1,"record":"${CANARY}`);
-  const crashed = join(sessions, 'user_saved.json.4242.tmp');
+  const crashed = join(sessions, `user_saved.json.${OTHER_PID}.tmp`);
   writeFileSync(crashed, CANARY);
   age(crashed, 10 * 60 * 1000);
   writeFileSync(

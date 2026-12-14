@@ -83,6 +83,9 @@ import type { IProcessIdentity } from '@robota-sdk/agent-core/node';
 import type { IPromptHistoryEntry } from '@robota-sdk/agent-interface/session';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
+// A crashed write's temp owner: never this worker's pid, which the store sweep treats as its own.
+const OTHER_PID = process.pid + 1;
+
 vi.mock('@robota-sdk/agent-keyring', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@robota-sdk/agent-keyring')>();
   return { ...actual, openArtifactKey: vi.fn(actual.openArtifactKey) };
@@ -305,8 +308,8 @@ async function seedEverything(): Promise<void> {
     updatedAt: '2026-11-01T00:00:00.000Z',
     messages: [],
   });
-  writeFileSync(join(sessions, 'user_saved.json.4242.tmp'), CANARY);
-  age(join(sessions, 'user_saved.json.4242.tmp'), 10 * 60 * 1000);
+  writeFileSync(join(sessions, `user_saved.json.${OTHER_PID}.tmp`), CANARY);
+  age(join(sessions, `user_saved.json.${OTHER_PID}.tmp`), 10 * 60 * 1000);
   const subagents = join(runtime.config.storage.logRoot, 'user_saved', 'subagents');
   mkdirSync(subagents, { recursive: true });
   writeFileSync(join(subagents, 'task_1.jsonl'), `{"note":"${CANARY}"}\n`);
@@ -951,7 +954,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     seedHistory();
     const sessions = runtime.layout.userPaths.sessions;
     mkdirSync(sessions, { recursive: true });
-    const temp = join(sessions, 'user_saved.json.4242.tmp');
+    const temp = join(sessions, `user_saved.json.${OTHER_PID}.tmp`);
     writeFileSync(temp, CANARY);
     age(temp, 10 * 60 * 1000);
     const handoff = join(runtime.layout.userRoot, 'handoff', 'device_1', 'h-1.json');
@@ -991,7 +994,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
       seedHistory();
       const left =
         kind === 'temp'
-          ? join(runtime.layout.userPaths.sessions, 'user_saved.json.4242.tmp')
+          ? join(runtime.layout.userPaths.sessions, `user_saved.json.${OTHER_PID}.tmp`)
           : join(runtime.layout.userRoot, 'handoff', 'device_1', 'h-1.json');
       mkdirSync(join(left, '..'), { recursive: true });
       writeFileSync(left, CANARY);
@@ -1102,7 +1105,7 @@ describe.skipIf(posixOnly)('secure migrate', () => {
     seedHistory();
     const sessions = runtime.layout.userPaths.sessions;
     mkdirSync(sessions, { recursive: true });
-    const temp = join(sessions, 'deleted_one.json.4242.tmp');
+    const temp = join(sessions, `deleted_one.json.${OTHER_PID}.tmp`);
     writeFileSync(temp, CANARY);
     age(temp, 10 * 60 * 1000);
     age(sessions, 10 * 60 * 1000);
