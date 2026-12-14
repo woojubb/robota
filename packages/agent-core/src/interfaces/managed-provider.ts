@@ -162,39 +162,49 @@ export type TManagedPreparation =
   | { readonly kind: 'ready'; readonly turn: IManagedPreparedTurn }
   | { readonly kind: 'refused'; readonly reason: 'connection-ended' | 'provider' };
 
+/**
+ * How a provider continues a conversation across turns. `release` ends one connection and is
+ * called at most once for each connection id the host opened; a provider frees what it holds for it.
+ */
+export type TManagedContinuation =
+  /** Only a fresh conversation runs. */
+  | { readonly mode: 'fresh' }
+  /** A later turn continues on state this provider holds live under the host's binding. */
+  | { readonly mode: 'live'; release(connectionId: string): void }
+  /** Live, and also continuable from a host-verified position after the live state is gone. */
+  | {
+      readonly mode: 'restartable';
+      release(connectionId: string): void;
+      /**
+       * Identify the native prefix matching this newly committed host binding. Called only after the
+       * host's conversation save is acknowledged; undefined when the provider cannot prove one.
+       */
+      position(committed: IManagedConnectionBinding): IManagedRestartPosition | undefined;
+      /** The host sealed the position captured for this binding. */
+      sealed(committed: IManagedConnectionBinding): void;
+    };
+
 /** A provider that owns its native run and submits each complete tool batch to the host. */
 export interface IManagedRunProvider extends IModelFactsPort {
   readonly kind: 'managed-run';
   readonly name: string;
   readonly version: string;
-  /** Opts in to continuing committed turns on one live process; without it only a fresh conversation runs. */
-  readonly continuation?: 'live-process';
+  readonly continuation: TManagedContinuation;
   /**
-   * Accepts a verified restart position with the caller-held binding. The adapter must verify that
-   * its runtime and private transcript can attach at that position before sending new input.
+   * Whether the native process never carries, observes or alters the host's separate helper
+   * requests (permission classification, naming): they run on an explicit model-step helper
+   * provider with its own credentials and context. When false `auto` mode stays refused.
    */
-  readonly restartFromCheckpoint?: true;
-  /**
-   * Optionally identify the native prefix matching this newly committed host binding. Called only
-   * after the host's conversation save is acknowledged. Omit a position the adapter cannot prove.
-   */
-  captureRestartPosition?(
-    committed: IManagedConnectionBinding,
-  ): IManagedRestartPosition | undefined;
-  /**
-   * Declares that the native process never carries, observes or alters the host's separate
-   * helper requests (permission classification, naming): they run on an explicit model-step
-   * helper provider with its own credentials and context. Without it `auto` mode stays refused.
-   */
-  readonly isolatesHelperRequests?: true;
+  readonly isolatesHelperRequests: boolean;
+  /** After the host's cancel, a run settles within this many milliseconds. */
+  readonly stopWithinMs: number;
   /**
    * Verify that this turn can run, attaching a verified restart position when one is given, and
    * change nothing a turn that is then refused or cancelled would have to undo. The turn's prompt
    * reaches the native process only through the returned turn's `run`.
    */
   prepare(input: IManagedTurnInput, signal: AbortSignal): Promise<TManagedPreparation>;
-  dispose?(): Promise<void>;
-  close?(): Promise<void>;
+  close(): Promise<void>;
 }
 
 /** The provider slot: a chat provider or a managed-run provider. */

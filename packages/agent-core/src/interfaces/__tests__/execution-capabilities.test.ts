@@ -49,16 +49,11 @@ describe('executionCapabilities', () => {
   });
 
   it.each([
-    ['a provider that never continues', undefined, undefined, 'none'],
-    ['a live process', 'live-process', undefined, 'live'],
-    ['a live process that restarts from a checkpoint', 'live-process', true, 'restartable'],
-  ] as const)('reads the continuation of %s as %s', (_label, continuation, restart, expected) => {
-    const answer = executionCapabilities(
-      managed({
-        ...(continuation === undefined ? {} : { continuation }),
-        ...(restart === undefined ? {} : { restartFromCheckpoint: restart }),
-      }),
-    );
+    ['a provider that never continues', 'fresh', 'none'],
+    ['a live process', 'live', 'live'],
+    ['a live process that restarts from a position', 'restartable', 'restartable'],
+  ] as const)('reads the continuation of %s as %s', (_label, mode, expected) => {
+    const answer = executionCapabilities(managed({ continuation: mode }));
     expect(answer).toEqual({
       modelRequests: false,
       requestOptions: false,
@@ -71,7 +66,7 @@ describe('executionCapabilities', () => {
   });
 
   it('is plain data that survives a JSON round trip and is recognised as such', () => {
-    const answer = executionCapabilities(managed({ continuation: 'live-process' }));
+    const answer = executionCapabilities(managed({ continuation: 'live' }));
     expect(isExecutionCapabilities(JSON.parse(JSON.stringify(answer)))).toBe(true);
     expect(isExecutionCapabilities({ ...answer, continuation: 'sometimes' })).toBe(false);
     expect(isExecutionCapabilities({ ...answer, compaction: 'yes' })).toBe(false);

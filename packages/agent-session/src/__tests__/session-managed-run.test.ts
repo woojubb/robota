@@ -10,6 +10,7 @@ import type {
   TManagedTurnEvent,
   TManagedTurnOutcome,
   IManagedTurnInput,
+  TManagedContinuation,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import {
@@ -49,7 +50,7 @@ function fixture(
       | 'helperProvider'
     >
   > = {},
-  continuation?: IManagedRunProvider['continuation'],
+  continuation?: TManagedContinuation['mode'],
   isolatesHelperRequests?: true,
 ) {
   const records: TExecutionJournalRecord[] = [];
@@ -63,7 +64,7 @@ function fixture(
       structuredClone(records.filter((record) => record.executionId === executionId)),
     ),
   };
-  const { provider } = createScriptedManagedProvider([run], {
+  const { provider, released } = createScriptedManagedProvider([run], {
     name: 'managed-fixture',
     version: 'fixture',
     continuation,
@@ -112,7 +113,7 @@ function fixture(
     ...options,
   });
   sessions.push(session);
-  return { session, provider, effect, journal, records };
+  return { session, provider, effect, journal, records, released };
 }
 
 describe('managed Session turn', () => {
@@ -122,7 +123,7 @@ describe('managed Session turn', () => {
         throw new Error('Native process must not run');
       },
       {},
-      'live-process',
+      'live',
     );
     await expect(
       f.session.runRecoverable('first', { executionJournal: f.journal }),
@@ -142,7 +143,7 @@ describe('managed Session turn', () => {
         return finalFrame(`live-final-${seen.length}`, `answer-${seen.length}`);
       },
       { checkpointHistory: () => {} },
-      'live-process',
+      'live',
     );
     expect(await f.session.runRecoverable('first', { executionJournal: f.journal })).toEqual({
       status: 'completed',
@@ -179,7 +180,7 @@ describe('managed Session turn', () => {
     const f = fixture(
       async () => finalFrame('live-answer', 'done'),
       { checkpointHistory: () => {} },
-      'live-process',
+      'live',
     );
     await f.session.runRecoverable('first', { executionJournal: f.journal });
     const restored = fixture(
@@ -187,14 +188,14 @@ describe('managed Session turn', () => {
         throw new Error('Native process must not run');
       },
       { checkpointHistory: () => {} },
-      'live-process',
+      'live',
     );
     restored.session.restoreConversation(f.session.getConversationSnapshot());
     await expect(
       restored.session.runRecoverable('second', { executionJournal: restored.journal }),
     ).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: expect.stringContaining('its native process is no longer running'),
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'provider-state-gone',
     });
     expect(restored.provider.prepare).not.toHaveBeenCalled();
   });
@@ -208,7 +209,7 @@ describe('managed Session turn', () => {
         return finalFrame('first-live-answer', 'done');
       },
       { checkpointHistory: () => {} },
-      'live-process',
+      'live',
     );
     await f.session.runRecoverable('first', { executionJournal: f.journal });
     await expect(
@@ -217,8 +218,8 @@ describe('managed Session turn', () => {
     await expect(
       f.session.runRecoverable('third', { executionJournal: f.journal }),
     ).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: expect.stringContaining('its last turn did not end in a state'),
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'turn-unattested',
     });
     expect(calls).toBe(2);
   });
@@ -673,7 +674,7 @@ describe('managed Session turn', () => {
           permissionHandler: handler,
           checkpointHistory: () => {},
         },
-        'live-process',
+        'live',
       );
       await f.session.runRecoverable('first', { executionJournal: f.journal });
       await f.session.runRecoverable('second', { executionJournal: f.journal });
@@ -704,9 +705,7 @@ describe('managed Session turn', () => {
 });
 
 describe('managed continuation binding', () => {
-  const live = (run: TManagedRunStep) =>
-    fixture(run, { checkpointHistory: () => {} }, 'live-process');
-  const ended = /its native process is no longer running/;
+  const live = (run: TManagedRunStep) => fixture(run, { checkpointHistory: () => {} }, 'live');
 
   it('refuses changes to bound tools before queuing them and continues with the original tools', async () => {
     const tool = (name: string) =>
@@ -753,7 +752,7 @@ describe('managed continuation binding', () => {
           if (f.session.getHistory().at(-1)?.content === 'answer-1') committed = true;
         },
       },
-      'live-process',
+      'live',
     );
     const read = f.journal.read.getMockImplementation()!;
     f.journal.read.mockImplementation(async (executionId) => {
@@ -859,10 +858,11 @@ describe('managed continuation binding', () => {
     let turn = 0;
     const f = live(async () => finalFrame(`invalid-final-${++turn}`, 'done'));
     await f.session.runRecoverable('first', { executionJournal: f.journal });
-    f.session.invalidateManagedContinuation();
+    f.session.endManagedContinuation('workspace-rewound');
     await expect(
       f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ message: ended });
+    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'workspace-rewound' });
+    expect(f.released).toHaveLength(1);
     expect(f.provider.prepare).toHaveBeenCalledOnce();
   });
 
@@ -870,15 +870,16 @@ describe('managed continuation binding', () => {
     let turn = 0;
     const f = live(async () => {
       turn += 1;
-      if (turn === 2) f.session.invalidateManagedContinuation();
+      if (turn === 2) f.session.endManagedContinuation('workspace-rewound');
       return finalFrame(`mid-final-${turn}`, `answer-${turn}`);
     });
     await f.session.runRecoverable('first', { executionJournal: f.journal });
     await f.session.runRecoverable('second', { executionJournal: f.journal });
     await expect(
       f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'workspace-rewound' });
     expect(turn).toBe(2);
+    expect(f.released).toHaveLength(1);
   });
 
   it('refuses a model change with the reason and the conversation continues', async () => {
@@ -903,7 +904,7 @@ describe('managed continuation binding', () => {
     let turn = 0;
     const f = live(async () => finalFrame(`swap-final-${++turn}`, 'done'));
     await f.session.runRecoverable('first', { executionJournal: f.journal });
-    const other = fixture(async () => finalFrame('other-final', 'other'), {}, 'live-process');
+    const other = fixture(async () => finalFrame('other-final', 'other'), {}, 'live');
     expect(() => f.session.swapProvider(other.provider, 'fixture-model')).toThrow(
       expect.objectContaining({ capability: 'reconfiguration' }),
     );
@@ -919,14 +920,12 @@ describe('managed continuation binding', () => {
     f.session.injectMessage('user', 'smuggled');
     await expect(
       f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({
-      message: expect.stringContaining('its history changed outside a turn'),
-    });
+    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'history-changed' });
     f.session.clearHistory();
     f.session.injectMessage('user', 'replacement');
     await expect(
       f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ message: ended });
+    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'provider-state-gone' });
     expect(f.provider.prepare).toHaveBeenCalledOnce();
   });
 });
@@ -940,7 +939,7 @@ describe('refusals before native input', () => {
         return finalFrame(`auto-compact-final-${seen.length}`, `answer-${seen.length}`);
       },
       { checkpointHistory: () => {}, contextMaxTokens: 600 },
-      'live-process',
+      'live',
     );
     await f.session.runRecoverable('first', { executionJournal: f.journal });
     await f.session.runRecoverable('long '.repeat(400), { executionJournal: f.journal });
@@ -957,7 +956,7 @@ describe('refusals before native input', () => {
   });
 
   it('builds the compaction tracker from the capability and refuses a numeric threshold', async () => {
-    const f = fixture(async () => finalFrame('t-final', 'done'), {}, 'live-process');
+    const f = fixture(async () => finalFrame('t-final', 'done'), {}, 'live');
     expect(f.session.getAutoCompactThreshold()).toBe(false);
     expect(() => f.session.setAutoCompactThreshold(0.5)).toThrow(
       expect.objectContaining({ capability: 'compaction' }),
@@ -986,7 +985,7 @@ describe('refusals before native input', () => {
         checkpointHistory: () => {},
         contextMaxTokens: 200_000,
       },
-      'live-process',
+      'live',
     );
     await f.session.runRecoverable('first', { executionJournal: f.journal });
     // The turn spent eleven requests; the context holds only the last one.
@@ -1013,7 +1012,7 @@ describe('refusals before native input', () => {
         return finalFrame(`auto-mode-final-${seen.length}`, `answer-${seen.length}`);
       },
       { checkpointHistory: () => {}, permissionClassifier: { classify: vi.fn() } as never },
-      'live-process',
+      'live',
     );
     await f.session.runRecoverable('first', { executionJournal: f.journal });
     expect(() => f.session.setPermissionMode('auto')).toThrow(MANAGED_AUTO_REFUSAL);
@@ -1164,7 +1163,7 @@ describe('rejected managed turn on a live process', () => {
         return first(input, host);
       },
       { checkpointHistory: () => {} },
-      'live-process',
+      'live',
     );
     return { f, seen };
   }
@@ -1209,8 +1208,8 @@ describe('rejected managed turn on a live process', () => {
     await expect(
       f.session.runRecoverable('second', { executionJournal: f.journal }),
     ).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: expect.stringMatching(/its last turn did not end in a state/),
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'turn-unattested',
     });
     expect(f.provider.prepare).toHaveBeenCalledTimes(1);
   });
@@ -1225,13 +1224,11 @@ describe('rejected managed turn on a live process', () => {
     ).rejects.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
     await expect(
       f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'turn-unattested' });
   });
 });
 
 describe('cancelled managed turn on a live process', () => {
-  const poisoned = /its last turn did not end in a state/;
-
   /** Runs one turn that waits for the person's cancel, then reports it as the provider chooses. */
   function cancellable(
     onCancel: (host: IManagedTurnHost) => Promise<TManagedTurnOutcome>,
@@ -1254,7 +1251,7 @@ describe('cancelled managed turn on a live process', () => {
         return onCancel(host);
       },
       { checkpointHistory: () => {} },
-      'live-process',
+      'live',
     );
     const cancelFirst = async (reason?: Error) => {
       const controller = reason ? new AbortController() : undefined;
@@ -1369,7 +1366,7 @@ describe('cancelled managed turn on a live process', () => {
         return { kind: 'interrupted', partial: { id: 'x', content: 'text' } };
       },
       { checkpointHistory: () => {} },
-      'live-process',
+      'live',
     );
     await expect(
       f.session.runRecoverable('first', { executionJournal: f.journal }),
@@ -1377,8 +1374,8 @@ describe('cancelled managed turn on a live process', () => {
     await expect(
       f.session.runRecoverable('second', { executionJournal: f.journal }),
     ).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: expect.stringMatching(poisoned),
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'turn-unattested',
     });
     expect(f.provider.prepare).toHaveBeenCalledTimes(1);
   });
@@ -1396,16 +1393,14 @@ describe('cancelled managed turn on a live process', () => {
     await expect(
       f.session.runRecoverable('second', { executionJournal: f.journal }),
     ).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: expect.stringMatching(poisoned),
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'turn-unattested',
     });
     expect(f.provider.prepare).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('the admission step of a live managed turn', () => {
-  const poisonedConversation = /its last turn did not end in a state/;
-
   function twoTurns(options: Parameters<typeof fixture>[1] = {}) {
     const seen: IManagedTurnInput[] = [];
     let turns = 0;
@@ -1415,7 +1410,7 @@ describe('the admission step of a live managed turn', () => {
         return finalFrame(`reply-${(turns += 1)}`, `answer ${turns}`);
       },
       { checkpointHistory: () => {}, ...options },
-      'live-process',
+      'live',
     );
     return { f, seen };
   }
@@ -1465,7 +1460,7 @@ describe('the admission step of a live managed turn', () => {
     // The ended connection cannot be continued, and nothing here can restart it.
     await expect(
       f.session.runRecoverable('third', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    ).rejects.toMatchObject({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'provider-state-gone' });
   });
 
   it('ends continuation when the user message cannot be saved after the admission began', async () => {
@@ -1485,10 +1480,107 @@ describe('the admission step of a live managed turn', () => {
     await expect(
       f.session.runRecoverable('third', { executionJournal: f.journal }),
     ).rejects.toMatchObject({
-      code: 'EXECUTION_RECOVERY_REQUIRED',
-      message: expect.stringMatching(poisonedConversation),
+      code: 'MANAGED_CONTINUATION_ENDED',
+      ended: 'turn-unattested',
     });
     // The provider prepared the second turn but its native loop never ran.
     expect(f.provider.prepare).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('releasing the provider connection', () => {
+  let turns = 0;
+  const settledLive = (
+    run: TManagedRunStep = async () => finalFrame(`reply-${++turns}`, 'answer'),
+  ) => fixture(run, { checkpointHistory: () => {} }, 'live');
+  const firstConnection = (f: ReturnType<typeof settledLive>) =>
+    vi.mocked(f.provider.prepare).mock.calls[0]![0].binding.connectionId;
+
+  it('keeps the connection while turns continue on it', async () => {
+    const f = settledLive();
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    expect(f.released).toEqual([]);
+  });
+
+  it('releases it once when the conversation is cleared', async () => {
+    const f = settledLive();
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    f.session.clearHistory();
+    f.session.clearHistory();
+    await f.session.shutdown();
+    expect(f.released).toEqual([firstConnection(f)]);
+  });
+
+  it('releases it once at shutdown', async () => {
+    const f = settledLive();
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    await f.session.shutdown();
+    await f.session.shutdown();
+    expect(f.released).toEqual([firstConnection(f)]);
+  });
+
+  it('releases it when the host ends it for a change it cannot observe', async () => {
+    const f = settledLive();
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    f.session.endManagedContinuation('workspace-rewound');
+    f.session.endManagedContinuation('workspace-rewound');
+    await f.session.shutdown();
+    expect(f.released).toEqual([firstConnection(f)]);
+  });
+
+  it('releases the connection of a begun turn that ended unattested, once', async () => {
+    const f = settledLive(async () => {
+      throw Object.assign(new Error('forbidden'), { status: 403 });
+    });
+    await expect(
+      f.session.runRecoverable('first', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({ code: 'AUTHENTICATION_ERROR' });
+    expect(f.released).toEqual([firstConnection(f)]);
+    await f.session.shutdown();
+    expect(f.released).toEqual([firstConnection(f)]);
+  });
+
+  it('releases the connection when the user message could not be saved after the turn began', async () => {
+    let failSave = false;
+    const f = fixture(
+      async () => finalFrame('reply-1', 'answer'),
+      {
+        checkpointHistory: () => {
+          if (failSave) throw new Error('disk full');
+        },
+      },
+      'live',
+    );
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    failSave = true;
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).rejects.toThrow('disk full');
+    expect(f.released).toEqual([firstConnection(f)]);
+    failSave = false;
+    f.session.checkpoint();
+    await expect(
+      f.session.runRecoverable('third', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({ ended: 'turn-unattested' });
+    expect(f.released).toHaveLength(1);
+  });
+
+  it('releases the connection a preparation reported as ended, and names why a live-only provider cannot go on', async () => {
+    const f = settledLive();
+    await f.session.runRecoverable('first', { executionJournal: f.journal });
+    vi.mocked(f.provider.prepare).mockImplementationOnce(async () => ({
+      kind: 'refused',
+      reason: 'connection-ended',
+    }));
+    await expect(
+      f.session.runRecoverable('second', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({ code: 'MANAGED_TURN_REFUSED', reason: 'connection-ended' });
+    expect(f.released).toEqual([firstConnection(f)]);
+    await expect(
+      f.session.runRecoverable('third', { executionJournal: f.journal }),
+    ).rejects.toMatchObject({ ended: 'provider-state-gone' });
+    await f.session.shutdown();
+    expect(f.released).toHaveLength(1);
   });
 });

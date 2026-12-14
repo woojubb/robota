@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { IManagedRunProvider, IToolSchema, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IManagedConnectionBinding,
+  IManagedRunProvider,
+  IToolSchema,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { ManagedContinuation } from '../managed-continuation.js';
 
 const provider = (): IManagedRunProvider =>
-  createScriptedManagedProvider([], { name: 'unit', continuation: 'live-process' }).provider;
+  createScriptedManagedProvider([], { name: 'unit', continuation: 'live' }).provider;
 
 const system: TUniversalMessage = {
   id: 'system',
@@ -26,7 +31,12 @@ const tool: IToolSchema = {
   parameters: { type: 'object', properties: {} },
 };
 
-function commit(live: ManagedContinuation, p: IManagedRunProvider, settled: string[]): void {
+function commit(
+  live: ManagedContinuation,
+  p: IManagedRunProvider,
+  settled: string[],
+  frameIds: string[] = [],
+): IManagedConnectionBinding | undefined {
   const fence = live.admit({
     sessionId: 'session',
     provider: p,
@@ -36,13 +46,13 @@ function commit(live: ManagedContinuation, p: IManagedRunProvider, settled: stri
     hasStore: true,
   });
   live.begin(p, fence);
-  live.commit(
+  return live.commit(
     fence,
     {
       executionId: 'execution',
       outcome: 'completed',
       messageId: 'reply',
-      frameIds: [],
+      frameIds,
       actionIds: settled,
     },
     { provider: p, model: 'm', history: [system, user], tools: [tool] },
@@ -84,10 +94,33 @@ describe('ManagedContinuation admission causes', () => {
     });
   });
 
-  it('does not turn a repeated settled action into a continuation', () => {
+  it.each([
+    ['settled action', ['a1', 'a1'], []],
+    ['frame identity', [], ['f1', 'f1']],
+  ])('does not turn a repeated %s into a continuation', (_label, actions, frames) => {
     const live = new ManagedContinuation();
-    const p = provider();
-    commit(live, p, ['a1', 'a1']);
-    expect(admit(live, { provider: p })).toThrow('its last turn did not end in a state');
+    const scripted = createScriptedManagedProvider([], { name: 'unit', continuation: 'live' });
+    const p = scripted.provider;
+    expect(commit(live, p, actions, frames)).toBeUndefined();
+    expect(admit(live, { provider: p })).toThrow(
+      expect.objectContaining({ code: 'MANAGED_CONTINUATION_ENDED', ended: 'turn-unattested' }),
+    );
+    // The turn began and was never committed: its connection is released once.
+    live.endUnattested();
+    live.endUnattested();
+    live.release();
+    expect(scripted.released).toHaveLength(1);
+  });
+
+  it('releases a committed connection once however its end is reported', () => {
+    const live = new ManagedContinuation();
+    const scripted = createScriptedManagedProvider([], { name: 'unit', continuation: 'live' });
+    const binding = commit(live, scripted.provider, ['a1']);
+    live.endUnattested();
+    expect(scripted.released).toEqual([]);
+    live.invalidate('workspace-rewound');
+    live.clear();
+    live.release();
+    expect(scripted.released).toEqual([binding?.connectionId]);
   });
 });
