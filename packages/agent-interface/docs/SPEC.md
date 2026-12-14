@@ -189,6 +189,9 @@ Not owned here:
   schedule with `agentInstruction` wakes the host session rather than spawning an agent, and
   the woken turn runs under that session's own permission configuration. Only `kind: 'agent'` — a
   separate agent — declares a policy. A dedicated test enforces this.
+- A delegated run reports its spend to its parent: an agent task's result carries, beside its token
+  triple, the run's calls folded by the model that answered. The member is plain JSON so it crosses a
+  process boundary unchanged, and it is absent when the run could not report its calls.
 - `IBackgroundTaskError` describes the shape of a failure that crossed a boundary; this subpath
   throws nothing and decides no recovery policy itself.
 - No runtime value is exported, only types. A contract's vocabulary or discriminator could be published

@@ -7,7 +7,7 @@ import type {
   ISubagentRunner,
   ISubagentSpawnRequest,
 } from '../types.js';
-import type { ITokenUsage } from '@robota-sdk/agent-core';
+import type { IModelCallTotals, ITokenUsage } from '@robota-sdk/agent-core';
 
 interface ITestDeferred {
   promise: Promise<ISubagentJobResult>;
@@ -161,6 +161,34 @@ describe('SubagentManager', () => {
 
     // Absent, not `undefined`-valued — the conditional spread mirrors `toBackgroundResult`.
     expect('usage' in result).toBe(false);
+  });
+
+  it('wait() carries the spend by model a runner reported through to its caller', async () => {
+    const spendByModel: IModelCallTotals[] = [
+      {
+        providerId: 'vendor',
+        modelId: 'child-model',
+        calls: 2,
+        usageUnknown: 0,
+        promptTokens: 120,
+        completionTokens: 45,
+        totalTokens: 165,
+        cost: { status: 'billed', amountMicroUsd: 800 },
+      },
+    ];
+    const runner: ISubagentRunner = {
+      start: (job) => ({
+        taskId: job.taskId,
+        result: Promise.resolve({ taskId: job.taskId, output: 'done', spendByModel }),
+        cancel: () => Promise.resolve(),
+        send: () => Promise.resolve(),
+      }),
+    };
+    const manager = new SubagentManager({ runner, now: () => '2026-04-30T00:00:00.000Z' });
+
+    const created = await manager.spawn(createSpawnRequest('Summarize the project'));
+
+    expect((await manager.wait(created.id)).spendByModel).toEqual(spendByModel);
   });
 
   it('moves a failed runner result to failed and stores the error', async () => {

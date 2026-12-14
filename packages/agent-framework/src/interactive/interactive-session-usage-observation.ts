@@ -1,7 +1,12 @@
-import { foldCallsByModel, randomId } from '@robota-sdk/agent-core';
+import { foldCallsByModel, foldCosts, randomId } from '@robota-sdk/agent-core';
 
 import type { IUsageSnapshot } from './types.js';
-import type { IHistoryEntry, ITokenUsage, TProviderCallObservation } from '@robota-sdk/agent-core';
+import type {
+  IHistoryEntry,
+  IModelCallTotals,
+  ITokenUsage,
+  TProviderCallObservation,
+} from '@robota-sdk/agent-core';
 import type {
   IUsageModelShare,
   IUsageObservation,
@@ -77,26 +82,51 @@ export function createUsageObservationEntry(input: {
 
 /**
  * The observation a finished child run (a subagent or background task) leaves in the parent
- * history, so the usage report attributes its tokens to it and not to the main thread. A child run
- * states tokens only: no model is in scope for it, so its cost is unknown and counts as one
- * unpriced part.
+ * history, so the usage report attributes its spend to it and not to the main thread. The run's
+ * calls folded by model give one share per model and the folded cost; a run that could not report
+ * them states tokens only, and its cost is one unpriced part.
  */
 export function createChildRunUsageEntry(
-  totals: ITokenUsage,
+  run: { usage?: ITokenUsage; spendByModel?: readonly IModelCallTotals[] },
   source: IUsageSource,
 ): IHistoryEntry<IUsageObservation> {
+  const spend = run.spendByModel;
+  const tokens =
+    run.usage ??
+    (spend === undefined
+      ? undefined
+      : {
+          promptTokens: spend.reduce((sum, model) => sum + model.promptTokens, 0),
+          completionTokens: spend.reduce((sum, model) => sum + model.completionTokens, 0),
+          totalTokens: spend.reduce((sum, model) => sum + model.totalTokens, 0),
+        });
   return createUsageObservationEntry({
     usageObservationId: `${source.scope}_${source.id ?? randomId()}`,
     source,
     outcome: 'success',
+    ...(spend !== undefined && {
+      modelShares: spend.map(
+        ({ providerId, modelId, promptTokens, completionTokens, totalTokens, cost }) => ({
+          providerId,
+          modelId,
+          promptTokens,
+          completionTokens,
+          totalTokens,
+          cost,
+        }),
+      ),
+    }),
     usage: {
       kind: 'exact',
       scope: 'turn',
-      totalTokens: totals.totalTokens,
-      promptTokens: totals.promptTokens,
-      completionTokens: totals.completionTokens,
+      totalTokens: tokens?.totalTokens ?? 0,
+      promptTokens: tokens?.promptTokens ?? 0,
+      completionTokens: tokens?.completionTokens ?? 0,
       contextUsedTokens: 0,
-      cost: { status: 'unknown', unpriced: 1 },
+      cost:
+        spend === undefined
+          ? { status: 'unknown', unpriced: 1 }
+          : foldCosts(spend.map((model) => model.cost)),
     },
   });
 }
