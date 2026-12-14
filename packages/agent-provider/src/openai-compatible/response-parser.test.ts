@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type OpenAI from 'openai';
+import { parseChatCompletionUsage } from './chat-completion-usage';
 import { OpenAICompatibleResponseParser } from './index';
 
 describe('OpenAICompatibleResponseParser', () => {
@@ -34,21 +35,14 @@ describe('OpenAICompatibleResponseParser', () => {
     expect(result.role).toBe('assistant');
     if (result.role !== 'assistant') throw new Error('Expected assistant message');
     expect(result.content).toBe('Visible answer');
-    expect(result).toHaveProperty('usage');
-    const withUsage = result as unknown as {
-      usage: { promptTokens: number; completionTokens: number; totalTokens: number };
-    };
-    expect(withUsage.usage).toEqual({
-      promptTokens: 3,
-      completionTokens: 4,
-      totalTokens: 7,
-    });
+    expect(result).not.toHaveProperty('usage');
     expect(result.metadata?.['finishReason']).toBe('stop');
-    expect(result.metadata?.['usageProvenance']).toBe('complete');
+    expect(result.metadata).not.toHaveProperty('usageProvenance');
   });
 
-  function completionWithUsage(usage: OpenAI.CompletionUsage): OpenAI.Chat.ChatCompletion {
-    return {
+  it('reads a response that reports usage without putting usage on the reply', () => {
+    const parser = new OpenAICompatibleResponseParser();
+    const result = parser.parseResponse({
       id: 'chatcmpl-cached',
       object: 'chat.completion',
       created: 1,
@@ -61,26 +55,49 @@ describe('OpenAICompatibleResponseParser', () => {
           logprobs: null,
         },
       ],
-      usage,
-    };
-  }
+      usage: { prompt_tokens: 1000, completion_tokens: 20, total_tokens: 1020 },
+    });
+    expect(result).not.toHaveProperty('usage');
+    expect(result.metadata).not.toHaveProperty('usageProvenance');
+  });
 
-  function usageOf(message: unknown): Record<string, number> | undefined {
-    return (message as { usage?: Record<string, number> } | null)?.usage;
-  }
-
-  it('surfaces prompt_tokens_details.cached_tokens as cacheReadTokens on the message usage', () => {
+  it('yields no frame for the final usage-only chunk', () => {
     const parser = new OpenAICompatibleResponseParser();
-    const result = parser.parseResponse(
-      completionWithUsage({
+    const result = parser.parseStreamingChunk({
+      id: 'chunk-usage',
+      object: 'chat.completion.chunk',
+      created: 1,
+      model: 'local-model',
+      choices: [],
+      usage: { prompt_tokens: 1000, completion_tokens: 20, total_tokens: 1020 },
+    });
+    expect(result).toBeNull();
+  });
+
+  it('puts no usage on a content chunk that also carries usage', () => {
+    const parser = new OpenAICompatibleResponseParser();
+    const result = parser.parseStreamingChunk({
+      id: 'chunk-usage',
+      object: 'chat.completion.chunk',
+      created: 1,
+      model: 'local-model',
+      choices: [{ index: 0, delta: { content: 'x' }, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+    });
+    expect(result).not.toHaveProperty('usage');
+  });
+});
+
+describe('parseChatCompletionUsage', () => {
+  it('states the counts exactly as the wire gave them, with the cached count when reported', () => {
+    expect(
+      parseChatCompletionUsage({
         prompt_tokens: 1000,
         completion_tokens: 20,
         total_tokens: 1020,
         prompt_tokens_details: { cached_tokens: 800 },
       }),
-    );
-
-    expect(usageOf(result)).toEqual({
+    ).toEqual({
       promptTokens: 1000,
       completionTokens: 20,
       totalTokens: 1020,
@@ -89,34 +106,25 @@ describe('OpenAICompatibleResponseParser', () => {
   });
 
   it('adds no cacheReadTokens when the usage carries no cached-token details', () => {
-    const parser = new OpenAICompatibleResponseParser();
-    const result = parser.parseResponse(
-      completionWithUsage({ prompt_tokens: 1000, completion_tokens: 20, total_tokens: 1020 }),
-    );
-
-    expect(usageOf(result)).toBeDefined();
-    expect(usageOf(result)).not.toHaveProperty('cacheReadTokens');
+    expect(
+      parseChatCompletionUsage({ prompt_tokens: 1000, completion_tokens: 20, total_tokens: 1020 }),
+    ).not.toHaveProperty('cacheReadTokens');
   });
 
-  it('surfaces cached tokens from the final streamed usage chunk', () => {
-    const parser = new OpenAICompatibleResponseParser();
-    const result = parser.parseStreamingChunk({
-      id: 'chunk-usage',
-      object: 'chat.completion.chunk',
-      created: 1,
-      model: 'local-model',
-      choices: [],
-      usage: {
-        prompt_tokens: 1000,
-        completion_tokens: 20,
-        total_tokens: 1020,
-        prompt_tokens_details: { cached_tokens: 800 },
-      },
-    });
-
-    expect(usageOf(result)).toMatchObject({ cacheReadTokens: 800 });
+  it('keeps a stated total that disagrees with its parts, and a missing total missing', () => {
+    expect(
+      parseChatCompletionUsage({ prompt_tokens: 2, completion_tokens: 3, total_tokens: 9 }),
+    ).toMatchObject({ totalTokens: 9 });
+    expect(
+      parseChatCompletionUsage({
+        prompt_tokens: 2,
+        completion_tokens: 3,
+      } as OpenAI.CompletionUsage),
+    ).not.toHaveProperty('totalTokens');
   });
+});
 
+describe('OpenAICompatibleResponseParser (reply text and tool calls)', () => {
   it('applies an injected provider-owned text tool-call projector to full responses', () => {
     const parser = new OpenAICompatibleResponseParser({
       toolCallTextProjector: {

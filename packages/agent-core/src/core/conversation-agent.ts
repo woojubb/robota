@@ -406,7 +406,14 @@ export class ConversationAgent
       return Promise.reject(error);
     }
     return this.sideCalls.track(
-      runSideCall(this.conversationId, chat, purpose, request, this.config.timeout),
+      runSideCall(
+        this.conversationId,
+        chat,
+        purpose,
+        request,
+        this.sideCalls.costs,
+        this.config.timeout,
+      ),
     );
   }
 

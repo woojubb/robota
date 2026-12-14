@@ -20,11 +20,6 @@ import { logger } from '@robota-sdk/agent-core';
 import type { IAssistantMessage } from '@robota-sdk/agent-core';
 import type { IAnthropicMessage } from '../types/api-types';
 
-/** Helper to cast parseResponse result to IAssistantMessage with usage for test assertions */
-type TAssistantWithUsage = IAssistantMessage & {
-  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
-};
-
 // Helper: build a minimal IAnthropicMessage
 function makeMessage(overrides: Partial<IAnthropicMessage> = {}): IAnthropicMessage {
   return {
@@ -57,29 +52,8 @@ describe('AnthropicResponseParser', () => {
       expect(result.timestamp).toBeInstanceOf(Date);
       expect(result.metadata?.model).toBe('claude-3-opus-20240229');
       expect(result.metadata?.finishReason).toBe('end_turn');
-      expect(result.metadata?.usageProvenance).toBe('complete');
-    });
-
-    it('should extract token usage', () => {
-      const msg = makeMessage({
-        usage: { input_tokens: 50, output_tokens: 100 },
-      });
-      const result = AnthropicResponseParser.parseResponse(msg) as TAssistantWithUsage;
-
-      expect(result.usage).toEqual({
-        promptTokens: 50,
-        completionTokens: 100,
-        totalTokens: 150,
-      });
-    });
-
-    it('should handle missing usage gracefully', () => {
-      const msg = makeMessage();
-      // Remove usage to test undefined path
-      (msg as unknown as Record<string, unknown>).usage = undefined;
-      const result = AnthropicResponseParser.parseResponse(msg) as TAssistantWithUsage;
-
-      expect(result.usage).toBeUndefined();
+      expect(result).not.toHaveProperty('usage');
+      expect(result.metadata).not.toHaveProperty('usageProvenance');
     });
 
     it('should parse tool_use blocks into toolCalls', () => {

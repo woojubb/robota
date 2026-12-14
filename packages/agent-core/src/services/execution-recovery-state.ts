@@ -102,6 +102,8 @@ function validateBatch(
     records.push(record);
     if ('callId' in record) {
       if (!nonempty(record.callId)) invalid('Missing provider call identity');
+      // A charge follows its own response, possibly after a newer call began: it settles nothing to recover.
+      if (record.kind === 'model-charge') continue;
       if (
         record.kind === 'model-request' ||
         record.kind === 'model-cache-hit' ||
@@ -190,6 +192,8 @@ function validateBatch(
         cachedCheckpoint = record.checkpoint;
         managedTools = record.tools;
         managedRoute = { providerId: record.providerId, modelId: record.modelId };
+      } else if (record.kind === 'model-charge') {
+        // The cost of the call's response; the saved response is what recovery restores.
       } else invalid('This model invocation has no recoverable tool response');
       continue;
     }

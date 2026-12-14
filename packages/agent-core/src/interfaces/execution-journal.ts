@@ -1,6 +1,7 @@
 import type { TUniversalMessage } from './messages';
 import type { IManagedToolReceipt, TManagedToolBatch } from './managed-provider';
 import type { IChatOptions } from './provider';
+import type { TProviderCallCost } from './provider-settlement';
 import type { IToolExecutionResult, TToolParameters } from './tool';
 import type { IToolSchema } from './tool-schema';
 import type { TToolSearchSetting } from './tool-search';
@@ -108,6 +109,8 @@ export type TExecutionJournalRecord = IJournalIdentity &
         checkpoint?: IExecutionRoundCheckpoint;
       })
     | (IJournalModelIdentity & { kind: 'model-response'; response: TUniversalMessage })
+    /** The call's final cost, once it is known: after its response, never refusable. */
+    | (IJournalModelIdentity & { kind: 'model-charge'; cost: TProviderCallCost })
     | (IJournalModelIdentity & {
         kind: 'managed-frame';
         response: TManagedToolBatch;

@@ -388,6 +388,7 @@ describe('journaled tool suspension', () => {
     expect(f.records.map((record) => record.kind)).toEqual([
       'model-request',
       'model-response',
+      'model-charge',
       'tool-intent',
       'tool-dispatch',
       'tool-wait',
@@ -563,6 +564,7 @@ describe('answering a tool wait in place', () => {
     expect(saved.records.map((record) => record.kind)).toEqual([
       'model-request',
       'model-response',
+      'model-charge',
       'tool-intent',
       'tool-dispatch',
       'tool-wait',
@@ -571,6 +573,7 @@ describe('answering a tool wait in place', () => {
       'tool-result',
       'model-request',
       'model-response',
+      'model-charge',
     ]);
     const wait = saved.records.find((record) => record.kind === 'tool-wait')!;
     const response = saved.records.find((record) => record.kind === 'tool-response')!;

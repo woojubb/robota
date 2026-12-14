@@ -2,11 +2,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  attestProviderBilledCost,
-  calculateModelCost,
-  registerModelPrices,
-} from '@robota-sdk/agent-core';
 import { summarizeUsageBySource } from '@robota-sdk/agent-session-analytics';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -22,7 +17,7 @@ import type {
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 
 /**
- * A provider that attests the charge its service debited: the streamed turn is charged `turnCharge`
+ * A provider that states the charge its service debited: the streamed turn is charged `turnCharge`
  * (none when undefined) and every other call 0.25.
  */
 function billedProvider(
@@ -44,15 +39,17 @@ function billedProvider(
         content,
         state: 'complete',
         timestamp: new Date(),
-        metadata: {
-          usageProvenance: 'complete',
-          model,
-          inputTokens: 2,
-          outputTokens: 3,
-          totalTokens: 5,
-        },
+        metadata: { model },
       };
-      return attestProviderBilledCost(reply, streamed ? (turnCharge ?? null) : 0.25);
+      const charge = streamed ? turnCharge : 0.25;
+      options?.onSettlement?.({
+        usage: { promptTokens: 2, completionTokens: 3, totalTokens: 5 },
+        cost:
+          charge === undefined
+            ? { status: 'unknown', reason: 'charge-unavailable' }
+            : { status: 'billed', amountMicroUsd: Math.round(charge * 1_000_000) },
+      });
+      return reply;
     },
     async generateResponse(): Promise<IRawProviderResponse> {
       return { content: '' };
@@ -65,11 +62,9 @@ function billedProvider(
 describe('InteractiveSession billed charges', () => {
   it.each([0.125, undefined])('records a streamed turn charged %s and its billed title once each', async (turnCharge) => {
     const model = 'billed-test-model';
-    registerModelPrices({ id: model, inputPerMillion: 2.5, outputPerMillion: 10 });
     const cwd = mkdtempSync(join(tmpdir(), 'robota-billed-charge-'));
     const requests = vi.fn();
     const provider = billedProvider(model, turnCharge, requests);
-    expect(calculateModelCost(model, 2, 3)).toBeGreaterThan(0);
     const enqueue = vi.fn<(batch: ILivePromptTraceBatch) => void>();
     const session = new InteractiveSession({
       host: createTestFrameworkHost(),

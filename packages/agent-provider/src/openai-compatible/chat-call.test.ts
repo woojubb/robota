@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { completeOpenAICompatibleChat, streamOpenAICompatibleChat } from './chat-call';
 
 import type { IOpenAICompatibleChatCall } from './chat-call';
-import type { IProviderNativeRawPayloadEvent, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IProviderCallStatement,
+  IProviderNativeRawPayloadEvent,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 const request = { model: 'm', messages: [{ role: 'user', content: 'hi' }] } as never;
@@ -74,17 +78,26 @@ describe('completeOpenAICompatibleChat', () => {
     ]);
   });
 
-  it('reads the request id from the response body', async () => {
+  it('states the request id from the response body, and the reply carries none', async () => {
+    const states: IProviderCallStatement[] = [];
     const create = vi.fn().mockResolvedValue({ ...completion, _request_id: 'req_body' });
-    const reply = await completeOpenAICompatibleChat(callWith(create));
-    expect(reply.metadata?.['providerRequestId']).toBe('req_body');
+    const reply = await completeOpenAICompatibleChat(
+      callWith(create, { chatOptions: { onSettlement: (s) => states.push(s) } }),
+    );
+    expect(states.map((s) => s.requestId)).toEqual(['req_body']);
+    expect(reply.metadata).not.toHaveProperty('providerRequestId');
   });
 
-  it('reads the request id from response metadata', async () => {
+  it('states the request id from response metadata', async () => {
+    const states: IProviderCallStatement[] = [];
     const call = Promise.resolve(completion) as Promise<unknown> & { withResponse: () => unknown };
     call.withResponse = async () => ({ data: completion, request_id: 'req_header' });
-    const reply = await completeOpenAICompatibleChat(callWith(vi.fn().mockReturnValue(call)));
-    expect(reply.metadata?.['providerRequestId']).toBe('req_header');
+    await completeOpenAICompatibleChat(
+      callWith(vi.fn().mockReturnValue(call), {
+        chatOptions: { onSettlement: (s) => states.push(s) },
+      }),
+    );
+    expect(states.map((s) => s.requestId)).toEqual(['req_header']);
   });
 
   it('streams and assembles when a text-delta callback is present, adding stream and usage options', async () => {
@@ -138,13 +151,44 @@ describe('streamOpenAICompatibleChat', () => {
     ]);
   });
 
-  it('puts the request id from response metadata on every frame', async () => {
+  it('states the request id from response metadata once, and no frame carries it', async () => {
+    const states: IProviderCallStatement[] = [];
     const call = Promise.resolve(frames([chunk('a')])) as Promise<unknown> & {
       withResponse: () => unknown;
     };
     call.withResponse = async () => ({ data: frames([chunk('a')]), request_id: 'req_stream' });
-    const out = await collect(streamOpenAICompatibleChat(callWith(vi.fn().mockReturnValue(call))));
-    expect(out[0]?.metadata?.['providerRequestId']).toBe('req_stream');
+    const out = await collect(
+      streamOpenAICompatibleChat(
+        callWith(vi.fn().mockReturnValue(call), {
+          chatOptions: { onSettlement: (s) => states.push(s) },
+        }),
+      ),
+    );
+    expect(states.map((s) => s.requestId)).toEqual(['req_stream']);
+    expect(out[0]?.metadata).not.toHaveProperty('providerRequestId');
+  });
+
+  it('yields no frame for a usage-only chunk and states its usage after the last frame', async () => {
+    const usageChunk = {
+      id: 'c1',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model: 'answering-model',
+      choices: [],
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+    };
+    const order: string[] = [];
+    const create = vi.fn().mockResolvedValue(frames([chunk('a', 'stop'), usageChunk]));
+    for await (const message of streamOpenAICompatibleChat(
+      callWith(create, {
+        streamUsage: true,
+        chatOptions: { onSettlement: (s) => order.push(`state:${s.usage?.totalTokens}`) },
+      }),
+    )) {
+      order.push(`frame:${message.content}`);
+      expect(message).not.toHaveProperty('usage');
+    }
+    expect(order).toEqual(['frame:a', 'state:3']);
   });
 
   it('ends at once when the signal aborts, even with a frame pending', async () => {

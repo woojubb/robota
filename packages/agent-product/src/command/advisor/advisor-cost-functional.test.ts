@@ -1,52 +1,48 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  calculateModelCost,
-  clearRegisteredModelPrices,
-  registerModelPrices,
-} from '@robota-sdk/agent-core';
 import { AdvisorController, createAdvisorTool } from '@robota-sdk/agent-framework';
 import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-framework/testing';
 
 import { createSessionCommandModule } from '../session/session-command-module.js';
 
-import type { IAIProvider } from '@robota-sdk/agent-core';
+import type { IAIProvider, IChatOptions } from '@robota-sdk/agent-core';
 
 const ADVISOR_MODEL = 'advisor-model';
 const MAIN_MODEL = 'main-model';
+// 3_000 prompt and 400 completion tokens at 5 and 25 USD per million.
+const ADVISOR_COST_MICRO_USD = 25_000;
+// 1_000 + 100 and 1_200 + 50 tokens at 1 and 5 USD per million.
+const MAIN_COST_MICRO_USD = [1_500, 1_450];
 
 function advisorProvider(): IAIProvider {
   return {
     name: 'advisor-vendor',
     version: 'test',
-    chat: vi.fn(async () => ({
-      id: 'advice',
-      role: 'assistant' as const,
-      content: 'Run the tests before declaring done.',
-      state: 'complete' as const,
-      timestamp: new Date(),
-      metadata: { inputTokens: 3_000, outputTokens: 400, usageProvenance: 'complete' },
-    })),
+    chat: vi.fn(async (_messages: unknown, options?: IChatOptions) => {
+      options?.onSettlement?.({
+        usage: { promptTokens: 3_000, completionTokens: 400, totalTokens: 3_400 },
+        cost: { status: 'estimated', amountMicroUsd: ADVISOR_COST_MICRO_USD },
+      });
+      return {
+        id: 'advice',
+        role: 'assistant' as const,
+        content: 'Run the tests before declaring done.',
+        state: 'complete' as const,
+        timestamp: new Date(),
+      };
+    }),
   } as unknown as IAIProvider;
 }
 
 describe('advisor usage in a real session', () => {
   let harness: ScriptedSessionHarness | undefined;
 
-  beforeEach(() => {
-    registerModelPrices(
-      { id: ADVISOR_MODEL, inputPerMillion: 5, outputPerMillion: 25 },
-      { id: MAIN_MODEL, inputPerMillion: 1, outputPerMillion: 5 },
-    );
-  });
-
   afterEach(async () => {
-    clearRegisteredModelPrices();
     await harness?.dispose();
     harness = undefined;
   });
 
-  it('/cost totals the turn and the advisor call, pricing the advisor on its model, and both persist', async () => {
+  it('/cost totals the turn and the advisor call, with the cost the advisor stated, and both persist', async () => {
     const controller = new AdvisorController({
       spec: { profile: 'strong' },
       resolveTarget: () => ({
@@ -60,9 +56,22 @@ describe('advisor usage in a real session', () => {
       turns: [
         {
           toolCalls: [{ name: 'Advisor', args: { question: 'done?' } }],
-          usage: { inputTokens: 1_000, outputTokens: 100, provenance: 'complete' },
+          usage: {
+            inputTokens: 1_000,
+            outputTokens: 100,
+            provenance: 'complete',
+            cost: { status: 'estimated', amountMicroUsd: MAIN_COST_MICRO_USD[0]! },
+          },
         },
-        { text: 'All done.', usage: { inputTokens: 1_200, outputTokens: 50, provenance: 'complete' } },
+        {
+          text: 'All done.',
+          usage: {
+            inputTokens: 1_200,
+            outputTokens: 50,
+            provenance: 'complete',
+            cost: { status: 'estimated', amountMicroUsd: MAIN_COST_MICRO_USD[1]! },
+          },
+        },
       ],
       model: MAIN_MODEL,
       persistence: true,
@@ -74,7 +83,7 @@ describe('advisor usage in a real session', () => {
     const result = await harness.command('cost');
     const data = result?.data as Record<string, number | string[] | undefined>;
 
-    const advisorCost = calculateModelCost(ADVISOR_MODEL, 3_000, 400)!;
+    const advisorCost = ADVISOR_COST_MICRO_USD / 1_000_000;
     const persisted = harness.sessionRecord()?.history ?? [];
     const summaries = persisted
       .filter((entry) => entry.type === 'usage-summary')
@@ -87,7 +96,7 @@ describe('advisor usage in a real session', () => {
     expect(summaries).toHaveLength(2);
     expect(data.inputTokens).toBe(turn!.promptTokens + 3_000);
     expect(data.outputTokens).toBe(turn!.completionTokens + 400);
-    const mainCost = calculateModelCost(MAIN_MODEL, 2_200, 150)!;
+    const mainCost = (MAIN_COST_MICRO_USD[0]! + MAIN_COST_MICRO_USD[1]!) / 1_000_000;
     expect(data.estimatedCostUsd).toBeCloseTo(advisorCost + mainCost, 12);
     expect(result?.message).toContain(`Advisor (${ADVISOR_MODEL})`);
     expect(result?.message).toContain('mixed');

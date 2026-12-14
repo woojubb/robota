@@ -1,7 +1,5 @@
 import { logger, randomId } from '@robota-sdk/agent-core';
 
-import { countAnthropicUsage } from '../usage';
-
 import type { IAnthropicMessage } from '../types/api-types';
 import type Anthropic from '@anthropic-ai/sdk';
 import type { TUniversalMessage } from '@robota-sdk/agent-core';
@@ -36,22 +34,6 @@ export class AnthropicResponseParser {
           },
         }));
 
-      // Calculate token usage
-      const counts = response.usage ? countAnthropicUsage(response.usage) : undefined;
-      const usage = counts
-        ? {
-            promptTokens: counts.inputTokens,
-            completionTokens: counts.outputTokens,
-            totalTokens: counts.inputTokens + counts.outputTokens,
-            ...(counts.cacheReadTokens !== undefined && {
-              cacheReadTokens: counts.cacheReadTokens,
-            }),
-            ...(counts.cacheWriteTokens !== undefined && {
-              cacheWriteTokens: counts.cacheWriteTokens,
-            }),
-          }
-        : undefined;
-
       const result: TUniversalMessage = {
         id: randomId(),
         state: 'complete' as const,
@@ -59,11 +41,9 @@ export class AnthropicResponseParser {
         content: toolCalls.length > 0 ? null : content,
         timestamp: new Date(),
         ...(toolCalls.length > 0 && { toolCalls }),
-        ...(usage && { usage }),
         metadata: {
           model: response.model,
           finishReason: response.stop_reason || 'unknown',
-          ...(response.usage && { usageProvenance: 'complete' }),
         },
       };
 

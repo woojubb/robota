@@ -26,15 +26,13 @@ const turn: ParticipantTurn = {
   context: { baseRevision: 0, messages: [] },
 };
 
+/** A provider that states complete usage through the settlement port, as a real adapter does. */
 function attested(turns: readonly TScriptedTurn[]): IAIProvider {
-  const scripted = createScriptedProvider(turns);
-  return {
-    ...scripted.provider,
-    chat: async (messages, options) => {
-      const reply = await scripted.provider.chat(messages, options);
-      return { ...reply, metadata: { ...reply.metadata, usageProvenance: 'complete' } };
-    },
-  };
+  return createScriptedProvider(turns.map(withStatedUsage)).provider;
+}
+
+function withStatedUsage(turn: TScriptedTurn): TScriptedTurn {
+  return { ...turn, usage: turn.usage ?? { inputTokens: 12, outputTokens: 3 } };
 }
 
 /** A durable journal that lets a test act the moment an entry is written. */

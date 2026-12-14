@@ -244,7 +244,6 @@ describe('Gemma Chat Completions characterization', () => {
           "gemmaReasoningFiltered": true,
           "rawToolCallText": "<|tool_call>call:DeclaredTool{prompt:<|"|>go<|"|>,background:true}<tool_call|>",
           "toolCallTextProjected": true,
-          "usageProvenance": "complete",
         },
         "role": "assistant",
         "state": "complete",
@@ -258,11 +257,6 @@ describe('Gemma Chat Completions characterization', () => {
             "type": "function",
           },
         ],
-        "usage": {
-          "completionTokens": 5,
-          "promptTokens": 3,
-          "totalTokens": 8,
-        },
       }
     `);
   });

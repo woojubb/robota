@@ -22,14 +22,17 @@ import { registerAnthropicModelPrices } from './model-prices.js';
 import { ANTHROPIC_TABLES } from './models.js';
 import { buildOutputConfig } from './output-schema.js';
 import { anthropicProviderCapabilities } from './provider-capabilities';
-import { awaitWithProviderRequestId, withProviderRequestId } from './provider-request-id';
+import { awaitWithRequestId } from './provider-request-id';
 import {
   anthropicRequestOptions,
   streamAndAssemble,
   toUniversalStreamChunks,
 } from './streaming-handler';
 
+import { AnthropicUsageTracker } from './usage';
+
 import type { IAnthropicProviderOptions } from './types';
+import type { IAnthropicCallEvidence } from './streaming-handler';
 import type {
   IProviderCapabilityTable,
   IProviderCapabilities,
@@ -185,7 +188,7 @@ export class AnthropicProvider extends AbstractAIProvider {
     // When no onTextDelta callback is available, use a no-op to silently assemble the response.
     const textDeltaCb = resolvedOptions.onTextDelta ?? this.onTextDelta ?? (() => {});
     try {
-      const response = await streamAndAssemble(
+      const { message, evidence } = await streamAndAssemble(
         this.client,
         baseParams,
         textDeltaCb,
@@ -195,7 +198,8 @@ export class AnthropicProvider extends AbstractAIProvider {
         this.traceRequestHeaders(resolvedOptions),
       );
       this.publishModelEffortOutcome(resolvedOptions);
-      return response;
+      this.stateCall(resolvedOptions, evidence);
+      return message;
     } catch (error) {
       rethrowAnthropicError(error);
     }
@@ -278,25 +282,27 @@ export class AnthropicProvider extends AbstractAIProvider {
       payload: requestParams,
     });
     let stream: AsyncIterable<Anthropic.MessageStreamEvent>;
-    let providerRequestId: string | undefined;
+    let requestId: string | undefined;
     try {
       const requestOptions = anthropicRequestOptions(
         resolvedOptions.signal,
         this.traceRequestHeaders(resolvedOptions),
       );
-      const awaited = await awaitWithProviderRequestId(
+      const awaited = await awaitWithRequestId(
         requestOptions
           ? this.client.messages.create(requestParams, requestOptions)
           : this.client.messages.create(requestParams),
       );
       stream = awaited.data;
-      providerRequestId = awaited.providerRequestId;
+      requestId = awaited.requestId;
     } catch (streamError) {
       rethrowAnthropicError(streamError);
     }
 
+    const tracker = new AnthropicUsageTracker();
     let sequence = 0;
     for await (const chunk of withAnthropicStreamErrors(stream)) {
+      tracker.observe(chunk);
       resolvedOptions.onProviderNativeRawPayload?.({
         provider: 'anthropic',
         apiSurface: 'anthropic-messages',
@@ -306,10 +312,23 @@ export class AnthropicProvider extends AbstractAIProvider {
       });
       sequence++;
       for (const universalChunk of toUniversalStreamChunks(chunk)) {
-        yield withProviderRequestId(universalChunk, providerRequestId);
+        yield universalChunk;
       }
     }
     this.publishModelEffortOutcome(resolvedOptions);
+    this.stateCall(resolvedOptions, {
+      usage: tracker.stated(resolvedOptions.signal?.aborted === true),
+      requestId,
+    });
+  }
+
+  /** State the answered call once: the endpoint's own counts and request ID, and the cost they imply. */
+  private stateCall(options: IChatOptions, evidence: IAnthropicCallEvidence): void {
+    options.onSettlement?.({
+      ...(evidence.usage !== undefined && { usage: evidence.usage }),
+      cost: this.estimatedCost(options.model, evidence.usage),
+      ...(evidence.requestId !== undefined && { requestId: evidence.requestId }),
+    });
   }
 
   /** What THIS vendor's models can do, per model. */

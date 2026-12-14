@@ -2,6 +2,7 @@ import { EXECUTION_EVENTS } from './execution-constants';
 import { buildFinalResult } from './execution-failure';
 import { forceSummaryCall } from './execution-forced-summary';
 import { executeRound } from './execution-round';
+import { ProviderCallJoin } from './provider-call-join';
 import { EmptyCompletionError } from '../utils/errors';
 import {
   type IResolvedProviderInfo,
@@ -52,10 +53,48 @@ export interface IExecutionRoundDeps {
 }
 
 /**
- * Run the execution round loop and (if needed) force a summary call at the end.
- * Mutates roundState.
+ * Run the execution round loop and (if needed) force a summary call at the end, then wait for the
+ * cost of every call the run made to be final. Mutates roundState.
  */
 export async function runExecutionLoop(
+  conversationStore: ConversationStore,
+  conversationId: string,
+  executionId: string,
+  fullContext: IExecutionContext,
+  config: IAgentConfig,
+  resolved: IResolvedProviderInfo,
+  roundState: IExecutionRoundState,
+  signal: AbortSignal | undefined,
+  deps: IExecutionRoundDeps,
+  skipRounds = false,
+): Promise<void> {
+  const providerCalls = new ProviderCallJoin();
+  let failed = false;
+  try {
+    await runRounds(
+      conversationStore,
+      conversationId,
+      executionId,
+      { ...fullContext, providerCalls },
+      config,
+      resolved,
+      roundState,
+      signal,
+      deps,
+      skipRounds,
+    );
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    // A failure of the run itself is not replaced by one from recording a late charge.
+    await providerCalls.wait().catch((error: unknown) => {
+      if (!failed) throw error;
+    });
+  }
+}
+
+async function runRounds(
   conversationStore: ConversationStore,
   conversationId: string,
   executionId: string,

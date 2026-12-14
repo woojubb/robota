@@ -1,6 +1,6 @@
 import { trace } from '@opentelemetry/api';
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
-import { AbstractTool, ConversationAgent, attestProviderBilledCost } from '@robota-sdk/agent-core';
+import { AbstractTool, ConversationAgent } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -53,21 +53,21 @@ async function tracedRun(mode: TOtelProjectionMode, options: { fail?: boolean; i
   const tracing = createOtelTracing({ tracer, mode, ...(options.ids === false ? {} : { idGenerator }) });
   const tool = new LookupTool(options.fail);
   const scripted = createScriptedProvider([
-    { toolCalls: [{ name: 'lookup', args: {} }], usage: { inputTokens: 12, outputTokens: 3 } },
+    {
+      toolCalls: [{ name: 'lookup', args: {} }],
+      usage: {
+        inputTokens: 12,
+        outputTokens: 3,
+        ...(options.billedCostUsd !== undefined && {
+          cost: { status: 'billed' as const, amountMicroUsd: Math.round(options.billedCostUsd * 1_000_000) },
+        }),
+      },
+    },
     { text: 'done' },
   ]);
-  // The scripted double neither carries trace context nor attests usage; this one does both, so the
-  // sent `traceparent` and the token counts are observable.
-  const chat = scripted.provider.chat.bind(scripted.provider);
-  const aiProvider = Object.assign(scripted.provider, {
-    canPropagateTraceContext: () => true,
-    chat: async (...args: Parameters<typeof chat>) => {
-      const message = await chat(...args);
-      if (message.metadata?.['inputTokens'] === undefined) return message;
-      const settled = { ...message, metadata: { ...message.metadata, usageProvenance: 'complete' } };
-      return options.billedCostUsd === undefined ? settled : attestProviderBilledCost(settled, options.billedCostUsd);
-    },
-  });
+  // The scripted double does not carry trace context; this one does, so the sent `traceparent` is
+  // observable beside the usage and charge it states through the settlement port.
+  const aiProvider = Object.assign(scripted.provider, { canPropagateTraceContext: () => true });
   const agent = new ConversationAgent({
     name: 'traced',
     aiProviders: [aiProvider],

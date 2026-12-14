@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { forceSummaryCall } from './execution-forced-summary.js';
 import { PROVIDER_CALL_EVENTS } from '../event-service/span-events.js';
 
+import type { IChatOptions } from '../interfaces/provider';
+
 describe('forced-summary provider lifecycle', () => {
   it('carries final provider-reported usage separately from its content', async () => {
     const events: Array<{ name: string; data: Record<string, unknown> }> = [];
@@ -11,18 +13,19 @@ describe('forced-summary provider lifecycle', () => {
       { getMessages: () => [], addAssistantMessage } as never,
       {
         provider: {
-          chat: async () => ({
-            role: 'assistant',
-            content: 'private summary',
-            metadata: { usageProvenance: 'complete' },
-            usage: {
-              promptTokens: 20,
-              completionTokens: 5,
-              totalTokens: 25,
-              cacheReadTokens: 10,
-              cacheWriteTokens: 4,
-            },
-          }),
+          chat: async (_messages: unknown, options: IChatOptions) => {
+            options.onSettlement?.({
+              usage: {
+                promptTokens: 20,
+                completionTokens: 5,
+                totalTokens: 25,
+                cacheReadTokens: 10,
+                cacheWriteTokens: 4,
+              },
+              cost: { status: 'unknown', reason: 'no-rate' },
+            });
+            return { role: 'assistant', content: 'private summary' };
+          },
         },
         currentInfo: { provider: 'anthropic' },
         aiProviderInfo: { model: 'claude-sonnet-4-6' },
@@ -57,17 +60,19 @@ describe('forced-summary provider lifecycle', () => {
     );
     expect(JSON.stringify(completion)).not.toContain('private summary');
   });
-  it('carries an adapter-attested providerRequestId for the forced-summary call', async () => {
+  it('carries the request ID the adapter stated for the forced-summary call', async () => {
     const events: Array<{ name: string; data: Record<string, unknown> }> = [];
     await forceSummaryCall(
       { getMessages: () => [], addAssistantMessage: vi.fn() } as never,
       {
         provider: {
-          chat: async () => ({
-            role: 'assistant',
-            content: 'private summary',
-            metadata: { providerRequestId: 'req_forced_1' },
-          }),
+          chat: async (_messages: unknown, options: IChatOptions) => {
+            options.onSettlement?.({
+              cost: { status: 'unknown', reason: 'no-rate' },
+              requestId: 'req_forced_1',
+            });
+            return { role: 'assistant', content: 'private summary' };
+          },
         },
         currentInfo: { provider: 'anthropic' },
         aiProviderInfo: { model: 'claude-sonnet-4-6' },
@@ -194,8 +199,8 @@ describe('forced-summary provider lifecycle', () => {
       expect(completions[0]!.data).toMatchObject({
         disposition: 'invoked',
         usage: { provenance: 'absent' },
-        // A call that did not succeed states no cost; one that did has no price registered here.
-        cost: { status: 'unknown', reason: outcome === 'success' ? 'no-rate' : 'not-reported' },
+        // A call that did not succeed states no cost, and an adapter that stated nothing reported none.
+        cost: { status: 'unknown', reason: 'not-reported' },
         providerId: 'private-provider',
         modelId: 'private-model',
       });

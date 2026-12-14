@@ -70,15 +70,15 @@ export const VERCEL_AI_GATEWAY_GENERATION_CHARGE: IOpenAICompatibleCharge = {
         }
         stated = next;
       },
-      async settle(reply) {
-        const usage = reply.usage;
+      settle(facts) {
+        const usage = facts.usage;
         if (
           !valid ||
           id === undefined ||
           stated === undefined ||
-          reply.aborted ||
+          facts.aborted ||
           call.signal?.aborted ||
-          reply.model !== model ||
+          facts.model !== model ||
           usage.provenance !== 'complete' ||
           usage.promptTokens !== stated.prompt ||
           usage.completionTokens !== stated.completion ||

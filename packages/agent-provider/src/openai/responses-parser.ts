@@ -26,8 +26,8 @@ import type {
 import type { IOpenAIWebSearchUsage } from './responses-web-search';
 import type {
   IAssistantMessage,
+  IProviderCallStatement,
   IToolCall,
-  ITokenUsageWithPromptCache,
   TTextDeltaCallback,
   TThinkingDeltaCallback,
   TUniversalMessage,
@@ -36,9 +36,8 @@ import type {
 /** Between two summary parts of a reasoning stream: a blank line, so each part reads as a paragraph. */
 const THOUGHT_PART_SEPARATOR = '\n\n';
 
-/** Message usage; `totalTokens` is absent when the response omitted `total_tokens`. */
-type TResponsesMessageUsage = Omit<ITokenUsageWithPromptCache, 'totalTokens'> &
-  Partial<Pick<ITokenUsageWithPromptCache, 'totalTokens'>>;
+/** The counts a call's statement carries, exactly as the wire gave them. */
+type TResponsesStatementUsage = NonNullable<IProviderCallStatement['usage']>;
 
 /** What the request that produced the response carried, which decides what its metadata may claim. */
 interface IOpenAIResponsesParseOptions {
@@ -52,6 +51,11 @@ interface IOpenAIResponsesStreamAssemblyOptions extends IOpenAIResponsesParseOpt
   onTextDelta?: TTextDeltaCallback;
   onThinkingDelta?: TThinkingDeltaCallback;
   signal?: AbortSignal;
+  /**
+   * Called once when the stream has ended with what it showed of usage and the model the terminal
+   * event named: its counts, flagged incomplete when the stream ended before that event.
+   */
+  onUsage?: (usage: TResponsesStatementUsage | undefined, model: string | undefined) => void;
 }
 
 interface IOpenAIResponsesReasoningMetadata {
@@ -115,16 +119,23 @@ export async function assembleOpenAIResponsesStream(
   }
 
   if (state.completedResponse !== undefined) {
-    return buildMessageFromCompletedResponse(state, options);
+    const message = buildMessageFromCompletedResponse(state, options);
+    options.onUsage?.(
+      readResponsesWireUsage(state.completedResponse.usage),
+      state.completedResponse.model,
+    );
+    return message;
   }
 
-  return buildAssistantMessage({
+  const message = buildAssistantMessage({
     content: state.textParts.join(''),
     toolCalls: state.toolCalls,
     reasoning: state.reasoning,
     hostedWebSearch: options.hostedWebSearch === true,
     webSearch: state.webSearch,
   });
+  options.onUsage?.({ incomplete: true }, undefined);
+  return message;
 }
 
 function applyStreamEvent(
@@ -259,24 +270,13 @@ function buildAssistantMessage(input: {
     state: 'complete',
     timestamp: new Date(),
     ...(input.toolCalls.length > 0 && { toolCalls: input.toolCalls }),
-    ...(input.response?.usage !== undefined && { usage: mapUsage(input.response.usage) }),
-    metadata: {
-      ...buildMetadata(
-        input.response,
-        input.reasoning,
-        input.hostedWebSearch,
-        input.webSearch,
-        input.replayScope,
-      ),
-      ...(input.response?.usage !== undefined && {
-        usageProvenance:
-          input.response.usage.input_tokens !== undefined &&
-          input.response.usage.output_tokens !== undefined &&
-          input.response.usage.total_tokens !== undefined
-            ? 'complete'
-            : 'partial',
-      }),
-    },
+    metadata: buildMetadata(
+      input.response,
+      input.reasoning,
+      input.hostedWebSearch,
+      input.webSearch,
+      input.replayScope,
+    ),
   };
 }
 
@@ -372,12 +372,18 @@ function parseOpenAIOutput(
   }
 }
 
-function mapUsage(usage: IOpenAIResponsesUsage): TResponsesMessageUsage {
+/**
+ * The counts the response gave, as given: a count the wire omitted stays omitted (a 0 would read as
+ * a real, empty call), and whether they add up is for the reader of the statement to decide.
+ */
+export function readResponsesWireUsage(
+  usage: IOpenAIResponsesUsage | undefined,
+): TResponsesStatementUsage | undefined {
+  if (usage === undefined) return undefined;
   const cachedTokens = usage.input_tokens_details?.cached_tokens;
   return {
-    promptTokens: usage.input_tokens ?? 0,
-    completionTokens: usage.output_tokens ?? 0,
-    // An omitted total stays omitted: a 0 reads downstream as a real, empty call.
+    ...(usage.input_tokens !== undefined && { promptTokens: usage.input_tokens }),
+    ...(usage.output_tokens !== undefined && { completionTokens: usage.output_tokens }),
     ...(usage.total_tokens !== undefined && { totalTokens: usage.total_tokens }),
     ...(typeof cachedTokens === 'number' && { cacheReadTokens: cachedTokens }),
   };

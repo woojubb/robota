@@ -238,7 +238,9 @@ export async function executeRound(
     return true;
   }
 
-  const usageMetadata = executionUsage.collectCommittedUsageMetadata(assistantResponse);
+  const usageMetadata = executionUsage.committedUsageMetadata(
+    executionUsage.readCommittedUsage(assistantResponse),
+  );
   const inputTokens = usageMetadata.inputTokens ?? 0;
 
   if (inputTokens > 0) {

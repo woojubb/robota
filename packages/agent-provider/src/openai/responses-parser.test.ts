@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { assembleOpenAIResponsesStream, parseOpenAIResponsesResponse } from './responses-parser';
+import {
+  assembleOpenAIResponsesStream,
+  parseOpenAIResponsesResponse,
+  readResponsesWireUsage,
+} from './responses-parser';
 
 import type {
   IOpenAIResponsesResponse,
@@ -19,10 +23,6 @@ function responseWithUsage(usage: IOpenAIResponsesUsage): IOpenAIResponsesRespon
   };
 }
 
-function usageOf(message: unknown): Record<string, number> | undefined {
-  return (message as { usage?: Record<string, number> }).usage;
-}
-
 async function* eventsFrom(
   events: TOpenAIResponsesStreamEvent[],
 ): AsyncIterable<TOpenAIResponsesStreamEvent> {
@@ -30,7 +30,45 @@ async function* eventsFrom(
 }
 
 describe('OpenAI Responses usage', () => {
-  it('surfaces input_tokens_details.cached_tokens as cacheReadTokens on the message usage', () => {
+  it('reads input_tokens_details.cached_tokens as cacheReadTokens', () => {
+    expect(
+      readResponsesWireUsage({
+        input_tokens: 1000,
+        output_tokens: 20,
+        total_tokens: 1020,
+        input_tokens_details: { cached_tokens: 800 },
+      }),
+    ).toEqual({
+      promptTokens: 1000,
+      completionTokens: 20,
+      totalTokens: 1020,
+      cacheReadTokens: 800,
+    });
+  });
+
+  it('adds no cacheReadTokens when the usage carries no cached-token details', () => {
+    const usage = readResponsesWireUsage({
+      input_tokens: 1000,
+      output_tokens: 20,
+      total_tokens: 1020,
+    });
+
+    expect(usage).toBeDefined();
+    expect(usage).not.toHaveProperty('cacheReadTokens');
+  });
+
+  it('leaves a count absent that the wire omitted, as total_tokens here', () => {
+    expect(readResponsesWireUsage({ input_tokens: 5000, output_tokens: 100 })).toEqual({
+      promptTokens: 5000,
+      completionTokens: 100,
+    });
+  });
+
+  it('reads no usage from a response without a usage object', () => {
+    expect(readResponsesWireUsage(undefined)).toBeUndefined();
+  });
+
+  it('puts none of it on the parsed reply', () => {
     const message = parseOpenAIResponsesResponse(
       responseWithUsage({
         input_tokens: 1000,
@@ -40,33 +78,12 @@ describe('OpenAI Responses usage', () => {
       }),
     );
 
-    expect(usageOf(message)).toEqual({
-      promptTokens: 1000,
-      completionTokens: 20,
-      totalTokens: 1020,
-      cacheReadTokens: 800,
-    });
+    expect(message).not.toHaveProperty('usage');
+    expect(message.metadata).not.toHaveProperty('usageProvenance');
   });
 
-  it('adds no cacheReadTokens when the usage carries no cached-token details', () => {
-    const message = parseOpenAIResponsesResponse(
-      responseWithUsage({ input_tokens: 1000, output_tokens: 20, total_tokens: 1020 }),
-    );
-
-    expect(usageOf(message)).toBeDefined();
-    expect(usageOf(message)).not.toHaveProperty('cacheReadTokens');
-  });
-
-  it('leaves totalTokens absent when the response omits total_tokens', () => {
-    const message = parseOpenAIResponsesResponse(
-      responseWithUsage({ input_tokens: 5000, output_tokens: 100 }),
-    );
-
-    expect(usageOf(message)).toEqual({ promptTokens: 5000, completionTokens: 100 });
-    expect(message.metadata?.['usageProvenance']).toBe('partial');
-  });
-
-  it('carries the cached tokens of a streamed response.completed usage', async () => {
+  it('reports the cached tokens of a streamed response.completed usage', async () => {
+    let usage: unknown;
     const message = await assembleOpenAIResponsesStream({
       stream: eventsFrom([
         { type: 'response.output_text.delta', delta: 'ok' },
@@ -80,9 +97,25 @@ describe('OpenAI Responses usage', () => {
           }),
         },
       ]),
+      onUsage: (reported) => {
+        usage = reported;
+      },
     });
 
-    expect(usageOf(message)).toMatchObject({ promptTokens: 1000, cacheReadTokens: 800 });
+    expect(usage).toMatchObject({ promptTokens: 1000, cacheReadTokens: 800 });
+    expect(message).not.toHaveProperty('usage');
+  });
+
+  it('reports a stream that ended before its terminal event as incomplete', async () => {
+    let usage: unknown = 'unset';
+    await assembleOpenAIResponsesStream({
+      stream: eventsFrom([{ type: 'response.output_text.delta', delta: 'cut off' }]),
+      onUsage: (reported) => {
+        usage = reported;
+      },
+    });
+
+    expect(usage).toEqual({ incomplete: true });
   });
 });
 

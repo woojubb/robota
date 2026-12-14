@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 import { FunctionTool } from '@robota-sdk/agent-core';
-import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
+import type { IAIProvider, IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
 import {
   createRoundtable,
   loadRoundtable,
@@ -82,7 +82,7 @@ function scriptedModel(scenario: MatrixScenario, participantId: string, gen: Gen
   const provider: IAIProvider = {
     name: 'matrix-provider',
     version: 'test',
-    chat: (messages) =>
+    chat: (messages, options: IChatOptions | undefined) =>
       gen.io(async () => {
         const last = messages.findLastIndex((message) => message.role === 'user');
         const shown = textOf(messages[last]!).replace(RESULT_TOKEN, 'R');
@@ -90,13 +90,15 @@ function scriptedModel(scenario: MatrixScenario, participantId: string, gen: Gen
           .slice(last + 1)
           .filter((message) => message.role === 'tool')
           .map((message) => textOf(message).match(RESULT_TOKEN)?.[0] ?? 'none');
-        const usage = { inputTokens: 10, outputTokens: 5, totalTokens: 15 };
+        options?.onSettlement?.({
+          usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+          cost: { status: 'unknown', reason: 'no-rate' },
+        });
         const base = {
           id: `reply-${hash(shown)}-${results.length}`,
           role: 'assistant' as const,
           state: 'complete' as const,
           timestamp: new Date(0),
-          metadata: { ...usage, usageProvenance: 'complete' },
         };
         if (results.length < scenario.effectsOf(participantId)) {
           const effect = `${participantId}-${hash(shown)}-${results.length}`;

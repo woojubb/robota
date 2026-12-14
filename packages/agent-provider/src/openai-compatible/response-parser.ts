@@ -1,7 +1,5 @@
 import { SilentLogger, randomId } from '@robota-sdk/agent-core';
 
-import { parseChatCompletionUsage } from './chat-completion-usage';
-
 import type {
   IOpenAICompatibleToolCallTextProjector,
   IOpenAICompatibleToolCallTextProjection,
@@ -34,7 +32,7 @@ export class OpenAICompatibleResponseParser {
         throw new Error('No choices found in OpenAI-compatible response');
       }
 
-      return this.parseChoice(choice, response.usage);
+      return this.parseChoice(choice);
     } catch (error) {
       const message =
         error instanceof Error ? error.message : 'OpenAI-compatible response parsing failed';
@@ -43,10 +41,7 @@ export class OpenAICompatibleResponseParser {
     }
   }
 
-  private parseChoice(
-    choice: OpenAI.Chat.ChatCompletion.Choice,
-    usage: OpenAI.CompletionUsage | undefined,
-  ): TUniversalMessage {
+  private parseChoice(choice: OpenAI.Chat.ChatCompletion.Choice): TUniversalMessage {
     const message = choice.message;
     const toolTextProjection = this.projectToolCallText(message.content || '');
     const toolTextFlush = this.toolCallTextProjector?.flush();
@@ -66,17 +61,8 @@ export class OpenAICompatibleResponseParser {
       ),
       timestamp: new Date(),
       ...(toolCalls.length > 0 && { toolCalls }),
-      ...(usage && { usage: parseChatCompletionUsage(usage) }),
       metadata: {
         finishReason: choice.finish_reason || undefined,
-        ...(usage && {
-          usageProvenance:
-            usage.prompt_tokens !== undefined &&
-            usage.completion_tokens !== undefined &&
-            usage.total_tokens !== undefined
-              ? 'complete'
-              : 'partial',
-        }),
         ...this.buildToolTextMetadata(toolTextProjection, toolTextFlush),
       },
     };
@@ -102,23 +88,9 @@ export class OpenAICompatibleResponseParser {
 
   parseStreamingChunk(chunk: OpenAI.Chat.ChatCompletionChunk): TUniversalMessage | null {
     try {
-      const usage = chunk.usage ? parseChatCompletionUsage(chunk.usage) : undefined;
       const choice = chunk.choices?.[0];
-      if (!choice) {
-        // Final usage chunk (choices: []) when stream_options.include_usage is set.
-        if (usage) {
-          return {
-            id: randomId(),
-            state: 'complete',
-            role: 'assistant',
-            content: '',
-            timestamp: new Date(),
-            ...{ usage },
-            metadata: { isStreamChunk: true, isComplete: true },
-          };
-        }
-        return null;
-      }
+      // A usage-only chunk (choices: []) carries the call's usage, which is the statement's, not a frame.
+      if (!choice) return null;
 
       const finishReason = choice.finish_reason;
       const toolCalls = choice.delta.tool_calls?.map((toolCall) => ({
@@ -138,7 +110,6 @@ export class OpenAICompatibleResponseParser {
           content: '',
           timestamp: new Date(),
           toolCalls,
-          ...(usage && { usage }),
           metadata: {
             isStreamChunk: true,
             isComplete: finishReason === 'stop' || finishReason === 'tool_calls',
@@ -152,7 +123,6 @@ export class OpenAICompatibleResponseParser {
         role: 'assistant',
         content: this.projectText(choice.delta.content || ''),
         timestamp: new Date(),
-        ...(usage && { usage }),
         metadata: {
           isStreamChunk: true,
           isComplete: finishReason === 'stop' || finishReason === 'tool_calls',

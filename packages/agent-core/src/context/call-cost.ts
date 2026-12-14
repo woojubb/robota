@@ -7,7 +7,7 @@
  * stated.
  */
 
-import type { ITokenUsageWithPromptCache } from '../interfaces/provider';
+import type { ITokenUsageWithPromptCache } from '../interfaces/token-usage';
 import type { TProviderCallCost, TProviderCallUsage } from '../interfaces/provider-settlement';
 import type { TProviderCallObservation } from '../interfaces/provider-call-observation';
 import type { IModelPrice, IModelRates } from './model-pricing';

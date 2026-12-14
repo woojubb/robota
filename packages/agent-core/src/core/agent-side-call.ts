@@ -10,6 +10,7 @@
 import { createAbortError } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id';
 import { callProvider } from '../services/provider-call';
+import { ProviderCallJoin } from '../services/provider-call-join';
 import { callProviderWithIdleTimeout } from '../services/execution-provider-call';
 
 import type { IAIProvider } from '../interfaces/provider';
@@ -20,9 +21,11 @@ import type { IModelRef } from '../interfaces/role-model';
 
 const MAX_PURPOSE_CHARS = 128;
 
-/** The side calls an agent has started and not yet seen settle. */
+/** The side calls an agent has started and not yet seen settle, and the costs still on their way. */
 export class SideCallLedger {
   private readonly outstanding = new Set<Promise<unknown>>();
+  /** The calls that answered whose charge is pending; the next admission waits for them too. */
+  readonly costs = new ProviderCallJoin();
 
   /** Hold `work` until it settles, however it settles. */
   track<T>(work: Promise<T>): Promise<T> {
@@ -37,8 +40,10 @@ export class SideCallLedger {
 
   /** Resolve once every side call started so far has settled; cancelling stops the wait. */
   async settled(signal?: AbortSignal): Promise<void> {
-    if (this.outstanding.size === 0) return;
-    const waiting = Promise.all([...this.outstanding]).then(() => undefined);
+    if (this.outstanding.size === 0 && this.costs.idle) return;
+    const waiting = Promise.all([...this.outstanding])
+      .then(() => this.costs.wait())
+      .then(() => undefined);
     if (signal === undefined) return waiting;
     signal.throwIfAborted();
     let onAbort: (() => void) | undefined;
@@ -75,6 +80,7 @@ export async function runSideCall(
   provider: IAIProvider,
   purpose: string,
   request: ISideCallRequest,
+  costs: ProviderCallJoin,
   timeoutMs?: number,
 ): Promise<TUniversalMessage> {
   const stated = purposeOf(purpose);
@@ -97,7 +103,7 @@ export async function runSideCall(
       request.options.onModelFallback?.(notice);
     },
   };
-  return callProvider(
+  const result = await callProvider(
     {
       source: { kind: 'side', purpose: stated },
       executionId,
@@ -131,4 +137,6 @@ export async function runSideCall(
       return response;
     },
   );
+  costs.track(result.settled);
+  return result.reply;
 }

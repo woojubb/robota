@@ -12,6 +12,7 @@ import type {
   IAssistantMessage,
   IChatOptions,
   IExecutor,
+  IProviderCallStatement,
   IToolSchema,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
@@ -169,7 +170,9 @@ describe.each<TOpenAIApiSurface>(['chat-completions', 'responses'])(
       const schemaBefore = JSON.stringify(tool);
       for (const form of ['chat', 'callback', 'stream'] as const) {
         const observed: unknown[] = [];
+        const states: IProviderCallStatement[] = [];
         const result = await invoke(provider, form, {
+          onSettlement: (statement) => states.push(statement),
           model: 'fixture-model',
           tools: [tool],
           toolChoice: 'auto',
@@ -187,16 +190,15 @@ describe.each<TOpenAIApiSurface>(['chat-completions', 'responses'])(
         );
         const assistant = result.find((message) => message.role === 'assistant');
         expect(assistant).toMatchObject({ toolCalls: calls });
-        if (form !== 'stream' || apiSurface === 'responses') {
-          expect(assistant).toMatchObject({
-            usage: {
-              promptTokens: 12,
-              completionTokens: 6,
-              totalTokens: 18,
-            },
-          });
-        }
-        expect(assistant?.metadata).toHaveProperty('providerRequestId', 'request-fixture');
+        expect(assistant).not.toHaveProperty('usage');
+        expect(assistant?.metadata).not.toHaveProperty('providerRequestId');
+        expect(states).toEqual([
+          {
+            usage: { promptTokens: 12, completionTokens: 6, totalTokens: 18 },
+            cost: { status: 'unknown', reason: 'unverified-endpoint' },
+            requestId: 'request-fixture',
+          },
+        ]);
       }
       expect(JSON.stringify(tool)).toBe(schemaBefore);
       expect(received).toHaveLength(3);

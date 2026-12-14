@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { OpenAIProvider } from './provider';
 import type {
+  IProviderCallStatement,
   IProviderNativeRawPayloadEvent,
   TUniversalMessage,
   ILogger,
@@ -39,6 +40,35 @@ function createMockPayloadLogger(enabled = true): IPayloadLogger {
     isEnabled: vi.fn().mockReturnValue(enabled),
     logPayload: vi.fn().mockResolvedValue(undefined),
   };
+}
+
+/** What a reply may not carry: the call's usage and request id belong to its statement. */
+const REPLY_USAGE_KEYS = [
+  'inputTokens',
+  'outputTokens',
+  'promptTokens',
+  'completionTokens',
+  'totalTokens',
+  'cacheReadTokens',
+  'cacheWriteTokens',
+  'usageProvenance',
+  'usage',
+  'providerRequestId',
+] as const;
+
+function expectNoUsage(reply: TUniversalMessage): void {
+  for (const key of REPLY_USAGE_KEYS) {
+    expect(reply).not.toHaveProperty(key);
+    expect(reply.metadata ?? {}).not.toHaveProperty(key);
+  }
+}
+
+function statements(): {
+  states: IProviderCallStatement[];
+  onSettlement: (statement: IProviderCallStatement) => void;
+} {
+  const states: IProviderCallStatement[] = [];
+  return { states, onSettlement: (statement) => states.push(statement) };
 }
 
 function createUserMessage(content: string): TUniversalMessage {
@@ -202,16 +232,18 @@ describe('OpenAIProvider', () => {
         status: 'completed',
       });
 
-      const result = await provider.chat(messages, { model: 'gpt-4o' });
+      const { states, onSettlement } = statements();
+      const result = await provider.chat(messages, { model: 'gpt-4o', onSettlement });
 
       expect(result.role).toBe('assistant');
       expect(result.content).toBe('Hi there!');
-      expect((result as { usage?: unknown }).usage).toEqual({
-        promptTokens: 4,
-        completionTokens: 3,
-        totalTokens: 7,
-      });
-      expect(result.metadata?.['usageProvenance']).toBe('complete');
+      expectNoUsage(result);
+      expect(states).toEqual([
+        {
+          usage: { promptTokens: 4, completionTokens: 3, totalTokens: 7 },
+          cost: { status: 'unknown', reason: 'unverified-endpoint' },
+        },
+      ]);
       expect(client.responses.create).toHaveBeenCalledWith(
         expect.objectContaining({
           model: 'gpt-4o',
@@ -238,9 +270,13 @@ describe('OpenAIProvider', () => {
         _request_id: 'req_responses_1',
       });
 
-      const result = await provider.chat(messages, { model: 'gpt-4o' });
+      const { states, onSettlement } = statements();
+      const result = await provider.chat(messages, { model: 'gpt-4o', onSettlement });
 
-      expect(result.metadata?.providerRequestId).toBe('req_responses_1');
+      expectNoUsage(result);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.requestId).toBe('req_responses_1');
+      expect(states[0]).not.toHaveProperty('usage');
     });
 
     it('never fabricates a request ID when the Responses payload has no _request_id', async () => {
@@ -259,9 +295,11 @@ describe('OpenAIProvider', () => {
         status: 'completed',
       });
 
-      const result = await provider.chat(messages, { model: 'gpt-4o' });
+      const { states, onSettlement } = statements();
+      await provider.chat(messages, { model: 'gpt-4o', onSettlement });
 
-      expect(result.metadata?.providerRequestId).toBeUndefined();
+      expect(states).toHaveLength(1);
+      expect(states[0]).not.toHaveProperty('requestId');
     });
 
     it('emits native Responses request and response payloads before normalization', async () => {
@@ -485,12 +523,18 @@ describe('OpenAIProvider', () => {
         withResponse: async () => ({ data: stream, request_id: 'req_responses_stream_1' }),
       });
 
+      const { states, onSettlement } = statements();
       const result = await provider.chat([createUserMessage('Hello')], {
         model: 'gpt-4o',
         onTextDelta: () => {},
+        onSettlement,
       });
 
-      expect(result.metadata?.providerRequestId).toBe('req_responses_stream_1');
+      expectNoUsage(result);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.requestId).toBe('req_responses_stream_1');
+      // The terminal event carried no usage object, so none is stated.
+      expect(states[0]?.usage).toBeUndefined();
     });
 
     it('emits ordered native Responses stream events', async () => {
@@ -703,9 +747,12 @@ describe('OpenAIProvider', () => {
         ],
       });
 
-      const result = await provider.chat(messages, { model: 'gpt-4' });
+      const { states, onSettlement } = statements();
+      const result = await provider.chat(messages, { model: 'gpt-4', onSettlement });
 
-      expect(result.metadata?.providerRequestId).toBe('req_openai_123');
+      expectNoUsage(result);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.requestId).toBe('req_openai_123');
     });
 
     it('never fabricates a request ID when the response has no _request_id', async () => {
@@ -731,9 +778,11 @@ describe('OpenAIProvider', () => {
         ],
       });
 
-      const result = await provider.chat(messages, { model: 'gpt-4' });
+      const { states, onSettlement } = statements();
+      await provider.chat(messages, { model: 'gpt-4', onSettlement });
 
-      expect(result.metadata?.providerRequestId).toBeUndefined();
+      expect(states).toHaveLength(1);
+      expect(states[0]).not.toHaveProperty('requestId');
     });
 
     it('emits native Chat Completions request and response payloads before normalization', async () => {
@@ -1091,15 +1140,16 @@ describe('OpenAIProvider', () => {
         withResponse: async () => ({ data: stream, request_id: 'req_stream_openai' }),
       });
 
+      const { states, onSettlement } = statements();
       const results: TUniversalMessage[] = [];
-      for await (const chunk of provider.chatStream(messages, { model: 'gpt-4' })) {
+      for await (const chunk of provider.chatStream(messages, { model: 'gpt-4', onSettlement })) {
         results.push(chunk);
       }
 
       expect(results.length).toBeGreaterThan(0);
-      expect(results.every((chunk) => chunk.metadata?.providerRequestId === 'req_stream_openai')).toBe(
-        true,
-      );
+      results.forEach(expectNoUsage);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.requestId).toBe('req_stream_openai');
     });
 
     it('should wrap API errors with descriptive message for streaming', async () => {
@@ -1322,12 +1372,16 @@ describe('OpenAIProvider', () => {
         withResponse: async () => ({ data: stream, request_id: 'req_assembly_1' }),
       });
 
+      const { states, onSettlement } = statements();
       const result = await provider.chat(messages, {
         model: 'gpt-4',
         onTextDelta: () => {},
+        onSettlement,
       });
 
-      expect(result.metadata?.providerRequestId).toBe('req_assembly_1');
+      expectNoUsage(result);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.requestId).toBe('req_assembly_1');
     });
 
     async function* createUsageStream() {
@@ -1409,21 +1463,24 @@ describe('OpenAIProvider', () => {
       expect(params['stream_options']).toBeUndefined();
     });
 
-    it('attaches usage from the final usage chunk to the assembled message', async () => {
+    it('states the usage of the final usage chunk and leaves the assembled message without it', async () => {
       const provider = new OpenAIProvider({ apiKey: 'sk-test', apiSurface: 'chat-completions' });
       getCreateMock(provider).mockResolvedValue(createUsageStream());
 
+      const { states, onSettlement } = statements();
       const result = await provider.chat([createUserMessage('Hello')], {
         model: 'gpt-4',
         onTextDelta: () => {},
+        onSettlement,
       });
 
-      const usage = (
-        result as {
-          usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
-        }
-      ).usage;
-      expect(usage).toEqual({ promptTokens: 123, completionTokens: 45, totalTokens: 168 });
+      expectNoUsage(result);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.usage).toEqual({
+        promptTokens: 123,
+        completionTokens: 45,
+        totalTokens: 168,
+      });
     });
 
     it('emits ordered native Chat Completions stream chunks', async () => {

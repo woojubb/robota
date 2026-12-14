@@ -12,18 +12,18 @@
  * a separate member rather than a field on the table.
  */
 
-import {
-  LocalExecutor,
-  createUserMessage,
-  verifiedProviderCallUsage,
-} from '@robota-sdk/agent-core';
+import { LocalExecutor, createUserMessage } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OPENAI_TABLES } from '../models';
 import { OpenAIProvider } from '../provider';
 
-import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  IProviderCallStatement,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 
 describe('OpenAI endpoint provenance', () => {
   it('reports the vendor endpoint when no baseURL is configured', () => {
@@ -146,48 +146,149 @@ function wireClient(baseURL: string): { client: OpenAI; requests: string[] } {
 
 type TSurface = 'responses' | 'chat-completions';
 const SURFACES: readonly TSurface[] = ['responses', 'chat-completions'];
+const WIRE_USAGE = { promptTokens: 1000, completionTokens: 400, totalTokens: 1400 };
+// gpt-4o lists 2.5 USD per million input tokens and 10 USD per million output tokens; a rate in
+// USD per million tokens is one micro-USD per token: 1000 * 2.5 + 400 * 10.
+const GPT_4O_MICRO_USD = 6500;
 
-async function lastStreamed(provider: OpenAIProvider): Promise<TUniversalMessage> {
-  let last: TUniversalMessage | undefined;
-  for await (const reply of provider.chatStream(messages)) last = reply;
-  if (last === undefined) throw new Error('the stream produced no reply');
-  return last;
+/** One completed call and one streamed call on the provider, with every statement each stated. */
+async function statementsOf(provider: OpenAIProvider): Promise<{
+  chat: IProviderCallStatement[];
+  stream: IProviderCallStatement[];
+}> {
+  const chat: IProviderCallStatement[] = [];
+  const reply = await provider.chat(messages, { onSettlement: (s) => chat.push(s) });
+  expectNoUsage(reply);
+  const stream: IProviderCallStatement[] = [];
+  for await (const frame of provider.chatStream(messages, {
+    onSettlement: (s) => stream.push(s),
+  })) {
+    expectNoUsage(frame);
+  }
+  return { chat, stream };
+}
+
+function expectNoUsage(reply: TUniversalMessage): void {
+  for (const key of ['usage', 'usageProvenance', 'providerRequestId', 'totalTokens']) {
+    expect(reply).not.toHaveProperty(key);
+    expect(reply.metadata ?? {}).not.toHaveProperty(key);
+  }
 }
 
 describe('OpenAI cost off its own endpoint', () => {
   it.each(SURFACES)(
-    'states unknown cost for another base URL (%s), completed and streamed',
+    'states an unverified endpoint for another base URL (%s), completed and streamed',
     async (surface) => {
       const { client } = wireClient(GATEWAY_URL);
       const provider = new OpenAIProvider({ client, apiSurface: surface, defaultModel: model });
-      for (const reply of [await provider.chat(messages), await lastStreamed(provider)]) {
-        expect(verifiedProviderCallUsage(reply)).toMatchObject({ estimatedCostUsd: null });
+      const { chat, stream } = await statementsOf(provider);
+      for (const states of [chat, stream]) {
+        expect(states).toEqual([
+          {
+            usage: WIRE_USAGE,
+            cost: { status: 'unknown', reason: 'unverified-endpoint' },
+          },
+        ]);
       }
     },
   );
 
   it.each(SURFACES)(
-    "states nothing on OpenAI's endpoint (%s), completed and streamed",
+    "states an estimated cost from the table on OpenAI's endpoint (%s), completed and streamed",
     async (surface) => {
       const { client } = wireClient(OPENAI_URL);
       const provider = new OpenAIProvider({ client, apiSurface: surface, defaultModel: model });
-      for (const reply of [await provider.chat(messages), await lastStreamed(provider)]) {
-        expect(verifiedProviderCallUsage(reply).estimatedCostUsd).toBeUndefined();
+      const { chat, stream } = await statementsOf(provider);
+      for (const states of [chat, stream]) {
+        expect(states).toEqual([
+          {
+            usage: WIRE_USAGE,
+            cost: { status: 'estimated', amountMicroUsd: GPT_4O_MICRO_USD },
+          },
+        ]);
       }
     },
   );
 
   it.each(SERVICE_URLS)(
-    'is a plain protocol client at %s: one request, no billed charge',
+    'is a plain protocol client at %s: one request, an unverified endpoint',
     async (url) => {
       const { client, requests } = wireClient(url);
       const provider = new OpenAIProvider({ client, defaultModel: model });
-      const settled = verifiedProviderCallUsage(await provider.chat(messages));
+      const states: IProviderCallStatement[] = [];
+      await provider.chat(messages, { onSettlement: (s) => states.push(s) });
       expect(requests).toHaveLength(1);
-      expect(settled).toMatchObject({ estimatedCostUsd: null });
-      expect(settled.billedCostUsd ?? null).toBeNull();
+      expect(states).toHaveLength(1);
+      expect(states[0]?.cost).toEqual({ status: 'unknown', reason: 'unverified-endpoint' });
     },
   );
+
+  it('flags a Responses stream that ended before its terminal event as incomplete', async () => {
+    const fetch: typeof globalThis.fetch = async () =>
+      sse([{ type: 'response.output_text.delta', delta: 'cut off' }]);
+    const client = new OpenAI({ apiKey: 'test-key', baseURL: OPENAI_URL, fetch, maxRetries: 0 });
+    const provider = new OpenAIProvider({ client, apiSurface: 'responses', defaultModel: model });
+    const states: IProviderCallStatement[] = [];
+    for await (const frame of provider.chatStream(messages, {
+      onSettlement: (s) => states.push(s),
+    })) {
+      expectNoUsage(frame);
+    }
+    expect(states).toEqual([
+      { usage: { incomplete: true }, cost: { status: 'unknown', reason: 'usage-incomplete' } },
+    ]);
+  });
+});
+
+describe('OpenAI cost behind the SDK base-URL environment variable', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  function stubTransport(): string[] {
+    const requests: string[] = [];
+    const fetch: typeof globalThis.fetch = async (url) => {
+      requests.push(String(url));
+      return Response.json({
+        id: 'resp-1',
+        model,
+        status: 'completed',
+        output_text: 'Hello',
+        output: [],
+        usage: { input_tokens: 1000, output_tokens: 400, total_tokens: 1400 },
+      });
+    };
+    vi.stubGlobal('fetch', fetch);
+    return requests;
+  }
+
+  it('states an unverified endpoint for a vendor model reached through OPENAI_BASE_URL', async () => {
+    vi.stubEnv('OPENAI_BASE_URL', GATEWAY_URL);
+    const requests = stubTransport();
+    const provider = new OpenAIProvider({ apiKey: 'test-key', defaultModel: model });
+    const states: IProviderCallStatement[] = [];
+    await provider.chat(messages, { onSettlement: (s) => states.push(s) });
+    expect(requests).toEqual([`${GATEWAY_URL}/responses`]);
+    expect(states).toEqual([
+      { usage: WIRE_USAGE, cost: { status: 'unknown', reason: 'unverified-endpoint' } },
+    ]);
+  });
+
+  it("states an estimated cost for the same model on OpenAI's own origin", async () => {
+    vi.stubEnv('OPENAI_BASE_URL', undefined);
+    const requests = stubTransport();
+    const provider = new OpenAIProvider({ apiKey: 'test-key', defaultModel: model });
+    const states: IProviderCallStatement[] = [];
+    await provider.chat(messages, { onSettlement: (s) => states.push(s) });
+    expect(requests).toEqual([`${OPENAI_URL}/responses`]);
+    expect(states).toEqual([
+      {
+        usage: WIRE_USAGE,
+        cost: { status: 'estimated', amountMicroUsd: GPT_4O_MICRO_USD },
+      },
+    ]);
+  });
 });
 
 describe('OpenAI endpoint condition', () => {

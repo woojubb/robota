@@ -12,15 +12,14 @@ import type {
   TQwenResponsesStreamEvent,
 } from './types';
 import type {
+  IProviderCallStatement,
   IToolCall,
-  ITokenUsageWithPromptCache,
   TTextDeltaCallback,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
-/** Message usage; `totalTokens` is absent when the response omitted `total_tokens`. */
-type TResponsesMessageUsage = Omit<ITokenUsageWithPromptCache, 'totalTokens'> &
-  Partial<Pick<ITokenUsageWithPromptCache, 'totalTokens'>>;
+/** The counts a call's statement carries, exactly as the wire gave them. */
+type TResponsesStatementUsage = NonNullable<IProviderCallStatement['usage']>;
 
 interface IQwenResponsesParseOptions {
   enabledBuiltInTools: readonly TQwenBuiltInWebToolName[];
@@ -30,6 +29,11 @@ interface IQwenResponsesStreamAssemblyOptions extends IQwenResponsesParseOptions
   stream: AsyncIterable<TQwenResponsesStreamEvent>;
   onTextDelta?: TTextDeltaCallback;
   signal?: AbortSignal;
+  /**
+   * Called once when the stream has ended with what it showed of usage: the terminal event's
+   * counts, flagged incomplete when the stream ended before that event.
+   */
+  onUsage?: (usage: TResponsesStatementUsage | undefined) => void;
 }
 
 interface IQwenProviderToolUsage {
@@ -77,15 +81,19 @@ export async function assembleQwenResponsesStream(
   }
 
   if (state.completedResponse !== undefined) {
-    return buildMessageFromCompletedResponse(state, options.enabledBuiltInTools);
+    const message = buildMessageFromCompletedResponse(state, options.enabledBuiltInTools);
+    options.onUsage?.(readResponsesWireUsage(state.completedResponse.usage));
+    return message;
   }
 
-  return buildAssistantMessage({
+  const message = buildAssistantMessage({
     content: state.textParts.join(''),
     toolCalls: state.toolCalls,
     usage: state.usage,
     enabledBuiltInTools: options.enabledBuiltInTools,
   });
+  options.onUsage?.({ incomplete: true });
+  return message;
 }
 
 function applyStreamEvent(
@@ -174,17 +182,22 @@ function buildAssistantMessage(input: {
     state: 'complete',
     timestamp: new Date(),
     ...(input.toolCalls.length > 0 && { toolCalls: input.toolCalls }),
-    ...(input.response?.usage !== undefined && { usage: mapResponsesUsage(input.response.usage) }),
     metadata: buildProviderToolMetadata(input.enabledBuiltInTools, input.usage, input.response),
   };
 }
 
-function mapResponsesUsage(usage: IQwenResponsesUsage): TResponsesMessageUsage {
+/**
+ * The counts the response gave, as given: a count the wire omitted stays omitted (a 0 would read as
+ * a real, empty call), and whether they add up is for the reader of the statement to decide.
+ */
+export function readResponsesWireUsage(
+  usage: IQwenResponsesUsage | undefined,
+): TResponsesStatementUsage | undefined {
+  if (usage === undefined) return undefined;
   const cachedTokens = usage.input_tokens_details?.cached_tokens;
   return {
-    promptTokens: usage.input_tokens ?? 0,
-    completionTokens: usage.output_tokens ?? 0,
-    // An omitted total stays omitted: a 0 reads downstream as a real, empty call.
+    ...(usage.input_tokens !== undefined && { promptTokens: usage.input_tokens }),
+    ...(usage.output_tokens !== undefined && { completionTokens: usage.output_tokens }),
     ...(usage.total_tokens !== undefined && { totalTokens: usage.total_tokens }),
     ...(typeof cachedTokens === 'number' && { cacheReadTokens: cachedTokens }),
   };
@@ -207,14 +220,6 @@ function buildProviderToolMetadata(
     }),
     ...(response?.id !== undefined && { responseId: response.id }),
     ...(response?.model !== undefined && { model: response.model }),
-    ...(response?.usage !== undefined && {
-      usageProvenance:
-        response.usage.input_tokens !== undefined &&
-        response.usage.output_tokens !== undefined &&
-        response.usage.total_tokens !== undefined
-          ? 'complete'
-          : 'partial',
-    }),
     ...(response?.status !== undefined && { finishReason: response.status }),
   };
 }

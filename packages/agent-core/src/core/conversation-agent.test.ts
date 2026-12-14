@@ -86,20 +86,23 @@ class UsageStreamProvider extends AbstractAIProvider {
   readonly version = '1.0.0';
 
   // A streaming provider emits its text through `options.onTextDelta` and STILL returns
-  // the complete assembled message, usage included -- that is what `IChatOptions.onTextDelta`
-  // requires. This double used to carry usage only on `chatStream`'s final chunk, which modelled the
+  // the complete assembled message, and states its usage through the settlement port -- that is
+  // what `IChatOptions.onTextDelta` requires. This double used to carry usage only on `chatStream`'s final chunk, which modelled the
   // second engine rather than the contract.
   async chat(_messages: TUniversalMessage[], options?: IChatOptions): Promise<TUniversalMessage> {
     options?.onTextDelta?.('streamed ');
     options?.onTextDelta?.('answer');
+    options?.onSettlement?.({
+      usage: { promptTokens: 123, completionTokens: 45, totalTokens: 168 },
+      cost: { status: 'unknown', reason: 'no-rate' },
+    });
     return {
       id: 'usage-1',
       role: 'assistant',
       content: 'streamed answer',
       state: 'complete' as const,
       timestamp: new Date(),
-      usage: { promptTokens: 123, completionTokens: 45, totalTokens: 168 },
-    } as TUniversalMessage;
+    };
   }
 }
 

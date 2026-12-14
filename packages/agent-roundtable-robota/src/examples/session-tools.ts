@@ -15,20 +15,13 @@ import { sessionParticipant } from '../session';
 
 const usage = { inputTokens: 40, outputTokens: 10 };
 
-/** A scripted provider whose reported usage is attested as complete, as a real adapter marks it. */
+/** A scripted provider that states its usage through the settlement port, as a real adapter does. */
 function model(): IAIProvider {
-  const scripted = createScriptedProvider([
+  return createScriptedProvider([
     { toolCalls: [{ name: 'lookup', args: { sku: 'A-1' } }], usage },
     { toolCalls: [{ name: 'charge', args: { sku: 'A-1' } }], usage },
     { text: 'Charged once for A-1.', usage },
-  ]);
-  return {
-    ...scripted.provider,
-    chat: async (messages, options) => {
-      const reply = await scripted.provider.chat(messages, options);
-      return { ...reply, metadata: { ...reply.metadata, usageProvenance: 'complete' } };
-    },
-  };
+  ]).provider;
 }
 
 export async function runSessionTools() {

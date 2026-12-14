@@ -678,7 +678,11 @@ describe('Session execution journal', () => {
         records.push(record);
       },
     });
-    expect(records.map((record) => record.kind)).toEqual(['model-request', 'model-response']);
+    expect(records.map((record) => record.kind)).toEqual([
+      'model-request',
+      'model-response',
+      'model-charge',
+    ]);
     expect(session.getHistory().at(-1)?.content).toBe('[Context Summary]\nsummary');
   });
 

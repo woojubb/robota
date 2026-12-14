@@ -1,5 +1,10 @@
 import { join } from 'node:path';
-import { FunctionTool, type IAIProvider, type TUniversalMessage } from '@robota-sdk/agent-core';
+import {
+  FunctionTool,
+  type IAIProvider,
+  type IChatOptions,
+  type TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import {
   createRoundtable,
   loadRoundtable,
@@ -48,6 +53,14 @@ interface HostProcess {
 const text = (message: TUniversalMessage | undefined): string =>
   typeof message?.content === 'string' ? message.content : '';
 
+/** What the scripted model states about each answered call, through the port a real adapter uses. */
+function stateUsage(options: IChatOptions | undefined): void {
+  options?.onSettlement?.({
+    usage: { promptTokens: 30, completionTokens: 10, totalTokens: 40 },
+    cost: { status: 'unknown', reason: 'no-rate' },
+  });
+}
+
 /** A scripted model that answers as a function of what it is shown, as a deterministic model would. */
 function scriptedModel(
   who: 'clerk' | 'auditor',
@@ -59,15 +72,14 @@ function scriptedModel(
     chat: async (messages, chatOptions) => {
       const lastUser = messages.findLastIndex((message) => message.role === 'user');
       const toolResults = messages.slice(lastUser + 1).filter((message) => message.role === 'tool');
-      const usage = { inputTokens: 30, outputTokens: 10, totalTokens: 40 };
       const base = {
         id: `${who}-reply-${toolResults.length}`,
         role: 'assistant' as const,
         state: 'complete' as const,
         timestamp: new Date(0),
-        metadata: { ...usage, usageProvenance: 'complete' },
       };
-      if (who === 'clerk' && toolResults.length === 0)
+      if (who === 'clerk' && toolResults.length === 0) {
+        stateUsage(chatOptions);
         return {
           ...base,
           content: null,
@@ -79,6 +91,7 @@ function scriptedModel(
             },
           ],
         };
+      }
       if (who === 'clerk' && options.stopDuringSecondCall) {
         // The process is told to stop while this call is in flight, and the call ends with the stop.
         options.stopDuringSecondCall();
@@ -89,6 +102,7 @@ function scriptedModel(
           );
         throw signal?.reason ?? new Error('stopped');
       }
+      stateUsage(chatOptions);
       return {
         ...base,
         content:

@@ -1,12 +1,9 @@
-import {
-  collectAssistantUsageMetadata,
-  ExecutionRefusedError,
-  verifiedProviderCallUsage,
-} from '@robota-sdk/agent-core';
+import { ExecutionRefusedError, readCommittedUsage } from '@robota-sdk/agent-core';
 import type {
   IExecutionJournal,
   IRecoverableExecutionJournal,
   TExecutionJournalRecord,
+  TProviderCallUsage,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type {
@@ -24,33 +21,29 @@ import {
 } from './enforcement';
 import { RuntimeParticipantError } from './errors';
 
-/** The ledger only accepts non-negative integers; a fractional or non-finite count is dropped. */
-function roundedTokenCount(value: number | undefined): number | undefined {
-  return value !== undefined && Number.isFinite(value) && value >= 0
-    ? Math.round(value)
-    : undefined;
-}
-
-function usageTokens(
-  usage: ReturnType<typeof collectAssistantUsageMetadata>,
-): UsageTokens | undefined {
-  if (!usage) return undefined;
-  const tokens: UsageTokens = {};
-  const input = roundedTokenCount(usage.inputTokens);
-  const output = roundedTokenCount(usage.outputTokens);
-  const cacheRead = roundedTokenCount(usage.cacheReadTokens);
-  const cacheWrite = roundedTokenCount(usage.cacheWriteTokens);
-  if (input !== undefined) tokens.input = input;
-  if (output !== undefined) tokens.output = output;
-  if (cacheRead !== undefined) tokens.cacheRead = cacheRead;
-  if (cacheWrite !== undefined) tokens.cacheWrite = cacheWrite;
-  return Object.keys(tokens).length > 0 ? tokens : undefined;
+/** The ledger's tokens for the counts a call's usage carries; none for a call that stated none. */
+function usageTokens(usage: TProviderCallUsage): UsageTokens | undefined {
+  switch (usage.provenance) {
+    case 'absent':
+      return undefined;
+    case 'complete':
+    case 'partial': {
+      // Committed counts are already the non-negative integers the ledger requires.
+      const tokens: UsageTokens = {
+        ...(usage.promptTokens !== undefined && { input: usage.promptTokens }),
+        ...(usage.completionTokens !== undefined && { output: usage.completionTokens }),
+        ...(usage.cacheReadTokens !== undefined && { cacheRead: usage.cacheReadTokens }),
+        ...(usage.cacheWriteTokens !== undefined && { cacheWrite: usage.cacheWriteTokens }),
+      };
+      return Object.keys(tokens).length > 0 ? tokens : undefined;
+    }
+  }
 }
 
 /**
  * `identity`, when given, is this call's own `providerId`/`modelId` — required by the ledger for a
  * cache hit reported with no prior admission (nothing else fixed its identity), ignored otherwise.
- * Tokens are rounded to the integers the ledger requires and omitted entirely for `'unknown'`
+ * Tokens are omitted entirely for `'unknown'`
  * provenance: an unverified count attached to an unverified report reads as more trustworthy than
  * it is.
  */
@@ -61,7 +54,7 @@ export function usageReport(
   identity?: { providerId: string; modelId: string },
   attempts = 1,
 ): UsageReport {
-  const verified = verifiedProviderCallUsage(response);
+  const verified = readCommittedUsage(response);
   // One admission covers every attempt inside the call, and the usage a provider reports may
   // describe only the last of them, so a multi-attempt call keeps its bound until the host reconciles.
   const provenance: UsageProvenance =
@@ -72,8 +65,7 @@ export function usageReport(
       : verified.provenance === 'partial'
         ? 'partial'
         : 'unknown';
-  const tokens =
-    provenance === 'unknown' ? undefined : usageTokens(collectAssistantUsageMetadata(response));
+  const tokens = provenance === 'unknown' ? undefined : usageTokens(verified);
   return {
     callId,
     outcome,

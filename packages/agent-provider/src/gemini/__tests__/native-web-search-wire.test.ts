@@ -244,7 +244,6 @@ describe('search accounting on the result', () => {
       geminiWebSearchQueries: ['node 24 release', 'node 24 changes'],
       geminiWebSearchCitations: ['https://a.example', 'https://b.example'],
       geminiSearchSuggestionsHtml: '<div>suggestions</div>',
-      promptTokens: 1,
     });
   });
 
@@ -267,7 +266,6 @@ describe('search accounting on the result', () => {
     expect(result.metadata).toMatchObject({
       geminiWebSearchCalls: 2,
       geminiWebSearchCitations: ['https://a.example', 'https://b.example'],
-      totalTokens: 2,
     });
   });
 
