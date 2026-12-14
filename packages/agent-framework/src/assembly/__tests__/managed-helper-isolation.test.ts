@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ManagedHelperProviderError, ManagedRunUnavailableError } from '@robota-sdk/agent-core';
+import { ExecutionCapabilityError } from '@robota-sdk/agent-core';
 import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 
 import { createSession } from '../create-session.js';
@@ -93,16 +93,16 @@ describe('createSession with a managed provider', () => {
     expect(provider.runs).toHaveLength(1);
   });
 
-  it('refuses a managed helper provider with a typed error', async () => {
+  it('refuses a managed helper provider by the capability it lacks', async () => {
     await expect(
       createSession(options({ provider: managed(true), helperProvider: managed(true) as never })),
-    ).rejects.toBeInstanceOf(ManagedHelperProviderError);
+    ).rejects.toMatchObject({ capability: 'modelRequests', use: 'the helper provider' });
   });
 
   it('refuses subagents, which run model requests', async () => {
     await expect(
       createSession(options({ provider: managed(true), enableAgentRuntime: true })),
-    ).rejects.toBeInstanceOf(ManagedRunUnavailableError);
+    ).rejects.toBeInstanceOf(ExecutionCapabilityError);
   });
 
   it('builds the classifier only from the helper when the provider declares isolation', async () => {

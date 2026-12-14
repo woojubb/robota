@@ -16,7 +16,7 @@
  * none the session stays unnamed and says so once, for the whole session, not once per turn.
  */
 
-import { isManagedRunProvider } from '@robota-sdk/agent-core';
+import { executionCapabilities } from '@robota-sdk/agent-core';
 
 import { generateSessionName } from './session-naming.js';
 
@@ -94,7 +94,7 @@ export class SessionAutoNaming {
     const main = this.port.getProvider();
     if (main === undefined) return;
     let provider: TExecutionProvider = main;
-    if (isManagedRunProvider(main)) {
+    if (!executionCapabilities(main).modelRequests) {
       const helper = this.port.getHelperProvider();
       if (helper === undefined) {
         if (!this.unnamedNoticeShown) {

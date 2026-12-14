@@ -69,7 +69,7 @@ describe('resolveModelFallbackChain', () => {
         providers: { ...SETTINGS.providers, managed: { type: 'managed', model: 'managed-model' } },
       },
     }));
-    expect(() => chain.targets[0]!.create()).toThrow(/Managed execution is not available/);
+    expect(() => chain.targets[0]!.create()).toThrow(/a model fallback chain needs modelRequests/);
   });
   it('resolves a lazy fallback profile against its own selected environment', () => {
     const settings: TProviderSettingsDocument = {

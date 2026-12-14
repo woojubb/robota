@@ -216,7 +216,7 @@ describe('createProviderCommandModule', () => {
       'Switched to openai (supergemma4-26b-uncensored-v2). History preserved.',
     );
     expect(readTarget().currentProvider).toBe('openai');
-    expect(result?.hostActions).toEqual([{ type: 'provider-hot-swap', profileName: 'openai' }]);
+    expect(result?.hostActions).toBeUndefined();
   });
 
   it('switches from the provider profile action menu immediately without confirmation', async () => {
@@ -241,7 +241,7 @@ describe('createProviderCommandModule', () => {
       'Switched to openai (supergemma4-26b-uncensored-v2). History preserved.',
     );
     expect(readTarget().currentProvider).toBe('openai');
-    expect(result?.hostActions).toEqual([{ type: 'provider-hot-swap', profileName: 'openai' }]);
+    expect(result?.hostActions).toBeUndefined();
   });
 
   it('edits a provider profile through provider-owned setup metadata without exposing secrets', async () => {
@@ -283,9 +283,7 @@ describe('createProviderCommandModule', () => {
       },
     });
     expect(completed?.message).toBe('Provider anthropic updated. Switching...');
-    expect(completed?.hostActions).toEqual([
-      { type: 'provider-hot-swap', profileName: 'anthropic' },
-    ]);
+    expect(completed?.hostActions).toBeUndefined();
   });
 
   it('duplicates a provider profile from the action menu without switching sessions', async () => {

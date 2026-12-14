@@ -22,6 +22,7 @@ import { formatProviderSetupChoiceLabel } from './provider-setup-flow.js';
 
 import type { IUserInteraction } from '@robota-sdk/agent-core';
 import type {
+  ICommandHostSessionAccess,
   ICommandHostSetupState,
   ICommandHostUserInteraction,
   IProviderCommandModuleOptions,
@@ -30,7 +31,7 @@ import type {
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
 
 export async function executeProviderCommand(
-  context: ICommandHostUserInteraction & ICommandHostSetupState,
+  context: ICommandHostUserInteraction & ICommandHostSetupState & ICommandHostSessionAccess,
   args: string,
   options: IProviderCommandModuleOptions,
 ): Promise<ICommandResult> {
@@ -41,13 +42,25 @@ export async function executeProviderCommand(
   const settings = options.settings.readMergedSettings();
   const trimmedArgs = args.trim();
   if (trimmedArgs.length === 0) {
-    return buildProviderProfilePicker(ui, settings.currentProvider, settings.providers, options);
+    return buildProviderProfilePicker(
+      ui,
+      settings.currentProvider,
+      settings.providers,
+      options,
+      context,
+    );
   }
   const argTokens = trimmedArgs.split(/\s+/);
   const [subcommand = 'current', profileArg] = argTokens;
 
   if (subcommand === 'list') {
-    return buildProviderProfilePicker(ui, settings.currentProvider, settings.providers, options);
+    return buildProviderProfilePicker(
+      ui,
+      settings.currentProvider,
+      settings.providers,
+      options,
+      context,
+    );
   }
   if (subcommand === 'current' || subcommand === '') {
     return {
@@ -56,7 +69,7 @@ export async function executeProviderCommand(
     };
   }
   if (subcommand === 'switch') {
-    return buildProviderSwitch(settings.providers, profileArg, options);
+    return buildProviderSwitch(settings.providers, profileArg, options, context);
   }
   if (subcommand === 'test') {
     return testProviderProfileCommand(
@@ -74,7 +87,7 @@ export async function executeProviderCommand(
   if (subcommand === 'edit') {
     if (!ui) return { message: 'Provider edit requires an interactive session.', success: false };
     if (!profileArg) return { message: 'Usage: provider edit <profile>', success: false };
-    return buildProviderEdit(ui, profileArg, options);
+    return buildProviderEdit(ui, profileArg, options, context);
   }
   if (subcommand === 'reconnect') {
     if (!ui)
@@ -132,11 +145,12 @@ function buildProviderProfilePicker(
   currentProvider: string | undefined,
   providers: Record<string, IProviderProfileSettings> | undefined,
   options: IProviderCommandModuleOptions,
+  host: ICommandHostSessionAccess,
 ): Promise<ICommandResult> | ICommandResult {
   if (!ui || Object.keys(providers ?? {}).length === 0) {
     return { message: formatProviderList(currentProvider, providers), success: true };
   }
-  return askProviderProfileSelection(ui, currentProvider, providers, options);
+  return askProviderProfileSelection(ui, currentProvider, providers, options, host);
 }
 
 function formatProviderList(

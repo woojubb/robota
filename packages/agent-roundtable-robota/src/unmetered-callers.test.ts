@@ -76,12 +76,13 @@ describe('sessionParticipant: callers outside the journal are refused before the
     expect(scripted.requests).toHaveLength(0);
   });
 
-  it('refuses a managed-run provider', async () => {
+  it('refuses a provider without the requestOptions capability', async () => {
     const managed = managedProvider();
     await expect(
       open(participantFor(managed.provider as unknown as IAIProvider)),
     ).rejects.toMatchObject({
       code: 'unmetered-caller',
+      message: expect.stringContaining('requestOptions'),
     });
     expect(managed.runs).toHaveLength(0);
   });

@@ -10,6 +10,7 @@ import type { IModelReapplyOptions } from './host-context-types.js';
 import type { ISystemPromptManifest } from '@robota-sdk/agent-interface/session';
 import type {
   IContextWindowState,
+  IExecutionCapabilities,
   IHistoryEntry,
   IToolSchema,
   IToolWithEventService,
@@ -89,6 +90,8 @@ export interface ICommandSessionIdentity {
   getSessionId(): string;
   getSessionTokenUsage(): { inputTokens: number; outputTokens: number } | undefined;
   getModelId(): string | undefined;
+  /** What the session's provider lets the host do; a command reads it before it persists a change the session would refuse. */
+  getExecutionCapabilities(): IExecutionCapabilities;
 }
 
 /** Live model reconfiguration. */

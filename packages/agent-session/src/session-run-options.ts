@@ -1,5 +1,33 @@
+import { assertManagedOptions } from '@robota-sdk/agent-core';
+
 import type { ISessionRunOptions } from './session-types.js';
-import type { IRunOptions } from '@robota-sdk/agent-core';
+import type { IRunOptions, TExecutionProvider, TManagedOptionRule } from '@robota-sdk/agent-core';
+
+/**
+ * What a turn's own options need from the provider, by the option's name. Every key of the
+ * session's run options appears, so a key added without a rule is a type error. The Session refuses
+ * here, naming the option the caller set, before the core's own table could name a derived one.
+ */
+export const SESSION_RUN_OPTIONS = {
+  executionJournal: 'honoured',
+  signal: 'honoured',
+  driverId: 'honoured',
+  turnSource: 'honoured',
+  // The per-turn memory context and any other transient system block ride the model request.
+  ephemeralSystemContext: { needs: 'requestOptions' },
+  toolChoice: { needs: 'requestOptions', neutral: (value) => value === 'auto' },
+  // A peer turn withholds the provider's hosted tools, which only a shaped request can do.
+  peerTurn: { needs: 'requestOptions', neutral: (value) => value === false },
+  traceContext: { needs: 'requestOptions' },
+} satisfies Record<keyof ISessionRunOptions, TManagedOptionRule>;
+
+/** Refuse a per-turn option the session's provider cannot honour, before anything runs. */
+export function assertSessionRunOptions(
+  provider: TExecutionProvider,
+  options: ISessionRunOptions | undefined,
+): void {
+  if (options !== undefined) assertManagedOptions(provider, SESSION_RUN_OPTIONS, options);
+}
 
 /** The subset actually present, ready to spread into the agent-core run options. */
 export function perTurnRunOptions(
