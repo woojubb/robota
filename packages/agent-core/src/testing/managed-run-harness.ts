@@ -35,6 +35,8 @@ export interface IManagedRunHarnessOptions extends IScriptedManagedProviderOptio
   earlier?: TUniversalMessage[];
   /** The host's stated context budget; the scripted provider declares none. */
   contextMaxTokens?: number;
+  /** The agent's configured idle bound in milliseconds. */
+  timeout?: number;
   /** Receives the turn's execution events; defaults to the silent service. */
   eventService?: IEventService;
   /** Runs inside the `act` tool, before its effect is recorded. */
@@ -50,6 +52,7 @@ export function createManagedRunHarness(
     plugins,
     earlier,
     contextMaxTokens,
+    timeout,
     eventService,
     onEffect,
     admission,
@@ -82,6 +85,7 @@ export function createManagedRunHarness(
     aiProviders: [],
     defaultModel: { provider: provider.name, model: 'managed-model' },
     ...(contextMaxTokens !== undefined && { contextMaxTokens }),
+    ...(timeout !== undefined && { timeout }),
   };
   const events: Array<{ name: string; data: unknown }> = [];
   const context = {

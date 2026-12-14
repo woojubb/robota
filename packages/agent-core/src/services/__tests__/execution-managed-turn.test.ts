@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConversationAgent } from '../../core/conversation-agent';
 import { ObservableEventService } from '../../event-service/event-service';
 import type {
@@ -6,7 +6,11 @@ import type {
   TExecutionJournalRecord,
 } from '../../interfaces/execution-journal';
 import type { IManagedRunOptions } from '../../interfaces/agent';
-import type { IManagedRunProvider, IManagedTurnAdmission } from '../../interfaces/managed-provider';
+import type {
+  IManagedRunProvider,
+  IManagedTurnAdmission,
+  IManagedTurnHost,
+} from '../../interfaces/managed-provider';
 import {
   createManagedRunHarness,
   createScriptedManagedProvider,
@@ -264,5 +268,131 @@ describe('a managed turn inside the turn frame', () => {
     } finally {
       await agent.destroy();
     }
+  });
+});
+
+describe('the liveness of a managed turn', () => {
+  afterEach(() => vi.useRealTimers());
+
+  // Only the timers the host's clocks use: a faked Date would move the turn's own timestamps.
+  const useClock = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const never = () => new Promise<never>(() => {});
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+  it('fails a stalled run at the configured idle bound', async () => {
+    useClock();
+    const f = createManagedRunHarness([never], { timeout: 1000, stopWithinMs: 50 });
+    const turn = f.execute();
+    await vi.advanceTimersByTimeAsync(999);
+    f.abort.signal.throwIfAborted();
+    await vi.advanceTimersByTimeAsync(1 + 50);
+
+    const result = await turn;
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toContain('idle timeout after 1000ms');
+    expect(f.settlements).toEqual([]);
+  });
+
+  it('keeps a run that reports activity, usage and reasoning alive past the bound', async () => {
+    useClock();
+    const f = createManagedRunHarness(
+      [
+        async (_input, host) => {
+          await sleep(700);
+          await host.emit({ kind: 'activity' });
+          await sleep(700);
+          await host.emit({ kind: 'thinking-delta', frameId: 'frame-1', text: 'hm' });
+          await sleep(700);
+          await host.emit({
+            kind: 'usage',
+            frameId: 'frame-1',
+            usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+          });
+          await sleep(700);
+        },
+        { reply: 'done' },
+      ],
+      { timeout: 1000 },
+    );
+    const turn = f.execute();
+    await vi.advanceTimersByTimeAsync(2800);
+
+    await expect(turn).resolves.toMatchObject({ success: true });
+  });
+
+  it('stands the idle clock still while a frame is in the host hands, then starts it over', async () => {
+    useClock();
+    let approve!: () => void;
+    const approved = new Promise<void>((resolve) => (approve = resolve));
+    const f = createManagedRunHarness(
+      [{ execute: managedToolFrame('frame-1', [['call-1', 1]]) }, never],
+      { timeout: 1000, stopWithinMs: 10, onEffect: () => approved },
+    );
+    const turn = f.execute();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(f.abort.signal.aborted).toBe(false);
+    expect(f.toolEffects).toEqual([]);
+
+    approve();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(f.toolEffects).toEqual([1]);
+    await vi.advanceTimersByTimeAsync(1 + 10);
+
+    const result = await turn;
+    expect(result.success).toBe(false);
+    expect(result.error?.message).toContain('idle timeout after 1000ms');
+  });
+
+  it('ends a run that ignores the abort at its declared bound and closes the port', async () => {
+    useClock();
+    let port!: IManagedTurnHost;
+    const f = createManagedRunHarness(
+      [
+        (_input, host) => {
+          port = host;
+          f.abort.abort();
+          return never();
+        },
+      ],
+      { stopWithinMs: 200 },
+    );
+    let ended = false;
+    const turn = f.execute().then(
+      () => (ended = true),
+      (error: unknown) => ((ended = true), error),
+    );
+    await vi.advanceTimersByTimeAsync(199);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    // The caller cancelled, so the turn leaves as a throw of the host's failure, not as a cancel.
+    await expect(turn).resolves.toMatchObject({ code: 'MANAGED_PROTOCOL_VIOLATION' });
+    expect(f.settlements).toEqual([]);
+    // The closed port refuses everything the abandoned run still sends, with the failure that closed it.
+    const closed = { code: 'MANAGED_PROTOCOL_VIOLATION' };
+    await expect(port.emit({ kind: 'activity' })).rejects.toMatchObject(closed);
+    await expect(port.execute(managedToolFrame('late', [['late-call', 9]]))).rejects.toMatchObject(
+      closed,
+    );
+    expect(f.toolEffects).toEqual([]);
+  });
+
+  it('lets a run that honours the abort settle inside its bound as a clean cancel', async () => {
+    useClock();
+    const f = createManagedRunHarness(
+      [
+        async () => {
+          f.abort.abort();
+          await sleep(100);
+          return { kind: 'interrupted' } as const;
+        },
+      ],
+      { stopWithinMs: 200, timeout: 1000 },
+    );
+    const turn = f.execute();
+    await vi.advanceTimersByTimeAsync(100);
+
+    await expect(turn).resolves.toMatchObject({ success: true, interrupted: true });
+    expect(f.settlements).toHaveLength(1);
   });
 });

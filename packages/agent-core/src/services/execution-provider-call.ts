@@ -122,7 +122,8 @@ export async function callProviderWithIdleTimeout(
   }
 }
 
-function normalizeTimeoutMs(timeoutMs: number | undefined): number | undefined {
+/** The one reading of a configured idle bound: a finite positive number of milliseconds, else none. */
+export function normalizeTimeoutMs(timeoutMs: number | undefined): number | undefined {
   if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     return undefined;
   }

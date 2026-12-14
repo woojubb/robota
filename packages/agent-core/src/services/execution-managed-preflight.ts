@@ -76,8 +76,8 @@ export const MANAGED_AGENT_CONFIG = {
   cache: 'not-a-request-option',
   ask: 'not-a-request-option',
   maxSameToolInputs: 'honoured',
-  // The managed host enforces no provider timeout; a deadline would be silently ignored.
-  timeout: needs('requestOptions'),
+  // The turn host enforces it as the native run's idle bound.
+  timeout: 'honoured',
   retryAttempts: needs('requestOptions'),
   maxExecutionRounds: needs('requestOptions', (value) => value === 0),
   responseFormat: needs(

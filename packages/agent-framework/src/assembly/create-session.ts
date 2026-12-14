@@ -5,7 +5,6 @@
 
 import {
   applyPresetToolLists,
-  executionCapabilities,
   isManagedRunProvider,
   modelStepProvider,
   randomId,
@@ -340,12 +339,8 @@ export async function createSession(
     permissionMode: options.permissionMode,
     defaultTrustLevel: options.config.defaultTrustLevel,
     model,
-    // A managed run refuses any provider timeout, so none is set for it, not even the default.
-    ...(!executionCapabilities(provider).requestOptions
-      ? {}
-      : {
-          providerTimeout: options.config.provider?.timeout ?? DEFAULT_PROVIDER_IDLE_TIMEOUT_MS,
-        }),
+    // The same idle bound for either kind: a model call's, or a managed run's own.
+    providerTimeout: options.config.provider?.timeout ?? DEFAULT_PROVIDER_IDLE_TIMEOUT_MS,
     maxTurns: options.maxTurns,
     sessionStore: options.sessionStore,
     checkpointHistory: options.checkpointHistory,
