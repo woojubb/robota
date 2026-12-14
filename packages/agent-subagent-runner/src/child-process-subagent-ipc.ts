@@ -6,7 +6,12 @@ import {
 } from './subagent-worker-start-dto.js';
 
 import type { ISandboxProjection, TParentSandboxSettings, TResumeStoreReference } from './worker-composition.js';
-import type { ISessionUsageTotals, TPermissionMode, TToolArgs } from '@robota-sdk/agent-core';
+import type {
+  IModelCallTotals,
+  ISessionUsageTotals,
+  TPermissionMode,
+  TToolArgs,
+} from '@robota-sdk/agent-core';
 import type { IConnectionEnvironmentCheck } from '@robota-sdk/agent-executor';
 import type { IResolvedConfig } from '@robota-sdk/agent-framework';
 import type {
@@ -232,6 +237,8 @@ export interface ISubagentWorkerResultMessage {
   output: string;
   /** Total token usage of the subagent run, forwarded to the parent. */
   usage?: ISessionUsageTotals;
+  /** The run's settled provider calls folded by model, with the cost each stated. */
+  spendByModel?: readonly IModelCallTotals[];
   /**
    * A save of the fork record this job was handed was refused, because something the child cannot
    * verify changed the file. Sent only by a child that was handed a record (`resumeHeld`).
@@ -347,6 +354,44 @@ function hasValidOptionalUsage(value: TSubagentWorkerWireRecord): boolean {
     typeof usage.completionTokens === 'number' &&
     typeof usage.totalTokens === 'number'
   );
+}
+
+function isCount(value: TSubagentWorkerWireValue): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isCostTotal(value: TSubagentWorkerWireValue): boolean {
+  if (!isRecord(value)) return false;
+  if (value.unpriced !== undefined && !isCount(value.unpriced)) return false;
+  if (value.status === 'unknown') return true;
+  return (
+    (value.status === 'billed' || value.status === 'estimated') && isCount(value.amountMicroUsd)
+  );
+}
+
+function isModelCallTotals(value: TSubagentWorkerWireValue): boolean {
+  if (!isRecord(value)) return false;
+  return (
+    hasString(value, 'providerId') &&
+    hasString(value, 'modelId') &&
+    ['calls', 'usageUnknown', 'promptTokens', 'completionTokens', 'totalTokens'].every((key) =>
+      isCount(value[key]),
+    ) &&
+    [value.cacheReadTokens, value.cacheWriteTokens].every(
+      (tokens) => tokens === undefined || isCount(tokens),
+    ) &&
+    isCostTotal(value.cost)
+  );
+}
+
+/**
+ * Validate the optional `spendByModel` payload on a `result` message for the same reason as the
+ * usage beside it: it is spread into the parent's cost accounting, so a malformed entry is a
+ * malformed message. Absent is valid; present must be an array of per-model totals.
+ */
+function hasValidOptionalSpendByModel(value: TSubagentWorkerWireRecord): boolean {
+  if (value.spendByModel === undefined) return true;
+  return Array.isArray(value.spendByModel) && value.spendByModel.every(isModelCallTotals);
 }
 
 /**
@@ -511,7 +556,10 @@ export function isSubagentWorkerChildMessage(
       return hasString(value, 'requestId') && hasString(value, 'toolName');
     case 'result':
       return (
-        hasString(value, 'output') && hasValidOptionalUsage(value) && hasValidRefusalFlag(value)
+        hasString(value, 'output') &&
+        hasValidOptionalUsage(value) &&
+        hasValidOptionalSpendByModel(value) &&
+        hasValidRefusalFlag(value)
       );
     case 'error':
       return hasString(value, 'message') && hasValidRefusalFlag(value);

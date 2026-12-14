@@ -361,6 +361,32 @@ describe('ChildProcessSubagentRunner', () => {
   );
 
   it(
+    'carries what the child spent, by model, across the process boundary onto the result',
+    async () => {
+      const runner = new ChildProcessSubagentRunner(createDeps(), {
+        logSealing: 'plain',
+        workerEntry: FIXTURE_WORKER_ENTRY,
+        env: { AGENT_FIXTURE_MODE: 'spend' },
+        worktreeAdapter: STUB_WORKTREE_ADAPTER,
+        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      });
+
+      const result = await runner.start(createJob()).result;
+
+      expect(result.usage).toEqual({ promptTokens: 300, completionTokens: 120, totalTokens: 420 });
+      expect(result.spendByModel).toEqual([
+        expect.objectContaining({
+          providerId: 'vendor',
+          modelId: 'child-model',
+          calls: 3,
+          cost: { status: 'billed', amountMicroUsd: 900, unpriced: 1 },
+        }),
+      ]);
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  it(
     'emits text and tool progress messages from the child worker',
     async () => {
       const events: TBackgroundTaskRunnerEvent[] = [];

@@ -731,10 +731,14 @@ export type {
 } from './background-tasks/index.js';
 
 // ── Subagent process manager contracts ─────────────────────
-export { createInProcessSubagentRunner } from './subagents/index.js';
+export { createInProcessSubagentRunner, createChildSpendCollector } from './subagents/index.js';
 // Import the subagent SPI from `@robota-sdk/agent-executor` and the data contracts from
 // `@robota-sdk/agent-interface/execution`; this package republishes neither.
-export type { IInProcessSubagentRunnerDeps, TSubagentRunnerFactory } from './subagents/index.js';
+export type {
+  IChildSpendCollector,
+  IInProcessSubagentRunnerDeps,
+  TSubagentRunnerFactory,
+} from './subagents/index.js';
 
 // ── Multi-agent orchestration mechanism ──────
 export {

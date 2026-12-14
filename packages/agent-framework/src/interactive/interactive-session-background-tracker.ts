@@ -684,9 +684,9 @@ export class SessionBackgroundTaskTracker {
   }
 
   /**
-   * When a background agent task completes with token usage, append a
+   * When a background agent task completes with token usage or spend by model, append a
    * usage observation, named by the task as its source, to the parent history so the usage report
-   * attributes those tokens to that task (not the main thread).
+   * attributes that spend to that task (not the main thread).
    */
   private recordCompletedTaskUsage(event: TBackgroundTaskEvent): void {
     if (event.type !== 'background_task_completed') return;
@@ -694,14 +694,17 @@ export class SessionBackgroundTaskTracker {
     // `event.task.kind` now — narrowing on the task's own kind narrows `result` (and unlocks
     // `agentType` below) in one step, rather than narrowing `result.kind` alone.
     if (event.task.kind !== 'agent') return;
-    const usage = event.task.result?.usage;
-    if (!usage || usage.totalTokens <= 0) return;
+    const { usage, spendByModel } = event.task.result ?? {};
+    if ((!usage || usage.totalTokens <= 0) && !spendByModel) return;
     this.appendHistoryEntry?.(
-      createChildRunUsageEntry(usage, {
-        scope: 'background',
-        id: event.task.id,
-        label: event.task.agentType ?? event.task.label,
-      }),
+      createChildRunUsageEntry(
+        { ...(usage && { usage }), ...(spendByModel && { spendByModel }) },
+        {
+          scope: 'background',
+          id: event.task.id,
+          label: event.task.agentType ?? event.task.label,
+        },
+      ),
     );
   }
 

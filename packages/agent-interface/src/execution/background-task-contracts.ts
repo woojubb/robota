@@ -7,6 +7,7 @@
  */
 
 import type {
+  IModelCallTotals,
   ITokenUsage,
   TBackgroundPermissionPolicy,
   TModelEffort,
@@ -221,6 +222,12 @@ export interface IAgentBackgroundTaskResult extends IBaseBackgroundTaskResult {
   kind: 'agent';
   /** Total token usage of an agent task, attributed to it in the parent log. */
   usage?: IBackgroundTaskUsage;
+  /**
+   * The run's settled provider calls folded by the model that answered, with the cost each call
+   * stated. Absent when the run could not report its calls. Plain JSON, so it crosses a process
+   * boundary unchanged.
+   */
+  spendByModel?: readonly IModelCallTotals[];
   /** Present only when the task had at least one tool call refused. */
   deniedToolCalls?: IBackgroundTaskDeniedToolCalls;
 }

@@ -41,6 +41,7 @@ import type {
   IToolWithEventService,
   IHookTypeExecutor,
   THooksConfig,
+  TProviderCallObservation,
 } from '@robota-sdk/agent-core';
 import type {
   TBackgroundPermissionPolicy,
@@ -173,6 +174,8 @@ export interface ISubagentOptions {
     /** The source's view of the result, for a surface that can host one; never model context. */
     view?: IToolAppView;
   }) => void;
+  /** Called as each provider call of the subagent's session settles; see `ISessionOptions.onProviderCall`. */
+  onProviderCall?: (observation: TProviderCallObservation) => void;
   /** Selected command semantic roles inherited from the parent session. */
   commandSemanticRoles?: ISystemCommandSemanticRoles;
   modelCommandToolPrefix?: string;
@@ -350,6 +353,7 @@ export function createSubagentSession(options: ISubagentOptions): Session {
     onTextDelta: options.onTextDelta,
     onCompact: options.onCompact,
     onToolExecution: options.onToolExecution,
+    ...(options.onProviderCall !== undefined ? { onProviderCall: options.onProviderCall } : {}),
   });
   return childSession;
 }

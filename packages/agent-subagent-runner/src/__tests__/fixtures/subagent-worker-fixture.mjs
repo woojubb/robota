@@ -147,6 +147,28 @@ process.on('message', (message) => {
       exitAfterFlush();
       return;
     }
+    // A child that reports what it spent, by the model that answered, as the real worker does.
+    if (process.env.AGENT_FIXTURE_MODE === 'spend') {
+      process.send?.({
+        type: 'result',
+        output: `completed:${taskId}`,
+        usage: { promptTokens: 300, completionTokens: 120, totalTokens: 420 },
+        spendByModel: [
+          {
+            providerId: 'vendor',
+            modelId: 'child-model',
+            calls: 3,
+            usageUnknown: 0,
+            promptTokens: 300,
+            completionTokens: 120,
+            totalTokens: 420,
+            cost: { status: 'billed', amountMicroUsd: 900, unpriced: 1 },
+          },
+        ],
+      });
+      exitAfterFlush();
+      return;
+    }
     if (process.env.AGENT_FIXTURE_MODE === 'usage') {
       process.send?.({
         type: 'result',

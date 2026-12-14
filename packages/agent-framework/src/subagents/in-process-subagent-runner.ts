@@ -11,6 +11,7 @@ import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { restoreSessionRecordIntoSession } from '../interactive/interactive-session-restore.js';
 import { assertClaimedOutcomeAccepted } from '../interactive/session-authorship-gate.js';
 import { decorateSessionStore } from '../interactive/session-store-view.js';
+import { createChildSpendCollector } from './child-spend.js';
 import { InProcessJobLog } from './in-process-job-log.js';
 import { runJobTurns } from './in-process-job-turns.js';
 
@@ -372,6 +373,7 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
   ): ISubagentJobHandle {
     const resumeSessionId = job.request.resumeSessionId;
     const log = new InProcessJobLog();
+    const spend = createChildSpendCollector();
     const session = createSubagentSession({
       host: deps.host,
       pathProtection: deps.pathProtection,
@@ -413,6 +415,7 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
         job.emit?.({ type: 'background_task_text_delta', delta });
         deps.onTextDelta?.(delta);
       },
+      onProviderCall: spend.observe,
       onCompact: () => log.ignore(session.getHistory()),
       onToolExecution: (event) => {
         emitToolExecutionEvent(job, event, deps.tools);
@@ -444,7 +447,13 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
           // Capture the subagent's total token usage so the parent log can
           // attribute it to this agent as a source. Best-effort — never let usage capture fail the run.
           const usage = readSubagentUsage(session);
-          return { taskId: job.taskId, output, ...(usage ? { usage } : {}) };
+          const spendByModel = spend.spendByModel();
+          return {
+            taskId: job.taskId,
+            output,
+            ...(usage ? { usage } : {}),
+            ...(spendByModel ? { spendByModel } : {}),
+          };
         })
         // The job's run is the whole of what it saves; its claim ends with it, however it ends.
         .finally(() => {

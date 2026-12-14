@@ -9,6 +9,7 @@
 import { addIssue, atKey, setOptional } from './decode-outcome.js';
 import {
   decodeBackgroundPrimitive,
+  decodeArray,
   decodeBoolean,
   decodeDeclaredObject,
   decodeInteger,
@@ -19,7 +20,7 @@ import {
 } from './scalars.js';
 
 import type { TDecodeIssues } from './decode-outcome.js';
-import type { ITokenUsage } from '@robota-sdk/agent-core';
+import type { IModelCallTotals, ITokenUsage, TCostTotal } from '@robota-sdk/agent-core';
 import type {
   IAgentBackgroundTaskResult,
   IBackgroundTaskDeniedToolCalls,
@@ -149,6 +150,98 @@ function decodeTokenUsage(
   return { promptTokens, completionTokens, totalTokens };
 }
 
+function decodeCostTotal(
+  value: unknown,
+  path: string,
+  issues: TDecodeIssues,
+): TCostTotal | undefined {
+  const raw = decodeDeclaredObject(value, path, issues, ['status', 'amountMicroUsd', 'unpriced']);
+  if (raw === undefined) return undefined;
+  const status = decodeLiteral(
+    raw['status'],
+    ['billed', 'estimated', 'unknown'] as const,
+    atKey(path, 'status'),
+    issues,
+  );
+  const unpriced = decodeOptional(raw['unpriced'], atKey(path, 'unpriced'), issues, decodeInteger);
+  if (status === undefined) return undefined;
+  if (status === 'unknown') return { status, ...(unpriced !== undefined && { unpriced }) };
+  const amountMicroUsd = decodeInteger(
+    raw['amountMicroUsd'],
+    atKey(path, 'amountMicroUsd'),
+    issues,
+  );
+  if (amountMicroUsd === undefined) return undefined;
+  return { status, amountMicroUsd, ...(unpriced !== undefined && { unpriced }) };
+}
+
+const MODEL_TOTALS_COUNTS = [
+  'calls',
+  'usageUnknown',
+  'promptTokens',
+  'completionTokens',
+  'totalTokens',
+] as const;
+
+function decodeModelCallTotals(
+  value: unknown,
+  path: string,
+  issues: TDecodeIssues,
+): IModelCallTotals | undefined {
+  const raw = decodeDeclaredObject(value, path, issues, [
+    'providerId',
+    'modelId',
+    ...MODEL_TOTALS_COUNTS,
+    'cacheReadTokens',
+    'cacheWriteTokens',
+    'cost',
+  ]);
+  if (raw === undefined) return undefined;
+  const providerId = decodeString(raw['providerId'], atKey(path, 'providerId'), issues);
+  const modelId = decodeString(raw['modelId'], atKey(path, 'modelId'), issues);
+  const counts = MODEL_TOTALS_COUNTS.map((key) =>
+    decodeInteger(raw[key], atKey(path, key), issues),
+  );
+  const cacheReadTokens = decodeOptional(
+    raw['cacheReadTokens'],
+    atKey(path, 'cacheReadTokens'),
+    issues,
+    decodeInteger,
+  );
+  const cacheWriteTokens = decodeOptional(
+    raw['cacheWriteTokens'],
+    atKey(path, 'cacheWriteTokens'),
+    issues,
+    decodeInteger,
+  );
+  const cost = decodeCostTotal(raw['cost'], atKey(path, 'cost'), issues);
+  const [calls, usageUnknown, promptTokens, completionTokens, totalTokens] = counts;
+  if (
+    providerId === undefined ||
+    modelId === undefined ||
+    calls === undefined ||
+    usageUnknown === undefined ||
+    promptTokens === undefined ||
+    completionTokens === undefined ||
+    totalTokens === undefined ||
+    cost === undefined
+  ) {
+    return undefined;
+  }
+  return {
+    providerId,
+    modelId,
+    calls,
+    usageUnknown,
+    promptTokens,
+    completionTokens,
+    totalTokens,
+    ...(cacheReadTokens !== undefined && { cacheReadTokens }),
+    ...(cacheWriteTokens !== undefined && { cacheWriteTokens }),
+    cost,
+  };
+}
+
 /**
  * How many of a task's tool calls were refused, and why. Every reason key is
  * required — `child-process-subagent-runner-result.ts` always serializes the full count map, zeros
@@ -197,6 +290,7 @@ export function decodeBackgroundTaskResult(
     'signalCode',
     'metadata',
     'usage',
+    'spendByModel',
     'deniedToolCalls',
   ]);
   if (raw === undefined) return undefined;
@@ -218,6 +312,13 @@ export function decodeBackgroundTaskResult(
     decodePrimitiveMap,
   );
   const usage = decodeOptional(raw['usage'], atKey(path, 'usage'), issues, decodeTokenUsage);
+  const spendByModel = decodeOptional(
+    raw['spendByModel'],
+    atKey(path, 'spendByModel'),
+    issues,
+    (spend, spendPath, spendIssues) =>
+      decodeArray(spend, spendPath, spendIssues, decodeModelCallTotals),
+  );
   const deniedToolCalls = decodeOptional(
     raw['deniedToolCalls'],
     atKey(path, 'deniedToolCalls'),
@@ -238,6 +339,9 @@ export function decodeBackgroundTaskResult(
   if (kind !== 'agent' && usage !== undefined) {
     addIssue(issues, atKey(path, 'usage'), `must not be set for a '${kind}' result`);
   }
+  if (kind !== 'agent' && spendByModel !== undefined) {
+    addIssue(issues, atKey(path, 'spendByModel'), `must not be set for a '${kind}' result`);
+  }
   if (kind !== 'agent' && deniedToolCalls !== undefined) {
     addIssue(issues, atKey(path, 'deniedToolCalls'), `must not be set for a '${kind}' result`);
   }
@@ -253,6 +357,7 @@ export function decodeBackgroundTaskResult(
       const result: IAgentBackgroundTaskResult = { taskId, kind, output };
       setOptional(result, 'metadata', metadata);
       setOptional(result, 'usage', usage);
+      setOptional(result, 'spendByModel', spendByModel);
       setOptional(result, 'deniedToolCalls', deniedToolCalls);
       return result;
     }
