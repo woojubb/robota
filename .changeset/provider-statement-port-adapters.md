@@ -1,5 +1,0 @@
----
-'@robota-sdk/agent-provider': minor
----
-
-Every adapter states the usage, cost and request ID of each request it answers once, from `chat()` and from `chatStream()`, through `IChatOptions.onSettlement`, and its replies and streamed frames carry no usage, `usageProvenance` or `providerRequestId`. `./anthropic`, `./openai` and `./gemini` state an estimate priced from their own model tables only while the provider has no executor and the client's effective base URL (option or SDK environment variable) is the vendor's own origin; anywhere else the cost is an unverified endpoint. `./deepseek`, `./qwen` and `./gemma` register no prices and state that they have no rate. `./openrouter` and `./vercel-ai-gateway` state the gateway's verified inline charge as billed, and `./groq` its dated list-price row as an estimate, each under its own endpoint check. The Chat Completions engine reads charges synchronously and no longer holds a usage message back in its iterator. Removed: the reply usage and request-ID stamping and its helpers, and the stream settlement machine.

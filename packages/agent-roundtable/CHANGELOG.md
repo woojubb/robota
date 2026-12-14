@@ -1,5 +1,11 @@
 # @robota-sdk/agent-roundtable
 
+## 3.4.0
+### Minor Changes
+
+- a0779ff: Money is counted in micros: `micros` replaces `minorUnits`, an integer count of millionths of one unit of a named currency. The usage summary counts calls a pricing policy could not price in `unpricedCalls`, and its `cost` excludes them. Conversations saved by an earlier build stop loading.
+- 883d1bd: A usage report can carry `charge`, the amount its reporter attests the call was charged. It is stored on the settled record and validated on load, and `PricePolicy.cost` decides whether it is the call's stored cost.
+
 ## 3.3.0
 ### Minor Changes
 

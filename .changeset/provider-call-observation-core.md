@@ -1,5 +1,0 @@
----
-'@robota-sdk/agent-core': minor
----
-
-A provider call that settles is one typed observation, `TProviderCallObservation`, and `readProviderCallObservation` is the one reader of it. The `provider_call_completed` event's data is now that observation: a timed call carries its `source` (round, summary or side), interval, outcome and, for an invoked call, the usage the adapter attested and a cost in whole micro-USD (the adapter's reported charge, else its route estimate, else the registered list price; unknown when the call failed or was interrupted). A managed provider's native requests are observed as `managed-request` with an unknown cost. `buildProviderCallObservation` and `buildManagedRequestObservation` build the value, and `foldCalls` and `foldCallsByModel` fold observations into token and cost totals. The event's flat fields (`round`, `usageProvenance`, `promptTokens`, `completionTokens`, `totalTokens`, `cacheReadTokens`, `cacheWriteTokens`, `billedCostUsd`, `estimatedCostUsd`, `providerRequestId`) are gone from its data.
