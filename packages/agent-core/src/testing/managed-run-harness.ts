@@ -1,23 +1,22 @@
 /**
- * The host side of a managed turn (test-only): the real `executeManagedRun` over an in-memory
+ * The host side of a managed turn (test-only): the real `ExecutionService` turn over an in-memory
  * journal, a conversation, one `act` tool and a Session-like admission, so a test drives a managed
  * provider through the same obligations a Session enforces.
  */
 
 import { DEFAULT_ABSTRACT_EVENT_SERVICE } from '../event-service/index.js';
 import type { TAgentExecutionConfig } from '../interfaces/agent.js';
+import type { IEventService } from '../interfaces/event-service.js';
 import type { TExecutionJournalRecord } from '../interfaces/execution-journal.js';
 import type { IManagedTurnAdmission } from '../interfaces/managed-provider.js';
 import type { TUniversalMessage } from '../interfaces/messages.js';
 import type { IToolSchema } from '../interfaces/tool-schema.js';
+import { AIProviders } from '../managers/ai-provider-manager.js';
 import { ConversationHistory } from '../managers/conversation-history-manager.js';
 import { Tools } from '../managers/tool-manager.js';
-import { ExecutionEventEmitter } from '../services/execution-event-emitter.js';
-import { executeManagedRun } from '../services/execution-managed-run.js';
+import { ExecutionService } from '../services/execution-service.js';
 import type { IExecutionContext } from '../services/execution-types.js';
 import type { TPluginWithHooks } from '../services/plugin-hook-dispatcher.js';
-import { ToolExecutionService } from '../services/tool-execution-service.js';
-import { SilentLogger } from '../utils/logger.js';
 import { createScriptedManagedProvider, managedTurnInput } from './scripted-managed-provider.js';
 import type { IScriptedManagedProviderOptions, TManagedStep } from './scripted-managed-provider.js';
 
@@ -33,18 +32,31 @@ export interface IManagedRunHarnessOptions extends IScriptedManagedProviderOptio
   earlier?: TUniversalMessage[];
   /** The host's stated context budget; the scripted provider declares none. */
   contextMaxTokens?: number;
+  /** Receives the turn's execution events; defaults to the silent service. */
+  eventService?: IEventService;
 }
 
 /** Drives a scripted managed provider (see `createScriptedManagedProvider`) through the host. */
 export function createManagedRunHarness(
   script: readonly TManagedStep[],
-  { plugins, earlier, contextMaxTokens, ...providerOptions }: IManagedRunHarnessOptions = {},
+  {
+    plugins,
+    earlier,
+    contextMaxTokens,
+    eventService,
+    ...providerOptions
+  }: IManagedRunHarnessOptions = {},
 ) {
   const { provider } = createScriptedManagedProvider(script, providerOptions);
   const records: TExecutionJournalRecord[] = [];
+  // The service names each turn's execution; the journal is asked for it before anything is written.
+  let executionId = '';
   const journal = {
     append: async (record: TExecutionJournalRecord) => void records.push(structuredClone(record)),
-    read: async () => structuredClone(records),
+    read: async (id: string) => {
+      executionId = id;
+      return structuredClone(records);
+    },
   };
   const abort = new AbortController();
   const interruptions: true[] = [];
@@ -66,16 +78,12 @@ export function createManagedRunHarness(
   const events: Array<{ name: string; data: unknown }> = [];
   const context = {
     conversationId: 'conversation',
-    executionId: 'execution',
     sessionId: 'session',
-    startTime: new Date(),
-    messages: [],
-    config,
     signal: abort.signal,
     executionJournal: journal,
     managedTurn,
     onExecutionEvent: (name: string, data: unknown) => events.push({ name, data }),
-  } as unknown as IExecutionContext;
+  } as unknown as Partial<IExecutionContext>;
   const toolEffects: number[] = [];
   const tools = new Tools({ resolveToolSearchMode: () => 'off' });
   tools.addTool(HARNESS_TOOL, async (parameters, toolContext) => {
@@ -84,23 +92,21 @@ export function createManagedRunHarness(
     return `effect:${parameters.value}`;
   });
   const conversationHistory = new ConversationHistory();
-  const execute = () =>
-    executeManagedRun({
-      input: 'do the work',
-      messages: earlier ?? [],
-      config,
-      context,
-      provider,
-      selected: { provider: provider.name, model: 'managed-model' },
-      conversationHistory,
-      tools,
-      toolExecutionService: new ToolExecutionService(tools),
-      plugins: plugins ?? [],
-      logger: SilentLogger,
-      eventEmitter: new ExecutionEventEmitter(DEFAULT_ABSTRACT_EVENT_SERVICE, SilentLogger),
-    });
+  const aiProviders = new AIProviders();
+  aiProviders.addProvider(provider.name, provider);
+  aiProviders.setCurrentProvider(provider.name, 'managed-model');
+  const service = new ExecutionService(
+    aiProviders,
+    tools,
+    conversationHistory,
+    eventService ?? DEFAULT_ABSTRACT_EVENT_SERVICE,
+  );
+  for (const plugin of plugins ?? []) service.registerPlugin(plugin);
+  const execute = () => service.execute('do the work', earlier ?? [], config, context);
   return {
     abort,
+    /** The turn's execution ID, known once the turn has begun. */
+    executionId: () => executionId,
     interruptions,
     settledFailures,
     events,

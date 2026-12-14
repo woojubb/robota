@@ -104,6 +104,7 @@ function fixture(options?: {
     config,
     tools: [schema],
     earlierFrameIds: options?.earlierFrameIds,
+    claimFrameUsage: () => undefined,
     state: {
       toolsExecuted: [],
       toolCallOutcomes: [],

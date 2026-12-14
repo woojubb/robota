@@ -33,7 +33,7 @@ export function createManagedToolExecutor(input: {
    * Usage arrives only as host events, so a frame cannot carry its own. Each newly submitted frame
    * claims the report of the native request that produced it, which the journaled frame records.
    */
-  claimFrameUsage?: (frameId: string) => ITokenUsageWithPromptCache | undefined;
+  claimFrameUsage: (frameId: string) => ITokenUsageWithPromptCache | undefined;
   /** Frame identities a live connection committed in earlier turns; history does not keep them. */
   earlierFrameIds?: readonly string[];
 }): {
@@ -147,6 +147,7 @@ export function createManagedToolExecutor(input: {
       deps,
       undefined,
       config,
+      context.onExecutionEvent,
     );
     if (!restored.receipts || restored.receipts.length !== committed.toolCalls.length)
       throw required('Managed tool frame has no complete durable receipts');
@@ -169,9 +170,8 @@ export function createManagedToolExecutor(input: {
     if (failed) return Promise.reject(failure);
     if (closed) return Promise.reject(conflict('Managed turn has ended'));
     if (
-      input.claimFrameUsage &&
-      ('usage' in snapshot ||
-        Object.keys(snapshot.metadata ?? {}).some((key) => isCommittedUsageKey(key)))
+      'usage' in snapshot ||
+      Object.keys(snapshot.metadata ?? {}).some((key) => isCommittedUsageKey(key))
     )
       return rejectAndLatch(required('Managed frame usage must be emitted as a host event'));
     if (earlierFrameIds.has(snapshot.id))
@@ -198,7 +198,7 @@ export function createManagedToolExecutor(input: {
       return Promise.resolve(structuredClone(prior.receipts));
     }
     // Claimed at submission: a report the provider sends for this frame afterwards is refused.
-    const usage = input.claimFrameUsage?.(snapshot.id);
+    const usage = input.claimFrameUsage(snapshot.id);
     const promise = Promise.resolve()
       .then(() => perform(snapshot, usage))
       .catch((error: unknown) => {

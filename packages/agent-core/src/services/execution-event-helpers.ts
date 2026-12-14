@@ -180,3 +180,21 @@ export function announceAppend(
     message: appended,
   } as TExecutionEventData);
 }
+
+/**
+ * Commit one message to the store and announce it as the append it is, so a turn's assistant
+ * messages reach a replay the same way wherever the turn ends. Returns the message as the store
+ * holds it.
+ */
+export function commitAnnounced(
+  store: { addMessage(message: TUniversalMessage): void; getMessages(): TUniversalMessage[] },
+  context: { onExecutionEvent?: TExecutionEventCallback },
+  executionId: string,
+  conversationId: string | undefined,
+  message: TUniversalMessage,
+  extra: TExecutionEventData = {},
+): TUniversalMessage {
+  store.addMessage(message);
+  announceAppend(store, context, executionId, conversationId, extra);
+  return store.getMessages().at(-1)!;
+}
