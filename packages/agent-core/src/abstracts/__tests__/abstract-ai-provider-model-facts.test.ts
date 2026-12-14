@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { AbstractAIProvider } from '../abstract-ai-provider';
 import { readStatedModelsOption } from '../../interfaces/model-facts';
 
-import type { IModelPrice } from '../../context/model-pricing';
+import type { IModelPrice } from '../../context/call-cost';
 import type { IAIProvider } from '../../interfaces/provider';
 import type { TUniversalMessage } from '../../interfaces/messages';
 import type {

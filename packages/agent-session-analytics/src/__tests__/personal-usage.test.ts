@@ -1,9 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import {
-  calculateModelCost,
-  clearRegisteredModelPrices,
-  registerModelPrices,
-} from '@robota-sdk/agent-core';
+import { describe, expect, it } from 'vitest';
 
 import { createOtlpPromptRootTraces } from '../otlp-prompt-root-traces.js';
 import { createOtlpUsageSnapshot } from '../otlp-usage-snapshot.js';
@@ -32,8 +27,6 @@ function record(
 }
 
 describe('summarizePersonalUsage', () => {
-  afterEach(() => clearRegisteredModelPrices());
-
   it('relabels legacy table-derived exact cost as an estimate', () => {
     const report = summarizePersonalUsage({
       request: { period: '7d', timezone: 'UTC' },
@@ -609,8 +602,8 @@ describe('summarizePersonalUsage', () => {
      * only this one session, since both readers are summing the same recorded per-turn prices.
      */
     it('matches what /cost reports for the same session (built from the same per-turn records)', () => {
-      registerModelPrices({ id: 'main-model', inputPerMillion: 3, outputPerMillion: 15 });
-      const own = calculateModelCost('main-model', 40_000, 10_000)!;
+      // 40,000 input tokens at 3 and 10,000 output tokens at 15 USD per million.
+      const own = 0.27;
       const report = summarizePersonalUsage({
         request: { period: '7d', timezone: 'UTC' },
         now: new Date('2026-09-06T12:00:00.000Z'),

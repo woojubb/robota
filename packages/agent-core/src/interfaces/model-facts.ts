@@ -1,4 +1,4 @@
-import type { IModelPrice } from '../context/model-pricing';
+import type { IModelPrice } from '../context/call-cost';
 import type { TUniversalValue } from './types';
 
 /** Where a published fact was read, and when. */

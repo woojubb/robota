@@ -17,7 +17,6 @@ import {
   chatWithOpenAIChatCompletions,
 } from './chat-completions-chat';
 import { servesOpenAIEndpoint } from './endpoint';
-import { registerOpenAIModelPrices } from './model-prices.js';
 import { OPENAI_TABLES } from './models.js';
 import {
   assertParallelToolCallsExecutor,
@@ -75,7 +74,6 @@ export class OpenAIProvider extends AbstractAIProvider {
 
   constructor(options: IOpenAIProviderOptions) {
     super(options.logger || SilentLogger, options.models);
-    registerOpenAIModelPrices();
     this.options = options;
     this.parallelToolCalls = parseOpenAIParallelToolCalls(
       options.parallelToolCalls,

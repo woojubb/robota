@@ -4,7 +4,6 @@ import { ProtobufMetricsSerializer } from '@opentelemetry/otlp-transformer';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { AggregationTemporality, DataPointType } from '@opentelemetry/sdk-metrics';
 import type { MetricData, ResourceMetrics } from '@opentelemetry/sdk-metrics';
-import { calculateModelCost } from '@robota-sdk/agent-core';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 import type { ILivePromptTracePort } from '@robota-sdk/agent-framework';
 import { GEN_AI_SCHEMA_URL, projectLivePromptMetricSamples } from '@robota-sdk/agent-telemetry-otel';
@@ -169,10 +168,7 @@ export function projectLivePromptMetrics(
         }
         continue;
       }
-      let cost = call.estimatedCostUsd;
-      if (cost === undefined && call.modelId !== undefined) {
-        cost = calculateModelCost(call.modelId, call.promptTokens, call.completionTokens, call);
-      }
+      const cost = call.estimatedCostUsd;
       if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0) group.unpricedCalls += 1;
       else {
         group.pricedCalls += 1;

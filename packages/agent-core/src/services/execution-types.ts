@@ -19,7 +19,7 @@ import type { IRunTraceContext } from '../interfaces/trace-context';
 import type { TMetadata } from '../interfaces/types';
 import type { IExecutionJournal } from '../interfaces/execution-journal';
 import type { IModelLimits } from '../interfaces/model-facts';
-import type { IModelPrice } from '../context/model-pricing';
+import type { IModelPrice } from '../context/call-cost';
 import type { IManagedTurnAdmission } from '../interfaces/managed-provider';
 import type { ProviderCallJoin } from './provider-call-join';
 

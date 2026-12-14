@@ -14,7 +14,6 @@ import { geminiProviderCapabilities } from './google-search';
 import { mapImageInputSourceToPart } from './image-operations';
 import { runImageRequest } from './image-request';
 import { resolveGeminiEffortOptions, withGeminiTextDeltaCallback } from './model-effort';
-import { registerGeminiModelPrices } from './model-prices.js';
 import { GEMINI_TABLES } from './models.js';
 
 import type { IGeminiCallWire } from './execution-helpers';
@@ -97,7 +96,6 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
 
   constructor(options: IGeminiProviderOptions) {
     super(undefined, options.models);
-    registerGeminiModelPrices();
     this.options = options;
     this.enableWebTools = options.enableWebTools === true;
 

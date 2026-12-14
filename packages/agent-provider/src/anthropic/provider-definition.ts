@@ -5,7 +5,6 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { registerClaudeModels } from './claude-models.js';
-import { registerAnthropicModelPrices } from './model-prices.js';
 import { ANTHROPIC_MODELS, ANTHROPIC_TABLES } from './models.js';
 import { AnthropicProvider } from './provider';
 
@@ -27,7 +26,6 @@ const ANTHROPIC_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLink
 
 export function createAnthropicProviderDefinition(): IProviderDefinition {
   registerClaudeModels();
-  registerAnthropicModelPrices();
   return {
     type: 'anthropic',
     displayName: 'Anthropic',
