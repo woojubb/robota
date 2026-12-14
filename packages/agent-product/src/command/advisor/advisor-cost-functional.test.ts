@@ -83,7 +83,6 @@ describe('advisor usage in a real session', () => {
     const result = await harness.command('cost');
     const data = result?.data as Record<string, number | string[] | undefined>;
 
-    const advisorCost = ADVISOR_COST_MICRO_USD / 1_000_000;
     const persisted = harness.sessionRecord()?.history ?? [];
     const summaries = persisted
       .filter((entry) => entry.type === 'usage-summary')
@@ -96,8 +95,10 @@ describe('advisor usage in a real session', () => {
     expect(summaries).toHaveLength(2);
     expect(data.inputTokens).toBe(turn!.promptTokens + 3_000);
     expect(data.outputTokens).toBe(turn!.completionTokens + 400);
-    const mainCost = (MAIN_COST_MICRO_USD[0]! + MAIN_COST_MICRO_USD[1]!) / 1_000_000;
-    expect(data.estimatedCostUsd).toBeCloseTo(advisorCost + mainCost, 12);
+    expect(data.cost).toMatchObject({
+      status: 'estimated',
+      amountMicroUsd: ADVISOR_COST_MICRO_USD + MAIN_COST_MICRO_USD[0]! + MAIN_COST_MICRO_USD[1]!,
+    });
     expect(result?.message).toContain(`Advisor (${ADVISOR_MODEL})`);
     expect(result?.message).toContain('mixed');
 
@@ -108,7 +109,11 @@ describe('advisor usage in a real session', () => {
     );
     expect(advisorObservation?.data).toMatchObject({
       providerId: 'advisor-vendor',
-      usage: { promptTokens: 3_000, completionTokens: 400, costUsd: advisorCost },
+      usage: {
+        promptTokens: 3_000,
+        completionTokens: 400,
+        cost: { status: 'estimated', amountMicroUsd: ADVISOR_COST_MICRO_USD },
+      },
     });
   });
 });

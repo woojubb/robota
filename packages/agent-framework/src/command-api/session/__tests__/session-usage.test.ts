@@ -15,32 +15,54 @@ function usageEntry(data: Record<string, unknown>): IHistoryEntry {
 }
 
 describe('readSessionUsageRecords', () => {
-  it('keeps a stored cost that is a number >= 0', () => {
+  it('keeps a stored cost with its status and amount', () => {
     expect(
       readSessionUsageRecords([
         usageEntry({
           promptTokens: 10,
           completionTokens: 2,
-          costUsd: 0.5,
-          costStatus: 'estimated',
+          cost: { status: 'estimated', amountMicroUsd: 500_000 },
         }),
-        usageEntry({ promptTokens: 1, completionTokens: 1, costUsd: 0, costStatus: 'exact' }),
+        usageEntry({
+          promptTokens: 1,
+          completionTokens: 1,
+          cost: { status: 'billed', amountMicroUsd: 0, unpriced: 2 },
+        }),
       ]),
     ).toEqual([
-      { promptTokens: 10, completionTokens: 2, costUsd: 0.5, costStatus: 'estimated' },
-      { promptTokens: 1, completionTokens: 1, costUsd: 0, costStatus: 'exact' },
+      {
+        promptTokens: 10,
+        completionTokens: 2,
+        cost: { status: 'estimated', amountMicroUsd: 500_000 },
+      },
+      {
+        promptTokens: 1,
+        completionTokens: 1,
+        cost: { status: 'billed', amountMicroUsd: 0, unpriced: 2 },
+      },
     ]);
   });
 
-  it.each([-0.25, Number.NaN, Number.POSITIVE_INFINITY])(
-    'does not sum a stored cost of %s and marks the record unknown',
-    (costUsd) => {
-      const records = readSessionUsageRecords([
-        usageEntry({ promptTokens: 10, completionTokens: 2, costUsd: 1, costStatus: 'estimated' }),
-        usageEntry({ promptTokens: 10, completionTokens: 2, costUsd, costStatus: 'estimated' }),
-      ]);
-      expect(records[1]).toEqual({ promptTokens: 10, completionTokens: 2, costStatus: 'unknown' });
-      expect(records.reduce((sum, record) => sum + (record.costUsd ?? 0), 0)).toBe(1);
-    },
-  );
+  it.each([
+    { status: 'estimated', amountMicroUsd: -250_000 },
+    { status: 'estimated', amountMicroUsd: Number.NaN },
+    { status: 'estimated', amountMicroUsd: 0.5 },
+    { status: 'estimated', amountMicroUsd: Number.POSITIVE_INFINITY },
+    { status: 'exact', amountMicroUsd: 1 },
+    undefined,
+  ])('reads a stored cost of %j as one unpriced part', (cost) => {
+    const records = readSessionUsageRecords([
+      usageEntry({
+        promptTokens: 10,
+        completionTokens: 2,
+        cost: { status: 'estimated', amountMicroUsd: 1 },
+      }),
+      usageEntry({ promptTokens: 10, completionTokens: 2, cost }),
+    ]);
+    expect(records[1]).toEqual({
+      promptTokens: 10,
+      completionTokens: 2,
+      cost: { status: 'unknown', unpriced: 1 },
+    });
+  });
 });

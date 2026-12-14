@@ -253,11 +253,11 @@ describe('InteractiveSession auto-naming', () => {
       );
 
       const source = { scope: 'tool', id: 'session-title', label: 'Session title' };
-      const costUsd = 155 / 1_000_000;
+      const cost = { status: 'estimated', amountMicroUsd: 155 };
       await vi.waitFor(() =>
         expect(stored?.history?.filter((entry) => entry.type === 'usage-summary')).toEqual([
           expect.objectContaining({
-            data: expect.objectContaining({ costStatus: 'estimated', costUsd, source }),
+            data: expect.objectContaining({ cost, source }),
           }),
         ]),
       );
@@ -275,7 +275,7 @@ describe('InteractiveSession auto-naming', () => {
       ]);
       expect(stored?.name).toBe('owner-title');
       expect(session.getSessionUsage()).toEqual([
-        expect.objectContaining({ promptTokens: 100, completionTokens: 10, costUsd, source }),
+        expect.objectContaining({ promptTokens: 100, completionTokens: 10, cost, source }),
       ]);
       expect(
         JSON.stringify(stored?.history?.filter((entry) => entry.type.startsWith('usage'))),
@@ -301,11 +301,16 @@ describe('InteractiveSession auto-naming', () => {
         expect(session.getFullHistory()).toContainEqual(
           expect.objectContaining({
             type: 'usage-summary',
-            data: expect.objectContaining({ costStatus: 'unknown', totalTokens: 5 }),
+            data: expect.objectContaining({
+              cost: { status: 'unknown', unpriced: 1 },
+              totalTokens: 5,
+            }),
           }),
         ),
       );
-      expect(session.getSessionUsage()[0]).not.toHaveProperty('costUsd');
+      expect(session.getSessionUsage()[0]).toMatchObject({
+        cost: { status: 'unknown', unpriced: 1 },
+      });
     } finally {
       await dispose();
     }

@@ -123,6 +123,11 @@ describe('readCallUsage', () => {
       expected: { provenance: 'partial', promptTokens: 10, completionTokens: 5, totalTokens: 15 },
     },
     {
+      name: 'a stored partial value is never upgraded to complete',
+      input: { provenance: 'partial', promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+      expected: { provenance: 'partial', promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+    },
+    {
       name: 'only the individually valid counts',
       input: { promptTokens: 10, completionTokens: 1.5, totalTokens: '15' },
       expected: { provenance: 'partial', promptTokens: 10 },

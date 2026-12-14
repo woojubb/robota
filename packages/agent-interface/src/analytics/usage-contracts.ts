@@ -9,6 +9,44 @@
  */
 
 /**
+ * What a call, a turn or a report cost, as one value. An amount is an integer number of micro-USD
+ * (millionths of a dollar); `billed` means the provider stated the charge, `estimated` that at
+ * least one priced part came from a list price, `unknown` that nothing could be priced. `unpriced`
+ * counts the parts whose cost was unknown and is absent when there were none, so a total that
+ * left a part out says so. It mirrors the cost value of `agent-core`; the framework asserts the
+ * two stay the same.
+ */
+export type TUsageCost = (
+  { status: 'billed' | 'estimated'; amountMicroUsd: number } | { status: 'unknown' }
+) & { unpriced?: number };
+
+/**
+ * The token counts one provider call stated, with how far they can be trusted: `complete` when the
+ * prompt, completion and total counts are all stated and agree, `partial` with only the counts that
+ * were valid, `absent` when the call stated none. It mirrors the usage value of `agent-core`.
+ */
+export type TUsageCallUsage =
+  | {
+      provenance: 'complete';
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens: number;
+      /** The part of `promptTokens` served from the provider's prompt cache. */
+      cacheReadTokens?: number;
+      /** The part of `promptTokens` written into the provider's prompt cache. */
+      cacheWriteTokens?: number;
+    }
+  | {
+      provenance: 'partial';
+      promptTokens?: number;
+      completionTokens?: number;
+      totalTokens?: number;
+      cacheReadTokens?: number;
+      cacheWriteTokens?: number;
+    }
+  | { provenance: 'absent' };
+
+/**
  * The execution unit a usage snapshot is attributed to, so session-log usage can be
  * reported and asserted per source (main thread vs a specific subagent / background task). A minimal
  * contract-layer descriptor — the framework's `IExecutionOrigin` lives a layer up and cannot be
@@ -32,12 +70,8 @@ export interface IUsageSnapshot {
   /** Absent, together with `contextUsedPercentage`, when the session had no known window. */
   contextMaxTokens?: number;
   contextUsedPercentage?: number;
-  costStatus: 'unknown' | 'estimated' | 'exact';
-  /**
-   * Turn cost in USD, present iff `costStatus !== 'unknown'`. Each call contributes either
-   * its provider-reported charge or its list-price estimate, with prompt-cache use at its own rate.
-   */
-  costUsd?: number;
+  /** What the turn cost, folded from its calls. */
+  cost: TUsageCost;
   /** Which execution unit consumed these tokens. Defaults to the main thread. */
   source?: IUsageSource;
 }
@@ -55,9 +89,7 @@ export interface IUsageModelShare {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
-  costStatus: 'unknown' | 'estimated';
-  /** Present iff `costStatus === 'estimated'`. */
-  costUsd?: number;
+  cost: TUsageCost;
 }
 
 export interface IUsageObservation {
@@ -96,18 +128,10 @@ export interface IProviderCallTraceEntry {
   disposition?: 'invoked' | 'cache-hit' | 'preflight-refused';
   providerId?: string;
   modelId?: string;
-  usageProvenance?: 'complete' | 'partial' | 'absent';
-  promptTokens?: number;
-  completionTokens?: number;
-  totalTokens?: number;
-  /** The part of `promptTokens` served from the provider's prompt cache; present only when the adapter reported it. */
-  cacheReadTokens?: number;
-  /** The part of `promptTokens` written into the provider's prompt cache; present only when the adapter reported it. */
-  cacheWriteTokens?: number;
-  /** Charge the provider reported, when verified by its adapter. */
-  billedCostUsd?: number;
-  /** Recorded list-price estimate. Null means the running provider could not provide an estimate. */
-  estimatedCostUsd?: number | null;
+  /** Present on an invoked call: the counts the provider stated. */
+  usage?: TUsageCallUsage;
+  /** Present on an invoked call: what that one call cost. */
+  cost?: TUsageCost;
   /**
    * Opaque ID the provider returned for this invoked call. On THIS entry it is live-projection
    * only — never written to the persisted `provider-call-trace` history entry. The adapter also
@@ -201,12 +225,8 @@ export interface IPersonalUsageTotals {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
-  /** Sum of every turn's known `costUsd`; unpriced turns contribute 0, so this is never `unknown`'s cause. */
-  costUsd: number;
-  /** `unknown` iff nothing in this aggregate could be priced; otherwise this is a sum of what could be. */
-  costStatus: 'unknown' | 'estimated' | 'exact';
-  /** Count of turns that could not be priced and so are excluded from `costUsd`; omitted when 0. */
-  unpricedTurns?: number;
+  /** What the aggregate cost; `unpriced` counts the calls, and stored records without a valid cost, that could not be priced. */
+  cost: TUsageCost;
 }
 
 export interface IPersonalUsageDimension extends Omit<IPersonalUsageTotals, 'sessions'> {
@@ -313,10 +333,8 @@ export interface IUsageSourceTotals {
   turns: number;
   /** Share of the session's total tokens, 0–100 (rounded to 1 decimal). */
   percentage: number;
-  /** Exact cost (USD) summed from each turn's `IUsageSnapshot.costUsd` (unpriced turns contribute 0). */
-  costUsd: number;
-  /** Whether every turn has independently proven billed cost; table estimates do not qualify. */
-  costExact: boolean;
+  /** What this source cost, folded from its turns. */
+  cost: TUsageCost;
 }
 
 /** One per-operation span on the run timeline (record-side projection of a span event). */
@@ -344,10 +362,8 @@ export interface IUsageBySourceReport {
   totalTokens: number;
   promptTokens: number;
   completionTokens: number;
-  /** Exact total cost (USD) across all priced turns in the session. */
-  costUsd: number;
-  /** Whether every turn in the session carried an exact `costUsd` (no unpriced turns). */
-  costExact: boolean;
+  /** What the session cost across all its turns. */
+  cost: TUsageCost;
   /** Per-source totals, sorted by `totalTokens` descending. */
   bySource: IUsageSourceTotals[];
   /** The single biggest token consumer, if any usage was recorded. */

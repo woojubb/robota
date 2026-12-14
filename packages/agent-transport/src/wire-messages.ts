@@ -356,7 +356,7 @@ export type TServerMessage =
     }
   // Carry the assembled trace/cost read-model (per-op span timeline +
   // cost-by-source) across the sidecar boundary — no existing variant carries per-op `durationMs` or
-  // per-source `costUsd`. The GUI renders it renderer-side.
+  // per-source `cost`. The GUI renders it renderer-side.
   | { type: 'usage_report'; report: IUsageBySourceReport }
   | { type: 'personal_usage_report'; requestId: string; report: IPersonalUsageReport }
   | {

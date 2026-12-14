@@ -202,12 +202,15 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
       disposition: 'invoked',
       providerId: 'openai',
       modelId: 'gpt-4o',
-      usageProvenance: 'complete',
-      promptTokens: 100,
-      completionTokens: 50,
-      totalTokens: 150,
-      cacheReadTokens: 60,
-      cacheWriteTokens: 30,
+      usage: {
+        provenance: 'complete',
+        promptTokens: 100,
+        completionTokens: 50,
+        totalTokens: 150,
+        cacheReadTokens: 60,
+        cacheWriteTokens: 30,
+      },
+      cost: { status: 'unknown', unpriced: 1 },
     });
     expect(JSON.stringify(children)).not.toMatch(/private prompt|private response/);
   });
@@ -1745,8 +1748,11 @@ describe('InteractiveSession — a managed provider turn', () => {
     await session.submit('work');
 
     const [usage] = session.getSessionUsage();
-    expect(usage).toMatchObject({ promptTokens: 28, completionTokens: 6, costStatus: 'unknown' });
-    expect(usage).not.toHaveProperty('costUsd');
+    expect(usage).toMatchObject({
+      promptTokens: 28,
+      completionTokens: 6,
+      cost: { status: 'unknown', unpriced: 2 },
+    });
     expect(recordedObservation(session)).toMatchObject({
       providerId: 'managed-provider',
       modelId: 'managed-model',

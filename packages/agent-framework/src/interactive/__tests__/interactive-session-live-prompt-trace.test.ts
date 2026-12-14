@@ -13,8 +13,8 @@ const AT = '2026-09-24T00:00:00.000Z';
 const completeCall = {
   traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID, spanId: 'aaaaaaaaaaaaaaaa',
   startedAt: AT, endedAt: AT, outcome: 'success', round: 1,
-  disposition: 'invoked', usageProvenance: 'complete',
-  promptTokens: 100, completionTokens: 50, totalTokens: 150,
+  disposition: 'invoked',
+  usage: { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150 },
 } as const satisfies IProviderCallTraceEntry;
 
 function makeAccumulator(): LivePromptTraceAccumulator {
@@ -95,53 +95,78 @@ describe('live prompt trace boundary', () => {
     expect(JSON.stringify(batch)).not.toMatch(/private|secret|req_should_drop|x{129}/);
   });
 
-  it('keeps cache counts that fit in the prompt of a complete call, and drops ones that do not', () => {
+  it('keeps cache counts that fit in the prompt of a complete call, and reads ones that do not as partial', () => {
     const accumulator = makeAccumulator();
     const base = {
       traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID, startedAt: AT, endedAt: AT,
       outcome: 'success' as const, round: 1, disposition: 'invoked' as const,
-      usageProvenance: 'complete' as const, promptTokens: 100, completionTokens: 50, totalTokens: 150,
     };
-    accumulator.addProvider({ ...base, spanId: 'aaaaaaaaaaaaaaaa', cacheReadTokens: 60, cacheWriteTokens: 40 });
-    accumulator.addProvider({ ...base, spanId: 'bbbbbbbbbbbbbbbb', cacheReadTokens: 60, cacheWriteTokens: 41 });
+    const usage = { promptTokens: 100, completionTokens: 50, totalTokens: 150 };
+    accumulator.addProvider({
+      ...base, spanId: 'aaaaaaaaaaaaaaaa',
+      usage: { provenance: 'complete', ...usage, cacheReadTokens: 60, cacheWriteTokens: 40 },
+    });
+    accumulator.addProvider({
+      ...base, spanId: 'bbbbbbbbbbbbbbbb',
+      usage: { provenance: 'complete', ...usage, cacheReadTokens: 60, cacheWriteTokens: 41 },
+    });
     const batch = finish(accumulator);
     expect(batch.children[0]).toMatchObject({
-      kind: 'provider', trace: { cacheReadTokens: 60, cacheWriteTokens: 40 },
+      kind: 'provider',
+      trace: { usage: { provenance: 'complete', cacheReadTokens: 60, cacheWriteTokens: 40 } },
     });
-    expect(batch.children[1]).not.toHaveProperty('trace.cacheReadTokens');
-    expect(batch.children[1]).not.toHaveProperty('trace.cacheWriteTokens');
+    expect(batch.children[1]).toMatchObject({
+      kind: 'provider', trace: { usage: { provenance: 'partial' } },
+    });
   });
 
   it.each([
-    [0.125, 0.125],
-    [0, 0],
-    [null, null],
-    [-1, null],
-    [Number.POSITIVE_INFINITY, null],
-    [Number.NaN, null],
-    ['private credential', null],
+    [{ status: 'estimated', amountMicroUsd: 125_000 }, { status: 'estimated', amountMicroUsd: 125_000 }],
+    [{ status: 'estimated', amountMicroUsd: 0 }, { status: 'estimated', amountMicroUsd: 0 }],
+    [{ status: 'billed', amountMicroUsd: 7 }, { status: 'billed', amountMicroUsd: 7 }],
+    [{ status: 'unknown', unpriced: 1 }, { status: 'unknown', unpriced: 1 }],
+    [{ status: 'estimated', amountMicroUsd: -1 }, { status: 'unknown' }],
+    [{ status: 'estimated', amountMicroUsd: Number.POSITIVE_INFINITY }, { status: 'unknown' }],
+    [{ status: 'estimated', amountMicroUsd: Number.NaN }, { status: 'unknown' }],
+    [{ status: 'estimated', amountMicroUsd: 0.5 }, { status: 'unknown' }],
+    ['private credential', { status: 'unknown' }],
     [undefined, undefined],
-  ])('projects a complete invoked call estimate of %s as %s', (estimate, expected) => {
+  ])('projects an invoked call cost of %j as %j', (cost, expected) => {
     const accumulator = makeAccumulator();
-    const trace = { ...completeCall, estimatedCostUsd: estimate };
+    const trace = { ...completeCall, cost };
     accumulator.addProvider(trace as IProviderCallTraceEntry);
     const batch = finish(accumulator);
     const child = batch.children[0];
     expect(child?.kind).toBe('provider');
-    if (expected === undefined) expect(child).not.toHaveProperty('trace.estimatedCostUsd');
-    else expect(child).toHaveProperty('trace.estimatedCostUsd', expected);
+    if (expected === undefined) expect(child).not.toHaveProperty('trace.cost');
+    else expect(child).toHaveProperty('trace.cost', expected);
     expect(JSON.stringify(batch)).not.toContain('private credential');
   });
 
-  it.each([
-    { disposition: 'cache-hit' },
-    { disposition: 'preflight-refused' },
-    { usageProvenance: 'partial' },
-    { totalTokens: 149 },
-  ] as const)('omits pricing outside complete invoked calls (%o)', (overrides) => {
+  it.each([{ disposition: 'cache-hit' }, { disposition: 'preflight-refused' }] as const)(
+    'omits usage and cost outside invoked calls (%o)',
+    (overrides) => {
+      const accumulator = makeAccumulator();
+      accumulator.addProvider({
+        ...completeCall,
+        ...overrides,
+        cost: { status: 'estimated', amountMicroUsd: 125_000 },
+      });
+      const child = finish(accumulator).children[0];
+      expect(child).not.toHaveProperty('trace.cost');
+      expect(child).not.toHaveProperty('trace.usage');
+    },
+  );
+
+  it('reads usage that claims to be complete but does not add up as partial', () => {
     const accumulator = makeAccumulator();
-    accumulator.addProvider({ ...completeCall, ...overrides, estimatedCostUsd: 0.125 });
-    expect(finish(accumulator).children[0]).not.toHaveProperty('trace.estimatedCostUsd');
+    accumulator.addProvider({
+      ...completeCall,
+      usage: { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 149 },
+    });
+    expect(finish(accumulator).children[0]).toMatchObject({
+      trace: { usage: { provenance: 'partial' } },
+    });
   });
 
   it('carries a safe permission decision with its call ID and omits unsafe ones under the shared cap', () => {
@@ -170,8 +195,8 @@ describe('live prompt trace boundary', () => {
       accumulator.addProvider({
         traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID,
         spanId: index.toString(16).padStart(16, '0'), startedAt: AT, endedAt: AT,
-        outcome: 'success', round: index, disposition: 'invoked', usageProvenance: 'complete',
-        promptTokens: 1, completionTokens: 2, totalTokens: 3,
+        outcome: 'success', round: index, disposition: 'invoked',
+        usage: { provenance: 'complete', promptTokens: 1, completionTokens: 2, totalTokens: 3 },
       });
     }
     accumulator.addTool({
@@ -186,13 +211,13 @@ describe('live prompt trace boundary', () => {
     expect(batch.omittedChildren).toEqual({ provider: 1, tool: 1, permission: 0 });
   });
 
-  it('omits malformed timestamps, unsafe labels, and unattested partial token values', () => {
+  it('omits malformed timestamps and unsafe labels, and keeps partial usage as partial', () => {
     const accumulator = makeAccumulator();
     accumulator.addProvider({
       traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID, spanId: 'aaaaaaaaaaaaaaaa',
       startedAt: AT, endedAt: AT, outcome: 'success', round: 1,
       disposition: 'invoked', providerId: 'private\ncredential', modelId: 'safe-model',
-      usageProvenance: 'partial', promptTokens: 20, completionTokens: 10, totalTokens: 30,
+      usage: { provenance: 'partial', promptTokens: 20, completionTokens: 10, totalTokens: 30 },
     });
     accumulator.addTool({
       traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID, spanId: 'bbbbbbbbbbbbbbbb',
@@ -203,7 +228,8 @@ describe('live prompt trace boundary', () => {
       kind: 'provider', trace: {
         traceId: TRACE_ID, parentSpanId: ROOT_SPAN_ID, spanId: 'aaaaaaaaaaaaaaaa',
         startedAt: AT, endedAt: AT, outcome: 'success', round: 1,
-        disposition: 'invoked', modelId: 'safe-model', usageProvenance: 'partial',
+        disposition: 'invoked', modelId: 'safe-model',
+        usage: { provenance: 'partial', promptTokens: 20, completionTokens: 10, totalTokens: 30 },
       },
     }]);
     expect(batch.omittedChildren).toEqual({ provider: 0, tool: 1, permission: 0 });

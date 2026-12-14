@@ -59,18 +59,20 @@ function readField(source: object, key: string): unknown {
 /**
  * Read stated token counts into a provenance. Never throws.
  *
- * The value is untrusted or adapter-stated: an object with any of the five counts and an optional
- * `incomplete: true` flag, or anything else. It is `complete` only when the prompt, completion and
- * total counts are token counts, the total is their sum, every present cache count is a token count
- * and the cache read and write together fit in the prompt. A claim that fails that rule, or is
- * flagged `incomplete`, is `partial` and carries only its individually valid counts. A value with
- * no valid count is `absent`.
+ * The value is untrusted, adapter-stated or stored: an object with any of the five counts and an
+ * optional `incomplete: true` flag, or anything else. It is `complete` only when the prompt,
+ * completion and total counts are token counts, the total is their sum, every present cache count is
+ * a token count and the cache read and write together fit in the prompt. A claim that fails that
+ * rule, or is flagged `incomplete`, is `partial` and carries only its individually valid counts. A
+ * stored value that itself says `partial` is flagged `incomplete`, so reading it back never upgrades
+ * it. A value with no valid count is `absent`.
  */
 export function readCallUsage(value: unknown): TProviderCallUsage {
   if (typeof value !== 'object' || value === null) return { provenance: 'absent' };
   const raw: Record<string, unknown> = {};
   for (const key of USAGE_KEYS) raw[key] = readField(value, key);
-  const incomplete = readField(value, 'incomplete') === true;
+  const incomplete =
+    readField(value, 'incomplete') === true || readField(value, 'provenance') === 'partial';
 
   const valid: { -readonly [K in keyof ITokenUsageWithPromptCache]?: number } = {};
   for (const key of USAGE_KEYS) {

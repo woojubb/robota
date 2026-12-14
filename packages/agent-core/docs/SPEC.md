@@ -221,7 +221,7 @@ A model-step provider exposes a normalized request/response surface for generic 
 
 ## Usage-Triple SSOT
 
-The prompt/completion/total token-usage shape is owned once in this package; no package may re-declare that shape — every occurrence elsewhere in the monorepo is either a direct reference, a named alias or an extension of it, never an independently declared lookalike. The prompt-cache read and write a provider reports are parts of the prompt count, not additions to it, and they extend the triple rather than joining it, because the triple is also the persisted and wired usage shape whose readers declare exactly its three counts.
+The prompt/completion/total token-usage shape is owned once in this package; no package may re-declare that shape — every occurrence elsewhere in the monorepo is either a direct reference, a named alias or an extension of it, never an independently declared lookalike. The prompt-cache read and write a provider reports are parts of the prompt count, not additions to it, and they extend the triple rather than joining it. The persisted and wired record contracts sit in a package that cannot import this one, so they restate a settled call's usage and cost value; the framework holds each restatement to this package's by a compile-time equality, and a stored value is read back only through this package's readers.
 
 ## Provider Capabilities
 

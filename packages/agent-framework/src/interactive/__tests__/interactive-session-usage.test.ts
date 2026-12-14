@@ -82,7 +82,7 @@ describe('interactive session usage summaries', () => {
       contextUsedTokens: 150,
       contextMaxTokens: 1000,
       contextUsedPercentage: 15,
-      costStatus: 'unknown',
+      cost: { status: 'unknown', unpriced: 1 },
     });
   });
 
@@ -91,8 +91,7 @@ describe('interactive session usage summaries', () => {
       observed('call-1', 'main-model', complete(100, 50), { cost: estimated(750) }),
     ]);
 
-    expect(result.usage?.costStatus).toBe('estimated');
-    expect(result.usage?.costUsd).toBeCloseTo(0.00075, 10);
+    expect(result.usage?.cost).toEqual({ status: 'estimated', amountMicroUsd: 750 });
   });
 
   it('sums distinct rounds in one turn and folds the cost each call stated', () => {
@@ -101,11 +100,60 @@ describe('interactive session usage summaries', () => {
       observed('call-2', 'small-model', complete(200, 100), { round: 2, cost: estimated(90) }),
     ];
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
-    expect(result.usage).toMatchObject({ promptTokens: 300, completionTokens: 150, totalTokens: 450, costStatus: 'estimated' });
-    expect(result.usage?.costUsd).toBeCloseTo(0.00084, 8);
+    expect(result.usage).toMatchObject({
+      promptTokens: 300,
+      completionTokens: 150,
+      totalTokens: 450,
+      cost: { status: 'estimated', amountMicroUsd: 840 },
+    });
   });
 
-  it('states no cost for a turn that has a call whose cost is unknown', () => {
+  it('records a turn whose priced calls were all billed as billed', () => {
+    const calls = [
+      observed('call-1', 'main-model', complete(100, 50), {
+        round: 1,
+        cost: { status: 'billed', amountMicroUsd: 700 },
+      }),
+      observed('call-2', 'main-model', complete(100, 50), {
+        round: 2,
+        cost: { status: 'billed', amountMicroUsd: 300 },
+      }),
+    ];
+    const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
+    expect(result.usage?.cost).toEqual({ status: 'billed', amountMicroUsd: 1_000 });
+  });
+
+  it('is estimated when any priced call was estimated beside a billed one', () => {
+    const calls = [
+      observed('call-1', 'main-model', complete(100, 50), {
+        round: 1,
+        cost: { status: 'billed', amountMicroUsd: 700 },
+      }),
+      observed('call-2', 'main-model', complete(100, 50), { round: 2, cost: estimated(300) }),
+    ];
+    const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
+    expect(result.usage?.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_000 });
+  });
+
+  it('sums eleven priced calls and counts the one that is unpriced', () => {
+    const priced = Array.from({ length: 11 }, (_, index) =>
+      observed(`call-${index}`, 'main-model', complete(10, 5), {
+        round: index + 1,
+        cost: estimated(100),
+      }),
+    );
+    const unpriced = observed('call-11', 'main-model', complete(10, 5), {
+      round: 12,
+      cost: { status: 'unknown', reason: 'no-rate' },
+    });
+    const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', [
+      ...priced,
+      unpriced,
+    ]);
+    expect(result.usage?.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_100, unpriced: 1 });
+  });
+
+  it('states the sum of the priced calls beside the count of a call whose cost is unknown', () => {
     const calls = [
       observed('call-1', 'main-model', complete(100, 50), { round: 1, cost: estimated(750) }),
       observed('call-2', 'no-such-model-xyz', complete(200, 100), {
@@ -114,8 +162,11 @@ describe('interactive session usage summaries', () => {
       }),
     ];
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
-    expect(result.usage).toMatchObject({ kind: 'exact', totalTokens: 450, costStatus: 'unknown' });
-    expect(result.usage).not.toHaveProperty('costUsd');
+    expect(result.usage).toMatchObject({
+      kind: 'exact',
+      totalTokens: 450,
+      cost: { status: 'estimated', amountMicroUsd: 750, unpriced: 1 },
+    });
   });
 
   it('keeps a failed call that reported nothing from stating a cost, and from counting its tokens', () => {
@@ -124,7 +175,11 @@ describe('interactive session usage summaries', () => {
       observed('call-2', 'main-model', undefined, { round: 2, outcome: 'failure' }),
     ];
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
-    expect(result.usage).toMatchObject({ kind: 'estimated', totalTokens: 150, costStatus: 'unknown' });
+    expect(result.usage).toMatchObject({
+      kind: 'estimated',
+      totalTokens: 150,
+      cost: { status: 'estimated', amountMicroUsd: 750, unpriced: 1 },
+    });
   });
 
   it('takes the stated cost of a cached call and leaves an unstated one unknown', () => {
@@ -133,11 +188,15 @@ describe('interactive session usage summaries', () => {
         cost: estimated(1_610),
       }),
     ]);
-    expect(cached.usage?.costUsd).toBeCloseTo(1_610 / 1_000_000, 10);
+    expect(cached.usage?.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_610 });
     const inconsistent = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'cached-model', [
       observed('call-1', 'cached-model', complete(1_000, 100, { cacheReadTokens: 800, cacheWriteTokens: 300 })),
     ]);
-    expect(inconsistent.usage).toMatchObject({ kind: 'exact', totalTokens: 1_100, costStatus: 'unknown' });
+    expect(inconsistent.usage).toMatchObject({
+      kind: 'exact',
+      totalTokens: 1_100,
+      cost: { status: 'unknown', unpriced: 1 },
+    });
   });
 
   it('keeps verified gateway snapshot usage exact while leaving an unstated cost unknown', () => {
@@ -149,9 +208,8 @@ describe('interactive session usage summaries', () => {
     ]);
     expect(result.usage).toMatchObject({
       kind: 'exact', promptTokens: 1_591, completionTokens: 117,
-      totalTokens: 1_708, costStatus: 'unknown',
+      totalTokens: 1_708, cost: { status: 'unknown', unpriced: 1 },
     });
-    expect(result.usage).not.toHaveProperty('costUsd');
   });
 
   it('reports no usage for a turn without a provider call', () => {
@@ -160,15 +218,13 @@ describe('interactive session usage summaries', () => {
     expect(result.usage).toBeUndefined();
   });
 
-  // The source-attribution entry derives no cost → costStatus 'unknown' + no costUsd,
-  // honoring the invariant "costUsd present iff costStatus !== 'unknown'".
-  it('source-attributed usage carries costStatus unknown and no costUsd', () => {
+  // The source-attribution entry derives no cost: it is one unpriced part.
+  it('source-attributed usage carries an unknown cost counted as one unpriced part', () => {
     const entry = createSourceUsageSummaryEntry(
       { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
       { scope: 'subagent', id: 'agent_1' },
     );
-    expect(entry.data?.costStatus).toBe('unknown');
-    expect(entry.data?.costUsd).toBeUndefined();
+    expect(entry.data?.cost).toEqual({ status: 'unknown', unpriced: 1 });
     expect(entry.data).not.toHaveProperty('contextMaxTokens');
     expect(entry.data).not.toHaveProperty('contextUsedPercentage');
   });
@@ -200,7 +256,7 @@ describe('interactive session usage summaries', () => {
       contextUsedTokens: 150,
       contextMaxTokens: 1000,
       contextUsedPercentage: 15,
-      costStatus: 'unknown' as const,
+      cost: { status: 'unknown' as const, unpriced: 1 },
     };
 
     const entry = createUsageSummaryEntry(usage);
@@ -262,24 +318,29 @@ describe('attributeTurnModels pricing', () => {
       observed('call-2', 'plain-model', complete(1_000, 100), { cost: estimated(3_000) }),
     ]);
     const cached = modelShares?.find((share) => share.modelId === 'cached-model');
-    expect(cached?.costUsd).toBeCloseTo(1_380 / 1_000_000, 10);
+    expect(cached?.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_380 });
   });
 
   it.each([
-    { stated: { status: 'billed', amountMicroUsd: 0 } as TProviderCallCost, costUsd: 0 },
-    { stated: { status: 'billed', amountMicroUsd: 250_000 } as TProviderCallCost, costUsd: 0.25 },
+    {
+      stated: { status: 'billed', amountMicroUsd: 0 } as TProviderCallCost,
+      cost: { status: 'billed', amountMicroUsd: 0 },
+    },
+    {
+      stated: { status: 'billed', amountMicroUsd: 250_000 } as TProviderCallCost,
+      cost: { status: 'billed', amountMicroUsd: 250_000 },
+    },
     {
       stated: { status: 'unknown', reason: 'charge-unavailable' } as TProviderCallCost,
-      costUsd: undefined,
+      cost: { status: 'unknown', unpriced: 1 },
     },
-  ])('attributes the stated cost $stated to the model', ({ stated, costUsd }) => {
+  ])('attributes the stated cost $stated to the model', ({ stated, cost }) => {
     const { modelShares } = attributeTurnModels([
       observed('call-1', 'main-model', complete(20, 10), { cost: stated }),
       observed('call-2', 'plain-model', complete(20, 10), { cost: estimated(100) }),
     ]);
     const share = modelShares?.find(({ modelId }) => modelId === 'main-model');
-    expect(share?.costUsd).toBe(costUsd);
-    expect(share?.costStatus).toBe(costUsd === undefined ? 'unknown' : 'estimated');
+    expect(share?.cost).toEqual(cost);
   });
 
   it('sums the cost each call of one model stated for itself', () => {
@@ -291,7 +352,7 @@ describe('attributeTurnModels pricing', () => {
 
     const tiered = modelShares?.find((share) => share.modelId === 'tiered-model');
     expect(tiered?.promptTokens).toBe(120_000);
-    expect(tiered?.costUsd).toBeCloseTo(13_000 / 1_000_000, 10);
+    expect(tiered?.cost).toEqual({ status: 'estimated', amountMicroUsd: 13_000 });
   });
 
   it('names the one model that answered, and ignores a call that failed', () => {

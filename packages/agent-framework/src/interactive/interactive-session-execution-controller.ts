@@ -32,7 +32,7 @@ import {
 import { PendingInputQueue } from './interactive-session-pending-queue.js';
 import { capturePostTurnMemory } from './interactive-session-post-turn-memory.js';
 import { executePromptTurn, promptTurnAttribution } from './interactive-session-prompt.js';
-import { toProviderCallTraceEntry } from './interactive-session-execution.js';
+import { toProviderCallTraceEntry } from './provider-call-record.js';
 import { ToolAppViewStore, pickToolAppView } from './interactive-session-app-views.js';
 import { STREAMING_FLUSH_INTERVAL_MS } from './interactive-session-streaming.js';
 import {

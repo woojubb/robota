@@ -28,20 +28,19 @@ function record(
 }
 
 describe('summarizePersonalUsage', () => {
-  it('relabels legacy table-derived exact cost as an estimate', () => {
+  it('reads the stored cost with its status and amount', () => {
     const report = summarizePersonalUsage({
       request: { period: '7d', timezone: 'UTC' },
       now: new Date('2026-09-06T12:00:00.000Z'),
       records: [record('s1', [{
         id: 'e1', at: '2026-09-05T10:00:00.000Z', data: {
           usageObservationId: 'obs-1', turnId: 'obs-1', outcome: 'success',
-          usage: { kind: 'exact', scope: 'turn', totalTokens: 100, promptTokens: 60, completionTokens: 40, contextUsedTokens: 100, contextMaxTokens: 1000, contextUsedPercentage: 10, costStatus: 'exact', costUsd: 0.01 },
+          usage: { kind: 'exact', scope: 'turn', totalTokens: 100, promptTokens: 60, completionTokens: 40, contextUsedTokens: 100, contextMaxTokens: 1000, contextUsedPercentage: 10, cost: { status: 'billed', amountMicroUsd: 10_000 } },
         },
       }])],
       corruptSessionIds: [], unsupportedSessionIds: [],
     });
-    expect(report.totals.costStatus).toBe('estimated');
-    expect(report.totals.costUsd).toBe(0.01);
+    expect(report.totals.cost).toEqual({ status: 'billed', amountMicroUsd: 10_000 });
   });
   describe('a snapshot that states no context window', () => {
     const observation = (usage: Record<string, unknown>) =>
@@ -59,7 +58,7 @@ describe('summarizePersonalUsage', () => {
       promptTokens: 60,
       completionTokens: 40,
       contextUsedTokens: 100,
-      costStatus: 'unknown',
+      cost: { status: 'unknown', unpriced: 1 },
     };
 
     it('decodes with neither field, and states no zero in their place', () => {
@@ -102,7 +101,7 @@ describe('summarizePersonalUsage', () => {
     const usage = (tokens: number, costUsd: number) => ({
       kind: 'exact', scope: 'turn', totalTokens: tokens, promptTokens: tokens, completionTokens: 0,
       contextUsedTokens: 0,
-      costStatus: 'estimated', costUsd,
+      cost: { status: 'estimated', amountMicroUsd: Math.round(costUsd * 1_000_000) },
     });
     const source = { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' };
     const report = summarizePersonalUsage({
@@ -121,7 +120,7 @@ describe('summarizePersonalUsage', () => {
       corruptSessionIds: [], unsupportedSessionIds: [],
     });
     expect(report.totals).toMatchObject({ turns: 1, totalTokens: 400 });
-    expect(report.totals.costUsd).toBeCloseTo(0.06, 10);
+    expect(report.totals.cost).toEqual({ status: 'estimated', amountMicroUsd: 60_000 });
   });
 
   it('attributes a side call to its provider and model without a turn or prompt root', () => {
@@ -133,8 +132,7 @@ describe('summarizePersonalUsage', () => {
       promptTokens: 12,
       completionTokens: 4,
       contextUsedTokens: 0,
-      costStatus: 'estimated',
-      costUsd: 0.00015,
+      cost: { status: 'estimated', amountMicroUsd: 150 },
       source: { scope: 'tool', id: 'session-title', label: 'Session title' },
     };
     // A side call is recorded as every call is: an observation naming the route, and its summary.
@@ -171,7 +169,11 @@ describe('summarizePersonalUsage', () => {
     });
 
     expect(report.coverage.legacyObservations).toBe(0);
-    expect(report.totals).toMatchObject({ turns: 0, totalTokens: 16, costUsd: 0.00015 });
+    expect(report.totals).toMatchObject({
+      turns: 0,
+      totalTokens: 16,
+      cost: { status: 'estimated', amountMicroUsd: 150 },
+    });
     expect(report.byProvider).toMatchObject([{ key: 'test-provider', turns: 0, totalTokens: 16 }]);
     expect(report.byModel).toMatchObject([{ key: 'test-model', turns: 0, totalTokens: 16 }]);
     expect(createOtlpPromptRootTraces([session], '1', 'fixture').coverage).toMatchObject({
@@ -209,8 +211,7 @@ describe('summarizePersonalUsage', () => {
         contextUsedTokens: 100,
         contextMaxTokens: 200_000,
         contextUsedPercentage: 0.05,
-        costStatus: 'estimated',
-        costUsd: 0.01,
+        cost: { status: 'estimated', amountMicroUsd: 10_000 },
       },
     };
     const report = summarizePersonalUsage({
@@ -270,7 +271,7 @@ describe('summarizePersonalUsage', () => {
             contextUsedTokens: 25,
             contextMaxTokens: 100,
             contextUsedPercentage: 25,
-            costStatus: 'unknown',
+            cost: { status: 'unknown', unpriced: 1 },
           },
         },
       ],
@@ -308,7 +309,7 @@ describe('summarizePersonalUsage', () => {
             contextUsedTokens: 25,
             contextMaxTokens: 100,
             contextUsedPercentage: 25,
-            costStatus: 'unknown',
+            cost: { status: 'unknown', unpriced: 1 },
           },
         },
         {
@@ -323,7 +324,7 @@ describe('summarizePersonalUsage', () => {
             contextUsedTokens: 10,
             contextMaxTokens: 100,
             contextUsedPercentage: 10,
-            costStatus: 'unknown',
+            cost: { status: 'unknown', unpriced: 1 },
           },
         },
         {
@@ -343,7 +344,7 @@ describe('summarizePersonalUsage', () => {
               contextUsedTokens: 10,
               contextMaxTokens: 100,
               contextUsedPercentage: 10,
-              costStatus: 'unknown',
+              cost: { status: 'unknown', unpriced: 1 },
             },
           },
         },
@@ -484,8 +485,8 @@ describe('summarizePersonalUsage', () => {
       records: [],
     });
 
-    expect(report.totals).toMatchObject({ sessions: 0, turns: 0, costStatus: 'unknown' });
-    expect(report.daily.every((day) => day.totals.costStatus === 'unknown')).toBe(true);
+    expect(report.totals).toMatchObject({ sessions: 0, turns: 0, cost: { status: 'unknown' } });
+    expect(report.daily.every((day) => day.totals.cost.status === 'unknown')).toBe(true);
   });
 
   it('retains a started turn but rejects malformed negative token and inconsistent cost data', () => {
@@ -509,8 +510,7 @@ describe('summarizePersonalUsage', () => {
                 contextUsedTokens: 0,
                 contextMaxTokens: 100,
                 contextUsedPercentage: 0,
-                costStatus: 'unknown',
-                costUsd: 99,
+                cost: { status: 'estimated', amountMicroUsd: -99 },
               },
             },
           },
@@ -519,7 +519,7 @@ describe('summarizePersonalUsage', () => {
     });
 
     expect(report.totals).toMatchObject({ sessions: 1, turns: 1, totalTokens: 0 });
-    expect(report.totals.costStatus).toBe('unknown');
+    expect(report.totals.cost).toEqual({ status: 'unknown', unpriced: 1 });
   });
 
   it('counts turns from an attached terminal under their own surface', () => {
@@ -562,8 +562,7 @@ describe('summarizePersonalUsage', () => {
           contextUsedTokens: 0,
           contextMaxTokens: 0,
           contextUsedPercentage: 0,
-          costStatus: 'estimated',
-          costUsd,
+          cost: { status: 'estimated', amountMicroUsd: Math.round(costUsd * 1_000_000) },
         },
         ...extra,
       };
@@ -585,13 +584,13 @@ describe('summarizePersonalUsage', () => {
           contextUsedTokens: 0,
           contextMaxTokens: 0,
           contextUsedPercentage: 0,
-          costStatus: 'unknown',
+          cost: { status: 'unknown', unpriced: 1 },
         },
         ...extra,
       };
     }
 
-    it('does not poison the total when an advisor call could not be priced (was: costStatus unknown)', () => {
+    it('keeps the priced total and counts an advisor call that could not be priced', () => {
       const report = summarizePersonalUsage({
         request: { period: '7d', timezone: 'UTC' },
         now: new Date('2026-09-06T12:00:00.000Z'),
@@ -608,11 +607,13 @@ describe('summarizePersonalUsage', () => {
         ],
       });
 
-      expect(report.totals.costStatus).toBe('estimated');
-      expect(report.totals.costUsd).toBeCloseTo(1.25, 10);
-      // The unpriced observation was an advisor/tool call, not a turn of its own, so it never counts
-      // toward "turns without a price".
-      expect(report.totals.unpricedTurns).toBeUndefined();
+      expect(report.totals.cost).toEqual({
+        status: 'estimated',
+        amountMicroUsd: 1_250_000,
+        unpriced: 1,
+      });
+      // The unpriced observation was an advisor/tool call, not a turn of its own.
+      expect(report.totals.turns).toBe(2);
     });
 
     it('counts a turn that could not be priced, and keeps summing what could be', () => {
@@ -628,8 +629,10 @@ describe('summarizePersonalUsage', () => {
         ],
       });
 
-      expect(report.totals).toMatchObject({ turns: 3, costStatus: 'estimated', unpricedTurns: 1 });
-      expect(report.totals.costUsd).toBeCloseTo(1.25, 10);
+      expect(report.totals).toMatchObject({
+        turns: 3,
+        cost: { status: 'estimated', amountMicroUsd: 1_250_000, unpriced: 1 },
+      });
     });
 
     it('shows unknown only when nothing in the aggregate could be priced', () => {
@@ -641,9 +644,7 @@ describe('summarizePersonalUsage', () => {
         ],
       });
 
-      expect(report.totals.costStatus).toBe('unknown');
-      expect(report.totals.costUsd).toBe(0);
-      expect(report.totals.unpricedTurns).toBe(1);
+      expect(report.totals.cost).toEqual({ status: 'unknown', unpriced: 1 });
     });
 
     /**
@@ -693,8 +694,11 @@ describe('summarizePersonalUsage', () => {
         ],
       });
 
-      expect(report.totals.costStatus).toBe('estimated');
-      expect(report.totals.costUsd).toBeCloseTo(own + 1.5, 10);
+      expect(report.totals.cost).toEqual({
+        status: 'estimated',
+        amountMicroUsd: 1_770_000,
+        unpriced: 1,
+      });
     });
   });
 

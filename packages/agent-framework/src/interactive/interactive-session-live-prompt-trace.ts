@@ -7,7 +7,12 @@ import type {
   IToolPermissionDecisionEntry,
   ILivePromptQueueSummary,
 } from '@robota-sdk/agent-interface/analytics';
-import { isOpaqueTelemetryId, isTelemetryLabel, isTokenCount } from '@robota-sdk/agent-core';
+import {
+  isOpaqueTelemetryId,
+  isTelemetryLabel,
+  readCallUsage,
+  readCostTotal,
+} from '@robota-sdk/agent-core';
 import { isSafeSessionId } from '@robota-sdk/agent-session';
 
 import type { TSubprocessTraceClass } from '@robota-sdk/agent-core';
@@ -91,17 +96,6 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
     !SPAN_ID.test(trace.spanId) || !validInterval(trace.startedAt, trace.endedAt) ||
     !Number.isSafeInteger(trace.round) || trace.round < 1 ||
     (trace.outcome !== 'success' && trace.outcome !== 'failure' && trace.outcome !== 'interrupted')) return undefined;
-  const { promptTokens, completionTokens, totalTokens, billedCostUsd, estimatedCostUsd } = trace;
-  const complete = trace.usageProvenance === 'complete' &&
-    isTokenCount(promptTokens) && isTokenCount(completionTokens) &&
-    isTokenCount(totalTokens) && promptTokens + completionTokens === totalTokens;
-  // Cache reads and writes are subsets of the prompt: each a safe count, together within it.
-  const cacheFits = complete &&
-    (trace.cacheReadTokens === undefined || isTokenCount(trace.cacheReadTokens)) &&
-    (trace.cacheWriteTokens === undefined || isTokenCount(trace.cacheWriteTokens)) &&
-    (trace.cacheReadTokens ?? 0) + (trace.cacheWriteTokens ?? 0) <= (trace.promptTokens as number);
-  const usageProvenance = trace.usageProvenance === 'complete' && !complete
-    ? 'partial' : trace.usageProvenance;
   const providerId = safeLabel(trace.providerId);
   const modelId = safeLabel(trace.modelId);
   const callId = isOpaqueTelemetryId(trace.callId) ? trace.callId : undefined;
@@ -126,25 +120,10 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
       trace.disposition === 'preflight-refused' ? { disposition: trace.disposition } : {}),
     ...(providerId !== undefined ? { providerId } : {}),
     ...(modelId !== undefined ? { modelId } : {}),
-    ...(usageProvenance === 'complete' || usageProvenance === 'partial' || usageProvenance === 'absent'
-      ? { usageProvenance } : {}),
-    ...(complete ? {
-      promptTokens,
-      completionTokens,
-      totalTokens,
-      ...(invoked &&
-        typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0 &&
-        { billedCostUsd }),
-      // A malformed recorded estimate is explicitly unknown to prevent a fresh price guess.
-      ...(invoked && estimatedCostUsd !== undefined && {
-        estimatedCostUsd:
-          typeof estimatedCostUsd === 'number' && Number.isFinite(estimatedCostUsd) && estimatedCostUsd >= 0
-            ? estimatedCostUsd
-            : null,
-      }),
-    } : {}),
-    ...(cacheFits && trace.cacheReadTokens !== undefined ? { cacheReadTokens: trace.cacheReadTokens } : {}),
-    ...(cacheFits && trace.cacheWriteTokens !== undefined ? { cacheWriteTokens: trace.cacheWriteTokens } : {}),
+    // Usage and cost are read back through core's readers, so a malformed stored value is
+    // `partial` or `absent` usage and an unknown cost, never a guessed number.
+    ...(invoked && trace.usage !== undefined ? { usage: readCallUsage(trace.usage) } : {}),
+    ...(invoked && trace.cost !== undefined ? { cost: readCostTotal(trace.cost) } : {}),
     ...(providerRequestId !== undefined ? { providerRequestId } : {}),
   };
 }

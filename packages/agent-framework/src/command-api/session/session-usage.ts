@@ -4,16 +4,16 @@
  * reader that totals these records totals everything the session spent.
  */
 
+import { readCostTotal } from '@robota-sdk/agent-core';
+
 import type { IHistoryEntry } from '@robota-sdk/agent-core';
-import type { IUsageSnapshot, IUsageSource } from '@robota-sdk/agent-interface/analytics';
+import type { IUsageSource, TUsageCost } from '@robota-sdk/agent-interface/analytics';
 
 export interface ISessionUsageRecord {
   readonly promptTokens: number;
   readonly completionTokens: number;
-  /** Present when the usage was priced on the model that produced it. */
-  readonly costUsd?: number;
-  /** Absent on older records that did not identify their pricing status. */
-  readonly costStatus?: IUsageSnapshot['costStatus'];
+  /** What the usage cost; unknown when the record carries no valid cost. */
+  readonly cost: TUsageCost;
   /** Who spent it; absent for the main thread. */
   readonly source?: IUsageSource;
 }
@@ -30,24 +30,18 @@ export function readSessionUsageRecords(history: readonly IHistoryEntry[]): ISes
     const data = entry.data as {
       promptTokens?: unknown;
       completionTokens?: unknown;
-      costUsd?: unknown;
-      costStatus?: unknown;
+      cost?: unknown;
       source?: IUsageSource;
     };
-    const { costUsd, costStatus } = data;
-    // A stored cost that is not a finite number >= 0 is never summed, and the record no longer
-    // claims a price it does not carry.
-    const storedCost = typeof costUsd === 'number';
-    const validCost = storedCost && Number.isFinite(costUsd) && costUsd >= 0;
+    const cost = readCostTotal(data.cost);
     records.push({
       promptTokens: count(data.promptTokens),
       completionTokens: count(data.completionTokens),
-      ...(validCost ? { costUsd } : {}),
-      ...(storedCost && !validCost
-        ? { costStatus: 'unknown' as const }
-        : costStatus === 'unknown' || costStatus === 'estimated' || costStatus === 'exact'
-          ? { costStatus }
-          : {}),
+      // A record whose cost is unknown and that does not count what it left out is one unpriced part.
+      cost:
+        cost.status === 'unknown' && cost.unpriced === undefined
+          ? { status: 'unknown', unpriced: 1 }
+          : cost,
       ...(data.source !== undefined ? { source: data.source } : {}),
     });
   }

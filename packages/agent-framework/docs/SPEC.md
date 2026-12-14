@@ -161,8 +161,8 @@ These are behaviors a caller cannot infer from a type signature alone.
   origins the host trusts, or in the environment of the child-process classes the host enabled —
   either grant alone is enough, and subagent, worker and background runs never inherit it — and it does not
   prove final turn settlement. A turn's tokens and cost fold from the provider calls the session reported,
-  keyed by call ID, and the turn states a cost only when no call is unpriced; a managed provider's turn counts
-  through its native requests and states none. A provider-call child's span ID is derived from core's call ID and a
+  keyed by call ID, and the turn's cost is the fold of its calls' costs, the sum of the priced calls with how many were not priced; a managed provider's turn counts
+  through its native requests. A provider-call child's span ID is derived from core's call ID and a
   tool child's from core's minted body ID, never invented, so the propagated parent and the exported
   span are the same span; a tool body reported without that ID is counted as omitted. Valid interval
   totals preserve measured work when detail is omitted by the bound, while invalid observations remain

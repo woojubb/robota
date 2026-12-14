@@ -4,7 +4,12 @@ import type {
   IToolBodyTraceEntry,
 } from '@robota-sdk/agent-interface/analytics';
 
-import { isOpaqueTelemetryId, isTelemetryLabel, isTokenCount } from '@robota-sdk/agent-core';
+import {
+  isOpaqueTelemetryId,
+  isTelemetryLabel,
+  readCallUsage,
+  readCostTotal,
+} from '@robota-sdk/agent-core';
 
 import { timingAttributes } from './timing.js';
 
@@ -110,16 +115,26 @@ function rootAttributes(batch: ILivePromptTraceBatch, options: IOtelProjectionOp
   return options.mode === 'gen_ai' ? { ...genAi, ...shared } : { ...genAi, ...agent, ...shared };
 }
 
+/**
+ * The cost of an invoked call as span attributes: the amount under its status, and the status word
+ * itself. The entry's cost is read through core's reader, so a malformed stored value is `unknown`
+ * and carries no amount, and a live span and a stored one read the same way.
+ */
+function costAttributes(trace: IProviderCallTraceEntry): TOtelAttributes {
+  if (trace.disposition !== 'invoked' || trace.cost === undefined) return {};
+  const cost = readCostTotal(trace.cost);
+  if (cost.status === 'unknown') return { 'agent.cost.status': 'unknown' };
+  return {
+    [cost.status === 'billed' ? 'agent.provider.cost.usd.billed' : 'agent.provider.cost.usd.estimated']:
+      cost.amountMicroUsd / 1_000_000,
+    'agent.cost.status': cost.status,
+  };
+}
+
 function providerAttributes(trace: IProviderCallTraceEntry, mode: TOtelProjectionMode): TOtelAttributes {
-  const complete = trace.usageProvenance === 'complete';
+  const usage = trace.usage === undefined ? undefined : readCallUsage(trace.usage);
+  const complete = usage?.provenance === 'complete' ? usage : undefined;
   const requestId = opaqueId(trace.providerRequestId);
-  const { billedCostUsd, promptTokens, completionTokens, totalTokens } = trace;
-  const billed =
-    trace.disposition === 'invoked' && complete &&
-    typeof billedCostUsd === 'number' && Number.isFinite(billedCostUsd) && billedCostUsd >= 0 &&
-    promptTokens !== undefined && completionTokens !== undefined &&
-    isTokenCount(promptTokens) && isTokenCount(completionTokens) &&
-    totalTokens === promptTokens + completionTokens && Number.isSafeInteger(totalTokens);
 
   const agentOnly = mode !== 'gen_ai';
   // The CLI's attribute order, with the facts GenAI names differently present only outside `gen_ai`.
@@ -129,20 +144,17 @@ function providerAttributes(trace: IProviderCallTraceEntry, mode: TOtelProjectio
     ...(trace.disposition ? { 'agent.provider.disposition': trace.disposition } : {}),
     ...(trace.providerId ? { 'agent.provider.id': trace.providerId } : {}),
     ...(agentOnly && trace.modelId ? { 'agent.model.id': trace.modelId } : {}),
-    ...(trace.usageProvenance ? { 'agent.usage.provenance': trace.usageProvenance } : {}),
+    ...(usage ? { 'agent.usage.provenance': usage.provenance } : {}),
     ...(complete ? {
       ...(agentOnly ? {
-        'agent.usage.input_tokens': trace.promptTokens ?? 0,
-        'agent.usage.output_tokens': trace.completionTokens ?? 0,
+        'agent.usage.input_tokens': complete.promptTokens,
+        'agent.usage.output_tokens': complete.completionTokens,
       } : {}),
       // GenAI conventions define input and output tokens but no total.
-      'agent.usage.total_tokens': trace.totalTokens ?? 0,
+      'agent.usage.total_tokens': complete.totalTokens,
     } : {}),
     ...(requestId ? { 'agent.provider.request_id': requestId } : {}),
-    ...(billed ? {
-      'agent.provider.cost.usd.billed': billedCostUsd,
-      'agent.cost.provenance': 'provider-reported',
-    } : {}),
+    ...costAttributes(trace),
   };
   const providerName = genAiProviderName(trace.providerId);
   const genAi = {
@@ -150,8 +162,8 @@ function providerAttributes(trace: IProviderCallTraceEntry, mode: TOtelProjectio
     ...(providerName ? { 'gen_ai.provider.name': providerName } : {}),
     ...(trace.modelId ? { 'gen_ai.request.model': trace.modelId } : {}),
     ...(complete ? {
-      'gen_ai.usage.input_tokens': trace.promptTokens ?? 0,
-      'gen_ai.usage.output_tokens': trace.completionTokens ?? 0,
+      'gen_ai.usage.input_tokens': complete.promptTokens,
+      'gen_ai.usage.output_tokens': complete.completionTokens,
     } : {}),
   };
   return mode === 'agent' ? robota : { ...genAi, ...robota };
