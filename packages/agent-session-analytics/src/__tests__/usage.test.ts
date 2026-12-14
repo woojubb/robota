@@ -126,3 +126,55 @@ describe('summarizeUsageBySource', () => {
     expect(report.topConsumer).toBeUndefined();
   });
 });
+
+describe('summarizeUsageBySource with a child run that reported its spend by model', () => {
+  it('counts the child calls it could not price, and the amount of those it could', () => {
+    const child: IHistoryEntry<IUsageObservation> = {
+      id: 'usage-child',
+      timestamp: new Date(1_700_000_000_000),
+      category: 'event',
+      type: 'usage-observation',
+      data: {
+        usageObservationId: 'subagent_agent_1',
+        outcome: 'success',
+        source: { scope: 'subagent', id: 'agent_1' },
+        modelShares: [
+          {
+            providerId: 'vendor',
+            modelId: 'small',
+            promptTokens: 20,
+            completionTokens: 10,
+            totalTokens: 30,
+            cost: { status: 'billed', amountMicroUsd: 500 },
+          },
+          {
+            providerId: 'vendor',
+            modelId: 'large',
+            promptTokens: 40,
+            completionTokens: 10,
+            totalTokens: 50,
+            cost: { status: 'unknown', unpriced: 1 },
+          },
+        ],
+        usage: {
+          kind: 'exact',
+          scope: 'turn',
+          totalTokens: 80,
+          promptTokens: 60,
+          completionTokens: 20,
+          contextUsedTokens: 0,
+          cost: { status: 'billed', amountMicroUsd: 500, unpriced: 1 },
+        },
+      },
+    };
+
+    const report = summarizeUsageBySource({ id: 'sess-1', history: [usageEntry(100), child] });
+
+    expect(report.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_500, unpriced: 1 });
+    expect(report.bySource.find((source) => source.label === 'subagent agent_1')?.cost).toEqual({
+      status: 'billed',
+      amountMicroUsd: 500,
+      unpriced: 1,
+    });
+  });
+});

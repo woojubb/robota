@@ -5,7 +5,7 @@ import {
   subagentExecutionRoot,
   verifyConnectionEnvironment,
 } from '@robota-sdk/agent-executor';
-import { createSubagentSession } from '@robota-sdk/agent-framework';
+import { createChildSpendCollector, createSubagentSession } from '@robota-sdk/agent-framework';
 import {
   createSubagentLogger,
   resolveSubagentLogSessionId,
@@ -150,6 +150,9 @@ function sendTerminalMessageAndExit(message: TSubagentWorkerChildMessage, exitCo
     exitOnce();
   }
 }
+
+/** The settled provider calls of this process's one subagent session. */
+const childSpend = createChildSpendCollector();
 
 /** Best-effort total token usage of the finished subagent session; never throws. */
 function readSessionUsage(
@@ -331,6 +334,7 @@ async function runInitialPrompt(
         : {}),
       onTextDelta: (delta) => sendChildMessage({ type: 'text_delta', delta }),
       onToolExecution: forwardToolExecution,
+      onProviderCall: childSpend.observe,
       // Without this, a call needing human approval had no approver in this process
       // at all, and the enforcer's own fail-closed default denied it silently — the parent's session
       // never learned it was asked.
@@ -356,8 +360,17 @@ async function runInitialPrompt(
     const usage = readSessionUsage(session);
     // Exit only after this result (with usage) has flushed over IPC, so the
     // parent settles on the result instead of racing a crash-projection from an early exit.
+    const spendByModel = childSpend.spendByModel();
     sendTerminalMessageAndExit(
-      withRecordSaveRefusal({ type: 'result', output, ...(usage ? { usage } : {}) }, payload),
+      withRecordSaveRefusal(
+        {
+          type: 'result',
+          output,
+          ...(usage ? { usage } : {}),
+          ...(spendByModel ? { spendByModel } : {}),
+        },
+        payload,
+      ),
       0,
     );
   } catch (error) {

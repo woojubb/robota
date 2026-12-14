@@ -34,8 +34,10 @@ extra dependency.
   payload. The parent does not rest on that alone: the exit event is not ordered against the IPC
   channel, so it judges that no result came only once the channel has closed, which happens after
   every message the channel holds has been delivered.
-- **`usage` is validated at the IPC boundary**, not merely `output` — a malformed usage object is
-  rejected as a malformed message rather than spread verbatim into the parent's accounting.
+- **`usage` and the spend by model are validated at the IPC boundary**, not merely `output` — a
+  malformed usage or per-model total is rejected as a malformed message rather than spread verbatim
+  into the parent's accounting. The worker collects its session's settled calls through the session's
+  own callback and folds them with core's fold; it never prices a call itself.
 - **A crash surfaces its cause.** When the child exits before producing a result, the rejection
   message includes the captured stderr tail rather than only the bare exit code, so the cause is
   visible in the error rather than only in a stream nothing read.

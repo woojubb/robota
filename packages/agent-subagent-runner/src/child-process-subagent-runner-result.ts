@@ -425,6 +425,7 @@ function toSubagentResult(
     // Carry the subagent's forwarded token usage so the background-task
     // tracker can attribute it to this agent as a source in the parent log.
     ...(result.usage ? { usage: result.usage } : {}),
+    ...(result.spendByModel ? { spendByModel: result.spendByModel } : {}),
     // Additive — a run that refused nothing carries no new field.
     ...(deniedToolCalls ? { deniedToolCalls } : {}),
   };

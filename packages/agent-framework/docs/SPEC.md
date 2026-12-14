@@ -318,7 +318,8 @@ These are behaviors a caller cannot infer from a type signature alone.
   its usage as one usage observation, priced from what the route reported and sourced by its purpose
   as a `side` call. Inside a turn it carries that turn's identity; it is never a turn itself. Every
   priced unit — a turn, a side call, a child run — is one such observation, and it is the only usage
-  record the session writes.
+  record the session writes. A child run's observation carries the child's own calls folded by model,
+  so what the child's calls were billed or left unpriced is counted in the parent, not as one unpriced run.
 - **A managed provider never borrows a helper from the environment.** A session built on a managed
   provider runs its side requests (permission classification, naming) only on an explicit
   model-step helper provider that the consumer passes in; none is inferred from environment

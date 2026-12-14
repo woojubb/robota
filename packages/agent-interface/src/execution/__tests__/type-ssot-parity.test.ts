@@ -13,7 +13,7 @@ import type {
   TSubagentJobMode,
   TSubagentJobStatus,
 } from '../index.js';
-import type { ISessionUsageTotals, ITokenUsage } from '@robota-sdk/agent-core';
+import type { IModelCallTotals, ISessionUsageTotals, ITokenUsage } from '@robota-sdk/agent-core';
 
 /**
  * Type-SSOT parity floor. This package's tsconfig typechecks `__tests__`, so every
@@ -27,6 +27,12 @@ describe('type-SSOT parity', () => {
     // Named variants converged to aliases — identical types, not lookalike copies.
     expectTypeOf<IBackgroundTaskUsage>().toEqualTypeOf<ITokenUsage>();
     expectTypeOf<ISessionUsageTotals>().toEqualTypeOf<ITokenUsage>();
+  });
+
+  it('the spend a subagent job reports by model is the agent-core fold type', () => {
+    expectTypeOf<ISubagentJobResult['spendByModel']>().toEqualTypeOf<
+      readonly IModelCallTotals[] | undefined
+    >();
   });
 
   it('subagent job status/mode are derived from the background-task SSOT', () => {

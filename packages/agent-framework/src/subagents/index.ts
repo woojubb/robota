@@ -1,3 +1,5 @@
+export { createChildSpendCollector } from './child-spend.js';
+export type { IChildSpendCollector } from './child-spend.js';
 export { createInProcessSubagentRunner } from './in-process-subagent-runner.js';
 export type {
   IInProcessSubagentRunnerDeps,

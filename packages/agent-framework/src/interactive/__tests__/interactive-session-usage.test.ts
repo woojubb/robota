@@ -222,7 +222,7 @@ describe('interactive session usage summaries', () => {
   // A child run's observation derives no cost: it is one unpriced part.
   it('a child run is one observation naming its source, with an unknown cost counted as one unpriced part', () => {
     const entry = createChildRunUsageEntry(
-      { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+      { usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 } },
       { scope: 'subagent', id: 'agent_1' },
     );
     expect(entry.type).toBe('usage-observation');

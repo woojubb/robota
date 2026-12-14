@@ -9,6 +9,18 @@ import {
 
 import type { ISubagentWorkerStartPayload } from '../index.js';
 
+/** One model's folded calls, as a child reports them. */
+const MODEL_TOTALS = {
+  providerId: 'vendor',
+  modelId: 'child-model',
+  calls: 2,
+  usageUnknown: 0,
+  promptTokens: 20,
+  completionTokens: 10,
+  totalTokens: 30,
+  cost: { status: 'billed', amountMicroUsd: 500 },
+};
+
 /** A minimal but fully-formed start payload that passes the structural guard. */
 function validStartPayload(): ISubagentWorkerStartPayload {
   return {
@@ -125,6 +137,13 @@ describe('isSubagentWorkerChildMessage', () => {
         usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
       }),
     ).toBe(true);
+    expect(
+      isSubagentWorkerChildMessage({
+        type: 'result',
+        output: 'done',
+        spendByModel: [MODEL_TOTALS],
+      }),
+    ).toBe(true);
     expect(isSubagentWorkerChildMessage({ type: 'error', message: 'boom' })).toBe(true);
     expect(isSubagentWorkerChildMessage({ type: 'cancelled' })).toBe(true);
     expect(isSubagentWorkerChildMessage({ type: 'cancelled', reason: 'stop' })).toBe(true);
@@ -181,6 +200,35 @@ describe('isSubagentWorkerChildMessage', () => {
     expect(isSubagentWorkerChildMessage({ type: 'result', output: 'done', usage: null })).toBe(
       false,
     );
+  });
+});
+
+describe('a result message carrying spend by model', () => {
+  const result = (spendByModel: unknown) => ({ type: 'result', output: 'done', spendByModel });
+
+  it('is rejected unless every entry is a well-formed per-model total', () => {
+    expect(isSubagentWorkerChildMessage(result('lots'))).toBe(false);
+    expect(isSubagentWorkerChildMessage(result([{ ...MODEL_TOTALS, modelId: 7 }]))).toBe(false);
+    expect(isSubagentWorkerChildMessage(result([{ ...MODEL_TOTALS, calls: -1 }]))).toBe(false);
+    expect(
+      isSubagentWorkerChildMessage(result([{ ...MODEL_TOTALS, cost: { status: 'billed' } }])),
+    ).toBe(false);
+    expect(
+      isSubagentWorkerChildMessage(result([{ ...MODEL_TOTALS, cost: { status: 'free' } }])),
+    ).toBe(false);
+    expect(
+      isSubagentWorkerChildMessage(
+        result([{ ...MODEL_TOTALS, cost: { status: 'unknown', unpriced: 'one' } }]),
+      ),
+    ).toBe(false);
+  });
+
+  it('accepts an unknown cost that counts its unpriced calls', () => {
+    expect(
+      isSubagentWorkerChildMessage(
+        result([{ ...MODEL_TOTALS, cost: { status: 'unknown', unpriced: 2 } }]),
+      ),
+    ).toBe(true);
   });
 });
 
