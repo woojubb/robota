@@ -9,7 +9,7 @@ import type {
 } from '../../interfaces/managed-provider';
 import type { TUniversalMessage } from '../../interfaces/messages';
 import type { IToolSchema } from '../../interfaces/tool-schema';
-import { assertManagedRunPreflight } from '../execution-managed-run';
+import { assertManagedTurnActive } from '../execution-managed-run';
 import { ConversationStore } from '../../managers/conversation-store';
 import {
   createScriptedManagedProvider,
@@ -29,15 +29,21 @@ const schema: IToolSchema = {
   parameters: { type: 'object', properties: { value: { type: 'number' } } },
 };
 
-const runWith = (
-  { run }: IManagedRunProvider,
+const runWith = async (
+  provider: IManagedRunProvider,
   f: { controller: AbortController; execute: IManagedTurnHost['execute'] },
-) =>
-  run(managedTurnInput({ tools: [schema] }), {
+) => {
+  const prepared = await provider.prepare(
+    managedTurnInput({ tools: [schema] }),
+    f.controller.signal,
+  );
+  if (prepared.kind !== 'ready') throw new Error('the scripted provider refused the turn');
+  return prepared.turn.run({
     signal: f.controller.signal,
     emit: async () => {},
     execute: f.execute,
   });
+};
 
 function fixture(options?: {
   maxRounds?: number;
@@ -510,25 +516,18 @@ describe('managed continuation identity', () => {
 
   it('refuses a binding that belongs to a different Session', () => {
     const controller = new AbortController();
-    const managedProvider = createScriptedManagedProvider([]).provider;
-    const config = { defaultModel: { provider: 'p', model: 'm' } } as TAgentExecutionConfig;
     const run = (bindingSessionId: string) =>
-      assertManagedRunPreflight(
-        managedProvider,
-        [],
-        {
-          sessionId: 'session',
-          signal: controller.signal,
-          managedTurn: {
-            binding: { ...managedTurnInput().binding, sessionId: bindingSessionId },
-            assertActive: () => {},
-            beforeNativeInput: () => {},
-            assertHistory: () => {},
-            settle: () => {},
-          },
+      assertManagedTurnActive({
+        sessionId: 'session',
+        signal: controller.signal,
+        managedTurn: {
+          binding: { ...managedTurnInput().binding, sessionId: bindingSessionId },
+          check: () => {},
+          assertActive: () => {},
+          begin: () => {},
+          settle: () => {},
         },
-        config,
-      );
+      });
     expect(() => run('session')).not.toThrow();
     expect(() => run('other-session')).toThrow(
       'Managed connection binding belongs to a different Session',

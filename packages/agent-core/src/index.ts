@@ -276,6 +276,7 @@ export type {
   TAgentExecutionConfig,
   IAgentTemplate,
   IRunOptions,
+  IManagedRunOptions,
 } from './interfaces/agent';
 
 // Event history module

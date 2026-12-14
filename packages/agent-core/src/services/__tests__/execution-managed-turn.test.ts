@@ -5,7 +5,8 @@ import type {
   IRecoverableExecutionJournal,
   TExecutionJournalRecord,
 } from '../../interfaces/execution-journal';
-import type { IManagedTurnAdmission } from '../../interfaces/managed-provider';
+import type { IManagedRunOptions } from '../../interfaces/agent';
+import type { IManagedRunProvider, IManagedTurnAdmission } from '../../interfaces/managed-provider';
 import {
   createManagedRunHarness,
   createScriptedManagedProvider,
@@ -29,6 +30,34 @@ function recorder(calls: string[]): TPluginWithHooks {
             calls.push(key);
           },
   }) as unknown as TPluginWithHooks;
+}
+
+function managedAgent(provider: IManagedRunProvider): ConversationAgent {
+  return new ConversationAgent({
+    name: 'managed-frame',
+    aiProviders: [provider],
+    defaultModel: { provider: provider.name, model: 'managed-model' },
+  });
+}
+
+function admission(): IManagedTurnAdmission {
+  return {
+    binding: managedTurnInput().binding,
+    check: () => {},
+    assertActive: () => {},
+    begin: () => {},
+    settle: () => {},
+  };
+}
+
+/** The options a Session maps for one managed turn: the honoured ones, over an in-memory journal. */
+function managedOptions(signal: AbortSignal): IManagedRunOptions {
+  const records: TExecutionJournalRecord[] = [];
+  const journal: IRecoverableExecutionJournal = {
+    append: async (record) => void records.push(structuredClone(record)),
+    read: async () => structuredClone(records),
+  };
+  return { signal, sessionId: 'session', executionJournal: journal };
 }
 
 function observed() {
@@ -97,35 +126,141 @@ describe('a managed turn inside the turn frame', () => {
       [() => controller.abort(), { interrupt: { id: 'partial-1', content: 'half an answer' } }],
       { continuation: 'live-process' },
     );
-    const agent = new ConversationAgent({
-      name: 'managed-cancel',
-      aiProviders: [provider],
-      defaultModel: { provider: provider.name, model: 'managed-model' },
-    });
-    const records: TExecutionJournalRecord[] = [];
-    const journal: IRecoverableExecutionJournal = {
-      append: async (record) => void records.push(structuredClone(record)),
-      read: async () => structuredClone(records),
-    };
+    const agent = managedAgent(provider);
     const interrupted = vi.fn();
-    const managedTurn: IManagedTurnAdmission = {
-      binding: managedTurnInput().binding,
-      assertActive: () => {},
-      beforeNativeInput: () => {},
-      assertHistory: () => {},
-      settle: interrupted,
-    };
     try {
-      const reply = await agent.run('do the work', {
-        signal: controller.signal,
-        sessionId: 'session',
-        managedTurn,
-        executionJournal: journal,
-      });
+      const reply = await agent.runManagedTurn(
+        'do the work',
+        { ...admission(), settle: interrupted },
+        managedOptions(controller.signal),
+      );
 
       expect(reply).toBe('half an answer');
       expect(controller.signal.aborted).toBe(true);
       expect(interrupted).toHaveBeenCalledTimes(1);
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it('ends a cancelled turn with no partial in an empty interrupted message the settlement names', async () => {
+    const controller = new AbortController();
+    const { provider } = createScriptedManagedProvider(
+      [() => controller.abort(), { end: { kind: 'interrupted' } }],
+      { continuation: 'live-process' },
+    );
+    const agent = managedAgent(provider);
+    const settle = vi.fn();
+    try {
+      await expect(
+        agent.runManagedTurn(
+          'do the work',
+          { ...admission(), settle },
+          managedOptions(controller.signal),
+        ),
+      ).resolves.toBe('');
+
+      const last = agent.getHistory().at(-1);
+      expect(last).toMatchObject({ role: 'assistant', content: '', state: 'interrupted' });
+      expect(settle).toHaveBeenCalledOnce();
+      expect(settle).toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: 'interrupted', messageId: last?.id }),
+      );
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it('begins in the step that commits the user message, after every refusal and before its hooks', async () => {
+    const order: string[] = [];
+    const f = createManagedRunHarness([], {
+      plugins: [recorder(order)],
+      admission: {
+        check: () => void order.push('check'),
+        begin: () => void order.push('begin'),
+      },
+      preparing: () => void order.push('prepare'),
+    });
+    await expect(f.execute()).resolves.toMatchObject({ success: true });
+
+    const steps = ['check', 'prepare', 'begin', 'beforeRun', 'onMessageAdded'].map((step) =>
+      order.indexOf(step),
+    );
+    expect(steps.every((at) => at >= 0)).toBe(true);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    const userAppend = f.events.findIndex((event) => event.name === 'history_mutation');
+    expect(userAppend).toBe(0);
+  });
+
+  it('leaves history untouched and runs the next turn when a preparation is cancelled', async () => {
+    const first = new AbortController();
+    let preparations = 0;
+    const { provider } = createScriptedManagedProvider([], {
+      continuation: 'live-process',
+      preparing: () => {
+        preparations += 1;
+        if (preparations === 1) first.abort();
+      },
+    });
+    const agent = managedAgent(provider);
+    const begin = vi.fn();
+    try {
+      const before = agent.getHistory();
+      await expect(
+        agent.runManagedTurn('first', { ...admission(), begin }, managedOptions(first.signal)),
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      expect(begin).not.toHaveBeenCalled();
+      expect(agent.getHistory()).toEqual(before);
+
+      await expect(
+        agent.runManagedTurn(
+          'second',
+          { ...admission(), begin },
+          managedOptions(new AbortController().signal),
+        ),
+      ).resolves.toBe('done');
+      expect(begin).toHaveBeenCalledOnce();
+    } finally {
+      await agent.destroy();
+    }
+  });
+
+  it.each(['connection-ended', 'provider'] as const)(
+    'refuses the turn with the %s reason and leaves history untouched',
+    async (reason) => {
+      const { provider, started } = createScriptedManagedProvider([], {
+        continuation: 'live-process',
+        preparing: () => ({ kind: 'refused', reason }),
+      });
+      const agent = managedAgent(provider);
+      const begin = vi.fn();
+      try {
+        const before = agent.getHistory();
+        await expect(
+          agent.runManagedTurn(
+            'first',
+            { ...admission(), begin },
+            managedOptions(new AbortController().signal),
+          ),
+        ).rejects.toMatchObject({ code: 'MANAGED_TURN_REFUSED', reason });
+        expect(begin).not.toHaveBeenCalled();
+        expect(started()).toBe(0);
+        expect(agent.getHistory()).toEqual(before);
+      } finally {
+        await agent.destroy();
+      }
+    },
+  );
+
+  it('refuses a managed provider in run() and takes no admission there', async () => {
+    const { provider, runs } = createScriptedManagedProvider([]);
+    const agent = managedAgent(provider);
+    try {
+      await expect(
+        // @ts-expect-error a managed admission is no run option
+        agent.run('do the work', { managedTurn: admission() }),
+      ).rejects.toMatchObject({ code: 'EXECUTION_CAPABILITY_UNAVAILABLE' });
+      expect(runs).toHaveLength(0);
     } finally {
       await agent.destroy();
     }

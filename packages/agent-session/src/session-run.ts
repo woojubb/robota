@@ -20,7 +20,11 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { MANAGED_AUTO_REFUSAL } from './managed-helper.js';
-import { assertSessionRunOptions, perTurnRunOptions } from './session-run-options.js';
+import {
+  assertSessionRunOptions,
+  managedRunOptions,
+  perTurnRunOptions,
+} from './session-run-options.js';
 import { createRunObservers } from './session-run-observation.js';
 
 import type { IRunContext } from './session-run-context.js';
@@ -45,7 +49,6 @@ export async function executeRun(
   abortSignal: AbortSignal,
   runOptions?: ISessionRunOptions,
   managedTurn?: IManagedTurnAdmission,
-  beforeHostWork?: () => void,
 ): Promise<string> {
   // The turn's own options are refused by name first; the core's table stays the terminal check.
   assertSessionRunOptions(ctx.aiProvider, runOptions);
@@ -56,7 +59,6 @@ export async function executeRun(
       signal: abortSignal,
       sessionId: ctx.sessionId,
       maxExecutionRounds: ctx.maxTurns ?? 0,
-      ...(managedTurn ? { managedTurn } : {}),
     });
   const modelBackedHook = Object.values((ctx.hooks ?? {}) as THooksConfig).some((groups) =>
     groups?.some((group) =>
@@ -70,7 +72,6 @@ export async function executeRun(
     ctx.managedAutoAllowed !== true
   )
     throw new ExecutionRecoveryError('EXECUTION_RECOVERY_REQUIRED', MANAGED_AUTO_REFUSAL);
-  beforeHostWork?.();
   // Command hooks fired on this prompt's path name its root span; hooks elsewhere get nothing.
   const traceContext = runOptions?.traceContext;
   const hookTraceEnv = traceContext
@@ -152,16 +153,25 @@ export async function executeRun(
   const streamsReply = providerCapabilities.replyStreaming;
   let response: string;
   try {
-    response = await ctx.agent.run(enrichedMessage, {
-      signal: abortSignal,
-      maxExecutionRounds: ctx.maxTurns ?? 0,
-      // Thin pass-through of the per-turn options to agent-core.
-      ...perTurnRunOptions(runOptions),
-      ...observers,
-      ...(streamsReply && onTextDelta !== undefined ? { onTextDelta } : {}),
-      sessionId: ctx.sessionId,
-      ...(managedTurn ? { managedTurn } : {}),
-    });
+    response = managedTurn
+      ? await ctx.agent.runManagedTurn(
+          enrichedMessage,
+          managedTurn,
+          managedRunOptions(runOptions, {
+            signal: abortSignal,
+            sessionId: ctx.sessionId,
+            ...observers,
+          }),
+        )
+      : await ctx.agent.run(enrichedMessage, {
+          signal: abortSignal,
+          maxExecutionRounds: ctx.maxTurns ?? 0,
+          // Thin pass-through of the per-turn options to agent-core.
+          ...perTurnRunOptions(runOptions),
+          ...observers,
+          ...(streamsReply && onTextDelta !== undefined ? { onTextDelta } : {}),
+          sessionId: ctx.sessionId,
+        });
 
     // If execution was interrupted (abort fired during execution),
     // throw AbortError so the caller (useSubmitHandler) shows "Cancelled."

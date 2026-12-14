@@ -8,6 +8,7 @@ import {
   PROVIDER_FALLBACK_EVENTS,
   ExecutionRecoveryError,
   ExecutionSuspendedError,
+  ManagedTurnRefusedError,
   isManagedRunProvider,
   isUniversalValueEqual,
   requireCapability,
@@ -460,27 +461,11 @@ export class Session extends SessionBase {
         managed
           ? {
               binding: fence!.binding,
-              ...(checkpointNativeRestart ? { checkpointNativeRestart: true as const } : {}),
-              ...(fence!.restartPosition === undefined
-                ? {}
-                : { restartPosition: fence!.restartPosition }),
-              beforeNativeInput: () => {
-                signal.throwIfAborted();
+              ...(fence!.restartPosition === undefined ? {} : { restart: fence!.restartPosition }),
+              check: (messages) => {
                 if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
-                this.managedContinuation.begin(managedProvider!, fence!);
-              },
-              settle: (settled) => {
-                settlement = settled;
-              },
-              assertActive: () => {
-                if (!this.turnClaim.holds(controller))
-                  throw new ExecutionRecoveryError(
-                    'EXECUTION_RECOVERY_CONFLICT',
-                    'Managed turn no longer owns the Session',
-                  );
-                signal.throwIfAborted();
-              },
-              assertHistory: (messages) => {
+                // A conversation with nothing committed has no fence to match yet.
+                if (messages.length === 0 && fence!.history.length === 0) return;
                 if (!isUniversalValueEqual(messages, fence!.history))
                   throw managedChanged(
                     'Managed native continuation history changed before admission',
@@ -494,16 +479,32 @@ export class Session extends SessionBase {
                     'Managed native continuation model changed before admission',
                   );
               },
-            }
-          : undefined,
-        restartHost
-          ? () => {
-              if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
-              revokeManagedRestartCheckpoint(
-                restartHost,
-                this.sessionId,
-                restartLoad?.status === 'verified' ? restartLoad.checkpoint.executionId : undefined,
-              );
+              assertActive: () => {
+                if (!this.turnClaim.holds(controller))
+                  throw new ExecutionRecoveryError(
+                    'EXECUTION_RECOVERY_CONFLICT',
+                    'Managed turn no longer owns the Session',
+                  );
+                signal.throwIfAborted();
+              },
+              // The one step before the user message commits: nothing refused earlier changed
+              // anything, and the saved position goes with the prefix it names.
+              begin: () => {
+                signal.throwIfAborted();
+                if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
+                this.managedContinuation.begin(managedProvider!, fence!);
+                if (restartHost)
+                  revokeManagedRestartCheckpoint(
+                    restartHost,
+                    this.sessionId,
+                    restartLoad?.status === 'verified'
+                      ? restartLoad.checkpoint.executionId
+                      : undefined,
+                  );
+              },
+              settle: (settled) => {
+                settlement = settled;
+              },
             }
           : undefined,
       );
@@ -513,6 +514,9 @@ export class Session extends SessionBase {
       await commitManagedTurn?.();
       return response;
     } catch (error) {
+      // The connection ended before any input reached it: the saved prefix is what a restart attaches to.
+      if (error instanceof ManagedTurnRefusedError && error.reason === 'connection-ended')
+        this.managedContinuation.endConnection();
       if (error instanceof ExecutionSuspendedError) {
         this.setPending(pendingExecution(error), true);
         signal.throwIfAborted();

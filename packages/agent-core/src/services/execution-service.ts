@@ -8,7 +8,7 @@ import type {
 } from '../interfaces/execution-journal';
 import { runExecutionLoop, finalizeExecution } from './execution-pipeline';
 import { prepareManagedRun } from './execution-managed-run';
-import { runManagedTurn } from './execution-managed-turn';
+import { runPreparedManagedTurn } from './execution-managed-turn';
 import { announceAppend } from './execution-event-helpers';
 import {
   resolveProviderAndTools,
@@ -63,6 +63,8 @@ export { EXECUTION_EVENTS, EXECUTION_EVENT_PREFIX } from './execution-constants'
 interface IPreparedTurn {
   store: ConversationStore;
   announceStart(): void;
+  /** Runs in the same synchronous step as the user message's commit, immediately before it. */
+  begin?(): void;
   run(turn: {
     roundState: IExecutionRoundState;
     turnMessageId: string | undefined;
@@ -319,6 +321,7 @@ export class ExecutionService {
       let turnMessageId: string | undefined;
 
       try {
+        turn.begin?.();
         conversationStore.addUserMessage(
           input,
           userMessageMetadata(executionId, context?.driverId, context?.turnSource),
@@ -432,12 +435,14 @@ export class ExecutionService {
       return {
         store: prepared.store,
         announceStart: prepared.announceStart,
+        begin: prepared.begin,
         run: ({ roundState, turnMessageId }) =>
-          runManagedTurn({
+          runPreparedManagedTurn({
             input,
             config,
             context: fullContext,
             provider: candidate,
+            turn: prepared.turn,
             selected,
             journal: prepared.journal,
             store: prepared.store,

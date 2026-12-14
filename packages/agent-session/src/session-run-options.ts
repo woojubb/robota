@@ -1,7 +1,13 @@
-import { assertManagedOptions } from '@robota-sdk/agent-core';
+import { ExecutionRecoveryError, assertManagedOptions } from '@robota-sdk/agent-core';
 
 import type { ISessionRunOptions } from './session-types.js';
-import type { IRunOptions, TExecutionProvider, TManagedOptionRule } from '@robota-sdk/agent-core';
+import type {
+  IManagedRunOptions,
+  IRecoverableExecutionJournal,
+  IRunOptions,
+  TExecutionProvider,
+  TManagedOptionRule,
+} from '@robota-sdk/agent-core';
 
 /**
  * What a turn's own options need from the provider, by the option's name. Every key of the
@@ -54,5 +60,27 @@ export function perTurnRunOptions(
     // What a message-triggered turn does is decided by the ordinary permissions, and a provider's
     // hosted tools run at the vendor without reaching them — so such a turn has none.
     ...(options?.peerTurn === true && { withholdHostedTools: true }),
+  };
+}
+
+/**
+ * The options one managed turn honours, mapped from the session's own through its table: only the
+ * entries the table marks honoured cross, and the rest were refused by name before this point.
+ */
+export function managedRunOptions(
+  options: ISessionRunOptions | undefined,
+  turn: Pick<IManagedRunOptions, 'signal' | 'sessionId' | 'onThinkingDelta' | 'onExecutionEvent'>,
+): IManagedRunOptions {
+  const journal = options?.executionJournal;
+  if (!journal || !('read' in journal) || typeof journal.read !== 'function')
+    throw new ExecutionRecoveryError(
+      'EXECUTION_RECOVERY_REQUIRED',
+      'Managed execution requires a readable host journal',
+    );
+  return {
+    ...turn,
+    executionJournal: journal as IRecoverableExecutionJournal,
+    ...(options.driverId !== undefined && { driverId: options.driverId }),
+    ...(options.turnSource !== undefined && { turnSource: options.turnSource }),
   };
 }

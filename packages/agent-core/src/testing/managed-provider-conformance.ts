@@ -97,8 +97,9 @@ async function submitsOneFrameAtATime(violation?: TManagedViolation): Promise<vo
   );
 }
 
-async function submitsFreshFrameIdentities(violation?: TManagedViolation): Promise<void> {
-  const earlier = [
+/** A committed earlier turn: one tool frame and its result, whose identities a later turn may not reuse. */
+function earlierTurn() {
+  return [
     managedToolFrame('earlier-frame', [['earlier-call', 1]]),
     {
       id: 'earlier-result',
@@ -110,6 +111,10 @@ async function submitsFreshFrameIdentities(violation?: TManagedViolation): Promi
       metadata: { toolName: 'act' },
     },
   ];
+}
+
+async function submitsFreshFrameIdentities(violation?: TManagedViolation): Promise<void> {
+  const earlier = earlierTurn();
   const steps = [{ execute: managedToolFrame('new-frame', [['new-call', 2]]) }];
   const f = createManagedRunHarness(steps, { violation, earlier });
   assert.equal((await f.execute()).success, true);
@@ -153,7 +158,7 @@ async function rejectsOnlyBeforeAnyFrame(violation?: TManagedViolation): Promise
 async function keepsCutOffReplyUnderFreshIdentity(violation?: TManagedViolation): Promise<void> {
   const f = createManagedRunHarness(
     [() => f.abort.abort(), { interrupt: { id: 'partial-1', content: 'half an answ' } }],
-    { violation },
+    { violation, earlier: earlierTurn() },
   );
   const result = await f.execute();
   assertMatch(result, { success: true, interrupted: true });

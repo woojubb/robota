@@ -1,6 +1,6 @@
 import { createManagedToolExecutor } from './execution-managed-host';
 import { resolveContextWindow } from '../context/context-window';
-import { assertManagedRunPreflight, unavailable } from './execution-managed-run';
+import { assertManagedTurnActive, unavailable } from './execution-managed-run';
 import { appendExecutionRecord, managedFailureRecord } from './execution-journal';
 import { commitProviderFailure } from './execution-provider-failure';
 import { readManagedTurnOutcome, settleManagedTurn } from './execution-managed-settlement';
@@ -24,8 +24,8 @@ import type {
   TExecutionJournalRecord,
 } from '../interfaces/execution-journal';
 import type {
+  IManagedPreparedTurn,
   IManagedRunProvider,
-  IManagedTurnInput,
   TManagedTurnEvent,
   TManagedTurnOutcome,
 } from '../interfaces/managed-provider';
@@ -94,15 +94,16 @@ function requestUsage(usage: ITokenUsageWithPromptCache | undefined): ICommitted
 }
 
 /**
- * The middle of a managed turn: the provider's native loop against the host port, from the moment
- * the turn's input and hooks are committed to its final reply. A failure or a cancel leaves as a
- * throw; the turn frame classifies it and answers for it.
+ * The middle of a managed turn: the prepared turn's native loop against the host port, from the
+ * moment the turn's input and hooks are committed to its final reply. A failure or a cancel leaves
+ * as a throw; the turn frame classifies it and answers for it.
  */
-export async function runManagedTurn(input: {
+export async function runPreparedManagedTurn(input: {
   input: string;
   config: TAgentExecutionConfig;
   context: IExecutionContext;
   provider: IManagedRunProvider;
+  turn: IManagedPreparedTurn;
   selected: { provider: string; model: string };
   journal: IRecoverableExecutionJournal;
   store: ConversationStore;
@@ -118,6 +119,7 @@ export async function runManagedTurn(input: {
     context,
     config,
     provider,
+    turn,
     selected,
     journal,
     store,
@@ -223,19 +225,6 @@ export async function runManagedTurn(input: {
         throw error;
       }
     };
-    const providerInput: IManagedTurnInput = structuredClone({
-      messages: store.getMessages(),
-      tools: projectedTools,
-      model: selected.model,
-      binding: context.managedTurn!.binding,
-      ...(context.managedTurn!.restartPosition === undefined
-        ? {}
-        : { restartPosition: context.managedTurn!.restartPosition }),
-      ...(context.managedTurn!.checkpointNativeRestart === true
-        ? { checkpointNativeRestart: true as const }
-        : {}),
-      options: { executionId },
-    });
     let ran: IManagedTurnFacts['ran'];
     try {
       try {
@@ -245,13 +234,13 @@ export async function runManagedTurn(input: {
           { messages: store.getMessages() },
           logger,
         );
-        context.managedTurn!.beforeNativeInput();
+        context.managedTurn!.assertActive();
       } catch (error) {
         // The host's own step before the provider ran is the host's failure.
         latch(error);
         throw error;
       }
-      const resolved: unknown = await provider.run(providerInput, {
+      const resolved: unknown = await turn.run({
         signal,
         emit,
         execute: (frame) => {
@@ -297,7 +286,7 @@ export async function runManagedTurn(input: {
           : outcome?.messageId;
     let inactive: IManagedTurnFacts['inactive'];
     try {
-      assertManagedRunPreflight(provider, [], context, config);
+      assertManagedTurnActive(context);
     } catch (error) {
       inactive = { error };
     }
@@ -340,18 +329,18 @@ export async function runManagedTurn(input: {
 
     if (verdict.kind === 'interrupted') {
       const { partial } = verdict;
-      const saved =
-        partial &&
-        commitAnnounced(store, context, executionId, conversationId, {
-          id: partial.id,
-          role: 'assistant',
-          content: partial.content,
-          timestamp: new Date(),
-          state: 'interrupted',
-          metadata: metadata(partial.id),
-        });
-      settle('interrupted', partial?.id ?? randomId());
-      if (saved) await callPluginHook(plugins, 'onMessageAdded', { message: saved }, logger);
+      // The turn always keeps a message that says it was cut off, the host's own when no partial was kept.
+      const interruptedId = partial?.id ?? randomId();
+      const saved = commitAnnounced(store, context, executionId, conversationId, {
+        id: interruptedId,
+        role: 'assistant',
+        content: partial?.content ?? '',
+        timestamp: new Date(),
+        state: 'interrupted',
+        metadata: metadata(interruptedId),
+      });
+      settle('interrupted', interruptedId);
+      await callPluginHook(plugins, 'onMessageAdded', { message: saved }, logger);
       // The turn ends as the person's cancel, whatever the provider called the stop.
       throw createAbortError('Managed turn cancelled', turnSignal.reason);
     }
@@ -367,7 +356,7 @@ export async function runManagedTurn(input: {
           messageId,
         }),
       );
-      assertManagedRunPreflight(provider, [], context, config);
+      assertManagedTurnActive(context);
       commitProviderFailure({
         store,
         context,

@@ -102,8 +102,8 @@ export class AIProviders extends AbstractManager implements IExecutionProviderMa
     }
 
     if (isManagedRunProvider(provider)) {
-      if (typeof provider.run !== 'function') {
-        throw new ValidationError('Managed provider must have a run method');
+      if (typeof provider.prepare !== 'function') {
+        throw new ValidationError('Managed provider must have a prepare method');
       }
     } else if (typeof provider.chat !== 'function') {
       throw new ValidationError('Provider must have a chat method');

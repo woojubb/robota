@@ -29,8 +29,6 @@ export const MANAGED_RUN_OPTIONS = {
   onThinkingDelta: 'honoured',
   onExecutionEvent: 'honoured',
   executionJournal: 'honoured',
-  // The Session's turn admission is the authority a managed run is built on.
-  managedTurn: 'honoured',
   maxSameToolInputs: 'honoured',
   onTextDelta: needs('replyStreaming'),
   toolChoice: needs('requestOptions', (value) => value === 'auto'),

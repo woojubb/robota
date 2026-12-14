@@ -111,6 +111,15 @@ export class ManagedContinuation {
     this.epoch += 1;
   }
 
+  /**
+   * The live connection's native process is gone before any input of the turn reached it. The saved
+   * prefix is what a restart may attach to, so the next admission takes that path or is refused.
+   */
+  endConnection(): void {
+    this.end();
+    this.restoredPrefix = true;
+  }
+
   /** Whether a verified restart position is waiting for a native input to consume it. */
   hasHeldRestart(): boolean {
     return this.held !== undefined;
@@ -221,7 +230,10 @@ export class ManagedContinuation {
     return isUniversalValueEqual(this.live?.binding, binding);
   }
 
-  /** A live connection stays unusable until its turn commits; a failed turn leaves it so. */
+  /**
+   * A live connection stays unusable until its turn commits; a failed turn leaves it so. Called in
+   * the step that commits the turn's user message, so a turn refused before it changes nothing.
+   */
   begin(provider: IManagedRunProvider, fence: IManagedTurnFence): void {
     if (provider.continuation !== 'live-process') return;
     if (fence.epoch !== this.epoch) throw refuse(HISTORY_CHANGED);

@@ -2,8 +2,7 @@ import type { TTextDeltaCallback, TThinkingDeltaCallback, TToolChoice } from './
 import type { IRunTraceContext } from './trace-context';
 import type { TMetadata } from './types';
 import type { TStructuredOutputSchema } from '../schema/structured-output';
-import type { IExecutionJournal } from './execution-journal';
-import type { IManagedTurnAdmission } from './managed-provider';
+import type { IExecutionJournal, IRecoverableExecutionJournal } from './execution-journal';
 
 /**
  * The per-RUN contract: what one `run()` may override or observe, as distinct from the agent's
@@ -85,8 +84,6 @@ export interface IRunOptions {
   onExecutionEvent?: TExecutionEventCallback;
   /** Awaited model/tool admission and result records. Failures terminate this run. */
   executionJournal?: IExecutionJournal;
-  /** Internal Session authority required for a managed provider run. */
-  managedTurn?: IManagedTurnAdmission;
   /**
    * Maximum execution rounds for this run. A **round** is one provider (model) call plus the
    * execution of every tool call that reply requested; a reply with no tool calls ends the loop,
@@ -125,3 +122,19 @@ export interface IRunOptions {
    */
   outputRetries?: number;
 }
+
+/**
+ * Derived from the managed option table: exactly the run options a managed turn honours, with the
+ * ones the host cannot do without required. Every other option is refused by the capability it needs.
+ */
+export type IManagedRunOptions = Required<Pick<IRunOptions, 'signal' | 'sessionId'>> &
+  Pick<
+    IRunOptions,
+    | 'userId'
+    | 'driverId'
+    | 'turnSource'
+    | 'metadata'
+    | 'onThinkingDelta'
+    | 'onExecutionEvent'
+    | 'maxSameToolInputs'
+  > & { readonly executionJournal: IRecoverableExecutionJournal };

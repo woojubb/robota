@@ -39,6 +39,8 @@ export interface IManagedRunHarnessOptions extends IScriptedManagedProviderOptio
   eventService?: IEventService;
   /** Runs inside the `act` tool, before its effect is recorded. */
   onEffect?: (value: number) => void | Promise<void>;
+  /** Replaces members of the Session-like admission, so a test can observe or refuse a step. */
+  admission?: Partial<IManagedTurnAdmission>;
 }
 
 /** Drives a scripted managed provider (see `createScriptedManagedProvider`) through the host. */
@@ -50,6 +52,7 @@ export function createManagedRunHarness(
     contextMaxTokens,
     eventService,
     onEffect,
+    admission,
     ...providerOptions
   }: IManagedRunHarnessOptions = {},
 ) {
@@ -68,10 +71,11 @@ export function createManagedRunHarness(
   const settlements: IManagedTurnSettlement[] = [];
   const managedTurn: IManagedTurnAdmission = {
     binding: { ...managedTurnInput().binding, revision: earlier ? 1 : 0 },
+    check: () => {},
     assertActive: () => {},
-    beforeNativeInput: () => {},
-    assertHistory: () => {},
+    begin: () => {},
     settle: (settlement) => void settlements.push(settlement),
+    ...admission,
   };
   const config: TAgentExecutionConfig = {
     name: 'managed-harness',
