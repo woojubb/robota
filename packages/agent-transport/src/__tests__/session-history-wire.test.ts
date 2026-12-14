@@ -334,6 +334,17 @@ describe('pushed session state', () => {
     expect(client.sent).toHaveLength(1);
   });
 
+  it('sends no percentage for a compaction of a session with no known window', () => {
+    const session = createSession();
+    const client = attach(session);
+    session.emit('compact', {
+      trigger: 'auto',
+      before: { usedTokens: 900 },
+      after: { usedTokens: 200 },
+    });
+    expect(client.sent).toEqual([{ type: 'history_changed', compact: { trigger: 'auto' } }]);
+  });
+
   it('delivers where a turn came from', () => {
     const session = createSession();
     const client = attach(session);

@@ -169,6 +169,25 @@ describe('interactive session usage summaries', () => {
     );
     expect(entry.data?.costStatus).toBe('unknown');
     expect(entry.data?.costUsd).toBeUndefined();
+    expect(entry.data).not.toHaveProperty('contextMaxTokens');
+    expect(entry.data).not.toHaveProperty('contextUsedPercentage');
+  });
+
+  it('states the context share only when the session had a known window', () => {
+    const result = buildResult(
+      'done',
+      [],
+      [],
+      0,
+      { usedTokens: 150 },
+      undefined,
+      undefined,
+      [observed('call-1', 'no-such-model-xyz', complete(100, 50))],
+    );
+
+    expect(result.usage).toMatchObject({ contextUsedTokens: 150 });
+    expect(result.usage).not.toHaveProperty('contextMaxTokens');
+    expect(result.usage).not.toHaveProperty('contextUsedPercentage');
   });
 
   it('creates persisted usage-summary history entries', () => {

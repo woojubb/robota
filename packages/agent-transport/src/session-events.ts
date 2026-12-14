@@ -212,8 +212,12 @@ export function subscribeSessionEvents(
       type: 'history_changed',
       compact: {
         trigger: event.trigger,
-        beforeUsedPercentage: event.before.usedPercentage,
-        afterUsedPercentage: event.after.usedPercentage,
+        ...(event.before.usedPercentage !== undefined && {
+          beforeUsedPercentage: event.before.usedPercentage,
+        }),
+        ...(event.after.usedPercentage !== undefined && {
+          afterUsedPercentage: event.after.usedPercentage,
+        }),
       },
     });
   const onTurnSource = (source: TTurnSource): void => deliver({ type: 'turn_source', source });

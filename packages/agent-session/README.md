@@ -59,7 +59,12 @@ const response = await session.run('Hello!');
 
 // Context tracking
 const state = session.getContextState();
-console.log(`${state.usedPercentage.toFixed(1)}% context used`, response);
+console.log(
+  state.usedPercentage === undefined
+    ? `${state.usedTokens} tokens in context`
+    : `${state.usedPercentage.toFixed(1)}% context used`,
+  response,
+);
 
 // Manual compaction
 await session.compact('Focus on the API changes');
@@ -200,7 +205,7 @@ durable Roundtable execution. Unresolved forks and workspace copies are refused 
 | `abandonPendingExecution(executionId)`                    | Give up that execution without running it, so new input is accepted             |
 | `injectMessage(role, content)`                            | Add a message to the history without running the agent                          |
 | `compact(instructions?)`                                  | Summarize the conversation to free context space                                |
-| `getContextState()`                                       | `{ usedTokens, maxTokens, usedPercentage, remainingPercentage }`                |
+| `getContextState()`                                       | `{ usedTokens }`, plus `maxTokens` and both percentages when a window is known  |
 | `getAutoCompactThreshold()`                               | Auto-compact threshold fraction, or `false` when disabled                       |
 | `getPermissionMode()` / `setPermissionMode(mode)`         | Read or change the permission mode                                              |
 | `getModelEffort()`                                        | The model-effort selection for the next call (`auto` when unset)                |

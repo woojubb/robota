@@ -64,8 +64,6 @@ export function sideCallUsageEntries(
     promptTokens: usage.promptTokens,
     completionTokens: usage.completionTokens,
     contextUsedTokens: 0,
-    contextMaxTokens: 0,
-    contextUsedPercentage: 0,
     ...(costUsd !== undefined
       ? { costStatus: 'estimated' as const, costUsd }
       : { costStatus: 'unknown' as const }),

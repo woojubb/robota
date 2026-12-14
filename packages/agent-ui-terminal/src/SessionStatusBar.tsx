@@ -3,6 +3,8 @@ import React, { useMemo } from 'react';
 import StatusBar, { ReadOnlyText } from './StatusBar.js';
 import { useTuiCliAdapter } from './tui-cli-adapter-context.js';
 
+import type { TContextState } from './tui-state-manager.js';
+
 import type { TModelEffortSelection, TPermissionMode } from '@robota-sdk/agent-core';
 import type { IStatusLineCommandSettings } from '@robota-sdk/agent-interface/command';
 
@@ -16,7 +18,7 @@ interface IProps {
   activeToolCount: number;
   activeBackgroundTaskCount: number;
   hasPendingPrompt: boolean;
-  contextState: { percentage: number; usedTokens: number; maxTokens: number };
+  contextState: TContextState;
   sessionName?: string;
   settings: IStatusLineCommandSettings;
   activeAgentLabel?: string;

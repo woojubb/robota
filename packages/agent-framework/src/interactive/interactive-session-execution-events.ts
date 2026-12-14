@@ -25,12 +25,13 @@ export function projectCompactEvent(
   event: ICompactEvent,
 ): void {
   if (event.trigger === 'auto') {
+    const { before, after } = event;
+    const sizes =
+      before.usedPercentage !== undefined && after.usedPercentage !== undefined
+        ? `${Math.round(before.usedPercentage)}% -> ${Math.round(after.usedPercentage)}%`
+        : `${before.usedTokens} -> ${after.usedTokens} tokens`;
     histTracker.append(
-      messageToHistoryEntry(
-        createSystemMessage(
-          `Auto compacted context: ${Math.round(event.before.usedPercentage)}% -> ${Math.round(event.after.usedPercentage)}%`,
-        ),
-      ),
+      messageToHistoryEntry(createSystemMessage(`Auto compacted context: ${sizes}`)),
     );
   }
   callbacks.emit('compact', event);

@@ -20,9 +20,16 @@ function formatUsage(usage: IUsageSnapshot): string {
     usage.costUsd === undefined
       ? 'cost unknown'
       : `${usage.costStatus === 'estimated' ? '~' : ''}$${usage.costUsd.toFixed(4)}`;
-  return `${usage.totalTokens} tokens, ${usage.contextUsedPercentage}% of context, ${cost}`;
+  const context =
+    usage.contextUsedPercentage === undefined
+      ? `${usage.contextUsedTokens} tokens of context`
+      : `${usage.contextUsedPercentage}% of context`;
+  return `${usage.totalTokens} tokens, ${context}, ${cost}`;
 }
 ```
+
+`contextMaxTokens` and `contextUsedPercentage` are present together and absent when the session had no
+known context window; a surface then shows `contextUsedTokens` alone.
 
 `costStatus` states confidence in the number, not success or failure: an unpriced model is
 `unknown` and has no `costUsd`, and a cost computed from a local price table is `estimated`.

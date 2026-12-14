@@ -153,8 +153,12 @@ function modelDimensions(
             kind: usage?.kind ?? 'estimated',
             scope: 'turn',
             contextUsedTokens: usage?.contextUsedTokens ?? 0,
-            contextMaxTokens: usage?.contextMaxTokens ?? 0,
-            contextUsedPercentage: usage?.contextUsedPercentage ?? 0,
+            ...(usage?.contextMaxTokens !== undefined && usage.contextUsedPercentage !== undefined
+              ? {
+                  contextMaxTokens: usage.contextMaxTokens,
+                  contextUsedPercentage: usage.contextUsedPercentage,
+                }
+              : {}),
             promptTokens: (current?.promptTokens ?? 0) + share.promptTokens,
             completionTokens: (current?.completionTokens ?? 0) + share.completionTokens,
             totalTokens: (current?.totalTokens ?? 0) + share.totalTokens,

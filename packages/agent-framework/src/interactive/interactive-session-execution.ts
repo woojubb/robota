@@ -155,8 +155,6 @@ export function createSourceUsageSummaryEntry(
     promptTokens: totals.promptTokens,
     completionTokens: totals.completionTokens,
     contextUsedTokens: 0,
-    contextMaxTokens: 0,
-    contextUsedPercentage: 0,
     costStatus: 'unknown',
     source,
   });
@@ -365,8 +363,11 @@ function extractTurnUsage(
     completionTokens: totals.completionTokens,
     totalTokens: totals.totalTokens,
     contextUsedTokens: contextState.usedTokens,
-    contextMaxTokens: contextState.maxTokens,
-    contextUsedPercentage: contextState.usedPercentage,
+    ...(contextState.maxTokens !== undefined &&
+      contextState.usedPercentage !== undefined && {
+        contextMaxTokens: contextState.maxTokens,
+        contextUsedPercentage: contextState.usedPercentage,
+      }),
     costStatus: costUsd !== undefined ? 'estimated' : 'unknown',
     ...(costUsd !== undefined ? { costUsd } : {}),
   };

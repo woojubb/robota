@@ -2,6 +2,7 @@ import type { TStaticItem } from './app-static-items.js';
 import type { IAppThemeViewModel } from './hooks/useAppThemeState.js';
 import type { IInputAreaHistorySearch } from './hooks/useInputAreaHistorySearch.js';
 import type { ITuiCommandQueryPort } from './tui-app-channel-port.js';
+import type { TContextState } from './tui-state-manager.js';
 import type { ITuiSessionEventNotice } from './tui-session-events.js';
 import type { IPendingPermissionRequest, ISessionSwitchQuestion } from './types.js';
 import type {
@@ -51,7 +52,7 @@ export interface IAppViewModel {
   readonly sessionPicker: IAppSessionPickerViewModel;
   /** The live theme, the resolved motion setting, and the picker over them. */
   readonly theme: IAppThemeViewModel;
-  readonly contextPercentage: number;
+  readonly contextPercentage?: number;
   readonly input: IAppInputViewModel;
   readonly status: IAppStatusViewModel;
 }
@@ -143,7 +144,7 @@ export interface IAppStatusViewModel {
   readonly activeToolCount: number;
   readonly activeBackgroundTaskCount: number;
   readonly hasPendingPrompt: boolean;
-  readonly contextState: { percentage: number; usedTokens: number; maxTokens: number };
+  readonly contextState: TContextState;
   readonly sessionName: string | undefined;
   readonly settings: IStatusLineCommandSettings;
   readonly activeAgentLabel: string | undefined;

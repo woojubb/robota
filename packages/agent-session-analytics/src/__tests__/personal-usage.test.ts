@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createOtlpPromptRootTraces } from '../otlp-prompt-root-traces.js';
 import { createOtlpUsageSnapshot } from '../otlp-usage-snapshot.js';
+import { normalizeRecord } from '../personal-usage-decode.js';
 import { summarizePersonalUsage } from '../personal-usage.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
@@ -42,10 +43,65 @@ describe('summarizePersonalUsage', () => {
     expect(report.totals.costStatus).toBe('estimated');
     expect(report.totals.costUsd).toBe(0.01);
   });
+  describe('a snapshot that states no context window', () => {
+    const observation = (usage: Record<string, unknown>) =>
+      record('s1', [
+        {
+          id: 'e1',
+          at: '2026-09-05T10:00:00.000Z',
+          data: { usageObservationId: 'obs-1', turnId: 'obs-1', outcome: 'success', usage },
+        },
+      ]);
+    const base = {
+      kind: 'exact',
+      scope: 'turn',
+      totalTokens: 100,
+      promptTokens: 60,
+      completionTokens: 40,
+      contextUsedTokens: 100,
+      costStatus: 'unknown',
+    };
+
+    it('decodes with neither field, and states no zero in their place', () => {
+      const [decoded] = normalizeRecord(observation(base));
+      expect(decoded?.observation.usage).toMatchObject({ totalTokens: 100, contextUsedTokens: 100 });
+      expect(decoded?.observation.usage).not.toHaveProperty('contextMaxTokens');
+      expect(decoded?.observation.usage).not.toHaveProperty('contextUsedPercentage');
+    });
+
+    it('decodes with both fields', () => {
+      const [decoded] = normalizeRecord(
+        observation({ ...base, contextMaxTokens: 1000, contextUsedPercentage: 10 }),
+      );
+      expect(decoded?.observation.usage).toMatchObject({
+        contextMaxTokens: 1000,
+        contextUsedPercentage: 10,
+      });
+    });
+
+    it('refuses a snapshot with only one of the two fields', () => {
+      for (const share of [{ contextMaxTokens: 1000 }, { contextUsedPercentage: 10 }]) {
+        const [decoded] = normalizeRecord(observation({ ...base, ...share }));
+        expect(decoded?.observation.usage).toBeUndefined();
+      }
+    });
+
+    it('counts the turn in a personal usage report', () => {
+      const report = summarizePersonalUsage({
+        request: { period: '7d', timezone: 'UTC' },
+        now: new Date('2026-09-06T12:00:00.000Z'),
+        records: [observation(base)],
+        corruptSessionIds: [],
+        unsupportedSessionIds: [],
+      });
+      expect(report.totals).toMatchObject({ turns: 1, totalTokens: 100 });
+    });
+  });
+
   it('counts an advisor call as tokens and cost of its turn, not as a turn of its own', () => {
     const usage = (tokens: number, costUsd: number) => ({
       kind: 'exact', scope: 'turn', totalTokens: tokens, promptTokens: tokens, completionTokens: 0,
-      contextUsedTokens: 0, contextMaxTokens: 0, contextUsedPercentage: 0,
+      contextUsedTokens: 0,
       costStatus: 'estimated', costUsd,
     });
     const source = { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' };
@@ -77,8 +133,6 @@ describe('summarizePersonalUsage', () => {
       promptTokens: 12,
       completionTokens: 4,
       contextUsedTokens: 0,
-      contextMaxTokens: 0,
-      contextUsedPercentage: 0,
       costStatus: 'estimated',
       costUsd: 0.00015,
       source: { scope: 'tool', id: 'session-title', label: 'Session title' },

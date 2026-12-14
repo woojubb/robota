@@ -344,8 +344,8 @@ export const SERVER_MESSAGE_SHAPES: Readonly<Record<TServerMessage['type'], TVar
       (value) =>
         isRecord(value) &&
         oneOf(['auto', 'manual'])(value['trigger']) &&
-        isFiniteNumber(value['beforeUsedPercentage']) &&
-        isFiniteNumber(value['afterUsedPercentage']),
+        isOptional(isFiniteNumber)(value['beforeUsedPercentage']) &&
+        isOptional(isFiniteNumber)(value['afterUsedPercentage']),
     ),
     rewritten: isOptional(isBoolean),
   },

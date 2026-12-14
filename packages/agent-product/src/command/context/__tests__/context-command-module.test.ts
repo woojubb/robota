@@ -253,6 +253,24 @@ describe('createContextCommandModule', () => {
     });
   });
 
+  it('prints the used tokens alone when the session has no known window', async () => {
+    const context = createCommandHostContext(0.75);
+    context.getContextState = () => ({ usedTokens: 5000 });
+
+    const result = await createExecutor().execute('context', context, '');
+    const listed = await createExecutor().execute('context', context, 'list');
+
+    expect(result?.message).toContain('Context: 5,000 tokens\n');
+    expect(listed?.message).toContain('Context: 5,000 tokens\n');
+    expect(`${result?.message}${listed?.message}`).not.toMatch(/NaN|undefined|\/ /);
+    expect(result?.data).toEqual({
+      usedTokens: 5000,
+      autoCompactThreshold: 0.75,
+      autoCompactThresholdSource: 'settings',
+      references: [],
+    });
+  });
+
   it('lists active and observed context references', async () => {
     const context = createCommandHostContext();
     context.references.push(MANUAL_REFERENCE, PROMPT_REFERENCE);
