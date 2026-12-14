@@ -18,7 +18,6 @@ import {
   convertToolsToAnthropicFormat,
   toAnthropicToolChoice,
 } from './message-converter';
-import { registerAnthropicModelPrices } from './model-prices.js';
 import { ANTHROPIC_TABLES } from './models.js';
 import { buildOutputConfig } from './output-schema.js';
 import { anthropicProviderCapabilities } from './provider-capabilities';
@@ -89,7 +88,6 @@ export class AnthropicProvider extends AbstractAIProvider {
   constructor(options: IAnthropicProviderOptions) {
     super(undefined, options.models);
     registerClaudeModels();
-    registerAnthropicModelPrices();
     this.options = options;
     this.enableWebTools = options.enableWebTools === true;
 

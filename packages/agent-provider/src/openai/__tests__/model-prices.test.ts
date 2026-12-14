@@ -1,36 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { IChatOptions } from '@robota-sdk/agent-core';
+import { estimateCallCost, readCallUsage } from '@robota-sdk/agent-core';
 
-// A fresh module graph per case starts core's price registry empty.
-const CLIENT = {} as never;
+import { OPENAI_TABLES } from '../models.js';
+
+import type { IChatOptions, IModelPrice } from '@robota-sdk/agent-core';
+
+const TABLE = OPENAI_TABLES.price?.models ?? {};
+
+const lookup = (id: string): IModelPrice | undefined =>
+  Object.hasOwn(TABLE, id) ? TABLE[id] : undefined;
 
 describe('OpenAI model prices', () => {
-  it('core alone has no price for an OpenAI model', async () => {
-    vi.resetModules();
-    const core = await import('@robota-sdk/agent-core');
-    expect(core.lookupModelPrice('gpt-4o')).toBeUndefined();
-  });
-
-  it('constructing the provider registers the prices', async () => {
-    vi.resetModules();
-    const { OpenAIProvider } = await import('../provider.js');
-    const core = await import('@robota-sdk/agent-core');
-    new OpenAIProvider({ client: CLIENT });
-    expect(core.lookupModelPrice('gpt-4o')).toMatchObject({
-      inputPerMillion: 2.5,
-      outputPerMillion: 10,
-    });
-  });
-
-  it('creating the definition registers the prices', async () => {
-    vi.resetModules();
-    const { createOpenAIProviderDefinition } = await import('../provider-definition.js');
-    const core = await import('@robota-sdk/agent-core');
-    createOpenAIProviderDefinition();
-    expect(core.lookupModelPrice('gpt-4o')).toBeDefined();
-  });
-
   it.each([
     ['gpt-5.1', 1.25, 10],
     ['gpt-4.1', 2, 8],
@@ -38,12 +19,8 @@ describe('OpenAI model prices', () => {
     ['gpt-4o', 2.5, 10],
     ['gpt-4o-mini', 0.15, 0.6],
     ['o3', 2, 8],
-  ])('prices %s at %d / %d per million', async (model, input, output) => {
-    vi.resetModules();
-    const { registerOpenAIModelPrices } = await import('../model-prices.js');
-    const core = await import('@robota-sdk/agent-core');
-    registerOpenAIModelPrices();
-    expect(core.lookupModelPrice(model)).toMatchObject({
+  ])('prices %s at %d / %d per million', (model, input, output) => {
+    expect(lookup(model)).toMatchObject({
       inputPerMillion: input,
       outputPerMillion: output,
     });
@@ -56,25 +33,24 @@ describe('OpenAI model prices', () => {
     ['gpt-4o', 1.25],
     ['gpt-4o-mini', 0.075],
     ['o3', 0.5],
-  ])('declares %s cached-input rate %d and no cache write rate', async (model, read) => {
-    vi.resetModules();
-    const { registerOpenAIModelPrices } = await import('../model-prices.js');
-    const core = await import('@robota-sdk/agent-core');
-    registerOpenAIModelPrices();
-    const price = core.lookupModelPrice(model);
+  ])('declares %s cached-input rate %d and no cache write rate', (model, read) => {
+    const price = lookup(model);
     expect(price).toMatchObject({ cacheReadPerMillion: read });
     expect(price).not.toHaveProperty('cacheWritePerMillion');
   });
 
-  it('prices a cached call at the cached-input rate', async () => {
-    vi.resetModules();
-    const { registerOpenAIModelPrices } = await import('../model-prices.js');
-    const core = await import('@robota-sdk/agent-core');
-    registerOpenAIModelPrices();
-    expect(core.calculateModelCost('gpt-4o', 1_000, 100, { cacheReadTokens: 600 })).toBeCloseTo(
-      (400 * 2.5 + 600 * 1.25 + 100 * 10) / 1_000_000,
-      10,
-    );
+  it('prices a cached call at the cached-input rate', () => {
+    expect(
+      estimateCallCost(
+        lookup('gpt-4o'),
+        readCallUsage({
+          promptTokens: 1_000,
+          completionTokens: 100,
+          totalTokens: 1_100,
+          cacheReadTokens: 600,
+        }),
+      ),
+    ).toEqual({ status: 'estimated', amountMicroUsd: 2750 });
   });
 
   it.each([
@@ -149,13 +125,9 @@ describe('OpenAI model prices', () => {
     },
   );
 
-  it('does not borrow a family price for an unlisted model', async () => {
-    vi.resetModules();
-    const { registerOpenAIModelPrices } = await import('../model-prices.js');
-    const core = await import('@robota-sdk/agent-core');
-    registerOpenAIModelPrices();
+  it('does not borrow a family price for an unlisted model', () => {
     for (const model of ['gpt-4-turbo', 'o1', 'o3-mini']) {
-      expect(core.lookupModelPrice(model)).toBeUndefined();
+      expect(lookup(model)).toBeUndefined();
     }
   });
 });

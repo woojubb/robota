@@ -10,14 +10,9 @@ import {
   readCallUsage,
   readCostTotal,
 } from './call-cost';
-import {
-  calculateModelCost,
-  clearRegisteredModelPrices,
-  registerModelPrices,
-} from './model-pricing';
 import * as entry from '../index.js';
 
-import type { IModelPrice } from './model-pricing';
+import type { IModelPrice } from './call-cost';
 import type { TProviderCallObservation } from '../interfaces/provider-call-observation';
 import type { TProviderCallCost } from '../interfaces/provider-settlement';
 
@@ -44,6 +39,18 @@ describe('isTokenCount and isMicroUsdAmount', () => {
     expect(entry.readCallUsage).toBe(readCallUsage);
     expect(entry.foldCosts).toBe(foldCosts);
     expect(entry.estimateCallCost).toBe(estimateCallCost);
+  });
+
+  it('exports no shared model price registry', () => {
+    for (const name of [
+      'registerModelPrices',
+      'clearRegisteredModelPrices',
+      'lookupModelPrice',
+      'calculateModelCost',
+      'MODEL_PRICES',
+    ]) {
+      expect(Object.hasOwn(entry, name), name).toBe(false);
+    }
   });
 });
 
@@ -358,33 +365,6 @@ describe('estimateCallCost', () => {
       status: 'estimated',
       amountMicroUsd: 660_231,
     });
-  });
-
-  it('agrees with calculateModelCost rounded up to micro-USD', () => {
-    registerModelPrices({ id: 'kit-model', ...price });
-    try {
-      const cases = [
-        complete(1, 1),
-        complete(12_345, 678),
-        complete(1000, 50, { cacheReadTokens: 800, cacheWriteTokens: 100 }),
-        complete(250_000, 900, { cacheReadTokens: 100_000 }),
-      ];
-      for (const usage of cases) {
-        if (usage.provenance !== 'complete') throw new Error('fixture must be complete');
-        const usd = calculateModelCost(
-          'kit-model',
-          usage.promptTokens,
-          usage.completionTokens,
-          usage,
-        );
-        expect(estimateCallCost(price, usage)).toEqual({
-          status: 'estimated',
-          amountMicroUsd: Math.ceil(usd! * 1e6 - 1e-6),
-        });
-      }
-    } finally {
-      clearRegisteredModelPrices();
-    }
   });
 
   it('has no rate without a price or with an unusable one', () => {

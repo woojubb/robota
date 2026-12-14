@@ -1,7 +1,6 @@
 import { readNativeWebSearchOption, readStatedModelsOption } from '@robota-sdk/agent-core';
 import { parseExtraBody, probeOpenAICompatibleProfile } from '../openai-compatible/index';
 
-import { registerOpenAIModelPrices } from './model-prices.js';
 import { OpenAIProvider } from './provider';
 import { parseOpenAIParallelToolCalls } from './parallel-tool-policy';
 
@@ -29,7 +28,6 @@ const OPENAI_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLinks']
 ];
 
 export function createOpenAIProviderDefinition(): IProviderDefinition {
-  registerOpenAIModelPrices();
   return {
     type: 'openai',
     displayName: 'OpenAI',

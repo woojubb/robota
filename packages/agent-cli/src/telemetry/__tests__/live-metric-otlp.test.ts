@@ -1,16 +1,13 @@
 import { createServer } from 'node:http';
 import { ProtobufMetricsSerializer } from '@opentelemetry/otlp-transformer';
 import type { ResourceMetrics } from '@opentelemetry/sdk-metrics';
-import { clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createNodeOtlpLiveMetricPort, projectLivePromptMetrics } from '../live-metric-otlp.js';
 import {
   createConfiguredNodeOtlpLiveTelemetryPort,
   resolveNodeOtlpLiveMetricEndpoint,
 } from '../live-trace-otlp.js';
-
-afterEach(clearRegisteredModelPrices);
 
 const base: ILivePromptTraceBatch = {
   schemaVersion: 1,
@@ -70,8 +67,7 @@ describe('Node live OTLP metrics', () => {
     expect(value(batch, 'agent.provider.estimated_cost_usd')).toBe(recorded);
   });
 
-  it('counts a complete call with no recorded cost as unpriced whatever the price registry holds', () => {
-    registerModelPrices({ id: 'gpt-4o', inputPerMillion: 2.5, outputPerMillion: 10 });
+  it('counts a complete call with no recorded cost as unpriced', () => {
     const batch: ILivePromptTraceBatch = { ...base, children: [provider('invoked', 'complete', 'gpt-4o')] };
     expect(value(batch, 'agent.provider.calls')).toBe(1);
     expect(value(batch, 'agent.provider.cost_unpriced_calls')).toBe(1);

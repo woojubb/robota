@@ -34,7 +34,7 @@ import type {
   IProviderModelPriceTable,
   TStatedModels,
 } from '../interfaces/model-facts';
-import type { IModelPrice } from '../context/model-pricing';
+import type { IModelPrice } from '../context/call-cost';
 import type {
   IAIProvider,
   IToolSchema,

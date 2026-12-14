@@ -1,6 +1,5 @@
 import { readNativeWebSearchOption, readStatedModelsOption } from '@robota-sdk/agent-core';
 
-import { registerGeminiModelPrices } from './model-prices.js';
 import { GEMINI_MODELS, GEMINI_TABLES } from './models.js';
 import { GeminiProvider } from './provider';
 
@@ -23,7 +22,6 @@ const GEMINI_SETUP_HELP_LINKS: NonNullable<IProviderDefinition['setupHelpLinks']
 ];
 
 export function createGeminiProviderDefinition(): IProviderDefinition {
-  registerGeminiModelPrices();
   return {
     type: 'gemini',
     aliases: ['google'],

@@ -1,5 +1,4 @@
-import { clearRegisteredModelPrices, registerModelPrices } from '@robota-sdk/agent-core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createOtlpPromptRootTraces } from '../otlp-prompt-root-traces.js';
 import { createOtlpPromptEvents } from '../otlp-prompt-events.js';
@@ -8,8 +7,6 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/sess
 
 const TRACE_ID = '1234567890abcdef1234567890abcdef';
 const SPAN_ID = '1234567890abcdef';
-
-afterEach(() => clearRegisteredModelPrices());
 
 function root(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -325,8 +322,6 @@ describe('content-free OTLP prompt root trace projection', () => {
     expect(result.callMetrics).toMatchObject({
       estimatedCostUsd: 0.00025, unknownCost: 3,
     });
-    registerModelPrices({ id: 'gpt-4o', inputPerMillion: 100, outputPerMillion: 300 });
-    expect(createOtlpPromptRootTraces([session], 'test-version', 'agent')).toEqual(result);
   });
 
   it('counts a complete call stored without a recorded cost as unknown cost and adds no estimate', () => {
