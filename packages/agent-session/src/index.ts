@@ -3,6 +3,7 @@
 // Session
 export type { TSessionResumeOptions } from './session-resume.js';
 export type {
+  IAbandonedExecutions,
   ISessionPendingExecution,
   ISessionRecoverableRunOptions,
   TSessionRecoverableResumeOptions,
@@ -12,12 +13,6 @@ export { Session } from './session.js';
 export { ManagedContinuationEndedError } from './managed-continuation-ended.js';
 export type { TContinuationEnded, TRestartRefusal } from './managed-continuation-ended.js';
 export { ExecutionJournalStoreError } from './execution-journal-store.js';
-export {
-  abandonUnresolvedExecutions,
-  revokeSessionManagedRestart,
-  runJournaledTurn,
-} from './managed-turn-journal.js';
-export type { IAbandonedExecutions, IJournaledSessionRunOptions } from './managed-turn-journal.js';
 export type {
   IExecutionJournalStore,
   IExecutionSeal,
@@ -31,8 +26,11 @@ export type {
   IManagedRestartCheckpoint,
   TRestartVerification,
 } from './managed-restart-checkpoint.js';
-export { retireRestartPosition, sealRestartPosition } from './managed-restart-ledger.js';
-export type { ISessionRunOptions } from './session-types.js';
+export type {
+  ISessionCommonOptions,
+  ISessionRunOptions,
+  TSessionExecution,
+} from './session-types.js';
 export type {
   ISessionOptions,
   ISessionShutdownOptions,

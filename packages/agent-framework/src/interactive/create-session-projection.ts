@@ -89,6 +89,7 @@ export function buildCreateSessionOptions(
     ...(options.askHandler ? { ask: options.askHandler } : {}),
     provider: options.provider,
     ...(options.helperProvider !== undefined ? { helperProvider: options.helperProvider } : {}),
+    ...(options.journalSource !== undefined ? { journalSource: options.journalSource } : {}),
     ...(options.providerOwnership !== undefined
       ? { providerOwnership: options.providerOwnership }
       : {}),

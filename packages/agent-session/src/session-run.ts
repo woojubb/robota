@@ -16,10 +16,8 @@ import {
   runHooks,
   traceEnvFor,
   ExecutionSuspendedError,
-  ExecutionRecoveryError,
 } from '@robota-sdk/agent-core';
 
-import { MANAGED_AUTO_REFUSAL } from './managed-helper.js';
 import {
   assertSessionRunOptions,
   managedRunOptions,
@@ -66,12 +64,6 @@ export async function executeRun(
     ),
   );
   if (modelBackedHook) requireCapability(ctx.aiProvider, 'modelRequests', 'a prompt or agent hook');
-  if (
-    !providerCapabilities.modelRequests &&
-    ctx.permissionMode === 'auto' &&
-    ctx.managedAutoAllowed !== true
-  )
-    throw new ExecutionRecoveryError('EXECUTION_RECOVERY_REQUIRED', MANAGED_AUTO_REFUSAL);
   // Command hooks fired on this prompt's path name its root span; hooks elsewhere get nothing.
   const traceContext = runOptions?.traceContext;
   const hookTraceEnv = traceContext

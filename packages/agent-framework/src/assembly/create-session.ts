@@ -12,12 +12,17 @@ import {
   requireCapability,
 } from '@robota-sdk/agent-core';
 import { Session } from '@robota-sdk/agent-session';
+import type { ISessionJournalPort, TSessionExecution } from '@robota-sdk/agent-session';
 
 import { hostSessionPorts } from './host-session-ports.js';
 import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { sandboxApprovalFor } from './sandbox-approval.js';
 import { sessionAdvisorAccess } from '../advisor/advisor-tool.js';
-import { createModelPermissionClassifier } from './model-permission-classifier.js';
+import {
+  askingProvider,
+  createModelPermissionClassifier,
+  MANAGED_AUTO_REFUSAL,
+} from './model-permission-classifier.js';
 import { requireSessionModel } from './session-model.js';
 
 import { assembleSessionTools } from './assemble-session-tools.js';
@@ -43,7 +48,13 @@ import type {
 } from './create-session-types.js';
 import type { ICapabilityDescriptor } from '../capabilities/types.js';
 import type { IHookDefinitionSource } from '../config/config-merge.js';
-import type { IAIProvider, THooksConfig, TGuardrail } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  TExecutionProvider,
+  TProviderOwnership,
+  THooksConfig,
+  TGuardrail,
+} from '@robota-sdk/agent-core';
 
 export type { ICreateSessionOptions, ICreateSessionResult } from './create-session-types.js';
 
@@ -86,6 +97,29 @@ function resolveGuardrailHooks(
     ...hooks,
     PreToolUse: [...(hooks?.PreToolUse ?? []), { matcher: '', hooks: [{ type: 'guardrail' }] }],
   };
+}
+
+/**
+ * How the Session executes: a managed provider cannot run without the conversation's journal, so
+ * a composition that names one and no journal is refused here with the reason.
+ */
+function sessionExecution(
+  provider: TExecutionProvider,
+  executionJournal: ISessionJournalPort | undefined,
+  providerOwnership: TProviderOwnership | undefined,
+): TSessionExecution {
+  const ownership = providerOwnership === undefined ? {} : { providerOwnership };
+  if (!isManagedRunProvider(provider))
+    return {
+      provider,
+      ...ownership,
+      ...(executionJournal === undefined ? {} : { executionJournal }),
+    };
+  if (executionJournal === undefined)
+    throw new Error(
+      'A managed provider needs `journalSource`: the durable journals its turns are recorded in.',
+    );
+  return { provider, ...ownership, executionJournal };
 }
 
 /**
@@ -252,16 +286,33 @@ export async function createSession(
       ? helperProvider
       : undefined
     : provider;
+  const classifier =
+    options.disableAutoMode === true || classifierProvider === undefined
+      ? undefined
+      : createModelPermissionClassifier({
+          cwd,
+          model,
+          readGitRemotes: options.host.readGitRemotes,
+        });
 
   const SessionWithAutoCompact = Session as TSessionConstructorWithAutoCompact;
   const session = new SessionWithAutoCompact({
+    ...sessionExecution(
+      provider,
+      options.journalSource === undefined
+        ? undefined
+        : {
+            journal: options.journalSource.journals.forSession(sessionId),
+            assertWriter: () => options.journalSource?.assertWriter(sessionId),
+          },
+      options.providerOwnership,
+    ),
     pathProtection: options.pathProtection,
     tools,
     ...(options.toolExecutionPolicy !== undefined
       ? { toolExecutionPolicy: options.toolExecutionPolicy }
       : {}),
     wrapAddedTools: wrapAdded,
-    provider,
     systemMessage: finalSystemMessage,
     ...(systemPromptManifest !== undefined ? { systemPromptManifest } : {}),
     terminal: options.terminal,
@@ -281,10 +332,6 @@ export async function createSession(
       : {
           providerTimeout: options.config.provider?.timeout ?? DEFAULT_PROVIDER_IDLE_TIMEOUT_MS,
         }),
-    ...(helperProvider !== undefined ? { helperProvider } : {}),
-    ...(options.providerOwnership !== undefined
-      ? { providerOwnership: options.providerOwnership }
-      : {}),
     maxTurns: options.maxTurns,
     sessionStore: options.sessionStore,
     checkpointHistory: options.checkpointHistory,
@@ -299,15 +346,15 @@ export async function createSession(
     // managed provider only the explicit helper may judge, and only when the provider declares its
     // helper requests isolated; otherwise no classifier exists and `auto` is refused, never
     // answered by a provider chosen for the user.
-    ...(options.disableAutoMode === true || classifierProvider === undefined
-      ? {}
+    ...(classifier === undefined
+      ? managed && options.disableAutoMode !== true
+        ? { autoModeRefusal: MANAGED_AUTO_REFUSAL }
+        : {}
       : {
-          permissionClassifier: createModelPermissionClassifier({
-            cwd,
-            model,
-            readGitRemotes: options.host.readGitRemotes,
-          }),
-          ...(managed ? { permissionClassifierFromHelper: true } : {}),
+          permissionClassifier:
+            managed && helperProvider !== undefined
+              ? askingProvider(classifier, helperProvider)
+              : classifier,
         }),
     // Model-invoked tools solicit structured answers through this port.
     ...(options.ask ? { ask: options.ask } : {}),

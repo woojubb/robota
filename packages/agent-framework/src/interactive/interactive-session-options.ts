@@ -358,6 +358,8 @@ export interface IInteractiveSessionInjectedOptions {
   observerFailureWarningCode?: ICreateSessionOptions['observerFailureWarningCode'];
   cwd: string;
   provider?: IAIProvider;
+  /** See {@link IInteractiveSessionStandardOptions.helperProvider}. */
+  helperProvider?: IAIProvider;
   /** See {@link IInteractiveSessionStandardOptions.executionJournals}. */
   executionJournals?: IExecutionJournalStore;
   /** See {@link IInteractiveSessionStandardOptions.setupRequired}. */

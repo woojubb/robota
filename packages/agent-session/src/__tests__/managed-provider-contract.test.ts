@@ -7,6 +7,7 @@ import {
 } from '@robota-sdk/agent-core/testing';
 import { FunctionTool } from '@robota-sdk/agent-core';
 import type { ISessionOptions } from '../session-types.js';
+import { inMemorySessionJournal } from './in-memory-session-journal.js';
 
 const terminal: ISessionOptions['terminal'] = {
   write: vi.fn(),
@@ -19,6 +20,22 @@ const terminal: ISessionOptions['terminal'] = {
 };
 
 describe('managed provider session boundary', () => {
+  it('refuses to build a managed Session without its journal port, and says why', () => {
+    const { provider } = createScriptedManagedProvider([], { name: 'managed-test' });
+    const literal = {
+      cwd: '/tmp',
+      provider,
+      model: 'test-model',
+      tools: [],
+      systemMessage: 'system',
+      hookTypeExecutors: [],
+      terminal,
+    };
+    // @ts-expect-error a managed provider without a journal port is not a Session's execution
+    const refused: ISessionOptions = literal;
+    expect(() => new Session(refused)).toThrow(/journal is the only proof/);
+  });
+
   it('keeps the admitted provider while a turn is in flight', async () => {
     const { provider: managed, runs } = createScriptedManagedProvider([], {
       name: 'managed-test',
@@ -55,9 +72,9 @@ describe('managed provider session boundary', () => {
       await expect(turn).resolves.toBe('completed');
       expect(hook).toHaveBeenCalledOnce();
       expect(runs).toHaveLength(0);
-      expect(session.getProvider()).toBe(step.provider);
+      expect(session.getExecutionProvider()).toBe(step.provider);
       expect(() => session.swapProvider(managed, 'test-model')).toThrow(/reconfiguration/);
-      expect(session.getProvider()).toBe(step.provider);
+      expect(session.getExecutionProvider()).toBe(step.provider);
       expect(hook).toHaveBeenCalledOnce();
       session.swapProvider(step.provider, 'test-model');
       const tool = new FunctionTool(
@@ -82,6 +99,7 @@ describe('managed provider session boundary', () => {
     const session = new Session({
       cwd: '/tmp',
       provider,
+      executionJournal: { journal: inMemorySessionJournal(), assertWriter: () => undefined },
       model: 'test-model',
       tools: [],
       systemMessage: 'system',
@@ -102,11 +120,9 @@ describe('managed provider session boundary', () => {
     const before = session.getHistory();
     try {
       expect(session.getExecutionProvider()).toBe(provider);
-      expect(() => session.getProvider()).toThrow(/needs modelRequests/);
-      await expect(session.run('hello')).rejects.toMatchObject({
-        code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
-        capability: 'modelRequests',
-      });
+      await expect(
+        session.runRecoverable('hello', { executionJournal: inMemorySessionJournal() }),
+      ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
       await expect(session.compact()).rejects.toMatchObject({
         code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
         capability: 'compaction',

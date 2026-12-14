@@ -19,7 +19,6 @@ import { providerDestinationOf } from './provider-destination.js';
 import type { AdvisorController } from './advisor-controller.js';
 import type {
   TExecutionProvider,
-  IAIProvider,
   IToolSchema,
   IToolWithEventService,
   TSideCall,
@@ -58,8 +57,7 @@ export interface IAdvisorSessionAccess {
 export interface IAdvisorSessionSource {
   getHistory(): TUniversalMessage[];
   getSystemMessage(): string;
-  getProvider(): IAIProvider;
-  getExecutionProvider?(): TExecutionProvider;
+  getExecutionProvider(): TExecutionProvider;
   getSessionId(): string;
   sideCall: TSideCall;
 }
@@ -69,8 +67,7 @@ export function sessionAdvisorAccess(session: IAdvisorSessionSource): IAdvisorSe
   return {
     getHistory: () => session.getHistory(),
     getSystemMessage: () => session.getSystemMessage(),
-    getMainDestination: () =>
-      providerDestinationOf(session.getExecutionProvider?.() ?? session.getProvider()),
+    getMainDestination: () => providerDestinationOf(session.getExecutionProvider()),
     getSessionId: () => session.getSessionId(),
     sideCall: (purpose, request) => session.sideCall(purpose, request),
   };

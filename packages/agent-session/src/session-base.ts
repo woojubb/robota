@@ -1,14 +1,13 @@
 import { requireExecutionRoot } from './execution-root.js';
 import { ManagedContinuation } from './managed-continuation.js';
-import { MANAGED_AUTO_REFUSAL } from './managed-helper.js';
 import { SessionBusyError, TurnClaim } from './turn-claim.js';
 import {
   executionCapabilities,
   isManagedRunProvider,
-  modelStepProvider,
   requireCapability,
 } from '@robota-sdk/agent-core';
 
+import type { ISessionJournalPort } from './execution-journal-store.js';
 import type { ContextWindowTracker, TAutoCompactThreshold } from './context-window-tracker.js';
 import type { CompactionOrchestrator } from './compaction-orchestrator.js';
 import type { PermissionEnforcer } from './permission-enforcer.js';
@@ -16,7 +15,6 @@ import type { IPermissionDenial } from './permission-denial-log.js';
 import type { ISystemPromptManifest } from '@robota-sdk/agent-interface/session';
 import type {
   ConversationAgent,
-  IAIProvider,
   TExecutionProvider,
   IContextWindowState,
   IExecutionCapabilities,
@@ -41,8 +39,6 @@ export abstract class SessionBase {
   protected abstract parallelSubagentsEnabled: boolean;
   protected abstract readonly sessionId: string;
   protected abstract readonly aiProvider: TExecutionProvider;
-  protected helperProvider: IAIProvider | undefined;
-  protected permissionClassifierFromHelper = false;
   protected abstract readonly toolSchemas: IToolSchema[];
   protected abstract model: string;
   protected abstract systemMessage: string;
@@ -51,8 +47,17 @@ export abstract class SessionBase {
   /** The session's execution root — owned here, with the check that it was supplied. */
   protected readonly cwd: string;
 
-  protected constructor(cwd: string) {
+  /** The conversation's durable journal and the proof this process may write it, when it keeps one. */
+  protected readonly journalPort: ISessionJournalPort | undefined;
+  /** What `auto` mode's refusal says beyond the missing classifier. */
+  protected autoModeRefusal: string | undefined;
+
+  protected constructor(cwd: string, journalPort: ISessionJournalPort | undefined) {
     this.cwd = requireExecutionRoot(cwd);
+    this.journalPort = journalPort;
+    this.managedContinuation = new ManagedContinuation(journalPort, () =>
+      this.turnClaim.isRunning(),
+    );
   }
   /**
    * The turn currently running, and its owner. Was a bare `AbortController | null` that
@@ -60,7 +65,7 @@ export abstract class SessionBase {
    * was not the one in flight. See `turn-claim.ts`.
    */
   protected readonly turnClaim = new TurnClaim();
-  protected readonly managedContinuation = new ManagedContinuation();
+  protected readonly managedContinuation: ManagedContinuation;
   private readonly permissionModeGuards = new Set<(next: TPermissionMode) => void>();
 
   getPermissionMode(): TPermissionMode {
@@ -298,31 +303,19 @@ export abstract class SessionBase {
     return this.permissionEnforcer.checkDelegatedToolCall(toolName, toolParameters, signal);
   }
 
-  /** `auto` mode hands decisions to a classifier, so a session without one cannot enter it. */
+  /**
+   * `auto` mode hands decisions to a classifier, so a session without one cannot enter it. Whose
+   * classifier it is, and whether a managed provider may be judged by it, is the composer's choice:
+   * it supplies none when the provider cannot.
+   */
   protected requireClassifierFor(mode: TPermissionMode): void {
     if (mode !== 'auto') return;
-    if (!executionCapabilities(this.aiProvider).modelRequests && !this.managedAutoAllowed()) {
-      throw new Error(MANAGED_AUTO_REFUSAL);
-    }
     if (!this.permissionEnforcer.hasPermissionClassifier()) {
-      throw new Error('Auto mode is unavailable: this session has no permission classifier.');
+      throw new Error(
+        this.autoModeRefusal ??
+          'Auto mode is unavailable: this session has no permission classifier.',
+      );
     }
-  }
-
-  /** The classifier was built only from the explicit helper and the managed provider isolates it. */
-  protected managedAutoAllowed(): boolean {
-    const provider = this.aiProvider;
-    return (
-      isManagedRunProvider(provider) &&
-      provider.isolatesHelperRequests &&
-      this.permissionClassifierFromHelper &&
-      this.permissionEnforcer.hasPermissionClassifier()
-    );
-  }
-
-  /** The explicit model-step provider for the host's side requests, if one was configured. */
-  getHelperProvider(): IAIProvider | undefined {
-    return this.helperProvider;
   }
 
   /**
@@ -399,12 +392,7 @@ export abstract class SessionBase {
     return this.agent.getOfferedToolSchemas();
   }
 
-  /** Legacy model-step accessor; refuses a managed provider instead of exposing a fake chat method. */
-  getProvider(): IAIProvider {
-    return modelStepProvider(this.aiProvider, 'the model-step provider accessor');
-  }
-
-  /** Current provider of either execution kind. */
+  /** The current provider, of either execution kind: the one provider accessor. */
   getExecutionProvider(): TExecutionProvider {
     return this.aiProvider;
   }
@@ -440,8 +428,9 @@ export abstract class SessionBase {
 
   clearHistory(): void {
     this.assertInputAllowed();
-    this.agent.clearHistory();
+    // The saved native position goes first: it names a prefix this empties.
     this.managedContinuation.clear();
+    this.agent.clearHistory();
     this.contextTracker.reset();
   }
 }

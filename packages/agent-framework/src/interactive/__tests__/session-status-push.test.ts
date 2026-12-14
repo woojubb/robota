@@ -9,7 +9,7 @@ import {
   createScriptedManagedProvider,
   createScriptedProvider,
 } from '@robota-sdk/agent-core/testing';
-import { executionCapabilities } from '@robota-sdk/agent-core';
+import { executionCapabilities, isManagedRunProvider } from '@robota-sdk/agent-core';
 
 import { InteractiveSession } from '../interactive-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
@@ -165,9 +165,13 @@ describe('InteractiveSession status capabilities', () => {
   };
 
   function statusOf(provider: ConstructorParameters<typeof Session>[0]['provider']) {
+    // Only the status read is exercised, so the journal is never touched.
+    const execution = isManagedRunProvider(provider)
+      ? { provider, executionJournal: { journal: {} as never, assertWriter: () => undefined } }
+      : { provider };
     const session = new Session({
       cwd: '/tmp',
-      provider,
+      ...execution,
       model: 'test-model',
       tools: [],
       systemMessage: 'system',
