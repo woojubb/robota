@@ -8,7 +8,7 @@ export * from './interfaces';
 export { snapshotToolProvenance, withToolProvenance } from './utils/tool-provenance';
 export * from './abstracts';
 export * from './utils';
-export { assertSettledManagedExecution, callJournaledProvider } from './services/execution-journal';
+export { assertSettledManagedExecution } from './services/execution-journal';
 export { assertRawJournalPolicyRecords } from './services/execution-batch-policy';
 
 // Schema utilities: Zod→JSON-schema conversion (SSOT), structured output, closure
@@ -335,6 +335,13 @@ export {
   readProviderCallObservation,
 } from './services/provider-call-observation';
 export type { IProviderCallObservationInput } from './services/provider-call-observation';
+export { callProvider } from './services/provider-call';
+export type {
+  IProviderCall,
+  IProviderCallScope,
+  TProviderCallRoute,
+  TProviderChat,
+} from './services/provider-call';
 
 // Event constants (SSOT — do not hardcode strings)
 export { EXECUTION_EVENTS, EXECUTION_EVENT_PREFIX } from './services/execution-service';

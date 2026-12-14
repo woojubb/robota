@@ -6,8 +6,9 @@
  */
 
 import {
-  callJournaledProvider,
   createAbortError,
+  ExecutionJournalError,
+  ExecutionRefusedError,
   isManagedRunProvider,
   ManagedRunUnavailableError,
   randomId,
@@ -26,6 +27,7 @@ import type {
   IHookInput,
   IHookTypeExecutor,
   ISubprocessTraceEnv,
+  TSideCall,
 } from '@robota-sdk/agent-core';
 
 /**
@@ -55,6 +57,9 @@ export const DEFAULT_COMPACTION_PROMPT = [
   "Drop verbose intermediate outputs and exploratory work that didn't lead to results.",
 ].join('\n');
 
+/** What a compaction's summary request is made for: how it is observed and reported. */
+const COMPACTION_SIDE_CALL_PURPOSE = 'compaction';
+
 export interface ICompactionOptions {
   sessionId: string;
   cwd: string;
@@ -69,6 +74,8 @@ export interface ICompactionOptions {
   basePrompt?: string;
   /** The executors that run hook handlers; required, there is no host default. */
   hookTypeExecutors: readonly IHookTypeExecutor[];
+  /** The session's port for requests beside a run: the summary is asked, observed and priced there. */
+  sideCall: TSideCall;
 }
 
 export class CompactionOrchestrator {
@@ -79,6 +86,7 @@ export class CompactionOrchestrator {
   private readonly compactInstructions?: string;
   private readonly basePrompt?: string;
   private readonly hookTypeExecutors: readonly IHookTypeExecutor[];
+  private readonly sideCall: TSideCall;
 
   constructor(options: ICompactionOptions) {
     this.sessionId = options.sessionId;
@@ -87,6 +95,7 @@ export class CompactionOrchestrator {
     this.hooks = options.hooks;
     this.compactInstructions = options.compactInstructions;
     this.basePrompt = options.basePrompt;
+    this.sideCall = options.sideCall;
     this.hookTypeExecutors = requireHookTypeExecutors(
       options.hookTypeExecutors,
       'CompactionOrchestrator',
@@ -158,53 +167,40 @@ export class CompactionOrchestrator {
     // Build compaction prompt
     const compactPrompt = this.buildCompactionPrompt(history, instructions);
 
-    // Call provider to generate summary
-    const callId = randomId();
-    const executionId = randomId();
-    let route = provider.resolveModelRoute?.(this.model, executionId) ?? {
-      provider: provider.name,
-      model: this.model,
-    };
-    const summaryMessage = await callJournaledProvider(
-      async (messages, options) => {
-        try {
-          return await provider.chat(messages, options);
-        } catch (error) {
-          if (signal?.aborted) throw createAbortError('Compaction cancelled', error);
-          throw error;
-        }
-      },
-      [
-        {
-          id: randomId(),
-          role: 'user',
-          content: compactPrompt,
-          state: 'complete' as const,
-          timestamp: new Date(),
+    // Ask the provider for the summary as a side call, so the cost of the request is observed.
+    let summaryMessage: TUniversalMessage;
+    try {
+      summaryMessage = await this.sideCall(COMPACTION_SIDE_CALL_PURPOSE, {
+        provider,
+        messages: [
+          {
+            id: randomId(),
+            role: 'user',
+            content: compactPrompt,
+            state: 'complete' as const,
+            timestamp: new Date(),
+          },
+        ],
+        options: {
+          model: this.model,
+          // Override defaults inside provider wrappers without mutating shared provider state.
+          onTextDelta: () => {},
+          toolChoice: 'none',
+          // The history was sized to this model's window; a smaller one could not read it all.
+          preserveContextWindow: true,
+          ...(signal !== undefined ? { signal } : {}),
         },
-      ],
-      {
-        model: this.model,
-        executionId,
-        // Override defaults inside provider wrappers without mutating shared provider state.
-        onTextDelta: () => {},
-        onModelFallback: (notice) => {
-          route = { ...notice.to };
-        },
-        toolChoice: 'none',
-        // The history was sized to this model's window; a smaller one could not read it all.
-        preserveContextWindow: true,
-        ...(signal !== undefined ? { signal } : {}),
-      },
-      executionJournal
-        ? {
-            journal: executionJournal,
-            executionId,
-            callId,
-            route: () => ({ providerId: route.provider, modelId: route.model }),
-          }
-        : undefined,
-    );
+        ...(executionJournal !== undefined ? { journal: executionJournal } : {}),
+      });
+    } catch (error) {
+      // A journal that could not be written is its own failure, not the provider's cancellation.
+      if (
+        signal?.aborted &&
+        !(error instanceof ExecutionJournalError || error instanceof ExecutionRefusedError)
+      )
+        throw createAbortError('Compaction cancelled', error);
+      throw error;
+    }
     // The caller REPLACES the whole conversation with what this returns, so returning a
     // summary after a cancel is what destroyed it. Throwing puts an abort on the same path
     // already built for an invalid summary — history left untouched.

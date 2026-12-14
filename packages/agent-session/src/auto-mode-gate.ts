@@ -9,7 +9,7 @@
  * to resolve.
  */
 
-import type { TToolArgs } from '@robota-sdk/agent-core';
+import type { TSideCall, TToolArgs } from '@robota-sdk/agent-core';
 
 /** The call the classifier judges. */
 export interface IClassifiedCall {
@@ -28,9 +28,16 @@ export interface IClassifierVerdict {
  * Judges one call. `undefined` means no usable verdict (an error, a refusal, output that does not
  * parse): the call is not run. It counts toward a run of refusals, so a classifier that cannot
  * answer hands the decision to a person instead of refusing every call.
+ *
+ * It asks its model through `sideCall`, the session's port for requests beside a run, so the
+ * request is made, observed and priced where every other call is. It holds no provider.
  */
 export interface IPermissionClassifier {
-  classify(call: IClassifiedCall, signal?: AbortSignal): Promise<IClassifierVerdict | undefined>;
+  classify(
+    call: IClassifiedCall,
+    sideCall: TSideCall,
+    signal?: AbortSignal,
+  ): Promise<IClassifierVerdict | undefined>;
 }
 
 /** Refusals in a row (blocks or unusable verdicts), and blocks in the session, that pause the mode. */
@@ -54,7 +61,10 @@ export class AutoModeGate {
   /** Calls a person allowed to be retried once after the classifier blocked them. */
   private readonly retries = new Set<string>();
 
-  constructor(private readonly classifier: IPermissionClassifier) {}
+  constructor(
+    private readonly classifier: IPermissionClassifier,
+    private readonly sideCall: TSideCall,
+  ) {}
 
   /** The mode asks a person until one approves. */
   isPaused(): boolean {
@@ -80,7 +90,7 @@ export class AutoModeGate {
   async judge(call: IClassifiedCall, signal?: AbortSignal): Promise<TAutoModeJudgement> {
     let verdict: IClassifierVerdict | undefined;
     try {
-      verdict = await this.classifier.classify(call, signal);
+      verdict = await this.classifier.classify(call, this.sideCall, signal);
     } catch {
       // allow-fallback: an unusable verdict is a denial that is reported, not a crash
       verdict = undefined;

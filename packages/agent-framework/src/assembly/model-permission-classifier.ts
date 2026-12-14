@@ -10,8 +10,9 @@
 
 import { createSystemMessage, createUserMessage } from '@robota-sdk/agent-core';
 
+import { SIDE_CALL_PURPOSES } from '../interactive/side-call-usage.js';
+
 import type { IFrameworkHost } from '../host/framework-host.js';
-import type { IAIProvider } from '@robota-sdk/agent-core';
 import type {
   IClassifiedCall,
   IClassifierVerdict,
@@ -83,37 +84,35 @@ export function parseClassifierVerdict(raw: string): IClassifierVerdict | undefi
 }
 
 /**
- * A classifier that asks `provider`. The git remotes are read once, before the first call is judged
- * — the `git remote add` that would widen them is itself judged first — so a remote added under
- * auto mode is not inside the boundary.
+ * A classifier that asks through the side-call port the gate gives it, so the verdict request is
+ * made, observed and priced like every other provider call and no provider is held here. The git
+ * remotes are read once, before the first call is judged — the `git remote add` that would widen
+ * them is itself judged first — so a remote added under auto mode is not inside the boundary.
  */
-export function createModelPermissionClassifier(
-  provider: IAIProvider,
-  options: {
-    cwd: string;
-    model?: string;
-    /** The host's `readGitRemotes`, stated even when it has none (`undefined`): the boundary then names no remote. */
-    readGitRemotes: IFrameworkHost['readGitRemotes'];
-  },
-): IPermissionClassifier {
+export function createModelPermissionClassifier(options: {
+  cwd: string;
+  model?: string;
+  /** The host's `readGitRemotes`, stated even when it has none (`undefined`): the boundary then names no remote. */
+  readGitRemotes: IFrameworkHost['readGitRemotes'];
+}): IPermissionClassifier {
   let remotes: Promise<readonly string[]> | undefined;
   return {
-    async classify(call, signal) {
+    async classify(call, sideCall, signal) {
       // None when the host cannot list them: with no way to know a remote, none is trusted.
       remotes ??= options.readGitRemotes?.(options.cwd) ?? Promise.resolve([]);
       const boundary = { cwd: options.cwd, gitRemotes: await remotes };
-      const response = await provider.chat(
-        [
+      const response = await sideCall(SIDE_CALL_PURPOSES.permissionClassifier, {
+        messages: [
           createSystemMessage(PERMISSION_CLASSIFIER_SYSTEM_PROMPT),
           createUserMessage(describeCall(call, boundary)),
         ],
-        {
+        options: {
           maxTokens: MAX_VERDICT_TOKENS,
           toolChoice: 'none',
           ...(options.model !== undefined ? { model: options.model } : {}),
           ...(signal !== undefined ? { signal } : {}),
         },
-      );
+      });
       return typeof response.content === 'string'
         ? parseClassifierVerdict(response.content)
         : undefined;

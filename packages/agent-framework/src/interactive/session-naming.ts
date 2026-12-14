@@ -4,14 +4,11 @@
  * apply the result via `IInteractiveSession.setName`.
  */
 
-import {
-  createSystemMessage,
-  createUserMessage,
-  isManagedRunProvider,
-  ManagedRunUnavailableError,
-} from '@robota-sdk/agent-core';
+import { createSystemMessage, createUserMessage } from '@robota-sdk/agent-core';
 
-import type { TExecutionProvider, TUniversalMessage } from '@robota-sdk/agent-core';
+import { SIDE_CALL_PURPOSES } from './side-call-usage.js';
+
+import type { TExecutionProvider, TSideCall } from '@robota-sdk/agent-core';
 
 const DEFAULT_NAMING_SYSTEM_PROMPT =
   'You generate short session titles. Respond with ONLY a 3-5 word hyphenated title in the language of the message (e.g. refactor-auth-middleware). No explanation, no punctuation, no quotes.';
@@ -45,35 +42,28 @@ function sanitizeName(raw: string): string {
 }
 
 /**
- * Generate a short session title from the first user message using the active provider.
- * Falls back to a sanitized form of the message when the model returns nothing usable.
+ * Generate a short session title from the first user message, asked of `provider` through the
+ * session's side-call port so the request is observed and its usage recorded with the session's.
+ * Falls back to a sanitized form of the message when the model returns nothing usable. A managed
+ * provider is refused by the port.
  */
 export async function generateSessionName(
+  sideCall: TSideCall,
   provider: TExecutionProvider,
   firstMessage: string,
   options: IGenerateSessionNameOptions = {},
 ): Promise<string> {
-  const { name } = await generateSessionNameResponse(provider, firstMessage, options);
-  return name;
-}
-
-/** Keep the reply available to the session that owns the naming call's usage. */
-export async function generateSessionNameResponse(
-  provider: TExecutionProvider,
-  firstMessage: string,
-  options: IGenerateSessionNameOptions = {},
-): Promise<{ name: string; response: TUniversalMessage }> {
-  if (isManagedRunProvider(provider)) throw new ManagedRunUnavailableError(provider.name);
   const sanitize = options.sanitize ?? sanitizeName;
   const truncated = firstMessage.slice(0, MAX_FIRST_MESSAGE_CHARS);
-  const response = await provider.chat(
-    [
+  const response = await sideCall(SIDE_CALL_PURPOSES.sessionTitle, {
+    provider,
+    messages: [
       createSystemMessage(options.systemPrompt ?? DEFAULT_NAMING_SYSTEM_PROMPT),
       createUserMessage(truncated),
     ],
-    { maxTokens: MAX_TITLE_TOKENS, toolChoice: 'none' },
-  );
+    options: { maxTokens: MAX_TITLE_TOKENS, toolChoice: 'none' },
+  });
   const raw = typeof response.content === 'string' ? response.content : '';
   const name = sanitize(raw);
-  return { name: !name || name.length < MIN_NAME_CHARS ? sanitize(firstMessage) : name, response };
+  return !name || name.length < MIN_NAME_CHARS ? sanitize(firstMessage) : name;
 }

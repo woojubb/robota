@@ -331,7 +331,7 @@ export function createSubagentSession(options: ISubagentOptions): Session {
     // classifier on its own provider. Without one the session would refuse the mode.
     ...(options.permissionMode === 'auto'
       ? {
-          permissionClassifier: createModelPermissionClassifier(provider, {
+          permissionClassifier: createModelPermissionClassifier({
             cwd: options.cwd,
             model,
             readGitRemotes: options.host.readGitRemotes,

@@ -13,10 +13,32 @@ import {
   createToolExecutionBridge,
   forwardToolExecutionEvent,
 } from './session-tool-execution-bridge.js';
+import type { ISessionOptions } from './session-types.js';
 import type { TSessionLogData } from './session-logger.js';
 import type { IRunContext } from './session-run-context.js';
 
 const logger = createLogger('SessionRunObservation');
+
+/**
+ * Hand the host the observation a `provider_call_completed` event carries. The reader is the
+ * allowlist across the untyped event hop: the host gets a rebuilt value, and a callback that throws
+ * never affects the call it observes.
+ */
+export function notifyProviderCall(
+  onProviderCall: ISessionOptions['onProviderCall'],
+  data: Readonly<Record<string, unknown>>,
+): void {
+  if (onProviderCall === undefined) return;
+  const observation = readProviderCallObservation(data);
+  if (observation === undefined) return;
+  try {
+    onProviderCall(observation);
+  } catch (error) {
+    logger.warn('provider call observer failed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
 
 /**
  * Fire an INFORMATIONAL-ONLY model-call hook event mapped from a provider-call
@@ -131,17 +153,7 @@ export function createRunObservers(
           ctx.emitProviderFallback?.(notice);
         }
       } else if (event === PROVIDER_CALL_EVENTS.COMPLETED && ctx.onProviderCall) {
-        // The reader is the allowlist across the untyped event hop: the host gets a rebuilt value.
-        const observation = readProviderCallObservation(data);
-        if (observation !== undefined) {
-          try {
-            ctx.onProviderCall(observation);
-          } catch (error) {
-            logger.warn('provider call observer failed', {
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
+        notifyProviderCall(ctx.onProviderCall, data);
       }
       // Recompute and emit context per agentic round so the status bar
       // climbs live during a turn instead of jumping once at completion. The agent loop

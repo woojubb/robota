@@ -23,6 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { CompactionError, CompactionOrchestrator } from '../compaction-orchestrator.js';
+import { directSideCall } from './direct-side-call.js';
 import { Session } from '../session.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
@@ -38,6 +39,16 @@ vi.mock('@robota-sdk/agent-core', async () => {
     ConversationAgent: vi.fn().mockImplementation(function () {
       return {
         run: vi.fn(),
+        sideCall: vi.fn().mockImplementation(
+          async (
+            _purpose: string,
+            request: {
+              provider: { chat: (messages: unknown[], options: unknown) => Promise<unknown> };
+              messages: unknown[];
+              options: unknown;
+            },
+          ) => request.provider.chat(request.messages, request.options),
+        ),
         getHistory: vi.fn().mockImplementation(() => mockHistory),
         clearHistory: vi.fn().mockImplementation(() => {
           mockClearCount++;
@@ -169,6 +180,7 @@ describe('nothing to summarise is a no-op, not a summary', () => {
 
   it('the orchestrator treats an empty history as a broken invariant, never a summary', async () => {
     const orchestrator = new CompactionOrchestrator({
+      sideCall: directSideCall,
       hookTypeExecutors: [],
       sessionId: 'core-031-test',
       cwd: process.cwd(),

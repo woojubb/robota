@@ -11,9 +11,7 @@ import { isValidToolCallIdentity } from './tool-call-identity.js';
 import { withOutboundTraceContext } from './execution-trace-context.js';
 import { randomId } from '../utils/random-id.js';
 import { isCacheIdentitySafe, isPlainDataObject } from './cache/cache-key-builder';
-import { appendExecutionRecord, callJournaledProvider } from './execution-journal';
-import type { IModelJournalContext } from '../interfaces/execution-journal';
-import type { IProviderCallSettlement } from './provider-call-usage';
+import { directProviderScope, type IProviderCallScope } from './provider-call';
 
 import type { IModelRoute } from './execution-model-route';
 import type { IStructuredOutputTransportOutcome } from './execution-structured-output-guard';
@@ -238,7 +236,8 @@ export async function callProviderWithCache(
    */
   onRequestAssembled?: (request: IAssembledProviderRequest) => void,
   awaitProviderSettlement?: boolean,
-  onDispatch?: (disposition: 'invoked' | 'cache-hit', model: string) => void,
+  /** The call this request is made under: it journals the adapter invocation and observes the call. */
+  call: IProviderCallScope = directProviderScope,
   /** Asked only when the adapter is actually invoked, after the request was announced. */
   resolveOutboundTraceContext?: () => IOutboundTraceContext | undefined,
   /**
@@ -247,8 +246,6 @@ export async function callProviderWithCache(
    * requested model's, nor the other way round.
    */
   route: IModelRoute = {},
-  journalContext?: IModelJournalContext,
-  onSettled?: (settlement: IProviderCallSettlement) => void,
 ): Promise<TUniversalMessage> {
   if (!config.defaultModel?.model) {
     throw new Error('Model is required in defaultModel configuration. Please specify a model.');
@@ -278,19 +275,14 @@ export async function callProviderWithCache(
   );
   const providerChat = resolved.provider.chat.bind(resolved.provider) as TProviderChat;
   const observedChat: TProviderChat = (messages, options) =>
-    callJournaledProvider(
-      (admittedMessages, admittedOptions) => {
-        // Invocation of the provider SDK adapter, not proof of a network attempt within that adapter.
-        onDispatch?.('invoked', admittedOptions.model ?? model);
-        return providerChat(
+    call.invoke(
+      (admittedMessages, admittedOptions) =>
+        providerChat(
           admittedMessages,
           withOutboundTraceContext(admittedOptions, resolveOutboundTraceContext?.()),
-        );
-      },
+        ),
       messages,
       options,
-      journalContext,
-      onSettled,
     );
   // The SESSION's effort selection is the cache identity — never a locally resolved
   // effective value. An earlier version of this fix resolved the effort against
@@ -412,7 +404,6 @@ export async function callProviderWithCache(
       cachedResponse &&
       cacheScope(resolved.provider, snapshot.providerOptions, route) === scope
     ) {
-      onDispatch?.('cache-hit', chatOptions.model ?? model);
       const response: TUniversalMessage = {
         role: 'assistant',
         content: cachedResponse,
@@ -420,16 +411,7 @@ export async function callProviderWithCache(
         id: randomId(),
         state: 'complete' as const,
       };
-      if (journalContext)
-        await appendExecutionRecord(journalContext.journal, {
-          kind: 'model-cache-hit',
-          checkpoint: journalContext.checkpoint,
-          recordId: `${journalContext.callId}:cache`,
-          executionId: journalContext.executionId,
-          callId: journalContext.callId,
-          ...journalContext.route(),
-          response,
-        });
+      await call.answeredFromCache(response);
       return response;
     }
     const response = await callProviderWithIdleTimeout(
@@ -437,7 +419,7 @@ export async function callProviderWithCache(
       snapshot.providerMessages,
       snapshot.providerOptions,
       config.timeout,
-      awaitProviderSettlement || !!journalContext,
+      awaitProviderSettlement || call.journaled,
     );
     // Store only complete text frames the cache can reconstruct without provider metadata.
     if (
@@ -461,7 +443,7 @@ export async function callProviderWithCache(
     snapshot?.providerMessages ?? outgoing,
     snapshot?.providerOptions ?? chatOptions,
     config.timeout,
-    awaitProviderSettlement || !!journalContext,
+    awaitProviderSettlement || call.journaled,
   );
 }
 

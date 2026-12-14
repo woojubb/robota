@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { CompactionError, CompactionOrchestrator } from '../compaction-orchestrator.js';
+import { directSideCall } from './direct-side-call.js';
 
 import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
 
@@ -42,6 +43,7 @@ function createHistory(): TUniversalMessage[] {
 
 function createOrchestrator(): CompactionOrchestrator {
   return new CompactionOrchestrator({
+    sideCall: directSideCall,
     hookTypeExecutors: [],
     sessionId: 'core-019-test',
     cwd: process.cwd(),

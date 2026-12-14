@@ -85,6 +85,40 @@ describe('forced-summary provider lifecycle', () => {
     const completion = events.find((event) => event.name === PROVIDER_CALL_EVENTS.COMPLETED)!.data;
     expect(completion['requestId']).toBe('req_forced_1');
   });
+  it('commits only the continuation key of the provider metadata, as a round does', async () => {
+    const addAssistantMessage = vi.fn();
+    await forceSummaryCall(
+      { getMessages: () => [], addAssistantMessage } as never,
+      {
+        provider: {
+          chat: async () => ({
+            role: 'assistant',
+            content: 'the summary',
+            metadata: {
+              providerContinuation: 'continue-here',
+              providerRequestId: 'req_private',
+              stopReason: 'end_turn',
+              rawEnvelope: { opaque: true },
+            },
+          }),
+        },
+        currentInfo: { provider: 'anthropic' },
+        aiProviderInfo: { model: 'claude-sonnet-4-6' },
+      } as never,
+      { defaultModel: { model: 'claude-sonnet-4-6' } } as never,
+      'execution',
+      { currentRound: 3 } as never,
+      'conversation',
+      {} as never,
+      { warn: vi.fn() } as never,
+    );
+    const committed = addAssistantMessage.mock.calls[0]![2] as Record<string, unknown>;
+    expect(committed['providerContinuation']).toBe('continue-here');
+    expect(Object.keys(committed)).not.toContain('providerRequestId');
+    expect(Object.keys(committed)).not.toContain('stopReason');
+    expect(Object.keys(committed)).not.toContain('rawEnvelope');
+    expect(committed).toMatchObject({ round: 3, executionId: 'execution' });
+  });
   it('keeps a committed summary as the answer when only announcing it fails', async () => {
     const addAssistantMessage = vi.fn();
     const logger = { warn: vi.fn(), error: vi.fn() };

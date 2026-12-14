@@ -19,7 +19,6 @@ export type {
   IResumeToolCallsResult,
   TExecutionJournalRecord,
   TJournalModelOptions,
-  IModelJournalContext,
 } from './execution-journal';
 
 // Re-export specific types to avoid conflicts
@@ -92,6 +91,7 @@ export type {
   TProviderCostUnknownReason,
 } from './provider-settlement';
 export type { TProviderCallObservation, TProviderCallSource } from './provider-call-observation';
+export type { ISideCallRequest, TSideCall } from './side-call';
 export type {
   TManagedToolBatch,
   IManagedToolReceipt,

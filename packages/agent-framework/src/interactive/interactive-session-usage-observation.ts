@@ -1,4 +1,4 @@
-import { calculateModelCost, foldCallsByModel } from '@robota-sdk/agent-core';
+import { foldCallsByModel } from '@robota-sdk/agent-core';
 
 import type { IUsageSnapshot } from './types.js';
 import type { IHistoryEntry, TProviderCallObservation } from '@robota-sdk/agent-core';
@@ -105,26 +105,6 @@ export function recordUsageObservation(
 export interface ITurnModelAttribution {
   answeredBy?: { providerId: string; modelId: string };
   modelShares?: IUsageModelShare[];
-}
-
-/** Use the reported charge or route estimate when present, keeping explicit unknown prices unknown. */
-export function providerUsageCost(
-  modelId: string | undefined,
-  promptTokens: number,
-  completionTokens: number,
-  usage: {
-    billedCostUsd?: number | null;
-    estimatedCostUsd?: number | null;
-    cacheReadTokens?: number;
-    cacheWriteTokens?: number;
-  },
-): number | undefined {
-  const recordedCost = usage.billedCostUsd === undefined ? usage.estimatedCostUsd : usage.billedCostUsd;
-  const cost =
-    recordedCost === undefined && modelId
-      ? calculateModelCost(modelId, promptTokens, completionTokens, usage)
-      : recordedCost;
-  return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
 }
 
 /**

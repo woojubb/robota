@@ -1,11 +1,11 @@
-import { announceAppend, observeExecutionCleanup } from './execution-event-helpers';
+import { announceAppend } from './execution-event-helpers';
 import { captureExecutionCheckpoint } from './execution-checkpoint';
-import { callJournaledProvider } from './execution-journal';
+import { callProvider } from './provider-call';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
+import { PROVIDER_CONTINUATION_METADATA_KEY } from '../interfaces/messages';
 import { callProviderWithIdleTimeout } from './execution-round-provider';
-import { buildProviderCallObservation } from './provider-call-observation';
-import { PROVIDER_CALL_EVENTS, PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
+import { PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
 import {
   moveModelRoute,
   openModelRoute,
@@ -15,7 +15,6 @@ import {
 } from './execution-model-route';
 import { isAbortFailure } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id.js';
-import type { IProviderCallSettlement } from './provider-call-usage';
 import { collectCommittedUsageMetadata } from './execution-usage';
 import { presentMessageOrigins } from './message-origin';
 import {
@@ -33,7 +32,6 @@ import type {
   TExecutionEventData,
 } from '../interfaces/agent';
 import type { IChatOptions } from '../interfaces/provider';
-import type { TUniversalMessage } from '../interfaces/messages';
 import type { ConversationStore } from '../managers/conversation-history-manager';
 import type { ILogger } from '../utils/logger';
 
@@ -162,97 +160,71 @@ export async function forceSummaryCall(
     };
     announceRequest();
 
-    const startedAtMs = Date.now();
     const callId = randomId();
-    const dispatch: { invoked: boolean; startedAtMs?: number } = { invoked: false };
-    let providerOutcome: 'success' | 'failure' | 'interrupted' = 'failure';
-    let forceResponse: TUniversalMessage | undefined;
-    let settlement: IProviderCallSettlement | undefined;
-    let journalFailure: ExecutionJournalError | ExecutionRefusedError | undefined;
-    try {
-      forceResponse = await callProviderWithIdleTimeout(
-        (messages, options) =>
-          callJournaledProvider(
-            (admittedMessages, admittedOptions) => {
-              // The same adapter-invocation boundary as normal rounds; internal retries stay opaque.
-              dispatch.invoked = true;
-              dispatch.startedAtMs = Date.now();
-              const outbound = resolveProviderCallTraceContext(
-                fullContext.traceContext,
-                resolved.provider,
-                resolved.currentInfo.provider,
-                callId,
-              );
-              return resolved.provider.chat(
-                admittedMessages,
-                withOutboundTraceContext(admittedOptions, outbound),
-              );
-            },
-            messages,
-            options,
-            fullContext.executionJournal
-              ? {
-                  journal: fullContext.executionJournal,
-                  executionId,
+    const forceResponse = await callProvider(
+      {
+        source: { kind: 'summary', round: roundState.currentRound },
+        callId,
+        executionId,
+        conversationId,
+        ...(fullContext.signal !== undefined && { signal: fullContext.signal }),
+        ...(fullContext.executionJournal && {
+          journal: {
+            journal: fullContext.executionJournal,
+            checkpoint: captureExecutionCheckpoint(
+              conversationStore.getMessages(),
+              roundState,
+              fullContext,
+              config,
+              maxRounds,
+              loadedDeferredTools,
+              'summary',
+            ),
+          },
+        }),
+        route: () => ({
+          providerId: routeProvider(route, resolved),
+          modelId: routeModel(route, resolved.aiProviderInfo.model),
+        }),
+        ...(fullContext.onExecutionEvent && { emit: fullContext.onExecutionEvent }),
+      },
+      (call) =>
+        callProviderWithIdleTimeout(
+          (messages, options) =>
+            call.invoke(
+              (admittedMessages, admittedOptions) => {
+                // The same adapter-invocation boundary as normal rounds; internal retries stay opaque.
+                const outbound = resolveProviderCallTraceContext(
+                  fullContext.traceContext,
+                  resolved.provider,
+                  resolved.currentInfo.provider,
                   callId,
-                  checkpoint: captureExecutionCheckpoint(
-                    conversationStore.getMessages(),
-                    roundState,
-                    fullContext,
-                    config,
-                    maxRounds,
-                    loadedDeferredTools,
-                    'summary',
-                  ),
-                  route: () => ({
-                    providerId: routeProvider(route, resolved),
-                    modelId: routeModel(route, resolved.aiProviderInfo.model),
-                  }),
-                }
-              : undefined,
-            (settled) => { settlement = settled; },
-          ),
-        messagesForProvider,
-        chatOptions,
-        config.timeout,
-        fullContext.awaitProviderSettlement || !!fullContext.executionJournal,
-      );
-      providerOutcome = 'success';
-    } catch (error) {
-      if (error instanceof ExecutionJournalError || error instanceof ExecutionRefusedError)
-        journalFailure = error;
-      else if (isAbortFailure(error, fullContext.signal)) providerOutcome = 'interrupted';
-      throw error;
-    } finally {
-      observeExecutionCleanup(() => {
-        fullContext.onExecutionEvent?.(
-          PROVIDER_CALL_EVENTS.COMPLETED,
-          { ...buildProviderCallObservation({
-            callId,
-            executionId,
-            conversationId,
-            source: { kind: 'summary', round: roundState.currentRound },
-            startedAtMs: dispatch.startedAtMs ?? startedAtMs,
-            endedAtMs: Date.now(),
-            outcome: providerOutcome,
-            disposition: dispatch.invoked ? 'invoked' : 'preflight-refused',
-            ...(dispatch.invoked && {
-              providerId: routeProvider(route, resolved),
-              modelId: routeModel(route, resolved.aiProviderInfo.model),
-            }),
-            ...(settlement !== undefined && { settlement }),
-          }) },
-        );
-      }, journalFailure);
-    }
-
-    if (!forceResponse) throw new Error('Forced summary provider returned no response.');
+                );
+                return resolved.provider.chat(
+                  admittedMessages,
+                  withOutboundTraceContext(admittedOptions, outbound),
+                );
+              },
+              messages,
+              options,
+            ),
+          messagesForProvider,
+          chatOptions,
+          config.timeout,
+          fullContext.awaitProviderSettlement || call.journaled,
+        ),
+    );
 
     const responseText = typeof forceResponse.content === 'string' ? forceResponse.content : '';
     const committedText =
       responseText || 'Maximum rounds reached. Partial results available in conversation history.';
+    // The same rule a round commits by: the continuation key of the provider's metadata and
+    // nothing else of it, so the rest of what an adapter attaches never rides on the history.
+    const continuation = forceResponse.metadata?.[PROVIDER_CONTINUATION_METADATA_KEY];
     const summaryMetadata = {
-      ...(forceResponse.metadata ?? {}),
+      ...(typeof continuation === 'string' && {
+        [PROVIDER_CONTINUATION_METADATA_KEY]: continuation,
+      }),
       round: roundState.currentRound,
       executionId,
       providerCallId: callId,

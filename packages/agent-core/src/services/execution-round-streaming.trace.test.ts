@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { callProviderWithCache } from './execution-round-provider.js';
 import { callRoundProviderWithEvents } from './execution-round-streaming.js';
 import { readProviderCallObservation } from './provider-call-observation.js';
-import { attestProviderBilledCost, captureProviderCallSettlement } from './provider-call-usage.js';
+import { attestProviderBilledCost } from './provider-call-usage.js';
 
 vi.mock('./execution-round-provider.js', () => ({ callProviderWithCache: vi.fn() }));
 
@@ -78,8 +78,7 @@ describe('provider-call completion observations', () => {
       },
     };
     vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
-      args[7]?.('invoked', 'private-model');
-      args[11]?.(captureProviderCallSettlement(response as never));
+      await args[7]?.invoke(async () => response as never, [], { model: 'private-model' });
       return response as never;
     });
     const { call, events } = runProviderCall();
@@ -122,8 +121,9 @@ describe('provider-call completion observations', () => {
       { response: reply, disposition: 'invoked', expected: { status: 'unknown', reason: 'no-rate' } },
     ] as const) {
       vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
-        args[7]?.(disposition, 'private-model');
-        if (disposition === 'invoked') args[11]?.(captureProviderCallSettlement(response as never));
+        if (disposition === 'invoked')
+          await args[7]?.invoke(async () => response as never, [], { model: 'private-model' });
+        else await args[7]?.answeredFromCache(response as never);
         return response as never;
       });
       const { call, events } = runProviderCall();
@@ -141,8 +141,7 @@ describe('provider-call completion observations', () => {
       metadata: { providerRequestId: 'req_abc123' },
     };
     vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
-      args[7]?.('invoked', 'private-model');
-      args[11]?.(captureProviderCallSettlement(response as never));
+      await args[7]?.invoke(async () => response as never, [], { model: 'private-model' });
       return response as never;
     });
     const { call, events } = runProviderCall();
@@ -153,12 +152,13 @@ describe('provider-call completion observations', () => {
 
   it('never carries providerRequestId for a cache hit, even if metadata happens to have one', async () => {
     vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
-      args[7]?.('cache-hit', 'private-model');
-      return {
+      const reply = {
         role: 'assistant',
         content: 'private response',
         metadata: { providerRequestId: 'req_should_not_appear' },
       } as never;
+      await args[7]?.answeredFromCache(reply);
+      return reply;
     });
     const { call, events } = runProviderCall();
     await call();
@@ -168,12 +168,13 @@ describe('provider-call completion observations', () => {
 
   it('omits providerRequestId when the response metadata value is not a string', async () => {
     vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
-      args[7]?.('invoked', 'private-model');
-      return {
+      const reply = {
         role: 'assistant',
         content: 'private response',
         metadata: { providerRequestId: 42 },
       } as never;
+      await args[7]?.invoke(async () => reply, [], { model: 'private-model' });
+      return reply;
     });
     const { call, events } = runProviderCall();
     await call();
@@ -183,8 +184,9 @@ describe('provider-call completion observations', () => {
 
   it('does not call a cache hit or preflight refusal an SDK invocation', async () => {
     vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
-      args[7]?.('cache-hit', 'private-model');
-      return { role: 'assistant', content: 'private response' } as never;
+      const reply = { role: 'assistant', content: 'private response' } as never;
+      await args[7]?.answeredFromCache(reply);
+      return reply;
     });
     const cache = runProviderCall();
     await cache.call();

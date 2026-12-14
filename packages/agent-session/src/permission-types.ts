@@ -6,7 +6,7 @@ import type { IPathProtectionPolicy, TResolveInWorkspace } from '@robota-sdk/age
 
 import type { IPermissionClassifier } from './auto-mode-gate.js';
 import type { ISessionLogger } from './session-logger.js';
-import type { TPermissionMode, TToolArgs } from '@robota-sdk/agent-core';
+import type { TPermissionMode, TSideCall, TToolArgs } from '@robota-sdk/agent-core';
 import type {
   IHookTypeExecutor,
   ISpinner,
@@ -153,6 +153,8 @@ export interface IPermissionEnforcerOptions {
    * session cannot enter `auto`.
    */
   permissionClassifier?: IPermissionClassifier;
+  /** The session's side-call port, which the classifier judges through. Required with a classifier. */
+  sideCall?: TSideCall;
 }
 
 /**

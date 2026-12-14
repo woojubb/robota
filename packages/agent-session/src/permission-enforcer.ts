@@ -157,7 +157,11 @@ export class PermissionEnforcer {
     this.canonicalizePath = options.canonicalizePath ?? ((path) => path);
     this.commandSandbox = options.commandSandbox;
     if (options.permissionClassifier !== undefined) {
-      this.autoMode = new AutoModeGate(options.permissionClassifier);
+      if (options.sideCall === undefined)
+        throw new Error(
+          'A permission classifier needs the session side-call port to judge through',
+        );
+      this.autoMode = new AutoModeGate(options.permissionClassifier, options.sideCall);
     }
   }
 
