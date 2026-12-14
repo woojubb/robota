@@ -1,9 +1,4 @@
-import {
-  confirmAction,
-  foldCosts,
-  isArtifactLockedError,
-  isConfirmed,
-} from '@robota-sdk/agent-core';
+import { confirmAction, isArtifactLockedError, isConfirmed } from '@robota-sdk/agent-core';
 import {
   RENAME_COMMAND_USAGE,
   abandonUnresolvedCommandExecutions,
@@ -15,22 +10,19 @@ import {
   readCommandSessionInfo,
   validateCommandSessionReplayLog,
 } from '@robota-sdk/agent-framework';
+import { formatUsageCost, summarizeUsageBySource } from '@robota-sdk/agent-session-analytics';
 
-import { formatTokens, formatUsd } from './model-pricing.js';
+import { formatTokens } from './model-pricing.js';
 import { registeredUnlockCommand } from '../key-custody/registered-unlock-command.js';
 
-import type { TCostTotal } from '@robota-sdk/agent-core';
 import type {
   ICommandHostCatalog,
   ICommandHostNoCapability,
   ICommandHostSessionAccess,
   ICommandHostUserInteraction,
   ICommandHostWorkspace,
-  ISessionUsageRecord,
 } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
-
-const MICRO_USD_PER_USD = 1_000_000;
 
 export const CLEAR_COMMAND_MESSAGE = 'Conversation cleared.';
 
@@ -118,44 +110,16 @@ export function executeResumeCommand(): ICommandResult {
 
 type TCostCommandContext = ICommandHostSessionAccess & ICommandHostWorkspace;
 
-interface ICostTotals {
-  inputTokens: number;
-  outputTokens: number;
-  /** The folded cost of the records: the sum of the priced ones, with how many were not priced. */
-  cost: TCostTotal;
-  /** The models the cost was priced on. */
-  models: string[];
-}
-
-/**
- * Total the session's usage records by the cost each one was recorded with. A record without a
- * recorded cost is never priced here, so it counts as unpriced in the total.
- */
-function totalSessionUsage(
-  records: readonly ISessionUsageRecord[],
-  modelId: string | undefined,
-): ICostTotals | undefined {
-  if (records.length === 0) return undefined;
-  const totals = { inputTokens: 0, outputTokens: 0 };
-  const models = new Set<string>();
-  for (const record of records) {
-    totals.inputTokens += record.promptTokens;
-    totals.outputTokens += record.completionTokens;
-    if (record.cost.status === 'unknown') continue;
-    const consulted = record.source?.scope === 'tool';
-    models.add(consulted ? (record.source?.label ?? 'another model') : (modelId ?? 'main model'));
-  }
-  return { ...totals, cost: foldCosts(records.map((record) => record.cost)), models: [...models] };
-}
-
 function buildCostOutput(context: TCostCommandContext): {
   lines: string[];
   data: Record<string, unknown>;
 } {
-  const session = context.getSession();
   const sessionInfo = readCommandSessionInfo(context);
-  const modelId = session.getModelId();
-  const totals = totalSessionUsage(context.getSessionUsage(), modelId);
+  // The same report the usage command prints: one reducer over the session's recorded history.
+  const report = summarizeUsageBySource({
+    id: sessionInfo.sessionId,
+    history: context.getFullHistory(),
+  });
   const lines: string[] = [
     `Session:  ${sessionInfo.sessionId}`,
     `Messages: ${sessionInfo.messageCount}`,
@@ -165,29 +129,39 @@ function buildCostOutput(context: TCostCommandContext): {
     messageCount: sessionInfo.messageCount,
   };
 
-  if (totals) {
-    lines.push(
-      `Tokens:   ${formatTokens(totals.inputTokens)} input  /  ${formatTokens(totals.outputTokens)} output`,
-    );
-    data.inputTokens = totals.inputTokens;
-    data.outputTokens = totals.outputTokens;
-
-    const { cost } = totals;
-    if (cost.status !== 'unknown') {
-      const priced =
-        totals.models.length > 1 ? `mixed: ${totals.models.join(', ')}` : (totals.models[0] ?? '');
-      const unpriced = cost.unpriced ?? 0;
-      const note = unpriced > 0 ? `; ${unpriced} could not be priced` : '';
-      lines.push(
-        `Cost:     ${formatUsd(cost.amountMicroUsd / MICRO_USD_PER_USD)}  (${cost.status}: ${priced}${note})`,
-      );
-      data.cost = cost;
-      data.costModels = totals.models;
-    }
-  } else {
+  if (report.bySource.length === 0) {
     lines.push('Tokens:   not yet available (no turns completed)');
+    return { lines, data };
   }
 
+  lines.push(
+    `Tokens:   ${formatTokens(report.promptTokens)} input  /  ${formatTokens(report.completionTokens)} output`,
+  );
+  data.inputTokens = report.promptTokens;
+  data.outputTokens = report.completionTokens;
+  data.cost = report.cost;
+  data.bySource = report.bySource.map(({ key, label, totalTokens, cost }) => ({
+    key,
+    label,
+    totalTokens,
+    cost,
+  }));
+
+  const { cost } = report;
+  if (cost.status === 'unknown') {
+    lines.push(`Cost unknown: ${cost.unpriced ?? 0} unpriced`);
+  } else {
+    lines.push(`Cost:     ${formatUsageCost(cost)}`);
+  }
+  // One source repeats the totals; the breakdown is for a session that spent beside its turns.
+  if (report.bySource.length > 1) {
+    lines.push('By source:');
+    for (const source of report.bySource) {
+      lines.push(
+        `  ${source.label}  ${formatTokens(source.totalTokens)} tokens  ${formatUsageCost(source.cost)}`,
+      );
+    }
+  }
   return { lines, data };
 }
 

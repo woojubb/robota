@@ -282,6 +282,8 @@ export class InteractiveSession
   // throws). Exposed to the `/memory` command host context via getMemoryStore() so command reads/writes
   // hit the SAME store as startup + capture.
   private injectedMemoryStore?: IMemoryStore;
+  /** The host's own observer of every settled provider call (see the session options). */
+  private hostProviderCall?: (observation: TProviderCallObservation) => void;
   private readonly startupMemoryEnabled: boolean;
   // Optional post-turn auto-capture policy (surface-supplied); absent ⇒ capture OFF.
   private readonly automaticMemory?: IAutomaticMemoryConfig;
@@ -467,6 +469,7 @@ export class InteractiveSession
     this.startedAsFork = options.forkSession ?? false;
     this.sandboxClient = 'sandboxClient' in options ? options.sandboxClient : undefined;
     this.injectedMemoryStore = 'memoryStore' in options ? options.memoryStore : undefined;
+    this.hostProviderCall = options.onProviderCall;
     this.startupMemoryEnabled = !('bare' in options && options.bare === true);
     this.automaticMemory = 'automaticMemory' in options ? options.automaticMemory : undefined;
     this.recallMemory = 'recallMemory' in options ? options.recallMemory : undefined;
@@ -1088,16 +1091,31 @@ export class InteractiveSession
   }
 
   /**
-   * A provider call of the session settled. A side call belongs to no turn, so its usage is
-   * recorded with the session; any other call belongs to the turn that made it.
+   * A provider call of the session settled. A side call is never a turn: it is recorded as its own
+   * usage observation, with the turn it ran inside when it did. Any other call belongs to the
+   * turn that made it. A host that meters is told of every call.
    */
   private handleProviderCall(observation: TProviderCallObservation): void {
-    const records = sideCallUsageEntries(observation);
+    this.recordProviderCall(observation);
+    try {
+      this.hostProviderCall?.(observation);
+    } catch {
+      // A host's metering callback never affects the session.
+    }
+  }
+
+  private recordProviderCall(observation: TProviderCallObservation): void {
+    const turnId = this.execCtrl.currentTurnId;
+    const records = sideCallUsageEntries(observation, turnId);
     if (records === undefined) {
       this.execCtrl.handleProviderCall(observation);
       return;
     }
     if (this.execCtrl.shuttingDown || records.length === 0) return;
+    if (turnId !== undefined) {
+      this.execCtrl.deferToRunningTurn(records);
+      return;
+    }
     for (const entry of records) this.histTracker.append(entry);
     if (!this.execCtrl.executing) this.persistCurrentSession();
   }

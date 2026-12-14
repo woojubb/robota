@@ -62,7 +62,7 @@ describe('summarizePersonalUsage', () => {
     };
 
     it('decodes with neither field, and states no zero in their place', () => {
-      const [decoded] = normalizeRecord(observation(base));
+      const [decoded] = normalizeRecord(observation(base)).observations;
       expect(decoded?.observation.usage).toMatchObject({ totalTokens: 100, contextUsedTokens: 100 });
       expect(decoded?.observation.usage).not.toHaveProperty('contextMaxTokens');
       expect(decoded?.observation.usage).not.toHaveProperty('contextUsedPercentage');
@@ -71,7 +71,7 @@ describe('summarizePersonalUsage', () => {
     it('decodes with both fields', () => {
       const [decoded] = normalizeRecord(
         observation({ ...base, contextMaxTokens: 1000, contextUsedPercentage: 10 }),
-      );
+      ).observations;
       expect(decoded?.observation.usage).toMatchObject({
         contextMaxTokens: 1000,
         contextUsedPercentage: 10,
@@ -80,7 +80,7 @@ describe('summarizePersonalUsage', () => {
 
     it('refuses a snapshot with only one of the two fields', () => {
       for (const share of [{ contextMaxTokens: 1000 }, { contextUsedPercentage: 10 }]) {
-        const [decoded] = normalizeRecord(observation({ ...base, ...share }));
+        const [decoded] = normalizeRecord(observation({ ...base, ...share })).observations;
         expect(decoded?.observation.usage).toBeUndefined();
       }
     });
@@ -103,7 +103,7 @@ describe('summarizePersonalUsage', () => {
       contextUsedTokens: 0,
       cost: { status: 'estimated', amountMicroUsd: Math.round(costUsd * 1_000_000) },
     });
-    const source = { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' };
+    const source = { scope: 'side', id: 'advisor:big-model', label: 'Advisor (big-model)' };
     const report = summarizePersonalUsage({
       request: { period: '7d', timezone: 'UTC' },
       now: new Date('2026-09-06T12:00:00.000Z'),
@@ -113,8 +113,8 @@ describe('summarizePersonalUsage', () => {
           modelId: 'small-model', providerId: 'vendor-a', usage: usage(100, 0.01),
         } },
         { id: 'e2', at: '2026-09-05T10:00:30.000Z', data: {
-          usageObservationId: 'advisor_1', turnId: 'advisor_1', outcome: 'success',
-          modelId: 'big-model', providerId: 'vendor-b', source, usage: { ...usage(300, 0.05), source },
+          usageObservationId: 'advisor_1', turnId: 'turn-1', outcome: 'success',
+          modelId: 'big-model', providerId: 'vendor-b', source, usage: usage(300, 0.05),
         } },
       ])],
       corruptSessionIds: [], unsupportedSessionIds: [],
@@ -133,9 +133,9 @@ describe('summarizePersonalUsage', () => {
       completionTokens: 4,
       contextUsedTokens: 0,
       cost: { status: 'estimated', amountMicroUsd: 150 },
-      source: { scope: 'tool', id: 'session-title', label: 'Session title' },
     };
-    // A side call is recorded as every call is: an observation naming the route, and its summary.
+    const source = { scope: 'side', id: 'session-title', label: 'Session title' };
+    // A side call is recorded as every call is: one observation naming the route that answered.
     session.history = [
       {
         id: 'usage-observation_session-title_call-1',
@@ -144,21 +144,13 @@ describe('summarizePersonalUsage', () => {
         type: 'usage-observation',
         data: {
           usageObservationId: 'session-title_call-1',
-          turnId: 'session-title_call-1',
           outcome: 'success',
           surface: 'cli',
           providerId: 'test-provider',
           modelId: 'test-model',
           usage,
-          source: usage.source,
+          source,
         },
-      },
-      {
-        id: 'title-usage',
-        timestamp: new Date('2026-09-05T10:00:00.000Z'),
-        category: 'event',
-        type: 'usage-summary',
-        data: usage,
       },
     ];
     const now = new Date('2026-09-06T12:00:00.000Z');
@@ -168,7 +160,7 @@ describe('summarizePersonalUsage', () => {
       records: [session],
     });
 
-    expect(report.coverage.legacyObservations).toBe(0);
+    expect(report.coverage.invalidObservations).toBe(0);
     expect(report.totals).toMatchObject({
       turns: 0,
       totalTokens: 16,
@@ -251,16 +243,16 @@ describe('summarizePersonalUsage', () => {
     expect(JSON.stringify(report)).not.toContain('/fixture');
   });
 
-  it('keeps legacy usage summaries in totals under unknown attribution', () => {
-    const legacy: IInteractiveSessionRecord = {
-      id: 'legacy',
+  it('counts a usage entry in the old shape as invalid and adds no tokens', () => {
+    const oldShape: IInteractiveSessionRecord = {
+      id: 'old',
       cwd: '/secret/project',
       createdAt: '2026-09-05T00:00:00.000Z',
       updatedAt: '2026-09-05T01:00:00.000Z',
       messages: [],
       history: [
         {
-          id: 'legacy-usage',
+          id: 'old-summary',
           timestamp: new Date('2026-09-05T01:00:00.000Z'),
           category: 'event',
           type: 'usage-summary',
@@ -269,81 +261,23 @@ describe('summarizePersonalUsage', () => {
             scope: 'turn',
             totalTokens: 25,
             contextUsedTokens: 25,
-            contextMaxTokens: 100,
-            contextUsedPercentage: 25,
-            cost: { status: 'unknown', unpriced: 1 },
-          },
-        },
-      ],
-    };
-
-    const report = summarizePersonalUsage({
-      request: { period: '7d', timezone: 'UTC' },
-      now: new Date('2026-09-06T12:00:00.000Z'),
-      records: [legacy],
-    });
-
-    expect(report.totals).toMatchObject({ turns: 0, totalTokens: 25 });
-    expect(report.byModel[0]?.key).toBe('unknown');
-    expect(report.bySurface[0]?.key).toBe('unknown');
-    expect(report.coverage.legacyObservations).toBe(1);
-  });
-
-  it('keeps unshadowed legacy usage when a resumed session adds a canonical observation', () => {
-    const mixed: IInteractiveSessionRecord = {
-      id: 'mixed',
-      cwd: '/secret/project',
-      createdAt: '2026-09-04T00:00:00.000Z',
-      updatedAt: '2026-09-05T01:00:00.000Z',
-      messages: [],
-      history: [
-        {
-          id: 'legacy-old',
-          timestamp: new Date('2026-09-04T01:00:00.000Z'),
-          category: 'event',
-          type: 'usage-summary',
-          data: {
-            kind: 'exact',
-            scope: 'turn',
-            totalTokens: 25,
-            contextUsedTokens: 25,
-            contextMaxTokens: 100,
-            contextUsedPercentage: 25,
             cost: { status: 'unknown', unpriced: 1 },
           },
         },
         {
-          id: 'summary-current',
-          timestamp: new Date('2026-09-05T01:00:00.000Z'),
-          category: 'event',
-          type: 'usage-summary',
-          data: {
-            kind: 'exact',
-            scope: 'turn',
-            totalTokens: 10,
-            contextUsedTokens: 10,
-            contextMaxTokens: 100,
-            contextUsedPercentage: 10,
-            cost: { status: 'unknown', unpriced: 1 },
-          },
-        },
-        {
-          id: 'canonical-current',
+          id: 'old-source',
           timestamp: new Date('2026-09-05T01:00:01.000Z'),
           category: 'event',
           type: 'usage-observation',
           data: {
-            usageObservationId: 'turn-current',
-            turnId: 'turn-current',
+            usageObservationId: 'old-source',
             outcome: 'success',
-            surface: 'cli',
+            source: { scope: 'tool', id: 'advisor' },
             usage: {
               kind: 'exact',
               scope: 'turn',
-              totalTokens: 10,
-              contextUsedTokens: 10,
-              contextMaxTokens: 100,
-              contextUsedPercentage: 10,
+              totalTokens: 40,
+              contextUsedTokens: 0,
               cost: { status: 'unknown', unpriced: 1 },
             },
           },
@@ -354,11 +288,79 @@ describe('summarizePersonalUsage', () => {
     const report = summarizePersonalUsage({
       request: { period: '7d', timezone: 'UTC' },
       now: new Date('2026-09-06T12:00:00.000Z'),
-      records: [mixed],
+      records: [oldShape],
     });
 
-    expect(report.totals).toMatchObject({ turns: 1, totalTokens: 35 });
-    expect(report.coverage.legacyObservations).toBe(1);
+    expect(report.totals).toMatchObject({ turns: 0, totalTokens: 0 });
+    expect(report.coverage.invalidObservations).toBe(2);
+  });
+
+  it("counts a background agent's usage as an observation of its own, not an invalid or older record", () => {
+    const background: IInteractiveSessionRecord = record('bg', [
+      {
+        id: 'e1',
+        at: '2026-09-05T10:00:00.000Z',
+        data: {
+          usageObservationId: 'background_task-1',
+          outcome: 'success',
+          source: { scope: 'background', id: 'task-1', label: 'reviewer' },
+          usage: {
+            kind: 'exact',
+            scope: 'turn',
+            totalTokens: 90,
+            promptTokens: 60,
+            completionTokens: 30,
+            contextUsedTokens: 0,
+            cost: { status: 'unknown', unpriced: 1 },
+          },
+        },
+      },
+    ]);
+
+    const report = summarizePersonalUsage({
+      request: { period: '7d', timezone: 'UTC' },
+      now: new Date('2026-09-06T12:00:00.000Z'),
+      records: [background],
+    });
+
+    expect(report.coverage.invalidObservations).toBe(0);
+    expect(report.totals).toMatchObject({ turns: 1, totalTokens: 90 });
+    expect(report.bySource).toMatchObject([{ key: 'background:task-1', totalTokens: 90 }]);
+  });
+
+  it('counts a turn and an advisor call once each, without matching entries by content', () => {
+    const usage = {
+      kind: 'exact',
+      scope: 'turn',
+      totalTokens: 100,
+      promptTokens: 60,
+      completionTokens: 40,
+      contextUsedTokens: 100,
+      cost: { status: 'estimated', amountMicroUsd: 10_000 },
+    };
+    const session = record('same-content', [
+      { id: 'e1', at: '2026-09-05T10:00:00.000Z', data: { usageObservationId: 'turn-1', turnId: 'turn-1', outcome: 'success', usage } },
+      {
+        id: 'e2',
+        at: '2026-09-05T10:00:01.000Z',
+        data: {
+          usageObservationId: 'advisor_call-1',
+          turnId: 'turn-1',
+          outcome: 'success',
+          source: { scope: 'side', id: 'advisor:big-model' },
+          usage,
+        },
+      },
+    ]);
+
+    const report = summarizePersonalUsage({
+      request: { period: '7d', timezone: 'UTC' },
+      now: new Date('2026-09-06T12:00:00.000Z'),
+      records: [session],
+    });
+
+    expect(report.totals).toMatchObject({ turns: 1, totalTokens: 200 });
+    expect(report.coverage).toMatchObject({ invalidObservations: 0, duplicateObservations: 0 });
   });
 
   it('uses local calendar periods across DST and excludes future observations on the partial day', () => {
@@ -540,7 +542,7 @@ describe('summarizePersonalUsage', () => {
   });
 
   describe('cost: one unpriced observation never hides an otherwise-priced total', () => {
-    const advisorSource = { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' };
+    const advisorSource = { scope: 'side', id: 'advisor:big-model', label: 'Advisor (big-model)' };
 
     function priced(
       turnId: string,

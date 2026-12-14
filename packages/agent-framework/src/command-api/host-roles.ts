@@ -4,7 +4,7 @@
  * See `session-roles.ts` for why this is a separate file.
  */
 
-import type { ISessionUsageRecord } from './session/session-usage.js';
+import type { IHistoryEntry } from '@robota-sdk/agent-core';
 import type { IAgentJobHostContext } from './agent-job-roles.js';
 import type { ICommandResult } from './command-result.js';
 import type { ICommandHostAdapters } from './host-adapters.js';
@@ -54,6 +54,11 @@ import type { IGoalState, IPlanArtifact } from '@robota-sdk/agent-interface/sess
 export interface ICommandHostSessionAccess {
   getSession(): ICommandSessionRuntime;
   /**
+   * The entries the session recorded: its usage observations, trace entries and conversation. This
+   * is the interactive session's own record; the live session's history holds only the conversation.
+   */
+  getFullHistory(): IHistoryEntry[];
+  /**
    * Build the provider the saved profile names and put it in place of the session's, refusing as the
    * Session does. A provider the Session refuses is closed and the error is thrown, so the caller
    * can undo what it saved for the switch.
@@ -82,11 +87,6 @@ export interface ICommandHostSessionAccess {
    * two declared paths with only one live. One owner, one path.
    */
   validateCurrentSessionReplayLog(): ICommandSessionReplayValidationReport;
-  /**
-   * Every usage record the session has persisted — its turns and any other model it consulted —
-   * so a total read from here is the whole session's spend, each part priced on its own model.
-   */
-  getSessionUsage(): readonly ISessionUsageRecord[];
 }
 
 /** Reaching the agent-job capability, when the host has one. */

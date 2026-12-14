@@ -15,6 +15,7 @@ import type {
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
+import { sessionUsageRecords } from './session-usage-records.js';
 
 /**
  * A provider that states the charge its service debited: the streamed turn is charged `turnCharge`
@@ -90,13 +91,13 @@ describe('InteractiveSession billed charges', () => {
         turnCharge === undefined
           ? { status: 'unknown' as const, unpriced: 1 }
           : { status: 'billed' as const, amountMicroUsd: 125_000 };
-      const usage = session.getSessionUsage();
+      const usage = sessionUsageRecords(session);
       expect(usage).toEqual([
         expect.objectContaining({ completionTokens: 3, cost: turnCost }),
         expect.objectContaining({
           completionTokens: 3,
           cost: { status: 'billed', amountMicroUsd: 250_000 },
-          source: { scope: 'tool', id: 'session-title', label: 'Session title' },
+          source: { scope: 'side', id: 'session-title', label: 'Session title' },
         }),
       ]);
       const history = session.getFullHistory();

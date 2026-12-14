@@ -7,7 +7,6 @@
  */
 
 import { MONITOR_SHELL_TOOL, MonitorCommandRefusedError } from '../command-api/agent-job-roles.js';
-import { readSessionUsageRecords } from '../command-api/session/session-usage.js';
 import {
   listAgentDefinitionsFromSession,
   getDefaultAgentTypeFromSession,
@@ -27,7 +26,6 @@ import {
 } from './interactive-session-workspace.js';
 import { projectHistoryForDisplay } from './interactive-session-history-projection.js';
 
-import type { ISessionUsageRecord } from '../command-api/session/session-usage.js';
 import type { IFrameworkHost } from '../host/framework-host.js';
 import type { SessionBackgroundTaskTracker } from './interactive-session-background-tracker.js';
 import type { SessionExecutionController } from './interactive-session-execution-controller.js';
@@ -152,9 +150,6 @@ export abstract class InteractiveSessionBase {
   async executeModelCommand(name: string, args: string): Promise<ICommandResult | null> {
     await this.ensureInitialized();
     return this.skillRouter.executeModelCommand(name, args);
-  }
-  getSessionUsage(): readonly ISessionUsageRecord[] {
-    return readSessionUsageRecords(this.histTracker.getHistory());
   }
   /**
    * One replay-validation path with no fallback branch. The reader is the host's

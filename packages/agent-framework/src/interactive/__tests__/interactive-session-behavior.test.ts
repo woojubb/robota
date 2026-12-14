@@ -13,6 +13,7 @@ import { EditCheckpointStore } from '../../checkpoints/edit-checkpoint-store.js'
 import { InteractiveSession } from '../interactive-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { invokedCall, reportProviderCall } from './report-provider-call.js';
+import { sessionUsageRecords } from './session-usage-records.js';
 
 import type { TInteractiveSessionOptions } from '../interactive-session.js';
 import type { IExecutionResult, IToolState } from '../types.js';
@@ -152,6 +153,77 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     expectPromptRoot(observation);
     expect(observation.promptExecutionOutcome).toBe('success');
     expect(JSON.stringify(observation)).not.toContain('Hello back!');
+  });
+
+  describe('usage records', () => {
+    const sideCall = (callId: string, purpose: string) =>
+      invokedCall({
+        callId,
+        source: { kind: 'side', purpose },
+        modelId: 'helper-model',
+        usage: { provenance: 'complete', promptTokens: 12, completionTokens: 4, totalTokens: 16 },
+        cost: { status: 'estimated', amountMicroUsd: 150 },
+      });
+    const settle = (session: InteractiveSession, call: ReturnType<typeof invokedCall>): void =>
+      (
+        session as unknown as { handleProviderCall(call: ReturnType<typeof invokedCall>): void }
+      ).handleProviderCall(call);
+
+    it('records a side call inside a turn as its own observation with the turn, ahead of the turn’s', async () => {
+      const mockSession = createMockSession({ runResult: 'done' });
+      const seen: string[] = [];
+      mockSession.run.mockImplementation(async () => {
+        settle(session, sideCall('side-1', 'advisor'));
+        return 'done';
+      });
+      const session = new InteractiveSession({
+        host: testHost,
+        session: mockSession as never,
+        cwd: '/tmp',
+        onProviderCall: (call) => seen.push(call.callId),
+      });
+
+      await (
+        await session.submit('prompt')
+      ).completed;
+
+      const history = session.getFullHistory();
+      expect(history.some((entry) => entry.type === 'usage-summary')).toBe(false);
+      const observations = history
+        .filter((entry) => entry.type === 'usage-observation')
+        .map((entry) => entry.data as unknown as IUsageObservation);
+      expect(observations.map((observation) => observation.source?.scope)).toEqual([
+        'side',
+        'main',
+      ]);
+      expect(observations[0]).toMatchObject({
+        usageObservationId: 'advisor_side-1',
+        turnId: observations[1]!.turnId,
+        modelId: 'helper-model',
+        usage: { totalTokens: 16, cost: { status: 'estimated', amountMicroUsd: 150 } },
+      });
+      expect(seen).toEqual(['side-1']);
+    });
+
+    it('records a side call outside a turn when it settles, with no turn', async () => {
+      const session = new InteractiveSession({
+        host: testHost,
+        session: createMockSession({ runResult: 'done' }) as never,
+        cwd: '/tmp',
+      });
+
+      settle(session, sideCall('side-2', 'session-title'));
+
+      const [observation] = session
+        .getFullHistory()
+        .filter((entry) => entry.type === 'usage-observation')
+        .map((entry) => entry.data as unknown as IUsageObservation);
+      expect(observation).toMatchObject({
+        usageObservationId: 'session-title_side-2',
+        source: { scope: 'side', id: 'session-title', label: 'Session title' },
+      });
+      expect(observation).not.toHaveProperty('turnId');
+    });
   });
 
   it('persists an explicit provider child linked to the prompt root without provider content', async () => {
@@ -1747,7 +1819,7 @@ describe('InteractiveSession — a managed provider turn', () => {
 
     await session.submit('work');
 
-    const [usage] = session.getSessionUsage();
+    const [usage] = sessionUsageRecords(session);
     expect(usage).toMatchObject({
       promptTokens: 28,
       completionTokens: 6,

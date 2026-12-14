@@ -10,7 +10,7 @@ import {
   nextScheduledFireOnOrAfter,
 } from '@robota-sdk/agent-executor';
 
-import { createSourceUsageSummaryEntry } from './interactive-session-execution.js';
+import { createChildRunUsageEntry } from './interactive-session-usage-observation.js';
 import {
   RecordedTaskEvents,
   STREAM_EVENT_SAVE_INTERVAL_MS,
@@ -685,8 +685,8 @@ export class SessionBackgroundTaskTracker {
 
   /**
    * When a background agent task completes with token usage, append a
-   * source-attributed usage-summary to the parent history so the usage report attributes those tokens
-   * to that task (not the main thread).
+   * usage observation, named by the task as its source, to the parent history so the usage report
+   * attributes those tokens to that task (not the main thread).
    */
   private recordCompletedTaskUsage(event: TBackgroundTaskEvent): void {
     if (event.type !== 'background_task_completed') return;
@@ -697,7 +697,7 @@ export class SessionBackgroundTaskTracker {
     const usage = event.task.result?.usage;
     if (!usage || usage.totalTokens <= 0) return;
     this.appendHistoryEntry?.(
-      createSourceUsageSummaryEntry(usage, {
+      createChildRunUsageEntry(usage, {
         scope: 'background',
         id: event.task.id,
         label: event.task.agentType ?? event.task.label,

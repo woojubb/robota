@@ -310,25 +310,36 @@ describe('MessageList rendering', () => {
     expect(output).toContain('exit 42');
   });
 
-  it('usage-summary event renders compact token and cost visibility', () => {
+  const usageObservation = (
+    id: string,
+    usage: Record<string, unknown>,
+    source?: Record<string, unknown>,
+  ): IHistoryEntry => ({
+    id: `usage-observation_${id}`,
+    timestamp: new Date(),
+    category: 'event',
+    type: 'usage-observation',
+    data: {
+      usageObservationId: id,
+      outcome: 'success',
+      ...(source !== undefined && { source }),
+      usage,
+    },
+  });
+
+  it('a turn observation renders compact token and cost visibility', () => {
     const history: IHistoryEntry[] = [
-      {
-        id: 'usage_1',
-        timestamp: new Date(),
-        category: 'event',
-        type: 'usage-summary',
-        data: {
-          kind: 'exact',
-          scope: 'turn',
-          promptTokens: 100,
-          completionTokens: 50,
-          totalTokens: 150,
-          contextUsedTokens: 150,
-          contextMaxTokens: 1000,
-          contextUsedPercentage: 15,
-          cost: { status: 'unknown', unpriced: 1 },
-        },
-      },
+      usageObservation('turn_1', {
+        kind: 'exact',
+        scope: 'turn',
+        promptTokens: 100,
+        completionTokens: 50,
+        totalTokens: 150,
+        contextUsedTokens: 150,
+        contextMaxTokens: 1000,
+        contextUsedPercentage: 15,
+        cost: { status: 'unknown', unpriced: 1 },
+      }),
     ];
 
     const { lastFrame } = render(<MessageList history={history} />);
@@ -342,23 +353,17 @@ describe('MessageList rendering', () => {
     expect(output).toContain('cost unknown');
   });
 
-  it('usage-summary without a context window shows the used tokens alone', () => {
+  it('a turn observation without a context window shows the used tokens alone', () => {
     const history: IHistoryEntry[] = [
-      {
-        id: 'usage_2',
-        timestamp: new Date(),
-        category: 'event',
-        type: 'usage-summary',
-        data: {
-          kind: 'exact',
-          scope: 'turn',
-          promptTokens: 100,
-          completionTokens: 50,
-          totalTokens: 150,
-          contextUsedTokens: 150,
-          cost: { status: 'unknown', unpriced: 1 },
-        },
-      },
+      usageObservation('turn_2', {
+        kind: 'exact',
+        scope: 'turn',
+        promptTokens: 100,
+        completionTokens: 50,
+        totalTokens: 150,
+        contextUsedTokens: 150,
+        cost: { status: 'unknown', unpriced: 1 },
+      }),
     ];
 
     const output = render(<MessageList history={history} />).lastFrame() ?? '';
@@ -367,14 +372,11 @@ describe('MessageList rendering', () => {
     expect(output).not.toMatch(/NaN|undefined|%/);
   });
 
-  it('usage-summary from another source names it and omits the context window', () => {
+  it('a child run observation names its source and omits the context window', () => {
     const history: IHistoryEntry[] = [
-      {
-        id: 'usage_advisor',
-        timestamp: new Date(),
-        category: 'event',
-        type: 'usage-summary',
-        data: {
+      usageObservation(
+        'background_task_1',
+        {
           kind: 'exact',
           scope: 'turn',
           promptTokens: 3000,
@@ -382,16 +384,43 @@ describe('MessageList rendering', () => {
           totalTokens: 3400,
           contextUsedTokens: 0,
           cost: { status: 'estimated', amountMicroUsd: 50_000 },
-          source: { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' },
         },
-      },
+        { scope: 'background', id: 'task_1', label: 'Reviewer' },
+      ),
     ];
 
     const output = render(<MessageList history={history} />).lastFrame() ?? '';
 
-    expect(output).toContain('Usage (Advisor (big-model)):');
+    expect(output).toContain('Usage (Reviewer):');
     expect(output).toContain('out 400');
     expect(output).not.toContain('Context');
+  });
+
+  it('shows one usage line per turn and none for a side-call record', () => {
+    const usage = {
+      kind: 'exact',
+      scope: 'turn',
+      promptTokens: 100,
+      completionTokens: 50,
+      totalTokens: 150,
+      contextUsedTokens: 150,
+      cost: { status: 'unknown', unpriced: 1 },
+    };
+    const history: IHistoryEntry[] = [
+      usageObservation('turn_3', usage, { scope: 'main', label: 'main thread' }),
+      usageObservation(
+        'advisor_call_1',
+        { ...usage, promptTokens: 3000, completionTokens: 400, totalTokens: 3400 },
+        { scope: 'side', id: 'advisor:big-model', label: 'Advisor (big-model)' },
+      ),
+    ];
+
+    const output = render(<MessageList history={history} />).lastFrame() ?? '';
+
+    expect(output.match(/Usage/g)).toHaveLength(1);
+    expect(output).toContain('150 tokens');
+    expect(output).not.toContain('Advisor');
+    expect(output).not.toContain('3.4k');
   });
 
   it('system message renders with "System:" label', () => {

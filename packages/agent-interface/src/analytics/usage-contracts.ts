@@ -47,14 +47,16 @@ export type TUsageCallUsage =
   | { provenance: 'absent' };
 
 /**
- * The execution unit a usage snapshot is attributed to, so session-log usage can be
- * reported and asserted per source (main thread vs a specific subagent / background task). A minimal
- * contract-layer descriptor — the framework's `IExecutionOrigin` lives a layer up and cannot be
- * imported here; the two stay aligned by `scope`/`id`.
+ * The execution unit a usage observation is attributed to, so session-log usage can be reported and
+ * asserted per source. A turn's source is `main`, `subagent`, `background`, `command` or `skill`; a
+ * call the session made beside its turns (a title, advice, a permission verdict, a compaction) is
+ * `side` and is never a turn. A minimal contract-layer descriptor — the framework's
+ * `IExecutionOrigin` lives a layer up and cannot be imported here; the two stay aligned by
+ * `scope`/`id`.
  */
 export interface IUsageSource {
-  scope: 'main' | 'subagent' | 'background' | 'tool' | 'command' | 'skill';
-  /** Stable id of the source (e.g. the subagent / background-task id); omitted for the main thread. */
+  scope: 'main' | 'subagent' | 'background' | 'side' | 'command' | 'skill';
+  /** Stable id of the source (the subagent / background-task id, a side call's purpose); omitted for the main thread. */
   id?: string;
   /** Human label for reports (e.g. the agent type or task title). */
   label?: string;
@@ -70,13 +72,11 @@ export interface IUsageSnapshot {
   /** Absent, together with `contextUsedPercentage`, when the session had no known window. */
   contextMaxTokens?: number;
   contextUsedPercentage?: number;
-  /** What the turn cost, folded from its calls. */
+  /** What the unit cost, folded from its calls. */
   cost: TUsageCost;
-  /** Which execution unit consumed these tokens. Defaults to the main thread. */
-  source?: IUsageSource;
 }
 
-/** One persisted, content-free observation for a started interactive turn. */
+/** The surface a turn was driven from. */
 export type TUsageSurface = 'cli' | 'desktop-app' | 'browser' | 'remote' | 'attach' | 'unknown';
 
 /**
@@ -92,9 +92,14 @@ export interface IUsageModelShare {
   cost: TUsageCost;
 }
 
+/**
+ * One persisted, content-free observation of a priced unit: a turn, a call the session made beside
+ * its turns, or a child run. It is the only stored usage record.
+ */
 export interface IUsageObservation {
   usageObservationId: string;
-  turnId: string;
+  /** Present for a turn and for a unit that ran inside one. */
+  turnId?: string;
   outcome: 'success' | 'failure' | 'interrupted';
   /** Actual prompt execution boundary, absent for failures before execution begins. */
   promptExecutionStartedAt?: string;
@@ -111,6 +116,7 @@ export interface IUsageObservation {
   /** Per-model parts of a turn that ran on more than one model; absent otherwise. */
   modelShares?: readonly IUsageModelShare[];
   surface?: TUsageSurface;
+  /** Who spent it; a turn of the main thread when absent. */
   source?: IUsageSource;
   usage?: IUsageSnapshot;
 }
@@ -262,7 +268,8 @@ export interface IPersonalUsageCoverage {
    */
   lockedSessions?: number;
   duplicateObservations: number;
-  legacyObservations: number;
+  /** Stored usage entries that could not be read, so nothing in them is counted. */
+  invalidObservations: number;
   unknownModelObservations: number;
   unknownProviderObservations: number;
   unknownSurfaceObservations: number;
@@ -303,7 +310,7 @@ export interface IPersonalUsageReport {
  * A per-operation span entry recorded on the session timeline. Carried as the `data` of
  * an `IHistoryEntry<ISpanEntry>` on `IInteractiveSessionRecord.history`. It is the record-side projection
  * of the `agent-core` span-completion event (`ISpanCompletionEventData`): the framework builds it from
- * the event (mirroring the usage-summary entry), so `agent-core` never depends on this transport type.
+ * the event (mirroring the usage observation), so `agent-core` never depends on this transport type.
  * Joinable to its turn via the enclosing entry's position in `history`.
  */
 export interface ISpanEntry {
@@ -329,11 +336,11 @@ export interface IUsageSourceTotals {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
-  /** How many usage snapshots (turns) were attributed to this source. */
+  /** How many usage observations were attributed to this source. */
   turns: number;
   /** Share of the session's total tokens, 0–100 (rounded to 1 decimal). */
   percentage: number;
-  /** What this source cost, folded from its turns. */
+  /** What this source cost, folded from its observations. */
   cost: TUsageCost;
 }
 
@@ -346,7 +353,7 @@ export interface IRunTraceSpan {
 
 /** One turn on the run timeline, with its sub-turn spans grouped underneath. */
 export interface IRunTraceTurn {
-  /** 0-based position of this turn among the session's usage-summary turns. */
+  /** 0-based position of this turn among the session's turn observations. */
   turnIndex: number;
   /** The source that owns this turn (main thread when unattributed). */
   source: IUsageSource;

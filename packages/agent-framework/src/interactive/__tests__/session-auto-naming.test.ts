@@ -16,6 +16,7 @@ import { InteractiveSession } from '../interactive-session.js';
 import { SessionAutoNaming, UNNAMED_MANAGED_NOTICE } from '../session-auto-naming.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { createSideCallPort } from '../../__tests__/side-call-port.js';
+import { sessionUsageRecords } from './session-usage-records.js';
 
 import type {
   IAIProvider,
@@ -156,7 +157,7 @@ describe('InteractiveSession auto-naming', () => {
     await vi.waitFor(() => expect(session.getName()).toBe('refactor-auth-middleware'));
     expect(renamed).toHaveBeenCalledWith({ name: 'refactor-auth-middleware' });
     expect(provider.chat).toHaveBeenCalledTimes(1);
-    expect(session.getSessionUsage()).toEqual([]);
+    expect(sessionUsageRecords(session)).toEqual([]);
     // Naming never enables hosted tools: the title call disables tool use.
     expect(provider.chat.mock.calls[0]?.[1]).toMatchObject({ toolChoice: 'none' });
 
@@ -252,29 +253,29 @@ describe('InteractiveSession auto-naming', () => {
         }),
       );
 
-      const source = { scope: 'tool', id: 'session-title', label: 'Session title' };
+      const source = { scope: 'side', id: 'session-title', label: 'Session title' };
       const cost = { status: 'estimated', amountMicroUsd: 155 };
-      await vi.waitFor(() =>
-        expect(stored?.history?.filter((entry) => entry.type === 'usage-summary')).toEqual([
-          expect.objectContaining({
-            data: expect.objectContaining({ cost, source }),
-          }),
-        ]),
-      );
-      // The model that answered is named on the observation that pairs with the summary.
-      expect(
+      // The title request is one observation: the route that answered, its usage and its cost.
+      const sideCalls = () =>
         stored?.history?.filter(
           (entry) =>
             entry.type === 'usage-observation' &&
-            (entry.data as { source?: unknown }).source !== undefined,
-        ),
-      ).toEqual([
-        expect.objectContaining({
-          data: expect.objectContaining({ providerId: 'fake', modelId: 'title-model', source }),
-        }),
-      ]);
+            (entry.data as { source?: { scope?: string } }).source?.scope === 'side',
+        );
+      await vi.waitFor(() =>
+        expect(sideCalls()).toEqual([
+          expect.objectContaining({
+            data: expect.objectContaining({
+              providerId: 'fake',
+              modelId: 'title-model',
+              source,
+              usage: expect.objectContaining({ cost }),
+            }),
+          }),
+        ]),
+      );
       expect(stored?.name).toBe('owner-title');
-      expect(session.getSessionUsage()).toEqual([
+      expect(sessionUsageRecords(session)).toEqual([
         expect.objectContaining({ promptTokens: 100, completionTokens: 10, cost, source }),
       ]);
       expect(
@@ -300,15 +301,17 @@ describe('InteractiveSession auto-naming', () => {
       await vi.waitFor(() =>
         expect(session.getFullHistory()).toContainEqual(
           expect.objectContaining({
-            type: 'usage-summary',
+            type: 'usage-observation',
             data: expect.objectContaining({
-              cost: { status: 'unknown', unpriced: 1 },
-              totalTokens: 5,
+              usage: expect.objectContaining({
+                cost: { status: 'unknown', unpriced: 1 },
+                totalTokens: 5,
+              }),
             }),
           }),
         ),
       );
-      expect(session.getSessionUsage()[0]).toMatchObject({
+      expect(sessionUsageRecords(session)[0]).toMatchObject({
         cost: { status: 'unknown', unpriced: 1 },
       });
     } finally {

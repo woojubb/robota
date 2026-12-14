@@ -1,4 +1,5 @@
-import type { IAIProvider } from '@robota-sdk/agent-core';
+import { foldCalls } from '@robota-sdk/agent-core';
+import type { IAIProvider, TProviderCallObservation } from '@robota-sdk/agent-core';
 import { assembleProduct } from '@robota-sdk/agent-product';
 import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
@@ -60,9 +61,13 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
       provider,
       packs: [],
     });
+    // The run's spend is what its calls settled with, so a run that is cancelled or fails after a
+    // call settled still reports the tokens that call stated.
+    const calls: TProviderCallObservation[] = [];
     const session = product.buildRuntime({
       session: {
         host: {},
+        onProviderCall: (call) => calls.push(call),
         cwd: '/run',
         provider,
         model: request.model,
@@ -77,10 +82,8 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
     });
     session.on('permission_request', ({ id }) => session.resolvePermission(id, false));
     const spent = (): IUsage => {
-      const records = session.getSessionUsage();
-      const promptTokens = records.reduce((sum, record) => sum + record.promptTokens, 0);
-      const completionTokens = records.reduce((sum, record) => sum + record.completionTokens, 0);
-      return records.length === 0
+      const { promptTokens, completionTokens, calls: counted, usageUnknown } = foldCalls(calls);
+      return counted === usageUnknown
         ? { units: 0, detail: {}, status: 'unknown' }
         : {
             units: promptTokens + completionTokens,

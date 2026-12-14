@@ -1,4 +1,4 @@
-import { readCallUsage, readCostTotal } from '@robota-sdk/agent-core';
+import { decodeProviderCallTrace, isSideCallData } from './usage-decode.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
@@ -141,6 +141,8 @@ function rootSpan(data: Record<string, unknown>): IOtlpSpan | undefined {
 
 function childSpan(data: unknown, kind: 'provider' | 'tool'): IOtlpSpan | undefined {
   if (!isRecord(data)) return undefined;
+  // A provider call that does not decode is not read as a span.
+  if (kind === 'provider' && decodeProviderCallTrace(data) === undefined) return undefined;
   const traceId = data['traceId'];
   const parentSpanId = data['parentSpanId'];
   const spanId = data['spanId'];
@@ -207,10 +209,11 @@ function enrichProviderSpan(
     return span;
   }
   metrics.invoked += 1;
-  // Usage and cost are read through core's readers: a claim that does not hold is partial usage, and
-  // a malformed cost is an unknown one, never a number. The attributes match the live span's.
-  const usage = readCallUsage(data['usage']);
-  const cost = readCostTotal(data['cost']);
+  // Usage and cost come from the decoder: a claim that does not hold is partial usage, and a
+  // malformed cost is an unknown one, never a number. The attributes match the live span's.
+  const entry = decodeProviderCallTrace(data);
+  const usage = entry?.usage ?? { provenance: 'absent' as const };
+  const cost = entry?.cost ?? { status: 'unknown' as const };
   const attrs: IOtlpSpan['attributes'][number][] = [...span.attributes];
   const claimedComplete = isRecord(data['usage']) && data['usage']['provenance'] === 'complete';
   if (usage.provenance === 'partial') {
@@ -245,7 +248,7 @@ function enrichProviderSpan(
   return { ...span, attributes: attrs };
 }
 
-/** Project only proven canonical prompt roots; never infer spans from legacy usage or tool events. */
+/** Project only proven canonical prompt roots of a turn's observations; never infer spans from tool events. */
 export function createOtlpPromptRootTraces(
   records: readonly IInteractiveSessionRecord[],
   version: string,
@@ -260,7 +263,7 @@ export function createOtlpPromptRootTraces(
       const data: unknown = entry.data;
       // A side call has no prompt root: its observation names the route that answered and nothing
       // of a turn.
-      if (isRecord(data) && isRecord(data['source']) && data['source']['scope'] === 'tool') continue;
+      if (isSideCallData(data)) continue;
       const observationId = isRecord(data) ? data['usageObservationId'] : undefined;
       const traceId = isRecord(data) ? data['promptExecutionTraceId'] : undefined;
       const observationKey =
