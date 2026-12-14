@@ -576,8 +576,7 @@ confirmation before saving; without an interactive confirmation, the CLI cannot 
   auto-compact policy. See [Context Management](./context-management.md).
 - `/rewind` lists edit checkpoints; `inspect`, `restore` (or `code`), `rollback`, `fork`, `switch` and
   `branches` work with them. Checkpoints need a trusted folder.
-- `/cost` shows the session's token usage and estimated cost; `/cost budget [<amount>|clear]` manages a
-  monthly budget.
+- `/cost` shows the session's token usage and estimated cost.
 
 ## Usage, logs and evals
 
@@ -831,7 +830,7 @@ available in the current session.
 | `/rename <name>`                                                           | Rename the session                                                    |
 | `/fork [name] [--same-dir]`                                                | Copy the conversation into a background session and keep working here |
 | `/cd <directory>`                                                          | Continue as a new session in another folder                           |
-| `/cost [budget [<amount>\|clear]]`                                         | Token usage and cost; monthly budget                                  |
+| `/cost`                                                                    | Token usage and cost                                                  |
 | `/validate-session`                                                        | Check the session log is replay-complete                              |
 | `/exit`                                                                    | Exit                                                                  |
 | **Model**                                                                  |                                                                       |
