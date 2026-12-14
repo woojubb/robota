@@ -1,5 +1,70 @@
 # @robota-sdk/agent-provider
 
+## 3.4.0
+### Minor Changes
+
+- a3c0812: Anthropic's model facts come from one dated table. An Anthropic provider answers limits and price per model, and prices only on the vendor endpoint; `options.models` states facts for other models. An unlisted model with no `maxTokens` is refused before any request instead of sending a fixed default. An environment-redirected base URL, an executor or an injected client with no readable base URL counts as a non-vendor endpoint: no cache breakpoints and non-vendor structured-output provenance. Removed from `@robota-sdk/agent-provider/anthropic`: the `ANTHROPIC_MODEL_LAST_VERIFIED_AT` and `ANTHROPIC_MODEL_SOURCE_URL` exports.
+- 9b556d7: DeepSeek and Qwen model facts come from one dated table each, and their providers answer limits per model; `options.models` states facts for other models. DeepSeek's default model becomes `deepseek-flash` (the vendor retired `deepseek-v4-flash`, which it still serves with `deepseek-flash`), and the discontinued `deepseek-chat` and `deepseek-reasoner` are no longer offered. Qwen offers context windows for its three models. The local (gemma) definition offers no model catalog and answers only the limits and prices its options state. Removed from `@robota-sdk/agent-provider/deepseek`: the `DEEPSEEK_DEPRECATED_ALIAS_RETIREMENT_DATE`, `DEEPSEEK_MODEL_CATALOG_SOURCE_URL`, `DEEPSEEK_MODEL_LAST_VERIFIED_AT` and `DEEPSEEK_MODEL_LIST_SOURCE_URL` exports. Removed from `@robota-sdk/agent-provider/qwen`: the `QWEN_MODEL_SOURCE_URL` and `QWEN_MODEL_LAST_VERIFIED_AT` exports.
+- 8d30918: Remove provider-definition fields nothing in the SDK reads: `costPerTokenUsd` and `allowedModels` on `IProviderDefinition`, with the per-provider cost literals. Remove `DEFAULT_ROLE_MODELS` from `@robota-sdk/agent-provider/builtin`; a host that routes subagents by role passes its own map as `roleModels`.
+- 837e5b1: The model metadata registry is deleted. A context window is stated by the profile (`options.models`) or declared by the provider that serves the model, and is never guessed or defaulted. Removed from `@robota-sdk/agent-core`: `registerModelMetadata`, `clearRegisteredModelMetadata`, `findModelDefinition`, `getModelContextWindow`, `getModelMaxOutput`, `getModelName`, `DEFAULT_CONTEXT_WINDOW`, `DEFAULT_MAX_OUTPUT` and `IModelDefinition`; `formatTokenCount` stays. `@robota-sdk/agent-provider/anthropic` no longer registers Claude models at import or construction, and `CLAUDE_MODELS` and `registerClaudeModels` are gone; limits come from the provider's own model table.
+- a7c7a06: Stop registering model prices at construction: `registerAnthropicModelPrices`, `registerOpenAIModelPrices` and `registerGeminiModelPrices` are removed, and creating a provider or a provider definition no longer shares prices with other instances. Each adapter prices from its own table or the rows its profile states.
+- 718f858: `./groq` is Groq's own provider, with its on-demand list price for `openai/gpt-oss-20b` verified in a dated table and estimated by core's estimate function. An `openai` provider pointed at Groq's URL no longer estimates, vetoes or normalizes stream usage. Another Groq model is unknown but its nested stream usage is still counted. `createDefaultProviderDefinitions()` appends `groq`, which names no default model.
+- 07ee16f: The OpenAI-compatible base exports `TOpenAICompatibleExtraBody`, `TOpenAICompatibleExtraBodyValue` and `parseExtraBody`, and providers built on it accept `extraBody` and `parallelToolCalls`. `TOpenAIExtraBody` and `TOpenAIExtraBodyValue` are removed from `./openai`; use the base types.
+- f26dadb: An `openai` provider pointed at any endpoint other than OpenAI's states the cost as unknown instead of applying OpenAI's list price, and its effort table and vendor-default answers apply only on OpenAI's endpoint. The structured-output provenance reasons name the endpoint rule.
+- 6198e54: OpenAI's and Gemini's model facts each come from one dated table. These providers answer limits and price per model, prices only on the vendor endpoint (and for OpenAI not when a non-default service tier is selected through the extra request body); `options.models` states facts for other models. OpenAI model snapshots answer with their model's row. A Gemini provider off its verified endpoint, or behind an executor, no longer applies its effort table to a direct call: effort resolves as not applied. Gemini 3.1 Pro Preview gains its list price with the long-prompt tier. Removed from `@robota-sdk/agent-provider/gemini`: the `GEMINI_MODEL_LAST_VERIFIED_AT` and `GEMINI_MODEL_SOURCE_URL` exports.
+- 045a116: `./openrouter` is OpenRouter's own provider and reads its charge. An `openai` provider pointed at OpenRouter's URL no longer reads a charge. OpenRouter calls are recorded under provider id `openrouter`, and the provider refuses `durableOperations` and native web search. DeepSeek on a custom base URL, and a test client with no readable base URL, states unknown cost. `createOpenRouterProviderDefinition` is no longer exported from `./builtin`; use `./openrouter`.
+- 74e7c11: The cost of a call that searched now includes the search fee where it can be known. Anthropic prices the web searches the call made (USD 0.01 each, every model), and OpenAI Responses prices its `web_search` calls on gpt-5.1, gpt-4.1 and gpt-4o (USD 0.01 each); before, those calls were costed as tokens only. A searched Responses call on gpt-4.1-mini or gpt-4o-mini, whose search content bills as input tokens the usage may not include, now has an unknown cost (`unit-unpriced`) instead of a low estimate. A searched Gemini call is also unknown, because the reply does not report the billed search count (uncited queries are billed too).
+- 0253725: A provider definition's model catalog is a plain list of models it can name without asking its service, each with an id, a display name and an optional lifecycle. `IProviderModelCatalog`, `TProviderModelCatalogStatus` and the entry fields for aliases, context window, capabilities, verification date and source URL are removed; the model tables keep those facts. The catalog lists every model with its lifecycle, an unavailable one included; a picker leaves out the ones marked unavailable. The OpenAI, OpenRouter, Groq and Vercel AI Gateway definitions declare no catalog and a picker offers the profile's own model.
+- f56a304: Every adapter states the usage, cost and request ID of each request it answers once, from `chat()` and from `chatStream()`, through `IChatOptions.onSettlement`, and its replies and streamed frames carry no usage, `usageProvenance` or `providerRequestId`. `./anthropic`, `./openai` and `./gemini` state an estimate priced from their own model tables only while the provider has no executor and the client's effective base URL (option or SDK environment variable) is the vendor's own origin; anywhere else the cost is an unverified endpoint. `./deepseek`, `./qwen` and `./gemma` register no prices and state that they have no rate. `./openrouter` and `./vercel-ai-gateway` state the gateway's verified inline charge as billed, and `./groq` its dated list-price row as an estimate, each under its own endpoint check. The Chat Completions engine reads charges synchronously and no longer holds a usage message back in its iterator. Removed: the reply usage and request-ID stamping and its helpers, and the stream settlement machine.
+- 488ecc3: `./vercel-ai-gateway` is the Vercel AI Gateway's own provider and records the charge the gateway states in each reply's usage (bring-your-own-key calls stay unknown). An `openai` provider pointed at the gateway's URL records no charge. Calls are recorded under provider id `vercel-ai-gateway`, and the provider refuses `durableOperations` and native web search. `createDefaultProviderDefinitions()` appends `vercel-ai-gateway`, which names no default model. `IChatOptions.onInferenceComplete` is removed.
+
+### Patch Changes
+
+- fbabeec: Use the active, same-rate Claude Opus 4.6 model for default planning before Opus 4.5 retires. Explicit model selections retain their configured identifiers.
+- ff498d0: The Vercel AI Gateway, OpenRouter and Groq definitions pass the model facts a profile states in `options.models` to the provider they build, as the other built-in definitions do, so a gateway model gets the context window its profile states.
+- 5d6e754: Use a supported same-rate Claude Sonnet model for default editing and review, tag retired Claude models unavailable in the provider catalog, and expose the supported Gemini Pro preview and its thinking levels.
+- a142b23: The Gemma provider runs on the shared OpenAI-compatible provider class, so a completed Gemma reply names the answering model. The shared provider spec gains an optional `replyProjection`, whose types `IOpenAICompatibleReplyProjection`, `IOpenAICompatibleReplyProjectionCall` and `IOpenAICompatibleReplyProjector` are exported from the OpenAI-compatible base: it projects text-form reasoning and tool calls into proper messages after the charge and raw-payload observers, leaving usage and the provider request id as the wire gave them.
+- 0f9843e: The OpenAI provider's Chat Completions surface runs on the shared OpenAI-compatible engine; parse errors use the shared wording and a direct stream stops on abort.
+- 70e8bb2: The OpenAI-compatible base now exports `OpenAICompatibleProvider` for building a provider of the OpenAI wire protocol, and a non-streamed DeepSeek reply names the model that answered.
+- 834462c: The Qwen provider runs on the shared OpenAI-compatible provider class; a completed reply names the answering model; off its regional endpoints its cost is unknown and it answers whether it serves its vendor endpoint.
+- 0f0272c: Carry verified route-specific list-price estimates into session cost.
+- Updated dependencies [403330d]
+- Updated dependencies [31f81c8]
+- Updated dependencies [9bb5735]
+- Updated dependencies [4e30f66]
+- Updated dependencies [2eb6bee]
+- Updated dependencies [8d30918]
+- Updated dependencies [1da535b]
+- Updated dependencies [837e5b1]
+- Updated dependencies [a7c7a06]
+- Updated dependencies [bdf4381]
+- Updated dependencies [763c1d1]
+- Updated dependencies [9ef73d1]
+- Updated dependencies [8c18842]
+- Updated dependencies [d143817]
+- Updated dependencies [262abd6]
+- Updated dependencies [6421668]
+- Updated dependencies [93e2d49]
+- Updated dependencies [2603e05]
+- Updated dependencies [f26dadb]
+- Updated dependencies [ae4f3fe]
+- Updated dependencies [74e7c11]
+- Updated dependencies [6171f8e]
+- Updated dependencies [0253725]
+- Updated dependencies [2fb094c]
+- Updated dependencies [f56a304]
+- Updated dependencies [fef4f94]
+- Updated dependencies [9b6be09]
+- Updated dependencies [95e7fa9]
+- Updated dependencies [0f0272c]
+- Updated dependencies [37709a4]
+- Updated dependencies [b116aa0]
+- Updated dependencies [d1b5e3f]
+- Updated dependencies [78a49ef]
+- Updated dependencies [073bb9f]
+- Updated dependencies [488ecc3]
+  - @robota-sdk/agent-core@3.4.0
+
 ## 3.3.7
 ### Patch Changes
 
