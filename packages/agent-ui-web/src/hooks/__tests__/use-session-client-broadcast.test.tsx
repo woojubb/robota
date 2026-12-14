@@ -119,6 +119,15 @@ describe('GUI folds the broadcast session events', () => {
         effort: 'auto',
         context: { usedPercentage: 3, usedTokens: 3, maxTokens: 100, remainingPercentage: 97 },
         goal: null,
+        capabilities: {
+          modelRequests: true,
+          requestOptions: true,
+          replyStreaming: true,
+          compaction: true,
+          reconfiguration: true,
+          parkedApprovals: true,
+          continuation: 'history',
+        },
       },
     };
   }

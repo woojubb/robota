@@ -4,6 +4,12 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+import { Session } from '@robota-sdk/agent-session';
+import {
+  createScriptedManagedProvider,
+  createScriptedProvider,
+} from '@robota-sdk/agent-core/testing';
+import { executionCapabilities } from '@robota-sdk/agent-core';
 
 import { InteractiveSession } from '../interactive-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
@@ -32,6 +38,15 @@ function runtimeSession(state: { mode: string; usedTokens: number }): Record<str
     }),
     getSessionId: () => 'session_status_push',
     getModelId: () => 'test-model',
+    getExecutionCapabilities: () => ({
+      modelRequests: true,
+      requestOptions: true,
+      replyStreaming: true,
+      compaction: true,
+      reconfiguration: true,
+      parkedApprovals: true,
+      continuation: 'history',
+    }),
     getPermissionMode: () => state.mode,
     getModelEffort: () => 'auto',
     getMessageCount: () => 0,
@@ -135,5 +150,54 @@ describe('InteractiveSession status push', () => {
 
     expect(pushed).toHaveLength(1);
     expect(pushed[0]?.sessionName).toBe('renamed');
+  });
+});
+
+describe('InteractiveSession status capabilities', () => {
+  const terminal = {
+    write: () => undefined,
+    writeLine: () => undefined,
+    writeMarkdown: () => undefined,
+    writeError: () => undefined,
+    prompt: async () => '',
+    select: async () => 0,
+    spinner: () => ({ stop: () => undefined, update: () => undefined }),
+  };
+
+  function statusOf(provider: ConstructorParameters<typeof Session>[0]['provider']) {
+    const session = new Session({
+      cwd: '/tmp',
+      provider,
+      model: 'test-model',
+      tools: [],
+      systemMessage: 'system',
+      hookTypeExecutors: [],
+      terminal,
+    });
+    return {
+      session,
+      status: new InteractiveSession({
+        host: testHost,
+        session,
+        cwd: '/tmp',
+        provider,
+      } as never).getStatusSnapshot(),
+    };
+  }
+
+  it('reports what a model-step provider offers', async () => {
+    const provider = createScriptedProvider([{ text: 'ok' }]).provider;
+    const { session, status } = statusOf(provider);
+    expect(status.capabilities).toEqual(executionCapabilities(provider));
+    expect(status.capabilities.reconfiguration).toBe(true);
+    await session.shutdown();
+  });
+
+  it('reports what a managed provider offers', async () => {
+    const provider = createScriptedManagedProvider([], { name: 'managed' }).provider;
+    const { session, status } = statusOf(provider);
+    expect(status.capabilities).toEqual(executionCapabilities(provider));
+    expect(status.capabilities).toMatchObject({ modelRequests: false, reconfiguration: false });
+    await session.shutdown();
   });
 });

@@ -17,6 +17,15 @@ import type { TClientMessage, TServerMessage } from '../wire-messages.js';
  * through JSON; a shared malformed corpus (null, arrays, missing fields, wrong primitives, malformed
  * nested values, oversized frames) is refused consistently. Both carriers call these same functions.
  */
+const STATUS_CAPABILITIES = {
+  modelRequests: true,
+  requestOptions: true,
+  replyStreaming: true,
+  compaction: true,
+  reconfiguration: true,
+  parkedApprovals: true,
+  continuation: 'history',
+};
 const CLIENT_SAMPLES: Readonly<Record<TClientMessage['type'], TClientMessage>> = {
   submit: { type: 'submit', prompt: 'hi' },
   command: { type: 'command', name: 'help', args: 'x', requestId: 'command-1' },
@@ -147,7 +156,20 @@ const SERVER_SAMPLES: Readonly<Record<TServerMessage['type'], TServerMessage>> =
   history_changed: { type: 'history_changed' },
   turn_source: { type: 'turn_source', source: 'peer' },
   commands: { type: 'commands', commands: [], skills: [] },
-  session_status: { type: 'session_status', status: {} as never },
+  session_status: {
+    type: 'session_status',
+    status: {
+      capabilities: {
+        modelRequests: true,
+        requestOptions: true,
+        replyStreaming: true,
+        compaction: true,
+        reconfiguration: true,
+        parkedApprovals: true,
+        continuation: 'history',
+      },
+    } as never,
+  },
   surface_role: { type: 'surface_role', role: 'observe' },
   model_list: {
     type: 'model_list',
@@ -798,6 +820,14 @@ describe('decodeServerMessage', () => {
         true,
       );
     }
+  });
+
+  it.each([
+    ['without it', {}],
+    ['with a malformed one', { capabilities: { modelRequests: true } }],
+    ['with an unknown continuation', { capabilities: { ...STATUS_CAPABILITIES, continuation: 'x' } }],
+  ])('refuses a status frame %s instead of reading it as undefined', (_label, status) => {
+    expect(decodeServerMessage({ type: 'session_status', status }).ok).toBe(false);
   });
 
   it('accepts a pending frame without its count, as a host from before the count sends it', () => {

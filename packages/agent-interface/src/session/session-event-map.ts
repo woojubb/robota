@@ -20,6 +20,7 @@ import type { IExecutionResult, TTurnSource } from './turn-contracts.js';
 import type {
   IActionRequest,
   IContextWindowState,
+  IExecutionCapabilities,
   TModelEffortSelection,
   TPermissionMode,
   TToolArgs,
@@ -284,6 +285,11 @@ export interface ISessionStatusSnapshot {
   readonly context: IContextWindowState;
   /** The goal being pursued (`/goal`), or null; a client shows its progress beside the composer. */
   readonly goal: IGoalState | null;
+  /**
+   * What the session's provider lets the host do. A client reads it to offer only what the session
+   * can honor, and it follows a provider swap because it is read from the live provider.
+   */
+  readonly capabilities: IExecutionCapabilities;
   /**
    * True while `model` is a placeholder because no provider is configured yet — a
    * served runtime's first run. A client shows a setup screen instead of a composer. Absent (never

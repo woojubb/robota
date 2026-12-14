@@ -13,6 +13,16 @@ import type { IGoalState } from '@robota-sdk/agent-interface/session';
 
 const testHost = createTestFrameworkHost();
 
+const CAPABILITIES = {
+  modelRequests: true,
+  requestOptions: true,
+  replyStreaming: true,
+  compaction: true,
+  reconfiguration: true,
+  parkedApprovals: true,
+  continuation: 'history',
+} as const;
+
 function mockSession(): Record<string, unknown> {
   return {
     run: vi.fn(),
@@ -25,6 +35,7 @@ function mockSession(): Record<string, unknown> {
     getModelId: vi.fn().mockReturnValue('claude-sonnet-5'),
     getPermissionMode: vi.fn().mockReturnValue('acceptEdits'),
     getModelEffort: vi.fn().mockReturnValue('high'),
+    getExecutionCapabilities: vi.fn().mockReturnValue(CAPABILITIES),
     getEventService: vi.fn().mockReturnValue({ subscribe: vi.fn(), unsubscribe: vi.fn() }),
     getSystemMessage: vi.fn().mockReturnValue(''),
     getToolSchemas: vi.fn().mockReturnValue([]),
@@ -47,6 +58,7 @@ describe('InteractiveSession.getStatusSnapshot', () => {
       effort: 'high',
       context: { usedPercentage: 12, usedTokens: 1200, maxTokens: 10000, remainingPercentage: 88 },
       goal: null,
+      capabilities: CAPABILITIES,
       workspace: { name: 'tmp', path: '/tmp' },
     });
   });

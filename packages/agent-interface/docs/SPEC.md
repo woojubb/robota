@@ -273,6 +273,12 @@ Checkpoint surfaces consume a `branch_event` only after the transition is persis
 checkpoint creation, restoration, rollback, explicit branch fork, and branch switch. Resume-pointer
 hydration is not itself an event.
 
+#### Status snapshot
+
+The status snapshot carries what the session's provider lets the host do, so a client offers only
+what the session can honor instead of probing and being refused. The member is required and plain
+data: a snapshot without it is malformed, and no client reads its absence as a default.
+
 #### Session persistence
 
 The session record is the complete resumable-record source of truth, and its store port owns CRUD

@@ -1039,6 +1039,15 @@ class ScriptedSession extends EventEmitter {
       effort: 'auto',
       context: { usedPercentage: 12, usedTokens: 24000, maxTokens: 200000, remainingPercentage: 88 },
       goal: this.#goal,
+      capabilities: {
+        modelRequests: true,
+        requestOptions: true,
+        replyStreaming: true,
+        compaction: true,
+        reconfiguration: true,
+        parkedApprovals: true,
+        continuation: 'history',
+      },
       // Absent (never `false`) once set up, exactly like the real ISessionStatusSnapshot field.
       ...(this.#setupRequired ? { setupRequired: true } : {}),
       // The folder the title bar and document.title show; attached files'

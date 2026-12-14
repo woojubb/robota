@@ -14,6 +14,7 @@
  * owner and is tracked there, not duplicated in a transport package.
  */
 
+import { isExecutionCapabilities } from '@robota-sdk/agent-core';
 import {
   SESSION_CHANGE_REFUSAL_CODES,
   SESSION_DELETE_REFUSAL_CODES,
@@ -66,6 +67,10 @@ const isWireAgentDefinition = (v: unknown): boolean =>
   isRecord(v) && isString(v['name']) && isString(v['description']) && isString(v['definedIn']);
 const isWireAgentDefinitions = (v: unknown): boolean =>
   Array.isArray(v) && v.every(isWireAgentDefinition);
+
+/** A status snapshot is foreign-owned and checked shallowly, except `capabilities`: a client reads it without a fallback. */
+const isStatusSnapshot = (v: unknown): boolean =>
+  isRecord(v) && isExecutionCapabilities(v['capabilities']);
 
 type TFieldCheck = (value: unknown) => boolean;
 type TVariantShape = Readonly<Record<string, TFieldCheck>>;
@@ -346,7 +351,7 @@ export const SERVER_MESSAGE_SHAPES: Readonly<Record<TServerMessage['type'], TVar
   },
   turn_source: { source: oneOf(Object.keys(TURN_SOURCES)) },
   commands: { commands: isRecordArray, skills: isRecordArray },
-  session_status: { status: isRecord },
+  session_status: { status: isStatusSnapshot },
   surface_role: { role: oneOf(['drive', 'observe']) },
   model_list: {
     requestId: isNonEmptyString,

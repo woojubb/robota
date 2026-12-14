@@ -136,6 +136,16 @@ export function createTestInteractiveSession(
       effort: 'auto',
       context: { ...EMPTY_CONTEXT_STATE },
       goal: null,
+      // A chat provider: every capability, continuing from the saved messages.
+      capabilities: {
+        modelRequests: true,
+        requestOptions: true,
+        replyStreaming: true,
+        compaction: true,
+        reconfiguration: true,
+        parkedApprovals: true,
+        continuation: 'history',
+      },
       workspace: { name: 'workspace', path: '/workspace' },
     }),
     // No configured profiles by default — a case that cares builds its own groups.

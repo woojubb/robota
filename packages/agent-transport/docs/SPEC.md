@@ -18,6 +18,9 @@ subpaths so that importing one never loads another.
 - **Transport admission: none.** This package defines and evaluates admission data but
   binds no listener itself — it is a substrate for admission decisions, not an admission point.
 - Runtime message and frame decoders return explicit result unions rather than throwing.
+- A status frame carries the session's execution capabilities and the decoder refuses one without
+  them, or with them malformed, because a client reads them without a fallback: a daemon that cannot
+  say what its provider offers cannot be attached to.
 - Admission, access-token and handoff integrity helpers return their declared result contracts.
   The resource-server gate every token-admitted HTTP carrier shares lives here, so the carriers
   cannot drift apart: names are checked against the public URL, refusals carry an empty body and only
