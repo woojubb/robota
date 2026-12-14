@@ -312,6 +312,8 @@ export interface ISessionStatusSnapshot {
 export interface IModelCatalogEntry {
   readonly id: string;
   readonly label: string;
+  /** Absent means a plain, current model; a picker shows the tag next to the label. */
+  readonly lifecycle?: 'preview' | 'deprecated';
 }
 
 /**

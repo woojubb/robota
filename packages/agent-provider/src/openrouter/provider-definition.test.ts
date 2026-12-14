@@ -11,8 +11,7 @@ it('has OpenRouter defaults without native OpenAI catalog, pricing, or model res
     model: 'anthropic/claude-sonnet-4.6',
     apiKey: '$ENV:OPENROUTER_API_KEY',
   });
-  expect(definition.modelCatalog?.entries).toBeUndefined();
-  expect(definition.modelCatalog?.sourceUrl).toContain('openrouter.ai');
+  expect(definition.modelCatalog).toBeUndefined();
   expect(() =>
     definition.createProvider({ name: 'openrouter', model: 'anthropic/claude-sonnet-4.6' }),
   ).toThrow('Provider openrouter requires apiKey');

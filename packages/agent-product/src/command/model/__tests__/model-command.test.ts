@@ -21,13 +21,10 @@ const DEFINITIONS: readonly IProviderDefinition[] = [
   {
     type: 'anthropic',
     displayName: 'Anthropic',
-    modelCatalog: {
-      status: 'live',
-      entries: [
-        { id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6' },
-        { id: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5' },
-      ],
-    },
+    modelCatalog: [
+      { id: 'claude-sonnet-4-6', displayName: 'Claude Sonnet 4.6' },
+      { id: 'claude-haiku-4-5', displayName: 'Claude Haiku 4.5', lifecycle: 'deprecated' },
+    ],
     createProvider: () => {
       throw new Error('not used');
     },
@@ -35,7 +32,6 @@ const DEFINITIONS: readonly IProviderDefinition[] = [
   {
     type: 'openai',
     displayName: 'OpenAI',
-    modelCatalog: { status: 'unavailable' },
     createProvider: () => {
       throw new Error('not used');
     },
@@ -240,24 +236,23 @@ describe('/model', () => {
     expect(result.success).toBe(true);
     expect(result.message).toContain('Anthropic (anthropic)');
     expect(result.message).toContain('* Claude Sonnet 4.6');
+    expect(result.message).toContain('- Claude Haiku 4.5 (deprecated)');
     expect(result.message).toContain('OpenAI (my-openai)');
   });
 
   it('drives the inline picker and applies the chosen model when a renderer is attached', async () => {
     const applyModelOptions = vi.fn().mockResolvedValue(undefined);
     const writeTargetSettings = vi.fn();
+    const ask = vi.fn(async () => ({ type: 'answer' as const, values: ['claude-haiku-4-5'] }));
     const host = createTestCommandHost({
       session: { applyModelOptions, getModelId: () => 'claude-sonnet-4-6' },
-      overrides: {
-        getUserInteraction: () => ({
-          ask: async () => ({ type: 'answer', values: ['claude-haiku-4-5'] }),
-        }),
-      },
+      overrides: { getUserInteraction: () => ({ ask }) },
     });
     const options = buildOptions({ writeTargetSettings });
 
     const result = await executeModelCommand(host, '', options);
 
+    expect(JSON.stringify(ask.mock.calls[0])).toContain('Anthropic: Claude Haiku 4.5 (deprecated)');
     expect(result).toEqual({ message: 'Model: Claude Haiku 4.5', success: true });
   });
 

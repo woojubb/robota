@@ -51,17 +51,17 @@ describe('OpenAI model rows', () => {
     }
   });
 
-  it('offers only rows with a declared context window, once each, and never a shut-down row', () => {
+  it('lists rows with a declared context window, once each, a shut-down row tagged unavailable', () => {
     const ids = OPENAI_TABLES.catalog.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const entry of OPENAI_TABLES.catalog) {
-      expect(entry.contextWindow).toBeGreaterThan(0);
+      expect(OPENAI_TABLES.limits?.models[entry.id]?.contextWindow).toBeGreaterThan(0);
       expect(OPENAI_MODELS.snapshots?.[entry.id]).toBeUndefined();
     }
-    expect(ids).not.toContain('o3');
+    expect(OPENAI_TABLES.catalog.find((entry) => entry.id === 'o3')?.lifecycle).toBe('unavailable');
   });
 
   it('still discovers models live instead of offering a catalog', () => {
-    expect(createOpenAIProviderDefinition().modelCatalog?.status).toBe('unavailable');
+    expect(createOpenAIProviderDefinition().modelCatalog).toBeUndefined();
   });
 });

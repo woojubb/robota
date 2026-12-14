@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  IProviderDefinition,
-  IProviderModelCatalogEntry,
-  TProviderModelCapability,
-} from '../provider-definition';
+import type { IProviderDefinition, TProviderModelCapability } from '../provider-definition';
 import {
   findProviderDefinition,
   formatSupportedProviderTypes,
@@ -100,14 +96,5 @@ describe('the tool_search capability member', () => {
   it('is assignable to TProviderModelCapability', () => {
     const capability: TProviderModelCapability = 'tool_search';
     expect(capability).toBe('tool_search');
-  });
-
-  it('sits beside the other capabilities in a catalog entry, not in a parallel structure', () => {
-    const entry: IProviderModelCatalogEntry = {
-      id: 'test-model',
-      displayName: 'Test Model',
-      capabilities: ['tools', 'streaming', 'tool_search'],
-    };
-    expect(entry.capabilities).toContain('tool_search');
   });
 });

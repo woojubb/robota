@@ -62,7 +62,7 @@ describe('createGeminiProviderDefinition', () => {
   it('lists the current Pro preview and resolves its documented medium effort', () => {
     const catalog = createGeminiProviderDefinition().modelCatalog;
 
-    expect(catalog?.entries?.map((entry) => entry.id)).toEqual([
+    expect(catalog?.map((entry) => entry.id)).toEqual([
       DEFAULT_GEMINI_PROVIDER_MODEL,
       'gemini-3.1-pro-preview',
     ]);

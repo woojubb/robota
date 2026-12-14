@@ -28,11 +28,6 @@ export function createGroqProviderDefinition(): IProviderDefinition {
       baseURL: DEFAULT_GROQ_PROVIDER_BASE_URL,
     },
     requiresApiKey: true,
-    modelCatalog: {
-      status: 'unavailable',
-      sourceUrl: 'https://console.groq.com/docs/models',
-      message: 'Discover available Groq model IDs live from GET /openai/v1/models.',
-    },
     setupHelpLinks: [{ kind: 'api-key', label: 'Groq API keys', url: GROQ_API_KEYS_URL }],
     setupSteps: [
       {

@@ -44,7 +44,7 @@ function fixture() {
       {
         type: 'fixture',
         requiresApiKey: true,
-        modelCatalog: { status: 'live', entries: [{ id: 'router-model', displayName: 'Router' }] },
+        modelCatalog: [{ id: 'router-model', displayName: 'Router' }],
         createProvider: () => {
           throw new Error('not used');
         },
