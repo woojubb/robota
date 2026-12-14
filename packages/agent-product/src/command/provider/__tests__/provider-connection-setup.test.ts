@@ -493,6 +493,35 @@ describe('service connection setup', () => {
     );
   });
 
+  it('offers only environment entry for a definition that holds its credential by reference', async () => {
+    const { options, connect, read } = fixture();
+    const held: IProviderDefinition = {
+      ...definition,
+      credentialRequirement: { anyOf: ['apiKey'], held: 'reference' },
+    };
+    const { context, requests } = scriptedContext([
+      { type: 'answer', values: ['api-key'] },
+      { type: 'answer', values: [], text: 'synthetic-disallowed-literal' },
+      { type: 'answer', values: ['api-key'] },
+      { type: 'answer', values: [], text: '$ENV:ROUTER_KEY' },
+      { type: 'answer', values: [], text: '' },
+    ]);
+
+    const result = await executeProviderCommand(context, 'add openrouter', {
+      ...options,
+      providerDefinitions: [held],
+    });
+
+    expect(result.success).toBe(true);
+    expect(requests[0]?.options?.map((option) => option.value)).toEqual(['api-key']);
+    expect(requests[2]?.description).toContain('environment reference');
+    expect(connect).not.toHaveBeenCalled();
+    expect(read().providers?.openrouter?.apiKey).toBe('$ENV:ROUTER_KEY');
+    expect(JSON.stringify([requests, read(), result])).not.toContain(
+      'synthetic-disallowed-literal',
+    );
+  });
+
   it('withdraws model selection when the host connection deadline expires', async () => {
     const { options, connect, read } = fixture();
     const hostController = new AbortController();

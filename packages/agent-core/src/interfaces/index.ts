@@ -184,6 +184,7 @@ export {
   findProviderDefinition,
   formatSupportedProviderTypes,
   getProviderCredentialRequirement,
+  credentialMustBeReference,
 } from './provider-definition';
 
 // What a model can do, declared by the package that ships the adapter.

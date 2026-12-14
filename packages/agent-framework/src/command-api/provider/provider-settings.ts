@@ -1,4 +1,5 @@
 import {
+  credentialMustBeReference,
   findProviderDefinition,
   formatSupportedProviderTypes,
   getProviderCredentialRequirement,
@@ -10,6 +11,7 @@ import {
   resolveEnvReference,
 } from '@robota-sdk/agent-core';
 
+import { isApiKeyPlaintext } from '../org-policy/org-policy-format.js';
 import { resolveProviderEnvironment } from './provider-environment.js';
 
 import type { TProviderEnvironment } from './provider-environment.js';
@@ -159,6 +161,7 @@ export function validateProviderProfile(
   if (!profile.model) {
     throw new Error(`Provider profile "${profileName}" is missing model`);
   }
+  assertCredentialHeldAsReference(profile.type, profile.apiKey, definitions);
   if (
     definition?.requiresApiKey === false &&
     profile.apiKey !== undefined &&
@@ -211,6 +214,9 @@ export function buildProviderProfile(
     throw new Error('Provider setup has conflicting credential origins');
   }
   const defaults = getProviderDefaults(input.type, options.providerDefinitions ?? []);
+  if (input.apiKeyEnv === undefined) {
+    assertCredentialHeldAsReference(input.type, input.apiKey, options.providerDefinitions ?? []);
+  }
   if (input.apiKey !== undefined && input.apiKeyEnv === undefined) {
     // eslint-disable-next-line no-console -- security warning surfaced to CLI user at setup time; no logger injected in this pure-function context
     console.warn(
@@ -258,6 +264,22 @@ export function mergeProviderPatch(
   return patch.currentProvider
     ? setCurrentProvider(withProfile, patch.currentProvider)
     : withProfile;
+}
+
+/** A profile for a definition that holds its credential by reference never carries the secret text. */
+function assertCredentialHeldAsReference(
+  type: string,
+  apiKey: string | undefined,
+  providerDefinitions: readonly TProviderDefinition[],
+): void {
+  if (
+    isApiKeyPlaintext(apiKey) &&
+    credentialMustBeReference(findProviderDefinition(providerDefinitions, type))
+  ) {
+    throw new Error(
+      `Provider ${type} requires a credential reference ($ENV:VARIABLE_NAME or a host credential reference), not the secret itself`,
+    );
+  }
 }
 
 function getProviderDefaults(

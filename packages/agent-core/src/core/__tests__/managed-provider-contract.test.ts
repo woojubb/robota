@@ -226,7 +226,10 @@ describe('provider execution contract', () => {
       { type: 'first', createProvider: () => ({ ...step, first: true }) },
       { type: 'second', createProvider: () => ({ ...step, second: true }) },
     ];
-    const mixed = [...heterogeneous, { type: 'managed', createProvider: () => managed }];
+    const mixed = [
+      ...heterogeneous,
+      { type: 'managed', executionKind: 'managed-run' as const, createProvider: () => managed },
+    ];
     const legacyResult: IAIProvider = createProviderFromConfig(
       { name: 'first', model: 'm' },
       heterogeneous,
@@ -246,7 +249,7 @@ describe('provider execution contract', () => {
   it('registers a managed provider but refuses the turn before provider or tool effects', async () => {
     const { provider, runs, close } = managedProvider();
     const fromDefinition = createProviderFromConfig({ name: provider.name, model: 'test-model' }, [
-      { type: provider.name, createProvider: () => provider },
+      { type: provider.name, executionKind: 'managed-run', createProvider: () => provider },
     ]);
     expect(fromDefinition).toBe(provider);
     const execute = vi.fn(async () => 'tool result');

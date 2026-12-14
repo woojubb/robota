@@ -98,6 +98,23 @@ describe('provider setup flow', () => {
     );
   });
 
+  it('re-asks the key step for an environment reference when the definition holds credentials by reference', () => {
+    const held: readonly IProviderDefinition[] = [
+      {
+        type: 'held',
+        setupSteps: [{ key: 'apiKey', title: 'Key', masked: true, required: true }],
+        credentialRequirement: { anyOf: ['apiKey'], held: 'reference' },
+        createProvider: () => {
+          throw new Error('not used');
+        },
+      },
+    ];
+    const state = createProviderSetupFlow('held', held);
+    expect(state.referenceOnly).toBe(true);
+    expect(submitProviderSetupValue(state, 'plaintext-secret').status).toBe('error');
+    expect(submitProviderSetupValue(state, '$ENV:HELD_KEY').status).toBe('complete');
+  });
+
   it('builds OpenAI setup input from model and default API key submissions', () => {
     let state = createProviderSetupFlow('openai', providerDefinitions);
     expect(state.setupHelpLinks).toEqual([
