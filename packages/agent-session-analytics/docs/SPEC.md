@@ -28,12 +28,15 @@ lifecycle/persistence (`agent-session`) and from any CLI shell.
   call totals to turn totals. Provider-reported charges stay billed, while
   list-price estimates, unknown costs, and unknown token splits stay distinguishable, and a total that left a part unpriced says how many. Network delivery belongs to the CLI, never to this
   pure package.
-- A request a session made beside its turns (a title, advice, a permission verdict, a compaction) is
-  recorded in the one record shape every call has: an observation naming the route that answered, with a
-  tool source, and its usage summary. It adds tokens and cost to the report and the usage snapshot by
-  provider and model, and is never a turn and has no prompt root; no source gets a reading of its own.
-- Explicit prompt-root trace projection reads only canonical observations carrying a complete, valid
-  root identity, cannot infer roots from legacy summaries or tool events, and excludes duplicate or
+- Usage is read from one stored record, the usage observation, through one decoder that nothing
+  bypasses; a stored entry that does not decode, or is in a shape the session no longer writes, is
+  counted as invalid and adds nothing. A turn, a request a session made beside its turns (a title,
+  advice, a permission verdict, a compaction) and a child run are each one observation, named by its
+  source. A side request adds tokens and cost to the report and the usage snapshot under its own
+  source and by provider and model, and is never a turn and has no prompt root; the session timeline
+  is bounded by a turn's observations only.
+- Explicit prompt-root trace projection reads only the observations of turns that carry a complete,
+  valid root identity, cannot infer roots from other records or tool events, and excludes duplicate or
   contradictory roots instead of choosing one. Child spans are included only when their IDs and
   times validate against an accepted root; malformed, orphaned, or duplicate children are counted
   rather than inferred or repaired. Invalid optional usage does not erase a valid lifecycle span.
@@ -55,5 +58,5 @@ lifecycle/persistence (`agent-session`) and from any CLI shell.
 
 This package stays a leaf analysis library and must not be re-absorbed into assembly-layer runtime
 dependencies for convenience helpers. `agent-framework` does not carry it as a runtime dependency;
-runtime consumers (e.g. `agent-cli`) compose its functions themselves over a neutral session-log
-accessor.
+runtime consumers (e.g. `agent-cli`, and `agent-product` for `/cost`) compose its functions
+themselves over a neutral session-log accessor.

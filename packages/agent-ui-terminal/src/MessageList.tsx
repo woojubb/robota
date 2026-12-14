@@ -256,8 +256,8 @@ function EventEntry({ entry }: { entry: IHistoryEntry }): React.ReactElement {
       : typeof eventData?.content === 'string'
         ? eventData.content
         : undefined;
-  // An event without a message is a record kept for persistence or telemetry (a provider-call trace,
-  // a usage observation), not a notice; printing its type name only adds noise to the transcript.
+  // An event without a message is a record kept for persistence or telemetry (a provider-call
+  // trace), not a notice; printing its type name only adds noise to the transcript.
   if (text === undefined) return <></>;
   const eventMessage = sanitizeTerminalText(text);
 
@@ -284,7 +284,7 @@ export function EntryItem({ entry }: { entry: IHistoryEntry }): React.ReactEleme
     return <ToolSummaryEntry entry={entry} />;
   }
 
-  if (entry.type === 'usage-summary') {
+  if (entry.type === 'usage-observation') {
     return <UsageSummaryEntry entry={entry} />;
   }
 

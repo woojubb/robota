@@ -18,6 +18,7 @@ export { formatSingleSession, formatAggregateReport, formatUsageReport } from '.
 
 // Source-attributed token-usage analysis.
 export { summarizeUsageBySource } from './usage.js';
+export { decodeUsageObservation, decodeProviderCallTrace } from './usage-decode.js';
 export { summarizePersonalUsage } from './personal-usage.js';
 export { createOtlpUsageSnapshot } from './otlp-usage-snapshot.js';
 export { createOtlpPromptRootTraces } from './otlp-prompt-root-traces.js';

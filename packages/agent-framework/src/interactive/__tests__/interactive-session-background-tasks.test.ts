@@ -406,12 +406,12 @@ describe('InteractiveSession background task integration', () => {
     const created = await manager.spawn(createAgentRequest('Find files'));
     await manager.wait(created.id);
 
-    // The completed task's usage is appended to the parent log as a source-attributed
-    // usage-summary, so the usage report attributes those tokens to the task (not the main thread).
+    // The completed task's usage is appended to the parent log as one usage observation naming it,
+    // so the usage report attributes those tokens to the task (not the main thread).
     const history = interactiveSession.getFullHistory();
     const backgroundUsage = history.find(
       (entry) =>
-        entry.type === 'usage-summary' &&
+        entry.type === 'usage-observation' &&
         (entry.data as { source?: { scope?: string } } | undefined)?.source?.scope === 'background',
     );
     expect(backgroundUsage).toBeDefined();

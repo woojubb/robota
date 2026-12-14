@@ -73,7 +73,7 @@ export — there is no vocabulary or discriminators at runtime.
 **This subpath declares the SHAPE of a measurement. It measures nothing and decides no policy** — not
 what counts as a turn, not how cost is derived, not what a report should contain.
 
-A canonical usage observation may also carry an optional prompt-execution root identity, describing
+A usage observation is the only stored usage record: a turn, a `side` call and a child run are each one, and a side call is never a turn. It may also carry an optional prompt-execution root identity, describing
 only the prompt call through its first terminal callback, not final turn settlement — that
 first-callback outcome may later differ from the observation's turn outcome. Related child-span
 entries (provider-call, tool-body) carry the same root linkage and timing. A provider-call child may
@@ -91,7 +91,7 @@ The provider-call child's request-ID field is live-projection-only: it is never 
 provider-call trace and never becomes a metric, and no reply or committed message carries it (it reaches live traces and logs from the
 provider-call observation alone). None of
 these entries represents final turn settlement, a cost total, detached-work completion, or collector
-receipt. Older observations without the root identity remain valid. Opt-in prompt, response and tool
+receipt. An observation without the root identity is valid: a call the session made beside its turns, or a child run, has no prompt root. Opt-in prompt, response and tool
 text never joins that projection: it has its own content batch, linked only by the prompt's trace
 and root span IDs (and a tool item by its call's tool span when the trace kept one), so a consumer
 that never asks for content never holds any.

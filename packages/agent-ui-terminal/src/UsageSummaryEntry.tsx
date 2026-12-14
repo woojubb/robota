@@ -6,22 +6,33 @@ import { Text } from './SafeText.js';
 import { usePalette } from './theme/index.js';
 
 import type { IHistoryEntry } from '@robota-sdk/agent-core';
-import type { IUsageSnapshot, TUsageCost } from '@robota-sdk/agent-interface/analytics';
+import type {
+  IUsageObservation,
+  IUsageSnapshot,
+  TUsageCost,
+} from '@robota-sdk/agent-interface/analytics';
 
 const TOKEN_COMPACT_THRESHOLD = 1000;
 
+/**
+ * The usage line of one usage observation: a turn's, or a child run's. A call the session made
+ * beside its turns (a title, advice) is part of the turn's spend and has no line of its own.
+ */
 export default function UsageSummaryEntry({ entry }: { entry: IHistoryEntry }): React.ReactElement {
   const palette = usePalette();
-  const usage = entry.data as IUsageSnapshot | undefined;
-  if (!usage) return <></>;
+  const observation = entry.data as Partial<IUsageObservation> | undefined;
+  const usage = observation?.usage;
+  if (!usage || observation?.source?.scope === 'side') return <></>;
   const prompt = usage.promptTokens !== undefined ? formatUsageTokenCount(usage.promptTokens) : '?';
   const completion =
     usage.completionTokens !== undefined ? formatUsageTokenCount(usage.completionTokens) : '?';
   const total = formatUsageTokenCount(usage.totalTokens);
-  // Usage another unit spent (the advisor, a background task) is named, and has no context window
-  // of the main thread to report.
+  // Usage another unit spent (a background task) is named, and has no context window of the main
+  // thread to report.
   const source =
-    usage.source !== undefined && usage.source.scope !== 'main' ? usage.source : undefined;
+    observation.source !== undefined && observation.source.scope !== 'main'
+      ? observation.source
+      : undefined;
   const sourceLabel = source ? (source.label ?? source.id ?? source.scope) : undefined;
   const context = source ? '' : ` · Context ${formatContext(usage)}`;
   const costLabel = formatCostStatus(readCostTotal(usage.cost));

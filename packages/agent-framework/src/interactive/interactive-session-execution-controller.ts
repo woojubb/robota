@@ -146,6 +146,20 @@ export class SessionExecutionController {
     return this.executionClaim.active;
   }
 
+  /** The turn running now, until its usage observation is written; side calls inside it name it. */
+  private runningTurnId: string | undefined;
+  /** Records of units that ran inside the running turn, appended with the turn's trailing records. */
+  private readonly turnTrailingRecords: IHistoryEntry[] = [];
+
+  get currentTurnId(): string | undefined {
+    return this.runningTurnId;
+  }
+
+  /** A side call inside a turn joins that turn's trailing records; any other is appended as it settles. */
+  deferToRunningTurn(records: readonly IHistoryEntry[]): void {
+    this.turnTrailingRecords.push(...records);
+  }
+
   /**
    * The same tool-name -> `/command` projection `applyToolStart` reads live, exposed so the
    * history-replay projector can classify a STORED call's `commandName`/`internal` identically — the
@@ -391,6 +405,7 @@ export class SessionExecutionController {
     // Capture the ACTIVE turn's driver so event/prompt emitters can attribute to it.
     this.activeDriverId = turnOptions.driverId ?? null;
     this.activePeerTurn = turnOptions.turnSource === 'peer' ? turnOptions.peer : undefined;
+    this.runningTurnId = turnId;
     this.completedToolExecutions = [];
     // Stash the completed turn's result so post-turn capture can run in the `finally`
     // BEFORE persistSession() (awaiting inside `onComplete` would not order there — it is not awaited).
@@ -719,6 +734,11 @@ export class SessionExecutionController {
       });
       for (const entry of providerCallEntries) this.histTracker.getHistory().push(entry);
       for (const entry of toolBodyEntries) this.histTracker.getHistory().push(entry);
+      // Units that ran inside this turn close it; one settling after this is recorded as it settles.
+      this.runningTurnId = undefined;
+      for (const entry of this.turnTrailingRecords.splice(0)) {
+        this.histTracker.getHistory().push(entry);
+      }
       recordUsageObservation(this.histTracker.getHistory(), this.callbacks.getSessionOrThrow(), {
         turnId,
         outcome: turnOutcome,

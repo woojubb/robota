@@ -1,22 +1,10 @@
-import { foldCosts, readCostTotal } from '@robota-sdk/agent-core';
+import { foldCosts } from '@robota-sdk/agent-core';
 
 import type { TUsageCost } from '@robota-sdk/agent-interface/analytics';
 
 const MICRO_USD_PER_USD = 1_000_000;
 const COST_DECIMAL_PLACES = 4;
 const SMALLEST_SHOWN_USD = 0.0001;
-
-/**
- * A stored cost as one part of a larger total. The value is read through core's reader, so a
- * malformed cost is unknown; an unknown cost that does not say how many parts it left out is one
- * part, so the total that folds it never reads as complete.
- */
-export function costPart(value: unknown): TUsageCost {
-  const cost = readCostTotal(value);
-  return cost.status === 'unknown' && cost.unpriced === undefined
-    ? { status: 'unknown', unpriced: 1 }
-    : cost;
-}
 
 /** The total of stored costs: the sum of the priced parts, with how many parts were unpriced. */
 export function sumCosts(parts: readonly TUsageCost[]): TUsageCost {

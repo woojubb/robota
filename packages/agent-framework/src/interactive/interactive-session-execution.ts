@@ -21,7 +21,6 @@ import type { IPromptFileReferenceRecord } from '../context/prompt-file-referenc
 import type {
   IContextWindowState,
   IModelFallbackNotice,
-  ITokenUsage,
   TProviderCallObservation,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
@@ -31,10 +30,7 @@ import type {
   IEventService,
   TEventListener,
 } from '@robota-sdk/agent-core';
-import type {
-  IUsageSource,
-  ISpanEntry,
-} from '@robota-sdk/agent-interface/analytics';
+import type { ISpanEntry } from '@robota-sdk/agent-interface/analytics';
 import type { ILivePromptQueueSummary } from '@robota-sdk/agent-interface/analytics';
 import { LiveQueueSummary } from './interactive-session-queue-summary.js';
 
@@ -123,42 +119,9 @@ export function buildInterruptedResult(
   };
 }
 
-export function createUsageSummaryEntry(usage: IUsageSnapshot): IHistoryEntry<IUsageSnapshot> {
-  return {
-    id: `usage_${randomId()}`,
-    timestamp: new Date(),
-    category: 'event',
-    type: 'usage-summary',
-    data: usage,
-  };
-}
-
-/**
- * Build a usage-summary entry attributed to a non-main source (a subagent /
- * background task) so the parent session log can report token usage per source. Context fields are
- * not meaningful for a child run and are left at 0; the usage reducer only reads the token totals.
- * Cost is NOT derived here (no model id is in scope for the child run), so it is unknown and counts
- * as one unpriced part (the `kind: 'exact'` still reflects exact TOKENS).
- */
-export function createSourceUsageSummaryEntry(
-  totals: ITokenUsage,
-  source: IUsageSource,
-): IHistoryEntry<IUsageSnapshot> {
-  return createUsageSummaryEntry({
-    kind: 'exact',
-    scope: 'turn',
-    totalTokens: totals.totalTokens,
-    promptTokens: totals.promptTokens,
-    completionTokens: totals.completionTokens,
-    contextUsedTokens: 0,
-    cost: { status: 'unknown', unpriced: 1 },
-    source,
-  });
-}
-
 /**
  * Build a per-operation span entry from the `agent-core` span-completion
- * event (`ISpanCompletionEventData`), mirroring `createUsageSummaryEntry`. This is the ONLY place the
+ * event (`ISpanCompletionEventData`). This is the ONLY place the
  * event's joined `spanId + durationMs + op` becomes a record-side `IHistoryEntry<ISpanEntry>` — so
  * `agent-core` surfaces raw timing while `agent-framework` (which already depends on transport) owns
  * the record projection. No `agent-core → agent-interface/transport` edge; no `agent-plugin` edge.
@@ -217,7 +180,7 @@ export interface IToolPermissionDecisionObservation {
 /**
  * Subscribe to a session's event bus and project each `SPAN_EVENTS.COMPLETED`
  * event into a record span entry (via {@link createSpanEntry}). The interactive turn drains the
- * collected entries onto `history` at the turn boundary — BEFORE the turn's `usage-summary` entry —
+ * collected entries onto `history` at the turn boundary — BEFORE the turn's usage observation —
  * so the read-model groups them under the owning turn. Tools publish raw (unbound) local event names,
  * so we match `SPAN_EVENTS.COMPLETED` directly.
  */

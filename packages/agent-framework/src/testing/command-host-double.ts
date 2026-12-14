@@ -151,7 +151,6 @@ export function createTestSessionRuntime(
     },
     getAutoCompactThreshold: () => false,
     setAutoCompactThreshold: () => {},
-    getSessionTokenUsage: () => undefined,
     getModelId: () => undefined,
     // A chat provider: every capability, continuing from the saved messages.
     getExecutionCapabilities: () => ({
@@ -201,6 +200,7 @@ export function createTestCommandHost(
   // member this file does not answer — which is the entire property the 21 hand-rolled partials lack.
   const base: ICommandHostContext = {
     getSession: () => sessionRuntime,
+    getFullHistory: () => [],
     // "no log was validated" — an empty, valid report, matching every other default here.
     validateCurrentSessionReplayLog: () => ({
       logFile: `${cwd}/session.jsonl`,
@@ -213,7 +213,6 @@ export function createTestCommandHost(
     // "nothing was pending" — matches a host that keeps no journal.
     abandonUnresolvedExecutions: async () => ({ executionIds: [], message: '' }),
     switchProvider: async () => {},
-    getSessionUsage: () => [],
     // "this host wrote a copy" — a stable id and the default fork name, nothing on disk.
     forkSession: (input) =>
       Promise.resolve({

@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ArtifactLockedError } from '@robota-sdk/agent-core';
-import type {
-  ICommandHostContext,
-  ICommandSessionRuntime,
-  ISessionUsageRecord,
-} from '@robota-sdk/agent-framework';
+import type { IHistoryEntry } from '@robota-sdk/agent-core';
+import type { ICommandHostContext, ICommandSessionRuntime } from '@robota-sdk/agent-framework';
+import type { IUsageSource, TUsageCost } from '@robota-sdk/agent-interface/analytics';
 import { InteractiveSession, SystemCommandExecutor } from '@robota-sdk/agent-framework';
+import { formatUsageReport, summarizeUsageBySource } from '@robota-sdk/agent-session-analytics';
 import { createSessionCommandModule } from '../session-command-module.js';
 import {
   createTestCommandHost,
@@ -434,25 +433,60 @@ describe('createSessionCommandModule', () => {
     expect(result?.message).toContain('not yet available');
   });
 
-  function costContext(records: readonly ISessionUsageRecord[], modelId = 'main-model') {
-    const runtime = { ...createRuntime(), getModelId: () => modelId };
-    return { ...createCommandContext(), getSession: () => runtime, getSessionUsage: () => records };
+  /** One recorded unit of usage, as the session writes it: an observation naming its source. */
+  interface IRecord {
+    readonly promptTokens: number;
+    readonly completionTokens: number;
+    readonly cost: TUsageCost;
+    readonly source?: IUsageSource;
   }
 
-  async function cost(records: readonly ISessionUsageRecord[], modelId?: string) {
+  let recorded = 0;
+  function historyOf(records: readonly IRecord[]): IHistoryEntry[] {
+    return records.map((record) => {
+      recorded += 1;
+      return {
+        id: `usage-observation_${recorded}`,
+        timestamp: new Date(1_700_000_000_000 + recorded),
+        category: 'event' as const,
+        type: 'usage-observation',
+        data: {
+          usageObservationId: `unit_${recorded}`,
+          outcome: 'success',
+          source: record.source ?? { scope: 'main', label: 'main thread' },
+          usage: {
+            kind: 'exact',
+            scope: 'turn',
+            totalTokens: record.promptTokens + record.completionTokens,
+            promptTokens: record.promptTokens,
+            completionTokens: record.completionTokens,
+            contextUsedTokens: 0,
+            cost: record.cost,
+          },
+        },
+      } as IHistoryEntry;
+    });
+  }
+
+  function costContext(records: readonly IRecord[]) {
+    const history = historyOf(records);
+    return { ...createCommandContext(), getFullHistory: () => history };
+  }
+
+  async function cost(records: readonly IRecord[]) {
     const executor = new SystemCommandExecutor([
       ...(createSessionCommandModule().systemCommands ?? []),
     ]);
-    return executor.execute('cost', costContext(records, modelId), '');
+    return executor.execute('cost', costContext(records), '');
   }
 
   const unpriced = { status: 'unknown', unpriced: 1 } as const;
 
-  const advisorRecord: ISessionUsageRecord = {
+  const advisorRecord: IRecord = {
     promptTokens: 5_000,
     completionTokens: 2_000,
     cost: { status: 'estimated', amountMicroUsd: 1_500_000 },
-    source: { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' },
+    source: { scope: 'side', id: 'advisor:big-model', label: 'Advisor (big-model)' },
   };
 
   it('shows token counts and the recorded cost when session has usage data', async () => {
@@ -467,17 +501,17 @@ describe('createSessionCommandModule', () => {
     expect(result?.success).toBe(true);
     expect(result?.message).toContain('45,000');
     expect(result?.message).toContain('12,000');
-    expect(result?.message).toContain('$');
+    expect(result?.message).toContain('Cost:     $0.5000 (estimated)');
+    expect(result?.message).not.toContain('By source');
     expect((result?.data as Record<string, unknown>)?.inputTokens).toBe(45_000);
     expect((result?.data as Record<string, unknown>)?.outputTokens).toBe(12_000);
     expect((result?.data as Record<string, unknown>)?.cost).toEqual({
       status: 'estimated',
       amountMicroUsd: 500_000,
     });
-    expect(result?.message).toContain('(estimated: main-model)');
   });
 
-  it('totals the recorded costs of main and advisor usage', async () => {
+  it('totals the recorded costs of main and advisor usage and lists each under its source', async () => {
     const result = await cost([
       {
         promptTokens: 40_000,
@@ -491,42 +525,57 @@ describe('createSessionCommandModule', () => {
     expect(data.inputTokens).toBe(45_000);
     expect(data.outputTokens).toBe(12_000);
     expect(data.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_750_000 });
-    expect(result?.message).toContain('mixed: main-model, Advisor (big-model)');
+    expect(result?.message).toContain('By source:');
+    expect(result?.message).toContain('main thread  50,000 tokens  $0.2500 (estimated)');
+    expect(result?.message).toContain('Advisor (big-model)  7,000 tokens  $1.5000 (estimated)');
+  });
+
+  it('gives /cost and the usage report the same totals, with a priced title call under its own source', async () => {
+    const title: IRecord = {
+      promptTokens: 12,
+      completionTokens: 4,
+      cost: { status: 'estimated', amountMicroUsd: 150 },
+      source: { scope: 'side', id: 'session-title', label: 'Session title' },
+    };
+    const records: IRecord[] = [
+      {
+        promptTokens: 1_000,
+        completionTokens: 200,
+        cost: { status: 'estimated', amountMicroUsd: 9_000 },
+      },
+      title,
+    ];
+    const result = await cost(records);
+    const report = summarizeUsageBySource({ id: 'session_1', history: historyOf(records) });
+    const data = result?.data as Record<string, unknown>;
+
+    expect(data.inputTokens).toBe(report.promptTokens);
+    expect(data.outputTokens).toBe(report.completionTokens);
+    expect(data.cost).toEqual(report.cost);
+    expect(report.bySource.map((source) => source.key)).toEqual(['main:', 'side:session-title']);
+    expect(result?.message).toContain('Session title  16 tokens  $0.0001 (estimated)');
+    expect(formatUsageReport(report)).toContain('Session title');
   });
 
   describe('usage recorded without a cost', () => {
-    it.each(['main-model', 'unpriced-model'])(
-      'counts the unpriced record, whatever model %s the session is on',
-      async (modelId) => {
-        const result = await cost(
-          [{ promptTokens: 40_000, completionTokens: 10_000, cost: unpriced }, advisorRecord],
-          modelId,
-        );
-        const data = result?.data as Record<string, unknown>;
-        expect(data.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_500_000, unpriced: 1 });
-        expect(result?.message).toContain('1 could not be priced');
-      },
-    );
+    it('counts the unpriced record in the total', async () => {
+      const result = await cost([
+        { promptTokens: 40_000, completionTokens: 10_000, cost: unpriced },
+        advisorRecord,
+      ]);
+      const data = result?.data as Record<string, unknown>;
+      expect(data.cost).toEqual({ status: 'estimated', amountMicroUsd: 1_500_000, unpriced: 1 });
+      expect(result?.message).toContain('Cost:     $1.5000 (estimated, 1 unpriced)');
+    });
   });
 
-  it('reports no cost when no usage carries one', async () => {
+  it('says the cost is unknown, and how many parts were left out, when nothing was priced', async () => {
     const result = await cost([{ promptTokens: 40_000, completionTokens: 10_000, cost: unpriced }]);
     const data = result?.data as Record<string, unknown>;
     expect(data.inputTokens).toBe(40_000);
-    expect(data.cost).toBeUndefined();
+    expect(data.cost).toEqual({ status: 'unknown', unpriced: 1 });
+    expect(result?.message).toContain('Cost unknown: 1 unpriced');
     expect(result?.message).not.toContain('Cost:');
-  });
-
-  it('keeps explicitly unknown turn costs out of the total', async () => {
-    const result = await cost([
-      { promptTokens: 40_000, completionTokens: 10_000, cost: unpriced },
-      advisorRecord,
-    ]);
-    expect(result?.data).toMatchObject({
-      inputTokens: 45_000,
-      outputTokens: 12_000,
-      cost: { status: 'estimated', amountMicroUsd: 1_500_000, unpriced: 1 },
-    });
   });
 
   it('says billed when every priced record was billed', async () => {
@@ -537,7 +586,7 @@ describe('createSessionCommandModule', () => {
         cost: { status: 'billed', amountMicroUsd: 2_000_000 },
       },
     ]);
-    expect(result?.message).toContain('(billed: main-model)');
+    expect(result?.message).toContain('$2.0000 (billed)');
   });
 
   it('refuses any argument to /cost, including the retired budget subcommand', async () => {

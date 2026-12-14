@@ -15,7 +15,7 @@ import { summarizeUsageBySource } from '../usage.js';
 import type { IHistoryEntry } from '@robota-sdk/agent-core';
 import type {
   ISpanEntry,
-  IUsageSnapshot,
+  IUsageObservation,
   IUsageSource,
 } from '@robota-sdk/agent-interface/analytics';
 
@@ -24,28 +24,32 @@ let seq = 0;
 function usageEntry(
   total: number,
   opts: { source?: IUsageSource; costUsd?: number } = {},
-): IHistoryEntry<IUsageSnapshot> {
+): IHistoryEntry<IUsageObservation> {
   seq += 1;
   const prompt = Math.round(total * 0.6);
   return {
     id: `usage-${seq}`,
     timestamp: new Date(1_700_000_000_000 + seq),
     category: 'event',
-    type: 'usage-summary',
+    type: 'usage-observation',
     data: {
-      kind: 'exact',
-      scope: 'turn',
-      totalTokens: total,
-      promptTokens: prompt,
-      completionTokens: total - prompt,
-      contextUsedTokens: total,
-      contextMaxTokens: 200_000,
-      contextUsedPercentage: 0,
-      cost:
-        opts.costUsd !== undefined
-          ? { status: 'estimated', amountMicroUsd: Math.round(opts.costUsd * 1_000_000) }
-          : { status: 'unknown', unpriced: 1 },
+      usageObservationId: `usage-${seq}`,
+      outcome: 'success',
       ...(opts.source ? { source: opts.source } : {}),
+      usage: {
+        kind: 'exact',
+        scope: 'turn',
+        totalTokens: total,
+        promptTokens: prompt,
+        completionTokens: total - prompt,
+        contextUsedTokens: total,
+        contextMaxTokens: 200_000,
+        contextUsedPercentage: 0,
+        cost:
+          opts.costUsd !== undefined
+            ? { status: 'estimated', amountMicroUsd: Math.round(opts.costUsd * 1_000_000) }
+            : { status: 'unknown', unpriced: 1 },
+      },
     },
   };
 }
@@ -91,7 +95,7 @@ describe('cost-by-source + span timeline', () => {
     expect(report.bySource[0]?.cost).toEqual(folded);
   });
 
-  it('groups sub-turn spans under their owning turn (the turn whose usage-summary follows them)', () => {
+  it('groups sub-turn spans under their owning turn (the turn whose observation follows them)', () => {
     const report = summarizeUsageBySource({
       id: 'sess-trace',
       history: [
@@ -100,7 +104,7 @@ describe('cost-by-source + span timeline', () => {
         usageEntry(100, { costUsd: 0.01 }), // turn 0 boundary → owns read+grep
         spanEntry('edit', 3),
         usageEntry(120, { costUsd: 0.012 }), // turn 1 boundary → owns edit
-        spanEntry('build', 40), // in-progress turn (no usage summary yet)
+        spanEntry('build', 40), // in-progress turn (no observation yet)
       ],
     });
 

@@ -29,7 +29,7 @@ describe('createSpanEntry projects the span-completion event', () => {
     expect(entry.data).toEqual({ spanId: 'span_abc123', op: 'search-web', durationMs: 42 });
   });
 
-  it('mints a unique entry id and stamps a timestamp (mirrors the usage-summary entry)', () => {
+  it('mints a unique entry id and stamps a timestamp', () => {
     const a = createSpanEntry(event);
     const b = createSpanEntry(event);
 

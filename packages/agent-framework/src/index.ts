@@ -306,7 +306,6 @@ export type {
   ICommandAdvisorAdapter,
   TAdvisorTargetResolver,
 } from './advisor/index.js';
-export type { ISessionUsageRecord } from './command-api/session/session-usage.js';
 export { EFFORT_LEVEL_LABELS, parseModelEffort, resolveModelEffort } from './effort/index.js';
 export type {
   IModelEffortInputs,

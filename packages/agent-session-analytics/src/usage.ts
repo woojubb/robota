@@ -1,16 +1,17 @@
 /**
  * Source-attributed token-usage analysis over a session record.
  *
- * The main session history records one `usage-summary` history entry per turn (an `IUsageSnapshot`,
- * created in agent-framework). This reducer aggregates those snapshots into a per-source breakdown —
- * answering "which part of the session burned the most tokens?" — so it can be reported to the user
- * and asserted by the testing framework (budget gates). Pure: no I/O, no process concerns.
+ * The session history records one `usage-observation` entry per priced unit: a turn, a call made
+ * beside the turns, a child run. This reducer aggregates those observations into a per-source
+ * breakdown — answering "which part of the session burned the most tokens?" — so it can be reported
+ * to the user and asserted by the testing framework (budget gates). Pure: no I/O, no process
+ * concerns.
  */
 
-import { costPart, sumCosts } from './usage-cost.js';
-import { usageSnapshot } from './personal-usage-decode.js';
+import { sumCosts } from './usage-cost.js';
+import { decodeUsageObservation, isTurnObservation } from './usage-decode.js';
 
-import type { IHistoryEntry, TUniversalValue } from '@robota-sdk/agent-core';
+import type { IHistoryEntry } from '@robota-sdk/agent-core';
 import type {
   ISpanEntry,
   IUsageSource,
@@ -32,8 +33,8 @@ export type {
   IUsageBySourceReport,
 } from '@robota-sdk/agent-interface/analytics';
 
-/** The `type` of the per-turn usage history entry (agent-framework `createUsageSummaryEntry`). */
-const USAGE_SUMMARY_ENTRY_TYPE = 'usage-summary';
+/** The `type` of the usage history entry (agent-framework `createUsageObservationEntry`). */
+const USAGE_OBSERVATION_ENTRY_TYPE = 'usage-observation';
 
 /** The `type` of the per-operation span history entry (agent-framework `createSpanEntry`). */
 const SPAN_ENTRY_TYPE = 'span';
@@ -41,7 +42,7 @@ const SPAN_ENTRY_TYPE = 'span';
 /** SSOT-derived projection the usage reducer reads. */
 export type TUsageAnalysisInput = Pick<IInteractiveSessionRecord, 'id' | 'history'>;
 
-/** The main thread is the implicit source when a usage snapshot carries none. */
+/** The main thread is the implicit source when an observation carries none. */
 const MAIN_THREAD_SOURCE: IUsageSource = { scope: 'main', label: 'main thread' };
 
 function sourceKey(source: IUsageSource): string {
@@ -70,22 +71,22 @@ function roundPercentage(part: number, whole: number): number {
 }
 
 /**
- * Aggregate a session's `usage-summary` entries into a per-source token+cost breakdown AND assemble
- * the per-operation span timeline.
+ * Aggregate a session's usage observations into a per-source token+cost breakdown AND assemble the
+ * per-operation span timeline.
  *
- * Token/cost: usage snapshots with no `source` are attributed to the main thread; sources are grouped
- * by `<scope>:<id>` and sorted by total tokens descending with the top consumer surfaced. A snapshot is
- * read through the one decoder, so a malformed cost is an unknown one; a source's and the session's
- * cost fold each turn's cost, so the total carries how many calls, and stored turns without a valid
- * cost, were unpriced.
+ * Token/cost: observations with no `source` are attributed to the main thread; sources are grouped
+ * by `<scope>:<id>` and sorted by total tokens descending with the top consumer surfaced. An
+ * observation is read through the one decoder, so a malformed cost is an unknown one and an entry
+ * that does not decode adds nothing; a source's and the session's cost fold each observation's
+ * cost, so the total carries how many calls, and stored units without a valid cost, were unpriced.
  *
- * Timeline: history is a chronological timeline where each turn ends with its `usage-summary` entry,
- * so the `span` entries that appear before a given usage-summary are the sub-turn spans of THAT turn.
+ * Timeline: history is a chronological timeline where each turn ends with its observation, so the
+ * `span` entries that appear before a given turn's observation are the sub-turn spans of THAT turn.
  * The reducer walks in order, buffering spans, and flushes the buffer as the turn's spans at each
- * usage-summary boundary — grouping sub-turn spans under their owning turn. Spans after the last
- * usage-summary (an in-progress turn) form a trailing timeline entry. Pure: no I/O, stays within the
- * declared `agent-core`, `agent-interface/analytics` and `agent-interface/session` dependencies
- * (NO `agent-plugin` read — enforcement lives elsewhere).
+ * turn observation — a call made beside the turns is not a boundary — grouping sub-turn spans under
+ * their owning turn. Spans after the last turn (an in-progress turn) form a trailing timeline
+ * entry. Pure: no I/O, stays within the declared `agent-core`, `agent-interface/analytics` and
+ * `agent-interface/session` dependencies (NO `agent-plugin` read — enforcement lives elsewhere).
  */
 export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySourceReport {
   const totalsByKey = new Map<string, IUsageSourceTotals>();
@@ -116,21 +117,29 @@ export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySour
       pendingSpans.push({ spanId: span.spanId, op: span.op, durationMs: span.durationMs });
       continue;
     }
-    if (entry.type !== USAGE_SUMMARY_ENTRY_TYPE) continue;
-    const snapshot = usageSnapshot(entry.data as TUniversalValue);
-    if (snapshot === undefined) continue;
-    const source = snapshot.source ?? MAIN_THREAD_SOURCE;
+    if (entry.type !== USAGE_OBSERVATION_ENTRY_TYPE) continue;
+    const observation = decodeUsageObservation(entry.data);
+    if (observation === undefined) continue;
+    const source = observation.source ?? MAIN_THREAD_SOURCE;
+    // The turn's observation is the timeline boundary: the buffered spans belong to THIS turn.
+    const settleTurn = (): void => {
+      if (isTurnObservation(observation)) flushTurn(source);
+    };
+    const snapshot = observation.usage;
+    if (snapshot === undefined) {
+      settleTurn();
+      continue;
+    }
     const key = sourceKey(source);
     const prompt = snapshot.promptTokens ?? 0;
     const completion = snapshot.completionTokens ?? 0;
     const total = snapshot.totalTokens;
-    const turnCost = costPart(snapshot.cost);
 
     sessionPrompt += prompt;
     sessionCompletion += completion;
     sessionTotal += total;
-    sessionCosts.push(turnCost);
-    costsByKey.set(key, [...(costsByKey.get(key) ?? []), turnCost]);
+    sessionCosts.push(snapshot.cost);
+    costsByKey.set(key, [...(costsByKey.get(key) ?? []), snapshot.cost]);
 
     const existing = totalsByKey.get(key);
     if (existing) {
@@ -151,9 +160,7 @@ export function summarizeUsageBySource(input: TUsageAnalysisInput): IUsageBySour
         cost: { status: 'unknown' },
       });
     }
-
-    // The usage-summary marks the turn boundary: the buffered spans belong to THIS turn.
-    flushTurn(source);
+    settleTurn();
   }
 
   // Spans of an in-progress turn (no usage summary yet) form a trailing timeline entry.

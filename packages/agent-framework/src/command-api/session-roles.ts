@@ -85,10 +85,9 @@ export interface ICommandSessionTools {
   addTools(tools: readonly IToolWithEventService[]): Promise<readonly string[]>;
 }
 
-/** Who this session is, and what it has spent. */
+/** Who this session is. */
 export interface ICommandSessionIdentity {
   getSessionId(): string;
-  getSessionTokenUsage(): { inputTokens: number; outputTokens: number } | undefined;
   getModelId(): string | undefined;
   /** What the session's provider lets the host do; a command reads it before it persists a change the session would refuse. */
   getExecutionCapabilities(): IExecutionCapabilities;

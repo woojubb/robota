@@ -29,6 +29,10 @@ describe('analytics contract surface', () => {
 
   it('attributes usage to an execution source', () => {
     expectTypeOf<IUsageSource>().toHaveProperty('scope');
+    expectTypeOf<IUsageSource['scope']>().toEqualTypeOf<
+      'main' | 'subagent' | 'background' | 'side' | 'command' | 'skill'
+    >();
+    expectTypeOf<IUsageSnapshot>().not.toHaveProperty('source');
     expectTypeOf<IUsageSourceTotals>().toHaveProperty('key');
     expectTypeOf<IUsageSourceTotals>().toHaveProperty('cost');
   });

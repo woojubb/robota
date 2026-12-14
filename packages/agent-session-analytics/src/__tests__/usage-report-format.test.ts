@@ -10,29 +10,33 @@ import { formatUsageReport } from '../report.js';
 import { summarizeUsageBySource } from '../usage.js';
 
 import type { IHistoryEntry } from '@robota-sdk/agent-core';
-import type { ISpanEntry, IUsageSnapshot } from '@robota-sdk/agent-interface/analytics';
+import type { ISpanEntry, IUsageObservation } from '@robota-sdk/agent-interface/analytics';
 
 let seq = 0;
-function usageEntry(total: number, costUsd?: number): IHistoryEntry<IUsageSnapshot> {
+function usageEntry(total: number, costUsd?: number): IHistoryEntry<IUsageObservation> {
   seq += 1;
   return {
     id: `u-${seq}`,
     timestamp: new Date(1_700_000_000_000 + seq),
     category: 'event',
-    type: 'usage-summary',
+    type: 'usage-observation',
     data: {
-      kind: 'exact',
-      scope: 'turn',
-      totalTokens: total,
-      promptTokens: Math.round(total * 0.6),
-      completionTokens: total - Math.round(total * 0.6),
-      contextUsedTokens: total,
-      contextMaxTokens: 200_000,
-      contextUsedPercentage: 0,
-      cost:
-        costUsd !== undefined
-          ? { status: 'estimated', amountMicroUsd: Math.round(costUsd * 1_000_000) }
-          : { status: 'unknown', unpriced: 1 },
+      usageObservationId: `u-${seq}`,
+      outcome: 'success',
+      usage: {
+        kind: 'exact',
+        scope: 'turn',
+        totalTokens: total,
+        promptTokens: Math.round(total * 0.6),
+        completionTokens: total - Math.round(total * 0.6),
+        contextUsedTokens: total,
+        contextMaxTokens: 200_000,
+        contextUsedPercentage: 0,
+        cost:
+          costUsd !== undefined
+            ? { status: 'estimated', amountMicroUsd: Math.round(costUsd * 1_000_000) }
+            : { status: 'unknown', unpriced: 1 },
+      },
     },
   };
 }
