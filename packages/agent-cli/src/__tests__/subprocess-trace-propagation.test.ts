@@ -181,6 +181,7 @@ describe.runIf(process.platform !== 'win32')(
       ]);
       const enqueue = vi.fn();
       const session = new InteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd: home,
         provider: scripted.provider,

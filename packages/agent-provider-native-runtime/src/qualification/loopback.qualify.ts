@@ -29,16 +29,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { FunctionTool } from '@robota-sdk/agent-core';
-import { runJournaledTurn, Session, SessionBusyError } from '@robota-sdk/agent-session';
+import { Session, SessionBusyError } from '@robota-sdk/agent-session';
 import { NodeExecutionJournalStore, NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import {
-  INSTALL_COMMAND,
-  loadNativeRuntime,
-  NativeRuntimeProvider,
-  PINNED_NATIVE_RUNTIME,
-} from '../index.js';
+import { PINNED_NATIVE_RUNTIME } from '../native-executable.js';
+import { NativeRuntimeProvider } from '../native-runtime-provider.js';
+import { INSTALL_COMMAND, loadNativeRuntime } from '../native-root.js';
 import {
   createNativeLauncher,
   nativeEnvironment,
@@ -86,6 +83,14 @@ function filesUnder(directory: string): string[] {
   return found;
 }
 
+/** The durable journal store the product keeps beside the session records. */
+function journalStore(): NodeExecutionJournalStore {
+  return new NodeExecutionJournalStore(harness.sessions, {
+    sealing: 'plain',
+    ownedRoot: harness.root,
+  });
+}
+
 /** Every record the durable journal holds for the session, read back through the store itself. */
 async function journalRecords(sessionId: string): Promise<{ kind: string }[]> {
   const directory = join(harness.sessions, 'journals', sessionId);
@@ -95,9 +100,7 @@ async function journalRecords(sessionId: string): Promise<{ kind: string }[]> {
   } catch {
     return [];
   }
-  const journal = new NodeExecutionJournalStore(harness.sessions, { sealing: 'plain' }).forSession(
-    sessionId,
-  );
+  const journal = journalStore().forSession(sessionId);
   const records: { kind: string }[] = [];
   for (const name of names.filter((entry) => entry.endsWith('.jsonl'))) {
     const executionId = Buffer.from(name.slice(0, -'.jsonl'.length), 'hex').toString('utf8');
@@ -155,11 +158,15 @@ function createSession(
   const nativeMessages: {
     type: string;
     subtype: string | undefined;
+    sessionId: string | undefined;
     parent: unknown;
     heartbeat: unknown;
     progress?: Record<string, unknown>;
     at: number;
   }[] = [];
+  // The one store of the session's journal and of each connection's private directory.
+  const journals = journalStore();
+  const journal = journals.forSession(sessionId);
   const provider = new NativeRuntimeProvider(
     {
       name: 'native-runtime',
@@ -168,10 +175,14 @@ function createSession(
       baseURL: harness.api.baseURL,
       network: 'loopback',
       scratchRoot: harness.scratchRoot,
+      maxLiveConnections: 4,
       ...(persistence === undefined
         ? {}
         : {
-            restartStorage: { userRoot: harness.root, sessions: harness.sessions },
+            restartStorage: (connection) => ({
+              directory: journals.connectionDirectory(connection),
+              stateRoot: harness.root,
+            }),
             credentialReference: ['qualification'],
           }),
       onStderr: (text) => harness.stderr.push(text),
@@ -214,12 +225,14 @@ function createSession(
                     type?: string;
                     subtype?: string;
                     terminal_reason?: unknown;
+                    session_id?: string;
                     parent_tool_use_id?: unknown;
                     heartbeat?: unknown;
                   };
                   nativeMessages.push({
                     type: String(entry.type),
                     subtype: entry.subtype,
+                    sessionId: entry.session_id,
                     parent: entry.parent_tool_use_id,
                     heartbeat: entry.heartbeat,
                     ...(entry.type === 'tool_progress' && {
@@ -319,6 +332,14 @@ function createSession(
     sessionId,
     model: 'simulated-model',
     provider,
+    // The journal is the only proof of what a managed turn did once its process is gone, and the
+    // writer proof says this process still holds the conversation's claim.
+    executionJournal: {
+      journal,
+      assertWriter: () => {
+        if (claim !== undefined) expect(claim.holdsWriter?.()).toBe(true);
+      },
+    },
     systemMessage: 'You are the qualification host.',
     autoCompactThreshold: false,
     hookTypeExecutors: [],
@@ -358,9 +379,6 @@ function createSession(
       ),
     }),
   });
-  const journal = new NodeExecutionJournalStore(harness.sessions, { sealing: 'plain' }).forSession(
-    sessionId,
-  );
   if (claim?.outcome.status === 'valid') {
     const { id, cwd, messages, pendingExecution } = claim.outcome.record;
     session.restoreConversation({ id, cwd, messages, pendingExecution });
@@ -544,7 +562,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         blocks: [
           {
             type: 'text',
-            text: observed === 'effect:7' ? 'Receipt preserved.' : 'Receipt missing.',
+            text: observed?.includes('effect:7') ? 'Receipt preserved.' : 'Receipt missing.',
           },
         ],
       };
@@ -552,21 +570,17 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     const sessionId = 'qualification-managed-restart';
     const store = new NodeSessionStore(harness.sessions, { sealing: 'plain' });
     const original = createSession(sessionId, [], undefined, { store, fresh: true });
-    const assertWriter = (process: typeof original) => (id: string) => {
-      expect(id).toBe(sessionId);
-      expect(process.claim?.holdsWriter?.()).toBe(true);
-    };
     try {
-      await expect(
-        runJournaledTurn(original.session, original.journal, 'Record the value once.', {
-          assertManagedRestartWriter: assertWriter(original),
-        }),
-      ).resolves.toBe('Receipt preserved.');
+      await expect(original.session.run('Record the value once.')).resolves.toBe(
+        'Receipt preserved.',
+      );
       const execution = original.session.getConversationSnapshot().messages.at(-1)
         ?.metadata?.executionId;
       expect(typeof execution).toBe('string');
+      // The host sealed the position the provider proved, and the seal carries the transcript's digest.
+      expect(original.journal.restartPosition.current()).toBe(execution);
       const seal = await original.journal.sealOf(execution as string);
-      expect(seal?.managedCheckpoint?.position.nativeTranscriptDigest).toMatch(/^[a-f0-9]{64}$/u);
+      expect(JSON.stringify(seal?.evidence)).toMatch(/[a-f0-9]{64}/u);
       expect(original.hostEffects).toEqual([{ tool: 'act', value: 7 }]);
     } finally {
       await original.session.shutdown();
@@ -575,11 +589,9 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
 
     const restored = createSession(sessionId, [], undefined, { store, fresh: false });
     try {
-      await expect(
-        runJournaledTurn(restored.session, restored.journal, 'Recall the result only.', {
-          assertManagedRestartWriter: assertWriter(restored),
-        }),
-      ).resolves.toBe('Receipt preserved.');
+      await expect(restored.session.run('Recall the result only.')).resolves.toBe(
+        'Receipt preserved.',
+      );
       expect(restored.hostEffects).toEqual([]);
       expect(original.spawnedPids).toHaveLength(1);
       expect(restored.spawnedPids).toHaveLength(1);
@@ -617,25 +629,20 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       { store, fresh: true },
       { kind: 'ignore' },
     );
-    const assertManagedRestartWriter = () => expect(original.claim?.holdsWriter?.()).toBe(true);
     try {
-      await runJournaledTurn(original.session, original.journal, 'Save one turn.', {
-        assertManagedRestartWriter,
-      });
+      await original.session.run('Save one turn.');
       const executionId = original.session.getConversationSnapshot().messages.at(-1)?.metadata
         ?.executionId as string;
-      expect(original.journal.managedRestart?.checkpointOf(executionId)).toBeDefined();
+      expect(original.journal.restartPosition.current()).toBe(executionId);
 
-      const cancelled = runJournaledTurn(original.session, original.journal, 'Write slowly.', {
-        assertManagedRestartWriter,
-      }).then(
+      const cancelled = original.session.run('Write slowly.').then(
         () => 'completed',
         (error: unknown) => String(error),
       );
       await expect.poll(() => harness.api.modelLoop.length).toBe(first + 2);
       original.session.abort();
-      expect(await cancelled).toMatch(/cancel|abort/u);
-      expect(original.journal.managedRestart?.checkpointOf(executionId)).toBeUndefined();
+      expect(await cancelled).toMatch(/AbortError/u);
+      expect(original.journal.restartPosition.current()).toBeUndefined();
     } finally {
       await original.session.shutdown();
       original.claim?.release();
@@ -643,11 +650,9 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
 
     const restored = createSession(sessionId, [], undefined, { store, fresh: false });
     try {
-      await expect(
-        runJournaledTurn(restored.session, restored.journal, 'Do not replay.', {
-          assertManagedRestartWriter: () => expect(restored.claim?.holdsWriter?.()).toBe(true),
-        }),
-      ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+      await expect(restored.session.run('Do not replay.')).rejects.toMatchObject({
+        code: 'MANAGED_CONTINUATION_ENDED',
+      });
       expect(restored.spawnedPids).toHaveLength(0);
       expect(harness.api.modelLoop.slice(first)).toHaveLength(2);
     } finally {
@@ -661,16 +666,14 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       blocks: [{ type: 'text', text: 'Usage recorded.' }],
       cacheUsage: { readTokens: 14, writeTokens: 3 },
     }));
-    const { session, journal } = createSession('qualification-cache-usage');
+    const { session } = createSession('qualification-cache-usage');
     try {
-      await expect(
-        session.runRecoverable(`Reply with the usage fixture. ${PROMPT_MARKER}`, {
-          executionJournal: journal,
-        }),
-      ).resolves.toEqual({ status: 'completed', response: 'Usage recorded.' });
+      await expect(session.run(`Reply with the usage fixture. ${PROMPT_MARKER}`)).resolves.toBe(
+        'Usage recorded.',
+      );
       expect(session.getHistory().at(-1)?.metadata?.usage).toEqual({
-        promptTokens: 29,
-        completionTokens: 20,
+        inputTokens: 29,
+        outputTokens: 20,
         totalTokens: 49,
         cacheReadTokens: 14,
         cacheWriteTokens: 3,
@@ -756,7 +759,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       if (step === 1) {
         const results = toolResultsOf(request);
         const sum = ['toolu_frame1_a', 'toolu_frame1_b', 'toolu_frame1_c']
-          .map((id) => Number(results.get(id)?.text.replace('effect:', '')))
+          .map((id) => Number(/effect:(\d+)/u.exec(results.get(id)?.text ?? '')?.[1]))
           .reduce((left, right) => left + right, 0);
         return {
           blocks: [
@@ -767,13 +770,11 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       return { blocks: [{ type: 'text', text: 'All four values are recorded.' }] };
     });
     const sessionId = 'qualification-parallel';
-    const { session, journal, hostEffects, observations, timeline, startedAt, maxActive } =
+    const { session, hostEffects, observations, timeline, startedAt, maxActive } =
       createSession(sessionId);
     try {
-      const result = await session.runRecoverable(`Record values. ${PROMPT_MARKER}`, {
-        executionJournal: journal,
-      });
-      expect(result).toEqual({ status: 'completed', response: 'All four values are recorded.' });
+      const result = await session.run(`Record values. ${PROMPT_MARKER}`);
+      expect(result).toBe('All four values are recorded.');
     } finally {
       await session.shutdown();
     }
@@ -807,9 +808,14 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       ['toolu_frame1_b', 2],
       ['toolu_frame1_c', 3],
     ] as const)
-      expect(second.get(id)).toMatchObject({ text: `effect:${value}`, isError: false });
+      // The native runtime reads what the host committed: the attribution part, then the value.
+      expect(second.get(id)).toMatchObject({
+        text: expect.stringContaining(`effect:${value}`),
+        isError: false,
+      });
+    expect(second.get('toolu_frame1_a')?.text).toContain('attribution only');
     expect(toolResultsOf(loop[2]!).get('toolu_frame2')).toMatchObject({
-      text: 'effect:6',
+      text: expect.stringContaining('effect:6'),
       isError: false,
     });
 
@@ -844,14 +850,12 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       return { blocks: [{ type: 'text', text: `The earlier action returned ${recorded}.` }] };
     });
     const sessionId = 'qualification-continuation';
-    const { session, journal, hostEffects, spawnedPids, nativeMessages } = createSession(sessionId);
+    const { session, hostEffects, spawnedPids, nativeMessages } = createSession(sessionId);
     let turnOneEnd = 0;
     try {
-      expect(
-        await session.runRecoverable(`Record a value. ${PROMPT_MARKER}`, {
-          executionJournal: journal,
-        }),
-      ).toEqual({ status: 'completed', response: 'Recorded the first value.' });
+      expect(await session.run(`Record a value. ${PROMPT_MARKER}`)).toBe(
+        'Recorded the first value.',
+      );
       turnOneEnd = nativeMessages.length;
       // The idle process sends at most the lifecycle acknowledgement of the turn's result, then
       // stays quiet until the next turn's input.
@@ -859,11 +863,9 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       const idle = nativeMessages.slice(turnOneEnd).map((entry) => entry.type);
       expect(idle.length).toBeLessThanOrEqual(1);
       expect(idle.every((type) => type === 'command_lifecycle')).toBe(true);
-      expect(
-        await session.runRecoverable('What did that action return?', {
-          executionJournal: journal,
-        }),
-      ).toEqual({ status: 'completed', response: 'The earlier action returned effect:5.' });
+      expect(await session.run('What did that action return?')).toMatch(
+        /^The earlier action returned .*effect:5.*\.$/u,
+      );
       // The second turn followed a committed tool result that carries the host's attribution part.
       const committed = session.getHistory().find((message) => message.role === 'tool');
       expect(JSON.stringify(committed?.parts)).toContain('attribution only');
@@ -891,7 +893,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     expect(carried).toContain(PROMPT_MARKER);
     expect(carried).toContain('toolu_turn1');
     expect(toolResultsOf(loop[2]!).get('toolu_turn1')).toMatchObject({
-      text: 'effect:5',
+      text: expect.stringContaining('effect:5'),
       isError: false,
     });
     expect(carried).toContain('What did that action return?');
@@ -913,16 +915,16 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         : { blocks: [{ type: 'text', text: 'The slow action finished.' }] },
     );
     const sessionId = 'qualification-slow';
-    const { session, journal, hostEffects, nativeMessages } = createSession(sessionId);
+    const { session, hostEffects, nativeMessages } = createSession(sessionId);
     let outcome: unknown;
     try {
       outcome = await session
-        .runRecoverable('Run the slow action.', { executionJournal: journal })
+        .run('Run the slow action.')
         .catch((error: unknown) => ({ failed: String(error) }));
     } finally {
       await session.shutdown();
     }
-    expect(outcome).toEqual({ status: 'completed', response: 'The slow action finished.' });
+    expect(outcome).toBe('The slow action finished.');
     expect(hostEffects).toEqual([{ tool: 'slow', value: 1 }]);
     // Observed: while the call is held the executable reports liveness, naming the call as its parent.
     expect(nativeMessages).toContainEqual(
@@ -955,12 +957,10 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         : { blocks: [{ type: 'text', text: 'One action failed.' }] },
     );
     const sessionId = 'qualification-failure';
-    const { session, journal, hostEffects } = createSession(sessionId);
+    const { session, hostEffects } = createSession(sessionId);
     try {
-      const result = await session.runRecoverable('Try both actions.', {
-        executionJournal: journal,
-      });
-      expect(result).toEqual({ status: 'completed', response: 'One action failed.' });
+      const result = await session.run('Try both actions.');
+      expect(result).toBe('One action failed.');
     } finally {
       await session.shutdown();
     }
@@ -969,7 +969,10 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       { tool: 'fail', value: 8 },
     ]);
     const results = toolResultsOf(harness.api.modelLoop[first + 1]!);
-    expect(results.get('toolu_succeeds')).toMatchObject({ text: 'effect:7', isError: false });
+    expect(results.get('toolu_succeeds')).toMatchObject({
+      text: expect.stringContaining('effect:7'),
+      isError: false,
+    });
     expect(results.get('toolu_fails')).toMatchObject({ isError: true });
     expect(results.get('toolu_fails')?.text).toContain('the host action failed');
     expect(
@@ -995,11 +998,9 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         : { blocks: [{ type: 'text', text: 'This answer must never be accepted.' }] },
     );
     const sessionId = 'qualification-unoffered';
-    const { session, journal, hostEffects } = createSession(sessionId);
+    const { session, hostEffects } = createSession(sessionId);
     try {
-      await expect(
-        session.runRecoverable('Use a tool you were not given.', { executionJournal: journal }),
-      ).rejects.toThrow(/did not offer/u);
+      await expect(session.run('Use a tool you were not given.')).rejects.toThrow(/did not offer/u);
     } finally {
       await session.shutdown();
     }
@@ -1034,11 +1035,9 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         : { blocks: [{ type: 'text', text: 'This answer must never be accepted.' }] };
     });
     const sessionId = 'qualification-denied';
-    const { session, journal, hostEffects } = createSession(sessionId, ['blocked']);
+    const { session, hostEffects } = createSession(sessionId, ['blocked']);
     try {
-      await expect(
-        session.runRecoverable('Use the denied tool.', { executionJournal: journal }),
-      ).rejects.toThrow(/did not offer/u);
+      await expect(session.run('Use the denied tool.')).rejects.toThrow(/did not offer/u);
     } finally {
       await session.shutdown();
     }
@@ -1057,12 +1056,10 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         : { blocks: [{ type: 'text', text: 'Continued after the cancel.' }] },
     );
     const sessionId = 'qualification-cancel-reply';
-    const { session, journal, spawnedPids } = createSession(sessionId);
+    const { session, spawnedPids } = createSession(sessionId);
     let history: ReturnType<typeof session.getHistory> = [];
     try {
-      const cancelled = session.runRecoverable('Write a long story.', {
-        executionJournal: journal,
-      });
+      const cancelled = session.run('Write a long story.');
       const outcome = cancelled.then(
         () => 'completed',
         (error: unknown) => String(error),
@@ -1072,10 +1069,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       await new Promise((resolve) => setTimeout(resolve, 800));
       session.abort();
       expect(await outcome).not.toBe('completed');
-      expect(await session.runRecoverable('Go on.', { executionJournal: journal })).toEqual({
-        status: 'completed',
-        response: 'Continued after the cancel.',
-      });
+      expect(await session.run('Go on.')).toBe('Continued after the cancel.');
       history = session.getHistory();
     } finally {
       await session.shutdown();
@@ -1147,10 +1141,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
             },
           },
         );
-      const run = (prompt: string) =>
-        runJournaledTurn(session, journal, prompt, {
-          assertManagedRestartWriter: () => expect(claim?.holdsWriter?.()).toBe(true),
-        });
+      const run = (prompt: string) => session.run(prompt);
       const latestExecution = (): string => {
         const executionId = session.getHistory().at(-1)?.metadata?.executionId;
         if (typeof executionId !== 'string') throw new Error('Missing execution identity');
@@ -1159,9 +1150,11 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       try {
         await expect(run('Save one turn.')).resolves.toBe('Saved before cancellation.');
         const initialExecution = latestExecution();
-        const initialCheckpoint =
-          journal.managedRestart?.checkpointOf(initialExecution)?.managedCheckpoint;
-        if (initialCheckpoint === undefined) throw new Error('Missing initial native checkpoint');
+        expect(journal.restartPosition.current()).toBe(initialExecution);
+        const nativeSessionId = nativeMessages.find(
+          (entry) => entry.sessionId !== undefined,
+        )?.sessionId;
+        if (nativeSessionId === undefined) throw new Error('Missing native session identity');
 
         const beforeStream = nativeMessages.length;
         let finished = false;
@@ -1188,7 +1181,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
             terminal_reason: 'aborted_streaming',
             result_index: 1,
             user_message_uuid: expect.any(String),
-            session_id: initialCheckpoint.position.nativeSessionId,
+            session_id: nativeSessionId,
           });
 
         await delay(INITIAL_INTERRUPT_GRACE_MS * 2);
@@ -1200,17 +1193,15 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         ).rejects.toBeInstanceOf(SessionBusyError);
         expect(harness.api.modelLoop.slice(first)).toHaveLength(2);
         expect(hostEffects).toEqual([]);
-        expect(journal.managedRestart?.checkpointOf(initialExecution)).toBeUndefined();
+        expect(journal.restartPosition.current()).toBeUndefined();
 
         if (witness !== 'withheld') release.resolve();
         await expect.poll(() => finished, { timeout: LATE_INTERRUPT_GRACE_MS + 2_000 }).toBe(true);
         const cancellation = await outcome;
 
         if (witness === 'matching') {
-          expect(cancellation).toMatchObject({
-            name: 'AbortError',
-            message: 'Managed turn cancelled',
-          });
+          // The Session ends every cancelled run with its own abort error.
+          expect(cancellation).toMatchObject({ name: 'AbortError', message: 'Aborted' });
           expect(session.getHistory()).toContainEqual(
             expect.objectContaining({
               role: 'assistant',
@@ -1225,23 +1216,19 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
           const carried = JSON.stringify(followup[2]?.body.messages);
           expect(carried).toContain('Saved before cancellation.');
           expect(carried).toContain('[Request interrupted by user]');
-          const newCheckpoint =
-            journal.managedRestart?.checkpointOf(latestExecution())?.managedCheckpoint;
-          expect(newCheckpoint?.position.nativeSessionId).toBe(
-            initialCheckpoint.position.nativeSessionId,
-          );
+          // The host sealed the position of the follow-up turn, on the same native conversation.
+          expect(journal.restartPosition.current()).toBe(latestExecution());
+          expect(new Set(nativeMessages.flatMap((entry) => entry.sessionId ?? [])).size).toBe(1);
           expect(nativeExits()).toBe(0);
         } else {
-          expect(cancellation).toBeInstanceOf(Error);
-          expect(cancellation).not.toMatchObject({ message: 'Managed turn cancelled' });
-          if (witness === 'another request')
-            expect(cancellation).toMatchObject({
-              message: expect.stringContaining(
-                'the native runtime reported another request while settling the cancellation',
-              ),
-            });
+          // The Session reports the person's cancel, not the provider's reason for ending the
+          // continuation; the history and the ended process show that no interruption was proved.
+          expect(cancellation).toMatchObject({ name: 'AbortError' });
+          expect(session.getHistory()).not.toContainEqual(
+            expect.objectContaining({ role: 'assistant', state: 'interrupted' }),
+          );
           await expect(run('Do not replay the cancelled turn.')).rejects.toMatchObject({
-            code: 'EXECUTION_RECOVERY_REQUIRED',
+            code: 'MANAGED_CONTINUATION_ENDED',
           });
           expect(harness.api.modelLoop.slice(first)).toHaveLength(2);
           await expect.poll(nativeExits).toBe(1);
@@ -1280,15 +1267,10 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
     const cancelling = createSession(sessionId, [], (value) => {
       if (value === 9) cancelling.session.abort();
     });
-    const { session, journal, spawnedPids, hostEffects } = cancelling;
+    const { session, spawnedPids, hostEffects } = cancelling;
     try {
-      await expect(
-        session.runRecoverable('Record a value.', { executionJournal: journal }),
-      ).rejects.toThrow();
-      expect(await session.runRecoverable('Go on.', { executionJournal: journal })).toEqual({
-        status: 'completed',
-        response: 'Continued after the cancelled call.',
-      });
+      await expect(session.run('Record a value.')).rejects.toThrow();
+      expect(await session.run('Go on.')).toBe('Continued after the cancelled call.');
     } finally {
       await session.shutdown();
     }
@@ -1328,11 +1310,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       runaway.session.abort();
     });
     try {
-      await expect(
-        runaway.session.runRecoverable('Keep recording values.', {
-          executionJournal: runaway.journal,
-        }),
-      ).rejects.toThrow();
+      await expect(runaway.session.run('Keep recording values.')).rejects.toThrow();
       // Past the native SDK's close grace, while a native process left running would still be
       // answering its refused calls itself and asking the model again.
       await new Promise((resolve) => setTimeout(resolve, 2500));

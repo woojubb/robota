@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { ProtobufMetricsSerializer } from '@opentelemetry/otlp-transformer';
 import type { ResourceMetrics } from '@opentelemetry/sdk-metrics';
-import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
+import type { ILivePromptTraceBatch, TUsageCost } from '@robota-sdk/agent-interface/analytics';
 import { describe, expect, it, vi } from 'vitest';
 import { createNodeOtlpLiveMetricPort, projectLivePromptMetrics } from '../live-metric-otlp.js';
 import {
@@ -30,17 +30,17 @@ function provider(
   disposition: 'invoked' | 'cache-hit' | 'preflight-refused',
   usageProvenance: 'complete' | 'partial' | 'absent',
   modelId?: string,
-  estimatedCostUsd?: number,
+  cost?: TUsageCost,
 ): ILivePromptTraceBatch['children'][number] {
   return { kind: 'provider', trace: {
     traceId: base.root.traceId, parentSpanId: base.root.spanId, spanId: 'abcdef1234567890',
     startedAt: base.root.startedAt, endedAt: base.root.endedAt,
-    outcome: 'success', round: 1, disposition, usageProvenance,
+    outcome: 'success', round: 1, disposition,
+    usage: usageProvenance === 'complete'
+      ? { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150 }
+      : { provenance: usageProvenance },
     ...(modelId ? { modelId } : {}),
-    ...(estimatedCostUsd !== undefined ? { estimatedCostUsd } : {}),
-    ...(usageProvenance === 'complete' ? {
-      promptTokens: 100, completionTokens: 50, totalTokens: 150,
-    } : {}),
+    ...(cost !== undefined ? { cost } : {}),
   } };
 }
 
@@ -56,31 +56,38 @@ describe('Node live OTLP metrics', () => {
   it('exports the estimate a call recorded with its observed prompt-cache reads and writes', () => {
     const child = provider('invoked', 'complete', 'gpt-4o');
     if (child.kind !== 'provider') throw new Error('Expected a provider call');
-    const recorded = (30 * 2.5 + 60 * 1.25 + 10 * 3 + 50 * 10) / 1_000_000;
+    const recordedMicroUsd = 30 * 2.5 + 60 * 1.25 + 10 * 3 + 50 * 10;
     const batch: ILivePromptTraceBatch = {
       ...base,
       children: [{
         ...child,
-        trace: { ...child.trace, cacheReadTokens: 60, cacheWriteTokens: 10, estimatedCostUsd: recorded },
+        trace: {
+          ...child.trace,
+          usage: {
+            provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150,
+            cacheReadTokens: 60, cacheWriteTokens: 10,
+          },
+          cost: { status: 'estimated', amountMicroUsd: recordedMicroUsd },
+        },
       }],
     };
-    expect(value(batch, 'agent.provider.estimated_cost_usd')).toBe(recorded);
+    expect(value(batch, 'agent.provider.estimated_cost_usd')).toBe(recordedMicroUsd / 1_000_000);
   });
 
-  it('counts a complete call with no recorded cost as unpriced', () => {
-    const batch: ILivePromptTraceBatch = { ...base, children: [provider('invoked', 'complete', 'gpt-4o')] };
+  it.each([undefined, { status: 'unknown' } as const])('counts a complete call whose cost is %j as unpriced', (cost) => {
+    const batch: ILivePromptTraceBatch = { ...base, children: [provider('invoked', 'complete', 'gpt-4o', cost)] };
     expect(value(batch, 'agent.provider.calls')).toBe(1);
     expect(value(batch, 'agent.provider.cost_unpriced_calls')).toBe(1);
     expect(value(batch, 'agent.provider.estimated_cost_usd')).toBeUndefined();
+    expect(value(batch, 'agent.provider.billed_cost_usd')).toBeUndefined();
   });
 
-  it.each([0, 0.25])('exports a reported charge of %s without a second list-price estimate', (billedCostUsd) => {
-    const child = provider('invoked', 'complete', 'gpt-4o');
-    if (child.kind !== 'provider') throw new Error('Expected a provider call');
+  it.each([0, 250_000])('exports a reported charge of %s micro-USD without a second list-price estimate', (amountMicroUsd) => {
     const batch: ILivePromptTraceBatch = {
       ...base,
-      children: [{ ...child, trace: { ...child.trace, billedCostUsd } }],
+      children: [provider('invoked', 'complete', 'gpt-4o', { status: 'billed', amountMicroUsd })],
     };
+    const billedCostUsd = amountMicroUsd / 1_000_000;
     expect(value(batch, 'agent.provider.billed_cost_usd')).toBe(billedCostUsd);
     expect(value(batch, 'agent.provider.estimated_cost_usd')).toBeUndefined();
     expect(value(batch, 'agent.provider.cost_unpriced_calls')).toBeUndefined();
@@ -92,17 +99,13 @@ describe('Node live OTLP metrics', () => {
       'agent.provider.billed_cost_usd')).toBeUndefined();
   });
 
-  it.each([null, 0.125])('honors an explicitly observed estimate of %s', (estimatedCostUsd) => {
-    const child = provider('invoked', 'complete', 'gpt-4o');
-    if (child.kind !== 'provider') throw new Error('Expected a provider call');
+  it('exports the estimate of a call that left a part unpriced and counts the call as unpriced too', () => {
     const batch: ILivePromptTraceBatch = {
       ...base,
-      children: [{ ...child, trace: { ...child.trace, estimatedCostUsd } }],
+      children: [provider('invoked', 'complete', 'gpt-4o', { status: 'estimated', amountMicroUsd: 125_000, unpriced: 1 })],
     };
-    expect(value(batch, 'agent.provider.estimated_cost_usd')).toBe(estimatedCostUsd ?? undefined);
-    expect(value(batch, 'agent.provider.cost_unpriced_calls')).toBe(
-      estimatedCostUsd === null ? 1 : undefined,
-    );
+    expect(value(batch, 'agent.provider.estimated_cost_usd')).toBe(0.125);
+    expect(value(batch, 'agent.provider.cost_unpriced_calls')).toBe(1);
   });
 
   it('counts canonical prompt executions and observed tool completions without claiming truncated totals', () => {
@@ -135,7 +138,7 @@ describe('Node live OTLP metrics', () => {
 
   it('uses per-invocation complete usage and table-estimated cost without charging cache/preflight', () => {
     const batch = { ...base, children: [
-      provider('invoked', 'complete', 'gpt-4o', 0.000625),
+      provider('invoked', 'complete', 'gpt-4o', { status: 'estimated', amountMicroUsd: 625 }),
       provider('invoked', 'complete', 'unknown-model'),
       provider('invoked', 'partial', 'gpt-4o'),
       provider('cache-hit', 'complete', 'gpt-4o'),
@@ -165,9 +168,11 @@ describe('Node live OTLP metrics', () => {
   it('retains a verified zero-dollar estimate instead of making its cost look unknown', () => {
     const child = provider('invoked', 'complete', 'gpt-4o');
     if (child.kind !== 'provider') throw new Error('Expected provider child');
-    const batch = { ...base, children: [{ kind: 'provider', trace: {
-      ...child.trace, promptTokens: 0, completionTokens: 0, totalTokens: 0, estimatedCostUsd: 0,
-    } }] } as ILivePromptTraceBatch;
+    const batch: ILivePromptTraceBatch = { ...base, children: [{ kind: 'provider', trace: {
+      ...child.trace,
+      usage: { provenance: 'complete', promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+      cost: { status: 'estimated', amountMicroUsd: 0 },
+    } }] };
     expect(value(batch, 'agent.provider.calls')).toBe(1);
     expect(value(batch, 'agent.provider.estimated_cost_usd')).toBe(0);
   });

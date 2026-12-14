@@ -6,6 +6,7 @@ import { InteractiveSession, WorkspaceTrustService } from '@robota-sdk/agent-fra
 import { createNodeHostContributionSource } from '@robota-sdk/agent-framework/node';
 import { createSkillsCommandModule } from '@robota-sdk/agent-product/command';
 import type {
+  IResolvedConfig,
   IWorkspaceIdentity,
   IWorkspaceTrustStore,
   TInteractiveSessionOptions,
@@ -23,7 +24,6 @@ type TStandardSessionOptions = Extract<
 type TTestProvider = Extract<TStandardSessionOptions['provider'], { chat: unknown }>;
 type TChatResponse = Awaited<ReturnType<TTestProvider['chat']>>;
 type TToolCalls = Extract<TChatResponse, { role: 'assistant' }>['toolCalls'];
-type TResolvedConfig = NonNullable<TStandardSessionOptions['config']>;
 
 interface IObservedProvider {
   provider: TTestProvider;
@@ -82,7 +82,7 @@ function createTempSkill(
   );
 }
 
-function createConfig(): TResolvedConfig {
+function createConfig(): IResolvedConfig {
   return {
     defaultTrustLevel: 'moderate',
     language: 'en',

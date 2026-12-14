@@ -1,12 +1,6 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
-import type {
-  IAIProvider,
-  IToolWithEventService,
-  TExecutionProvider,
-  TProviderCredentialResolver,
-  TProviderOwnership,
-} from '@robota-sdk/agent-core';
+import type { IToolWithEventService, TProviderCredentialResolver } from '@robota-sdk/agent-core';
 import type { IPresetSurfaceOptions } from '../startup/preset-surface-options.js';
 import type {
   IEditCheckpointStore,
@@ -22,12 +16,12 @@ import type {
   IHostSettingsSource,
   IContributionSource,
   ISkillRootDescriptor,
+  TSessionProviderOptions,
   TWorkspaceProjectAccess,
 } from '@robota-sdk/agent-framework';
 import type { createProjectSessionStore } from '@robota-sdk/agent-framework/node';
 import { HeadlessInteractionChannel } from '@robota-sdk/agent-framework';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
-import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
@@ -38,6 +32,7 @@ import {
 } from '../startup/loop-options.js';
 import { runShellCommand } from '../startup/shell-exec.js';
 import { commandEnvironment } from '../product/command-environment.js';
+import { PRODUCT_MODEL_ALIASES } from '../product/model-aliases.js';
 
 /**
  * The tool surface the kernel overlay resolved. `additionalTools` carries the capability packs'
@@ -58,14 +53,6 @@ export interface IPrintModeSessionResolution {
   forkSession?: boolean;
 }
 
-/** What a managed provider's print run needs besides the provider; absent for a model-step run with no journal. */
-export interface IPrintModeManagedRun {
-  readonly executionJournals?: IExecutionJournalStore;
-  readonly helperProvider?: IAIProvider;
-  /** `'borrowed'`: the caller closes the provider, never the session. */
-  readonly providerOwnership?: TProviderOwnership;
-}
-
 /** Preset-resolved identity/persona the thin-shell CLI forwards into the headless session. */
 /**
  * ONE declaration. This used to be a hand-written copy of `IPresetSurfaceOptions`, and the
@@ -82,7 +69,8 @@ export async function runPrintMode(
   host: IFrameworkHost,
   cwd: string,
   args: IParsedCliArgs,
-  provider: TExecutionProvider,
+  /** The provider and its execution, from `composeManagedRun`; handed to the channel as one value. */
+  providerOptions: TSessionProviderOptions,
   sessionStore: ReturnType<typeof createProjectSessionStore>,
   backgroundTaskRunners: IBackgroundTaskRunner[],
   subagentRunnerFactory: ReturnType<typeof createChildProcessSubagentRunnerFactory>,
@@ -115,8 +103,6 @@ export async function runPrintMode(
   /** A print run checkpoints its edits like any session, so resuming it can rewind them. */
   editCheckpointStore?: IEditCheckpointStore,
   resolveProviderCredential?: TProviderCredentialResolver,
-  /** The journal and helper a managed provider's run needs, from `composeManagedRun`. */
-  managedRun: IPrintModeManagedRun = {},
 ): Promise<void> {
   const goalObjective = args.goal?.trim();
   let prompt = args.positional.join(' ').trim();
@@ -154,16 +140,8 @@ export async function runPrintMode(
     host,
     cwd,
     ...(livePromptTrace ? { livePromptTrace } : {}),
-    provider,
-    ...(managedRun.executionJournals !== undefined
-      ? { executionJournals: managedRun.executionJournals }
-      : {}),
-    ...(managedRun.helperProvider !== undefined
-      ? { helperProvider: managedRun.helperProvider }
-      : {}),
-    ...(managedRun.providerOwnership !== undefined
-      ? { providerOwnership: managedRun.providerOwnership }
-      : {}),
+    ...providerOptions,
+    modelAliases: PRODUCT_MODEL_ALIASES,
     shellExec: (command, env) =>
       runShellCommand(command, commandEnvironment(productRuntime.environment), env),
     ...(providerErrorGuidance !== undefined ? { providerErrorGuidance } : {}),
@@ -215,9 +193,8 @@ export async function runPrintMode(
       ? { enableParallelSubagents: presetOptions.enableParallelSubagents }
       : {}),
     ...(presetOptions.effort !== undefined ? { effort: presetOptions.effort } : {}),
-    ...(presetOptions.effortResolution !== undefined && !args.bare
-      ? { effortResolution: presetOptions.effortResolution }
-      : {}),
+    // The serving provider states the effort a result reports; a bare run reports none.
+    ...(!args.bare ? { reportEffort: true } : {}),
     ...(presetOptions.temperature !== undefined ? { temperature: presetOptions.temperature } : {}),
     ...(presetOptions.maxOutputTokens !== undefined
       ? { maxOutputTokens: presetOptions.maxOutputTokens }

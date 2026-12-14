@@ -18,22 +18,28 @@ does not change.
 ## Provider Overview
 
 Each provider is a **protocol client**, not a model-vendor lock: it speaks an API surface, and any
-endpoint speaking that surface works via `baseURL` — AI gateways (Vercel AI Gateway, LiteLLM,
-OpenRouter), Azure, vLLM, Ollama, LM Studio. Model slugs pass through verbatim, so routing
-`anthropic/claude-*` or `meta-llama/*` through an OpenAI-protocol gateway is a one-line config.
+endpoint speaking that surface works via `baseURL` — LiteLLM, Azure, vLLM, Ollama, LM Studio.
+Model slugs pass through verbatim, so routing `anthropic/claude-*` or `meta-llama/*` through an
+OpenAI-protocol gateway is a one-line config. OpenRouter, Groq and Vercel AI Gateway have providers
+of their own (`openrouter`, `groq`, `vercel-ai-gateway`), because each one states what a call cost
+or what it is priced at, which a bare `baseURL` cannot.
 
-| Provider                  | Import path                                                | API surface it speaks                                                           | Auth method                                          |
-| ------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| OpenAI                    | `@robota-sdk/agent-provider/openai`                        | OpenAI API — official or ANY compatible endpoint (gateways, Azure, vLLM, local) | `OPENAI_API_KEY` (or gateway key)                    |
-| OpenRouter                | Built-in service using `@robota-sdk/agent-provider/openai` | OpenAI-compatible Chat Completions                                              | Browser connection, API key, or `OPENROUTER_API_KEY` |
-| Anthropic                 | `@robota-sdk/agent-provider/anthropic`                     | Anthropic Messages API                                                          | `ANTHROPIC_API_KEY`                                  |
-| Gemini                    | `@robota-sdk/agent-provider/gemini`                        | Google GenAI API                                                                | `GEMINI_API_KEY`                                     |
-| DeepSeek                  | `@robota-sdk/agent-provider/deepseek`                      | OpenAI-compatible (DeepSeek endpoint default)                                   | `DEEPSEEK_API_KEY`                                   |
-| Qwen (Alibaba)            | `@robota-sdk/agent-provider/qwen`                          | OpenAI-compatible (DashScope endpoint default)                                  | `DASHSCOPE_API_KEY`                                  |
-| Gemma / OpenAI-compatible | `@robota-sdk/agent-provider/gemma`                         | OpenAI-compatible (bring your own endpoint)                                     | none for local servers                               |
+| Provider                  | Import path                                    | API surface it speaks                                                           | Auth method                                          |
+| ------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| OpenAI                    | `@robota-sdk/agent-provider/openai`            | OpenAI API — official or ANY compatible endpoint (gateways, Azure, vLLM, local) | `OPENAI_API_KEY` (or gateway key)                    |
+| OpenRouter                | `@robota-sdk/agent-provider/openrouter`        | OpenAI-compatible Chat Completions (OpenRouter's gateway)                       | Browser connection, API key, or `OPENROUTER_API_KEY` |
+| Groq                      | `@robota-sdk/agent-provider/groq`              | OpenAI-compatible Chat Completions (Groq's endpoint)                            | `GROQ_API_KEY`                                       |
+| Vercel AI Gateway         | `@robota-sdk/agent-provider/vercel-ai-gateway` | OpenAI-compatible Chat Completions (Vercel's gateway)                           | `AI_GATEWAY_API_KEY`                                 |
+| Anthropic                 | `@robota-sdk/agent-provider/anthropic`         | Anthropic Messages API                                                          | `ANTHROPIC_API_KEY`                                  |
+| Gemini                    | `@robota-sdk/agent-provider/gemini`            | Google GenAI API                                                                | `GEMINI_API_KEY`                                     |
+| DeepSeek                  | `@robota-sdk/agent-provider/deepseek`          | OpenAI-compatible (DeepSeek endpoint default)                                   | `DEEPSEEK_API_KEY`                                   |
+| Qwen (Alibaba)            | `@robota-sdk/agent-provider/qwen`              | OpenAI-compatible (DashScope endpoint default)                                  | `DASHSCOPE_API_KEY`                                  |
+| Gemma / OpenAI-compatible | `@robota-sdk/agent-provider/gemma`             | OpenAI-compatible (bring your own endpoint)                                     | none for local servers                               |
 
-> **AI gateways (Vercel AI Gateway, LiteLLM, OpenRouter):** Use the `OpenAIProvider` with the
-> gateway's `baseURL` and a gateway model slug — see [Through an AI gateway](#through-an-ai-gateway).
+> **AI gateways:** Use the gateway's own provider — `OpenRouterProvider`, `GroqProvider` or
+> `VercelAIGatewayProvider` — see [Gateway providers](#gateway-providers). A gateway with no provider
+> of its own (LiteLLM, Azure OpenAI, vLLM) goes through the `OpenAIProvider` with its `baseURL`; an
+> `openai` profile on another endpoint reports **unknown cost**, never OpenAI's list price.
 >
 > **Local models (Ollama, LM Studio, llama.cpp):** Use the `GemmaProvider` with a custom
 > `baseURL`. See [Local LLM Setup](./local-llm.md) for a step-by-step guide.
@@ -67,7 +73,8 @@ __PRODUCT_CLI_NAME__ --configure-provider router --type openrouter \
 
 Browser-issued and newly entered keys stay in the host credential store; settings retain a reference.
 Environment references remain supported. Both methods use the same OpenRouter service and inference
-endpoint, and existing OpenAI-compatible gateway profiles continue to work.
+endpoint. A profile of type `openai` that points at OpenRouter's URL still sends requests, but it is
+a plain protocol client: it states no cost. Use type `openrouter` to see what each call cost.
 
 The browser callback requires Robota and the browser on the same host. Cancellation or failure lets
 you retry or choose API key. Connecting does not verify model access or account credits and does not
@@ -138,7 +145,10 @@ const provider = new AnthropicProvider({ client });
 
 The OpenAI **protocol** client. Official OpenAI models (GPT and o-series) with native JSON mode,
 structured outputs, and the Responses API — and, via `baseURL`, any OpenAI-compatible endpoint:
-AI gateways, Azure OpenAI, vLLM, Ollama, LM Studio.
+Azure OpenAI, vLLM, Ollama, LM Studio, LiteLLM. Off OpenAI's own endpoint the provider is a plain
+protocol client: it states the usage the endpoint counted and **no cost** (the call's cost is unknown
+and counted as unpriced), and OpenAI's list prices, effort levels and context windows do not apply.
+State a model's window or price in the profile's `options.models` when you know it.
 
 ### Install
 
@@ -176,32 +186,53 @@ const provider = new OpenAIProvider({
 | `nativeWebTools`            | `IOpenAINativeWebToolsOptions`             | No                                           | Hosted `webSearch` on OpenAI's own Responses API; `true` throws on a custom endpoint or Chat Completions                                                                                     |
 | `includeStreamUsage`        | `boolean`                                  | No                                           | Request token usage on streaming turns (default `true`; turn off for endpoints that reject it)                                                                                               |
 | `parallelToolCalls`         | `boolean`                                  | No                                           | Sends the boolean as `parallel_tool_calls` (Chat Completions: only on requests with tools); omitted by default; cannot be combined with `executor`                                           |
-| `extraBody`                 | `TOpenAIExtraBody`                         | No                                           | JSON fields merged into every request body, for endpoint-specific options (a gateway's upstream settings); fields the provider manages are rejected; cannot be combined with `executor`      |
+| `extraBody`                 | `TOpenAICompatibleExtraBody`               | No                                           | JSON fields merged into every request body, for endpoint-specific options (a gateway's upstream settings); fields the provider manages are rejected; cannot be combined with `executor`      |
 | `durableOperations`         | `boolean`                                  | No                                           | Sends an `Idempotency-Key` header with a fresh ID on each model request, kept across the SDK's retries, for gateways that deduplicate requests                                               |
 | `payloadLogger`             | `IPayloadLogger`                           | No                                           | Receives a summary of each Chat Completions request (`ConsolePayloadLogger` in `@robota-sdk/agent-provider/openai/loggers`, `FilePayloadLogger` in `@robota-sdk/agent-provider/openai/node`) |
 | `executor`                  | `IExecutor`                                | No                                           | Remote or local executor override                                                                                                                                                            |
 | `logger`                    | `ILogger`                                  | No                                           | Internal logger (default: silent)                                                                                                                                                            |
 
-### Through an AI gateway
+### Through another OpenAI-compatible endpoint
 
-Point `baseURL` at any OpenAI-compatible gateway and use the gateway's model slug — non-OpenAI
-models route through the same provider. Streaming and tool calling work unchanged; the slug is
-passed to the endpoint verbatim.
+Point `baseURL` at an OpenAI-compatible endpoint that has no provider of its own (LiteLLM, Azure
+OpenAI, vLLM, Ollama) and use its model slug. Streaming and tool calling work unchanged; the slug is
+passed to the endpoint verbatim. Setting `baseURL` switches the default `apiSurface` to
+`chat-completions` for endpoint compatibility.
 
 ```typescript
 import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
-// Vercel AI Gateway serving an Anthropic model
 const provider = new OpenAIProvider({
-  apiKey: process.env.AI_GATEWAY_API_KEY!,
-  baseURL: 'https://ai-gateway.vercel.sh/v1',
+  apiKey: process.env.LITELLM_API_KEY!,
+  baseURL: 'http://localhost:4000/v1',
   defaultModel: 'anthropic/claude-sonnet-4-5',
 });
 ```
 
-The same pattern covers LiteLLM (`http://localhost:4000/v1`), OpenRouter
-(`https://openrouter.ai/api/v1`), and Azure OpenAI deployments. Setting `baseURL` switches the
-default `apiSurface` to `chat-completions` for endpoint compatibility.
+The calls of this provider report their token usage and an unknown cost. To have the CLI or an agent
+show cost and a context maximum for such a model, state them in the profile:
+`options.models["<model>"]` takes `contextWindow`, `maxOutput` and `price`.
+
+### Gateway providers
+
+OpenRouter, Groq and Vercel AI Gateway each have a provider on the shared OpenAI-compatible base
+(`@robota-sdk/agent-provider/openai-compatible`). Each states its own cost: OpenRouter and Vercel AI
+Gateway report the charge their reply states (a billed cost), and Groq reports its dated list price
+(an estimate). Their definitions are in `createDefaultProviderDefinitions()`.
+
+```typescript
+import { OpenRouterProvider } from '@robota-sdk/agent-provider/openrouter';
+import { GroqProvider } from '@robota-sdk/agent-provider/groq';
+import { VercelAIGatewayProvider } from '@robota-sdk/agent-provider/vercel-ai-gateway';
+
+const openrouter = new OpenRouterProvider({ apiKey: process.env.OPENROUTER_API_KEY! });
+const groq = new GroqProvider({ apiKey: process.env.GROQ_API_KEY! });
+const gateway = new VercelAIGatewayProvider({ apiKey: process.env.AI_GATEWAY_API_KEY! });
+```
+
+All three accept `extraBody` (typed `TOpenAICompatibleExtraBody`), `parallelToolCalls` and `models`
+(stated limits and prices by model ID). A model none of them states a window for has no known
+context window: usage then shows without a maximum.
 
 ### JSON output
 
@@ -464,11 +495,11 @@ llama.cpp configuration details.
   model.
 - **`@robota-sdk/agent-provider/openai-compatible`** — the shared OpenAI-compatible protocol layer
   (message and tool conversion, request building, response parsing, stream assembly) that `openai`,
-  `deepseek`, `qwen` and `gemma` build on. Use it to write a provider for your own OpenAI-compatible
+  `deepseek`, `qwen`, `gemma`, `openrouter`, `groq` and `vercel-ai-gateway` build on. Use it to write a provider for your own OpenAI-compatible
   endpoint.
 - **`@robota-sdk/agent-provider/builtin`** — `createDefaultProviderDefinitions()`, the provider
   definitions (setup steps, defaults, model catalogs) the `__PRODUCT_CLI_NAME__` CLI offers for `anthropic`,
-  `openai`, `gemini`, `gemma`, `qwen`, `deepseek` and `openrouter`, and
+  `openai`, `gemini`, `gemma`, `qwen`, `deepseek`, `openrouter`, `groq` and `vercel-ai-gateway`, and
   `createDefaultMediaProviderDefinitions()` for the Gemini image and Seedance video providers. Use it
   when your own host wants the same settings-driven provider selection. It imports every provider
   subpath, so install all three vendor SDKs next to it.

@@ -155,6 +155,7 @@ function runModelCommand(
         getSession: () => ({
           ...session,
           getModelId: () => session.getModelId(),
+          getExecutionCapabilities: () => session.getExecutionCapabilities(),
           applyModelOptions(update) {
             if (update.model !== session.getModelId())
               throw new Error(
@@ -207,6 +208,7 @@ export function withNativeProfileCommands(
                       return await guardNativeSelectionWrite(options.settings, policy, (settings) =>
                         executeProviderCommand(
                           {
+                            ...context,
                             getUserInteraction: () => interaction,
                             isSetupRequired: () => context.isSetupRequired?.() === true,
                           },

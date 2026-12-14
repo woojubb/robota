@@ -104,7 +104,12 @@ async function runChain(
     JSON.stringify({
       currentProvider: 'anthropic',
       providers: {
-        anthropic: { type: 'anthropic', model: 'fixture-model', apiKey: 'unused-fixture-key' },
+        anthropic: {
+          type: 'anthropic',
+          model: 'fixture-model',
+          apiKey: 'unused-fixture-key',
+          options: { models: { 'fixture-model': { contextWindow: 200_000, maxOutput: 8_192 } } },
+        },
       },
       mcpServers: { probe: { type: 'http', url: `http://127.0.0.1:${address.port}/mcp` } },
     }),

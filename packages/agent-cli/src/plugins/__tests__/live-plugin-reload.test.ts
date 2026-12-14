@@ -39,6 +39,7 @@ describe('production plugin reload', () => {
     const settingsPath = join(home, '.test-product', 'settings.json');
     writeFileSync(settingsPath, '{}');
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: home,
       provider: createScriptedProvider([]).provider,

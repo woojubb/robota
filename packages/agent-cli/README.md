@@ -7,7 +7,7 @@ same TypeScript libraries you can embed. It is a coding-capable agent within the
 direction is [our agents developing and advancing our agents](../../VISION.md). Autonomous
 self-evolution remains an ambition; the behavior below describes the current CLI. It reads your
 project, edits files and runs commands under a permission system you control, and works with
-Anthropic, OpenAI, Gemini, DeepSeek, Qwen, OpenRouter and local OpenAI-compatible models.
+Anthropic, OpenAI, Gemini, DeepSeek, Qwen, OpenRouter, Groq, Vercel AI Gateway and local OpenAI-compatible models.
 
 The CLI is assembled from the same packages you can use in your own app: `@robota-sdk/agent-framework`
 for the session, `@robota-sdk/agent-ui-terminal` for the terminal UI, and `@robota-sdk/agent-provider`
@@ -247,18 +247,20 @@ See [Permissions and hooks](../../content/guide/permissions-and-hooks.md).
 ### Choose providers and models
 
 Each provider profile in `providers` names a `type` (`anthropic`, `openai`, `gemini`, `deepseek`,
-`qwen`, `gemma`, `openrouter`), a model, and optionally a base URL and API key; `currentProvider`
+`qwen`, `gemma`, `openrouter`, `groq`, `vercel-ai-gateway`), a model, and optionally a base URL and API key; `currentProvider`
 picks the one to use. Setup fills the key in as a reference to an environment variable:
 
-| Provider type | Default key variable | Notes                                                                                |
-| ------------- | -------------------- | ------------------------------------------------------------------------------------ |
-| `anthropic`   | `ANTHROPIC_API_KEY`  |                                                                                      |
-| `openai`      | `OPENAI_API_KEY`     | also other OpenAI-compatible endpoints, through `baseURL`                            |
-| `gemini`      | `GEMINI_API_KEY`     |                                                                                      |
-| `deepseek`    | `DEEPSEEK_API_KEY`   |                                                                                      |
-| `qwen`        | `DASHSCOPE_API_KEY`  | Alibaba Cloud Model Studio                                                           |
-| `gemma`       | none                 | a local Gemma model; the base URL defaults to LM Studio's `http://localhost:1234/v1` |
-| `openrouter`  | `OPENROUTER_API_KEY` | connect in the browser (`/provider add openrouter`) or with an API key               |
+| Provider type       | Default key variable | Notes                                                                                                        |
+| ------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `anthropic`         | `ANTHROPIC_API_KEY`  |                                                                                                              |
+| `openai`            | `OPENAI_API_KEY`     | also other OpenAI-compatible endpoints, through `baseURL`; off OpenAI's endpoint its calls have unknown cost |
+| `gemini`            | `GEMINI_API_KEY`     |                                                                                                              |
+| `deepseek`          | `DEEPSEEK_API_KEY`   |                                                                                                              |
+| `qwen`              | `DASHSCOPE_API_KEY`  | Alibaba Cloud Model Studio                                                                                   |
+| `gemma`             | none                 | a local Gemma model; the base URL defaults to LM Studio's `http://localhost:1234/v1`                         |
+| `openrouter`        | `OPENROUTER_API_KEY` | connect in the browser (`/provider add openrouter`) or with an API key; the call's billed cost is shown      |
+| `groq`              | `GROQ_API_KEY`       | Groq's endpoint; cost is estimated from its dated list price                                                 |
+| `vercel-ai-gateway` | `AI_GATEWAY_API_KEY` | Vercel AI Gateway; the call's billed cost is shown                                                           |
 
 ```json
 {
@@ -272,6 +274,13 @@ picks the one to use. Setup fills the key in as a reference to an environment va
   }
 }
 ```
+
+A model's context window comes from the provider's table or from the profile. When nothing states it
+for the active model, the CLI says so once at startup, usage shows tokens without a maximum, and
+nothing compacts automatically. State it under the profile:
+`"options": { "models": { "<model>": { "contextWindow": 128000 } } }` (`maxOutput` and `price` go in
+the same entry). `--effort <level>` is passed to the serving provider, which applies the level its
+model supports and reports it; with no flag, setting or preset the provider's own default applies.
 
 In a session, `/provider list`, `/provider switch <profile>`, `/provider add` and `/provider test`
 manage profiles. For one run, `--provider <profile>` picks a profile (add `--set-current` to make it

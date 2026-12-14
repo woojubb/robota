@@ -54,6 +54,7 @@ function createRuntimeSession(): Record<string, unknown> {
 /** A zero-surface session: NOTHING subscribes to its events — the pure headless embedding. */
 function headlessSession(adapters: ICommandHostAdapters): InteractiveSession {
   return new InteractiveSession({
+    model: 'test-model',
     host: testHost,
     cwd: process.cwd(),
     session: createRuntimeSession() as never,
@@ -143,6 +144,7 @@ describe('programmatic driver surface (no adapters wired)', () => {
     driver = createProgrammaticAgent({
       host: testHost,
       provider: scripted.provider,
+      model: 'test-model',
       cwd,
       commandModules: [RELOAD_LANGUAGE_MODULE],
     });

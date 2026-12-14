@@ -20,8 +20,7 @@ function record(): IInteractiveSessionRecord {
     contextUsedTokens: 9,
     contextMaxTokens: 100,
     contextUsedPercentage: 9,
-    costStatus: 'exact' as const,
-    costUsd: 0.02,
+    cost: { status: 'billed' as const, amountMicroUsd: 20_000 },
   };
   return {
     id: 'sess-1',
@@ -48,13 +47,6 @@ function record(): IInteractiveSessionRecord {
           source: { scope: 'background', label: 'secret task title' },
           usage,
         },
-      },
-      {
-        id: 'legacy-mirror',
-        timestamp: new Date('2026-09-24T00:01:00.000Z'),
-        category: 'event',
-        type: 'usage-summary',
-        data: usage,
       },
     ],
   };
@@ -87,12 +79,10 @@ describe('explicit OTLP usage snapshot export', () => {
         outcome: 'success',
         round: 1,
         disposition: 'invoked',
-        usageProvenance: 'complete',
         providerId: 'secret-provider',
         modelId: 'gpt-4o',
-        promptTokens: 7,
-        completionTokens: 2,
-        totalTokens: 9,
+        usage: { provenance: 'complete', promptTokens: 7, completionTokens: 2, totalTokens: 9 },
+        cost: { status: 'billed', amountMicroUsd: 20_000 },
       },
     });
     const userSessionStore: IInteractiveSessionStore = {

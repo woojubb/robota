@@ -24,6 +24,7 @@ import type {
   IToolWithEventService,
   TExecutionProvider,
   TPermissionMode,
+  TStatedModels,
 } from '@robota-sdk/agent-core';
 import type {
   IAgentDefinition,
@@ -32,6 +33,7 @@ import type {
   ICommandModule,
   IProviderErrorGuidance,
   IUnknownCommandModuleName,
+  TSessionProviderOptions,
   TWorkspaceProjectAccess,
 } from '@robota-sdk/agent-framework';
 import { PACKS_OWN_TOOL_SURFACE } from './product-profile.js';
@@ -60,9 +62,12 @@ import type { IServeObserverOptions } from '../utils/serve-observer-args.js';
  * replay is a development capability: resolvable in the monorepo (and for anyone who installs the
  * package), and reported as unavailable — never a hard crash — in the default published CLI.
  */
-export function loadReplayProvider(logFile: string): IAIProvider {
+export function loadReplayProvider(logFile: string, models?: TStatedModels): IAIProvider {
   let mod: {
-    createReplayProviderFromNodeLogFile: (file: string) => IAIProvider;
+    createReplayProviderFromNodeLogFile: (
+      file: string,
+      options?: { readonly models?: TStatedModels },
+    ) => IAIProvider;
   };
   try {
     const requireFrom = createRequire(import.meta.url);
@@ -72,7 +77,7 @@ export function loadReplayProvider(logFile: string): IAIProvider {
       '--session-log replay requires @robota-sdk/agent-provider-replay, a dev-only package that is not bundled in the published CLI.',
     );
   }
-  return mod.createReplayProviderFromNodeLogFile(logFile);
+  return mod.createReplayProviderFromNodeLogFile(logFile, models === undefined ? {} : { models });
 }
 
 /**
@@ -290,7 +295,8 @@ export interface IProductRuntimeSeamInput {
   /** The platform the product's sessions run on. */
   host: IFrameworkHost;
   cwd: string;
-  provider: TExecutionProvider;
+  /** The provider with its execution, as the session options take them. */
+  providerOptions: TSessionProviderOptions;
   /** The shell's already-narrowed module selection (merged superset filtered by the preset delta). */
   selectedCommandModules: readonly ICommandModule[];
   /**
@@ -350,7 +356,7 @@ export function buildProductRuntimeOptions(
     session: {
       host: input.host,
       cwd: input.cwd,
-      provider: input.provider,
+      ...input.providerOptions,
       commandModules: input.selectedCommandModules,
       // Hand the tool axis to the packs. The kernel's overlay appends their tools to
       // `additionalTools`; suppressing the framework tier here is what makes the packs the SOLE source.

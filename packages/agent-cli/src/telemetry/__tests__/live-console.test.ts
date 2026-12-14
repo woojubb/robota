@@ -15,7 +15,7 @@ const batch = {
     spanId: 'abcdef1234567890', startedAt: '2026-09-24T00:00:00.500Z',
     endedAt: '2026-09-24T00:00:01.500Z', outcome: 'success', round: 1,
     disposition: 'invoked', providerId: 'test-provider', modelId: 'gpt-4o',
-    usageProvenance: 'complete', promptTokens: 2, completionTokens: 3, totalTokens: 5,
+    usage: { provenance: 'complete', promptTokens: 2, completionTokens: 3, totalTokens: 5 },
     content: 'private response',
   } }],
   omittedChildren: { provider: 0, tool: 0 },

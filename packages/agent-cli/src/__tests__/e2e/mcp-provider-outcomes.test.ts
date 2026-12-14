@@ -170,7 +170,11 @@ async function runFixture(
           model: 'fixture-model',
           apiKey: 'unused-fixture-key',
           baseURL: `http://127.0.0.1:${address.port}/v1`,
-          ...(provider === 'openai' ? { options: { apiSurface: 'chat-completions' } } : {}),
+          options: {
+            // A model no table lists states its own limits, so the call needs no vendor default.
+            models: { 'fixture-model': { contextWindow: 200_000, maxOutput: 8_192 } },
+            ...(provider === 'openai' ? { apiSurface: 'chat-completions' } : {}),
+          },
         },
       },
       mcpServers: { probe: { type: 'http', url: `http://127.0.0.1:${address.port}/mcp` } },

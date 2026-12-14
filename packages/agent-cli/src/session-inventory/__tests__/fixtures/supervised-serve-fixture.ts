@@ -69,6 +69,7 @@ const options = {
     waitForCompletion: () => never,
     waitForFailure: () => never,
   },
+  model: 'fixture-model',
   preset: {},
   // Stands in for the bound transport: the URL carries the token the launcher handed over, from its
   // pipe or its environment. A piped token also reports which token names this process's environment

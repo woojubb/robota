@@ -8,8 +8,8 @@
 
 import {
   createLogger,
+  ExecutionCapabilityError,
   isManagedRunProvider,
-  ManagedRunUnavailableError,
 } from '@robota-sdk/agent-core';
 import {
   applyModelFallback,
@@ -63,9 +63,10 @@ export function applyModelFallbackChain<P extends TExecutionProvider>(
   const entries = selectFallbackModelEntries(input.fallbackFlag, settings);
   if (isManagedRunProvider(input.provider)) {
     if (entries.length === 0) return input.provider;
-    throw new ManagedRunUnavailableError(
+    throw new ExecutionCapabilityError(
       input.provider.name,
-      'a model fallback chain cannot move its turns; remove --fallback-model or the fallbackModel setting',
+      'modelRequests',
+      'a model fallback chain (remove --fallback-model or the fallbackModel setting)',
     );
   }
   const profile =

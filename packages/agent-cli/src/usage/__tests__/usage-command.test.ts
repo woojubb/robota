@@ -39,27 +39,8 @@ function record(id: string, totalTokens: number): IInteractiveSessionRecord {
             contextUsedTokens: totalTokens,
             contextMaxTokens: 1000,
             contextUsedPercentage: 1,
-            costStatus: 'exact',
-            costUsd: 0.01,
+            cost: { status: 'billed', amountMicroUsd: 10_000 },
           },
-        },
-      },
-      {
-        id: `usage-summary_${id}`,
-        timestamp: new Date('2026-09-05T10:00:00.000Z'),
-        category: 'event',
-        type: 'usage-summary',
-        data: {
-          kind: 'exact',
-          scope: 'turn',
-          promptTokens: totalTokens - 2,
-          completionTokens: 2,
-          totalTokens,
-          contextUsedTokens: totalTokens,
-          contextMaxTokens: 1000,
-          contextUsedPercentage: 1,
-          costStatus: 'exact',
-          costUsd: 0.01,
         },
       },
     ],
@@ -194,7 +175,7 @@ describe('test-product usage', () => {
     expect(result.exitCode).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       schemaVersion: 1,
-      totals: { sessions: 0, turns: 0, totalTokens: 0, costStatus: 'unknown' },
+      totals: { sessions: 0, turns: 0, totalTokens: 0, cost: { status: 'unknown' } },
     });
   });
 
@@ -251,8 +232,7 @@ describe('test-product usage', () => {
               contextUsedTokens: 10,
               contextMaxTokens: 1000,
               contextUsedPercentage: 1,
-              costStatus: 'exact',
-              costUsd: 0.01,
+              cost: { status: 'billed', amountMicroUsd: 10_000 },
             },
           },
         },

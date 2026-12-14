@@ -239,16 +239,24 @@ describe('runSessionAnalyze integration', () => {
   // --usage reports token usage broken down by source.
   it('--usage reports per-source token usage with a top consumer', async () => {
     const id = 'session_1781000005000_use';
-    const usageSnapshot = (total: number, source?: Record<string, unknown>): unknown => ({
-      kind: 'exact',
-      scope: 'turn',
-      totalTokens: total,
-      promptTokens: Math.round(total * 0.6),
-      completionTokens: total - Math.round(total * 0.6),
-      contextUsedTokens: total,
-      contextMaxTokens: 200_000,
-      contextUsedPercentage: 0,
-      costStatus: 'exact',
+    const observation = (
+      observationId: string,
+      total: number,
+      source?: Record<string, unknown>,
+    ): Record<string, unknown> => ({
+      usageObservationId: observationId,
+      outcome: 'success',
+      usage: {
+        kind: 'exact',
+        scope: 'turn',
+        totalTokens: total,
+        promptTokens: Math.round(total * 0.6),
+        completionTokens: total - Math.round(total * 0.6),
+        contextUsedTokens: total,
+        contextMaxTokens: 200_000,
+        contextUsedPercentage: 0,
+        cost: { status: 'billed', amountMicroUsd: total * 10 },
+      },
       ...(source ? { source } : {}),
     });
     const record = {
@@ -262,15 +270,19 @@ describe('runSessionAnalyze integration', () => {
           id: 'u1',
           timestamp: new Date(1).toISOString(),
           category: 'event',
-          type: 'usage-summary',
-          data: usageSnapshot(100),
+          type: 'usage-observation',
+          data: observation('u1', 100),
         },
         {
           id: 'u2',
           timestamp: new Date(2).toISOString(),
           category: 'event',
-          type: 'usage-summary',
-          data: usageSnapshot(400, { scope: 'background', id: 'bg-1', label: 'HARNESS-AND-CI' }),
+          type: 'usage-observation',
+          data: observation('u2', 400, {
+            scope: 'background',
+            id: 'bg-1',
+            label: 'HARNESS-AND-CI',
+          }),
         },
       ],
     };

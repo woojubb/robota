@@ -15,11 +15,7 @@ import {
   resolveStartupAdvisorSpec,
 } from '@robota-sdk/agent-framework';
 import { readSettings, writeSettings } from '@robota-sdk/agent-framework/node';
-import {
-  createProviderFromConfig,
-  isManagedRunProvider,
-  ManagedRunUnavailableError,
-} from '@robota-sdk/agent-core';
+import { createProviderFromConfig, modelStepProvider } from '@robota-sdk/agent-core';
 
 import type {
   IAIProvider,
@@ -101,8 +97,7 @@ export interface ICliAdvisor {
 
 /** An advisor answers one model request at a time, which a managed provider does not serve. */
 function advisorProvider(provider: TExecutionProvider): IAIProvider {
-  if (!isManagedRunProvider(provider)) return provider;
-  throw new ManagedRunUnavailableError(provider.name, 'an advisor sends model requests');
+  return modelStepProvider(provider, 'an advisor');
 }
 
 function targetResolver(

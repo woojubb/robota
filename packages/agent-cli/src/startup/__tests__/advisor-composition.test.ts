@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { describeProviderDestination, providerDestinationOf } from '@robota-sdk/agent-framework';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 
+import { directSideCall } from '../../__tests__/helpers/direct-side-call.js';
 import { parseCliArgs } from '../../utils/cli-args.js';
 import {
   ADVISOR_CONSENT_SETTING_KEY,
@@ -40,10 +41,17 @@ beforeEach(() => {
 
 afterEach(() => rmSync(home, { recursive: true, force: true }));
 
+/** A window the advisor can size its request against; a model that states none is declined. */
+const MODEL_LIMITS = () => ({ contextWindow: 200_000 });
+
 const providerDefinitions = ['vendor-a', 'vendor-b'].map((type) => ({
   type,
   createProvider: (config: IProviderDefinitionConfig) =>
-    ({ name: config.name, model: config.model }) as unknown as IAIProvider,
+    ({
+      name: config.name,
+      model: config.model,
+      modelLimits: MODEL_LIMITS,
+    }) as unknown as IAIProvider,
 }));
 
 function input(overrides: Partial<ICliAdvisorInput> = {}): ICliAdvisorInput {
@@ -145,6 +153,7 @@ describe('advisor destination', () => {
       mainDestination: providerDestinationOf(mainProvider),
       sessionId: 's',
       turnId: 't',
+      sideCall: directSideCall,
     });
     expect(result.outcome).toBe('declined');
     expect(result.text).toContain('vendor-a@localhost:11434');
@@ -162,7 +171,7 @@ describe('advisor destination', () => {
     const definitions = providerDefinitions.map((definition) => ({
       ...definition,
       createProvider: (config: IProviderDefinitionConfig) =>
-        ({ name: config.name, chat }) as unknown as IAIProvider,
+        ({ name: config.name, chat, modelLimits: MODEL_LIMITS }) as unknown as IAIProvider,
     }));
     const advisor = composeCliAdvisor(input({ flag: 'cloud', providerDefinitions: definitions }));
     const result = await advisor.controller.consult({
@@ -171,6 +180,7 @@ describe('advisor destination', () => {
       mainDestination: providerDestinationOf(mainProvider),
       sessionId: 's',
       turnId: 't',
+      sideCall: directSideCall,
     });
     expect(result.outcome).toBe('answered');
   });
@@ -188,6 +198,7 @@ describe('advisor destination', () => {
         keys.push(config.apiKey ?? 'missing');
         return {
           name: config.name,
+          modelLimits: MODEL_LIMITS,
           chat: async () => ({
             id: 'a',
             role: 'assistant' as const,
@@ -211,6 +222,7 @@ describe('advisor destination', () => {
       mainDestination: providerDestinationOf(mainProvider),
       sessionId: 's',
       turnId: 't',
+      sideCall: directSideCall,
     });
     expect(result.outcome).toBe('answered');
     expect(keys).toEqual(['file-only-advisor-key']);

@@ -93,33 +93,34 @@ const { response } = await turn.completed;
 console.log(response);
 ```
 
-Supported providers: Anthropic, OpenAI, Google Gemini, DeepSeek, Qwen, and any OpenAI-compatible
+Supported providers: Anthropic, OpenAI, Google Gemini, DeepSeek, Qwen, OpenRouter, Groq, Vercel AI Gateway, and any OpenAI-compatible
 endpoint, including local servers such as Ollama and LM Studio. Install the vendor SDK of the provider
 you import: `openai` for OpenAI, DeepSeek, Qwen and Gemma, `@google/genai` for Gemini.
 
-**Through an AI gateway** (Vercel AI Gateway, LiteLLM, OpenRouter): use the OpenAI provider with the
-gateway's `baseURL`, and pass a gateway model slug — non-OpenAI models included. Streaming and tool
-calling use the same chat-completions protocol:
+**Through an AI gateway** (Vercel AI Gateway, OpenRouter, Groq): use the gateway's own provider
+(`@robota-sdk/agent-provider/vercel-ai-gateway`, `/openrouter`, `/groq`) and pass a gateway model
+slug — non-OpenAI models included. Streaming and tool calling use the same chat-completions
+protocol, and the provider states what each call cost. A gateway with no provider of its own
+(LiteLLM, Azure OpenAI, vLLM) goes through the OpenAI provider with a `baseURL`; its calls report
+tokens and an unknown cost:
 
 ```typescript
 import { InteractiveSession } from '@robota-sdk/agent-framework';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
-import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
+import { VercelAIGatewayProvider } from '@robota-sdk/agent-provider/vercel-ai-gateway';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
 const session = new InteractiveSession({
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
-  provider: new OpenAIProvider({
-    apiKey: process.env.AI_GATEWAY_API_KEY,
-    baseURL: 'https://ai-gateway.vercel.sh/v1',
-  }),
+  provider: new VercelAIGatewayProvider({ apiKey: process.env.AI_GATEWAY_API_KEY }),
   model: 'anthropic/claude-sonnet-4-5',
 });
 ```
 
-See [Providers Reference — Through an AI gateway](./guide/providers.md#through-an-ai-gateway) for
-LiteLLM, OpenRouter and Azure variants.
+See [Providers Reference — Gateway providers](./guide/providers.md#gateway-providers) and
+[Through another OpenAI-compatible endpoint](./guide/providers.md#through-another-openai-compatible-endpoint)
+for the LiteLLM and Azure variants.
 
 ## Next steps
 

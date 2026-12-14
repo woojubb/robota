@@ -614,7 +614,7 @@ here because the reasoning differs between them:
 ### Managed runs
 
 A provider that runs its own loop (a managed run) is recorded in a durable execution journal that the
-CLI supplies to every session it starts (the terminal UI, print mode, `--serve`, `acp`, `mcp serve`).
+CLI supplies, with the provider, as one execution value to every session it starts (the terminal UI, print mode, `--serve`, `acp`, `mcp serve`).
 A managed session offers no command that starts subagents and takes no model fallback
 chain, and a use that sends model requests itself (a subagent, a workflow, an advisor, an eval run)
 refuses a managed definition when it builds the provider, because a managed provider answers whole
@@ -622,7 +622,7 @@ turns and no single request; each says so instead of failing later. The journal 
 conversation store, kept beside the user's session records whichever store holds the session so a
 managed turn writes nothing under a project, and removed with its session. It has no sealed format,
 so where the process seals its conversations, and in a run that persists no session, none is supplied
-and a managed turn is refused rather than written in plain text. A model-step session receives the
+and a managed provider is refused at start rather than its turns written in plain text. A model-step session receives the
 journal too, because that is what finds an execution a managed run left unfinished and refuses to
 continue behind it.
 
@@ -807,7 +807,13 @@ __PRODUCT_CLI_NAME__ --check-update | --disable-update-check | --version
 `--output-style <id>` selects the provider-neutral response style (flag > persisted `outputStyle`
 setting > `default`); `--effort` (or `__PRODUCT_ENV_PREFIX__EFFORT`/settings/preset) selects the model-effort tier
 from `auto`, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` — invalid values are terminal
-startup errors.
+startup errors. The CLI folds those sources and states no default of its own: the serving provider
+applies the level its model supports and reports it.
+
+A model whose context window nothing states (neither the provider's table nor the profile's
+`options.models["<model>"].contextWindow`) is told once at startup, naming that key; usage then
+shows without a maximum. Short model names in agent definitions resolve through the product's
+alias map, keyed by provider, and a name defined only for another provider is refused.
 
 ### Session resolution
 

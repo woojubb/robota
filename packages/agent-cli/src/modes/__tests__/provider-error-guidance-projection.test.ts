@@ -8,7 +8,7 @@ const testHost = createTestFrameworkHost();
 
 describe('serve and MCP provider recovery guidance', () => {
   it('preserves host model identifiers in both served modes', () => {
-    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: { noSessionPersistence: true } as never,
       preset: {},
@@ -33,7 +33,7 @@ describe('serve and MCP provider recovery guidance', () => {
 
   it('preserves the product guidance in the session options both modes use', () => {
     const providerErrorGuidance = { authentication: 'Configure product A.' };
-    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: { noSessionPersistence: true } as never,
       preset: {},
@@ -43,31 +43,37 @@ describe('serve and MCP provider recovery guidance', () => {
     expect(options.providerErrorGuidance).toBe(providerErrorGuidance);
   });
 
-  it('forwards the managed-run journal and helper provider to every session the runtime builds', () => {
-    const executionJournals = { forSession: () => undefined } as never;
-    const helperProvider = { name: 'helper' } as never;
-    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
-      cwd: '/work',
-      args: { noSessionPersistence: true } as never,
-      preset: {},
-      executionJournals,
-      helperProvider,
-    } as never);
-
-    expect('executionJournals' in options && options.executionJournals).toBe(executionJournals);
-    expect('helperProvider' in options && options.helperProvider).toBe(helperProvider);
-  });
-
-  it('forwards provider ownership, so a session never closes the provider the run shares', () => {
+  it('forwards the provider and its execution to every session the runtime builds, by reference', () => {
+    const provider = { name: 'managed' } as never;
+    const execution = {
+      journals: { forSession: () => undefined },
+      helperProvider: { name: 'helper' },
+      providerOwnership: 'borrowed',
+    } as never;
     const options = buildServeSessionOptions({
+      provider,
+      execution,
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: { noSessionPersistence: true } as never,
       preset: {},
-      providerOwnership: 'borrowed',
     } as never);
 
-    expect(options).toHaveProperty('providerOwnership', 'borrowed');
+    expect(options.provider).toBe(provider);
+    expect(options.execution).toBe(execution);
+  });
+
+  it('forwards no execution when the run composed none', () => {
+    const options = buildServeSessionOptions({
+      provider: { name: 'model-step' } as never,
+      host: testHost,
+      productRuntime: createTestProductRuntime(),
+      cwd: '/work',
+      args: { noSessionPersistence: true } as never,
+      preset: {},
+    } as never);
+
+    expect('execution' in options).toBe(false);
   });
 });

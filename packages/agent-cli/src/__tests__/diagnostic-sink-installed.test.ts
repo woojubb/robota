@@ -52,8 +52,8 @@ describe('the CLI installs a destination for runtime diagnostics', () => {
     await import('../bin.js');
     const core = await import('@robota-sdk/agent-core');
 
-    // The unregistered-model diagnostic: a model nobody registered.
-    core.getModelContextWindow('some-other-vendor/model-x');
+    // A runtime warning a library raises through the shared logger.
+    core.createLogger('probe').warn('model some-other-vendor/model-x states no context window');
 
     expect(written.some((line) => line.includes('some-other-vendor/model-x'))).toBe(true);
     expect(written.some((line) => line.includes('[robota]'))).toBe(true);

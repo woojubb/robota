@@ -1,4 +1,5 @@
-import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
+import { readCallUsage } from '@robota-sdk/agent-core';
+import type { IProviderCallTraceEntry, ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 import type { ILivePromptTracePort } from '@robota-sdk/agent-framework';
 import { projectLivePromptMetrics } from './live-metric-otlp.js';
 import type { TLiveMetricAttribute } from './live-metric-otlp.js';
@@ -24,6 +25,19 @@ const boundedLabel = (value: string | undefined): string | undefined => value?.s
 /** A permission decision is content-free but has no duration of its own — it never gets a span. */
 function hasSpan(child: ILivePromptTraceBatch['children'][number]): child is TSpannedChild {
   return child.kind !== 'permission';
+}
+
+/** The call's usage as the console states it: the provenance, and the counts only when they are complete. */
+function callUsageFields(trace: IProviderCallTraceEntry) {
+  const usage = readCallUsage(trace.usage);
+  return {
+    usageProvenance: usage.provenance,
+    ...(usage.provenance === 'complete' ? {
+      promptTokens: usage.promptTokens,
+      completionTokens: usage.completionTokens,
+      totalTokens: usage.totalTokens,
+    } : {}),
+  };
 }
 
 async function writeWithDeadline(write: (line: string) => void | Promise<void>, line: string): Promise<void> {
@@ -96,12 +110,7 @@ function projectConsoleRecord(
           round: child.trace.round, disposition: child.trace.disposition,
           providerId: boundedLabel(child.trace.providerId),
           modelId: boundedLabel(child.trace.modelId),
-          usageProvenance: child.trace.usageProvenance,
-          ...(child.trace.usageProvenance === 'complete' ? {
-            promptTokens: child.trace.promptTokens,
-            completionTokens: child.trace.completionTokens,
-            totalTokens: child.trace.totalTokens,
-          } : {}),
+          ...callUsageFields(child.trace),
           providerRequestId: safeLiveProviderRequestId(child.trace.providerRequestId),
         } : { toolCallId: safeLiveToolCallId(child.trace.toolCallId) }),
       })),

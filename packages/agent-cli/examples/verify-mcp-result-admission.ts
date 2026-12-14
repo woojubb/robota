@@ -85,6 +85,7 @@ async function run(mode: string): Promise<void> {
     host: testHost,
     cwd: home,
     provider: scripted.provider,
+    model: 'scripted-model',
     bare: true,
     permissionMode: 'bypassPermissions',
     additionalTools: [tool],

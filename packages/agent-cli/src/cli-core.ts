@@ -35,6 +35,7 @@ import {
   type SessionSlot,
 } from '@robota-sdk/agent-framework';
 import { readSettings, writeSettings } from '@robota-sdk/agent-framework/node';
+import { readStatedModelsOption } from '@robota-sdk/agent-core';
 import { assembleProduct } from '@robota-sdk/agent-product';
 
 import { applyModelFallbackChain } from './startup/model-fallback-startup.js';
@@ -66,7 +67,11 @@ import {
   toSessionOptions,
   withAppendedSystemPrompt,
 } from './startup/preset-surface-options.js';
-import { createCliEffortAdapter, resolveCliModelEffort } from './startup/effort-resolution.js';
+import {
+  contextWindowNotice,
+  createStartupNoticeDelivery,
+} from './startup/context-window-notice.js';
+import { resolveCliModelEffort } from './startup/effort-resolution.js';
 import { resolveOutputStyle, selectOutputStyleId } from './startup/output-style-selection.js';
 import { bindAssembledCollaborators } from './product/assembled-collaborators.js';
 import { createSelectedProductProfile } from './product/product-profile.js';
@@ -181,7 +186,6 @@ import {
   composeManagedRun,
   startupEffortFor,
 } from './startup/managed-run-composition.js';
-import type { IManagedRunComposition } from './startup/managed-run-composition.js';
 import {
   modelStepProviderDefinitions,
   startProviderDefinitions,
@@ -911,9 +915,9 @@ async function runCliCore(
         ),
       );
   const modelId = resolvedPreset.model ?? providerSettings.model;
-  let effortResolution;
+  let effortSelection;
   try {
-    effortResolution = resolveCliModelEffort(
+    effortSelection = resolveCliModelEffort(
       args,
       productRuntime.environment,
       productRuntime.config.identity.envPrefix,
@@ -924,7 +928,6 @@ async function runCliCore(
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.exit(1);
   }
-  commandHostAdapters.effort = createCliEffortAdapter(effortResolution);
   if (safeMode) {
     const notice = `${SAFE_MODE_NOTICE}\n`;
     if (args.printMode) process.stderr.write(notice);
@@ -972,7 +975,14 @@ async function runCliCore(
       agentName: resolvedPreset.agentName ?? productRuntime.config.identity.displayName,
       providerDefinitions,
       providerSettings: { ...providerSettings, model: modelId },
-      ...(args.sessionLog ? { provider: loadReplayProvider(args.sessionLog) } : {}),
+      ...(args.sessionLog
+        ? {
+            provider: loadReplayProvider(
+              args.sessionLog,
+              readStatedModelsOption(providerSettings.name, providerSettings.options),
+            ),
+          }
+        : {}),
       // Setup mode overrides with the same seam `--session-log` replay uses — the
       // placeholder never calls a model, so nothing below needs to construct a real one.
       ...(setupRequired ? { provider: createSetupPlaceholderProvider() } : {}),
@@ -1049,6 +1059,37 @@ async function runCliCore(
     process.exit(1);
   }
 
+  // The provider is built once per run and shared by every session of the surface, so the sessions
+  // borrow it and the run scope closes it, once, when the run ends.
+  scope.add('Provider', () => closeRunProvider(provider));
+
+  // Every surface takes the provider with its execution (journal, helper) as one value.
+  const managedRun = await composeManagedRun({
+    productRuntime,
+    provider,
+    noSessionPersistence: args.noSessionPersistence === true,
+    userSettings,
+    safeMode,
+    orgPolicy,
+    settingsSources: [
+      ...workspaceComposition.settingsSources,
+      ...createProductUserSettingsSources(productRuntime),
+    ],
+    providerDefinitions,
+    resolveProviderCredential: providerConnectionHost.resolveCredential,
+    scope,
+  });
+  if (managedRun.notice !== undefined) process.stderr.write(`${managedRun.notice}\n`);
+  const { providerOptions } = managedRun;
+
+  const windowNotice = setupRequired ? undefined : contextWindowNotice(provider, modelId);
+  // The TUI shows it in its own transcript, after the screen-reader announcement it must not precede.
+  const deliverWindowNotice = createStartupNoticeDelivery(tuiSurface ? windowNotice : undefined);
+  if (windowNotice !== undefined && !tuiSurface) {
+    if (args.printMode) process.stderr.write(`${windowNotice}\n`);
+    else terminal.writeLine(windowNotice);
+  }
+
   const providerCommandModules = commandModulesForProvider(
     provider,
     selectProductCommandModules(product, fixedCommandModules, resolvedPreset),
@@ -1075,7 +1116,7 @@ async function runCliCore(
     product,
     host,
     cwd,
-    provider,
+    providerOptions,
     selectedCommandModules: providerCommandModules.modules,
     ...(args.permissionMode !== undefined ? { permissionMode: args.permissionMode } : {}),
     projectAccess: workspaceComposition.projectAccess,
@@ -1119,7 +1160,7 @@ async function runCliCore(
       permissionMode,
       cli,
       outputStyle,
-      startupEffortFor(provider, effortResolution),
+      startupEffortFor(provider, effortSelection),
     ),
     mcp === undefined
       ? undefined
@@ -1174,40 +1215,14 @@ async function runCliCore(
     args.screenReader,
     productRuntime.environment,
   );
-  // The provider is built once per run and shared by every session of the surface, so the sessions
-  // borrow it and the run scope closes it, once, when the run ends.
-  scope.add('Provider', () => closeRunProvider(provider));
-
-  // Every surface composes the managed-run journal and helper the same way.
-  const composeSurfaceManagedRun = async (): Promise<Omit<IManagedRunComposition, 'notice'>> => {
-    const { notice, ...managedRun } = await composeManagedRun({
-      productRuntime,
-      provider,
-      noSessionPersistence: args.noSessionPersistence === true,
-      userSettings,
-      safeMode,
-      orgPolicy,
-      settingsSources: [
-        ...workspaceComposition.settingsSources,
-        ...createProductUserSettingsSources(productRuntime),
-      ],
-      providerDefinitions,
-      resolveProviderCredential: providerConnectionHost.resolveCredential,
-      scope,
-    });
-    if (notice !== undefined) process.stderr.write(`${notice}\n`);
-    return managedRun;
-  };
-
   // --goal runs an autonomous headless goal even without an explicit -p.
   if (args.printMode || args.goal) {
-    const managedRun = await composeSurfaceManagedRun();
     const printRun = runPrintMode(
       productRuntime,
       host,
       cwd,
       args,
-      provider,
+      providerOptions,
       sessionStore,
       backgroundTaskRunners,
       subagentRunnerFactory,
@@ -1237,7 +1252,6 @@ async function runCliCore(
       livePromptTracePort,
       workspaceComposition.createEditCheckpointStore?.(),
       providerConnectionHost.resolveCredential,
-      managedRun,
     );
     try {
       await printRun;
@@ -1249,15 +1263,13 @@ async function runCliCore(
 
   if (mcpServe || acp) {
     if (protocolStdout === undefined) throw new Error('Protocol stdout was not reserved');
-    const managedRun = await composeSurfaceManagedRun();
     const sessionOptions = buildServeSessionOptions({
-      ...managedRun,
+      ...providerOptions,
       productRuntime,
       host,
       cwd,
       ...(livePromptTracePort ? { livePromptTrace: livePromptTracePort } : {}),
       args,
-      provider,
       providerDefinitions,
       resolveProviderCredential: providerConnectionHost.resolveCredential,
       providerErrorGuidance,
@@ -1337,16 +1349,14 @@ async function runCliCore(
   // rendered; the WS sidecar is served by the shared `startRuntimeHost`. Placed after the runtime block so it
   // reuses the exact provider/session/transport assembly.
   if (args.serve) {
-    const managedRun = await composeSurfaceManagedRun();
     const serveRun = runServeMode({
-      ...managedRun,
+      ...providerOptions,
       productRuntime,
       host,
       cwd,
       ...(secureRuntime !== undefined ? { secureRuntime } : {}),
       ...(livePromptTracePort ? { livePromptTrace: livePromptTracePort } : {}),
       args,
-      provider,
       providerDefinitions,
       resolveProviderCredential: providerConnectionHost.resolveCredential,
       providerErrorGuidance,
@@ -1414,7 +1424,6 @@ async function runCliCore(
 
   if (!presentation || !theme)
     throw new Error('Interactive presentation unavailable in headless runtime');
-  const managedRun = await composeSurfaceManagedRun();
   warnIfTerminalAppOnMacOS(terminal, productRuntime.environment);
   // Interactive mode only — the process must survive transient failures.
   presentation.installTuiProcessGuards(productRuntime.config.identity.cliName);
@@ -1446,7 +1455,7 @@ async function runCliCore(
   });
 
   const tuiRun = presentation.renderApp({
-    ...managedRun,
+    ...providerOptions,
     host,
     productDisplayName: `${productRuntime.config.identity.displayName}`,
     ...(livePromptTracePort ? { livePromptTrace: livePromptTracePort } : {}),
@@ -1468,11 +1477,11 @@ async function runCliCore(
       (channel: ILiveKeyCustodyChannel) => {
         setRemoteControlChannel(channel);
         keyCustody?.setChannel(keyCustodyChannelOf(channel));
+        deliverWindowNotice(channel);
       },
       startPeers,
     ),
     cwd,
-    provider,
     providerErrorGuidance,
     projectAccess: workspaceComposition.projectAccess,
     // A store per session: a switch may build the next session before the old one's turn ends.

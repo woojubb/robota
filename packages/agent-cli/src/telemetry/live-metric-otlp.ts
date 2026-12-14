@@ -4,6 +4,7 @@ import { ProtobufMetricsSerializer } from '@opentelemetry/otlp-transformer';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { AggregationTemporality, DataPointType } from '@opentelemetry/sdk-metrics';
 import type { MetricData, ResourceMetrics } from '@opentelemetry/sdk-metrics';
+import { readCallUsage, readCostTotal } from '@robota-sdk/agent-core';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 import type { ILivePromptTracePort } from '@robota-sdk/agent-framework';
 import { GEN_AI_SCHEMA_URL, projectLivePromptMetricSamples } from '@robota-sdk/agent-telemetry-otel';
@@ -152,28 +153,24 @@ export function projectLivePromptMetrics(
       const call = child.trace;
       const group = groupFor(call.providerId, call.modelId);
       group.calls += 1;
-      if (call.usageProvenance !== 'complete' ||
-        call.promptTokens === undefined || call.completionTokens === undefined) {
+      const usage = readCallUsage(call.usage);
+      if (usage.provenance !== 'complete') {
         group.missingUsage += 1;
         continue;
       }
-      group.inputTokens += call.promptTokens;
-      group.outputTokens += call.completionTokens;
-      if (call.billedCostUsd !== undefined) {
-        if (Number.isFinite(call.billedCostUsd) && call.billedCostUsd >= 0) {
-          group.billedCalls += 1;
-          group.billedCost += call.billedCostUsd;
-        } else {
-          group.unpricedCalls += 1;
-        }
-        continue;
-      }
-      const cost = call.estimatedCostUsd;
-      if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0) group.unpricedCalls += 1;
-      else {
+      group.inputTokens += usage.promptTokens;
+      group.outputTokens += usage.completionTokens;
+      // The call's one recorded cost: a billed amount, an estimated one, or unknown, which counts as
+      // unpriced. A priced call that left a part out (`unpriced`) is counted there too.
+      const cost = readCostTotal(call.cost);
+      if (cost.status === 'billed') {
+        group.billedCalls += 1;
+        group.billedCost += cost.amountMicroUsd / 1_000_000;
+      } else if (cost.status === 'estimated') {
         group.pricedCalls += 1;
-        group.estimatedCost += cost;
+        group.estimatedCost += cost.amountMicroUsd / 1_000_000;
       }
+      if (cost.status === 'unknown' || cost.unpriced !== undefined) group.unpricedCalls += 1;
     }
     const orderedGroups = [...groups.values()];
     const addGroupedSum = (
