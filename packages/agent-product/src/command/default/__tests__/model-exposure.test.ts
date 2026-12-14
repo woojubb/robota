@@ -187,7 +187,6 @@ const USER_ONLY_SUBCOMMANDS: Record<string, readonly string[]> = {
   ],
   memory: ['approve', 'reject'],
   context: ['add', 'remove', 'clear', 'auto'],
-  cost: ['budget'],
 };
 
 describe('built-in commands offered to the model', () => {

@@ -628,27 +628,6 @@ export interface ICommandHandoffAdapter {
   status(): IHandoffProgress;
 }
 
-/** The persisted `/cost budget` document. */
-export interface ICommandCostBudget {
-  monthly: number;
-}
-
-/**
- * The narrow storage port `/cost budget` reads and writes through.
- *
- * The command does not own the budget file's location or the filesystem calls: that would make a
- * reusable command package responsible for a product's storage location and symlink policy. The
- * shell composes an adapter (agent-cli: a file under the workspace, written atomically and never
- * through a symlink); the command sees `read/write/clear` and nothing else, so another product can
- * store the budget wherever it likes. `write`/`clear` throw a typed failure the command renders.
- */
-export interface ICommandCostBudgetAdapter {
-  /** `undefined` when no budget is set (absent, empty or unreadable document alike). */
-  read(): ICommandCostBudget | undefined;
-  write(budget: ICommandCostBudget): void;
-  clear(): void;
-}
-
 export interface ICommandHostAdapters {
   /** Host-selected lazy skill metadata; the framework does not know its transport. */
   skillCommands?: ICommandSource;
@@ -656,8 +635,6 @@ export interface ICommandHostAdapters {
   effort?: ICommandEffortAdapter;
   /** The live advisor: `/advisor` changes its target without touching the session's tools. */
   advisor?: ICommandAdvisorAdapter;
-  /** Absent on a host with no budget storage — `/cost budget` then says so. */
-  costBudget?: ICommandCostBudgetAdapter;
   process?: ICommandProcessAdapter;
   permissionMode?: ICommandPermissionModeAdapter;
   /** Absent on a host that cannot name its settings layers — `/permissions` then lists rules unattributed. */

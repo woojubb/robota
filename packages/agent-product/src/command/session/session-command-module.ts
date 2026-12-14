@@ -90,28 +90,16 @@ export function createCostCommandEntry(): ICommand {
     name: 'cost',
     displayName: 'Session Cost',
     description: COST_COMMAND_DESCRIPTION,
-    // Model-invocable for the read-only report only: the model can weigh cost before an expensive
-    // step. The monthly budget is the user's spending decision, so `budget` stays user-only.
+    // Model-invocable: the read-only report lets the model weigh cost before an expensive step.
     modelDescription:
       'Report this session’s token usage and estimated cost. Use it before an expensive step (a ' +
       'large refactor, many subagents) or when the user asks what the session has cost. Returns ' +
-      'the message count, input/output token totals and the estimated USD cost, with the remaining ' +
-      'monthly budget when one is set. Setting or clearing the budget is the user’s decision: suggest `/cost budget <amount>`.',
-    argumentHint: '[budget [<amount>|clear]]',
+      'the message count, input/output token totals and the estimated USD cost.',
     // The bare `/cost` is the report, so choosing it from a menu runs it.
     runsBare: true,
     source: 'session',
     modelInvocable: true,
     userInvocable: true,
-    subcommands: [
-      {
-        name: 'budget',
-        description: 'Show, set, or clear the monthly budget',
-        argumentHint: '[<amount>|clear]',
-        source: 'session',
-        modelInvocable: false,
-      },
-    ],
   };
 }
 

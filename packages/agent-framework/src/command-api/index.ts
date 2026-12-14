@@ -57,8 +57,6 @@ export type {
 export type {
   ICommandHostAdapters,
   ICommandEffortAdapter,
-  ICommandCostBudget,
-  ICommandCostBudgetAdapter,
   ICommandHandoffAdapter,
   ICommandWorkspaceAdapter,
   IWorkspaceMoveRequest,
