@@ -1421,8 +1421,8 @@ importers:
         specifier: npm:@robota-sdk/product-config@3.2.2
         version: 3.2.2
       '@robota-sdk/workflows':
-        specifier: 0.0.8
-        version: 0.0.8(@robota-sdk/agent-core@3.3.6)(@robota-sdk/agent-framework@3.3.9)(@robota-sdk/agent-interface@3.3.5(@robota-sdk/agent-core@3.3.6))(@robota-sdk/agent-provider@3.3.7(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7)))(@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.3.6))
+        specifier: 0.0.9
+        version: 0.0.9(@robota-sdk/agent-core@3.3.6)(@robota-sdk/agent-framework@3.3.9)(@robota-sdk/agent-interface@3.3.5(@robota-sdk/agent-core@3.3.6))(@robota-sdk/agent-provider@3.3.7(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7)))(@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.3.6))
       '@types/marked':
         specifier: ^6.0.0
         version: 6.0.0
@@ -5281,15 +5281,15 @@ packages:
     resolution: {integrity: sha512-eVia8GXuPTQuHU7//HmGE+pYBc3EKCjrpABJNgMCf5L0gOLYshCWmKh29hbJiUbOx+0RwWTqB4O3XkTqiTFgEA==}
     engines: {node: '>=22.12.0'}
 
-  '@robota-sdk/workflows@0.0.8':
-    resolution: {integrity: sha512-J97UjRxgnqg8C3Y6gyhuyaxW/AecIri4jdQJEQvnZCTR6H0dqX/XCU5K6dFJ3ESuW1NBBhivUD70Wr9JRnTFFA==}
+  '@robota-sdk/workflows@0.0.9':
+    resolution: {integrity: sha512-ebOU6nNalTF36sF4dA+pjdCpClV/wdSKx6+dE17+txdFWMRmkb8RpRh0Qr/SRE4waAQ9RblGSzNmj+FgsO1rfQ==}
     engines: {node: ^22.14.0}
     peerDependencies:
-      '@robota-sdk/agent-core': ~3.3.0
-      '@robota-sdk/agent-framework': ~3.3.0
-      '@robota-sdk/agent-interface': ~3.3.0
-      '@robota-sdk/agent-provider': ~3.3.0
-      '@robota-sdk/agent-tools': ~3.3.0
+      '@robota-sdk/agent-core': ^3.3.0
+      '@robota-sdk/agent-framework': ^3.3.0
+      '@robota-sdk/agent-interface': ^3.3.0
+      '@robota-sdk/agent-provider': ^3.3.0
+      '@robota-sdk/agent-tools': ^3.3.0
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     resolution: {integrity: sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==}
@@ -15620,7 +15620,7 @@ snapshots:
 
   '@robota-sdk/product-config@3.2.2': {}
 
-  '@robota-sdk/workflows@0.0.8(@robota-sdk/agent-core@3.3.6)(@robota-sdk/agent-framework@3.3.9)(@robota-sdk/agent-interface@3.3.5(@robota-sdk/agent-core@3.3.6))(@robota-sdk/agent-provider@3.3.7(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7)))(@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.3.6))':
+  '@robota-sdk/workflows@0.0.9(@robota-sdk/agent-core@3.3.6)(@robota-sdk/agent-framework@3.3.9)(@robota-sdk/agent-interface@3.3.5(@robota-sdk/agent-core@3.3.6))(@robota-sdk/agent-provider@3.3.7(@anthropic-ai/sdk@0.114.0(zod@4.6.7))(@google/genai@1.52.0(@modelcontextprotocol/sdk@1.32.2(zod@4.6.7)))(openai@6.0.0(ws@8.21.1)(zod@4.6.7)))(@robota-sdk/agent-tools@3.3.3(@robota-sdk/agent-core@3.3.6))':
     dependencies:
       '@marcbachmann/cel-js': 7.6.1
       '@robota-sdk/agent-core': 3.3.6
