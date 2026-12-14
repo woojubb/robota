@@ -52,12 +52,12 @@ const MOCK_TERMINAL = {
   spinner: () => ({ stop: vi.fn(), update: vi.fn() }),
 };
 
-function buildSession(): Session {
+function buildSession(provider: object = MOCK_PROVIDER): Session {
   return new Session({
     hookTypeExecutors: [],
     cwd: process.cwd(),
     tools: [],
-    provider: MOCK_PROVIDER as never,
+    provider: provider as never,
     systemMessage: 'test',
     terminal: MOCK_TERMINAL as never,
     model: 'base-model',
@@ -109,5 +109,37 @@ describe('SessionBase.applyModelOptions', () => {
     expect(setModelSpy).toHaveBeenCalledWith(
       expect.objectContaining({ maxTokens: 2048, temperature: 0.5 }),
     );
+  });
+});
+
+describe('SessionBase.getModelEffortCapability', () => {
+  const MEDIUM_DEFAULT = {
+    supportedEfforts: ['low', 'medium', 'high'],
+    defaultEffort: 'medium',
+    nativeControlId: 'test-control',
+  };
+  const providerWithTable = {
+    ...MOCK_PROVIDER,
+    effortTable: () => ({
+      verifiedAt: '2026-01-01',
+      sourceUrl: 'https://example.test/effort',
+      models: { 'base-model': MEDIUM_DEFAULT },
+    }),
+  };
+
+  it('answers what the serving provider declares for the active model', () => {
+    expect(buildSession(providerWithTable).getModelEffortCapability()).toEqual(MEDIUM_DEFAULT);
+  });
+
+  it('follows a model switch and reports nothing for a model the table does not list', async () => {
+    const session = buildSession(providerWithTable);
+
+    await session.applyModelOptions({ model: 'unlisted-model' });
+
+    expect(session.getModelEffortCapability()).toBeUndefined();
+  });
+
+  it('reports nothing when the provider has no effort table', () => {
+    expect(buildSession().getModelEffortCapability()).toBeUndefined();
   });
 });

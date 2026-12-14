@@ -163,6 +163,8 @@ export function createTestSessionRuntime(
       continuation: 'history',
     }),
     getModelEffort: () => 'high',
+    // A provider that states nothing about effort; a case about effort overrides it.
+    getModelEffortCapability: () => undefined,
     // No tools by default, so a fixture that does not care about the tool surface reports
     // zero schema tokens rather than a made-up figure. A case that does care overrides it.
     getOfferedToolSchemas: () => [],

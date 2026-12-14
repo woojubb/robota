@@ -149,11 +149,10 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
     model: options.model,
     ...(options.tools !== undefined && { additionalTools: [...options.tools] }),
   };
-  const effort = options.provider.effortTable?.()?.models[options.model];
   const chatCommands = [
     ...runtime.commandModules,
     createModeCommandModule(['plan', 'default', 'acceptEdits']),
-    createEffortCommandModule(effort ?? null),
+    createEffortCommandModule(),
   ];
   const chatRecipe = (): SessionRecipe => ({
     ...runtime.sessionRecipe({

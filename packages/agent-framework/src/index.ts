@@ -210,7 +210,6 @@ export {
 export type {
   IAgentJobHostContext,
   ICommandHostAdapters,
-  ICommandEffortAdapter,
   ICommandHandoffAdapter,
   ICommandWorkspaceAdapter,
   IWorkspaceMoveRequest,
@@ -306,14 +305,8 @@ export type {
   ICommandAdvisorAdapter,
   TAdvisorTargetResolver,
 } from './advisor/index.js';
-export { EFFORT_LEVEL_LABELS, parseModelEffort, resolveModelEffort } from './effort/index.js';
-export type {
-  IModelEffortInputs,
-  IModelEffortResolution,
-  TEffortDisposition,
-  TEffortSelection,
-  TEffortSource,
-} from './effort/index.js';
+export { EFFORT_LEVEL_LABELS, parseModelEffort } from './effort/index.js';
+export type { TEffortSelection } from './effort/index.js';
 export {
   addCommandContextReference,
   buildProviderProfile,

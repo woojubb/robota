@@ -1,4 +1,4 @@
-import { parseModelEffort, resolveModelEffort } from '@robota-sdk/agent-framework';
+import { parseModelEffort } from '@robota-sdk/agent-framework';
 
 import type { TUniversalValue } from '@robota-sdk/agent-core';
 import type {
@@ -8,6 +8,30 @@ import type {
 } from '@robota-sdk/agent-framework';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
 import type { IResolvedPresetOptions } from '@robota-sdk/agent-product/preset';
+
+type TEffortFold = Pick<IModelEffortResolution, 'source'> & {
+  selection: TEffortSelection | undefined;
+};
+
+/**
+ * Settle the highest-priority selection that was given; none given is `auto`. The CLI folds its own
+ * sources and builds the five-field object the pinned SDK consumes; a newer SDK reads effort from
+ * the serving provider and ignores it.
+ */
+function foldEffort(
+  candidates: readonly TEffortFold[],
+  modelDefault: IModelEffortResolution['modelDefault'],
+): IModelEffortResolution {
+  const chosen = candidates.find((candidate) => candidate.selection !== undefined);
+  const requested: TEffortSelection = chosen?.selection ?? 'auto';
+  return {
+    requested,
+    effective: requested === 'auto' ? modelDefault : requested,
+    source: chosen?.source ?? 'model-default',
+    disposition: requested === 'auto' ? 'model-default' : 'applied',
+    modelDefault,
+  };
+}
 
 /**
  * Resolve all CLI-owned effort sources before any product surface is assembled. The environment is
@@ -23,13 +47,18 @@ export function resolveCliModelEffort(
   preset: Pick<IResolvedPresetOptions, 'effort'>,
   modelDefault: IModelEffortResolution['modelDefault'] = 'high',
 ): IModelEffortResolution {
-  return resolveModelEffort({
-    flag: args.effort,
-    environment: parseModelEffort(environment.PRODUCT_EFFORT, `${envPrefix}EFFORT`),
-    settings: parseModelEffort(settings.effort, 'settings.effort'),
-    preset: preset.effort,
+  return foldEffort(
+    [
+      { source: 'flag', selection: args.effort },
+      {
+        source: 'environment',
+        selection: parseModelEffort(environment.PRODUCT_EFFORT, `${envPrefix}EFFORT`),
+      },
+      { source: 'settings', selection: parseModelEffort(settings.effort, 'settings.effort') },
+      { source: 'preset', selection: preset.effort },
+    ],
     modelDefault,
-  });
+  );
 }
 
 /** Keep the live command state aligned with the startup-selected effort. */
@@ -38,10 +67,7 @@ export function createCliEffortAdapter(initial: IModelEffortResolution): IComman
   return {
     getResolution: () => current,
     apply: async (selection: TEffortSelection, session) => {
-      const next = resolveModelEffort({
-        command: selection,
-        modelDefault: current.modelDefault,
-      });
+      const next = foldEffort([{ source: 'command', selection }], current.modelDefault);
       await session.applyModelOptions({ effort: next.requested });
       current = next;
       return next;

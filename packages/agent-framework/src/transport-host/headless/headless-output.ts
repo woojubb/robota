@@ -1,8 +1,10 @@
+import { isManagedRunProvider, resolveModelEffort } from '@robota-sdk/agent-core';
+
 import { EFFORT_LEVEL_LABELS } from '../../effort/effort-resolution.js';
 
 import type { TOutputFormat } from './headless-output-format.js';
 import type { IHeadlessSession } from './headless-session.js';
-import type { IModelEffortResolution } from '../../effort/effort-resolution.js';
+import type { IModelEffortResolution } from '@robota-sdk/agent-core';
 import type { IExecutionResult, IGoalEvent } from '@robota-sdk/agent-interface/session';
 
 /** Exit code for a goal that stopped cleanly without being satisfied. */
@@ -23,18 +25,39 @@ export interface IHeadlessOutput {
   readonly stderr: IHeadlessTextSink;
 }
 
+/** Reads the session's effort when a result is written, so a change made mid-run is what is reported. */
+export type TEffortReader = () => IModelEffortResolution | undefined;
+
 /**
- * The same plain wording `/effort` itself reports (`EFFORT_LEVEL_LABELS`), replacing the
- * earlier `Model effort: requested=…, effective=…, source=…, disposition=…` internal-field dump for
- * headless `/goal` output. `not-applied` means the model has no matching native control at all — the
- * earlier fields carried no information a person could act on for that case, so it gets its own plain
- * sentence instead of a label, exactly as `/effort`'s own outcome text does.
+ * The session's effort selection resolved against what its serving provider declares for the active
+ * model, or undefined when the session cannot say.
+ */
+export function readSessionEffort(session: IHeadlessSession): IModelEffortResolution | undefined {
+  const source = session.getSession();
+  if (
+    source.getModelId === undefined ||
+    source.getModelEffort === undefined ||
+    source.getExecutionProvider === undefined
+  ) {
+    return undefined;
+  }
+  const model = source.getModelId();
+  if (model === undefined) return undefined;
+  const provider = source.getExecutionProvider();
+  const table = isManagedRunProvider(provider) ? undefined : provider.effortTable?.();
+  return resolveModelEffort(table, model, source.getModelEffort());
+}
+
+/**
+ * The same plain wording `/effort` itself reports (`EFFORT_LEVEL_LABELS`). `not-applied` means the
+ * model has no matching native control at all, which gets its own plain sentence instead of a label,
+ * exactly as `/effort`'s own outcome text does.
  */
 export function formatEffortResolution(resolution: IModelEffortResolution): string {
   if (resolution.disposition === 'not-applied') {
     return "This model doesn't support effort levels, so it will use its default.";
   }
-  return `Effort: ${EFFORT_LEVEL_LABELS[resolution.requested]}`;
+  return `Effort: ${EFFORT_LEVEL_LABELS[resolution.selection]}`;
 }
 
 export function effortData(
@@ -48,7 +71,7 @@ export function writeGoalStoppedResult(
   session: IHeadlessSession,
   event: IGoalEvent,
   outputFormat: TOutputFormat,
-  effortResolution: IModelEffortResolution | undefined,
+  readEffort: TEffortReader | undefined,
   cleanup: () => void,
   resolve: (code: number) => void,
 ): void {
@@ -61,9 +84,8 @@ export function writeGoalStoppedResult(
     : `Goal stopped: ${goal.stopReason} (after ${goal.iterations} iteration(s)).`;
   if (outputFormat === 'text') {
     (satisfied ? output.stdout : output.stderr).write(summary + '\n');
-    if (effortResolution !== undefined && satisfied) {
-      output.stdout.write(formatEffortResolution(effortResolution) + '\n');
-    }
+    const effort = satisfied ? readEffort?.() : undefined;
+    if (effort !== undefined) output.stdout.write(formatEffortResolution(effort) + '\n');
   } else {
     writeJsonResult(
       output,
@@ -71,7 +93,7 @@ export function writeGoalStoppedResult(
       summary,
       satisfied ? 'success' : 'error',
       undefined,
-      effortData(effortResolution),
+      effortData(readEffort?.()),
     );
   }
   resolve(satisfied ? 0 : GOAL_NOT_SATISFIED_EXIT_CODE);
@@ -86,7 +108,7 @@ export interface IJsonFormatHandlers {
 export function createJsonFormatHandlers(
   output: IHeadlessOutput,
   session: IHeadlessSession,
-  effortResolution: IModelEffortResolution | undefined,
+  readEffort: TEffortReader | undefined,
   cleanup: () => void,
   finalize: (code: number, terminalAction: () => void) => void,
 ): IJsonFormatHandlers {
@@ -98,7 +120,7 @@ export function createJsonFormatHandlers(
       result.response,
       'success',
       undefined,
-      effortData(effortResolution),
+      effortData(readEffort?.()),
     );
   };
   return {

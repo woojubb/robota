@@ -61,7 +61,16 @@ describe('Personal Agent composer commands', () => {
     expect(mode?.modelInvocable).toBe(false);
     expect(effort?.modelInvocable).toBe(false);
     expect(mode?.subcommands?.map((item) => item.name)).toEqual(['plan', 'default', 'acceptEdits']);
-    expect(effort?.subcommands?.map((item) => item.name)).toEqual(['auto', 'low', 'high']);
+    expect(effort?.subcommands?.map((item) => item.name)).toEqual([
+      'auto',
+      'none',
+      'minimal',
+      'low',
+      'medium',
+      'high',
+      'xhigh',
+      'max',
+    ]);
 
     expect(main.getStatusSnapshot()).toMatchObject({
       permissionMode: 'acceptEdits',
@@ -92,7 +101,7 @@ describe('Personal Agent composer commands', () => {
 
     expect(await main.executeCommand('effort', 'auto')).toMatchObject({
       success: true,
-      data: { effort: { requested: 'auto', effective: 'low', disposition: 'model-default' } },
+      data: { effort: { selection: 'auto', effective: 'low', disposition: 'model-default' } },
     });
     expect(await main.executeCommand('mode', 'default')).toMatchObject({ success: true });
     expect(main.getStatusSnapshot()).toMatchObject({ permissionMode: 'default', effort: 'auto' });
@@ -115,11 +124,9 @@ describe('Personal Agent composer commands', () => {
     const chat = openChat(createPersonalAgent({ stateDir, model: MODEL, provider }));
     const effort = chat.listCommands().find((command) => command.name === 'effort');
     expect(effort).toBeDefined();
-    expect(effort?.argumentHint).toBeUndefined();
-    expect(effort?.subcommands).toBeUndefined();
     expect(await chat.executeCommand('effort', '')).toMatchObject({
       success: true,
-      message: 'This model uses its default effort.',
+      message: 'This model has no effort levels, so it uses its default.',
     });
     expect(await chat.executeCommand('effort', 'high')).toMatchObject({ success: false });
     expect(chat.getStatusSnapshot().effort).toBe('auto');

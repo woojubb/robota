@@ -4,10 +4,8 @@ import type {
   TCommandInvocationSource,
 } from '@robota-sdk/agent-interface/command';
 import type { IPresetApplicationOptions } from './preset/preset-application-types.js';
-import type { ICommandSessionModel } from './session-roles.js';
 import type { IOutputStylePrompt } from '../context/output-style-prompt.js';
 import type { IInteractiveSessionRecord } from '../interactive/session-store-types.js';
-import type { IModelEffortResolution, TEffortSelection } from '../effort/effort-resolution.js';
 import type { ICommandAdvisorAdapter } from '../advisor/advisor-spec.js';
 import type {
   IToolWithEventService,
@@ -126,15 +124,6 @@ export interface ICommandSandboxAdapter {
   status(): ICommandSandboxStatus;
   /** Apply the mode now and save it in the user settings. */
   setMode(mode: TSandboxCommandMode): void;
-}
-
-/** Live model-effort state and application seam supplied by the composition root. */
-export interface ICommandEffortAdapter {
-  getResolution(): IModelEffortResolution;
-  apply(
-    selection: TEffortSelection,
-    session: ICommandSessionModel,
-  ): IModelEffortResolution | Promise<IModelEffortResolution>;
 }
 
 /**
@@ -632,7 +621,6 @@ export interface ICommandHostAdapters {
   /** Host-selected lazy skill metadata; the framework does not know its transport. */
   skillCommands?: ICommandSource;
   settings?: ICommandSettingsAdapter;
-  effort?: ICommandEffortAdapter;
   /** The live advisor: `/advisor` changes its target without touching the session's tools. */
   advisor?: ICommandAdvisorAdapter;
   process?: ICommandProcessAdapter;

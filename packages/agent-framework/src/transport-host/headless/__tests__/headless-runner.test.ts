@@ -6,17 +6,20 @@ import type { TBackgroundJobGroupEvent } from '@robota-sdk/agent-interface/execu
 
 import { createHeadlessRunner } from '../headless-runner.js';
 import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution';
-import type { IModelEffortResolution } from '../../../effort/effort-resolution.js';
 
 /** The streams a Node composition root hands the headless runner; tests spy on them. */
 const processOutput = { stdout: process.stdout, stderr: process.stderr };
 
-const HIGH_EFFORT_RESOLUTION: IModelEffortResolution = {
-  requested: 'high',
-  effective: 'high',
-  source: 'flag',
-  disposition: 'applied',
-  modelDefault: 'high',
+const MEDIUM_DEFAULT_EFFORT_TABLE = {
+  verifiedAt: '2026-01-01',
+  sourceUrl: 'https://example.test/effort',
+  models: {
+    'effort-model': {
+      supportedEfforts: ['low', 'medium', 'high'],
+      defaultEffort: 'medium',
+      nativeControlId: 'test-control',
+    },
+  },
 };
 
 function createMockSession(behavior: 'complete' | 'interrupted' | 'error', response = '') {
@@ -241,21 +244,38 @@ describe('createHeadlessRunner (json format)', () => {
     });
   });
 
-  it('projects effort resolution into an ordinary json result', async () => {
+  it('reports the session effort, resolved by the serving provider, in an ordinary json result', async () => {
     const session = createMockSession('complete', 'JSON response');
+    session.getSession.mockReturnValue({
+      getSessionId: () => 'test-session-id',
+      getModelId: () => 'effort-model',
+      getModelEffort: () => 'auto',
+      getExecutionProvider: () => ({ effortTable: () => MEDIUM_DEFAULT_EFFORT_TABLE }),
+    } as never);
     const runner = createHeadlessRunner({
       session,
       output: processOutput,
       outputFormat: 'json',
-      effortResolution: HIGH_EFFORT_RESOLUTION,
+      reportEffort: true,
     });
 
     await runner.run('test prompt');
 
     const output = (stdoutWriteSpy.mock.calls[0] as [string])[0];
     expect(JSON.parse(output.trim())).toMatchObject({
-      data: { effort: HIGH_EFFORT_RESOLUTION },
+      data: { effort: { selection: 'auto', effective: 'medium', disposition: 'model-default' } },
     });
+  });
+
+  it('prints no effort line unless the run reports effort', async () => {
+    const session = createMockSession('complete', 'JSON response');
+    const runner = createHeadlessRunner({ session, output: processOutput, outputFormat: 'text' });
+
+    await runner.run('test prompt');
+
+    expect(
+      stdoutWriteSpy.mock.calls.map((call: unknown[]) => String(call[0])).join(''),
+    ).not.toContain('Effort');
   });
 
   it('json format outputs subtype error on failure', async () => {

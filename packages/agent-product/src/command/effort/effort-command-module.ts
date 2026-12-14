@@ -1,38 +1,34 @@
-import { effortChoices, EFFORT_LEVEL_LABELS, executeEffortCommand } from './effort-command.js';
+import { EFFORT_SELECTIONS, executeEffortCommand } from './effort-command.js';
 
-import type { IModelEffortCapability } from '@robota-sdk/agent-core';
+import { EFFORT_LEVEL_LABELS } from '@robota-sdk/agent-framework';
+
 import type { ICommandModule, ISystemCommand } from '@robota-sdk/agent-framework';
 import type { ICommand, ICommandSource } from '@robota-sdk/agent-interface/command';
 
-export function createEffortCommandEntry(capability?: IModelEffortCapability | null): ICommand {
-  const choices = effortChoices(capability);
+/** The entry lists the whole selection vocabulary; the command validates against the active model when it runs. */
+export function createEffortCommandEntry(): ICommand {
   return {
     name: 'effort',
     displayName: 'Model Effort',
-    description:
-      choices.length === 0
-        ? 'Show the model’s effort behavior'
-        : 'Show or change the model effort level',
+    description: 'Show or change the model effort level',
     source: 'effort',
-    ...(choices.length > 0 && { argumentHint: choices.join(' | ') }),
-    ...(capability !== undefined && {
-      subcommands: choices.map((value) => ({
-        name: value,
-        displayName: EFFORT_LEVEL_LABELS[value],
-        description:
-          value === 'auto'
-            ? 'Use the model default'
-            : `Use ${EFFORT_LEVEL_LABELS[value].toLowerCase()} effort`,
-        source: 'effort',
-      })),
-    }),
+    argumentHint: EFFORT_SELECTIONS.join(' | '),
+    subcommands: EFFORT_SELECTIONS.map((value) => ({
+      name: value,
+      displayName: EFFORT_LEVEL_LABELS[value],
+      description:
+        value === 'auto'
+          ? 'Use the model default'
+          : `Use ${EFFORT_LEVEL_LABELS[value].toLowerCase()} effort`,
+      source: 'effort',
+    })),
     // User-only: the effort tier is the user's cost/latency preference.
     modelInvocable: false,
   };
 }
 
-function createEffortSystemCommand(capability?: IModelEffortCapability | null): ISystemCommand {
-  const entry = createEffortCommandEntry(capability);
+function createEffortSystemCommand(): ISystemCommand {
+  const entry = createEffortCommandEntry();
   return {
     name: entry.name,
     displayName: entry.displayName,
@@ -47,7 +43,7 @@ function createEffortSystemCommand(capability?: IModelEffortCapability | null): 
       if (context.getCommandInvocationSource() === 'model') {
         return { message: 'Only the user can change the model effort.', success: false };
       }
-      return executeEffortCommand(context, args, capability);
+      return executeEffortCommand(context, args);
     },
   };
 }
@@ -55,20 +51,15 @@ function createEffortSystemCommand(capability?: IModelEffortCapability | null): 
 export class EffortCommandSource implements ICommandSource {
   readonly name = 'effort';
 
-  constructor(private readonly capability?: IModelEffortCapability | null) {}
-
   getCommands(): ICommand[] {
-    return [createEffortCommandEntry(this.capability)];
+    return [createEffortCommandEntry()];
   }
 }
 
-/** A null capability keeps the status command available and disables effort selection. */
-export function createEffortCommandModule(
-  capability?: IModelEffortCapability | null,
-): ICommandModule {
+export function createEffortCommandModule(): ICommandModule {
   return {
     name: 'agent-command-effort',
-    commandSources: [new EffortCommandSource(capability)],
-    systemCommands: [createEffortSystemCommand(capability)],
+    commandSources: [new EffortCommandSource()],
+    systemCommands: [createEffortSystemCommand()],
   };
 }

@@ -348,7 +348,10 @@ does not inspect another session's conversation or infer activity from a stored 
 
 **`/effort`.** `auto` is preserved as the session's own selection rather than being resolved to and
 persisted as a concrete tier — a report of the effective tier is derived for display, but the stored
-selection stays `auto`.
+selection stays `auto`. The command reads the selection and what the serving provider declares for the
+active model when it runs, so the levels it offers follow `/model`, a level the model lacks is refused
+with the supported list, and a model the provider states nothing about is reported as having no effort
+levels rather than assigned a default.
 
 **`/handoff`.** States what will not travel — uncommitted changes, running subprocesses, and the
 provider credential, which is never transferred — before it asks, and a dismissed or absent
