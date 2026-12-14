@@ -14,7 +14,8 @@ import type {
 } from '@robota-sdk/agent-core';
 
 import { ManagedContinuationEndedError } from './managed-continuation-ended.js';
-import type { TContinuationEnded } from './managed-continuation-ended.js';
+import type { TContinuationEnded, TRestartRefusal } from './managed-continuation-ended.js';
+import type { TRestartVerification } from './managed-restart-checkpoint.js';
 
 interface ILiveContinuation {
   provider: IManagedRunProvider;
@@ -33,15 +34,6 @@ interface IHeldRestart {
   binding: IManagedConnectionBinding;
   position: IManagedRestartPosition;
 }
-
-/** The outcome of loading a saved restart position: verified, or the reason it was refused. */
-export type TManagedRestartAdmission =
-  | {
-      status: 'verified';
-      binding: IManagedConnectionBinding;
-      position: IManagedRestartPosition;
-    }
-  | { status: 'refused'; reason: string };
 
 /** What a managed turn was admitted against; used to fence the provider input and the commit. */
 export interface IManagedTurnFence {
@@ -177,7 +169,7 @@ export class ManagedContinuation {
     history: TUniversalMessage[];
     tools: IToolSchema[];
     hasStore: boolean;
-    restart?: TManagedRestartAdmission;
+    restart?: TRestartVerification;
   }): IManagedTurnFence {
     const { provider, model, history, tools } = input;
     const liveProvider = provider.continuation.mode !== 'fresh';
@@ -227,43 +219,39 @@ export class ManagedContinuation {
     model: string,
     history: TUniversalMessage[],
     tools: IToolSchema[],
-    restart: TManagedRestartAdmission | undefined,
+    restart: TRestartVerification | undefined,
   ): IManagedTurnFence {
     const held = this.held;
     if (held) {
-      const changed =
+      const changed: TRestartRefusal | undefined =
         held.provider !== provider
-          ? 'the native provider changed'
+          ? 'provider'
           : held.model !== model
-            ? 'the model changed'
+            ? 'model'
             : !isUniversalValueEqual(held.tools, tools)
-              ? 'the tools changed'
+              ? 'tools'
               : !isUniversalValueEqual(held.history, history)
-                ? 'the conversation changed'
+                ? 'conversation'
                 : undefined;
       if (changed !== undefined) {
         this.held = undefined;
-        throw new ManagedContinuationEndedError('restart-unavailable', {
-          reason: `${changed} since the position was verified`,
-        });
+        throw new ManagedContinuationEndedError('restart-unavailable', changed);
       }
       return { ...fence(structuredClone(held.binding)), restartPosition: held.position };
     }
-    if (restart?.status === 'verified') {
+    if (restart?.ok) {
+      const { binding, position } = restart.checkpoint;
       this.held = {
         provider,
         model,
         history: structuredClone(history),
         tools: structuredClone(tools),
-        binding: structuredClone(restart.binding),
-        position: structuredClone(restart.position),
+        binding: structuredClone(binding),
+        position: structuredClone(position),
       };
-      return { ...fence(restart.binding), restartPosition: restart.position };
+      return { ...fence(binding), restartPosition: position };
     }
-    throw new ManagedContinuationEndedError(
-      'restart-unavailable',
-      restart === undefined ? undefined : { reason: restart.reason },
-    );
+    throw new ManagedContinuationEndedError('restart-unavailable', restart?.reason);
   }
 
   isCurrent(binding: IManagedConnectionBinding): boolean {

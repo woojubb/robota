@@ -18,9 +18,10 @@ import {
 import { SessionBase } from './session-base.js';
 import {
   createManagedRestartCheckpoint,
-  loadManagedRestartCheckpoint,
-  revokeManagedRestartCheckpoint,
+  verifyManagedRestart,
 } from './managed-restart-checkpoint.js';
+import type { TRestartVerification } from './managed-restart-checkpoint.js';
+import { retireRestartPosition } from './managed-restart-ledger.js';
 import { assertModelStepHelper } from './managed-helper.js';
 import type { IManagedTurnFence } from './managed-continuation.js';
 import {
@@ -340,15 +341,12 @@ export class Session extends SessionBase {
     try {
       signal.throwIfAborted();
       const requestedRestartHost = options?.managedRestartHost;
-      const restartJournal = requestedRestartHost?.journal?.managedRestart;
       const restartHost =
         typeof requestedRestartHost?.assertWriter === 'function' &&
-        typeof restartJournal?.checkpointOf === 'function' &&
-        typeof restartJournal?.revoke === 'function'
+        requestedRestartHost.journal?.restartPosition !== undefined
           ? {
               journal: requestedRestartHost.journal,
-              assertWriter: (sessionId: string) =>
-                assertSynchronousCheckpoint(requestedRestartHost.assertWriter(sessionId)),
+              assertWriter: () => assertSynchronousCheckpoint(requestedRestartHost.assertWriter()),
             }
           : undefined;
       const seal = options?.sealManagedCheckpoint;
@@ -364,7 +362,7 @@ export class Session extends SessionBase {
         await this.applyPendingTools();
         if (continuesLive) releaseToolProjection = this.managedContinuation.claimToolProjection();
       });
-      let restartLoad: Awaited<ReturnType<typeof loadManagedRestartCheckpoint>> | undefined;
+      let restartLoad: TRestartVerification | undefined;
       if (managedProvider) {
         const tools = this.agent.getOfferedToolSchemas();
         // A position verified by an earlier turn that never reached the native process is held.
@@ -373,8 +371,8 @@ export class Session extends SessionBase {
           this.managedContinuation.hasRestoredPrefix() &&
           !this.managedContinuation.hasHeldRestart()
         )
-          restartLoad = await loadManagedRestartCheckpoint({
-            host: restartHost,
+          restartLoad = await verifyManagedRestart({
+            port: restartHost,
             snapshot: this.getConversationSnapshot(),
             provider: managedProvider,
             model: this.model,
@@ -388,14 +386,7 @@ export class Session extends SessionBase {
           history: this.agent.getHistory(),
           tools,
           hasStore: !!(this.checkpointHistoryCallback || this.sessionStore),
-          restart:
-            restartLoad?.status === 'verified'
-              ? {
-                  status: 'verified',
-                  binding: restartLoad.checkpoint.binding,
-                  position: restartLoad.checkpoint.position,
-                }
-              : restartLoad,
+          restart: restartLoad,
         });
       }
       const hostJournal = options?.executionJournal
@@ -430,7 +421,7 @@ export class Session extends SessionBase {
             hostJournal?.read
           ) {
             try {
-              restartHost.assertWriter(this.sessionId);
+              restartHost.assertWriter();
               const checkpoint = await createManagedRestartCheckpoint({
                 snapshot: this.getConversationSnapshot(),
                 provider: managedProvider,
@@ -442,7 +433,7 @@ export class Session extends SessionBase {
                 frameIds: settled.frameIds,
               });
               if (checkpoint && this.managedContinuation.isCurrent(binding)) {
-                restartHost.assertWriter(this.sessionId);
+                restartHost.assertWriter();
                 await seal(checkpoint);
                 // Only a position the host acknowledged as saved is the provider's to rely on.
                 continuation.sealed(structuredClone(binding));
@@ -465,7 +456,7 @@ export class Session extends SessionBase {
               binding: fence!.binding,
               ...(fence!.restartPosition === undefined ? {} : { restart: fence!.restartPosition }),
               check: (messages) => {
-                if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
+                if (checkpointNativeRestart) restartHost.assertWriter();
                 // A conversation with nothing committed has no fence to match yet.
                 if (messages.length === 0 && fence!.history.length === 0) return;
                 if (!isUniversalValueEqual(messages, fence!.history))
@@ -493,15 +484,12 @@ export class Session extends SessionBase {
               // anything, and the saved position goes with the prefix it names.
               begin: () => {
                 signal.throwIfAborted();
-                if (checkpointNativeRestart) restartHost.assertWriter(this.sessionId);
+                if (checkpointNativeRestart) restartHost.assertWriter();
                 this.managedContinuation.begin(managedProvider!, fence!);
                 if (restartHost)
-                  revokeManagedRestartCheckpoint(
+                  retireRestartPosition(
                     restartHost,
-                    this.sessionId,
-                    restartLoad?.status === 'verified'
-                      ? restartLoad.checkpoint.executionId
-                      : undefined,
+                    restartLoad?.ok ? restartLoad.checkpoint.executionId : undefined,
                   );
               },
               settle: (settled) => {
