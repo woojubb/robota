@@ -16,6 +16,7 @@ import { runPreparsedCliCommand } from '../preparsed-command-routing.js';
 import { createCapturingTerminal } from './test-terminal.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { IProviderAdditions } from '../../product/provider-definitions.js';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 const homes: string[] = [];
@@ -120,6 +121,38 @@ describe('test-product doctor route', () => {
     ).toBe(1);
     expect(outputs[0]).toContain('[settings.user.test-product] ok');
     expect(outputs[0]).toContain('[mcp.activation] not-configured');
+  });
+
+  it('sees a provider type the entry added, and refuses it when nothing adds it', async () => {
+    const home = isolatedHome();
+    mkdirSync(join(home, '.test-product', 'sessions'), { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(home, '.test-product', 'settings.json'),
+      JSON.stringify({
+        currentProvider: 'p',
+        providers: { p: { type: 'entry-added', apiKey: 'k1234', baseURL: 'http://127.0.0.1:9' } },
+      }),
+    );
+    const added: IProviderDefinition = { type: 'entry-added', defaults: { model: 'added-default-model' }, createProvider };
+    const run = async (providerAdditions?: IProviderAdditions) => {
+      const { terminal, lines } = createCapturingTerminal();
+      const code = await runDoctorRoute({
+        version: '0.0.0-test', terminal, cwd: home,
+        options: {
+          productRuntime: createTestProductRuntime('test-product', { HOME: home }),
+          projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', home),
+          ...(providerAdditions === undefined ? {} : { providerAdditions }),
+        },
+        isTTY: false, env: {}, userHome: home,
+      }, []);
+      return { code, text: lines.join('\n') };
+    };
+    const withAddition = await run({ definitions: () => [added] });
+    // The profile names no model, so only the added definition can supply one.
+    expect(withAddition.text).toContain('entry-added (added-default-model)');
+    const without = await run();
+    expect(without.text).not.toContain('added-default-model');
+    expect(createProvider).not.toHaveBeenCalled();
   });
 
   it('keeps the test-product Agent provider remediation in the routed doctor output', async () => {
