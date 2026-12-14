@@ -178,6 +178,14 @@ describe('TuiStateManager', () => {
     expect(mgr.contextState.usedTokens).toBe(5000);
   });
 
+  it('keeps used tokens alone when the session has no known window', () => {
+    const mgr = new TuiStateManager();
+    mgr.onComplete(makeResult({ contextState: { usedTokens: 5000 } }));
+    expect(mgr.contextState).toEqual({ usedTokens: 5000 });
+    mgr.onContextUpdate({ usedTokens: 6000 });
+    expect(mgr.contextState).toEqual({ usedTokens: 6000 });
+  });
+
   // ── Messages ──────────────────────────────────────────────────
 
   it('addMessage appends to messages', () => {

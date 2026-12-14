@@ -15,6 +15,7 @@ import {
 } from '@robota-sdk/agent-framework';
 
 import { formatAutoCompactLine } from './auto-compact-format.js';
+import { formatContextUsage } from './context-usage-format.js';
 
 import type { IHistoryEntry, TUniversalMessage } from '@robota-sdk/agent-core';
 import type {
@@ -255,7 +256,7 @@ export function formatFullContextBreakdown(context: TContextReadHost): ICommandR
       : [`${convTurnLabel}:`, ...conversationLines.map((l) => `  ${l}`)].join('\n');
 
   const message = [
-    `Context: ${state.usedTokens.toLocaleString()} / ${state.maxTokens.toLocaleString()} tokens (${Math.round(state.usedPercentage)}%)`,
+    `Context: ${formatContextUsage(state)}`,
     formatAutoCompactLine(autoCompactThreshold, autoCompactThresholdSource),
     '',
     formatSection(

@@ -56,13 +56,31 @@ export function record(value: unknown, path: string, issues: TDecodeIssues): unk
   return value;
 }
 
-// IContextWindowState is the producer's four-field snapshot contract.
+// IContextWindowState: usedTokens, and the window share (maxTokens and both percentages), which a
+// producer states all together or not at all.
 const CONTEXT_STATE_KEYS = [
-  'maxTokens',
   'usedTokens',
+  'maxTokens',
   'usedPercentage',
   'remainingPercentage',
 ] as const satisfies readonly (keyof IContextWindowState)[];
+
+const CONTEXT_SHARE_KEYS = ['maxTokens', 'usedPercentage', 'remainingPercentage'] as const;
+
+/** Reports each absent member of a partly present window share: the three are all there or all absent. */
+export function requireShareTogether(
+  raw: Record<string, unknown>,
+  path: string,
+  issues: TDecodeIssues,
+): void {
+  const absent = CONTEXT_SHARE_KEYS.filter((key) => raw[key] === undefined);
+  if (absent.length === 0 || absent.length === CONTEXT_SHARE_KEYS.length) return;
+  for (const key of absent)
+    issues.push({
+      path: atKey(path, key),
+      message: `expected a number: ${CONTEXT_SHARE_KEYS.join(', ')} are stated together or not at all`,
+    });
+}
 
 export function contextState(
   value: unknown,
@@ -71,22 +89,21 @@ export function contextState(
 ): IContextWindowState | undefined {
   const raw = decodeDeclaredObject(value, path, issues, CONTEXT_STATE_KEYS);
   if (raw === undefined) return undefined;
-  const maxTokens = decodeNumber(raw['maxTokens'], atKey(path, 'maxTokens'), issues);
   const usedTokens = decodeNumber(raw['usedTokens'], atKey(path, 'usedTokens'), issues);
+  const issuesBefore = issues.length;
+  requireShareTogether(raw, path, issues);
+  if (usedTokens === undefined || issues.length !== issuesBefore) return undefined;
+  if (raw['maxTokens'] === undefined) return { usedTokens };
+  const maxTokens = decodeNumber(raw['maxTokens'], atKey(path, 'maxTokens'), issues);
   const usedPercentage = decodeNumber(raw['usedPercentage'], atKey(path, 'usedPercentage'), issues);
   const remainingPercentage = decodeNumber(
     raw['remainingPercentage'],
     atKey(path, 'remainingPercentage'),
     issues,
   );
-  if (
-    maxTokens === undefined ||
-    usedTokens === undefined ||
-    usedPercentage === undefined ||
-    remainingPercentage === undefined
-  )
+  if (maxTokens === undefined || usedPercentage === undefined || remainingPercentage === undefined)
     return undefined;
-  return { maxTokens, usedTokens, usedPercentage, remainingPercentage };
+  return { usedTokens, maxTokens, usedPercentage, remainingPercentage };
 }
 
 // IOwnerPathSegment is owned by agent-core's event service: exactly { type, id }.

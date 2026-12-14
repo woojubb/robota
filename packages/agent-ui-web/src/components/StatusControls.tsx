@@ -140,7 +140,10 @@ export function StatusRow({
   onSilentCommand: (name: string, args?: string) => void;
   connected: boolean;
 }): React.ReactElement {
-  const used = status ? Math.round(status.context.usedPercentage) : null;
+  const used =
+    status?.context.usedPercentage !== undefined ? Math.round(status.context.usedPercentage) : null;
+  // With no known context window there is no share to show, only the tokens in use.
+  const usedTokens = status && used === null ? status.context.usedTokens : null;
   // "Skip all checks" asks for confirmation on the shared `ConfirmDialog` before
   // applying — every other mode applies at once. `true` while that confirmation is open.
   const [pendingBypassConfirm, setPendingBypassConfirm] = useState(false);
@@ -252,10 +255,20 @@ export function StatusRow({
       <span
         className="flex items-center gap-1.5 px-1.5 text-[12.5px] tabular-nums text-subtle"
         title="Context used"
-        aria-label={`context ${used ?? 0}% used`}
+        aria-label={
+          usedTokens === null
+            ? `context ${used ?? 0}% used`
+            : `context ${usedTokens.toLocaleString()} tokens used`
+        }
       >
-        <ContextRing percent={used ?? 0} />
-        {used === null ? '' : `${used}%`}
+        {usedTokens === null ? (
+          <>
+            <ContextRing percent={used ?? 0} />
+            {used === null ? '' : `${used}%`}
+          </>
+        ) : (
+          `${usedTokens.toLocaleString()} tokens`
+        )}
       </span>
       {/* Matches the wording the Settings screen's own permission-mode picker already
           ships for the identical action (`SettingsScreen.tsx`), so switching to "Skip all

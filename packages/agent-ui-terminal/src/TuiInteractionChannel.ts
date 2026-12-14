@@ -20,7 +20,7 @@ import {
 import { TuiPermissionQueue, TuiUserActionQueue } from './tui-interaction-queues.js';
 import { TuiSessionEventProjector } from './tui-session-event-projector.js';
 import { buildTuiSessionOptions } from './tui-session-options.js';
-import { TuiStateManager } from './tui-state-manager.js';
+import { TuiStateManager, toTuiContextState } from './tui-state-manager.js';
 import { WAITING_LOOP_STOP_REASON, waitingLoopStopNotice } from './waiting-loop-stop-notice.js';
 
 import type { IAttentionSource } from './attention/attention-tracker.js';
@@ -479,11 +479,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
       this.sessionName = restoredSessionName;
       this.onChange?.();
     }
-    this.stateManager.setContextState({
-      percentage: ctx.usedPercentage,
-      usedTokens: ctx.usedTokens,
-      maxTokens: ctx.maxTokens,
-    });
+    this.stateManager.setContextState(toTuiContextState(ctx));
     const restored = this.interactiveSession.getFullHistory();
     if (restored.length > 0) {
       this.stateManager.syncHistory(restored);

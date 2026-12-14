@@ -1,5 +1,7 @@
 import { compactCommandContext } from '@robota-sdk/agent-framework';
 
+import { formatContextChange } from '../context/context-usage-format.js';
+
 import type {
   ICommandHostContextWindow,
   ICommandHostSessionAccess,
@@ -23,7 +25,7 @@ export async function executeCompactCommand(
   const message = [
     'Context compacted.',
     `  Removed messages: ${removedMessages} (${removedPercent}% of total)`,
-    `  Context: ${Math.round(before.usedPercentage)}% → ${Math.round(after.usedPercentage)}%`,
+    `  Context: ${formatContextChange(before, after)}`,
   ].join('\n');
   return {
     message,

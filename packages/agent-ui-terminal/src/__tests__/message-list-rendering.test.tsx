@@ -342,6 +342,31 @@ describe('MessageList rendering', () => {
     expect(output).toContain('cost unknown');
   });
 
+  it('usage-summary without a context window shows the used tokens alone', () => {
+    const history: IHistoryEntry[] = [
+      {
+        id: 'usage_2',
+        timestamp: new Date(),
+        category: 'event',
+        type: 'usage-summary',
+        data: {
+          kind: 'exact',
+          scope: 'turn',
+          promptTokens: 100,
+          completionTokens: 50,
+          totalTokens: 150,
+          contextUsedTokens: 150,
+          costStatus: 'unknown',
+        },
+      },
+    ];
+
+    const output = render(<MessageList history={history} />).lastFrame() ?? '';
+
+    expect(output).toContain('Context 150 tokens');
+    expect(output).not.toMatch(/NaN|undefined|%/);
+  });
+
   it('usage-summary from another source names it and omits the context window', () => {
     const history: IHistoryEntry[] = [
       {
@@ -356,8 +381,6 @@ describe('MessageList rendering', () => {
           completionTokens: 400,
           totalTokens: 3400,
           contextUsedTokens: 0,
-          contextMaxTokens: 0,
-          contextUsedPercentage: 0,
           costStatus: 'estimated',
           costUsd: 0.05,
           source: { scope: 'tool', id: 'advisor:big-model', label: 'Advisor (big-model)' },

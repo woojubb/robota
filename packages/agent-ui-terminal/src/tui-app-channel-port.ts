@@ -1,5 +1,6 @@
 import type { TerminalHandoffController } from './terminal-handoff-controller.js';
 import type { ITuiSessionEventNotice } from './tui-session-events.js';
+import type { TContextState } from './tui-state-manager.js';
 import type { IPendingPermissionRequest } from './types.js';
 import type {
   IActionRequest,
@@ -58,7 +59,7 @@ export interface ITuiChannelSnapshot {
   selectedExecutionEntryId?: string;
   permissionRequest: IPendingPermissionRequest | null;
   pendingUserAction: IActionRequest | null;
-  contextState: { percentage: number; usedTokens: number; maxTokens: number };
+  contextState: TContextState;
   /**
    * The sessions the session picker offers, when the host keeps them (a terminal attached to a
    * daemon). Absent ⇒ the picker lists this terminal's own session store. A host that keeps sessions

@@ -59,9 +59,17 @@ function hasValidCost(value: IUniversalObjectValue): boolean {
 type TRequiredUsageMetrics = {
   readonly totalTokens: number;
   readonly contextUsedTokens: number;
-  readonly contextMaxTokens: number;
-  readonly contextUsedPercentage: number;
 };
+
+/** The window share is both fields or neither; one without the other is not a readable snapshot. */
+function hasSharedContextShare(value: IUniversalObjectValue): boolean {
+  const maxTokens = value['contextMaxTokens'];
+  const usedPercentage = value['contextUsedPercentage'];
+  if (maxTokens === undefined || usedPercentage === undefined) {
+    return maxTokens === undefined && usedPercentage === undefined;
+  }
+  return isMetric(maxTokens) && isMetric(usedPercentage);
+}
 
 function hasRequiredMetrics(
   value: IUniversalObjectValue,
@@ -69,8 +77,7 @@ function hasRequiredMetrics(
   return (
     isMetric(value['totalTokens']) &&
     isMetric(value['contextUsedTokens']) &&
-    isMetric(value['contextMaxTokens']) &&
-    isMetric(value['contextUsedPercentage'])
+    hasSharedContextShare(value)
   );
 }
 
@@ -120,8 +127,12 @@ function usageSnapshot(value: TUniversalValue): IUsageSnapshot | undefined {
     scope: 'turn',
     totalTokens: value['totalTokens'],
     contextUsedTokens: value['contextUsedTokens'],
-    contextMaxTokens: value['contextMaxTokens'],
-    contextUsedPercentage: value['contextUsedPercentage'],
+    ...(isMetric(value['contextMaxTokens']) && isMetric(value['contextUsedPercentage'])
+      ? {
+          contextMaxTokens: value['contextMaxTokens'],
+          contextUsedPercentage: value['contextUsedPercentage'],
+        }
+      : {}),
     // Historical `exact` meant a local price-table calculation, not an invoice.
     costStatus: value['costStatus'] === 'exact' ? 'estimated' : value['costStatus'],
     ...(isMetric(value['promptTokens']) ? { promptTokens: value['promptTokens'] } : {}),

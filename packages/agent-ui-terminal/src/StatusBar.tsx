@@ -26,9 +26,9 @@ interface IProps {
   activeToolCount?: number;
   activeBackgroundTaskCount?: number;
   hasPendingPrompt?: boolean;
-  contextPercentage: number;
+  contextPercentage?: number;
   contextUsedTokens: number;
-  contextMaxTokens: number;
+  contextMaxTokens?: number;
   sessionName?: string;
   gitBranch?: string;
   showGitBranch?: boolean;
@@ -47,9 +47,9 @@ interface IStatusLeftProps {
   activeToolCount: number;
   activeBackgroundTaskCount: number;
   hasPendingPrompt: boolean;
-  contextPercentage: number;
+  contextPercentage?: number;
   contextUsedTokens: number;
-  contextMaxTokens: number;
+  contextMaxTokens?: number;
   sessionName?: string;
   gitBranch?: string;
   showGitBranch: boolean;
@@ -97,11 +97,14 @@ function ContextText({
   usedTokens,
   maxTokens,
 }: {
-  percentage: number;
+  percentage?: number;
   usedTokens: number;
-  maxTokens: number;
+  maxTokens?: number;
 }): React.ReactElement {
   const palette = usePalette();
+  if (percentage === undefined || maxTokens === undefined) {
+    return <Text dimColor>Context: {formatTokenCount(usedTokens)} tokens</Text>;
+  }
   return (
     <Text color={getContextColor(percentage, palette)}>
       Context: {Math.round(percentage)}% ({formatTokenCount(usedTokens)}/

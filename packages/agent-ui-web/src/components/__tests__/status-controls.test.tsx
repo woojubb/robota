@@ -438,3 +438,19 @@ describe('StatusRow — disabled while disconnected', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
+
+describe('StatusRow — context indicator', () => {
+  it('shows the share of the window when one is known', () => {
+    render(<StatusRow {...baseProps()} />);
+
+    expect(screen.getByLabelText('context 12% used').textContent).toBe('12%');
+  });
+
+  it('shows the used tokens alone when the session has no known window', () => {
+    render(<StatusRow {...baseProps({ status: statusFor({ context: { usedTokens: 24000 } }) })} />);
+
+    const indicator = screen.getByLabelText('context 24,000 tokens used');
+    expect(indicator.textContent).toBe('24,000 tokens');
+    expect(indicator.textContent).not.toMatch(/NaN|%/);
+  });
+});

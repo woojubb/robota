@@ -11,6 +11,7 @@ import type {
   ITuiSessionUiEventPort,
 } from '../tui-app-channel-port.js';
 import type { ITuiSessionEventNotice } from '../tui-session-events.js';
+import type { TContextState } from '../tui-state-manager.js';
 import type { IPendingPermissionRequest } from '../types.js';
 import type {
   IActionRequest,
@@ -49,7 +50,7 @@ export interface ITuiChannelState {
   permissionRequest: IPendingPermissionRequest | null;
   /** The unified action awaiting a user answer, or null. */
   pendingUserAction: IActionRequest | null;
-  contextState: { percentage: number; usedTokens: number; maxTokens: number };
+  contextState: TContextState;
   /** The host's sessions for the picker, when the channel's host keeps them. */
   hostSessions: readonly ISessionListingEntry[] | undefined;
   /** How many sealed sessions the host left out of `hostSessions`. */

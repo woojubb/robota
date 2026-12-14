@@ -23,11 +23,7 @@ export default function UsageSummaryEntry({ entry }: { entry: IHistoryEntry }): 
   const source =
     usage.source !== undefined && usage.source.scope !== 'main' ? usage.source : undefined;
   const sourceLabel = source ? (source.label ?? source.id ?? source.scope) : undefined;
-  const context = source
-    ? ''
-    : ` · Context ${Math.round(usage.contextUsedPercentage)}% (${formatTokenCount(
-        usage.contextUsedTokens,
-      )}/${formatTokenCount(usage.contextMaxTokens)})`;
+  const context = source ? '' : ` · Context ${formatContext(usage)}`;
   const costLabel = usage.costStatus === 'unknown' ? 'cost unknown' : `cost ${usage.costStatus}`;
 
   return (
@@ -46,4 +42,13 @@ export default function UsageSummaryEntry({ entry }: { entry: IHistoryEntry }): 
 
 function formatUsageTokenCount(tokens: number): string {
   return tokens < TOKEN_COMPACT_THRESHOLD ? tokens.toLocaleString() : formatTokenCount(tokens);
+}
+
+function formatContext(usage: IUsageSnapshot): string {
+  if (usage.contextMaxTokens === undefined || usage.contextUsedPercentage === undefined) {
+    return `${formatUsageTokenCount(usage.contextUsedTokens)} tokens`;
+  }
+  return `${Math.round(usage.contextUsedPercentage)}% (${formatTokenCount(
+    usage.contextUsedTokens,
+  )}/${formatTokenCount(usage.contextMaxTokens)})`;
 }

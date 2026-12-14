@@ -603,6 +603,9 @@ describe('AdvisorController', () => {
     expect(recorded[1]).toMatchObject({
       data: { promptTokens: 1200, completionTokens: 80, source },
     });
+    // A side request has no context window of the main thread: no zero stands in for one.
+    expect(recorded[1]?.data).not.toHaveProperty('contextMaxTokens');
+    expect(recorded[1]?.data).not.toHaveProperty('contextUsedPercentage');
   });
 
   it('records a charge the advisor route states as billed', async () => {

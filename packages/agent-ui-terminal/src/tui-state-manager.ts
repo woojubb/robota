@@ -28,8 +28,17 @@ const STALL_HINT_MS = 15_000;
  */
 export type TContextState = Pick<IContextWindowState, 'usedTokens' | 'maxTokens'> & {
   /** Mirror of `IContextWindowState.usedPercentage`, named for the TUI display layer. */
-  percentage: number;
+  percentage?: number;
 };
+
+/** The display state of a context window state; the window share is absent when none is known. */
+export function toTuiContextState(state: IContextWindowState): TContextState {
+  return {
+    usedTokens: state.usedTokens,
+    ...(state.maxTokens !== undefined && { maxTokens: state.maxTokens }),
+    ...(state.usedPercentage !== undefined && { percentage: state.usedPercentage }),
+  };
+}
 
 /** Create a debounced notify — schedules at most one call per interval. */
 function createDebouncedNotify(
@@ -69,7 +78,7 @@ export class TuiStateManager {
   isThinking = false;
   isAborting = false;
   pendingPrompt: string | null = null;
-  contextState: TContextState = { percentage: 0, usedTokens: 0, maxTokens: 0 };
+  contextState: TContextState = { usedTokens: 0 };
   executionWorkspaceSnapshot: IExecutionWorkspaceSnapshot | null = null;
   selectedExecutionEntryId: string | undefined;
   /** Humanized message of the last failed turn; cleared when the next turn starts. */
@@ -175,11 +184,7 @@ export class TuiStateManager {
     this.streamBuf = '';
     this.streamingText = '';
     this.activeTools = [];
-    this.contextState = {
-      percentage: result.contextState.usedPercentage,
-      usedTokens: result.contextState.usedTokens,
-      maxTokens: result.contextState.maxTokens,
-    };
+    this.contextState = toTuiContextState(result.contextState);
     this.notify();
   };
 
@@ -205,11 +210,7 @@ export class TuiStateManager {
   };
 
   onContextUpdate = (state: IContextWindowState): void => {
-    this.setContextState({
-      percentage: state.usedPercentage,
-      usedTokens: state.usedTokens,
-      maxTokens: state.maxTokens,
-    });
+    this.setContextState(toTuiContextState(state));
   };
 
   // ── State updates from external sources ───────────────────────

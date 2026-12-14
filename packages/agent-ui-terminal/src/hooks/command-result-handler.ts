@@ -11,6 +11,8 @@
 
 import { createSystemMessage, messageToHistoryEntry } from '@robota-sdk/agent-core';
 
+import { toTuiContextState } from '../tui-state-manager.js';
+
 import type { TuiStateManager } from '../tui-state-manager.js';
 import type { CommandRegistry } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
@@ -35,10 +37,6 @@ export function applySystemCommandResult(
 
   if (interactiveSession.isInitialized) {
     const ctx = interactiveSession.getContextState();
-    manager.setContextState({
-      percentage: ctx.usedPercentage,
-      usedTokens: ctx.usedTokens,
-      maxTokens: ctx.maxTokens,
-    });
+    manager.setContextState(toTuiContextState(ctx));
   }
 }
