@@ -26,29 +26,31 @@ The session emits `context_update` with the same `IContextWindowState` whenever 
 
 ### Model context sizes
 
-The window size comes from the model metadata registry in `agent-core`, which provider packages
-fill. Importing `@robota-sdk/agent-provider/anthropic` registers these Claude models:
+A window is stated by the profile or declared by the provider that serves the model; the SDK never
+guesses one. The numbers live with the model: the Anthropic provider declares the limits of the
+Claude models it lists, and a profile states the facts of any other model, such as a local or
+gateway-routed one, in the profile entry `options.models`:
 
-| Model                        | Context window   |
-| ---------------------------- | ---------------- |
-| Claude Sonnet 4.6 / Opus 4.6 | 1,000,000 tokens |
-| Claude Haiku 4.5             | 200,000 tokens   |
-| Claude Sonnet 4.5 / Opus 4.5 | 200,000 tokens   |
-
-No other provider package registers a model. A model that nobody registered gets a window of
-200,000 tokens, and the first use of it logs a warning that names the model. Register the real
-numbers with `registerModelMetadata()` from `@robota-sdk/agent-core`:
-
-```typescript
-import { registerModelMetadata } from '@robota-sdk/agent-core';
-
-registerModelMetadata({
-  id: 'my-local-model',
-  name: 'My local model',
-  contextWindow: 32_768,
-  maxOutput: 4_096,
-});
+```json
+{
+  "currentProvider": "local",
+  "providers": {
+    "local": {
+      "type": "openai",
+      "model": "my-local-model",
+      "options": {
+        "models": {
+          "my-local-model": { "contextWindow": 32768, "maxOutput": 4096 }
+        }
+      }
+    }
+  }
+}
 ```
+
+A model whose window nobody states has no known window: the session reports usage without a maximum
+and applies no window-relative policy, so automatic compaction does not trigger. State the window to
+get both.
 
 ## Compaction
 

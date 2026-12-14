@@ -12,19 +12,7 @@ export { readTokenUsageFromMessage, readTokenUsageFromMetadata } from './token-u
 
 export { resolveContextWindow } from './context-window.js';
 
-// Model definitions (SSOT)
-export type { IModelDefinition } from './models.js';
-export {
-  DEFAULT_CONTEXT_WINDOW,
-  DEFAULT_MAX_OUTPUT,
-  getModelContextWindow,
-  getModelMaxOutput,
-  getModelName,
-  formatTokenCount,
-  registerModelMetadata,
-  clearRegisteredModelMetadata,
-  findModelDefinition,
-} from './models.js';
+export { formatTokenCount } from './token-format.js';
 
 // Settled-call value kit
 export type { IModelPrice, IModelRates, TCostTotal, ICallTotals, IModelCallTotals } from './call-cost.js';

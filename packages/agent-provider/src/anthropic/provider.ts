@@ -11,7 +11,6 @@ import {
 
 import { cachedSystem, withTailBreakpoint } from './cache-breakpoints';
 import { ANTHROPIC_CAPABILITY_TABLE } from './capability-table';
-import { registerClaudeModels } from './claude-models.js';
 import { rethrowAnthropicError, withAnthropicStreamErrors } from './errors';
 import {
   convertToAnthropicFormat,
@@ -87,7 +86,6 @@ export class AnthropicProvider extends AbstractAIProvider {
 
   constructor(options: IAnthropicProviderOptions) {
     super(undefined, options.models);
-    registerClaudeModels();
     this.options = options;
     this.enableWebTools = options.enableWebTools === true;
 
