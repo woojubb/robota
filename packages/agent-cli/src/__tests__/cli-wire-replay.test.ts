@@ -224,6 +224,12 @@ it.skipIf(process.platform === 'win32')(
         ).toBe(false);
         expect(cost).toMatch(/Tokens:\s*10,000 input\s*\/\s*200 output/u);
         expect(cost).not.toMatch(/Cost:/u);
+        // The product keeps no monthly figure, so the budget subcommand has no adapter to reach.
+        await tui.type('/cost budget');
+        const budget = await tui.waitFor(
+          /Budget persistence is not available[\s\S]*Type a message or \/help/u,
+        );
+        expect(budget).not.toMatch(/No budget set/u);
         await exit(tui);
 
         const entries = history();

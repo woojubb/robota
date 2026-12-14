@@ -5,7 +5,6 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 import { listFrameworkProjectContributionPaths } from '@robota-sdk/agent-framework';
 import { inspectPreTrustProjectPaths } from '@robota-sdk/agent-framework/node';
 
-import { costBudgetFile } from './cost-budget-adapter.js';
 import { projectOutputStyleDirectories } from './output-style-sources.js';
 
 import type { IProjectContributionPath, IWorkspaceIdentity } from '@robota-sdk/agent-framework';
@@ -60,12 +59,6 @@ export function listProjectContributionPaths(
       relativePath,
       expectedKind: 'directory' as const,
     })),
-    {
-      id: 'cost-budget',
-      label: 'Project cost budget',
-      relativePath: costBudgetFile(runtime),
-      expectedKind: 'file',
-    },
   ];
 }
 
