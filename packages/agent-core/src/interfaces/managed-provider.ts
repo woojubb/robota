@@ -1,8 +1,12 @@
-import type { IAssistantMessage, IToolCall, TUniversalMessage } from './messages';
+import type {
+  IAssistantMessage,
+  IToolCall,
+  TUniversalMessage,
+  TUniversalMessagePart,
+} from './messages';
 import type { IModelFactsPort } from './model-facts';
 import type { IAIProvider, IChatOptions } from './provider';
 import type { ITokenUsageWithPromptCache } from './token-usage';
-import type { IToolExecutionResult } from './tool';
 import type { IToolSchema } from './tool-schema';
 
 /** A complete assistant frame whose calls must be admitted together by the host. */
@@ -14,7 +18,8 @@ export type TManagedToolBatch = Omit<IAssistantMessage, 'toolCalls'> & {
 export interface IManagedToolReceipt {
   toolCallId: string;
   actionId: string;
-  result: IToolExecutionResult;
+  /** The tool message the host committed for this call: what the model is to read. */
+  observation: { content: string; parts?: TUniversalMessagePart[]; isError: boolean };
 }
 
 /** The committed history and tool projection provided at the start of a managed turn. */

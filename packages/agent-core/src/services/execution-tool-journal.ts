@@ -10,7 +10,6 @@ import { assertSavedBatchPolicy, snapshotBatchPolicy } from './execution-batch-p
 import type { TBatchScheduling } from './execution-batch-policy';
 import { toolContinuation } from './execution-tool-waits';
 import type { IExecutionJournal } from '../interfaces/execution-journal';
-import type { IManagedToolReceipt } from '../interfaces/managed-provider';
 import type { IAssistantMessage } from '../interfaces/messages';
 import type { IToolExecutionResult } from '../interfaces/tool';
 import type { IRecoveredToolBatch } from './execution-recovery-state';
@@ -34,9 +33,16 @@ export interface IToolBatchJournalContext {
   preparedPolicy?: TBatchScheduling;
 }
 
+/** A journaled action with the result the journal accepted; the round turns it into a receipt. */
+export interface ISettledToolAction {
+  toolCallId: string;
+  actionId: string;
+  result: IToolExecutionResult;
+}
+
 export interface IToolBatchJournalSettlement {
-  /** Return a complete receipt set only after every result has been durably acknowledged. */
-  receipts(): readonly IManagedToolReceipt[] | undefined;
+  /** Return a complete set only after every result has been durably acknowledged. */
+  settled(): readonly ISettledToolAction[] | undefined;
 }
 
 function validSettlement(
@@ -269,8 +275,8 @@ export async function attachToolBatchJournal(
   );
   if (!settlements) return undefined;
   return {
-    receipts: () => {
-      const receipts: IManagedToolReceipt[] = [];
+    settled: () => {
+      const receipts: ISettledToolAction[] = [];
       for (const [index, action] of actions.entries()) {
         const result = settlements[index];
         if (

@@ -137,7 +137,11 @@ describe('managed host tool boundary', () => {
               ['call-two', 2],
             ]),
           );
-          expect(first.map((receipt) => receipt.result.result)).toEqual(['effect:1', 'effect:2']);
+          expect(first.map((receipt) => receipt.observation.content)).toEqual([
+            'effect:1',
+            'effect:2',
+          ]);
+          for (const receipt of first) expect(receipt).not.toHaveProperty('result');
           expect(f.records.filter((record) => record.kind === 'tool-result')).toHaveLength(2);
           const second = await host.execute(
             frame('frame-two', [
@@ -145,7 +149,10 @@ describe('managed host tool boundary', () => {
               ['call-four', 4],
             ]),
           );
-          expect(second.map((receipt) => receipt.result.result)).toEqual(['effect:3', 'effect:4']);
+          expect(second.map((receipt) => receipt.observation.content)).toEqual([
+            'effect:3',
+            'effect:4',
+          ]);
           return managedFinalReply('final-answer');
         },
       ],
