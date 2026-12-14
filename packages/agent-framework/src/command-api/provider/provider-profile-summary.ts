@@ -36,10 +36,7 @@ function providerLabel(
 
 /** The catalog's display name for a configured model id, falling back to the raw id. */
 function modelLabel(modelId: string, definition: TProviderDefinition | undefined): string {
-  const catalog = definition?.modelCatalog;
-  const entries =
-    catalog !== undefined && catalog.status !== 'unavailable' ? (catalog.entries ?? []) : [];
-  return entries.find((entry) => entry.id === modelId)?.displayName ?? modelId;
+  return definition?.modelCatalog?.find((entry) => entry.id === modelId)?.displayName ?? modelId;
 }
 
 function credentialValue(

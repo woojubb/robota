@@ -3,6 +3,7 @@
 import { Check } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 
+import { modelMenuLabel } from './model-menu-label.js';
 import { PopupMenu } from './PopupMenu.js';
 
 import type { ISettingsProviderProfile, ISettingsSnapshot } from '@robota-sdk/agent-interface/session';
@@ -47,7 +48,7 @@ function ProviderModelButton({
             {
               items: models.map((model) => ({
                 key: model.id,
-                label: model.label,
+                label: modelMenuLabel(model),
                 checked: profile.model !== undefined && model.id === profile.model.id,
                 onSelect: () => onSelect(profile.name, model.id),
               })),

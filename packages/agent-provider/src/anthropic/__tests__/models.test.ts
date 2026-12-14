@@ -116,14 +116,16 @@ describe('Anthropic model rows', () => {
     }
   });
 
-  it('offers only rows with a declared context window, once each and never a snapshot', () => {
+  it('lists rows with a declared context window, once each and never a snapshot, retired ones tagged', () => {
     const ids = ANTHROPIC_TABLES.catalog.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const entry of ANTHROPIC_TABLES.catalog) {
-      expect(entry.contextWindow).toBeGreaterThan(0);
+      expect(ANTHROPIC_TABLES.limits?.models[entry.id]?.contextWindow).toBeGreaterThan(0);
       expect(ANTHROPIC_MODELS.snapshots?.[entry.id]).toBeUndefined();
     }
-    expect(ids).not.toContain('claude-sonnet-4-5');
+    expect(
+      ANTHROPIC_TABLES.catalog.find((entry) => entry.id === 'claude-sonnet-4-5')?.lifecycle,
+    ).toBe('unavailable');
   });
 
   it('has the definition default as an active row', () => {

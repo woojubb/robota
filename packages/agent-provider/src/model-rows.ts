@@ -39,7 +39,7 @@ export interface IVendorModelTables {
   readonly limits?: IProviderModelLimitsTable;
   readonly price?: IProviderModelPriceTable;
   readonly effort?: IProviderModelEffortTable;
-  /** One entry per offered row; snapshot IDs are not listed and an unavailable row is not offered. */
+  /** One entry per row with its lifecycle; snapshot IDs are not listed. */
   readonly catalog: readonly IProviderModelCatalogEntry[];
 }
 
@@ -72,19 +72,9 @@ export function projectVendorModels(models: IVendorModels): IVendorModelTables {
   const price = projectKind(models, sources.price, (row) => row.price);
   const effort = projectKind(models, sources.effort, (row) => row.effort);
   const catalog: IProviderModelCatalogEntry[] = [];
-  for (const [id, row] of Object.entries(models.rows)) {
-    const lifecycle = row.lifecycle ?? 'active';
-    if (lifecycle === 'unavailable') continue;
-    const contextWindow = sources.limits === undefined ? undefined : row.limits?.contextWindow;
-    catalog.push({
-      id,
-      displayName: row.displayName,
-      ...(contextWindow !== undefined && { contextWindow }),
-      lifecycle,
-      sourceUrl: sources.models.sourceUrl,
-      lastVerifiedAt: sources.models.verifiedAt,
-    });
-  }
+  // Every row is an entry; the model list is the one reader that withholds an unavailable one.
+  for (const [id, row] of Object.entries(models.rows))
+    catalog.push({ id, displayName: row.displayName, lifecycle: row.lifecycle ?? 'active' });
   return {
     ...(limits && { limits }),
     ...(price && { price }),

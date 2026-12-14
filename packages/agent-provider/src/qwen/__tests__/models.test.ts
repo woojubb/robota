@@ -59,7 +59,7 @@ describe('Qwen model rows', () => {
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual(['qwen-plus', 'qwen-max', 'qwen-flash']);
     for (const entry of QWEN_TABLES.catalog) {
-      expect(entry.contextWindow).toBeGreaterThan(0);
+      expect(QWEN_TABLES.limits?.models[entry.id]?.contextWindow).toBeGreaterThan(0);
       expect(QWEN_MODELS.snapshots?.[entry.id]).toBeUndefined();
     }
   });

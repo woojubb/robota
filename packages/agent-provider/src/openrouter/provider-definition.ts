@@ -29,11 +29,6 @@ export function createOpenRouterProviderDefinition(): IProviderDefinition {
       model: DEFAULT_OPENROUTER_PROVIDER_MODEL,
     },
     requiresApiKey: true,
-    modelCatalog: {
-      status: 'unavailable',
-      sourceUrl: 'https://openrouter.ai/docs/guides/overview/models',
-      message: 'Discover available OpenRouter model IDs live from GET /api/v1/models.',
-    },
     setupHelpLinks: [
       {
         kind: 'api-key',

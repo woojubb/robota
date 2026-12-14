@@ -4,6 +4,7 @@ import { Gauge, Shield, Sparkles } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { ConfirmDialog } from './Dialog.js';
+import { modelMenuLabel } from './model-menu-label.js';
 import { PopupMenu } from './PopupMenu.js';
 
 import type { IPopupMenuItem, IPopupMenuSection } from './PopupMenu.js';
@@ -149,7 +150,7 @@ export function StatusRow({
       heading: group.providerLabel,
       items: group.models.map((model): IPopupMenuItem => ({
         key: model.id,
-        label: model.label,
+        label: modelMenuLabel(model),
         checked:
           model.id === modelList?.currentModel && group.profileName === modelList?.currentProfile,
         onSelect: () => onSilentCommand('model', model.id),

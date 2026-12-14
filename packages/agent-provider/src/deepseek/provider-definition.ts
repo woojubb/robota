@@ -5,7 +5,7 @@ import {
   DEFAULT_DEEPSEEK_PROVIDER_BASE_URL,
   DEFAULT_DEEPSEEK_PROVIDER_MODEL,
 } from './defaults';
-import { DEEPSEEK_MODELS, DEEPSEEK_TABLES } from './models';
+import { DEEPSEEK_TABLES } from './models';
 import { DeepSeekProvider } from './provider';
 import { probeOpenAICompatibleProfile } from '../openai-compatible/index.js';
 
@@ -36,12 +36,7 @@ export function createDeepSeekProviderDefinition(): IProviderDefinition {
       apiKey: DEFAULT_DEEPSEEK_PROVIDER_API_KEY_REFERENCE,
       baseURL: DEFAULT_DEEPSEEK_PROVIDER_BASE_URL,
     },
-    modelCatalog: {
-      status: 'fallback',
-      sourceUrl: DEEPSEEK_MODELS.sources.models.sourceUrl,
-      lastVerifiedAt: DEEPSEEK_MODELS.sources.models.verifiedAt,
-      entries: DEEPSEEK_TABLES.catalog,
-    },
+    modelCatalog: DEEPSEEK_TABLES.catalog,
     setupHelpLinks: DEEPSEEK_SETUP_HELP_LINKS,
     setupSteps: [
       {

@@ -84,29 +84,16 @@ export interface IProviderSetupHelpLink {
   lastVerifiedAt?: string;
 }
 
-export type TProviderModelCatalogStatus = 'live' | 'generated' | 'fallback' | 'unavailable';
 export type TProviderModelLifecycle = 'active' | 'preview' | 'deprecated' | 'unavailable';
 
 export type { TProviderModelCapability } from './provider-model-capability-kind';
-import type { TProviderModelCapability } from './provider-model-capability-kind';
 
+/** A model a definition can name without asking its service. */
 export interface IProviderModelCatalogEntry {
   id: string;
   displayName: string;
-  aliases?: readonly string[];
-  contextWindow?: number;
-  capabilities?: readonly TProviderModelCapability[];
+  /** Absent means active. */
   lifecycle?: TProviderModelLifecycle;
-  lastVerifiedAt?: string;
-  sourceUrl?: string;
-}
-
-export interface IProviderModelCatalog {
-  status: TProviderModelCatalogStatus;
-  entries?: readonly IProviderModelCatalogEntry[];
-  lastVerifiedAt?: string;
-  sourceUrl?: string;
-  message?: string;
 }
 
 export interface IProviderSetupStepDefinition {
@@ -158,7 +145,8 @@ export interface IProviderDefinition<P extends TExecutionProvider = IAIProvider>
     environment: Readonly<Record<string, string | undefined>>,
   ) => readonly (keyof IProviderNativeWebToolRequest)[];
   defaults?: IProviderProfileDefaults;
-  modelCatalog?: IProviderModelCatalog;
+  /** Absent: the definition names no models, and a picker offers the profile's own model. */
+  modelCatalog?: readonly IProviderModelCatalogEntry[];
   setupHelpLinks?: readonly IProviderSetupHelpLink[];
   setupSteps?: readonly IProviderSetupStepDefinition[];
   credentialRequirement?: IProviderCredentialRequirement;
