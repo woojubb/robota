@@ -62,7 +62,9 @@ describe('buildModelListSnapshot', () => {
       anthropic: { type: 'anthropic', model: 'claude-sonnet-4-6' },
     };
 
-    const snapshot = buildModelListSnapshot(providers, 'anthropic', 'claude-sonnet-4-6', [ANTHROPIC]);
+    const snapshot = buildModelListSnapshot(providers, 'anthropic', 'claude-sonnet-4-6', [
+      ANTHROPIC,
+    ]);
 
     expect(snapshot.groups[0]!.providerLabel).toBe('Anthropic');
     expect(snapshot.groups[0]!.models).toEqual([
@@ -122,7 +124,7 @@ describe('buildModelListSnapshot', () => {
     ]);
   });
 
-  it("keeps the profile's own model when the catalog lists it as unavailable", () => {
+  it("keeps the profile's own model, by its display name, when the catalog lists it as unavailable", () => {
     const lifecycle: IProviderDefinition = {
       type: 'lifecycle',
       modelCatalog: [{ id: 'gone', displayName: 'Gone', lifecycle: 'unavailable' }],
@@ -136,7 +138,7 @@ describe('buildModelListSnapshot', () => {
 
     const snapshot = buildModelListSnapshot(providers, 'lifecycle', 'gone', [lifecycle]);
 
-    expect(snapshot.groups[0]!.models).toEqual([{ id: 'gone', label: 'gone' }]);
+    expect(snapshot.groups[0]!.models).toEqual([{ id: 'gone', label: 'Gone' }]);
   });
 
   it('skips a profile missing type or model — it could not run via /provider switch either', () => {
@@ -146,7 +148,9 @@ describe('buildModelListSnapshot', () => {
       alsoBroken: { model: 'x' },
     };
 
-    const snapshot = buildModelListSnapshot(providers, 'anthropic', 'claude-sonnet-4-6', [ANTHROPIC]);
+    const snapshot = buildModelListSnapshot(providers, 'anthropic', 'claude-sonnet-4-6', [
+      ANTHROPIC,
+    ]);
 
     expect(snapshot.groups.map((g) => g.profileName)).toEqual(['anthropic']);
   });
@@ -223,7 +227,9 @@ describe('resolveModelListSelection', () => {
       'anthropic-2': { type: 'anthropic', model: 'claude-haiku-4-5' },
       anthropic: { type: 'anthropic', model: 'claude-sonnet-4-6' },
     };
-    const snapshot = buildModelListSnapshot(providers, 'anthropic', 'claude-sonnet-4-6', [ANTHROPIC]);
+    const snapshot = buildModelListSnapshot(providers, 'anthropic', 'claude-sonnet-4-6', [
+      ANTHROPIC,
+    ]);
 
     const selection = resolveModelListSelection(snapshot, 'claude-haiku-4-5');
 

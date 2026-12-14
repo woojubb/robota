@@ -22,7 +22,7 @@ const MODELS: IVendorModels = {
 };
 
 describe('projectVendorModels', () => {
-  it('keys every table by row and by snapshot, and offers only active rows in the catalog', () => {
+  it('keys every table by row and by snapshot, and lists every row in the catalog with its lifecycle', () => {
     const tables = projectVendorModels(MODELS);
     expect(Object.keys(tables.limits?.models ?? {})).toEqual([
       'alpha',
@@ -33,8 +33,10 @@ describe('projectVendorModels', () => {
       expect(Object.keys(table?.models ?? {})).toEqual(['alpha', 'alpha-20250101']);
     }
     expect(tables.limits?.models['alpha-20250101']).toEqual({ contextWindow: 100, maxOutput: 10 });
-    expect(tables.catalog.map((entry) => entry.id)).toEqual(['alpha']);
-    expect(tables.catalog[0]).toEqual({ id: 'alpha', displayName: 'Alpha', lifecycle: 'active' });
+    expect(tables.catalog).toEqual([
+      { id: 'alpha', displayName: 'Alpha', lifecycle: 'active' },
+      { id: 'retired', displayName: 'Retired', lifecycle: 'unavailable' },
+    ]);
   });
 
   it('dates the effort table by the effort source', () => {

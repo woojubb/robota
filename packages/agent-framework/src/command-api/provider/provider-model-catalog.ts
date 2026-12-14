@@ -15,10 +15,17 @@ import { findProviderDefinition } from '@robota-sdk/agent-core';
 
 import type { IProviderProfileSettings } from './provider-settings.js';
 import type { TProviderDefinition } from '@robota-sdk/agent-core';
-import type { IModelCatalogEntry, IModelListGroup, IModelListSnapshot } from '@robota-sdk/agent-interface/session';
+import type {
+  IModelCatalogEntry,
+  IModelListGroup,
+  IModelListSnapshot,
+} from '@robota-sdk/agent-interface/session';
 
 /** The provider's plain display name — never its internal `type` id, unless nothing else is known. */
-function providerLabel(definition: TProviderDefinition | undefined, profile: IProviderProfileSettings): string {
+function providerLabel(
+  definition: TProviderDefinition | undefined,
+  profile: IProviderProfileSettings,
+): string {
   return definition?.displayName ?? profile.type ?? 'Unknown provider';
 }
 
@@ -49,7 +56,8 @@ function modelsForProfile(
   }
   if (typeof profile.model === 'string' && profile.model.length > 0) {
     if (!entries.some((entry) => entry.id === profile.model)) {
-      entries.push({ id: profile.model, label: profile.model });
+      const listed = definition?.modelCatalog?.find((entry) => entry.id === profile.model);
+      entries.push({ id: profile.model, label: listed?.displayName ?? profile.model });
     }
   }
   return entries;
