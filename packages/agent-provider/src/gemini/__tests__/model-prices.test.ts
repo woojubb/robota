@@ -10,9 +10,12 @@ vi.mock('@google/genai', () => {
   return { GoogleGenAI, Type: {} };
 });
 
-import { estimateCallCost, readCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage, estimateCallCost, readCallUsage } from '@robota-sdk/agent-core';
 
 import { GEMINI_TABLES } from '../models.js';
+import { GeminiProvider } from '../provider.js';
+
+import type { IProviderCallStatement } from '@robota-sdk/agent-core';
 
 const TABLE = GEMINI_TABLES.price?.models ?? {};
 const lookup = (id: string) => (Object.hasOwn(TABLE, id) ? TABLE[id] : undefined);
@@ -41,9 +44,6 @@ describe('Gemini model prices', () => {
   ])(
     'prices a Gemini reply from model version %s with request model %s',
     async (reported, requested) => {
-      vi.resetModules();
-      const { GeminiProvider } = await import('../provider.js');
-      const core = await import('@robota-sdk/agent-core');
       generateContent.mockResolvedValueOnce({
         modelVersion: reported,
         candidates: [{ content: { parts: [{ text: 'generated title' }] } }],
@@ -55,8 +55,8 @@ describe('Gemini model prices', () => {
         },
       });
       const provider = new GeminiProvider({ apiKey: 'test-key', defaultModel: requested });
-      const statements: import('@robota-sdk/agent-core').IProviderCallStatement[] = [];
-      const response = await provider.chat([core.createUserMessage('Make a title')], {
+      const statements: IProviderCallStatement[] = [];
+      const response = await provider.chat([createUserMessage('Make a title')], {
         onSettlement: (statement) => statements.push(statement),
       });
       expect(response.metadata?.['model']).toBe('gemini-3-flash-preview');

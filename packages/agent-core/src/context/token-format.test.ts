@@ -1,31 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import {
-  DEFAULT_CONTEXT_WINDOW,
-  getModelContextWindow,
-  getModelName,
-  formatTokenCount,
-} from './models.js';
-
-/**
- * The Claude table lives with the package that owns those models (`agent-provider`), and its
- * cases are tested there. What is tested here is what this vendor-NEUTRAL package owns: the
- * fallback behaviour when nobody has registered a model, and token formatting.
- *
- * Registry behaviour — registration, override, and the no-longer-silent fallback — is covered in
- * `model-registry.test.ts`.
- */
-describe('getModelContextWindow', () => {
-  it('falls back for a model nobody registered', () => {
-    expect(getModelContextWindow('unknown-model')).toBe(DEFAULT_CONTEXT_WINDOW);
-  });
-});
-
-describe('getModelName', () => {
-  it('returns the model ID for a model nobody registered', () => {
-    expect(getModelName('unknown-model')).toBe('unknown-model');
-  });
-});
+import { formatTokenCount } from './token-format.js';
 
 describe('formatTokenCount', () => {
   it('formats millions with uppercase M', () => {

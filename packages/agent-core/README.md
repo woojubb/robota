@@ -2,7 +2,7 @@
 
 The foundation of the Robota SDK. It provides the `ConversationAgent` class (a conversation loop with
 tool calling), the provider, tool and plugin contracts with their abstract base classes, the
-permission evaluator, the hook runner, event services, typed errors, model metadata, and structured
+permission evaluator, the hook runner, event services, typed errors, model prices, and structured
 output. It has no `@robota-sdk/*` dependencies; every other agent runtime package builds on it.
 
 ## Installation
@@ -62,9 +62,8 @@ console.log(response);
 - **Events** — event services with owner-path tracking and `EventEmitterPlugin`.
 - **Errors** — typed errors extending `AgentRuntimeError`, such as `ProviderError`, `RateLimitError`,
   `ToolExecutionError` and `StructuredOutputError`.
-- **Model metadata** — providers register their own models with `registerModelMetadata()`; core
-  owns the registry and the lookups (`getModelContextWindow()`, `getModelMaxOutput()`, …), not any
-  vendor's catalogue.
+- **Model limits** — a model's window is stated by the profile or declared by its provider; core
+  holds no vendor's catalogue and no default.
 - **Cancellation** — an `AbortSignal` passed in run options reaches the provider call.
 
 ## agent runtime API
@@ -264,7 +263,7 @@ scheduling by supplying `scheduling`; its existing unplanned strategies retain t
 | **Hooks**              | `runHooks`, `GuardrailExecutor`, `decodeHookVerdict`, `isEnforcing`, `THookEvent`, `THooksConfig`, `IHookGroup`, `THookDefinition`, `IHookInput`, `THookOutcome`, `IHookTypeExecutor`                                    |
 | **Plugins and events** | `AbstractPlugin`, `EventEmitterPlugin`, `IEventService`, `IOwnerPathSegment`                                                                                                                                             |
 | **Orchestration**      | Contracts for multi-agent orchestration (`ISequentialOrchestrationSpec`, `IParallelOrchestrationSpec`, …, `ORCHESTRATION_EVENTS`); the runners are in `@robota-sdk/agent-framework`                                      |
-| **Models**             | `registerModelMetadata`, `getModelContextWindow`, `getModelMaxOutput`, `getModelName`, `formatTokenCount`, `DEFAULT_CONTEXT_WINDOW`, `DEFAULT_MAX_OUTPUT`, `IModelDefinition`                                            |
+| **Models**             | `formatTokenCount`, `IModelPrice`, `IModelRates`                                                                                                                                                                         |
 | **Context and usage**  | `estimateContextTokensFromMessages`, `estimateSerializedContextTokens`, `readTokenUsageFromMessage`, `sumMessagesUsage`, `IContextWindowState`, `IContextTokenUsage`                                                     |
 | **Messages**           | `TUniversalMessage`, `IBaseMessage`, `TMessageState`, `createUserMessage`, `createAssistantMessage`, `isAssistantMessage`, …                                                                                             |
 | **Errors**             | `AgentRuntimeError`, `ProviderError`, `RateLimitError`, `AuthenticationError`, `ToolExecutionError`, `StructuredOutputError`, `classifyProviderFailure`, `toProviderError`                                               |

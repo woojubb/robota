@@ -24,9 +24,9 @@ All managers, services, and tools accept dependencies through constructor inject
 
 This package is the SSOT for the core message, provider, permission, hook, context, and interaction contract types that provider and higher-level packages build against; those packages must not re-declare them.
 
-`context/models.ts` is a registry that provider packages contribute model metadata to, and core carries no vendor's numbers. Prices are not shared state: each provider owns the list prices of its models and states a call's cost itself, and core holds only the price value types and the one function that applies a price to a call's complete usage. A model with no price has an unknown cost rather than a borrowed one, and a part of the prompt with no declared cache rate bills at the input rate. A model priced by a request's prompt length is priced per request, so consumers price each call and sum rather than pricing a total.
+Core carries no vendor's numbers: no model table, and no registry a provider fills. Prices are not shared state: each provider owns the list prices of its models and states a call's cost itself, and core holds only the price value types and the one function that applies a price to a call's complete usage. A model with no price has an unknown cost rather than a borrowed one, and a part of the prompt with no declared cache rate bills at the input rate. A model priced by a request's prompt length is priced per request, so consumers price each call and sum rather than pricing a total.
 
-The context-window and output metadata of every vendor's models is intentionally not owned here — see "Model Metadata Registry" below.
+The context-window and output limits of every vendor's models are intentionally not owned here — see "Model Limits" below.
 
 ## Path Containment
 
@@ -109,9 +109,9 @@ Command authorization treats compound invocations conservatively. A deny or ask 
 
 A pattern or argument that cannot be evaluated in its declared kind is a distinct outcome from "did not match," and `evaluatePermission` routes an unevaluable **deny** or **ask** pattern to an ask rather than falling through to the allow list; a boolean match predicate alone cannot make that authorization decision. Ask patterns are read in the deny direction for the same reason: both mean stop and check. For the same reason a rule naming a tool's primary field as a parameter asks rather than being ignored, since an ignored deny fails open. Whether `name:` in a pattern names a parameter is decided by the tool's declared parameters, not by the text's shape, so a URL or command pattern containing a colon keeps its meaning. Allow rules are held to a narrower grammar than deny and ask rules — no parameter rules and no tool-name glob without a literal server prefix — because in an allow list either form would grant tools or calls the operator never saw. A tool denied outright is withheld from the model rather than offered and refused on every call.
 
-## Model Metadata Registry
+## Model Limits
 
-Who owns the answer to "how big is this model's context window." The package that owns a model contributes its metadata (each provider package registers its own table), and this registry is the ONLY aggregation point: core carries no vendor table, because that would break its no-branching-on-concrete-models rule. `DEFAULT_CONTEXT_WINDOW` (200,000) is Claude's number, so a model nobody registered must never be planned against it silently — a model nobody registered is a model nobody owns, and the lookup helpers say so explicitly (one warning per unknown model) before falling back to the default.
+Who owns the answer to "how big is this model's context window." A window is stated by the profile or declared by the provider that serves the model, and is never guessed: core holds no table, no registry and no default number, because a default is one vendor's figure applied to another's models. A model nobody states has no known window, and the consumers say so instead of planning against a borrowed value.
 
 ## Diagnostic Sink
 
