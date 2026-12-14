@@ -150,4 +150,45 @@ describe('a child run observation', () => {
     collector.observe(invokedCall({ callId: 'x' }));
     expect(collector.spendByModel()).toBeUndefined();
   });
+
+  it('reports no spend when one call that cost something names no model', () => {
+    const collector = createChildSpendCollector();
+    calls.forEach(collector.observe);
+    collector.observe(
+      invokedCall({
+        callId: 'side',
+        usage: { provenance: 'complete', promptTokens: 5, completionTokens: 1, totalTokens: 6 },
+        cost: { status: 'billed', amountMicroUsd: 90 },
+      }),
+    );
+    expect(collector.spendByModel()).toBeUndefined();
+  });
+
+  it('labels the tokens estimated when a call left its usage incomplete', () => {
+    const collector = createChildSpendCollector();
+    calls.forEach(collector.observe);
+    collector.observe(
+      invokedCall({
+        callId: 'd',
+        modelId: 'small',
+        usage: { provenance: 'partial', promptTokens: 7 },
+        cost: { status: 'unknown', reason: 'usage-incomplete' },
+      }),
+    );
+    const entry = createChildRunUsageEntry(
+      { spendByModel: collector.spendByModel() },
+      { scope: 'subagent', id: 'agent_2' },
+    );
+    expect(entry.data?.usage).toMatchObject({ kind: 'estimated', totalTokens: 80 });
+  });
+
+  it('labels the tokens exact when every call stated complete usage', () => {
+    const collector = createChildSpendCollector();
+    calls.forEach(collector.observe);
+    const entry = createChildRunUsageEntry(
+      { spendByModel: collector.spendByModel() },
+      { scope: 'subagent', id: 'agent_3' },
+    );
+    expect(entry.data?.usage?.kind).toBe('exact');
+  });
 });

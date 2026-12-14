@@ -117,7 +117,8 @@ export function createChildRunUsageEntry(
       ),
     }),
     usage: {
-      kind: 'exact',
+      // A model's totals leave out its calls whose usage was not complete.
+      kind: spend?.some((model) => model.usageUnknown > 0) ? 'estimated' : 'exact',
       scope: 'turn',
       totalTokens: tokens?.totalTokens ?? 0,
       promptTokens: tokens?.promptTokens ?? 0,
