@@ -7,6 +7,8 @@
  * `--serve`.
  */
 
+import { sessionProviderOptions } from '@robota-sdk/agent-framework';
+
 import type { ITuiInteractionChannelOptions } from './tui-channel-options.js';
 import type { TInteractiveSessionOptions } from '@robota-sdk/agent-framework';
 
@@ -18,10 +20,7 @@ export function buildTuiSessionOptions(
     host: opts.host,
     cwd: opts.cwd,
     ...(opts.livePromptTrace ? { livePromptTrace: opts.livePromptTrace } : {}),
-    provider: opts.provider,
-    ...(opts.executionJournals !== undefined ? { executionJournals: opts.executionJournals } : {}),
-    ...(opts.helperProvider !== undefined ? { helperProvider: opts.helperProvider } : {}),
-    ...(opts.providerOwnership !== undefined ? { providerOwnership: opts.providerOwnership } : {}),
+    ...sessionProviderOptions(opts),
     ...(opts.providerErrorGuidance !== undefined
       ? { providerErrorGuidance: opts.providerErrorGuidance }
       : {}),

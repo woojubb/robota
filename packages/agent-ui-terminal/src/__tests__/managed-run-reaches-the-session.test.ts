@@ -1,8 +1,7 @@
 /**
- * A managed provider, its durable journal and its helper provider reach the session. The render
- * projection copies field by field, and a spread skips the excess-property check, so a field dropped
- * on the way compiles and silently leaves the managed turn without a journal. Without them nothing
- * changes: no key is added anywhere along the way.
+ * A managed provider and its execution value reach the session as the seam's own object. The render
+ * projection copies field by field, so what it must carry is the seam's two fields and no more: the
+ * terminal's options ARE the seam's type, and what a host passes arrives by reference.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -11,47 +10,75 @@ import { toChannelOptions } from '../render.js';
 import { buildTuiSessionOptions } from '../tui-session-options.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
+import type { IAIProvider, IManagedRunProvider } from '@robota-sdk/agent-core';
+import type {
+  IManagedSessionExecutionOptions,
+  TSessionProviderOptions,
+} from '@robota-sdk/agent-framework';
 import type { IRenderOptions } from '../render.js';
+import type { ITuiInteractionChannelOptions } from '../tui-channel-options.js';
 
 const testHost = createTestFrameworkHost();
 
-const managedProvider = { name: 'managed' } as never;
-const journals = { name: 'journals' } as never;
-const helper = { name: 'helper' } as never;
+const managed = { kind: 'managed-run', name: 'managed' } as unknown as IManagedRunProvider;
+const modelStep = { name: 'model-step' } as unknown as IAIProvider;
+const journals = { name: 'journals' } as unknown as IManagedSessionExecutionOptions['journals'];
+const cliAdapter = {} as unknown as IRenderOptions['cliAdapter'];
+const helper = { name: 'helper' } as unknown as IAIProvider;
 
-const base = { host: testHost, cwd: '/work', provider: managedProvider };
+describe('the terminal options are the seam type', () => {
+  it('accept what the seam accepts and refuse what it refuses', () => {
+    const base = { host: testHost, cwd: '/work', cliAdapter };
+    const run: IRenderOptions = {
+      ...base,
+      provider: managed,
+      execution: { journals, helperProvider: helper, providerOwnership: 'borrowed' },
+    };
+    // @ts-expect-error a managed provider cannot run without its journals
+    const noJournals: IRenderOptions = { ...base, provider: managed };
+    const beside: ITuiInteractionChannelOptions = {
+      ...base,
+      provider: modelStep,
+      // @ts-expect-error a model-step provider runs its own side requests
+      execution: { helperProvider: helper },
+    };
+    const seams: TSessionProviderOptions[] = [run, {} as ITuiInteractionChannelOptions];
+    expect([run, noJournals, beside, ...seams]).toHaveLength(5);
+  });
+});
 
 describe('a managed run on the interactive terminal', () => {
-  it('carries the provider, the journal and the helper into the channel and the session options', () => {
-    const options = {
-      ...base,
-      executionJournals: journals,
-      helperProvider: helper,
-      providerOwnership: 'borrowed',
-    } as unknown as IRenderOptions;
+  it('carries the provider and the execution object by reference into the channel and the session', () => {
+    const execution = { journals, helperProvider: helper, providerOwnership: 'borrowed' as const };
+    const options: IRenderOptions = {
+      host: testHost,
+      cwd: '/work',
+      cliAdapter,
+      provider: managed,
+      execution,
+    };
 
     const channel = toChannelOptions(options);
 
-    expect(channel.executionJournals).toBe(journals);
-    expect(channel.helperProvider).toBe(helper);
-    expect(channel.providerOwnership).toBe('borrowed');
+    expect(channel.provider).toBe(managed);
+    expect(channel.execution).toBe(execution);
     const session = buildTuiSessionOptions(channel);
-    expect(session).toMatchObject({
-      provider: managedProvider,
-      executionJournals: journals,
-      helperProvider: helper,
-      providerOwnership: 'borrowed',
-    });
-  });
-
-  it('adds neither key when the run has no journal and no helper', () => {
-    const channel = toChannelOptions(base as unknown as IRenderOptions);
-
-    expect('executionJournals' in channel).toBe(false);
-    expect('helperProvider' in channel).toBe(false);
-    const session = buildTuiSessionOptions(channel);
+    expect(session.provider).toBe(managed);
+    expect(session.execution).toBe(execution);
     expect('executionJournals' in session).toBe(false);
     expect('helperProvider' in session).toBe(false);
     expect('providerOwnership' in session).toBe(false);
+  });
+
+  it('adds no execution key when the run carries none', () => {
+    const channel = toChannelOptions({
+      host: testHost,
+      cwd: '/work',
+      cliAdapter,
+      provider: modelStep,
+    });
+
+    expect('execution' in channel).toBe(false);
+    expect('execution' in buildTuiSessionOptions(channel)).toBe(false);
   });
 });

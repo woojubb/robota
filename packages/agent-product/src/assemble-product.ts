@@ -86,6 +86,8 @@ function overlaySessionOptions(
   base: TInteractiveSessionOptions,
   materials: IOverlayMaterials,
 ): TInteractiveSessionOptions {
+  // The session options name their provider and its execution value together; the product's own
+  // provider fills in only for a pre-built session that names none.
   const provider = base.provider ?? materials.provider;
   // A provider that cannot be reconfigured passes through: the session admits its turns only
   // through the durable journal. What it must not do is lose its turns, unnoticed, to a different
@@ -122,34 +124,7 @@ function overlaySessionOptions(
     presetRegistry: materials.presetRegistry,
   };
 
-  if ('session' in base) {
-    const stepProvider =
-      provider === undefined
-        ? undefined
-        : modelStepProvider(provider, "a pre-built session's options");
-    return {
-      ...base,
-      provider: stepProvider,
-      ...(providerErrorGuidance !== undefined ? { providerErrorGuidance } : {}),
-      ...(promptFileReferenceTag !== undefined ? { promptFileReferenceTag } : {}),
-      ...(modelCommandToolPrefix !== undefined ? { modelCommandToolPrefix } : {}),
-      ...(subagentHookEnvironmentNames !== undefined ? { subagentHookEnvironmentNames } : {}),
-      ...(observerFailureWarningCode !== undefined ? { observerFailureWarningCode } : {}),
-      commandModules,
-      commandHostAdapters,
-      ...permissionModeOverlay,
-    };
-  }
-
-  if (provider === undefined) {
-    throw new Error(
-      'assembleProduct: no provider available — the profile carried neither `providerSettings` nor an injected `provider`, and the session options supplied none.',
-    );
-  }
-
-  return {
-    ...base,
-    provider,
+  const overlay = {
     ...(providerErrorGuidance !== undefined ? { providerErrorGuidance } : {}),
     ...(promptFileReferenceTag !== undefined ? { promptFileReferenceTag } : {}),
     ...(modelCommandToolPrefix !== undefined ? { modelCommandToolPrefix } : {}),
@@ -157,12 +132,39 @@ function overlaySessionOptions(
     ...(observerFailureWarningCode !== undefined ? { observerFailureWarningCode } : {}),
     commandModules,
     commandHostAdapters,
+    ...permissionModeOverlay,
+  };
+
+  if ('session' in base) {
+    if (base.provider === undefined) {
+      const stepProvider =
+        provider === undefined
+          ? undefined
+          : modelStepProvider(provider, "a pre-built session's options");
+      return {
+        ...base,
+        ...(stepProvider === undefined ? {} : { provider: stepProvider }),
+        ...overlay,
+      };
+    }
+    modelStepProvider(base.provider, "a pre-built session's options");
+    return { ...base, ...overlay };
+  }
+
+  if (base.provider === undefined) {
+    throw new Error(
+      'assembleProduct: no provider available — the session options of a standard construction name none.',
+    );
+  }
+
+  return {
+    ...base,
+    ...overlay,
     additionalTools: [
       ...(base.additionalTools ?? []),
       ...(materials.tools as readonly IToolWithEventService[]),
     ],
     ...(materials.subagents.length > 0 ? { agentDefinitions: materials.subagents } : {}),
-    ...permissionModeOverlay,
   };
 }
 

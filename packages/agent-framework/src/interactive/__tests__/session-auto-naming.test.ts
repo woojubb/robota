@@ -349,8 +349,10 @@ describe('InteractiveSession auto-naming under a managed provider', () => {
       session: {
         ...runtime,
         getExecutionProvider: () => managedProvider,
+        refreshUnresolvedExecutions: async () => undefined,
       } as never,
-      helperProvider: helper as never,
+      provider: managedProvider,
+      execution: { journals: {} as never, helperProvider: helper as never },
       cwd: '/tmp',
       autoName: true,
     });

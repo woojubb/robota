@@ -328,8 +328,10 @@ These are behaviors a caller cannot infer from a type signature alone.
 - **A managed provider's turn is admitted only through the durable journal, and a crash never
   resumes silently.** The framework hands the session the journal its host supplied, with the
   writer proof of the record it saves; the session runs the managed turn and seals the execution
-  when the turn settles. Without a journal the provider is refused when the session is built, and a
-  model-step turn never writes to it. An execution the journal holds open that the session's
+  when the turn settles. The provider and its execution value (journals, ownership, a managed run's
+  helper) are one type at every options layer, so a managed provider without journals, or a helper
+  beside a model-step provider, does not compile; a cast past it is refused when the session is
+  built, and a model-step turn never writes to the journal. An execution the journal holds open that the session's
   history cannot account for (the process ended mid-turn) refuses every kind of input, including
   loops, forks and moves, because which of its tool calls ran is unknown. Only the user can
   abandon it, with a command the model is never offered: it seals the execution first, so it can

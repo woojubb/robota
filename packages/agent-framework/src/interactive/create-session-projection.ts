@@ -2,6 +2,7 @@ import { FileSessionLogger, SilentSessionLogger } from '@robota-sdk/agent-sessio
 
 import { NOOP_TERMINAL } from './interactive-session-execution.js';
 import { createProjectPermissionPersistence } from './project-permission-persistence.js';
+import { sessionProviderOptions } from '../assembly/session-provider-options.js';
 
 import type { IInitOptions } from './interactive-session-options.js';
 import type { ICreateSessionOptions } from '../assembly/index.js';
@@ -87,11 +88,9 @@ export function buildCreateSessionOptions(
     ...(persistProjectPermission === undefined ? {} : { persistProjectPermission }),
     // The channel's unified ask renderer doubles as the model-question seam for tools.
     ...(options.askHandler ? { ask: options.askHandler } : {}),
-    provider: options.provider,
-    ...(options.helperProvider !== undefined ? { helperProvider: options.helperProvider } : {}),
-    ...(options.journalSource !== undefined ? { journalSource: options.journalSource } : {}),
-    ...(options.providerOwnership !== undefined
-      ? { providerOwnership: options.providerOwnership }
+    ...sessionProviderOptions(options),
+    ...(options.assertJournalWriter !== undefined
+      ? { assertJournalWriter: options.assertJournalWriter }
       : {}),
     onTextDelta: options.onTextDelta,
     ...(options.onThinkingDelta !== undefined ? { onThinkingDelta: options.onThinkingDelta } : {}),
