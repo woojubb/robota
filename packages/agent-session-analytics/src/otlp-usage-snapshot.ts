@@ -1,6 +1,6 @@
 import { createOtlpPromptRootTraces } from './otlp-prompt-root-traces.js';
 import { normalizeRecord } from './personal-usage-decode.js';
-import { costPart } from './usage-cost.js';
+import { isTurnObservation } from './usage-decode.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
@@ -22,11 +22,11 @@ export function createOtlpUsageSnapshot(
   let estimatedCostObservations = 0;
 
   for (const record of records) {
-    for (const item of normalizeRecord(record)) {
+    for (const item of normalizeRecord(record).observations) {
       if (seen.has(item.id)) continue;
       seen.add(item.id);
-      // A side call's usage adds tokens and cost to the turn that made it, not a turn.
-      if (item.origin === 'observation' && item.observation.source?.scope !== 'tool') turns += 1;
+      // A side call's usage adds tokens and cost, not a turn.
+      if (isTurnObservation(item.observation)) turns += 1;
       const usage = item.observation.usage;
       if (!usage) {
         unknownCostObservations += 1;
@@ -39,7 +39,7 @@ export function createOtlpUsageSnapshot(
       if (usage.promptTokens === undefined || usage.completionTokens === undefined) {
         unknownTokenSplitObservations += 1;
       }
-      const cost = costPart(usage.cost);
+      const cost = usage.cost;
       if (cost.status === 'unknown') {
         unknownCostObservations += 1;
       } else {

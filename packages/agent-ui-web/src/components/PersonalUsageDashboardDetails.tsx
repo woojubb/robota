@@ -342,10 +342,10 @@ function coverageSentences(report: TPersonalUsageReport): string[] {
       `${number.format(coverage.corruptSessions)} ${noun} couldn't be read and ${coverage.corruptSessions === 1 ? "isn't" : "aren't"} counted.`,
     );
   }
-  if (coverage.legacyObservations > 0) {
-    const noun = coverage.legacyObservations === 1 ? 'record' : 'records';
+  if (coverage.invalidObservations > 0) {
+    const noun = coverage.invalidObservations === 1 ? 'record' : 'records';
     sentences.push(
-      `${number.format(coverage.legacyObservations)} older usage ${noun} ${coverage.legacyObservations === 1 ? "doesn't" : "don't"} have enough detail to break down, so ${coverage.legacyObservations === 1 ? 'it counts' : 'they count'} only toward the totals.`,
+      `${number.format(coverage.invalidObservations)} usage ${noun} couldn't be read and ${coverage.invalidObservations === 1 ? "isn't" : "aren't"} counted.`,
     );
   }
   return sentences;

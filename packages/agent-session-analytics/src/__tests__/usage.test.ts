@@ -7,10 +7,10 @@ import { describe, it, expect } from 'vitest';
 import { summarizeUsageBySource } from '../usage.js';
 
 import type { IHistoryEntry } from '@robota-sdk/agent-core';
-import type { IUsageSnapshot, IUsageSource } from '@robota-sdk/agent-interface/analytics';
+import type { IUsageObservation, IUsageSource } from '@robota-sdk/agent-interface/analytics';
 
 let seq = 0;
-function usageEntry(total: number, source?: IUsageSource): IHistoryEntry<IUsageSnapshot> {
+function usageEntry(total: number, source?: IUsageSource): IHistoryEntry<IUsageObservation> {
   seq += 1;
   const prompt = Math.round(total * 0.6);
   const completion = total - prompt;
@@ -18,18 +18,22 @@ function usageEntry(total: number, source?: IUsageSource): IHistoryEntry<IUsageS
     id: `usage-${seq}`,
     timestamp: new Date(1_700_000_000_000 + seq),
     category: 'event',
-    type: 'usage-summary',
+    type: 'usage-observation',
     data: {
-      kind: 'exact',
-      scope: 'turn',
-      totalTokens: total,
-      promptTokens: prompt,
-      completionTokens: completion,
-      contextUsedTokens: total,
-      contextMaxTokens: 200_000,
-      contextUsedPercentage: 0,
-      cost: { status: 'estimated', amountMicroUsd: 1_000 },
+      usageObservationId: `usage-${seq}`,
+      outcome: 'success',
       ...(source ? { source } : {}),
+      usage: {
+        kind: 'exact',
+        scope: 'turn',
+        totalTokens: total,
+        promptTokens: prompt,
+        completionTokens: completion,
+        contextUsedTokens: total,
+        contextMaxTokens: 200_000,
+        contextUsedPercentage: 0,
+        cost: { status: 'estimated', amountMicroUsd: 1_000 },
+      },
     },
   };
 }
@@ -40,7 +44,7 @@ function chatEntry(): IHistoryEntry {
 }
 
 describe('summarizeUsageBySource', () => {
-  it('attributes snapshots with no source to the main thread', () => {
+  it('attributes observations with no source to the main thread', () => {
     const report = summarizeUsageBySource({
       id: 'sess-1',
       history: [chatEntry(), usageEntry(100), usageEntry(50)],
@@ -79,6 +83,40 @@ describe('summarizeUsageBySource', () => {
     // the background task is correctly aggregated across its two turns under one key
     const keys = report.bySource.map((s) => s.key);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it('reads observations only: an entry in the old shape adds no tokens', () => {
+    const old = { ...usageEntry(500), type: 'usage-summary' };
+    const oldSource = usageEntry(500, { scope: 'tool', id: 'advisor' } as unknown as IUsageSource);
+    const report = summarizeUsageBySource({
+      id: 'sess-old',
+      history: [old, oldSource, usageEntry(10)],
+    });
+    expect(report.totalTokens).toBe(10);
+    expect(report.bySource).toHaveLength(1);
+  });
+
+  it('lists a side call under its own source and does not take it as a turn boundary', () => {
+    const title: IUsageSource = { scope: 'side', id: 'session-title', label: 'Session title' };
+    const report = summarizeUsageBySource({
+      id: 'sess-side',
+      history: [
+        {
+          id: 'span-1',
+          timestamp: new Date(),
+          category: 'event',
+          type: 'span',
+          data: { spanId: 's1', op: 'read', durationMs: 4 },
+        },
+        usageEntry(20, title),
+        usageEntry(100),
+      ],
+    });
+    expect(report.bySource.map((source) => source.key)).toEqual(['main:', 'side:session-title']);
+    expect(report.totalTokens).toBe(120);
+    // The span belongs to the main turn that follows, not to the side call recorded before it.
+    expect(report.timeline).toHaveLength(1);
+    expect(report.timeline[0]).toMatchObject({ source: { scope: 'main' }, totalDurationMs: 4 });
   });
 
   it('returns an empty breakdown when no usage was recorded', () => {

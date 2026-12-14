@@ -315,7 +315,10 @@ These are behaviors a caller cannot infer from a type signature alone.
   session's explicit helper provider, or the session stays unnamed and says so once. The title request
   is a side call through the session's port, like every request a session makes beside its turns (an
   advice request, a permission verdict, a compaction): each is observed once, and the session records
-  its usage as the same pair of records, priced from what the route reported and sourced by its purpose.
+  its usage as one usage observation, priced from what the route reported and sourced by its purpose
+  as a `side` call. Inside a turn it carries that turn's identity; it is never a turn itself. Every
+  priced unit — a turn, a side call, a child run — is one such observation, and it is the only usage
+  record the session writes.
 - **A managed provider never borrows a helper from the environment.** A session built on a managed
   provider runs its side requests (permission classification, naming) only on an explicit
   model-step helper provider that the consumer passes in; none is inferred from environment

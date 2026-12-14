@@ -80,7 +80,6 @@ function session(cost: unknown): IInteractiveSessionRecord {
         },
         cost,
       }),
-      entry('summary', 'usage-summary', snapshot(cost)),
     ],
   };
 }

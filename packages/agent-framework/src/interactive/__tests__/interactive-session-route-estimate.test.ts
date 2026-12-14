@@ -10,6 +10,7 @@ import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { InteractiveSession } from '../interactive-session.js';
 
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
+import { sessionUsageRecords } from './session-usage-records.js';
 
 describe('InteractiveSession request-route estimates', () => {
   it.each([
@@ -60,7 +61,7 @@ describe('InteractiveSession request-route estimates', () => {
       await turn.completed;
       await vi.waitFor(() => expect(session.getName()).toBe('fixture-session'));
 
-      const [turnUsage, titleUsage] = session.getSessionUsage();
+      const [turnUsage, titleUsage] = sessionUsageRecords(session);
       expect(turnUsage).toMatchObject({ cost: turnCost, completionTokens: 3_000 });
       expect(titleUsage).toMatchObject({
         cost: { status: 'estimated', amountMicroUsd: titleEstimate },
@@ -113,7 +114,7 @@ describe('InteractiveSession request-route estimates', () => {
 
     try {
       await (await session.submit('A fixture prompt')).completed;
-      const [turnUsage] = session.getSessionUsage();
+      const [turnUsage] = sessionUsageRecords(session);
       expect(turnUsage).toMatchObject({
         cost: { status: 'unknown', unpriced: 1 },
         completionTokens: 3_000,

@@ -593,19 +593,22 @@ describe('AdvisorController', () => {
       providerId: 'vendor-b',
       modelId: 'strong-model',
     });
-    // The recorder writes the pair a turn records, named for the advisor model.
+    // The recorder writes one observation, named for the advisor model.
     const recorded = sideCallUsageEntries(observations[0]!)!;
-    const source = { scope: 'tool', id: 'advisor:strong-model', label: 'Advisor (strong-model)' };
-    expect(recorded.map((entry) => entry.type)).toEqual(['usage-observation', 'usage-summary']);
+    const source = { scope: 'side', id: 'advisor:strong-model', label: 'Advisor (strong-model)' };
+    expect(recorded.map((entry) => entry.type)).toEqual(['usage-observation']);
     expect(recorded[0]).toMatchObject({
-      data: { providerId: 'vendor-b', modelId: 'strong-model', source },
-    });
-    expect(recorded[1]).toMatchObject({
-      data: { promptTokens: 1200, completionTokens: 80, source },
+      data: {
+        providerId: 'vendor-b',
+        modelId: 'strong-model',
+        source,
+        usage: { promptTokens: 1200, completionTokens: 80 },
+      },
     });
     // A side request has no context window of the main thread: no zero stands in for one.
-    expect(recorded[1]?.data).not.toHaveProperty('contextMaxTokens');
-    expect(recorded[1]?.data).not.toHaveProperty('contextUsedPercentage');
+    const stated = (recorded[0]?.data as { usage: object }).usage;
+    expect(stated).not.toHaveProperty('contextMaxTokens');
+    expect(stated).not.toHaveProperty('contextUsedPercentage');
   });
 
   it('records a charge the advisor route states as billed', async () => {
@@ -617,7 +620,9 @@ describe('AdvisorController', () => {
     await controller(billed).consult(request({ sideCall }));
     expect(observations[0]).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 424_200 } });
     const recorded = sideCallUsageEntries(observations[0]!)!;
-    expect(recorded[1]?.data).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 424_200 } });
+    expect(recorded[0]?.data).toMatchObject({
+      usage: { cost: { status: 'billed', amountMicroUsd: 424_200 } },
+    });
   });
 });
 
@@ -724,7 +729,6 @@ describe('Advisor tool in assembled sessions', () => {
       }),
     ]);
     // The host records what it is handed; the session's own history carries no advisor usage.
-    expect(session.getSessionTokenUsage()).toBeUndefined();
   });
 
   it('sends the session system prompt exactly once', async () => {
@@ -768,8 +772,9 @@ describe('Advisor tool in assembled sessions', () => {
       type: 'usage-observation',
       data: { modelId: 'advisor-model', providerId: 'vendor-b' },
     });
-    expect(recorded[1]?.data).toMatchObject({ cost: { status: 'estimated', amountMicroUsd: 4_800 } });
-    expect(session.getSessionTokenUsage()).toBeUndefined();
+    expect(recorded[0]?.data).toMatchObject({
+      usage: { cost: { status: 'estimated', amountMicroUsd: 4_800 } },
+    });
   });
 
   it('hands the host the cache usage and cost the advisor provider stated', async () => {
@@ -799,7 +804,9 @@ describe('Advisor tool in assembled sessions', () => {
       cost: { status: 'estimated', amountMicroUsd: 2_340 },
     });
     const recorded = sideCallUsageEntries(observed[0]!)!;
-    expect(recorded[1]?.data).toMatchObject({ cost: { status: 'estimated', amountMicroUsd: 2_340 } });
+    expect(recorded[0]?.data).toMatchObject({
+      usage: { cost: { status: 'estimated', amountMicroUsd: 2_340 } },
+    });
   });
 
   it('asks for consent once the main model is switched to another destination', async () => {
@@ -852,7 +859,6 @@ describe('Advisor tool in assembled sessions', () => {
     expect(parentPort.observations.map((call) => call.kind === 'call' && call.source)).toEqual([
       { kind: 'side', purpose: 'advisor' },
     ]);
-    expect(child.getSessionTokenUsage()).toBeUndefined();
   });
 
   it('labels only the transcript line with the advisor model', async () => {

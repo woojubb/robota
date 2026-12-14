@@ -36,7 +36,11 @@ import type { TSubagentRunnerFactory } from '../subagents/index.js';
 import type { IProviderErrorGuidance } from '../utils/error-humanizer.js';
 import type { TShellExecFn } from '../utils/skill-prompt.js';
 import type { TWorkspaceProjectAccess } from '../workspace-trust/index.js';
-import type { TExecutionProvider, TGuardrail } from '@robota-sdk/agent-core';
+import type {
+  TExecutionProvider,
+  TGuardrail,
+  TProviderCallObservation,
+} from '@robota-sdk/agent-core';
 import type {
   IAIProvider,
   TProviderDefinition,
@@ -69,6 +73,11 @@ import type { ISandboxClient, IWorkspaceManifest } from '@robota-sdk/agent-tools
 export interface IInteractiveSessionStandardOptions {
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
+  /**
+   * Every provider call of the session, once it settles, for a host that meters. A throwing callback
+   * never affects the session.
+   */
+  onProviderCall?: (observation: TProviderCallObservation) => void;
   /** Host admission every start of model work in this session passes through. Absent, nothing is gated. */
   sessionActivity?: ISessionActivity;
   /** Additive response style applied to the composed system prompt. */
@@ -329,6 +338,11 @@ export interface IInteractiveSessionInjectedOptions {
   session: Session;
   /** The platform this session runs on; `{}` is a host with nothing to lend. See `IFrameworkHost`. */
   host: IFrameworkHost;
+  /**
+   * Every provider call of the session, once it settles, for a host that meters. A throwing callback
+   * never affects the session.
+   */
+  onProviderCall?: (observation: TProviderCallObservation) => void;
   /** Host admission every start of model work in this session passes through. Absent, nothing is gated. */
   sessionActivity?: ISessionActivity;
   /** Optional product-owned remediation for recognized provider errors; scoped to this session. */

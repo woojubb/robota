@@ -1,10 +1,11 @@
-import { costPart, sumCosts } from './usage-cost.js';
+import { sumCosts } from './usage-cost.js';
 import {
   normalizeActivities,
   normalizeRecord,
   type INormalizedActivity,
   type INormalizedObservation,
 } from './personal-usage-decode.js';
+import { isTurnObservation } from './usage-decode.js';
 
 import type {
   IPersonalUsageDimension,
@@ -99,14 +100,13 @@ function addObservation(target: IMutableTotals, item: INormalizedObservation): v
   const usage = item.observation.usage;
   target.sessions.add(item.sessionId);
   target.observations += 1;
-  // A consulted model's usage (the advisor, a tool source) belongs to the turn that consulted it;
-  // it adds tokens and cost, not a turn.
-  const isTurn = item.origin === 'observation' && item.observation.source?.scope !== 'tool';
-  if (isTurn) target.turns += 1;
+  // A call made beside the turns (the advisor, a title) adds tokens and cost, not a turn.
+  if (isTurnObservation(item.observation)) target.turns += 1;
   target.promptTokens += usage?.promptTokens ?? 0;
   target.completionTokens += usage?.completionTokens ?? 0;
   target.totalTokens += usage?.totalTokens ?? 0;
-  target.costs.push(costPart(usage?.cost));
+  // An observation that stated no usage is one part that could not be priced.
+  target.costs.push(usage?.cost ?? { status: 'unknown', unpriced: 1 });
 }
 
 /**
@@ -210,7 +210,7 @@ interface ISelectedUsage {
   readonly observations: INormalizedObservation[];
   readonly activities: INormalizedActivity[];
   readonly duplicateObservations: number;
-  readonly legacyObservations: number;
+  readonly invalidObservations: number;
 }
 
 function isIncluded(at: Date, input: IPersonalUsageSnapshot, dates: ReadonlySet<string>): boolean {
@@ -223,9 +223,14 @@ function selectUsage(input: IPersonalUsageSnapshot, dates: ReadonlySet<string>):
   const seenObservations = new Set<string>();
   const seenActivities = new Set<string>();
   let duplicateObservations = 0;
-  let legacyObservations = 0;
+  let invalidObservations = 0;
   for (const record of input.records) {
-    for (const item of normalizeRecord(record)) {
+    const { observations: stored, invalid } = normalizeRecord(record);
+    // An unreadable entry is counted where it can be dated, and always when it cannot.
+    invalidObservations += invalid.filter(
+      ({ at }) => at === undefined || isIncluded(at, input, dates),
+    ).length;
+    for (const item of stored) {
       if (!isIncluded(item.at, input, dates)) continue;
       if (seenObservations.has(item.id)) {
         duplicateObservations += 1;
@@ -233,7 +238,6 @@ function selectUsage(input: IPersonalUsageSnapshot, dates: ReadonlySet<string>):
       }
       seenObservations.add(item.id);
       observations.push(item);
-      if (item.origin === 'legacy-summary') legacyObservations += 1;
     }
     for (const activity of normalizeActivities(record)) {
       if (!isIncluded(activity.at, input, dates) || seenActivities.has(activity.id)) continue;
@@ -241,7 +245,7 @@ function selectUsage(input: IPersonalUsageSnapshot, dates: ReadonlySet<string>):
       activities.push(activity);
     }
   }
-  return { observations, activities, duplicateObservations, legacyObservations };
+  return { observations, activities, duplicateObservations, invalidObservations };
 }
 
 /**
@@ -315,7 +319,7 @@ export function summarizePersonalUsage(input: IPersonalUsageSnapshot): IPersonal
         ? { lockedSessions: input.lockedSessionCount }
         : {}),
       duplicateObservations: selection.duplicateObservations,
-      legacyObservations: selection.legacyObservations,
+      invalidObservations: selection.invalidObservations,
       unknownModelObservations: selected.filter(
         (item) => !item.observation.modelId && !item.observation.modelShares,
       ).length,

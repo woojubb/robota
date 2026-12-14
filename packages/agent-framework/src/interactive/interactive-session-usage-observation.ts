@@ -1,8 +1,12 @@
-import { foldCallsByModel } from '@robota-sdk/agent-core';
+import { foldCallsByModel, randomId } from '@robota-sdk/agent-core';
 
 import type { IUsageSnapshot } from './types.js';
-import type { IHistoryEntry, TProviderCallObservation } from '@robota-sdk/agent-core';
-import type { IUsageModelShare, IUsageObservation } from '@robota-sdk/agent-interface/analytics';
+import type { IHistoryEntry, ITokenUsage, TProviderCallObservation } from '@robota-sdk/agent-core';
+import type {
+  IUsageModelShare,
+  IUsageObservation,
+  IUsageSource,
+} from '@robota-sdk/agent-interface/analytics';
 import type { Session } from '@robota-sdk/agent-session';
 
 function usageSurface(driverId: string | undefined): IUsageObservation['surface'] {
@@ -13,9 +17,17 @@ function usageSurface(driverId: string | undefined): IUsageObservation['surface'
   return 'unknown';
 }
 
-/** Project a started turn into the canonical content-free analytics observation. */
+/** The source a turn of the main thread is recorded under. */
+export const MAIN_TURN_SOURCE: IUsageSource = { scope: 'main', label: 'main thread' };
+
+/**
+ * Project one priced unit (a turn, a side call, a child run) into the canonical content-free
+ * analytics observation. `turnId` is the turn the unit is, or ran inside.
+ */
 export function createUsageObservationEntry(input: {
-  turnId: string;
+  usageObservationId: string;
+  turnId?: string;
+  source: IUsageSource;
   outcome: IUsageObservation['outcome'];
   promptExecutionStartedAt?: string;
   promptExecutionEndedAt?: string;
@@ -30,13 +42,14 @@ export function createUsageObservationEntry(input: {
   usage?: IUsageSnapshot;
 }): IHistoryEntry<IUsageObservation> {
   return {
-    id: `usage-observation_${input.turnId}`,
+    id: `usage-observation_${input.usageObservationId}`,
     timestamp: new Date(),
     category: 'event',
     type: 'usage-observation',
     data: {
-      usageObservationId: input.turnId,
-      turnId: input.turnId,
+      usageObservationId: input.usageObservationId,
+      ...(input.turnId !== undefined ? { turnId: input.turnId } : {}),
+      source: input.source,
       outcome: input.outcome,
       ...(input.promptExecutionStartedAt
         ? { promptExecutionStartedAt: input.promptExecutionStartedAt }
@@ -58,9 +71,34 @@ export function createUsageObservationEntry(input: {
       ...(input.modelId ? { modelId: input.modelId } : {}),
       ...(input.modelShares ? { modelShares: input.modelShares } : {}),
       ...(input.usage ? { usage: input.usage } : {}),
-      ...(input.usage?.source ? { source: input.usage.source } : {}),
     },
   };
+}
+
+/**
+ * The observation a finished child run (a subagent or background task) leaves in the parent
+ * history, so the usage report attributes its tokens to it and not to the main thread. A child run
+ * states tokens only: no model is in scope for it, so its cost is unknown and counts as one
+ * unpriced part.
+ */
+export function createChildRunUsageEntry(
+  totals: ITokenUsage,
+  source: IUsageSource,
+): IHistoryEntry<IUsageObservation> {
+  return createUsageObservationEntry({
+    usageObservationId: `${source.scope}_${source.id ?? randomId()}`,
+    source,
+    outcome: 'success',
+    usage: {
+      kind: 'exact',
+      scope: 'turn',
+      totalTokens: totals.totalTokens,
+      promptTokens: totals.promptTokens,
+      completionTokens: totals.completionTokens,
+      contextUsedTokens: 0,
+      cost: { status: 'unknown', unpriced: 1 },
+    },
+  });
 }
 
 /** Append one content-free observation for a top-level turn that acquired the execution claim. */
@@ -94,6 +132,8 @@ export function recordUsageObservation(
   history.push(
     createUsageObservationEntry({
       ...observation,
+      usageObservationId: observation.turnId,
+      source: MAIN_TURN_SOURCE,
       ...(providerId ? { providerId } : {}),
       ...(modelId ? { modelId } : {}),
       ...(shares !== undefined ? { modelShares: shares } : {}),

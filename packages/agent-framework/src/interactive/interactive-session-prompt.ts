@@ -19,7 +19,6 @@ import {
   isAbortError,
   buildResult,
   buildInterruptedResult,
-  createUsageSummaryEntry,
   collectSpanEntries,
 } from './interactive-session-execution.js';
 import { preparePromptInput } from './interactive-session-prepare-prompt.js';
@@ -155,7 +154,7 @@ export async function executePromptTurn(
   const historyBefore = ctx.getSession().getHistory().length;
 
   // Collect the per-operation span events tools emit during this turn's run, so
-  // they can be projected onto history under the owning turn (drained just before its usage-summary).
+  // they can be projected onto history under the owning turn (drained just before its usage observation).
   const spanCollector = collectSpanEntries(ctx.getSession().getEventService(), {
     ...(ctx.observeProviderCalls ? { observeProviderCalls: ctx.observeProviderCalls } : {}),
     ...(ctx.onToolCallObserved ? { onToolCallObserved: ctx.onToolCallObserved } : {}),
@@ -246,14 +245,9 @@ export async function executePromptTurn(
       spanCollector.providerCalls,
     );
     history.push(messageToHistoryEntry(createAssistantMessage(result.response)));
-    // Drain the turn's spans immediately BEFORE its usage-summary — the usage-summary is
-    // the reducer's turn boundary, so spans are recorded ONLY when that boundary exists. Pairing them
-    // avoids attributing this turn's spans to a later turn's usage-summary (a usage-less turn drops
-    // them rather than misgroup them).
-    if (result.usage) {
-      for (const spanEntry of spanCollector.entries) history.push(spanEntry);
-      history.push(createUsageSummaryEntry(result.usage));
-    }
+    // Drain the turn's spans before its usage observation, which the reducer takes as the turn
+    // boundary: every turn that started writes one, so its spans group under it.
+    for (const spanEntry of spanCollector.entries) history.push(spanEntry);
     ctx.onComplete(result);
     ctx.onContextUpdate();
   } catch (err) {
@@ -271,12 +265,8 @@ export async function executePromptTurn(
       ctx.clearStreaming();
       if (result.response)
         history.push(messageToHistoryEntry(createAssistantMessage(result.response)));
-      // Spans before the interrupt belong to this (final) turn — pair them with the
-      // usage-summary boundary (drop them if this interrupted turn carries no usage, same as above).
-      if (result.usage) {
-        for (const spanEntry of spanCollector.entries) history.push(spanEntry);
-        history.push(createUsageSummaryEntry(result.usage));
-      }
+      // Spans before the interrupt belong to this (final) turn, which its usage observation closes.
+      for (const spanEntry of spanCollector.entries) history.push(spanEntry);
       history.push(messageToHistoryEntry(createSystemMessage('Interrupted by user.')));
       ctx.onInterrupted(result);
     } else {

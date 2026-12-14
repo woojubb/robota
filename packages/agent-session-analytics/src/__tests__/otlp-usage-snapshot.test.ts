@@ -104,7 +104,7 @@ describe('OTLP usage snapshot projection', () => {
     expect(json).not.toMatch(/private|turn-private/);
   });
 
-  it('counts only canonical turns while retaining legacy child usage tokens', () => {
+  it('counts a child run and a side call in the tokens, and a side call is not a turn', () => {
     const record: IInteractiveSessionRecord = {
       id: 'session',
       cwd: '/workspace',
@@ -138,18 +138,40 @@ describe('OTLP usage snapshot projection', () => {
           id: 'child',
           timestamp: new Date('2026-09-24T00:01:00.000Z'),
           category: 'event',
-          type: 'usage-summary',
+          type: 'usage-observation',
           data: {
-            kind: 'exact',
-            scope: 'turn',
-            totalTokens: 7,
-            promptTokens: 6,
-            completionTokens: 1,
-            contextUsedTokens: 0,
-            contextMaxTokens: 0,
-            contextUsedPercentage: 0,
-            cost: { status: 'unknown', unpriced: 1 },
-            source: { scope: 'background', label: 'private work' },
+            usageObservationId: 'background_task-1',
+            outcome: 'success',
+            source: { scope: 'background', id: 'task-1', label: 'private work' },
+            usage: {
+              kind: 'exact',
+              scope: 'turn',
+              totalTokens: 7,
+              promptTokens: 6,
+              completionTokens: 1,
+              contextUsedTokens: 0,
+              cost: { status: 'unknown', unpriced: 1 },
+            },
+          },
+        },
+        {
+          id: 'title',
+          timestamp: new Date('2026-09-24T00:01:00.000Z'),
+          category: 'event',
+          type: 'usage-observation',
+          data: {
+            usageObservationId: 'session-title_call-1',
+            outcome: 'success',
+            source: { scope: 'side', id: 'session-title', label: 'Session title' },
+            usage: {
+              kind: 'exact',
+              scope: 'turn',
+              totalTokens: 3,
+              promptTokens: 2,
+              completionTokens: 1,
+              contextUsedTokens: 0,
+              cost: { status: 'unknown', unpriced: 1 },
+            },
           },
         },
       ],
@@ -164,8 +186,8 @@ describe('OTLP usage snapshot projection', () => {
     ).scopeMetrics[0].metrics;
     const value = (name: string) =>
       metrics.find((metric) => metric.name === name)?.gauge.dataPoints[0].asDouble;
-    expect(value('agent.turn.count')).toBe(1);
-    expect(value('agent.token.total')).toBe(12);
+    expect(value('agent.turn.count')).toBe(2);
+    expect(value('agent.token.total')).toBe(15);
   });
 
   it('marks a failed canonical turn with no usage as unknown cost and token split', () => {

@@ -364,6 +364,11 @@ write still reports the written session record so it can be resumed by hand.
 The resume command in that failure report is supplied by the host using the saved session id;
 without one, the command gives neutral host-resume guidance.
 
+**`/cost`.** It composes the analytics reducer over the session's recorded history, so it and the
+usage report give the same totals for one session; a call the session made beside its turns (a
+title, advice, a compaction) is listed under its own source, and a cost that could not be priced
+says how many parts were left out instead of printing a figure.
+
 **`/context` tool-schema accounting.** The tool-schema cost breakdown reads the **offered** tool set,
 not the registered one: a tool that declares deferred loading and that the model has not yet loaded
 is not sent with the request and is therefore not counted. The resulting number can fall as a direct,

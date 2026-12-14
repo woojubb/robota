@@ -85,12 +85,16 @@ describe('advisor usage in a real session', () => {
 
     const persisted = harness.sessionRecord()?.history ?? [];
     const summaries = persisted
-      .filter((entry) => entry.type === 'usage-summary')
+      .filter((entry) => entry.type === 'usage-observation')
       .map(
         (entry) =>
-          entry.data as { promptTokens: number; completionTokens: number; source?: unknown },
-      );
-    const turn = summaries.find((summary) => summary.source === undefined);
+          entry.data as {
+            usage?: { promptTokens: number; completionTokens: number };
+            source?: { scope: string };
+          },
+      )
+      .filter((observation) => observation.usage !== undefined);
+    const turn = summaries.find((summary) => summary.source?.scope === 'main')?.usage;
     expect(turn).toBeDefined();
     expect(summaries).toHaveLength(2);
     expect(data.inputTokens).toBe(turn!.promptTokens + 3_000);
@@ -100,7 +104,7 @@ describe('advisor usage in a real session', () => {
       amountMicroUsd: ADVISOR_COST_MICRO_USD + MAIN_COST_MICRO_USD[0]! + MAIN_COST_MICRO_USD[1]!,
     });
     expect(result?.message).toContain(`Advisor (${ADVISOR_MODEL})`);
-    expect(result?.message).toContain('mixed');
+    expect(result?.message).toContain('By source:');
 
     const advisorObservation = persisted.find(
       (entry) =>

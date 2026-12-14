@@ -250,7 +250,7 @@ describe('personal usage request correlation', () => {
         corruptSessions: 0,
         unsupportedSessions: 0,
         duplicateObservations: 0,
-        legacyObservations: 0,
+        invalidObservations: 0,
         unknownModelObservations: 0,
         unknownProviderObservations: 0,
         unknownSurfaceObservations: 0,

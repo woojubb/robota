@@ -53,7 +53,7 @@ function baseReport(overrides: Partial<TPersonalUsageReport> = {}): TPersonalUsa
       corruptSessions: 0,
       unsupportedSessions: 0,
       duplicateObservations: 0,
-      legacyObservations: 0,
+      invalidObservations: 0,
       unknownModelObservations: 0,
       unknownProviderObservations: 0,
       unknownSurfaceObservations: 0,
@@ -361,7 +361,7 @@ describe('coverage note: plain sentences, only for what was actually excluded', 
         corruptSessions: 0,
         unsupportedSessions: 191,
         duplicateObservations: 0,
-        legacyObservations: 0,
+        invalidObservations: 0,
         unknownModelObservations: 0,
         unknownProviderObservations: 0,
         unknownSurfaceObservations: 0,
@@ -375,6 +375,27 @@ describe('coverage note: plain sentences, only for what was actually excluded', 
     expect(
       screen.getByText("191 older sessions use a format this view can't read and aren't counted."),
     ).toBeTruthy();
+  });
+
+  it('says in plain words that usage records which could not be read are not counted', () => {
+    const report = baseReport({
+      totals: totals({ cost: { status: 'estimated', amountMicroUsd: 1_000_000 } }),
+      coverage: {
+        validSessions: 1,
+        corruptSessions: 0,
+        unsupportedSessions: 0,
+        duplicateObservations: 0,
+        invalidObservations: 3,
+        unknownModelObservations: 0,
+        unknownProviderObservations: 0,
+        unknownSurfaceObservations: 0,
+        corruptSessionIds: [],
+        unsupportedSessionIds: [],
+      },
+    });
+    render(<PersonalUsageContent state={dashboardState(report)} breakdown="model" setBreakdown={() => undefined} />);
+
+    expect(screen.getByText("3 usage records couldn't be read and aren't counted.")).toBeTruthy();
   });
 });
 

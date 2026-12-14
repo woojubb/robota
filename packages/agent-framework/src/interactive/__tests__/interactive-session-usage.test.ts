@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildResult,
-  createUsageSummaryEntry,
-  createSourceUsageSummaryEntry,
   createUsageObservationEntry,
 } from '../interactive-session-execution.js';
-import { attributeTurnModels } from '../interactive-session-usage-observation.js';
+import {
+  attributeTurnModels,
+  createChildRunUsageEntry,
+} from '../interactive-session-usage-observation.js';
 
 import type {
   IContextWindowState,
@@ -218,15 +219,20 @@ describe('interactive session usage summaries', () => {
     expect(result.usage).toBeUndefined();
   });
 
-  // The source-attribution entry derives no cost: it is one unpriced part.
-  it('source-attributed usage carries an unknown cost counted as one unpriced part', () => {
-    const entry = createSourceUsageSummaryEntry(
+  // A child run's observation derives no cost: it is one unpriced part.
+  it('a child run is one observation naming its source, with an unknown cost counted as one unpriced part', () => {
+    const entry = createChildRunUsageEntry(
       { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
       { scope: 'subagent', id: 'agent_1' },
     );
-    expect(entry.data?.cost).toEqual({ status: 'unknown', unpriced: 1 });
-    expect(entry.data).not.toHaveProperty('contextMaxTokens');
-    expect(entry.data).not.toHaveProperty('contextUsedPercentage');
+    expect(entry.type).toBe('usage-observation');
+    expect(entry.data).toMatchObject({
+      usageObservationId: 'subagent_agent_1',
+      source: { scope: 'subagent', id: 'agent_1' },
+      usage: { totalTokens: 150, cost: { status: 'unknown', unpriced: 1 } },
+    });
+    expect(entry.data?.usage).not.toHaveProperty('contextMaxTokens');
+    expect(entry.data?.usage).not.toHaveProperty('contextUsedPercentage');
   });
 
   it('states the context share only when the session had a known window', () => {
@@ -246,29 +252,11 @@ describe('interactive session usage summaries', () => {
     expect(result.usage).not.toHaveProperty('contextUsedPercentage');
   });
 
-  it('creates persisted usage-summary history entries', () => {
-    const usage = {
-      kind: 'exact' as const,
-      scope: 'turn' as const,
-      promptTokens: 100,
-      completionTokens: 50,
-      totalTokens: 150,
-      contextUsedTokens: 150,
-      contextMaxTokens: 1000,
-      contextUsedPercentage: 15,
-      cost: { status: 'unknown' as const, unpriced: 1 },
-    };
-
-    const entry = createUsageSummaryEntry(usage);
-
-    expect(entry.category).toBe('event');
-    expect(entry.type).toBe('usage-summary');
-    expect(entry.data).toEqual(usage);
-  });
-
   it('persists a content-free observation even when a started turn has zero usage', () => {
     const entry = createUsageObservationEntry({
+      usageObservationId: 'turn-1',
       turnId: 'turn-1',
+      source: { scope: 'main' },
       outcome: 'failure',
       providerId: 'anthropic',
       modelId: 'gpt-5.6-sol',
@@ -281,6 +269,7 @@ describe('interactive session usage summaries', () => {
       data: {
         usageObservationId: 'turn-1',
         turnId: 'turn-1',
+        source: { scope: 'main' },
         outcome: 'failure',
         providerId: 'anthropic',
         modelId: 'gpt-5.6-sol',
@@ -292,6 +281,8 @@ describe('interactive session usage summaries', () => {
 
   it('uses trusted surface metadata independently from an opaque driver id', () => {
     const entry = createUsageObservationEntry({
+      usageObservationId: 'turn-remote',
+      source: { scope: 'main' },
       turnId: 'turn-remote',
       outcome: 'success',
       driverId: 'device-sha256',
