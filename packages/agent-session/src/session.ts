@@ -320,6 +320,8 @@ export class Session extends SessionBase {
     if (this.shuttingDown) throw new Error('[LIFECYCLE] Session is shutting down');
     const managedProvider = isManagedRunProvider(this.aiProvider) ? this.aiProvider : undefined;
     const managed = managedProvider !== undefined;
+    const continuesLive =
+      managedProvider !== undefined && managedProvider.continuation.mode !== 'fresh';
     const journal = options?.executionJournal;
     const readable = journal && 'read' in journal && typeof journal.read === 'function';
     this.assertProviderRunnable(!!(managed && checkpointedApprovals && readable));
@@ -353,17 +355,14 @@ export class Session extends SessionBase {
       const checkpointNativeRestart =
         restartHost !== undefined &&
         typeof seal === 'function' &&
-        managedProvider?.continuation === 'live-process' &&
-        managedProvider.restartFromCheckpoint === true &&
-        typeof managedProvider.captureRestartPosition === 'function';
+        managedProvider?.continuation.mode === 'restartable';
       // Tools added while the last turn ran join at this boundary, before any request of this turn;
       // a change already in flight finishes first, so the turn never sees a list mid-update.
       await this.serializeToolChange(async () => {
         if (checkpointNativeRestart && this.managedContinuation.hasRestoredPrefix())
           await this.agent.ensureReady();
         await this.applyPendingTools();
-        if (managedProvider?.continuation === 'live-process')
-          releaseToolProjection = this.managedContinuation.claimToolProjection();
+        if (continuesLive) releaseToolProjection = this.managedContinuation.claimToolProjection();
       });
       let restartLoad: Awaited<ReturnType<typeof loadManagedRestartCheckpoint>> | undefined;
       if (managedProvider) {
@@ -408,7 +407,7 @@ export class Session extends SessionBase {
           })
         : undefined;
       const runOptions = hostJournal ? { ...options, executionJournal: hostJournal } : options;
-      if (managedProvider?.continuation === 'live-process' && fence) {
+      if (managedProvider && continuesLive && fence) {
         const admitted = fence;
         commitManagedTurn = async () => {
           const history = this.agent.getHistory();
@@ -417,14 +416,15 @@ export class Session extends SessionBase {
           if (settlement === undefined) return;
           const settled = settlement;
           const binding = this.managedContinuation.commit(admitted, settled, {
-            provider: this.aiProvider,
+            provider: managedProvider,
             model: this.model,
             history,
             tools,
           });
+          const { continuation } = managedProvider;
           if (
             binding &&
-            typeof managedProvider.captureRestartPosition === 'function' &&
+            continuation.mode === 'restartable' &&
             typeof seal === 'function' &&
             restartHost &&
             hostJournal?.read
@@ -444,6 +444,8 @@ export class Session extends SessionBase {
               if (checkpoint && this.managedContinuation.isCurrent(binding)) {
                 restartHost.assertWriter(this.sessionId);
                 await seal(checkpoint);
+                // Only a position the host acknowledged as saved is the provider's to rely on.
+                continuation.sealed(structuredClone(binding));
               }
             } catch (error) {
               // A saved turn can continue live when its restart position cannot be attested.
@@ -535,6 +537,8 @@ export class Session extends SessionBase {
         await commitManagedTurn?.();
       throw error;
     } finally {
+      // A turn that began and was never attested leaves its connection to nobody but the provider.
+      this.managedContinuation.endUnattested();
       releaseToolProjection?.();
       this.permissionEnforcer.endTurn();
       unlink();
@@ -734,7 +738,7 @@ export class Session extends SessionBase {
       );
     const conversation = structuredClone(decoded.record);
     this.agent.clearHistory();
-    this.managedContinuation.end();
+    this.managedContinuation.reset();
     for (const message of conversation.messages) this.agent.injectRawMessage(message);
     this.setPending(conversation.pendingExecution);
     this.syncContextFromHistory();
@@ -935,6 +939,7 @@ export class Session extends SessionBase {
       await step('abort', () => this.abort());
       await step('drain-direct-tool', () => this.runtimeTools.drain());
       await step('drain-turn', () => this.turnClaim.drained);
+      await step('release-managed-connection', () => this.managedContinuation.release());
       this.log('session_shutdown', { reason });
       await step('persist', () => this.persistSessionInternal());
       await step('session-end-hook', () =>
@@ -959,11 +964,12 @@ export class Session extends SessionBase {
 
   /**
    * End live managed continuation after a change the Session cannot observe itself, such as a code
-   * rewind that restores edit checkpoints without touching history. The next managed turn on an
-   * existing conversation is refused until the conversation starts over.
+   * rewind that restores edit checkpoints without touching history, or an abandoned execution. The
+   * connection is released and the next managed turn on an existing conversation is refused with
+   * the reason until the conversation starts over.
    */
-  invalidateManagedContinuation(): void {
-    this.managedContinuation.end();
+  endManagedContinuation(ended: 'workspace-rewound' | 'turn-unattested'): void {
+    this.managedContinuation.invalidate(ended);
   }
 
   swapProvider(

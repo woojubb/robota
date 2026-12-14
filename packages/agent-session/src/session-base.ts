@@ -314,7 +314,7 @@ export abstract class SessionBase {
     const provider = this.aiProvider;
     return (
       isManagedRunProvider(provider) &&
-      provider.isolatesHelperRequests === true &&
+      provider.isolatesHelperRequests &&
       this.permissionClassifierFromHelper &&
       this.permissionEnforcer.hasPermissionClassifier()
     );
@@ -441,7 +441,7 @@ export abstract class SessionBase {
   clearHistory(): void {
     this.assertInputAllowed();
     this.agent.clearHistory();
-    this.managedContinuation.end();
+    this.managedContinuation.clear();
     this.contextTracker.reset();
   }
 }

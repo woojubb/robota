@@ -9,6 +9,8 @@ export type {
   TSessionExecutionResult,
 } from './session-recoverable.js';
 export { Session } from './session.js';
+export { ManagedContinuationEndedError } from './managed-continuation-ended.js';
+export type { TContinuationEnded, TRestartRefusal } from './managed-continuation-ended.js';
 export { ExecutionJournalStoreError } from './execution-journal-store.js';
 export {
   abandonUnresolvedExecutions,

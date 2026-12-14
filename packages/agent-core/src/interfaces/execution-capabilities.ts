@@ -101,12 +101,8 @@ const MODEL_STEP_CAPABILITIES: IExecutionCapabilities = {
 
 export function executionCapabilities(provider: TExecutionProvider): IExecutionCapabilities {
   if (!isManagedRunProvider(provider)) return { ...MODEL_STEP_CAPABILITIES };
-  const continuation =
-    provider.continuation === undefined
-      ? 'none'
-      : provider.restartFromCheckpoint === true
-        ? 'restartable'
-        : 'live';
+  const { mode } = provider.continuation;
+  const continuation = mode === 'fresh' ? 'none' : mode;
   return {
     modelRequests: false,
     requestOptions: false,

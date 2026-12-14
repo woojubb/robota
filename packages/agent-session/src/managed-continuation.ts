@@ -10,12 +10,14 @@ import type {
   IManagedRunProvider,
   IManagedTurnSettlement,
   IToolSchema,
-  TExecutionProvider,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
+import { ManagedContinuationEndedError } from './managed-continuation-ended.js';
+import type { TContinuationEnded } from './managed-continuation-ended.js';
+
 interface ILiveContinuation {
-  provider: TExecutionProvider;
+  provider: IManagedRunProvider;
   model: string;
   history: TUniversalMessage[];
   tools: IToolSchema[];
@@ -51,32 +53,17 @@ export interface IManagedTurnFence {
   epoch: number;
 }
 
-// A refused continuation says how the person can keep working.
-const POISONED =
-  'This conversation cannot continue: its last turn did not end in a state this session could ' +
-  'record on its native process (for example, the turn failed, or a cancel could not stop it ' +
-  'cleanly). Start a new conversation to keep working.';
-const ENDED =
-  'This conversation cannot continue: its native process is no longer running, and a new process ' +
-  'cannot rebuild it from the saved history. Start a new conversation to keep working.';
-function restartUnavailable(reason?: string): string {
-  return (
-    'No verified native restart position is available for this saved conversation' +
-    (reason === undefined ? '. ' : `: ${reason}. `) +
-    'Start a new conversation to keep working.'
-  );
-}
-const HISTORY_CHANGED =
-  'This conversation cannot continue: its history changed outside a turn, so it no longer matches ' +
-  'what its native process holds. Start a new conversation to keep working.';
-const TOOLS_CHANGED =
-  'This conversation cannot continue: its tools changed since its native process started (for ' +
-  'example, a tool server was added). Start a new conversation to keep working.';
 const TOOL_CHANGE_REFUSED =
   'A live managed conversation keeps its original tools. Continue here with those tools or start a new conversation to use the new tools.';
 
 function refuse(message: string): ExecutionRecoveryError {
   return new ExecutionRecoveryError('EXECUTION_RECOVERY_REQUIRED', message);
+}
+
+/** A native connection the continuation holds provider state for: live between turns, in use during one. */
+interface IOpenConnection {
+  provider: IManagedRunProvider;
+  connectionId: string;
 }
 
 /**
@@ -85,7 +72,8 @@ function refuse(message: string): ExecutionRecoveryError {
  */
 export class ManagedContinuation {
   private live: ILiveContinuation | undefined;
-  private poisoned = false;
+  private inUse: IOpenConnection | undefined;
+  private ended: TContinuationEnded | undefined;
   private epoch = 0;
   private projectingTools = false;
   private restoredPrefix = false;
@@ -103,12 +91,52 @@ export class ManagedContinuation {
     if (this.projectingTools || this.live !== undefined) throw refuse(TOOL_CHANGE_REFUSED);
   }
 
-  /** End continuation because history, provider, model or code state moved outside a turn. */
-  end(): void {
+  /** Tell the provider once that the connection the continuation holds is over, and forget it. */
+  private releaseOpen(): void {
+    const open =
+      this.inUse ??
+      (this.live === undefined
+        ? undefined
+        : { provider: this.live.provider, connectionId: this.live.binding.connectionId });
+    this.inUse = undefined;
+    this.forget();
+    if (open === undefined || open.provider.continuation.mode === 'fresh') return;
+    try {
+      open.provider.continuation.release(open.connectionId);
+    } catch {
+      // allow-fallback: the continuation is over whether or not the provider's cleanup succeeded, and
+      // a clear, a rewind or a shutdown must not fail on it.
+    }
+  }
+
+  private forget(): void {
     this.live = undefined;
     this.held = undefined;
     this.restoredPrefix = false;
     this.epoch += 1;
+  }
+
+  /** Forget what this process held with no connection to release: a conversation installed from a save. */
+  reset(): void {
+    this.forget();
+    this.ended = undefined;
+  }
+
+  /** The conversation was emptied: its connection is over and a new one may start. */
+  clear(): void {
+    this.releaseOpen();
+    this.ended = undefined;
+  }
+
+  /** End continuation because history, provider, model or code state moved outside a turn. */
+  invalidate(ended: TContinuationEnded): void {
+    this.releaseOpen();
+    this.ended = ended;
+  }
+
+  /** The session ends: release whatever connection it still holds. */
+  release(): void {
+    this.releaseOpen();
   }
 
   /**
@@ -116,8 +144,16 @@ export class ManagedContinuation {
    * prefix is what a restart may attach to, so the next admission takes that path or is refused.
    */
   endConnection(): void {
-    this.end();
+    this.releaseOpen();
+    this.ended = 'provider-state-gone';
     this.restoredPrefix = true;
+  }
+
+  /** A turn that began and was never attested ends continuation; its connection is released once. */
+  endUnattested(): void {
+    if (this.inUse === undefined) return;
+    this.releaseOpen();
+    this.ended = 'turn-unattested';
   }
 
   /** Whether a verified restart position is waiting for a native input to consume it. */
@@ -144,7 +180,7 @@ export class ManagedContinuation {
     restart?: TManagedRestartAdmission;
   }): IManagedTurnFence {
     const { provider, model, history, tools } = input;
-    const liveProvider = provider.continuation === 'live-process';
+    const liveProvider = provider.continuation.mode !== 'fresh';
     if (liveProvider && !input.hasStore)
       throw refuse('Managed live continuation requires a committed conversation store');
     const fresh: IManagedConnectionBinding = {
@@ -163,25 +199,24 @@ export class ManagedContinuation {
       epoch: this.epoch,
     });
     if (!history.some((entry) => entry.role !== 'system')) {
-      this.live = undefined;
-      this.held = undefined;
-      this.poisoned = false;
-      this.restoredPrefix = false;
+      this.releaseOpen();
+      this.ended = undefined;
       return fence(fresh);
     }
     if (!liveProvider) throw refuse('Managed provider cannot continue an existing conversation');
-    if (this.poisoned) throw refuse(POISONED);
     const prior = this.live;
     if (!prior) {
-      if (this.restoredPrefix && provider.restartFromCheckpoint === true)
+      if (this.restoredPrefix && provider.continuation.mode === 'restartable')
         return this.admitRestart(fence, provider, model, history, tools, input.restart);
-      throw refuse(ENDED);
+      throw new ManagedContinuationEndedError(this.ended ?? 'provider-state-gone');
     }
     if (prior.provider !== provider)
       throw refuse('Managed continuation belongs to a different provider');
     if (prior.model !== model) throw refuse('Managed continuation belongs to a different model');
-    if (!isUniversalValueEqual(prior.history, history)) throw refuse(HISTORY_CHANGED);
-    if (!isUniversalValueEqual(prior.tools, tools)) throw refuse(TOOLS_CHANGED);
+    if (!isUniversalValueEqual(prior.history, history))
+      throw new ManagedContinuationEndedError('history-changed');
+    if (!isUniversalValueEqual(prior.tools, tools))
+      throw new ManagedContinuationEndedError('tools-changed');
     return fence(prior.binding);
   }
 
@@ -208,7 +243,9 @@ export class ManagedContinuation {
                 : undefined;
       if (changed !== undefined) {
         this.held = undefined;
-        throw refuse(restartUnavailable(`${changed} since the position was verified`));
+        throw new ManagedContinuationEndedError('restart-unavailable', {
+          reason: `${changed} since the position was verified`,
+        });
       }
       return { ...fence(structuredClone(held.binding)), restartPosition: held.position };
     }
@@ -223,7 +260,10 @@ export class ManagedContinuation {
       };
       return { ...fence(restart.binding), restartPosition: restart.position };
     }
-    throw refuse(restartUnavailable(restart?.reason));
+    throw new ManagedContinuationEndedError(
+      'restart-unavailable',
+      restart === undefined ? undefined : { reason: restart.reason },
+    );
   }
 
   isCurrent(binding: IManagedConnectionBinding): boolean {
@@ -235,12 +275,13 @@ export class ManagedContinuation {
    * the step that commits the turn's user message, so a turn refused before it changes nothing.
    */
   begin(provider: IManagedRunProvider, fence: IManagedTurnFence): void {
-    if (provider.continuation !== 'live-process') return;
-    if (fence.epoch !== this.epoch) throw refuse(HISTORY_CHANGED);
+    if (provider.continuation.mode === 'fresh') return;
+    if (fence.epoch !== this.epoch) throw new ManagedContinuationEndedError('history-changed');
     this.live = undefined;
     this.held = undefined;
     this.restoredPrefix = false;
-    this.poisoned = true;
+    this.ended = 'turn-unattested';
+    this.inUse = { provider, connectionId: fence.binding.connectionId };
   }
 
   /** Record the committed prefix. Never throws: the turn is already committed. */
@@ -248,7 +289,7 @@ export class ManagedContinuation {
     fence: IManagedTurnFence,
     settlement: IManagedTurnSettlement,
     committed: {
-      provider: TExecutionProvider;
+      provider: IManagedRunProvider;
       model: string;
       history: TUniversalMessage[];
       tools: IToolSchema[];
@@ -264,7 +305,8 @@ export class ManagedContinuation {
       tools: structuredClone(committed.tools),
       binding,
     };
-    this.poisoned = false;
+    this.inUse = undefined;
+    this.ended = undefined;
     return structuredClone(binding);
   }
 }

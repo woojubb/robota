@@ -248,7 +248,7 @@ export async function createSession(
     : undefined;
 
   const classifierProvider: IAIProvider | undefined = managed
-    ? provider.isolatesHelperRequests === true
+    ? provider.isolatesHelperRequests
       ? helperProvider
       : undefined
     : provider;

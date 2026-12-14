@@ -121,7 +121,7 @@ export async function prepareManagedRun(input: {
     provider.name !== selected.provider
   )
     throw unavailable('Managed provider selection conflicts with the agent configuration');
-  if (admission.restart !== undefined && provider.restartFromCheckpoint !== true)
+  if (admission.restart !== undefined && provider.continuation.mode !== 'restartable')
     throw unavailable('Managed provider cannot attach to a saved native position');
   const prior = await journal.read(executionId);
   if (prior.length > 0) throw unavailable('Managed execution ID already has journal records');

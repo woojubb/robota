@@ -110,6 +110,7 @@ export type {
   IManagedRestartPosition,
   IManagedRunProvider,
   TExecutionProvider,
+  TManagedContinuation,
 } from './managed-provider';
 export {
   advanceManagedBinding,

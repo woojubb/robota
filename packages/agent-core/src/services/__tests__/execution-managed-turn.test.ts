@@ -124,7 +124,7 @@ describe('a managed turn inside the turn frame', () => {
     const controller = new AbortController();
     const { provider } = createScriptedManagedProvider(
       [() => controller.abort(), { interrupt: { id: 'partial-1', content: 'half an answer' } }],
-      { continuation: 'live-process' },
+      { continuation: 'live' },
     );
     const agent = managedAgent(provider);
     const interrupted = vi.fn();
@@ -147,7 +147,7 @@ describe('a managed turn inside the turn frame', () => {
     const controller = new AbortController();
     const { provider } = createScriptedManagedProvider(
       [() => controller.abort(), { end: { kind: 'interrupted' } }],
-      { continuation: 'live-process' },
+      { continuation: 'live' },
     );
     const agent = managedAgent(provider);
     const settle = vi.fn();
@@ -196,7 +196,7 @@ describe('a managed turn inside the turn frame', () => {
     const first = new AbortController();
     let preparations = 0;
     const { provider } = createScriptedManagedProvider([], {
-      continuation: 'live-process',
+      continuation: 'live',
       preparing: () => {
         preparations += 1;
         if (preparations === 1) first.abort();
@@ -229,7 +229,7 @@ describe('a managed turn inside the turn frame', () => {
     'refuses the turn with the %s reason and leaves history untouched',
     async (reason) => {
       const { provider, started } = createScriptedManagedProvider([], {
-        continuation: 'live-process',
+        continuation: 'live',
         preparing: () => ({ kind: 'refused', reason }),
       });
       const agent = managedAgent(provider);
