@@ -5,6 +5,7 @@ import { callProviderWithCache } from './execution-round-provider';
 import { resolveToolChoiceForRound } from './execution-service-helpers';
 import { isAbortFailure } from '../utils/abort-classification';
 import { randomId } from '../utils/random-id';
+import { buildProviderCallObservation } from './provider-call-observation';
 import type { IProviderCallSettlement } from './provider-call-usage';
 import { resolveProviderCallTraceContext } from './execution-trace-context';
 import { PROVIDER_CALL_EVENTS, PROVIDER_FALLBACK_EVENTS } from '../event-service/span-events';
@@ -346,40 +347,29 @@ export async function callRoundProviderWithEvents(
     });
     return null;
   } finally {
-    const usage = settlement?.usage ?? { provenance: 'absent' as const };
     // A single content-free lifecycle observation per attempted provider round. This is emitted
     // even when the provider fails or the turn is interrupted; it contains no request/response.
     observeExecutionCleanup(() => {
-      fullContext.onExecutionEvent?.(PROVIDER_CALL_EVENTS.COMPLETED, {
-        executionId,
-        conversationId: fullContext.conversationId,
-        round: currentRound,
-        startedAt: new Date(dispatch.startedAtMs ?? startedAtMs).toISOString(),
-        endedAt: new Date(Math.max(Date.now(), dispatch.startedAtMs ?? startedAtMs)).toISOString(),
-        outcome,
-        callId,
-        disposition: dispatch.disposition,
-        ...(dispatch.disposition === 'invoked' && {
-          providerId: routeProvider(route, resolved),
-          ...(dispatch.model !== undefined && { modelId: dispatch.model }),
-          ...(settlement?.providerRequestId !== undefined && {
-            providerRequestId: settlement.providerRequestId,
+      fullContext.onExecutionEvent?.(
+        PROVIDER_CALL_EVENTS.COMPLETED,
+        { ...buildProviderCallObservation({
+          callId,
+          executionId,
+          ...(fullContext.conversationId !== undefined && {
+            conversationId: fullContext.conversationId,
           }),
-        }),
-        usageProvenance: usage.provenance,
-        ...('promptTokens' in usage &&
-          usage.promptTokens !== undefined && {
-            promptTokens: usage.promptTokens,
-            completionTokens: usage.completionTokens,
-            totalTokens: usage.totalTokens,
-            ...(usage.billedCostUsd !== undefined && { billedCostUsd: usage.billedCostUsd }),
-            ...(usage.estimatedCostUsd !== undefined && { estimatedCostUsd: usage.estimatedCostUsd }),
-            ...(usage.cacheReadTokens !== undefined && { cacheReadTokens: usage.cacheReadTokens }),
-            ...(usage.cacheWriteTokens !== undefined && {
-              cacheWriteTokens: usage.cacheWriteTokens,
-            }),
+          source: { kind: 'round', round: currentRound },
+          startedAtMs: dispatch.startedAtMs ?? startedAtMs,
+          endedAtMs: Date.now(),
+          outcome,
+          disposition: dispatch.disposition,
+          ...(dispatch.disposition === 'invoked' && {
+            providerId: routeProvider(route, resolved),
+            ...(dispatch.model !== undefined && { modelId: dispatch.model }),
           }),
-      } as TExecutionEventData);
+          ...(settlement !== undefined && { settlement }),
+        }) },
+      );
     }, journalFailure);
   }
 }

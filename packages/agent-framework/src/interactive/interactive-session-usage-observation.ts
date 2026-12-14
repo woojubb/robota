@@ -1,7 +1,7 @@
-import { calculateModelCost } from '@robota-sdk/agent-core';
+import { calculateModelCost, foldCallsByModel } from '@robota-sdk/agent-core';
 
 import type { IUsageSnapshot } from './types.js';
-import type { IHistoryEntry } from '@robota-sdk/agent-core';
+import type { IHistoryEntry, TProviderCallObservation } from '@robota-sdk/agent-core';
 import type { IUsageModelShare, IUsageObservation } from '@robota-sdk/agent-interface/analytics';
 import type { Session } from '@robota-sdk/agent-session';
 
@@ -127,86 +127,37 @@ export function providerUsageCost(
   return typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
 }
 
-/** The per-call facts the attribution reads. */
-export interface ITurnModelCall {
-  outcome: string;
-  disposition?: string;
-  providerId?: string;
-  modelId?: string;
-  usageProvenance?: string;
-  promptTokens?: number;
-  completionTokens?: number;
-  billedCostUsd?: number | null;
-  estimatedCostUsd?: number | null;
-  /** The part of `promptTokens` served from the prompt cache, when the adapter reported it. */
-  cacheReadTokens?: number;
-  /** The part of `promptTokens` written into the prompt cache, when the adapter reported it. */
-  cacheWriteTokens?: number;
-}
-
 /**
  * Attribute a turn from the calls that answered in it. A turn on one model names it; a turn that
  * moved between models gets one share per model, with only that model's tokens and cost.
  */
-export function attributeTurnModels(calls: readonly ITurnModelCall[]): ITurnModelAttribution {
-  const byModel = new Map<
-    string,
-    { providerId: string; modelId: string; calls: ITurnModelCall[] }
-  >();
-  for (const call of calls) {
-    if (call.outcome !== 'success' || call.disposition !== 'invoked') continue;
-    if (call.providerId === undefined || call.modelId === undefined) continue;
-    const key = `${call.providerId}\u0000${call.modelId}`;
-    const group = byModel.get(key) ?? {
-      providerId: call.providerId,
-      modelId: call.modelId,
-      calls: [],
-    };
-    group.calls.push(call);
-    byModel.set(key, group);
-  }
-  const groups = [...byModel.values()];
+export function attributeTurnModels(
+  calls: readonly TProviderCallObservation[],
+): ITurnModelAttribution {
+  const answered = calls.filter(
+    (call) =>
+      call.kind === 'managed-request' || (call.disposition === 'invoked' && call.outcome === 'success'),
+  );
+  const groups = foldCallsByModel(answered);
   if (groups.length === 0) return {};
   if (groups.length === 1) {
     return { answeredBy: { providerId: groups[0]!.providerId, modelId: groups[0]!.modelId } };
   }
   return {
-    modelShares: groups.map(({ providerId, modelId, calls: modelCalls }) => {
-      let promptTokens = 0;
-      let completionTokens = 0;
-      let complete = true;
-      let summedCost: number | undefined = 0;
-      for (const call of modelCalls) {
-        if (
-          call.usageProvenance !== 'complete' ||
-          call.promptTokens === undefined ||
-          call.completionTokens === undefined
-        ) {
-          complete = false;
-          continue;
-        }
-        promptTokens += call.promptTokens;
-        completionTokens += call.completionTokens;
-        // Each call is one request; a total priced as one request would overstate a tiered model.
-        const callCost = providerUsageCost(
-          modelId,
-          call.promptTokens,
-          call.completionTokens,
-          call,
-        );
-        summedCost =
-          callCost === undefined || summedCost === undefined ? undefined : summedCost + callCost;
-      }
-      const cost = complete ? summedCost : undefined;
-      const priced = cost !== undefined && Number.isFinite(cost) && cost >= 0;
+    modelShares: groups.map(({ providerId, modelId, usageUnknown, cost, ...totals }) => {
+      // A share's cost is stated only when every one of its calls was counted and priced.
+      const costUsd =
+        usageUnknown === 0 && cost.status !== 'unknown' && cost.unpriced === undefined
+          ? cost.amountMicroUsd / 1_000_000
+          : undefined;
       return {
         providerId,
         modelId,
-        promptTokens,
-        completionTokens,
-        totalTokens: promptTokens + completionTokens,
-        costStatus: priced ? ('estimated' as const) : ('unknown' as const),
-        ...(priced ? { costUsd: cost } : {}),
+        promptTokens: totals.promptTokens,
+        completionTokens: totals.completionTokens,
+        totalTokens: totals.totalTokens,
+        costStatus: costUsd !== undefined ? ('estimated' as const) : ('unknown' as const),
+        ...(costUsd !== undefined ? { costUsd } : {}),
       };
     }),
   };

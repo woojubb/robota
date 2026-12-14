@@ -4,7 +4,6 @@ import type { ISessionConversationSnapshot } from '@robota-sdk/agent-interface/s
 import {
   TRUST_TO_MODE,
   ObservableEventService,
-  PROVIDER_CALL_EVENTS,
   PROVIDER_FALLBACK_EVENTS,
   ExecutionRecoveryError,
   ExecutionSuspendedError,
@@ -145,6 +144,7 @@ export class Session extends SessionBase {
   private readonly onThinkingDeltaCallback?: (delta: string) => void;
   private readonly onContextUpdateCallback?: (state: IContextWindowState) => void;
   private readonly onToolExecutionCallback?: ISessionOptions['onToolExecution'];
+  private readonly onProviderCallCallback?: ISessionOptions['onProviderCall'];
   private readonly onCompactCallback?: (summary: string) => void;
   private readonly onCompactEventCallback?: ISessionOptions['onCompactEvent'];
   private readonly sessionLogger?: ISessionLogger;
@@ -201,6 +201,7 @@ export class Session extends SessionBase {
     this.onThinkingDeltaCallback = options.onThinkingDelta;
     this.onContextUpdateCallback = options.onContextUpdate;
     this.onToolExecutionCallback = options.onToolExecution;
+    this.onProviderCallCallback = options.onProviderCall;
     this.onCompactCallback = options.onCompact;
     this.onCompactEventCallback = options.onCompactEvent;
     this.maxTurns = options.maxTurns;
@@ -1054,16 +1055,7 @@ export class Session extends SessionBase {
       onThinkingDelta: this.onThinkingDeltaCallback,
       onContextUpdate: this.onContextUpdateCallback,
       onToolExecution: this.onToolExecutionCallback,
-      emitProviderCallCompleted: (observation) =>
-        this.eventService.emit(
-          PROVIDER_CALL_EVENTS.COMPLETED,
-          { timestamp: new Date(), ...observation },
-          {
-            ownerType: 'session',
-            ownerId: this.sessionId,
-            ownerPath: [{ type: 'session', id: this.sessionId }],
-          },
-        ),
+      ...(this.onProviderCallCallback ? { onProviderCall: this.onProviderCallCallback } : {}),
       emitProviderFallback: (notice) =>
         this.eventService.emit(
           PROVIDER_FALLBACK_EVENTS.SWITCHED,

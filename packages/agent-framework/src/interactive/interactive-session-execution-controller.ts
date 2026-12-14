@@ -6,7 +6,6 @@ import {
   createSystemMessage,
   isMintedSpanId,
   messageToHistoryEntry,
-  providerCallSpanId,
   randomHex,
   randomId,
   spanIdFromMintedId,
@@ -33,14 +32,13 @@ import {
 import { PendingInputQueue } from './interactive-session-pending-queue.js';
 import { capturePostTurnMemory } from './interactive-session-post-turn-memory.js';
 import { executePromptTurn, promptTurnAttribution } from './interactive-session-prompt.js';
-import { providerCallCost } from './interactive-session-execution.js';
+import { toProviderCallTraceEntry } from './interactive-session-execution.js';
 import { ToolAppViewStore, pickToolAppView } from './interactive-session-app-views.js';
 import { STREAMING_FLUSH_INTERVAL_MS } from './interactive-session-streaming.js';
 import {
   attributeTurnModels,
   recordUsageObservation,
 } from './interactive-session-usage-observation.js';
-import type { ITurnModelCall } from './interactive-session-usage-observation.js';
 import { TurnSettlerRegistry } from './turn-settler-registry.js';
 import { humanizeApiError } from '../utils/error-humanizer.js';
 import { advisorToolLineLabel } from '../advisor/advisor-tool.js';
@@ -64,7 +62,12 @@ import type { ICommand, ICommandResult, ISkillExecutionResult } from '../command
 import type { ISkillActivationEvent } from '../commands/skill-activation-events.js';
 import type { IContextFileEntry } from '../context/context-file-tracker.js';
 import type { IMemoryEvent } from '../memory/automatic-memory-types.js';
-import type { IHistoryEntry, IRunTraceContext, TToolArgs } from '@robota-sdk/agent-core';
+import type {
+  IHistoryEntry,
+  IRunTraceContext,
+  TProviderCallObservation,
+  TToolArgs,
+} from '@robota-sdk/agent-core';
 import type {
   IProviderCallTraceEntry,
   IToolBodyTraceEntry,
@@ -202,6 +205,22 @@ export class SessionExecutionController {
         this.flushTimer = null;
       }, STREAMING_FLUSH_INTERVAL_MS);
     }
+  }
+
+  private readonly providerCallListeners = new Set<
+    (observation: TProviderCallObservation) => void
+  >();
+
+  /** The provider calls the session reports, handed to whoever is listening for the running turn. */
+  handleProviderCall(observation: TProviderCallObservation): void {
+    for (const listener of this.providerCallListeners) listener(observation);
+  }
+
+  private observeProviderCalls(
+    listener: (observation: TProviderCallObservation) => void,
+  ): () => void {
+    this.providerCallListeners.add(listener);
+    return () => void this.providerCallListeners.delete(listener);
   }
 
   handleCompactEvent(event: ICompactEvent): void {
@@ -393,7 +412,7 @@ export class SessionExecutionController {
       | undefined;
     const providerCallEntries: IHistoryEntry<IProviderCallTraceEntry>[] = [];
     // Every call of the turn, so its usage is charged to the models that actually answered.
-    const turnCalls: Array<ITurnModelCall & { callId?: string }> = [];
+    const turnCalls: TProviderCallObservation[] = [];
     const seenProviderCallIds = new Set<string>();
     const toolBodyEntries: IHistoryEntry<IToolBodyTraceEntry>[] = [];
     const liveTrace = this.callbacks.livePromptTrace ? new LivePromptTraceAccumulator() : undefined;
@@ -510,74 +529,42 @@ export class SessionExecutionController {
           liveContent?.addResponse(result.response, false);
           turnOutcome = 'success';
         },
+        observeProviderCalls: (listener) => this.observeProviderCalls(listener),
         onProviderCallCompleted: (observation) => {
           // A call reported twice is still one call.
-          if (
-            observation.callId === undefined ||
-            !turnCalls.some((call) => call.callId === observation.callId)
-          ) {
+          if (!turnCalls.some((call) => call.callId === observation.callId)) {
             turnCalls.push(observation);
           }
-          if (!promptRoot) return;
+          if (!promptRoot || observation.kind !== 'call' || observation.source.kind === 'side') {
+            return;
+          }
           // Core mints the call ID before every call and the span ID is derived from it, so the span
-          // a provider was told is its parent is the span exported here. A call without one has no
-          // span it could have been told about, and is counted as omitted rather than invented.
-          if (!observation.callId) {
+          // a provider was told is its parent is the span exported here. A call whose ID yields no
+          // span ID has no span it could have been told about, and is counted as omitted rather
+          // than invented.
+          if (seenProviderCallIds.has(observation.callId)) return;
+          seenProviderCallIds.add(observation.callId);
+          const projected = toProviderCallTraceEntry(observation, promptRoot);
+          if (projected === undefined) {
             liveTrace?.omit({ provider: 1, tool: 0 });
             return;
           }
-          if (seenProviderCallIds.has(observation.callId)) return;
-          seenProviderCallIds.add(observation.callId);
-          const spanId = providerCallSpanId(observation.callId);
           const entry: IHistoryEntry<IProviderCallTraceEntry> = {
             id: `provider_call_trace_${randomOtelId(8)}`,
             timestamp: new Date(),
             category: 'event',
             type: 'provider-call-trace',
-            data: {
-              traceId: promptRoot.traceId,
-              parentSpanId: promptRoot.spanId,
-              spanId,
-              startedAt: observation.startedAt,
-              endedAt: observation.endedAt,
-              outcome: observation.outcome,
-              round: observation.round,
-              ...(observation.callId && { callId: observation.callId }),
-              ...(observation.disposition && { disposition: observation.disposition }),
-              ...(observation.providerId && { providerId: observation.providerId }),
-              ...(observation.modelId && { modelId: observation.modelId }),
-              ...(observation.usageProvenance && { usageProvenance: observation.usageProvenance }),
-              ...(observation.usageProvenance === 'complete' &&
-                observation.promptTokens !== undefined &&
-                observation.completionTokens !== undefined &&
-                observation.totalTokens !== undefined && {
-                  promptTokens: observation.promptTokens,
-                  completionTokens: observation.completionTokens,
-                  totalTokens: observation.totalTokens,
-                  ...(typeof observation.billedCostUsd === 'number'
-                    ? { billedCostUsd: observation.billedCostUsd, estimatedCostUsd: null }
-                    : { estimatedCostUsd: providerCallCost(observation) ?? null }),
-                  ...(observation.cacheReadTokens !== undefined && {
-                    cacheReadTokens: observation.cacheReadTokens,
-                  }),
-                  ...(observation.cacheWriteTokens !== undefined && {
-                    cacheWriteTokens: observation.cacheWriteTokens,
-                  }),
-                }),
-            },
+            data: projected.data,
           };
           providerCallEntries.push(entry);
-          if (entry.data) {
-            // A non-string value only drops the field, never the child: unlike an unsafe tool-call
-            // ID, an unsafe provider-request ID (or one from a gateway outside the opaque-ID shape)
-            // must not withhold this call's usage/cost data. `projectProvider` re-validates the
-            // shape before export; this only guards the type.
-            const providerRequestId = observation.providerRequestId;
-            liveTrace?.addProvider({
-              ...entry.data,
-              ...(typeof providerRequestId === 'string' ? { providerRequestId } : {}),
-            });
-          }
+          // The request ID is live-only: the persisted entry above never has it, and the live
+          // projection re-validates its shape before export.
+          liveTrace?.addProvider({
+            ...projected.data,
+            ...(projected.requestId !== undefined
+              ? { providerRequestId: projected.requestId }
+              : {}),
+          });
         },
         onToolBodyCompleted: (observation) => {
           if (!promptRoot) return;
@@ -641,7 +628,7 @@ export class SessionExecutionController {
             });
           }
         },
-        onCompletionsOmitted: (counts) => liveTrace?.omit(counts),
+        onCompletionsOmitted: (counts) => liveTrace?.omit({ provider: 0, ...counts }),
         onQueueSummary: (summary) => liveTrace?.setQueueSummary(summary),
         onInterrupted: (result: IExecutionResult) => {
           closePromptRoot('interrupted');

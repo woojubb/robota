@@ -6,7 +6,7 @@ import {
   PluginPriority,
   isOpaqueTelemetryId,
   isTelemetryLabel,
-  isTokenCount,
+  readProviderCallObservation,
   spanIdFromMintedId,
 } from '@robota-sdk/agent-core';
 
@@ -60,9 +60,6 @@ export interface IOtelTracing {
 }
 
 const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/u;
-const OUTCOMES = new Set(['success', 'failure', 'interrupted']);
-const DISPOSITIONS = new Set(['invoked', 'cache-hit', 'preflight-refused']);
-const PROVENANCES = new Set(['complete', 'partial', 'absent']);
 
 type TOutcome = IProviderCallTraceEntry['outcome'];
 
@@ -81,42 +78,42 @@ interface IPendingToolBody {
 
 const opaqueId = (value: unknown): string | undefined =>
   isOpaqueTelemetryId(value) ? value : undefined;
-const count = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-const instant = (value: unknown): value is string =>
-  typeof value === 'string' && !Number.isNaN(Date.parse(value));
 
-/** A provider-call child from agent-core's content-free completion event, or undefined when malformed. */
+/**
+ * A provider-call child from agent-core's completion observation, or undefined when the event is
+ * malformed or the call has no span of its own: a managed request has no interval and a side call
+ * no round.
+ */
 function providerChild(data: Record<string, unknown>, parent: SpanContext): TSpannedChild | undefined {
-  const callId = opaqueId(data['callId']);
+  const call = readProviderCallObservation(data);
+  if (call === undefined || call.kind !== 'call' || call.source.kind === 'side') return undefined;
+  const callId = opaqueId(call.callId);
   const spanId = callId === undefined ? undefined : spanIdFromMintedId(callId);
-  if (spanId === undefined || !SPAN_ID.test(spanId) || !instant(data['startedAt']) || !instant(data['endedAt']) ||
-    !OUTCOMES.has(data['outcome'] as string) || !count(data['round']) || data['round'] < 1) return undefined;
-  const disposition = DISPOSITIONS.has(data['disposition'] as string)
-    ? data['disposition'] as IProviderCallTraceEntry['disposition'] : undefined;
-  const provenance = PROVENANCES.has(data['usageProvenance'] as string)
-    ? data['usageProvenance'] as IProviderCallTraceEntry['usageProvenance'] : undefined;
-  const complete = provenance === 'complete' &&
-    isTokenCount(data['promptTokens']) && isTokenCount(data['completionTokens']) && isTokenCount(data['totalTokens']);
-  const providerId = isTelemetryLabel(data['providerId']) ? data['providerId'] : undefined;
-  const modelId = isTelemetryLabel(data['modelId']) ? data['modelId'] : undefined;
-  const providerRequestId = disposition === 'invoked' ? opaqueId(data['providerRequestId']) : undefined;
+  if (spanId === undefined || !SPAN_ID.test(spanId)) return undefined;
+  const invoked = call.disposition === 'invoked' ? call : undefined;
+  const providerId = isTelemetryLabel(invoked?.providerId) ? invoked?.providerId : undefined;
+  const modelId = isTelemetryLabel(invoked?.modelId) ? invoked?.modelId : undefined;
+  const requestId = opaqueId(invoked?.requestId);
+  const usage = invoked?.usage;
+  const cost = invoked?.cost;
   return {
     kind: 'provider',
     trace: {
       callId, traceId: parent.traceId, parentSpanId: parent.spanId, spanId,
-      startedAt: data['startedAt'], endedAt: data['endedAt'], outcome: data['outcome'] as TOutcome,
-      round: data['round'],
-      ...(disposition ? { disposition } : {}),
+      startedAt: call.startedAt, endedAt: call.endedAt, outcome: call.outcome as TOutcome,
+      round: call.source.round,
+      disposition: call.disposition,
       ...(providerId ? { providerId } : {}),
       ...(modelId ? { modelId } : {}),
-      ...(provenance ? { usageProvenance: complete || provenance !== 'complete' ? provenance : 'partial' } : {}),
-      ...(complete ? {
-        promptTokens: data['promptTokens'] as number,
-        completionTokens: data['completionTokens'] as number,
-        totalTokens: data['totalTokens'] as number,
+      ...(usage ? { usageProvenance: usage.provenance } : {}),
+      ...(usage?.provenance === 'complete' ? {
+        promptTokens: usage.promptTokens,
+        completionTokens: usage.completionTokens,
+        totalTokens: usage.totalTokens,
       } : {}),
-      ...(providerRequestId ? { providerRequestId } : {}),
+      ...(cost?.status === 'billed' ? { billedCostUsd: cost.amountMicroUsd / 1_000_000 } : {}),
+      ...(cost?.status === 'estimated' ? { estimatedCostUsd: cost.amountMicroUsd / 1_000_000 } : {}),
+      ...(requestId ? { providerRequestId: requestId } : {}),
     },
   };
 }

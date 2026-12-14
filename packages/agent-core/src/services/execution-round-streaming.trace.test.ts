@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { callProviderWithCache } from './execution-round-provider.js';
 import { callRoundProviderWithEvents } from './execution-round-streaming.js';
+import { readProviderCallObservation } from './provider-call-observation.js';
 import { attestProviderBilledCost, captureProviderCallSettlement } from './provider-call-usage.js';
 
 vi.mock('./execution-round-provider.js', () => ({ callProviderWithCache: vi.fn() }));
@@ -52,8 +53,9 @@ describe('provider-call completion observations', () => {
     expect(completions).toHaveLength(1);
     expect(result).toBe(response);
     expect(completions[0]!.data).toMatchObject({
+      kind: 'call',
       executionId: 'private-execution',
-      round: 2,
+      source: { kind: 'round', round: 2 },
       outcome: 'success',
     });
     expect(new Date(completions[0]!.data['startedAt'] as string).getTime()).toBeLessThanOrEqual(
@@ -85,14 +87,18 @@ describe('provider-call completion observations', () => {
     const completion = events.find((event) => event.name === 'provider_call_completed')!.data;
     expect(completion).toMatchObject({
       disposition: 'invoked',
-      usageProvenance: 'complete',
-      promptTokens: 100,
-      completionTokens: 50,
-      totalTokens: 150,
-      cacheReadTokens: 60,
-      cacheWriteTokens: 30,
+      usage: {
+        provenance: 'complete',
+        promptTokens: 100,
+        completionTokens: 50,
+        totalTokens: 150,
+        cacheReadTokens: 60,
+        cacheWriteTokens: 30,
+      },
+      cost: { status: 'unknown', reason: 'no-rate' },
     });
     expect(typeof completion['callId']).toBe('string');
+    expect(readProviderCallObservation(completion)).toEqual(completion);
     expect(JSON.stringify(completion)).not.toContain('private response');
   });
 
@@ -111,9 +117,9 @@ describe('provider-call completion observations', () => {
     const attested = attestProviderBilledCost({ ...reply } as never, 0);
 
     for (const { response, disposition, expected } of [
-      { response: attested, disposition: 'invoked', expected: 0 },
+      { response: attested, disposition: 'invoked', expected: { status: 'billed', amountMicroUsd: 0 } },
       { response: attested, disposition: 'cache-hit', expected: undefined },
-      { response: reply, disposition: 'invoked', expected: undefined },
+      { response: reply, disposition: 'invoked', expected: { status: 'unknown', reason: 'no-rate' } },
     ] as const) {
       vi.mocked(callProviderWithCache).mockImplementation(async (...args) => {
         args[7]?.(disposition, 'private-model');
@@ -124,7 +130,7 @@ describe('provider-call completion observations', () => {
       await call();
       const completions = events.filter((event) => event.name === 'provider_call_completed');
       expect(completions).toHaveLength(1);
-      expect(completions[0]?.data['billedCostUsd']).toBe(expected);
+      expect(completions[0]?.data['cost']).toEqual(expected);
     }
   });
 
@@ -142,7 +148,7 @@ describe('provider-call completion observations', () => {
     const { call, events } = runProviderCall();
     await call();
     const completion = events.find((event) => event.name === 'provider_call_completed')!.data;
-    expect(completion['providerRequestId']).toBe('req_abc123');
+    expect(completion['requestId']).toBe('req_abc123');
   });
 
   it('never carries providerRequestId for a cache hit, even if metadata happens to have one', async () => {
@@ -157,7 +163,7 @@ describe('provider-call completion observations', () => {
     const { call, events } = runProviderCall();
     await call();
     const completion = events.find((event) => event.name === 'provider_call_completed')!.data;
-    expect(completion['providerRequestId']).toBeUndefined();
+    expect(completion['requestId']).toBeUndefined();
   });
 
   it('omits providerRequestId when the response metadata value is not a string', async () => {
@@ -172,7 +178,7 @@ describe('provider-call completion observations', () => {
     const { call, events } = runProviderCall();
     await call();
     const completion = events.find((event) => event.name === 'provider_call_completed')!.data;
-    expect(completion['providerRequestId']).toBeUndefined();
+    expect(completion['requestId']).toBeUndefined();
   });
 
   it('does not call a cache hit or preflight refusal an SDK invocation', async () => {
@@ -184,15 +190,16 @@ describe('provider-call completion observations', () => {
     await cache.call();
     expect(cache.events.find((event) => event.name === 'provider_call_completed')!.data).toMatchObject({
       disposition: 'cache-hit',
-      usageProvenance: 'absent',
     });
+    expect(cache.events.find((event) => event.name === 'provider_call_completed')?.data).not.toHaveProperty(
+      'usage',
+    );
 
     vi.mocked(callProviderWithCache).mockRejectedValueOnce(new Error('preflight'));
     const refused = runProviderCall();
     await refused.call();
     expect(refused.events.find((event) => event.name === 'provider_call_completed')!.data).toMatchObject({
       disposition: 'preflight-refused',
-      usageProvenance: 'absent',
     });
   });
 });

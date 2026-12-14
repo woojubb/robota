@@ -1,5 +1,6 @@
 import type {
   IToolAppView,
+  TProviderCallObservation,
   TUniversalMessagePart,
   TProviderCredentialResolver,
 } from '@robota-sdk/agent-core';
@@ -111,6 +112,8 @@ export interface IInitOptions {
     /** The source's view of the result, for a surface that can host one; never model context. */
     view?: IToolAppView;
   }) => void;
+  /** A provider call of the session settled with its cost final; see `ISessionOptions.onProviderCall`. */
+  onProviderCall?: (observation: TProviderCallObservation) => void;
   /** Skip AGENTS.md/CLAUDE.md loading and plugin discovery. */
   bare?: boolean;
   /**

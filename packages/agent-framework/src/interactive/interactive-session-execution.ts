@@ -5,12 +5,12 @@
  */
 
 import {
-  collectAssistantUsageMetadata,
+  foldCalls,
   isAbortFailure,
-  isTokenCount,
+  isMintedSpanId,
+  providerCallSpanId,
   randomId,
   SPAN_EVENTS,
-  PROVIDER_CALL_EVENTS,
   PROVIDER_FALLBACK_EVENTS,
   readModelFallbackNotice,
   TOOL_BODY_EVENTS,
@@ -24,6 +24,7 @@ import type {
   IContextWindowState,
   IModelFallbackNotice,
   ITokenUsage,
+  TProviderCallObservation,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 import type {
@@ -32,11 +33,13 @@ import type {
   IEventService,
   TEventListener,
 } from '@robota-sdk/agent-core';
-import type { IUsageSource, ISpanEntry } from '@robota-sdk/agent-interface/analytics';
-import type { IProviderCallTraceObservation } from '@robota-sdk/agent-session';
+import type {
+  IProviderCallTraceEntry,
+  IUsageSource,
+  ISpanEntry,
+} from '@robota-sdk/agent-interface/analytics';
 import type { ILivePromptQueueSummary } from '@robota-sdk/agent-interface/analytics';
 import { LiveQueueSummary } from './interactive-session-queue-summary.js';
-import { providerUsageCost } from './interactive-session-usage-observation.js';
 
 export { createUsageObservationEntry } from './interactive-session-usage-observation.js';
 
@@ -78,10 +81,10 @@ export function buildResult(
   contextState: IContextWindowState,
   promptFileReferences?: readonly IPromptFileReferenceRecord[],
   modelId?: string,
-  providerCalls: readonly IProviderCallTraceObservation[] = [],
+  providerCalls: readonly TProviderCallObservation[] = [],
 ): IExecutionResult {
   const toolSummaries = extractToolSummaries(sessionHistory, historyBefore);
-  const usage = extractTurnUsage(sessionHistory, historyBefore, contextState, providerCalls);
+  const usage = extractTurnUsage(contextState, providerCalls);
   return {
     response,
     history: interactiveHistory,
@@ -104,7 +107,7 @@ export function buildInterruptedResult(
   historyBefore: number,
   contextState: IContextWindowState,
   modelId?: string,
-  providerCalls: readonly IProviderCallTraceObservation[] = [],
+  providerCalls: readonly TProviderCallObservation[] = [],
 ): IExecutionResult {
   const toolSummaries = extractToolSummaries(sessionHistory, historyBefore);
   const parts: string[] = [];
@@ -112,7 +115,7 @@ export function buildInterruptedResult(
     const msg = sessionHistory[i];
     if (msg?.role === 'assistant' && msg.content) parts.push(msg.content);
   }
-  const usage = extractTurnUsage(sessionHistory, historyBefore, contextState, providerCalls);
+  const usage = extractTurnUsage(contextState, providerCalls);
   return {
     response: parts.join('\n\n'),
     interrupted: true,
@@ -180,28 +183,20 @@ export function createSpanEntry(event: ISpanCompletionEventData): IHistoryEntry<
   };
 }
 
-/**
- * A provider-call observation as read off the bus, before live-projection validation.
- * `providerRequestId` is a raw event value — the live projection (`projectProvider`) validates it
- * before export, the same way `IToolBodyTraceObservation.toolCallId` stays raw here.
- */
-export type TRawProviderCallTraceObservation = Omit<IProviderCallTraceObservation, 'providerRequestId'> & {
-  readonly providerRequestId?: unknown;
-};
-
 /** A live span collector: buffers span entries seen on the bus until disposed. */
 export interface ISpanCollector {
   readonly queueSummary: ILivePromptQueueSummary | undefined;
   /** The span entries observed since subscription, in emit order. */
   readonly entries: IHistoryEntry<ISpanEntry>[];
-  readonly providerCalls: IProviderCallTraceObservation[];
+  /** The provider calls the session reported during the turn, in the order they arrived. */
+  readonly providerCalls: TProviderCallObservation[];
   readonly toolBodies: IToolBodyTraceObservation[];
   readonly completions: (
-    | { readonly kind: 'provider'; readonly observation: TRawProviderCallTraceObservation }
+    | { readonly kind: 'provider'; readonly observation: TProviderCallObservation }
     | { readonly kind: 'tool'; readonly observation: IToolBodyTraceObservation }
     | { readonly kind: 'permission'; readonly observation: IToolPermissionDecisionObservation }
   )[];
-  readonly omittedCompletions: { provider: number; tool: number; permission: number };
+  readonly omittedCompletions: { tool: number; permission: number };
   /** Unsubscribe from the bus (idempotent). */
   dispose(): void;
 }
@@ -244,6 +239,10 @@ export interface ISpanCollectorOptions {
   readonly onToolCallObserved?: (toolCallId: string, phase: TToolCallObservedPhase) => void;
   /** Called when a request of this turn moved to another model. */
   readonly onProviderFallback?: (notice: IModelFallbackNotice) => void;
+  /** Subscribe to the provider calls the session reports; the returned function unsubscribes. */
+  readonly observeProviderCalls?: (
+    listener: (observation: TProviderCallObservation) => void,
+  ) => () => void;
 }
 
 function observeToolCall(
@@ -265,10 +264,10 @@ export function collectSpanEntries(
   options: ISpanCollectorOptions = {},
 ): ISpanCollector {
   const entries: IHistoryEntry<ISpanEntry>[] = [];
-  const providerCalls: IProviderCallTraceObservation[] = [];
+  const providerCalls: TProviderCallObservation[] = [];
   const toolBodies: IToolBodyTraceObservation[] = [];
   const completions: ISpanCollector['completions'] = [];
-  const omittedCompletions = { provider: 0, tool: 0, permission: 0 };
+  const omittedCompletions = { tool: 0, permission: 0 };
   const queue = new LiveQueueSummary();
   const listener: TEventListener = (eventType, data) => {
     if (eventType === `tool.${TOOL_QUEUE_EVENTS.COMPLETED}`) {
@@ -321,63 +320,14 @@ export function collectSpanEntries(
       }
       return;
     }
-    if (eventType === PROVIDER_CALL_EVENTS.COMPLETED) {
-      if (
-        typeof data['round'] === 'number' &&
-        Number.isSafeInteger(data['round']) &&
-        data['round'] > 0 &&
-        typeof data['startedAt'] === 'string' &&
-        typeof data['endedAt'] === 'string' &&
-        (data['outcome'] === 'success' ||
-          data['outcome'] === 'failure' ||
-          data['outcome'] === 'interrupted')
-      ) {
-        const estimatedCostUsd = data['estimatedCostUsd'];
-        const observation: TRawProviderCallTraceObservation = {
-          round: data['round'],
-          startedAt: data['startedAt'],
-          endedAt: data['endedAt'],
-          outcome: data['outcome'],
-          ...(typeof data['callId'] === 'string' && { callId: data['callId'] }),
-          ...((data['disposition'] === 'invoked' || data['disposition'] === 'cache-hit' || data['disposition'] === 'preflight-refused') &&
-            { disposition: data['disposition'] }),
-          ...(typeof data['providerId'] === 'string' && { providerId: data['providerId'] }),
-          ...(typeof data['modelId'] === 'string' && { modelId: data['modelId'] }),
-          ...((data['usageProvenance'] === 'complete' || data['usageProvenance'] === 'partial' || data['usageProvenance'] === 'absent') &&
-            { usageProvenance: data['usageProvenance'] }),
-          ...(typeof data['promptTokens'] === 'number' && typeof data['completionTokens'] === 'number' && typeof data['totalTokens'] === 'number' && {
-            promptTokens: data['promptTokens'],
-            completionTokens: data['completionTokens'],
-            totalTokens: data['totalTokens'],
-            ...forwardedCacheCounts(data, data['promptTokens']),
-            ...(data['disposition'] === 'invoked' &&
-              (data['billedCostUsd'] === null ||
-                (typeof data['billedCostUsd'] === 'number' &&
-                  Number.isFinite(data['billedCostUsd']) && data['billedCostUsd'] >= 0)) &&
-              { billedCostUsd: data['billedCostUsd'] }),
-            ...(data['disposition'] === 'invoked' && estimatedCostUsd !== undefined && {
-              estimatedCostUsd:
-                typeof estimatedCostUsd === 'number' && Number.isFinite(estimatedCostUsd) && estimatedCostUsd >= 0
-                  ? estimatedCostUsd
-                  : null,
-            }),
-          }),
-          ...(data['providerRequestId'] !== undefined && { providerRequestId: data['providerRequestId'] }),
-        };
-        // `providerCalls` feeds usage/cost extraction only, which never reads providerRequestId — kept
-        // strictly typed rather than widened for a field it does not use.
-        const { providerRequestId: _providerRequestId, ...usageObservation } = observation;
-        providerCalls.push(usageObservation);
-        completions.push({ kind: 'provider', observation });
-      } else {
-        omittedCompletions.provider += 1;
-      }
-      return;
-    }
     if (eventType !== SPAN_EVENTS.COMPLETED) return;
     entries.push(createSpanEntry(data as ISpanCompletionEventData));
   };
   eventService.subscribe(listener);
+  const unobserveProviderCalls = options.observeProviderCalls?.((observation) => {
+    providerCalls.push(observation);
+    completions.push({ kind: 'provider', observation });
+  });
   return {
     get queueSummary() { return queue.finish(); },
     entries,
@@ -385,67 +335,35 @@ export function collectSpanEntries(
     toolBodies,
     completions,
     omittedCompletions,
-    dispose: () => eventService.unsubscribe(listener),
+    dispose: () => {
+      eventService.unsubscribe(listener);
+      unobserveProviderCalls?.();
+    },
   };
 }
 
 /**
- * Cache reads and writes are subsets of the prompt: each is forwarded only when both are safe
- * counts that together fit in the prompt, and otherwise neither is.
+ * The turn's usage as its provider calls reported it: tokens and cost fold from the observations,
+ * keyed by call ID. The turn is `exact` when every counted call had complete usage. Its cost is
+ * stated only when no call is unpriced, since a total that left a call out would understate spend.
  */
-function forwardedCacheCounts(
-  data: Record<string, unknown>,
-  promptTokens: number,
-): { cacheReadTokens?: number; cacheWriteTokens?: number } {
-  const read = data['cacheReadTokens'];
-  const write = data['cacheWriteTokens'];
-  if ((read !== undefined && !isTokenCount(read)) || (write !== undefined && !isTokenCount(write))) return {};
-  if ((read ?? 0) + (write ?? 0) > promptTokens) return {};
-  return {
-    ...(read !== undefined && { cacheReadTokens: read }),
-    ...(write !== undefined && { cacheWriteTokens: write }),
-  };
-}
-
 function extractTurnUsage(
-  sessionHistory: TUniversalMessage[],
-  historyBefore: number,
   contextState: IContextWindowState,
-  providerCalls: readonly IProviderCallTraceObservation[] = [],
+  providerCalls: readonly TProviderCallObservation[],
 ): IUsageSnapshot | undefined {
-  const turnMessages = sessionHistory.slice(historyBefore);
-  let promptTokens = 0;
-  let completionTokens = 0;
-  let foundUsage = false;
-  const seenUsageFragments = new Set<string>();
-
-  for (const message of turnMessages) {
-    if (message.role !== 'assistant') continue;
-    const observationId = message.metadata?.['usageObservationId'];
-    const round = message.metadata?.['round'];
-    const usageKey = typeof observationId === 'string'
-      ? `${observationId}:${Number.isSafeInteger(round) ? round : 'legacy'}`
-      : message.id;
-    if (seenUsageFragments.has(usageKey)) continue;
-    const usage = collectAssistantUsageMetadata(message);
-    if (!usage) continue;
-    seenUsageFragments.add(usageKey);
-    foundUsage = true;
-    promptTokens += usage.inputTokens;
-    completionTokens += usage.outputTokens;
-  }
-
-  if (!foundUsage) return undefined;
-
-  const verified = estimateVerifiedCallCost(providerCalls, promptTokens, completionTokens);
-  const costUsd = verified.costUsd;
-
+  const totals = foldCalls(providerCalls);
+  if (totals.calls === totals.usageUnknown) return undefined;
+  const { cost } = totals;
+  const costUsd =
+    cost.status !== 'unknown' && cost.unpriced === undefined
+      ? cost.amountMicroUsd / 1_000_000
+      : undefined;
   return {
-    kind: verified.tokensMatch ? 'exact' : 'estimated',
+    kind: totals.usageUnknown === 0 ? 'exact' : 'estimated',
     scope: 'turn',
-    promptTokens,
-    completionTokens,
-    totalTokens: promptTokens + completionTokens,
+    promptTokens: totals.promptTokens,
+    completionTokens: totals.completionTokens,
+    totalTokens: totals.totalTokens,
     contextUsedTokens: contextState.usedTokens,
     contextMaxTokens: contextState.maxTokens,
     contextUsedPercentage: contextState.usedPercentage,
@@ -454,52 +372,54 @@ function extractTurnUsage(
   };
 }
 
-function estimateVerifiedCallCost(
-  calls: readonly IProviderCallTraceObservation[],
-  promptTokens: number,
-  completionTokens: number,
-): { tokensMatch: boolean; costUsd?: number } {
-  const seen = new Map<string, IProviderCallTraceObservation>();
-  let input = 0;
-  let output = 0;
-  let cost = 0;
-  let priced = true;
-  let invoked = 0;
-  for (const call of calls) {
-    if (call.disposition !== 'invoked') continue;
-    if (!call.callId) return { tokensMatch: false };
-    const duplicate = seen.get(call.callId);
-    if (duplicate) {
-      if (JSON.stringify(duplicate) !== JSON.stringify(call)) return { tokensMatch: false };
-      continue;
-    }
-    seen.set(call.callId, call);
-    invoked += 1;
-    if (
-      call.usageProvenance !== 'complete' ||
-      !isTokenCount(call.promptTokens) ||
-      !isTokenCount(call.completionTokens) ||
-      call.totalTokens !== (call.promptTokens ?? 0) + (call.completionTokens ?? 0)
-    ) return { tokensMatch: false };
-    input += call.promptTokens!;
-    output += call.completionTokens!;
-    const callCost = providerCallCost(call);
-    if (callCost === undefined) priced = false;
-    else cost += callCost;
-  }
-  const tokensMatch = invoked > 0 && input === promptTokens && output === completionTokens;
-  return { tokensMatch, ...(tokensMatch && priced && Number.isFinite(cost) && { costUsd: cost }) };
-}
-
-export function providerCallCost(
-  call: Omit<IProviderCallTraceObservation, 'providerRequestId'>,
-): number | undefined {
-  if (
-    call.disposition !== 'invoked' || call.usageProvenance !== 'complete' ||
-    call.promptTokens === undefined || call.completionTokens === undefined ||
-    call.totalTokens !== call.promptTokens + call.completionTokens
-  ) return undefined;
-  return providerUsageCost(call.modelId, call.promptTokens, call.completionTokens, call);
+/**
+ * The flat history entry for a timed provider call under the turn's prompt root, or undefined when
+ * the call has no span of its own: a side call has no round, a managed request no interval, and a
+ * call ID that does not yield a minted span ID has no span a provider could have been told about.
+ * The request ID is live-projection only and is not part of the persisted entry.
+ */
+export function toProviderCallTraceEntry(
+  call: TProviderCallObservation,
+  root: { readonly traceId: string; readonly spanId: string },
+): { readonly data: IProviderCallTraceEntry; readonly requestId?: string } | undefined {
+  if (call.kind !== 'call' || call.source.kind === 'side') return undefined;
+  const spanId = providerCallSpanId(call.callId);
+  if (!isMintedSpanId(spanId)) return undefined;
+  const invoked = call.disposition === 'invoked' ? call : undefined;
+  const { usage, cost } = invoked ?? {};
+  const complete = usage?.provenance === 'complete' ? usage : undefined;
+  const cacheRead = complete?.cacheReadTokens;
+  const cacheWrite = complete?.cacheWriteTokens;
+  return {
+    data: {
+      traceId: root.traceId,
+      parentSpanId: root.spanId,
+      spanId,
+      startedAt: call.startedAt,
+      endedAt: call.endedAt,
+      outcome: call.outcome,
+      round: call.source.round,
+      callId: call.callId,
+      disposition: call.disposition,
+      ...(invoked && { providerId: invoked.providerId }),
+      ...(invoked?.modelId !== undefined && { modelId: invoked.modelId }),
+      ...(usage && { usageProvenance: usage.provenance }),
+      ...(complete && {
+        promptTokens: complete.promptTokens,
+        completionTokens: complete.completionTokens,
+        totalTokens: complete.totalTokens,
+        ...(cost?.status === 'billed'
+          ? { billedCostUsd: cost.amountMicroUsd / 1_000_000, estimatedCostUsd: null }
+          : {
+              estimatedCostUsd:
+                cost?.status === 'estimated' ? cost.amountMicroUsd / 1_000_000 : null,
+            }),
+        ...(cacheRead !== undefined && { cacheReadTokens: cacheRead }),
+        ...(cacheWrite !== undefined && { cacheWriteTokens: cacheWrite }),
+      }),
+    },
+    ...(invoked?.requestId !== undefined && { requestId: invoked.requestId }),
+  };
 }
 
 /** No-op terminal implementation used during async initialization. */

@@ -97,7 +97,22 @@ function createContext(
 }
 
 describe('executeRun real-time context updates', () => {
-  it('forwards only content-free provider completion fields to the session event owner', async () => {
+  const settled = {
+    kind: 'call',
+    callId: 'call_1',
+    executionId: 'execution-1',
+    source: { kind: 'round', round: 2 },
+    startedAt: '2026-09-24T00:00:59.100Z',
+    endedAt: '2026-09-24T00:00:59.900Z',
+    outcome: 'failure',
+    disposition: 'invoked',
+    providerId: 'openai',
+    modelId: 'gpt-4o',
+    usage: { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+    cost: { status: 'unknown', reason: 'not-reported' },
+  };
+
+  it('hands the host only the rebuilt observation, with a call ID that is not a UUID', async () => {
     const { agent, run } = createFakeConversationAgent(0);
     run.mockImplementation(
       async (
@@ -105,18 +120,7 @@ describe('executeRun real-time context updates', () => {
         options?: { onExecutionEvent?: (event: string, data: Record<string, unknown>) => void },
       ) => {
         options?.onExecutionEvent?.('provider_call_completed', {
-          round: 2,
-          startedAt: '2026-09-24T00:00:59.100Z',
-          endedAt: '2026-09-24T00:00:59.900Z',
-          outcome: 'failure',
-          callId: '123e4567-e89b-42d3-a456-426614174000',
-          disposition: 'invoked',
-          providerId: 'openai',
-          modelId: 'gpt-4o',
-          usageProvenance: 'complete',
-          promptTokens: 100,
-          completionTokens: 50,
-          totalTokens: 150,
+          ...settled,
           messages: ['private prompt'],
           response: 'private response',
         });
@@ -124,132 +128,38 @@ describe('executeRun real-time context updates', () => {
       },
     );
     const ctx = createContext(agent, () => {});
-    const emit = vi.fn();
-    ctx.emitProviderCallCompleted = emit;
+    const onProviderCall = vi.fn();
+    ctx.onProviderCall = onProviderCall;
 
     await executeRun('hello', undefined, ctx, new AbortController().signal);
 
-    expect(emit).toHaveBeenCalledExactlyOnceWith({
-      round: 2,
-      startedAt: '2026-09-24T00:00:59.100Z',
-      endedAt: '2026-09-24T00:00:59.900Z',
-      outcome: 'failure',
-      callId: '123e4567-e89b-42d3-a456-426614174000',
-      disposition: 'invoked',
-      providerId: 'openai',
-      modelId: 'gpt-4o',
-      usageProvenance: 'complete',
-      promptTokens: 100,
-      completionTokens: 50,
-      totalTokens: 150,
+    expect(onProviderCall).toHaveBeenCalledExactlyOnceWith(settled);
+  });
+
+  it('hands the host nothing for a malformed observation, and a throwing host does not fail the run', async () => {
+    const { agent, run } = createFakeConversationAgent(0);
+    run.mockImplementation(
+      async (
+        _message: string,
+        options?: { onExecutionEvent?: (event: string, data: Record<string, unknown>) => void },
+      ) => {
+        options?.onExecutionEvent?.('provider_call_completed', {
+          ...settled,
+          cost: { status: 'billed', amountMicroUsd: 1.5 },
+        });
+        options?.onExecutionEvent?.('provider_call_completed', settled);
+        return 'done';
+      },
+    );
+    const ctx = createContext(agent, () => {});
+    const onProviderCall = vi.fn(() => {
+      throw new Error('host failed');
     });
-  });
+    ctx.onProviderCall = onProviderCall;
 
-  it('forwards cache read and write counts that fit in the prompt, and neither when they do not', async () => {
-    const { agent, run } = createFakeConversationAgent(0);
-    const completion = {
-      round: 1,
-      startedAt: '2026-09-24T00:00:59.100Z',
-      endedAt: '2026-09-24T00:00:59.900Z',
-      outcome: 'success',
-      usageProvenance: 'complete',
-      promptTokens: 100,
-      completionTokens: 50,
-      totalTokens: 150,
-    };
-    const variants: Array<Record<string, unknown>> = [
-      { cacheReadTokens: 60, cacheWriteTokens: 40 },
-      { cacheReadTokens: 60, cacheWriteTokens: 41 },
-      { cacheReadTokens: -1 },
-      { cacheWriteTokens: 1.5 },
-      { cacheReadTokens: 30 },
-    ];
-    run.mockImplementation(
-      async (
-        _message: string,
-        options?: { onExecutionEvent?: (event: string, data: Record<string, unknown>) => void },
-      ) => {
-        for (const variant of variants) {
-          options?.onExecutionEvent?.('provider_call_completed', { ...completion, ...variant });
-        }
-        options?.onExecutionEvent?.('provider_call_completed', {
-          ...completion,
-          usageProvenance: 'partial',
-          cacheReadTokens: 10,
-        });
-        return 'done';
-      },
-    );
-    const ctx = createContext(agent, () => {});
-    const emit = vi.fn();
-    ctx.emitProviderCallCompleted = emit;
+    await expect(executeRun('hello', undefined, ctx, new AbortController().signal)).resolves.not.toThrow();
 
-    await executeRun('hello', undefined, ctx, new AbortController().signal);
-
-    const forwarded = emit.mock.calls.map(([observation]) => ({
-      read: observation.cacheReadTokens,
-      write: observation.cacheWriteTokens,
-    }));
-    expect(forwarded).toEqual([
-      { read: 60, write: 40 },
-      { read: undefined, write: undefined },
-      { read: undefined, write: undefined },
-      { read: undefined, write: undefined },
-      { read: 30, write: undefined },
-      { read: undefined, write: undefined },
-    ]);
-  });
-
-  it('forwards providerRequestId only for an invoked call, never a non-string value', async () => {
-    const { agent, run } = createFakeConversationAgent(0);
-    run.mockImplementation(
-      async (
-        _message: string,
-        options?: { onExecutionEvent?: (event: string, data: Record<string, unknown>) => void },
-      ) => {
-        options?.onExecutionEvent?.('provider_call_completed', {
-          round: 1,
-          startedAt: '2026-09-24T00:00:59.100Z',
-          endedAt: '2026-09-24T00:00:59.900Z',
-          outcome: 'success',
-          disposition: 'invoked',
-          providerRequestId: 'req_abc123',
-        });
-        options?.onExecutionEvent?.('provider_call_completed', {
-          round: 2,
-          startedAt: '2026-09-24T00:00:59.100Z',
-          endedAt: '2026-09-24T00:00:59.900Z',
-          outcome: 'success',
-          disposition: 'cache-hit',
-          providerRequestId: 'req_should_not_forward',
-        });
-        options?.onExecutionEvent?.('provider_call_completed', {
-          round: 3,
-          startedAt: '2026-09-24T00:00:59.100Z',
-          endedAt: '2026-09-24T00:00:59.900Z',
-          outcome: 'success',
-          disposition: 'invoked',
-          providerRequestId: 42,
-        });
-        return 'done';
-      },
-    );
-    const ctx = createContext(agent, () => {});
-    const emit = vi.fn();
-    ctx.emitProviderCallCompleted = emit;
-
-    await executeRun('hello', undefined, ctx, new AbortController().signal);
-
-    expect(emit).toHaveBeenCalledTimes(3);
-    expect(emit).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      round: 1, providerRequestId: 'req_abc123',
-    }));
-    expect(emit).toHaveBeenNthCalledWith(2, expect.not.objectContaining({
-      providerRequestId: expect.anything(),
-    }));
-    expect(emit).toHaveBeenNthCalledWith(3, expect.not.objectContaining({
-      providerRequestId: expect.anything(),
-    }));
+    expect(onProviderCall).toHaveBeenCalledExactlyOnceWith(settled);
   });
 
   it('emits a context update per round, not only at start and end', async () => {
