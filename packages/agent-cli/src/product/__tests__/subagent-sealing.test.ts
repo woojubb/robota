@@ -44,6 +44,7 @@ import {
 
 import type { IArtifactSealer } from '@robota-sdk/agent-core';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
+import { workerDefinitions } from '../../__tests__/helpers/worker-definitions.js';
 
 const keyringFiles = vi.hoisted(() => ({ opened: 0 }));
 vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => {
@@ -120,7 +121,7 @@ describe('a product subagent worker binds its parent’s grant', () => {
   it('and every store it opens then seals to the parent’s key, with no keyring file opened', async () => {
     const { holder, sealer } = await parent();
     const runtime = createTestProductRuntime();
-    const composition = createProductSubagentComposition(runtime);
+    const composition = createProductSubagentComposition(runtime, workerDefinitions());
     const before = keyringFiles.opened;
 
     const sealing = composition.bindWriteGrant?.(sealer.writeGrant());
@@ -145,7 +146,7 @@ describe('a product subagent worker binds its parent’s grant', () => {
 
   it('is plain while no grant is bound, as a worker whose parent keeps its logs plain', () => {
     const runtime = createTestProductRuntime();
-    createProductSubagentComposition(runtime);
+    createProductSubagentComposition(runtime, workerDefinitions());
 
     expect(resolveProductSessionSealing(runtime)).toBe('plain');
   });
@@ -153,9 +154,10 @@ describe('a product subagent worker binds its parent’s grant', () => {
   it('writes a subagent log the parent reads once unlocked, and a locked page until then', async () => {
     const { holder, sealer } = await parent();
     const logsDir = directory('worker-logs-');
-    const sealing = createProductSubagentComposition(createTestProductRuntime()).bindWriteGrant?.(
-      sealer.writeGrant(),
-    );
+    const sealing = createProductSubagentComposition(
+      createTestProductRuntime(),
+      workerDefinitions(),
+    ).bindWriteGrant?.(sealer.writeGrant());
     const logger = createSubagentLogger('session_parent', 'agent_1', logsDir, {
       sealing: sealing ?? 'plain',
     });
@@ -180,7 +182,10 @@ describe('a product subagent worker binds its parent’s grant', () => {
     swapped.unlocked.lock();
     const { holder, sealer } = await parent(swapped.keyring);
     const logsDir = directory('worker-rotate-logs-');
-    const composition = createProductSubagentComposition(createTestProductRuntime());
+    const composition = createProductSubagentComposition(
+      createTestProductRuntime(),
+      workerDefinitions(),
+    );
     // Before the parent's first unlock, its grant names the key the file holds: here a swapped one.
     const sealing = composition.bindWriteGrant?.(sealer.writeGrant()) ?? 'plain';
     // The parent tells its running children through the runner; the child binds the newer grant.
@@ -253,7 +258,7 @@ describe('a product subagent worker’s fork record', () => {
     parentStore.save(record('sess_fork'), { handoff: true, provenance: 'owner' });
     const lease = parentStore.lend('sess_fork');
     const token = parentStore.exportHeld?.('sess_fork') as string;
-    const composition = createProductSubagentComposition(runtime);
+    const composition = createProductSubagentComposition(runtime, workerDefinitions());
     composition.bindWriteGrant?.(sealer.writeGrant());
     const child = await composition.openSessionStore?.({ cwd: directory('worker-cwd-') });
     child?.importHeld?.('sess_fork', token);
@@ -288,7 +293,7 @@ describe('a product subagent worker marks its presence when it binds its parent�
   it('before it builds anything, naming itself a subagent', async () => {
     const { sealer } = await parent();
     const runtime = createTestProductRuntime();
-    const composition = createProductSubagentComposition(runtime);
+    const composition = createProductSubagentComposition(runtime, workerDefinitions());
     expect(presence(runtime)).toEqual([]);
 
     composition.bindWriteGrant?.(sealer.writeGrant());
@@ -310,7 +315,7 @@ describe('a product subagent worker marks its presence when it binds its parent�
         ? {}
         : { startTime: readProcessStartTime(process.ppid) as string }),
     });
-    const composition = createProductSubagentComposition(runtime);
+    const composition = createProductSubagentComposition(runtime, workerDefinitions());
 
     expect(() => composition.bindWriteGrant?.(sealer.writeGrant())).toThrow(
       ProductMigrationRunningError,
@@ -367,7 +372,7 @@ describe('the product runner gets its sealing and its key watch from the one dec
   it('in a worker, hands a nested runner its parent’s sealing with a watch that hears each newer grant', async () => {
     const { sealer } = await parent();
     const runtime = createTestProductRuntime();
-    const composition = createProductSubagentComposition(runtime);
+    const composition = createProductSubagentComposition(runtime, workerDefinitions());
     expect(resolveProductRunnerSealing(runtime)).toEqual({ logSealing: 'plain' });
 
     composition.bindWriteGrant?.(sealer.writeGrant());

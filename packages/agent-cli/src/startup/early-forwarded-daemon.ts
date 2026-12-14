@@ -5,7 +5,6 @@ import { productConfigEntries } from '@robota-sdk/product-config';
 
 import { childProductEnvironment } from '../product/child-environment.js';
 import { NATIVE_FIXTURE_ENVIRONMENT } from '../product/command-environment.js';
-import { productProviderDefinitions } from '../product/provider-definitions.js';
 import { createProductUserSettingsSources } from '../product/user-settings.js';
 import { productSecureMode } from '../product/session-sealing.js';
 import { launchForwardedRuntime } from '../session-inventory/supervised-session-launch.js';
@@ -15,6 +14,7 @@ import { resolveInitialCliWorkspaceProjectAccess } from './workspace-project-com
 import { formatHeadlessWorkspaceTrustError, requiresHeadlessWorkspaceTrust } from './workspace-trust-admission.js';
 import { MAX_REPORTED_CREDENTIAL_NAMES } from './forwarded-environment.js';
 
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
 type TForwardedStart =
@@ -64,9 +64,8 @@ async function admittedSources(runtime: ICliRuntimeContext, cwd: string, restric
 }
 
 /** Match the startup provider; other saved profiles are not granted to this runtime. */
-function selectedProviderReferences(sources: readonly TSettingsSource[], environment: NodeJS.ProcessEnv): readonly string[] {
+function selectedProviderReferences(sources: readonly TSettingsSource[], environment: NodeJS.ProcessEnv, definitions: readonly TProviderDefinition[]): readonly string[] {
   const settings = readMergedProviderSettings(sources);
-  const definitions = productProviderDefinitions();
   let primary;
   try {
     primary = readProviderSettings(sources, { providerDefinitions: definitions, env: environment });
@@ -104,9 +103,8 @@ function selectedProviderReferences(sources: readonly TSettingsSource[], environ
 }
 
 /** References in admitted provider profiles; this reports names, never credentials. */
-function configuredCredentialReferences(sources: readonly TSettingsSource[]): readonly string[] {
+function configuredCredentialReferences(sources: readonly TSettingsSource[], definitions: readonly TProviderDefinition[]): readonly string[] {
   const settings = readMergedProviderSettings(sources);
-  const definitions = productProviderDefinitions();
   const excluded = new Set([...TRANSPORT_ENVIRONMENT, ...definitions.flatMap((definition) => definition.destinationEnvironment ?? [])].map((name) => name.toUpperCase()));
   const names = new Set<string>();
   const collect = (type: string | undefined, key: string | undefined, hostKey: unknown): void => {
@@ -122,10 +120,10 @@ function configuredCredentialReferences(sources: readonly TSettingsSource[]): re
   return [...names].sort();
 }
 
-function environmentFromSources(runtime: ICliRuntimeContext, sources: readonly TSettingsSource[]): NodeJS.ProcessEnv {
+function environmentFromSources(runtime: ICliRuntimeContext, sources: readonly TSettingsSource[], definitions: readonly TProviderDefinition[]): NodeJS.ProcessEnv {
   const environment = childProductEnvironment(runtime);
   if (runtime.environment.PRODUCT_CONFIG_FILE !== undefined) environment.PRODUCT_CONFIG_FILE = runtime.environment.PRODUCT_CONFIG_FILE;
-  for (const name of selectedProviderReferences(sources, runtime.environment)) {
+  for (const name of selectedProviderReferences(sources, runtime.environment, definitions)) {
     const value = runtime.environment[name];
     if (value !== undefined) environment[name] = value;
   }
@@ -134,27 +132,30 @@ function environmentFromSources(runtime: ICliRuntimeContext, sources: readonly T
 }
 
 /** After forwarding, admit project settings and retain only their declared provider references. */
-export async function prepareForwardedEnvironment(runtime: ICliRuntimeContext, cwd: string, restricted: boolean): Promise<NodeJS.ProcessEnv> {
-  return environmentFromSources(runtime, await admittedSources(runtime, cwd, restricted));
+export async function prepareForwardedEnvironment(runtime: ICliRuntimeContext, definitions: readonly TProviderDefinition[], cwd: string, restricted: boolean): Promise<NodeJS.ProcessEnv> {
+  return environmentFromSources(runtime, await admittedSources(runtime, cwd, restricted), definitions);
 }
 
-async function prepareForwardedAdmission(runtime: ICliRuntimeContext, cwd: string, restricted: boolean) {
+async function prepareForwardedAdmission(runtime: ICliRuntimeContext, definitions: readonly TProviderDefinition[], cwd: string, restricted: boolean) {
   const sources = await admittedSources(runtime, cwd, restricted);
-  const environment = environmentFromSources(runtime, sources);
-  const availableCredentialNames = configuredCredentialReferences(sources)
+  const environment = environmentFromSources(runtime, sources, definitions);
+  const availableCredentialNames = configuredCredentialReferences(sources, definitions)
     .filter((name) => environment[name] === undefined && Boolean(runtime.environment[name]?.trim()))
     .slice(0, MAX_REPORTED_CREDENTIAL_NAMES);
   return { environment, availableCredentialNames };
 }
 
 /** Recheck workspace authority and the allowed names before installing an IPC environment. */
-export async function validateForwardedEnvironment(runtime: ICliRuntimeContext, cwd: string, restricted: boolean, forwarded: Readonly<Record<string, string>>, availableCredentialNames: readonly string[] = []): Promise<void> {
+export async function validateForwardedEnvironment(runtime: ICliRuntimeContext, definitions: readonly TProviderDefinition[], cwd: string, restricted: boolean, forwarded: Readonly<Record<string, string>>, availableCredentialNames: readonly string[] = []): Promise<void> {
   const sources = await admittedSources(runtime, cwd, restricted);
-  const configured = new Set(configuredCredentialReferences(sources));
+  const configured = new Set(configuredCredentialReferences(sources, definitions));
   if (availableCredentialNames.some((name) => !configured.has(name) || Object.hasOwn(forwarded, name))) {
     throw new Error('The forwarded credential availability report was not admitted.');
   }
-  const names = new Set(selectedProviderReferences(sources, { ...runtime.environment, ...forwarded }));
+  const names = new Set([
+    ...selectedProviderReferences(sources, { ...runtime.environment, ...forwarded }, definitions),
+    ...(runtime.forwardedEnvironment ?? []),
+  ]);
   const baseline: NodeJS.ProcessEnv = { ...childProductEnvironment(runtime), ...(runtime.environment.PRODUCT_CONFIG_FILE === undefined ? {} : { PRODUCT_CONFIG_FILE: runtime.environment.PRODUCT_CONFIG_FILE }) };
   const protectedNames = new Set([
     'PATH', 'HOME', 'USERPROFILE', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'SHELL', 'XDG_RUNTIME_DIR',
@@ -174,7 +175,7 @@ export async function validateForwardedEnvironment(runtime: ICliRuntimeContext, 
 }
 
 /** Forward an inherited spawner pair before trust inspection can start another process. */
-export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, argv: readonly string[]): Promise<boolean> {
+export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, definitions: readonly TProviderDefinition[], argv: readonly string[]): Promise<boolean> {
   const request = parseForwardedStart(argv);
   if (request.kind === 'other') return false;
   if (request.kind === 'invalid') {
@@ -201,7 +202,7 @@ export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, argv:
       productRuntime: runtime,
       env: { ...environment, ...(runtime.environment.PRODUCT_CONFIG_FILE === undefined ? {} : { PRODUCT_CONFIG_FILE: runtime.environment.PRODUCT_CONFIG_FILE }) },
       spawnerFd: request.fd,
-      prepareEnvironment: () => prepareForwardedAdmission(runtime, process.cwd(), request.restricted),
+      prepareEnvironment: () => prepareForwardedAdmission(runtime, definitions, process.cwd(), request.restricted),
       ...(request.restricted ? { restricted: true } : {}),
     });
     if (Object.entries(runtime.environment).some(([name, value]) => name.startsWith('PRODUCT_TELEMETRY_') &&

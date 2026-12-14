@@ -132,19 +132,38 @@ export function createProductProjectSessionStore(
  * user's session records whichever store holds the session, so nothing of a managed turn is written
  * under a project. The journal has no sealed format: where the process seals its conversations there
  * is no journal, and a managed turn is refused rather than written in plain text. A journal is
- * conversation-derived, so a run that persists no session gets none either (the caller passes it
- * only where the session store is kept).
+ * conversation-derived, so a run that persists no session gets none either.
  */
 export function createProductExecutionJournalStore(
   runtime: ICliRuntimeContext,
+  persistsSession: boolean,
 ): IExecutionJournalStore | undefined {
-  if (resolveProductSessionSealing(runtime) !== 'plain') return undefined;
+  const storage = productJournalStorage(runtime, persistsSession);
+  if (storage === undefined) return undefined;
   enterProductStores(runtime);
-  const sessions = runtime.layout.userPaths.sessions;
-  return new NodeExecutionJournalStore(sessions, {
+  return new NodeExecutionJournalStore(storage.sessions, {
     sealing: 'plain',
-    ownedRoot: dirname(sessions),
+    ownedRoot: dirname(storage.sessions),
   });
+}
+
+/** The user store a managed run keeps its journal and restart checkpoints in. */
+export interface IProductJournalStorage {
+  readonly userRoot: string;
+  readonly sessions: string;
+}
+
+/**
+ * Where a managed run's journal and restart checkpoint are kept, decided once for the journal store
+ * above and for every provider definition that restarts from it: absent unless the run persists its
+ * session and the process keeps conversations in plain form.
+ */
+export function productJournalStorage(
+  runtime: ICliRuntimeContext,
+  persistsSession: boolean,
+): IProductJournalStorage | undefined {
+  if (!persistsSession || resolveProductSessionSealing(runtime) !== 'plain') return undefined;
+  return { userRoot: runtime.layout.userRoot, sessions: runtime.layout.userPaths.sessions };
 }
 
 /** Where a migration sealed session records: the user's own store, or a trusted project's. */

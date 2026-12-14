@@ -2,23 +2,23 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import {
-  enableSecureConversations,
-  resolveSecureRuntime,
-} from '../../__tests__/helpers/secure-product-state.js';
+import { enableSecureConversations } from '../../__tests__/helpers/secure-product-state.js';
 import { registerLockedKeyHolder } from '../../startup/secure-runtime-composition.js';
 import { parseCliArgs } from '../../utils/cli-args.js';
 import { buildCommandSetup } from '../../startup/command-setup.js';
+import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { readCliProviderSettings } from '../../startup/provider-startup.js';
+import { nativeRuntimeProviderAdditions } from '../native-runtime-additions.js';
 import {
-  conversationProviderDefinitions,
   modelStepProviderDefinitions,
   productProviderDefinitions,
+  startProviderDefinitions,
 } from '../provider-definitions.js';
 import { createProductSubagentComposition } from '../subagent-composition.js';
 
@@ -66,16 +66,18 @@ const DEEPSEEK: IProviderDefinitionConfig = {
 };
 
 function definitionFor(
-  definitions: readonly IProviderDefinition[],
+  definitions: readonly TProviderDefinition[],
   type: string,
 ): IProviderDefinition {
-  const definition = definitions.find((candidate) => candidate.type === type);
+  const definition = modelStepProviderDefinitions(definitions).find(
+    (candidate) => candidate.type === type,
+  );
   if (definition === undefined) throw new Error(`no ${type} definition`);
   return definition;
 }
 
 function webSearchEnabled(
-  definitions: readonly IProviderDefinition[],
+  definitions: readonly TProviderDefinition[],
   config: IProviderDefinitionConfig,
 ): boolean | undefined {
   return definitionFor(definitions, config.name).createProvider(config).getCapabilities?.()
@@ -186,7 +188,7 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     const setup = buildCommandSetup(
       cwd,
       { noUpdateCheck: true } as unknown as IParsedCliArgs,
-      { productRuntime },
+      { productRuntime, providerAdditions: nativeRuntimeProviderAdditions },
       '0.0.0-test',
     );
     expect(setup.callerSuppliedProviderDefinitions).toBe(false);
@@ -195,11 +197,15 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       connectionMethods: ['api-key'],
       setupSteps: [{ key: 'model' }],
     });
+    // The worker rebuilds the same registry, so the same type resolves there too.
     expect(
-      createProductSubagentComposition(productRuntime).providerDefinitions.some(
-        ({ type }) => type === 'native-runtime',
-      ),
-    ).toBe(false);
+      createProductSubagentComposition(
+        productRuntime,
+        modelStepProviderDefinitions(
+          startProviderDefinitions({ providerAdditions: nativeRuntimeProviderAdditions }, productRuntime),
+        ),
+      ).providerDefinitions.some(({ type }) => type === 'native-runtime'),
+    ).toBe(true);
 
     const config = { name: 'native-runtime', model: 'fixture-model', apiKey: 'synthetic-key' };
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
@@ -251,7 +257,10 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     writeFileSync(override, JSON.stringify({ providers: { fixture: { type: 'openai' } } }));
     const nativeSource = createNodeHostSettingsSource('user', initial);
     const sources = [nativeSource, createNodeHostSettingsSource('user', override)];
-    const definitions = conversationProviderDefinitions(runtime.environment, sources);
+    const definitions = startProviderDefinitions(
+      { providerAdditions: nativeRuntimeProviderAdditions },
+      runtime,
+    );
 
     const config = readCliProviderSettings(runtime, sources, definitions);
     expect(config).toMatchObject({
@@ -297,16 +306,25 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     };
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     try {
-      const persistent = buildCommandSetup(workspace, parseCliArgs(argv), { productRuntime: plain }, 'fixture');
+      const persistent = buildCommandSetup(
+        workspace,
+        parseCliArgs(argv),
+        { productRuntime: plain, providerAdditions: nativeRuntimeProviderAdditions },
+        'fixture',
+      );
       expect(restartFrom(persistent.providerDefinitions)).toBe(true);
       const ephemeral = buildCommandSetup(
         workspace,
         parseCliArgs([...argv, '--no-session-persistence']),
-        { productRuntime: plain },
+        { productRuntime: plain, providerAdditions: nativeRuntimeProviderAdditions },
         'fixture',
       );
       expect(restartFrom(ephemeral.providerDefinitions)).toBeUndefined();
-      expect(restartFrom(conversationProviderDefinitions(plain.environment, []))).toBeUndefined();
+      expect(
+        restartFrom(
+          startProviderDefinitions({ providerAdditions: nativeRuntimeProviderAdditions }, plain),
+        ),
+      ).toBeUndefined();
     } finally {
       platform.mockRestore();
     }
@@ -320,13 +338,21 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       NATIVE_RUNTIME_ROOT: '/owner/runtime',
     });
     await enableSecureConversations(plain);
-    const sealed = resolveSecureRuntime(plain);
+    // The entry resolves its context with its additions before a key holder is registered on it.
+    const sealed = resolveCliRuntimeContext({
+      productConfig: plain.config,
+      environment: plain.environment,
+      providerAdditions: nativeRuntimeProviderAdditions,
+    });
     const argv = ['--disable-update-check', '-p', 'fixture prompt'];
     expect(registerLockedKeyHolder(sealed, ['node', 'cli', ...argv], undefined)).toBeDefined();
 
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     try {
-      const setup = buildCommandSetup(workspace, parseCliArgs(argv), { productRuntime: sealed }, 'fixture');
+      const setup = buildCommandSetup(workspace, parseCliArgs(argv),
+        { productRuntime: sealed, providerAdditions: nativeRuntimeProviderAdditions },
+        'fixture',
+      );
       const native = setup.providerDefinitions.find(({ type }) => type === 'native-runtime');
       expect(native).toBeDefined();
       expect(native?.createProvider({
@@ -340,9 +366,10 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     }
   });
 
-  it('refuses a saved native profile with setup guidance when its root was removed', () => {
+  it('resolves a saved profile of an added type through the one registry, and refuses an unknown type', () => {
     const productRuntime = createTestProductRuntime('test-product', {
-      HOME: join(cwd, 'missing-native-root'),
+      HOME: join(cwd, 'saved-native-profile'),
+      NATIVE_RUNTIME_ROOT: '/owner/runtime',
       NATIVE_TEST_TOKEN: 'synthetic-key',
     });
     const settingsPath = productRuntime.layout.userPaths.settings;
@@ -359,31 +386,84 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
         },
       }),
     );
+    const sources = [createNodeHostSettingsSource('user', settingsPath)];
+    const added = startProviderDefinitions(
+      { providerAdditions: nativeRuntimeProviderAdditions },
+      productRuntime,
+    );
+    expect(readCliProviderSettings(productRuntime, sources, added, 'saved')).toMatchObject({
+      name: 'native-runtime',
+    });
+    const unknown = readCliProviderSettings(
+      productRuntime,
+      sources,
+      startProviderDefinitions({}, productRuntime),
+      'saved',
+    );
+    expect(() => createProviderFromConfig(unknown, startProviderDefinitions({}, productRuntime))).toThrow(
+      /Unknown provider: native-runtime/,
+    );
+  });
+
+  it('offers a provider added by the entry to every site that lists providers', () => {
+    const added: TProviderDefinition = {
+      type: 'entry-added',
+      displayName: 'Entry added',
+      createProvider: () => {
+        throw new Error('not built here');
+      },
+    };
+    const productRuntime = createTestProductRuntime('test-product', { HOME: cwd });
+    const providerAdditions = { definitions: () => [added] };
+    const types = (definitions: readonly TProviderDefinition[]): readonly string[] =>
+      definitions.map(({ type }) => type);
+
     const setup = buildCommandSetup(
       cwd,
       { noUpdateCheck: true } as unknown as IParsedCliArgs,
-      { productRuntime },
+      { productRuntime, providerAdditions },
       '0.0.0-test',
     );
-    const config = readCliProviderSettings(
-      productRuntime,
-      setup.workspaceComposition.settingsSources,
-      setup.providerDefinitions,
-      'saved',
+    expect(types(setup.providerDefinitions)).toContain('entry-added');
+    // Additions do not make the set the caller's, so child processes still rebuild it.
+    expect(setup.callerSuppliedProviderDefinitions).toBe(false);
+    expect(types(startProviderDefinitions({ providerAdditions }, productRuntime))).toEqual(
+      types(setup.providerDefinitions),
     );
-    const native = setup.providerDefinitions.find(({ type }) => type === 'native-runtime');
-    expect(native).toBeDefined();
-    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
-    try {
-      expect(() => native?.createProvider(config)).toThrow('set NATIVE_RUNTIME_ROOT');
-    } finally {
-      platform.mockRestore();
-    }
+    expect(types(productProviderDefinitions([added])).at(-1)).toBe('entry-added');
+    // The worker composition is handed this same set.
+    expect(
+      createProductSubagentComposition(
+        productRuntime,
+        modelStepProviderDefinitions(startProviderDefinitions({ providerAdditions }, productRuntime)),
+      ).providerDefinitions.map(({ type }) => type),
+    ).toContain('entry-added');
+  });
+
+  it('gives the factory the session storage only for a plain, persisted run', () => {
+    const productRuntime = createTestProductRuntime('test-product', { HOME: cwd });
+    const seen: unknown[] = [];
+    const providerAdditions = {
+      definitions: (inputs: { sessionStorage?: unknown }) => {
+        seen.push(inputs.sessionStorage);
+        return [];
+      },
+    };
+    startProviderDefinitions({ providerAdditions }, productRuntime, true);
+    startProviderDefinitions({ providerAdditions }, productRuntime);
+    expect(seen).toEqual([
+      {
+        userRoot: productRuntime.layout.userRoot,
+        sessions: productRuntime.layout.userPaths.sessions,
+      },
+      undefined,
+    ]);
   });
 
   it('applies to the child-process subagent composition the same way', () => {
     const { providerDefinitions } = createProductSubagentComposition(
       createTestProductRuntime('test-product', { HOME: cwd }),
+      modelStepProviderDefinitions(productProviderDefinitions()),
     );
 
     expect(webSearchEnabled(providerDefinitions, ANTHROPIC)).toBe(true);

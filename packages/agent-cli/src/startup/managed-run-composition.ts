@@ -101,9 +101,10 @@ async function resolveHelperProvider(
 export async function composeManagedRun(
   input: IManagedRunCompositionInput,
 ): Promise<IManagedRunComposition> {
-  const executionJournals = input.noSessionPersistence
-    ? undefined
-    : createProductExecutionJournalStore(input.productRuntime);
+  const executionJournals = createProductExecutionJournalStore(
+    input.productRuntime,
+    !input.noSessionPersistence,
+  );
   const profile = input.safeMode ? undefined : input.userSettings[HELPER_PROVIDER_SETTING_KEY];
   const helper =
     isManagedRunProvider(input.provider) && typeof profile === 'string' && profile.trim() !== ''

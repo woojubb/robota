@@ -17,6 +17,7 @@ import {
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import type { TSubagentRunnerFactory } from '@robota-sdk/agent-framework';
+import { workerDefinitions } from '../../__tests__/helpers/worker-definitions.js';
 
 describe('the provider dimension of "can the child reproduce this?"', () => {
   /**
@@ -59,13 +60,14 @@ describe('the provider dimension of "can the child reproduce this?"', () => {
     // set too, and so would not fail on the defect this names.
     const composition = createProductSubagentComposition(
       createTestProductRuntime(),
-      (context) => createProductCapabilityPacks(context, createTestProductRuntime()),
       CALLER_DEFINITIONS,
+      (context) => createProductCapabilityPacks(context, createTestProductRuntime()),
     );
 
     expect(composition.providerDefinitions).toBe(CALLER_DEFINITIONS);
     expect(
-      createProductSubagentComposition(createTestProductRuntime()).providerDefinitions,
+      createProductSubagentComposition(createTestProductRuntime(), workerDefinitions())
+        .providerDefinitions,
     ).not.toBe(CALLER_DEFINITIONS);
   });
 });

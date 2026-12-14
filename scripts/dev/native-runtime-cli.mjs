@@ -9,6 +9,8 @@
 import { startCliEntry } from '../../packages/agent-cli/src/cli-entry.ts';
 import { keepInspectorClosedOnSignal } from '../../packages/agent-cli/src/process-hardening.ts';
 import { resolveCliRuntimeContext } from '../../packages/agent-cli/src/startup/product-bootstrap.ts';
+import { NATIVE_RUNTIME_ROOT_ENV } from '../../packages/agent-cli/src/product/native-runtime-additions.ts';
+import { NATIVE_RUNTIME_PROVIDER_TYPE } from '../../packages/agent-provider-native-runtime/src/provider-definition.ts';
 import { composeNativeCli } from '../../packages/agent-provider-native-runtime/src/cli-composition.ts';
 import {
   NATIVE_RUNTIME_LOOPBACK_ENDPOINT_ENV,
@@ -27,14 +29,17 @@ if ((endpoint === undefined) !== (credential === undefined))
 const loopbackFixture = endpoint !== undefined && credential !== undefined
   ? { endpoint, credential, credentialEnv: NATIVE_RUNTIME_LOOPBACK_TOKEN_ENV }
   : undefined;
-const productRuntime = resolveCliRuntimeContext({});
-const storage =
-  productRuntime.conversationMode === 'plain'
-    ? {
-        userRoot: productRuntime.layout.userRoot,
-        sessions: productRuntime.layout.userPaths.sessions,
-      }
-    : undefined;
-const { argv, providerDefinitions } = composeNativeCli(process.argv, process.env, storage, loopbackFixture);
+// This entry always offers the native runtime, bound to the root from the flag or the environment,
+// with the fixture and a stderr sink. The CLI adds it to its own provider set.
+const enteredArgv = [...process.argv];
+const { argv } = composeNativeCli(enteredArgv, process.env);
+const providerAdditions = {
+  definitions: ({ sessionStorage }) =>
+    composeNativeCli(enteredArgv, process.env, sessionStorage, loopbackFixture).providerDefinitions.filter(
+      ({ type }) => type === NATIVE_RUNTIME_PROVIDER_TYPE,
+    ),
+  childEnvironment: [NATIVE_RUNTIME_ROOT_ENV],
+};
+const productRuntime = resolveCliRuntimeContext({ providerAdditions });
 process.argv.splice(0, process.argv.length, ...argv);
-void startCliEntry({ providerDefinitions, productRuntime });
+void startCliEntry({ providerAdditions, productRuntime });

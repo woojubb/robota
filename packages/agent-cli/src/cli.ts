@@ -17,6 +17,10 @@ import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 import { isSubagentWorkerModeArgv, runSubagentWorkerMain } from '@robota-sdk/agent-subagent-runner';
 import { createProductSubagentComposition } from './product/subagent-composition.js';
+import {
+  modelStepProviderDefinitions,
+  startProviderDefinitions,
+} from './product/provider-definitions.js';
 import { optionArgv } from './utils/option-argv.js';
 import type { IStartCliOptions } from './startup/command-setup.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
@@ -37,7 +41,12 @@ export async function startCli(initialOptions: IStartCliOptions = {}): Promise<v
   // dispatch is here too: without it the child would start a second CLI instead of the subagent.
   if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
     assertLocalWorkerPosture(productRuntime.environment);
-    runSubagentWorkerMain(createProductSubagentComposition(productRuntime));
+    runSubagentWorkerMain(
+      createProductSubagentComposition(
+        productRuntime,
+        modelStepProviderDefinitions(startProviderDefinitions(options, productRuntime)),
+      ),
+    );
     // The worker ends the process itself when its task is done. Never settling keeps an embedder's
     // code after `await startCli()` (a `process.exit()`, say) from running in the worker child.
     return new Promise<never>(() => undefined);

@@ -25,7 +25,9 @@ import { resolveCliRuntimeContext } from '../product-bootstrap.js';
 import { routeProjectSetup, runProjectSetupWithoutStores } from '../project-setup-routing.js';
 import { buildCommandSetup, createProviderSetupHost } from '../command-setup.js';
 import { createStartupProviderInteraction } from '../../cli-input.js';
-import { conversationProviderDefinitions } from '../../product/provider-definitions.js';
+import { createNativeRuntimeProviderDefinition } from '@robota-sdk/agent-provider-native-runtime';
+import { nativeRuntimeProviderAdditions } from '../../product/native-runtime-additions.js';
+import { startProviderDefinitions } from '../../product/provider-definitions.js';
 import { parseCliArgs } from '../../utils/cli-args.js';
 
 const NOOP_TERMINAL: ITerminalOutput = {
@@ -273,7 +275,7 @@ describe('provider startup', () => {
       runProjectSetupWithoutStores({
         cwd: home,
         args: parseCliArgs([...common, ...flags]),
-        startOptions: { productRuntime },
+        startOptions: { productRuntime, providerAdditions: nativeRuntimeProviderAdditions },
         terminal: NOOP_TERMINAL,
       });
 
@@ -301,9 +303,9 @@ describe('provider startup', () => {
     const settingsPath = productRuntime.layout.userPaths.settings;
     writeJson(settingsPath, { language: 'en' });
     const workspace = createCliWorkspaceComposition({ cwd: home, productRuntime });
-    const definitions = conversationProviderDefinitions(
-      productRuntime.environment,
-      workspace.settingsSources,
+    const definitions = startProviderDefinitions(
+      { providerAdditions: nativeRuntimeProviderAdditions },
+      productRuntime,
     );
     const previous = readFileSync(settingsPath, 'utf8');
     const connect = vi.fn();
@@ -346,7 +348,12 @@ describe('provider startup', () => {
     try {
       await expect(setup('synthetic-native-token')).rejects.toThrow('as $ENV:VARIABLE_NAME');
       expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
-      const command = buildCommandSetup(home, parseCliArgs([]), { productRuntime }, 'fixture')
+      const command = buildCommandSetup(
+        home,
+        parseCliArgs([]),
+        { productRuntime, providerAdditions: nativeRuntimeProviderAdditions },
+        'fixture',
+      )
         .baseCommandModules.find(({ name }) => name === 'agent-command-provider')
         ?.systemCommands?.find(({ name }) => name === 'provider');
       if (command === undefined) throw new Error('Missing /provider command.');
@@ -374,6 +381,7 @@ describe('provider startup', () => {
     const home = join(TMP_BASE, 'native-hot-swap');
     const productRuntime = createTestProductRuntime('test-product', {
       HOME: home,
+      NATIVE_RUNTIME_ROOT: '/owner/runtime',
       FIXTURE_NATIVE_TOKEN: 'synthetic-native-token',
     });
     const settingsPath = productRuntime.layout.userPaths.settings;
@@ -394,7 +402,7 @@ describe('provider startup', () => {
     const commands = buildCommandSetup(
       home,
       parseCliArgs([]),
-      { productRuntime },
+      { productRuntime, providerAdditions: nativeRuntimeProviderAdditions },
       'fixture',
     ).baseCommandModules.flatMap(({ systemCommands }) => systemCommands ?? []);
     const provider = commands.find(({ name }) => name === 'provider');
@@ -489,7 +497,7 @@ describe('provider startup', () => {
       const provider = buildCommandSetup(
         cwd,
         parseCliArgs([]),
-        { productRuntime, projectAccess },
+        { productRuntime, projectAccess, providerAdditions: nativeRuntimeProviderAdditions },
         'fixture',
       )
         .baseCommandModules.flatMap(({ systemCommands }) => systemCommands ?? [])
@@ -521,7 +529,12 @@ describe('provider startup', () => {
     const settingsPath = productRuntime.layout.userPaths.settings;
     writeJson(settingsPath, { language: 'en' });
     const original = readFileSync(settingsPath, 'utf8');
-    const provider = buildCommandSetup(home, parseCliArgs([]), { productRuntime }, 'fixture')
+    const provider = buildCommandSetup(
+      home,
+      parseCliArgs([]),
+      { productRuntime, providerAdditions: nativeRuntimeProviderAdditions },
+      'fixture',
+    )
       .baseCommandModules.flatMap(({ systemCommands }) => systemCommands ?? [])
       .find(({ name }) => name === 'provider');
     if (provider === undefined) throw new Error('Missing provider command.');
@@ -557,9 +570,14 @@ describe('provider startup', () => {
       },
     });
     const workspace = createCliWorkspaceComposition({ cwd: home, productRuntime });
-    const providerDefinitions = conversationProviderDefinitions(
-      productRuntime.environment,
-      workspace.settingsSources,
+    // An entry that always offers the native runtime, bound to no root yet.
+    const providerDefinitions = startProviderDefinitions(
+      {
+        providerAdditions: {
+          definitions: () => [createNativeRuntimeProviderDefinition({ nativeRoot: undefined })],
+        },
+      },
+      productRuntime,
     );
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);

@@ -739,9 +739,12 @@ The CLI must not branch on provider type names to decide defaults, required fiel
 constructor behavior — those come from the injected `IProviderDefinition` records, including the
 product's model-native web search default, which applies wherever a definition declares native web
 search for the profile being built and yields to a profile that sets `nativeWebTools`. The product's definition set is built in one
-place for the parent session and the child-process subagent worker alike; routing it through
-`startCli({ providerDefinitions })` would mark it caller-supplied and make subagents non-reproducible. The
-profile key
+place for every site that lists or builds providers, the parent session and the child-process subagent worker alike;
+routing it through `startCli({ providerDefinitions })` would mark it caller-supplied and make subagents non-reproducible.
+An entry that offers a provider of its own passes `startCli({ providerAdditions })` instead: the definitions join the
+product's set without making it caller-supplied, and the environment variables the entry names travel to every child
+and restart so each rebuilds the same set. The place a managed run restarts from is decided once, beside the
+execution journal's store, and handed to the entry's definition factory. The profile key
 (`currentProvider`) is a stable selection identity independent of provider `type`; resolution order is
 `currentProvider` + `providers[...]`, then legacy `provider`, then the resolved definition's defaults.
 Environment-variable API key references use `$ENV:NAME`; an unresolved `$ENV:NAME` must never be sent

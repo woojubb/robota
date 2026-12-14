@@ -48,7 +48,7 @@ export function argvCarryingSafeMode(argv: readonly string[], safeMode: boolean)
 
 export interface IWorkspaceMoveAdapterDeps {
   readonly productRuntime: ICliRuntimeContext;
-  readonly providerDefinitions?: readonly TProviderDefinition[];
+  readonly providerDefinitions: readonly TProviderDefinition[];
   readonly userHome: string;
   /** This run's own arguments, carried into the target run minus what to resume. */
   readonly argv: readonly string[];
@@ -109,7 +109,7 @@ export function createWorkspaceMoveAdapter(deps: IWorkspaceMoveAdapterDeps): ICo
           cwd: request.targetCwd,
           stdio: 'inherit',
           env: {
-            ...restartProductEnvironment(deps.productRuntime, target.settingsSources, deps.providerDefinitions ?? []),
+            ...restartProductEnvironment(deps.productRuntime, target.settingsSources, deps.providerDefinitions),
             ...deps.environment,
           },
         });

@@ -1,6 +1,6 @@
 import { resolveCliRuntimeContext } from './product-bootstrap.js';
 import { restartProductEnvironment } from '../product/restart-environment.js';
-import { productProviderDefinitions } from '../product/provider-definitions.js';
+import { startProviderDefinitions } from '../product/provider-definitions.js';
 import { withholdProviderCredentials } from '../product/command-environment.js';
 import { createProductUserSessionStore } from '../product/session-stores.js';
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
@@ -238,7 +238,7 @@ export async function runPreparsedCliCommand(
       ...restartProductEnvironment(
         productRuntime,
         sources,
-        options.providerDefinitions ?? productProviderDefinitions(),
+        startProviderDefinitions(options, productRuntime),
       ),
       ...telemetryEnvironment,
     };
@@ -277,9 +277,7 @@ export async function runPreparsedCliCommand(
           productRuntime,
           cwd,
           projectAccess: await resolveInitialCliWorkspaceProjectAccess(cwd, options),
-          ...(options.providerDefinitions !== undefined
-            ? { providerDefinitions: options.providerDefinitions }
-            : {}),
+          providerDefinitions: startProviderDefinitions(options, productRuntime),
           ...(options.safeMode === true ? { safeMode: true } : {}),
         });
   // `the product --attach`: the full TUI on this workspace's daemon. Its only flags are presentation
@@ -577,7 +575,7 @@ export async function runPreparsedCliCommand(
       }
       const sources = createInitialCliWorkspaceSettingsSources(cwd, productRuntime,
         start.restricted ? createRestrictedWorkspaceProjectAccess('untrusted', cwd) : access);
-      withholdProviderCredentials(sources, options.providerDefinitions ?? productProviderDefinitions());
+      withholdProviderCredentials(sources, startProviderDefinitions(options, productRuntime));
       admittedSettings.set(cwd, sources);
       const launched = await startSecureBackground(cwd, {
         productRuntime,
@@ -595,7 +593,7 @@ export async function runPreparsedCliCommand(
   // Trust inspection must work while the secure key holder is locked; it composes no session store.
   if (argv[SUBCOMMAND_INDEX] === 'trust') {
     process.exitCode = await runWorkspaceTrustCommand(
-      argv.slice(ACTION_INDEX), cwd, productRuntime, undefined, options.providerDefinitions,
+      argv.slice(ACTION_INDEX), cwd, productRuntime, startProviderDefinitions(options, productRuntime),
     );
     return true;
   }
@@ -609,7 +607,7 @@ export async function runPreparsedCliCommand(
   // the startup snapshot, so the live environment those commands inherit drops it now.
   withholdProviderCredentials(
     composition.settingsSources,
-    options.providerDefinitions ?? productProviderDefinitions(),
+    startProviderDefinitions(options, productRuntime),
   );
   if (
     argv[SUBCOMMAND_INDEX] === 'mcp' &&
@@ -769,6 +767,7 @@ export async function runPreparsedCliCommand(
   if (argv[SUBCOMMAND_INDEX] !== 'eval') return false;
   process.exitCode = await runEvalCommand(argv.slice(ACTION_INDEX), cwd, {
     ...(host !== undefined ? { host } : {}),
+    providerDefinitions: startProviderDefinitions(options, productRuntime),
     settingsSources: composition.settingsSources,
     projectAccess: composition.projectAccess,
     environment: productRuntime.environment,

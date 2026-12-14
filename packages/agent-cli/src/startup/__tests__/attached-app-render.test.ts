@@ -30,6 +30,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runDaemonAttachCommand } from '../../session-inventory/daemon-attach-command.js';
+import { startProviderDefinitions } from '../../product/provider-definitions.js';
 import { createAttachedAppRender } from '../attached-app-render.js';
 import { createThemeSurface } from '../theme-surface.js';
 
@@ -395,5 +396,54 @@ describe("test-product --attach's prompt history search", () => {
     expect(options.promptHistorySource).toBeUndefined();
     expect(options.promptHistoryProject).toBeUndefined();
     expect(existsSync(historyFile)).toBe(false);
+  });
+});
+
+describe('the attached terminal lists the providers of this invocation', () => {
+  it('hands the TUI the definitions the entry added', async () => {
+    const productRuntime = createTestProductRuntime('test-product', { HOME: process.env['HOME'] });
+    const providerDefinitions = startProviderDefinitions(
+      {
+        providerAdditions: {
+          definitions: () => [
+            {
+              type: 'entry-added',
+              createProvider: () => {
+                throw new Error('not built');
+              },
+            },
+          ],
+        },
+      },
+      productRuntime,
+    );
+    const adapter = vi.fn(createDefaultTuiCliAdapter);
+    const render = createAttachedAppRender(
+      {
+        renderAttachedApp: vi.fn(async () => 'user' as const),
+        createThemeSurface,
+        createNodeKeybindingsSource,
+        createDefaultTuiCliAdapter: adapter,
+        installTuiProcessGuards: vi.fn(),
+      },
+      {
+        productRuntime,
+        cwd: scratch,
+        projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', scratch),
+        providerDefinitions,
+      },
+    );
+    const { connection } = closingConnection();
+    await render({
+      connection,
+      driverId: connection.driverId,
+      sessionLabel: 'Main daemon',
+      mode: 'drive' as const,
+      screenReaderFlag: undefined,
+    });
+
+    expect(adapter.mock.calls[0]?.[0].providerDefinitions?.map(({ type }) => type)).toContain(
+      'entry-added',
+    );
   });
 });
