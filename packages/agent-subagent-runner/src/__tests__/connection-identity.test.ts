@@ -52,6 +52,7 @@ function deps(
   provider: Partial<IInProcessSubagentRunnerDeps['config']['provider']> = {},
 ): IInProcessSubagentRunnerDeps {
   return {
+    model: 'test-model',
     host: testHost,
     config: {
       defaultTrustLevel: 'moderate',

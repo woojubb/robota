@@ -103,15 +103,15 @@ use a hosted provider as in the next sections.
 
 ## API selection
 
-| Use case                          | API                                                        | Notes                                        |
-| --------------------------------- | ---------------------------------------------------------- | -------------------------------------------- |
-| Questions from a script or CI job | `createQuery`                                              | One conversation per query function          |
-| Streaming server (SSE, WebSocket) | `createAgentRuntime` + `runtime.createSession()`           | Full event stream per session                |
-| Custom tools with streaming       | `runtime.createSession({ additionalTools, allowedTools })` | Tools and events together                    |
-| Bot that remembers conversations  | `createAgentRuntime({ sessionStore })` + `resumeSessionId` | Resumes a saved session per channel          |
-| Serverless, nothing persisted     | `createStatelessRuntime`                                   | No session store; sessions default to `bare` |
-| Batch processing                  | One `createQuery` per item, run with `Promise.all`         | Independent conversations in parallel        |
-| Structured JSON output            | `responseFormat`                                           | Support depends on the provider              |
+| Use case                          | API                                                               | Notes                                        |
+| --------------------------------- | ----------------------------------------------------------------- | -------------------------------------------- |
+| Questions from a script or CI job | `createQuery`                                                     | One conversation per query function          |
+| Streaming server (SSE, WebSocket) | `createAgentRuntime` + `runtime.createSession()`                  | Full event stream per session                |
+| Custom tools with streaming       | `runtime.createSession({ model, additionalTools, allowedTools })` | Tools and events together                    |
+| Bot that remembers conversations  | `createAgentRuntime({ sessionStore })` + `resumeSessionId`        | Resumes a saved session per channel          |
+| Serverless, nothing persisted     | `createStatelessRuntime`                                          | No session store; sessions default to `bare` |
+| Batch processing                  | One `createQuery` per item, run with `Promise.all`                | Independent conversations in parallel        |
+| Structured JSON output            | `responseFormat`                                                  | Support depends on the provider              |
 
 ## Before you deploy: tools and permissions
 
@@ -143,9 +143,9 @@ createQuery()                               →  @robota-sdk/agent-framework  (p
 ## createQuery — questions from code
 
 `createQuery()` returns an async function. Each call is a new turn in the same conversation, so
-follow-up questions see earlier answers. Pass `model` with any provider other than Anthropic: without
-it the model comes from the settings files, and without one the session asks the provider for
-`claude-opus-4-5`.
+follow-up questions see earlier answers. Pass `model` with every provider: without it the model
+comes from the current provider profile of the settings files, and when none names one the query
+fails with an error that says so, because the framework has no default model.
 
 ```typescript
 import { createQuery } from '@robota-sdk/agent-framework';
@@ -154,6 +154,7 @@ import { AnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
 const query = createQuery({
+  model: 'claude-sonnet-4-6',
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY! }),
@@ -184,6 +185,7 @@ const calculatorTool = createZodFunctionTool(
 );
 
 const query = createQuery({
+  model: 'your-model-id',
   host,
   cwd: process.cwd(),
   provider,
@@ -232,6 +234,7 @@ export async function POST(request: Request): Promise<Response> {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(data)}\n\n`));
       };
       const session = runtime.createSession({
+        model: 'claude-sonnet-4-6',
         bare: true,
         deniedTools: ['Shell', 'Bash', 'Write', 'Edit'],
       });
@@ -272,6 +275,7 @@ declare const calculatorTool: IToolWithEventService;
 declare const dbLookupTool: IToolWithEventService;
 
 const session = runtime.createSession({
+  model: 'your-model-id',
   bare: true,
   additionalTools: [calculatorTool, dbLookupTool],
   allowedTools: ['calculate', 'db_lookup'],
@@ -313,6 +317,7 @@ const sessions = new Map<string, string>();
 
 async function handleMessage(channelId: string, text: string): Promise<string> {
   const session = runtime.createSession({
+    model: 'your-model-id',
     bare: true,
     deniedTools: ['Shell', 'Bash', 'Write', 'Edit'],
     resumeSessionId: sessions.get(channelId), // undefined for the first message
@@ -355,6 +360,7 @@ const runtime = createStatelessRuntime({
 
 export const handler = async (event: { prompt: string }): Promise<string> => {
   const session = runtime.createSession({
+    model: 'claude-sonnet-4-6',
     deniedTools: ['Shell', 'Bash', 'Read', 'Write', 'Edit', 'Glob', 'Grep'],
   });
   try {
@@ -387,7 +393,7 @@ import type { IAgentRuntime } from '@robota-sdk/agent-framework';
 declare const runtime: IAgentRuntime;
 declare const prompt: string;
 
-const session = runtime.createSession({ bare: true });
+const session = runtime.createSession({ model: 'your-model-id', bare: true });
 try {
   const handle = await session.submit(prompt);
   await handle.completed;
@@ -434,6 +440,7 @@ import type { IAgentRuntime } from '@robota-sdk/agent-framework';
 declare const runtime: IAgentRuntime;
 
 const session = runtime.createSession({
+  model: 'your-model-id',
   bare: true,
   responseFormat: {
     type: 'json_schema',
@@ -478,6 +485,7 @@ const wss = new WebSocketServer({ port: 8080 });
 
 wss.on('connection', (ws) => {
   const session = runtime.createSession({
+    model: 'claude-sonnet-4-6',
     bare: true,
     deniedTools: ['Shell', 'Bash', 'Write', 'Edit'],
   });
@@ -523,7 +531,7 @@ const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY! 
 async function classifyAll(texts: string[]): Promise<string[]> {
   return Promise.all(
     texts.map((text) =>
-      createQuery({ host, cwd: process.cwd(), provider })(
+      createQuery({ model: 'claude-sonnet-4-6', host, cwd: process.cwd(), provider })(
         `Classify the sentiment of: "${text}". Reply with one word: positive, negative, or neutral.`,
       ),
     ),

@@ -50,6 +50,7 @@ const GENERATED_SESSION_ID =
 describe('Session sessionId override', () => {
   it('generates a unique session ID by default', () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],
@@ -63,6 +64,7 @@ describe('Session sessionId override', () => {
 
   it('uses provided sessionId when specified', () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],
@@ -77,6 +79,7 @@ describe('Session sessionId override', () => {
 
   it('generates a new ID when sessionId is undefined', () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],

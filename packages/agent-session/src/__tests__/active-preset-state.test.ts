@@ -51,6 +51,7 @@ const MOCK_TERMINAL = {
 describe('Session active preset state', () => {
   it('initializes activePresetId from options', () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],
@@ -65,6 +66,7 @@ describe('Session active preset state', () => {
 
   it("defaults activePresetId to 'default' when not provided", () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],
@@ -78,6 +80,7 @@ describe('Session active preset state', () => {
 
   it('setActivePresetId mutates state only — no option re-application', () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [],

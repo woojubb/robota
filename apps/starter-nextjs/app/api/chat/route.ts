@@ -1,7 +1,10 @@
 import type { NextRequest } from 'next/server';
 import { NextResponse } from 'next/server';
 import { createAgentRuntime } from '@robota-sdk/agent-framework';
-import { AnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
+import {
+  AnthropicProvider,
+  DEFAULT_ANTHROPIC_PROVIDER_MODEL,
+} from '@robota-sdk/agent-provider/anthropic';
 import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
@@ -30,6 +33,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   // reach the network or send files. Add your own tools with `additionalTools` and approve them by
   // name with `allowedTools`.
   const session = runtime.createSession({
+    // The framework has no default model: name the one this route's Anthropic provider serves.
+    model: DEFAULT_ANTHROPIC_PROVIDER_MODEL,
     bare: true,
     deniedTools: [
       'Shell',

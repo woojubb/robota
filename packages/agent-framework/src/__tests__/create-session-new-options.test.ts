@@ -612,7 +612,7 @@ describe('createSession — provider timeout option', () => {
   it('passes configured provider timeout to Session', async () => {
     const { createSession } = await import('../assembly/create-session.js');
     const config = baseConfig();
-    config.provider.timeout = 4321;
+    config.provider = { ...config.provider!, timeout: 4321 };
 
     await createSession({
       host: testHost,
@@ -819,5 +819,58 @@ describe('createSession — execution capabilities', () => {
     // and the ctor-call assertion below would read zero. `rejects` is what actually covers it.
     await expect(createSession(options)).resolves.toBeDefined();
     expect(sessionCtorCalls.length).toBe(1);
+  });
+});
+
+describe('createSession — model resolution', () => {
+  beforeEach(() => {
+    sessionCtorCalls.length = 0;
+  });
+
+  function withoutProvider(): IResolvedConfig {
+    const { provider: _provider, ...rest } = baseConfig();
+    return rest;
+  }
+
+  const base = () => ({
+    host: testHost,
+    cwd: process.cwd(),
+    context: { agentsMd: '', projectNotesMd: '' },
+    terminal: MOCK_TERMINAL,
+    provider: createMockProvider(),
+  });
+
+  it('fails by name, and builds no Session, when neither the option nor the settings name a model', async () => {
+    const { createSession } = await import('../assembly/create-session.js');
+
+    await expect(createSession({ ...base(), config: withoutProvider() })).rejects.toThrow(
+      /createSession requires a model/,
+    );
+    expect(sessionCtorCalls).toHaveLength(0);
+  });
+
+  it('fails by name when the current profile names no model', async () => {
+    const { createSession } = await import('../assembly/create-session.js');
+    const { model: _model, ...profile } = baseConfig().provider!;
+
+    await expect(
+      createSession({ ...base(), config: { ...baseConfig(), provider: profile } }),
+    ).rejects.toThrow(/createSession requires a model/);
+  });
+
+  it('takes the model option when the settings name no provider', async () => {
+    const { createSession } = await import('../assembly/create-session.js');
+
+    await createSession({ ...base(), config: withoutProvider(), model: 'gpt-5.2' });
+
+    expect(sessionCtorCalls[0]!['model']).toBe('gpt-5.2');
+  });
+
+  it('prefers the model option over the current profile', async () => {
+    const { createSession } = await import('../assembly/create-session.js');
+
+    await createSession({ ...base(), config: baseConfig(), model: 'override-model' });
+
+    expect(sessionCtorCalls[0]!['model']).toBe('override-model');
   });
 });

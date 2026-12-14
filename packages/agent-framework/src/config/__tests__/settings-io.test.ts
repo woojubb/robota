@@ -139,8 +139,8 @@ describe('updateModelInSettings', () => {
     });
     updateModelInSettings(path, 'claude-opus-4-6');
     const config = await loadConfig(await createTrustedSettingsSourcesFixture(cwd));
-    expect(config.provider.name).toBe('anthropic');
-    expect(config.provider.model).toBe('claude-opus-4-6');
+    expect(config.provider?.name).toBe('anthropic');
+    expect(config.provider?.model).toBe('claude-opus-4-6');
   });
 });
 

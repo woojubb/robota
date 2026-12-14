@@ -17,6 +17,7 @@ import { runJobTurns } from './in-process-job-turns.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { ISubagentOptions } from '../assembly/create-subagent-session.js';
 import type { ISystemCommandSemanticRoles } from '../command-api/index.js';
+import type { TModelAliases } from '../assembly/model-aliases.js';
 import type { IResolvedConfig } from '../config/config-types.js';
 import type { ILoadedContext } from '../context/context-loader.js';
 import type { IFrameworkHost } from '../host/framework-host.js';
@@ -49,6 +50,10 @@ export interface IInProcessSubagentRunnerDeps {
   host: IFrameworkHost;
   readonly pathProtection?: IPathProtectionPolicy;
   config: IResolvedConfig;
+  /** The model the parent session runs on: what a subagent inherits and a child process is started with. */
+  model: string;
+  /** Short model names the host injects, by provider name; see `TModelAliases`. */
+  modelAliases?: TModelAliases;
   /**
    * The parent's EFFECTIVE rules, read live at spawn: settings plus preset lists plus
    * command auto-allows. A subagent's `inherit-allowlist` ceiling is this allow list; the raw
@@ -315,12 +320,20 @@ function readSubagentUsage(
   }
 }
 
-/** The parent's config with the rules its gate actually enforces in place of the settings file's. */
+/**
+ * The parent config members a subagent assembly reads, with the rules its gate actually enforces in
+ * place of the settings file's and the model the parent session runs on.
+ */
 export function parentConfigWithEffectiveRules(
-  deps: Pick<IInProcessSubagentRunnerDeps, 'config' | 'getParentPermissionRules'>,
-): IResolvedConfig {
-  const rules = deps.getParentPermissionRules?.();
-  return rules === undefined ? deps.config : { ...deps.config, permissions: rules };
+  deps: Pick<IInProcessSubagentRunnerDeps, 'config' | 'model' | 'getParentPermissionRules'>,
+): ISubagentOptions['parentConfig'] {
+  const { config } = deps;
+  return {
+    provider: { model: deps.model },
+    permissions: deps.getParentPermissionRules?.() ?? config.permissions,
+    defaultTrustLevel: config.defaultTrustLevel,
+    ...(config.hooks === undefined ? {} : { hooks: config.hooks }),
+  };
 }
 
 /**
@@ -364,6 +377,7 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
       pathProtection: deps.pathProtection,
       agentDefinition: applyRequestOverrides(definition, job),
       parentConfig: parentConfigWithEffectiveRules(deps),
+      ...(deps.modelAliases !== undefined ? { modelAliases: deps.modelAliases } : {}),
       parentContext: deps.context,
       parentTools: deps.tools,
       provider: deps.provider,

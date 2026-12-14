@@ -217,6 +217,7 @@ describe('Session abort releases a turn parked on approval', () => {
       { text: 'tool was denied' },
     ]);
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [tool],

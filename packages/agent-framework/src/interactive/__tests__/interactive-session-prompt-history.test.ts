@@ -123,6 +123,7 @@ describe('InteractiveSession wires the recorder into the turn', () => {
   it('appends the typed prompt of a completed owner turn with the session id and project', async () => {
     const writer = recordingWriter();
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: PROJECT_DIR,
       provider: provider(),
@@ -146,6 +147,7 @@ describe('InteractiveSession wires the recorder into the turn', () => {
       },
     };
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: PROJECT_DIR,
       provider: provider(),
@@ -165,6 +167,7 @@ describe('InteractiveSession wires the recorder into the turn', () => {
 
   it('writes nothing when no writer is supplied', async () => {
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: PROJECT_DIR,
       provider: provider(),

@@ -288,6 +288,7 @@ describe('attaching against the store the writer lives in', () => {
     const store = new NodeSessionStore(dir, { sealing: 'plain' });
     const forkId = fork(store);
     const runner = createInProcessSubagentRunner({
+      model: 'test-model',
       host: testHost,
       config: CONFIG,
       context: { agentsMd: '', projectNotesMd: '' },

@@ -102,6 +102,7 @@ describe('a fork job in this process over a store that seals', () => {
     deps = {
       host: testHost,
       config: CONFIG,
+      model: 'test-model',
       context: { agentsMd: '', projectNotesMd: '' },
       tools: [],
       terminal: NOOP_TERMINAL,

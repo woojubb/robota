@@ -58,6 +58,7 @@ export async function runSkillInFork(
     agentDefinition,
     // The rules the parent's gate enforces now (presets included), not the settings file.
     parentConfig: parentConfigWithEffectiveRules(deps),
+    ...(deps.modelAliases !== undefined ? { modelAliases: deps.modelAliases } : {}),
     parentContext: deps.context,
     parentTools: deps.tools,
     provider: deps.provider,

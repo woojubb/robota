@@ -35,7 +35,7 @@ describe('a subagent takes the parent mode it starts under', () => {
         return { start: vi.fn() };
       },
     });
-    const session = runtime.createSession({ permissionMode: 'default' });
+    const session = runtime.createSession({ model: 'test-model', permissionMode: 'default' });
     sessions.push(session);
     await session.whenInitialized();
 

@@ -34,6 +34,7 @@ async function agentWith(original: ReturnType<typeof stubBrowser>) {
   const stateDir = mkdtempSync(join(tmpdir(), 'agent-scoped-tools-'));
   directories.push(stateDir);
   return createPersonalAgent({
+    model: 'test-model',
     stateDir,
     provider: createProviderFromProfile(
       { type: 'openai', model: 'scripted-model', baseURL: model.baseURL, apiKeyEnv: 'KEY' },

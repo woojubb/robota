@@ -48,7 +48,7 @@ async function main(): Promise<void> {
       sessionStore,
       commandModules: [{ name: 'robota-example', sessionRequirements: ['runtime'] }],
     });
-    const session = runtime.createSession({});
+    const session = runtime.createSession({ model: 'scripted-model' });
     const job = await session.spawnAgentJob({
       agentType: 'general-purpose',
       label: 'Fork record persistence',

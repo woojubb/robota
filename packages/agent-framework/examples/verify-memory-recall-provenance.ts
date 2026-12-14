@@ -46,6 +46,7 @@ async function main(): Promise<void> {
   try {
     const { provider } = createScriptedProvider([{ text: 'ok' }]);
     session = new InteractiveSession({
+      model: 'scripted-model',
       host: testHost,
       cwd,
       provider,

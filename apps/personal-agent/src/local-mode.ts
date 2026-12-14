@@ -59,7 +59,8 @@ function once(close: () => Promise<void>): () => Promise<void> {
 export interface ILocalModeOptions {
   readonly stateDir: string;
   readonly provider: IAIProvider;
-  readonly model?: string;
+  /** The model the provider profile names; sessions send it as written. */
+  readonly model: string;
   readonly tools?: readonly IToolWithEventService[];
   readonly chatTools?: readonly IToolWithEventService[];
   readonly instructions?: string;
@@ -140,7 +141,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       seal: options.activity,
     }),
     provider: options.provider,
-    ...(options.model !== undefined && { model: options.model }),
+    model: options.model,
     ...(options.tools !== undefined && { tools: options.tools }),
     ...(options.chatTools !== undefined && { chatTools: options.chatTools }),
     ...(options.instructions !== undefined && { instructions: options.instructions }),

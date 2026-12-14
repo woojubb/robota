@@ -60,7 +60,7 @@ export interface IPersonalAgentOptions {
   readonly stateDir: string;
   readonly provider: IAIProvider;
   /** The model the provider profile names, shown to the person and sent to the provider. */
-  readonly model?: string;
+  readonly model: string;
   /** Capabilities the personal pack contributes. */
   readonly tools?: readonly IToolWithEventService[];
   /** Tools offered only in the owner's foreground chats. */
@@ -146,13 +146,10 @@ export function createPersonalAgent(options: IPersonalAgentOptions): IPersonalAg
     ...(options.sessionActivity !== undefined && { sessionActivity: options.sessionActivity }),
   });
   const base = {
-    ...(options.model !== undefined && { model: options.model }),
+    model: options.model,
     ...(options.tools !== undefined && { additionalTools: [...options.tools] }),
   };
-  const effort =
-    options.model === undefined
-      ? undefined
-      : options.provider.effortTable?.()?.models[options.model];
+  const effort = options.provider.effortTable?.()?.models[options.model];
   const chatCommands = [
     ...runtime.commandModules,
     createModeCommandModule(['plan', 'default', 'acceptEdits']),

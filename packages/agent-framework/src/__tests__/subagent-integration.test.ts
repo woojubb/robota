@@ -100,17 +100,20 @@ function makeTerminal(): ITerminalOutput {
  */
 const SUBAGENT_ROOT = process.cwd();
 
-function makeParentConfig(overrides?: Partial<IResolvedConfig>): IResolvedConfig {
+function makeParentConfig(
+  overrides?: Partial<IResolvedConfig>,
+): IResolvedConfig & { provider: { model: string } } {
   return {
     defaultTrustLevel: 'moderate',
+    permissions: { allow: [], deny: [] },
+    env: {},
+    ...overrides,
     provider: {
       name: 'anthropic',
       model: 'claude-sonnet-4-6',
       apiKey: 'test-key',
-    },
-    permissions: { allow: [], deny: [] },
-    env: {},
-    ...overrides,
+      ...overrides?.provider,
+    } as { name: string; model: string; apiKey: string },
   };
 }
 
@@ -178,6 +181,7 @@ describe('Subagent integration', () => {
       tools,
       terminal,
       provider: mockProvider,
+      model: 'test-model',
     };
     storeAgentToolDeps(depsKey, agentToolDeps);
 

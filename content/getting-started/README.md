@@ -284,7 +284,8 @@ asks for approval through the `permission_request` event, and with no listener i
 session keeps the conversation for the next `submit()`. Without a `projectAccess` decision it runs
 Restricted: it does not read `AGENTS.md`, `CLAUDE.md` or project settings. To load them, pass a trusted
 `projectAccess` — see [Project context and settings](../guide/sdk.md#project-context-and-settings).
-If you leave out `model`, the session asks the provider for `claude-opus-4-5`.
+If you leave out `model`, the session uses the model the current provider profile of the settings
+names, and fails with an error that says so when none does: the framework has no default model.
 
 ### 5. Use the CLI
 

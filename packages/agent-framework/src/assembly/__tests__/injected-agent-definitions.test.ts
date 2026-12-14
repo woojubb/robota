@@ -36,6 +36,7 @@ function runtimeOptions(overrides: Partial<ICreateSessionOptions> = {}): ICreate
     cwd: process.cwd(),
     enableAgentRuntime: true,
     config: { hooks: undefined },
+    model: 'test-model',
     ...overrides,
   } as unknown as ICreateSessionOptions;
 }

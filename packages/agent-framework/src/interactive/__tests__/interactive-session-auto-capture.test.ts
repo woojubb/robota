@@ -74,6 +74,7 @@ describe('capture fires on a completed turn (queue-by-default)', () => {
       const cwd = makeProject();
       const sessionStore = await createTrustedProjectSessionStoreFixture(cwd);
       const session = new InteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd,
         provider: createProvider('noted'),
@@ -103,6 +104,7 @@ describe('capture fires on a completed turn (queue-by-default)', () => {
       const cwd = makeProject();
       const sessionStore = await createTrustedProjectSessionStoreFixture(cwd);
       const session = new InteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd,
         provider: createProvider('noted'),
@@ -131,6 +133,7 @@ describe('adapter-gating: no automaticMemory ⇒ capture OFF', () => {
       const cwd = makeProject();
       const sessionStore = await createTrustedProjectSessionStoreFixture(cwd);
       const session = new InteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd,
         provider: createProvider('ok'),
@@ -152,6 +155,7 @@ describe('sensitive content is refused on the capture path', () => {
   it('auto_save: a cue containing a secret yields NO durable save and NO queued candidate', async () => {
     const cwd = makeProject();
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider: createProvider('ok'),
@@ -194,6 +198,7 @@ describe('guarded: a capture failure never breaks the turn', () => {
       },
     };
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd,
       provider: createProvider('ok'),
@@ -235,6 +240,7 @@ describe('event lands in the SAME turn record even when capture resolves on a de
         upsertPending: (c, s, r) => defer(() => base.upsertPending(c, s, r)),
       };
       const session = new InteractiveSession({
+        model: 'test-model',
         host: testHost,
         cwd,
         provider: createProvider('noted'),

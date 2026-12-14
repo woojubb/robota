@@ -61,7 +61,7 @@ async function main(): Promise<void> {
     const runtime = createAgentRuntime({ host: testHost, cwd, provider: script.provider });
 
     // No `defaultTools` anywhere — the zero-config path.
-    const created = runtime.createSession({});
+    const created = runtime.createSession({ model: 'scripted-model' });
     const createSessionReturnedSynchronously = !(created instanceof Promise);
     assertCondition(
       createSessionReturnedSynchronously,

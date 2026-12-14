@@ -95,6 +95,7 @@ describe('channel factory restores persisted context', () => {
       host: testHost,
       cwd,
       provider: scripted.provider,
+      modelId: 'scripted-model',
       sessionStore: store,
       cliAdapter: fakeCliAdapter(join(cwd, 'settings.json')),
     };
@@ -130,6 +131,7 @@ describe('channel factory restores persisted context', () => {
       host: testHost,
       cwd,
       provider: scripted.provider,
+      modelId: 'scripted-model',
       sessionStore: store,
       cliAdapter: fakeCliAdapter(join(cwd, 'settings.json')),
     };

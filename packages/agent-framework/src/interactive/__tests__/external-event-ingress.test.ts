@@ -206,6 +206,7 @@ describe('the host builds each grant verifier from the grant itself', () => {
 
   it('a session without a host verifier factory opens no grant', async () => {
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       provider: mockProvider(okChat()),
@@ -296,6 +297,7 @@ describe('revoking a grant', () => {
         timestamp: new Date(),
       }));
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       externalEventVerifierFactory: () => admitAll,
@@ -763,6 +765,7 @@ const okChat = () =>
 describe('external events on a real InteractiveSession', () => {
   it('enforces the bypass invariant at the real setter and reserves external attribution', async () => {
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       externalEventVerifierFactory: () => admitAll,
@@ -811,6 +814,7 @@ describe('external events on a real InteractiveSession', () => {
         }),
     );
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       externalEventVerifierFactory: () => admitAll,
@@ -835,6 +839,7 @@ describe('external events on a real InteractiveSession', () => {
   it('runs an admitted external turn without model tools, without changing the next operator turn', async () => {
     const chat = okChat();
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       externalEventVerifierFactory: () => admitAll,
@@ -875,6 +880,7 @@ describe('external events on a real InteractiveSession', () => {
         timestamp: new Date(),
       }));
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       externalEventVerifierFactory: () => admitAll,
@@ -924,6 +930,7 @@ describe('external events on a real InteractiveSession', () => {
         }),
     );
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: process.cwd(),
       externalEventVerifierFactory: () => admitAll,

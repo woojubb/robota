@@ -284,7 +284,7 @@ const { response } = await turn.completed;
 `submit()`을 위해 대화를 유지합니다. `projectAccess` 결정이 없으면 Restricted로 실행되어 `AGENTS.md`,
 `CLAUDE.md`, 프로젝트 설정을 읽지 않습니다. 이것들을 불러오려면 신뢰된 `projectAccess`를 넘기세요 —
 [Project context and settings](../../guide/sdk.md#project-context-and-settings)(영어) 참고.
-`model`을 생략하면 세션은 프로바이더에 `claude-opus-4-5`를 요청합니다.
+`model`을 생략하면 세션은 설정의 현재 프로바이더 프로필이 지정한 모델을 사용하고, 지정한 모델이 없으면 오류로 실패합니다. 프레임워크에는 기본 모델이 없습니다.
 
 ### 5. CLI 사용
 

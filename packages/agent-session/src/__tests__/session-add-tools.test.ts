@@ -45,6 +45,7 @@ function session(overrides: Partial<ISessionOptions> = {}): Session {
       spinner: vi.fn(() => ({ stop: vi.fn(), update: vi.fn() })),
     },
     permissions: { allow: ['Read', 'files__list', 'files__read'], deny: ['files__delete'] },
+    model: 'test-model',
     ...overrides,
   });
 }

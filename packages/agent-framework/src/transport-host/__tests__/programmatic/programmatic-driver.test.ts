@@ -62,7 +62,12 @@ describe('programmatic in-process agent driver', () => {
 
   it('send() drives a real turn and the scripted assistant reply is captured as data', async () => {
     const scripted = createScriptedProvider([{ text: 'DRIVEN_ANSWER_42' }]);
-    driver = createProgrammaticAgent({ host: testHost, provider: scripted.provider, cwd });
+    driver = createProgrammaticAgent({
+      model: 'test-model',
+      host: testHost,
+      provider: scripted.provider,
+      cwd,
+    });
 
     await driver.start();
     await driver.send('hello');
@@ -97,6 +102,7 @@ describe('programmatic in-process agent driver', () => {
       { text: 'edit done' },
     ]);
     driver = createProgrammaticAgent({
+      model: 'test-model',
       host: testHost,
       provider: scripted.provider,
       cwd,
@@ -133,6 +139,7 @@ describe('programmatic in-process agent driver', () => {
 
     const scripted = createScriptedProvider([{ text: 'authority observed' }]);
     driver = createProgrammaticAgent({
+      model: 'test-model',
       host: testHost,
       provider: scripted.provider,
       cwd,
@@ -151,6 +158,7 @@ describe('programmatic in-process agent driver', () => {
     writeFileSync(settingsPath, JSON.stringify({ language: canary }), 'utf8');
     const scripted = createScriptedProvider([{ text: 'settings observed' }]);
     driver = createProgrammaticAgent({
+      model: 'test-model',
       host: testHost,
       provider: scripted.provider,
       cwd,
@@ -166,7 +174,12 @@ describe('programmatic in-process agent driver', () => {
 
   it('queueUserAction pre-answers an askUser; empty queue resolves to cancelled', async () => {
     const scripted = createScriptedProvider([{ text: 'noop' }]);
-    driver = createProgrammaticAgent({ host: testHost, provider: scripted.provider, cwd });
+    driver = createProgrammaticAgent({
+      model: 'test-model',
+      host: testHost,
+      provider: scripted.provider,
+      cwd,
+    });
     await driver.start();
 
     // Exercise the unified ask contract in isolation (the FIFO queue the driver's queueUserAction feeds).

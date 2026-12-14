@@ -66,6 +66,7 @@ import type { IAIProvider } from '@robota-sdk/agent-core';
 declare const provider: IAIProvider;
 
 const session = new InteractiveSession({
+  model: 'your-model-id',
   cwd: process.cwd(),
   host: createNodeFrameworkHost({ createDefaultTools }),
   provider,

@@ -259,9 +259,13 @@ export interface IResolvedConfig {
   language?: string;
   /** Active provider profile key when providers/currentProvider are used. */
   currentProvider?: string;
-  provider: {
+  /**
+   * The current provider profile, and absent when settings name none: the loader invents no
+   * provider. A profile that names no model leaves `model` absent for the same reason.
+   */
+  provider?: {
     name: string;
-    model: string;
+    model?: string;
     apiKey: string | undefined;
     /**
      * Name of the environment variable `apiKey` was resolved FROM, when the stored value was a

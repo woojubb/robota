@@ -40,6 +40,7 @@ describe('a product section through a live preset switch', () => {
     const cwd = makeCanonicalTempDir('product-sections-');
     directories.push(cwd);
     const started = new InteractiveSession({
+      model: 'test-model',
       host,
       cwd,
       provider: scripted.provider,

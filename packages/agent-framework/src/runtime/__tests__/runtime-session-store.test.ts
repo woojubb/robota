@@ -91,7 +91,9 @@ describe('agent runtime session-store inheritance', () => {
     });
 
     expect(runtime.projectAccess).toBe(projectAccess);
-    expect(runtime.createSession({ bare: true }).getProjectAccess()).toBe(projectAccess);
+    expect(runtime.createSession({ model: 'test-model', bare: true }).getProjectAccess()).toBe(
+      projectAccess,
+    );
   });
 
   it('does not attach ambient user settings to an SDK runtime', () => {
@@ -157,7 +159,7 @@ describe('agent runtime session-store inheritance', () => {
         provider: firstProvider.provider,
         sessionStore: projectStore,
       });
-      const first = track(firstRuntime.createSession({ bare: true }));
+      const first = track(firstRuntime.createSession({ model: 'test-model', bare: true }));
 
       await expect(completeTurn(first, 'remember store')).resolves.toBe('stored context');
       const sessionId = first.getSession().getSessionId();
@@ -172,7 +174,13 @@ describe('agent runtime session-store inheritance', () => {
         provider: secondProvider.provider,
         sessionStore: projectStore,
       });
-      const second = track(secondRuntime.createSession({ bare: true, resumeSessionId: sessionId }));
+      const second = track(
+        secondRuntime.createSession({
+          model: 'test-model',
+          bare: true,
+          resumeSessionId: sessionId,
+        }),
+      );
 
       await expect(completeTurn(second, 'recall store')).resolves.toBe('restored context');
       const requestContents = (secondProvider.requests[0] ?? []).map((message) => message.content);
@@ -193,7 +201,9 @@ describe('agent runtime session-store inheritance', () => {
       sessionStore: runtimeStore,
     });
     const customStore = createMemoryStore();
-    const session = track(runtime.createSession({ bare: true, sessionStore: customStore }));
+    const session = track(
+      runtime.createSession({ model: 'test-model', bare: true, sessionStore: customStore }),
+    );
 
     await completeTurn(session, 'use custom store');
     const sessionId = session.getSession().getSessionId();
@@ -213,7 +223,9 @@ describe('agent runtime session-store inheritance', () => {
       provider: scripted.provider,
       sessionStore: runtimeStore,
     });
-    const session = track(runtime.createSession({ bare: true, sessionStore: undefined }));
+    const session = track(
+      runtime.createSession({ model: 'test-model', bare: true, sessionStore: undefined }),
+    );
 
     await completeTurn(session, 'disable persistence');
     await session.shutdown();
@@ -226,7 +238,7 @@ describe('agent runtime session-store inheritance', () => {
     const cwd = scratchDir();
     const scripted = createScriptedProvider([{ text: 'stateless' }]);
     const runtime = createStatelessRuntime({ host: testHost, cwd, provider: scripted.provider });
-    const session = track(runtime.createSession({}));
+    const session = track(runtime.createSession({ model: 'test-model' }));
 
     await completeTurn(session, 'stay stateless');
     await session.shutdown();
@@ -240,7 +252,9 @@ describe('agent runtime session-store inheritance', () => {
     const scripted = createScriptedProvider([{ text: 'opted in' }]);
     const runtime = createStatelessRuntime({ host: testHost, cwd, provider: scripted.provider });
     const customStore = createMemoryStore();
-    const session = track(runtime.createSession({ sessionStore: customStore }));
+    const session = track(
+      runtime.createSession({ model: 'test-model', sessionStore: customStore }),
+    );
 
     await completeTurn(session, 'enable persistence');
     const sessionId = session.getSession().getSessionId();

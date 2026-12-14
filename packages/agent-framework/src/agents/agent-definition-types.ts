@@ -16,7 +16,7 @@ export interface IAgentDefinition {
   /** Markdown body content used as the agent's system prompt. */
   systemPrompt: string;
 
-  /** Model override (e.g., 'claude-haiku-4-5', 'sonnet', 'opus'). Inherits parent model when omitted. */
+  /** Model override: a full model ID, or a short name the host's `modelAliases` defines for the provider. Inherits the parent model when omitted. */
   model?: string;
 
   /** Reasoning-effort override. Inherits the parent session's effective effort when omitted. */

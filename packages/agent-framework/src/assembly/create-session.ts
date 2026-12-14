@@ -18,6 +18,7 @@ import { requireFrameworkHost } from '../host/require-framework-host.js';
 import { sandboxApprovalFor } from './sandbox-approval.js';
 import { sessionAdvisorAccess } from '../advisor/advisor-tool.js';
 import { createModelPermissionClassifier } from './model-permission-classifier.js';
+import { requireSessionModel } from './session-model.js';
 
 import { assembleSessionTools } from './assemble-session-tools.js';
 import { buildHookTypeExecutors } from './build-hook-type-executors.js';
@@ -109,6 +110,7 @@ export async function createSession(
     );
   }
   const provider = options.provider;
+  const model = requireSessionModel(options);
   const helperProvider = options.helperProvider;
   if (helperProvider !== undefined) modelStepProvider(helperProvider, 'the helper provider');
   // Whose classifier judges is a managed provider's own declaration, so that is routing, not refusal.
@@ -272,12 +274,12 @@ export async function createSession(
     hooks: resolvedHooks,
     permissionMode: options.permissionMode,
     defaultTrustLevel: options.config.defaultTrustLevel,
-    model: options.model ?? options.config.provider.model,
+    model,
     // A managed run refuses any provider timeout, so none is set for it, not even the default.
     ...(!executionCapabilities(provider).requestOptions
       ? {}
       : {
-          providerTimeout: options.config.provider.timeout ?? DEFAULT_PROVIDER_IDLE_TIMEOUT_MS,
+          providerTimeout: options.config.provider?.timeout ?? DEFAULT_PROVIDER_IDLE_TIMEOUT_MS,
         }),
     ...(helperProvider !== undefined ? { helperProvider } : {}),
     ...(options.providerOwnership !== undefined
@@ -302,7 +304,7 @@ export async function createSession(
       : {
           permissionClassifier: createModelPermissionClassifier({
             cwd,
-            model: options.model ?? options.config.provider.model,
+            model,
             readGitRemotes: options.host.readGitRemotes,
           }),
           ...(managed ? { permissionClassifierFromHelper: true } : {}),

@@ -39,6 +39,7 @@ describe('Session.shutdown — best-effort disposal', () => {
       execute: vi.fn().mockRejectedValue(new Error('hook boom')),
     };
     const session = new Session({
+      model: 'test-model',
       cwd: process.cwd(),
       tools: [] as never,
       provider: MOCK_PROVIDER as never,
@@ -54,6 +55,7 @@ describe('Session.shutdown — best-effort disposal', () => {
 
   it('destroys the wrapped agent — run() after shutdown rejects with [LIFECYCLE]', async () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [] as never,
@@ -69,6 +71,7 @@ describe('Session.shutdown — best-effort disposal', () => {
 
   it('returns the same cached promise on repeated shutdown calls', async () => {
     const session = new Session({
+      model: 'test-model',
       hookTypeExecutors: [],
       cwd: process.cwd(),
       tools: [] as never,

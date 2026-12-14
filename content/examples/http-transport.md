@@ -18,6 +18,7 @@ import { serve } from '@hono/node-server';
 
 const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY });
 const session = new InteractiveSession({
+  model: 'claude-sonnet-4-6',
   cwd: process.cwd(),
   host: createNodeFrameworkHost({ createDefaultTools }),
   provider,

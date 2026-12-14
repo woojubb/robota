@@ -64,6 +64,7 @@ const STUB_WORKTREE_ADAPTER: ISubagentWorktreeAdapter = {
 
 function createDeps(): IInProcessSubagentRunnerDeps {
   return {
+    model: 'test-model',
     host: testHost,
     config: {
       defaultTrustLevel: 'moderate',
@@ -1053,11 +1054,11 @@ describe('ChildProcessSubagentRunner — credential on the wire', () => {
   const VAR = 'TEST_PROVIDER_KEY';
 
   const runWith = async (
-    provider: Partial<IInProcessSubagentRunnerDeps['config']['provider']>,
+    provider: Partial<NonNullable<IInProcessSubagentRunnerDeps['config']['provider']>>,
   ): Promise<Record<string, unknown>> => {
     const base = createDeps();
     const runner = new ChildProcessSubagentRunner(
-      { ...base, config: { ...base.config, provider: { ...base.config.provider, ...provider } } },
+      { ...base, config: { ...base.config, provider: { ...base.config.provider!, ...provider } } },
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,

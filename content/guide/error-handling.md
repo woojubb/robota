@@ -107,6 +107,7 @@ import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 import { AgentRuntimeError, classifyProviderFailure } from '@robota-sdk/agent-core';
 
 const query = createQuery({
+  model: 'claude-sonnet-4-6',
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY! }),
@@ -144,6 +145,7 @@ import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 import { classifyProviderFailure } from '@robota-sdk/agent-core';
 
 const session = new InteractiveSession({
+  model: 'claude-sonnet-4-6',
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider: new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY! }),
@@ -211,7 +213,7 @@ const RETRYABLE = new Set<TProviderFailureReason>([
 async function queryWithRetry(prompt: string, maxAttempts = 5): Promise<string> {
   for (let attempt = 1; ; attempt++) {
     // A fresh query per attempt, so a failed attempt does not stay in the conversation.
-    const query = createQuery({ host, cwd: process.cwd(), provider });
+    const query = createQuery({ model: 'claude-sonnet-4-6', host, cwd: process.cwd(), provider });
     try {
       return await query(prompt);
     } catch (error) {
@@ -250,6 +252,7 @@ if (!apiKey) {
 }
 
 const query = createQuery({
+  model: 'claude-sonnet-4-6',
   host: createNodeFrameworkHost({ createDefaultTools }),
   cwd: process.cwd(),
   provider: new AnthropicProvider({ apiKey }),

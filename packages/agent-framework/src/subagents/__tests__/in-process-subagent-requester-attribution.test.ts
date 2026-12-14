@@ -54,6 +54,7 @@ function makeDeps(
       permissions: { allow: [], deny: [] },
       env: {},
     },
+    model: 'scripted-model',
     context: { agentsMd: '', projectNotesMd: '' },
     tools: [bash],
     terminal: {

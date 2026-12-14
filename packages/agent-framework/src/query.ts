@@ -35,8 +35,9 @@ export interface ICreateQueryOptions {
    */
   permissionMode?: TPermissionMode;
   /**
-   * Model to request. Without it the query uses the model from `userSettingsSources`, or Anthropic's
-   * default when none is set — so pass it with any other provider.
+   * Model to request. Without it the query uses the model the current provider profile of
+   * `userSettingsSources` names; when neither names one the query fails by name, because the
+   * framework has no default model.
    */
   model?: string;
   /** Maximum agentic turns per query. */

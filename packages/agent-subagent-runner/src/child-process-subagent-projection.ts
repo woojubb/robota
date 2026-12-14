@@ -290,7 +290,7 @@ export function projectProviderConnection(
   childEnv: NodeJS.ProcessEnv,
 ): IProjectedConnection {
   const definitions = options.providerDefinitions;
-  const type = (options.providerConfig ?? deps.config.provider).name;
+  const type = requireProviderConnection(options.providerConfig, deps).name;
   // Fail closed: without the provider's definition the parent can neither complete the connection
   // nor know which environment its client reads, and the child builds exactly what it is given.
   if (findProviderDefinition(definitions, type) === undefined) {
@@ -350,6 +350,7 @@ export function projectStartPayload(
       deps.getParentPermissionRules === undefined
         ? deps.config
         : { ...deps.config, permissions: deps.getParentPermissionRules() },
+      deps.model,
     ),
     // Narrows to the two members the child reads, then encodes them.
     parentContext: encodeParentContext(projectParentContext(deps.context)),
@@ -424,7 +425,7 @@ const ENV_REFERENCE_PREFIX = '$ENV:';
  * the variable it names, so the child reads the same variable and the check compares it.
  */
 function projectCredential(
-  provider: IProviderDefinitionConfig,
+  provider: TProviderConnection,
   defaultApiKey: string | undefined,
 ): Pick<ISerializableProviderProfile, 'apiKey' | 'apiKeyEnv' | 'apiKeyRef'> {
   if (provider.apiKeyRef !== undefined) return { apiKeyRef: provider.apiKeyRef };
@@ -436,13 +437,32 @@ function projectCredential(
     : { apiKey: defaultApiKey };
 }
 
+/** What a connection carries apart from the model, which a job names for itself. */
+type TProviderConnection = Omit<IProviderDefinitionConfig, 'model'>;
+
+/** The connection a child is given: the runner's own, else the settings' current provider. */
+function requireProviderConnection(
+  providerConfig: IProviderDefinitionConfig | undefined,
+  deps: IInProcessSubagentRunnerDeps,
+): TProviderConnection {
+  const provider = providerConfig ?? deps.config.provider;
+  if (provider === undefined) {
+    throw new BackgroundTaskError(
+      'validation',
+      'No provider is configured for this session, so a child process cannot be given a ' +
+        'connection; the subagent was not started.',
+    );
+  }
+  return provider;
+}
+
 function createProviderProfile(
   providerConfig: IProviderDefinitionConfig | undefined,
   deps: IInProcessSubagentRunnerDeps,
   job: ISubagentJobStart,
   providerDefinitions: readonly IProviderDefinition[],
 ): ISerializableProviderProfile {
-  const provider = providerConfig ?? deps.config.provider;
+  const provider = requireProviderConnection(providerConfig, deps);
   // The EFFECTIVE connection: the child builds it exactly, never filling a gap from its own
   // registry's defaults, so the parent's defaults are applied here.
   const defaults = findProviderDefinition(providerDefinitions, provider.name)?.defaults ?? {};
@@ -463,7 +483,7 @@ function createProviderProfile(
       ? { profileName: deps.config.currentProvider }
       : {}),
     type: provider.name,
-    model: job.request.model ?? provider.model,
+    model: job.request.model ?? providerConfig?.model ?? deps.model,
     ...credential,
     ...(baseURL !== undefined ? { baseURL } : {}),
     ...(provider.timeout !== undefined ? { timeout: provider.timeout } : {}),

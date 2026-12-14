@@ -228,6 +228,7 @@ describe('where a session claims its record', () => {
 
     // A headless host that builds its own Session and injects it.
     const inner = new Session({
+      model: 'test-model',
       cwd,
       sessionId: 'sess_injected',
       provider: createScriptedProvider([]).provider,

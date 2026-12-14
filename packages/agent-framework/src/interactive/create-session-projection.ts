@@ -145,6 +145,7 @@ export function buildCreateSessionOptions(
     backgroundTaskRunners: options.backgroundTaskRunners,
     ...(options.toolCallHandoff !== undefined ? { toolCallHandoff: options.toolCallHandoff } : {}),
     subagentRunnerFactory: options.subagentRunnerFactory,
+    ...(options.modelAliases !== undefined ? { modelAliases: options.modelAliases } : {}),
     // The fork job's record store reaches the runner through the agent runtime.
     ...(options.resumeSessionStore !== undefined
       ? { resumeSessionStore: options.resumeSessionStore }

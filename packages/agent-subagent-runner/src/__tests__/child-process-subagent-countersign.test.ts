@@ -102,6 +102,7 @@ function directory(prefix: string): string {
 
 function createDeps(store: TResumeSessionStore): IInProcessSubagentRunnerDeps {
   return {
+    model: 'test-model',
     host: testHost,
     config: {
       defaultTrustLevel: 'moderate',

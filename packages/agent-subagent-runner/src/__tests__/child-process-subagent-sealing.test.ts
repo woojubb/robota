@@ -236,6 +236,7 @@ function createDeps(
   extra: Partial<IInProcessSubagentRunnerDeps> = {},
 ): IInProcessSubagentRunnerDeps {
   return {
+    model: 'test-model',
     host: testHost,
     config: {
       defaultTrustLevel: 'moderate',

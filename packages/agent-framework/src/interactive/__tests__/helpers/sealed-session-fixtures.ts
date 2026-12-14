@@ -185,6 +185,7 @@ export function sessionOptions(
   turns: readonly TScriptedTurn[] = [{ text: 'a fresh reply' }],
 ): TInteractiveSessionOptions {
   return {
+    model: 'test-model',
     host: testHost,
     cwd,
     sessionStore: store,

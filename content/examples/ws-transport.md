@@ -25,6 +25,7 @@ const provider = new AnthropicProvider({ apiKey: process.env.ANTHROPIC_API_KEY }
 
 wss.on('connection', async (ws) => {
   const session = new InteractiveSession({
+    model: 'claude-sonnet-4-6',
     cwd: process.cwd(),
     host: createNodeFrameworkHost({ createDefaultTools }),
     provider,

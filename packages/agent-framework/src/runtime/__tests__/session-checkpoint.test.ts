@@ -88,7 +88,7 @@ async function idleSession(
     provider: createScriptedProvider([{ text: answer }]).provider,
     sessionStore: store,
   });
-  const session = runtime.createSession({ bare: true });
+  const session = runtime.createSession({ model: 'test-model', bare: true });
   sessions.push(session);
   await (
     await session.submit('Record this answer.')
@@ -161,7 +161,7 @@ describe('InteractiveSession.checkpointDurable', () => {
         },
       },
       sessionStore: store,
-    }).createSession({ bare: true });
+    }).createSession({ model: 'test-model', bare: true });
     sessions.push(session);
     try {
       const turn = session.submit('hold this turn open');
@@ -313,12 +313,16 @@ describe('the admission a runtime is given', () => {
       provider: createScriptedProvider([{ text: 'unused' }]).provider,
       sessionActivity: gate,
     });
-    expect(runtime.sessionRecipe({ bare: true })).toMatchObject({ sessionActivity: gate });
+    expect(runtime.sessionRecipe({ model: 'test-model', bare: true })).toMatchObject({
+      sessionActivity: gate,
+    });
 
-    const direct = runtime.createSession({ bare: true });
-    const recipeBuilt = buildRuntimeSession(runtime.sessionRecipe({ bare: true }));
+    const direct = runtime.createSession({ model: 'test-model', bare: true });
+    const recipeBuilt = buildRuntimeSession(
+      runtime.sessionRecipe({ model: 'test-model', bare: true }),
+    );
     const host = await startRuntimeHost({
-      session: runtime.sessionRecipe({ bare: true }),
+      session: runtime.sessionRecipe({ model: 'test-model', bare: true }),
       pool: {},
     });
     sessions.push(direct, recipeBuilt);

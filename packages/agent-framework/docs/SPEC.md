@@ -380,6 +380,13 @@ These are behaviors a caller cannot infer from a type signature alone.
   that, provider resolution throws a typed configuration error. An existing-but-corrupt settings file
   is never treated as a missing one — it fails fast with a typed parse error naming the file and the
   parse message, rather than silently falling back to defaults.
+- **The framework names no model and invents no provider.** The settings loader resolves no provider
+  when no profile is current and no model when the profile names none; a session is assembled only
+  with a model from its caller or the current profile, and fails by name otherwise, because a name
+  chosen for one vendor would be sent to another. A short model name in an agent definition (such as
+  `sonnet`) means something only to the host that chose its vendors: it resolves through the host's
+  injected alias map for the subagent's provider, is refused when the map defines it only for other
+  providers, and is sent as written when the host injects no map.
 - **Turn error surfacing is layered and never silently drops a partial answer.** Provider errors are
   classified by the provider, humanized once by this package, and rendered per-transport. A failed
   turn commits any partially streamed answer to history as an interrupted entry before stream state

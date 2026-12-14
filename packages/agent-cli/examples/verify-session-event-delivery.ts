@@ -70,6 +70,7 @@ async function main(): Promise<void> {
     host: testHost,
     cwd,
     provider: script.provider,
+    model: 'scripted-model',
     projectAccess,
     sessionStore: store,
     editCheckpointStore,

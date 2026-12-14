@@ -85,6 +85,7 @@ describe('a rollback through the first checkpoint, then a resume', () => {
     const sessions = new NodeSessionStore(join(TMP_BASE, 'sessions'), { sealing: 'plain' });
 
     const first = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: project,
       provider: createProvider(),
@@ -109,6 +110,7 @@ describe('a rollback through the first checkpoint, then a resume', () => {
     await first.shutdown();
     const resumedStore = await checkpointStore(project, state);
     const resumed = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: project,
       provider: createProvider(),

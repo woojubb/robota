@@ -67,7 +67,7 @@ describe('restored background tasks', () => {
       sessionStore: store,
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
-    const session = runtime.createSession({ resumeSessionId: PARENT });
+    const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
     await session.whenInitialized();
     const manager = (
       session as unknown as { getBackgroundTaskManager(): IBackgroundTaskManager }
@@ -140,7 +140,7 @@ describe('restored background tasks', () => {
         sessionStore: store,
         backgroundTaskRunners: [createScheduledTaskRunner()],
       });
-      const session = runtime.createSession({ resumeSessionId: PARENT });
+      const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
       await session.whenInitialized();
       const manager = (
         session as unknown as { getBackgroundTaskManager(): IBackgroundTaskManager }
@@ -216,7 +216,7 @@ describe('restored background tasks', () => {
         sessionStore: store,
         backgroundTaskRunners: [createScheduledTaskRunner()],
       });
-      const session = runtime.createSession({ resumeSessionId: PARENT });
+      const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
       try {
         await session.whenInitialized();
         await vi.advanceTimersByTimeAsync(1000);
@@ -262,7 +262,7 @@ describe('restored background tasks', () => {
       sessionStore: store,
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
-    const session = runtime.createSession({ resumeSessionId: PARENT });
+    const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
     await session.whenInitialized();
     const events: string[] = [];
     session.on('background_task_event', (event) => events.push(event.type));
@@ -311,7 +311,7 @@ describe('restored background tasks', () => {
       sessionStore: store,
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
-    const session = runtime.createSession({ resumeSessionId: PARENT });
+    const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
     await session.whenInitialized();
     const ctrl = (session as unknown as { execCtrl: SessionExecutionController }).execCtrl;
     let release!: () => void;
@@ -377,7 +377,7 @@ describe('restored background tasks', () => {
       sessionStore: store,
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
-    const session = runtime.createSession({ resumeSessionId: PARENT });
+    const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
     await session.whenInitialized();
     const events: string[] = [];
     session.on('background_task_event', (event) => events.push(event.type));
@@ -439,7 +439,7 @@ describe('restored background tasks', () => {
       sessionStore: view,
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
-    const session = runtime.createSession({ resumeSessionId: PARENT });
+    const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
     try {
       await expect(session.whenInitialized()).rejects.toThrow(/claim|ownership/i);
       expect(vi.getTimerCount()).toBe(0);
@@ -486,7 +486,7 @@ describe('restored background tasks', () => {
       sessionStore: view,
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
-    session = runtime.createSession({ resumeSessionId: PARENT });
+    session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
     await expect(session.whenInitialized()).rejects.toThrow(/claim|ownership/i);
     expect(vi.getTimerCount()).toBe(0);
     expect(store.load(PARENT)).toMatchObject({
@@ -518,7 +518,7 @@ describe('restored background tasks', () => {
         provider: createScriptedProvider([]).provider,
         sessionStore: store,
       });
-      const session = runtime.createSession({ resumeSessionId: PARENT });
+      const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
       try {
         await session.whenInitialized();
         const entry = session
@@ -590,10 +590,10 @@ describe('restored background tasks', () => {
             throw new Error('process survived termination');
           },
         });
-        const runtime = createAgentRuntime({ host: createTestFrameworkHost(), cwd: process.env.TEST_CWD,
+        const runtime = createAgentRuntime({ model: 'test-model', host: createTestFrameworkHost(), cwd: process.env.TEST_CWD,
           provider: createScriptedProvider([]).provider, sessionStore: view,
           backgroundTaskRunners: [createScheduledTaskRunner()] });
-        await runtime.createSession({ resumeSessionId: ${JSON.stringify(PARENT)} }).whenInitialized();
+        await runtime.createSession({ model: 'test-model', resumeSessionId: ${JSON.stringify(PARENT)} }).whenInitialized();
         process.exit(93);
       `;
       const child = spawnSync(
@@ -629,7 +629,7 @@ describe('restored background tasks', () => {
         sessionStore: store,
         backgroundTaskRunners: [createScheduledTaskRunner()],
       });
-      const session = runtime.createSession({ resumeSessionId: PARENT });
+      const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
       await session.whenInitialized();
       expect(session.listSchedules()).toEqual([
         expect.objectContaining({ id: task.id, status: 'sleeping' }),
@@ -675,7 +675,7 @@ describe('restored background tasks', () => {
       sessionStore: view,
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
-    const session = runtime.createSession({ resumeSessionId: PARENT });
+    const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
     await expect(session.whenInitialized()).rejects.toThrow(/unknown/i);
     expect(vi.getTimerCount()).toBe(0);
     expect(store.load(PARENT)).toMatchObject({
@@ -720,7 +720,7 @@ describe('restored background tasks', () => {
           sessionStore: store,
           backgroundTaskRunners: [createScheduledTaskRunner()],
         });
-        const session = runtime.createSession({ resumeSessionId: PARENT });
+        const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
         await session.whenInitialized();
         expect(session.listSchedules()).toEqual([
           expect.objectContaining({ id: task.id, status: 'sleeping' }),
@@ -755,7 +755,7 @@ describe('restored background tasks', () => {
         provider: createScriptedProvider([]).provider,
         sessionStore: store,
       });
-      const session = runtime.createSession({ resumeSessionId: PARENT });
+      const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
       try {
         await session.whenInitialized();
         const saved = store.load(PARENT);
@@ -782,7 +782,7 @@ describe('restored background tasks', () => {
       sessionStore: store,
       commandModules: [{ name: 'robota-test', sessionRequirements: ['runtime'] }],
     });
-    const session = runtime.createSession({ resumeSessionId: PARENT });
+    const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
     try {
       await session.whenInitialized();
       const spawned = await session.spawnAgentJob({
@@ -825,7 +825,7 @@ describe('terminal restore details', () => {
           provider: createScriptedProvider([]).provider,
           sessionStore: store,
         });
-        const session = runtime.createSession({ resumeSessionId: PARENT });
+        const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
         try {
           await session.whenInitialized();
         } finally {
