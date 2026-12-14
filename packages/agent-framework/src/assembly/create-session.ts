@@ -5,10 +5,11 @@
 
 import {
   applyPresetToolLists,
+  executionCapabilities,
   isManagedRunProvider,
-  ManagedHelperProviderError,
-  ManagedRunUnavailableError,
+  modelStepProvider,
   randomId,
+  requireCapability,
 } from '@robota-sdk/agent-core';
 import { Session } from '@robota-sdk/agent-session';
 
@@ -109,16 +110,11 @@ export async function createSession(
   }
   const provider = options.provider;
   const helperProvider = options.helperProvider;
-  if (helperProvider !== undefined && isManagedRunProvider(helperProvider)) {
-    throw new ManagedHelperProviderError((helperProvider as { name: string }).name);
-  }
+  if (helperProvider !== undefined) modelStepProvider(helperProvider, 'the helper provider');
+  // Whose classifier judges is a managed provider's own declaration, so that is routing, not refusal.
   const managed = isManagedRunProvider(provider);
-  if (managed && (options.enableAgentRuntime || options.enableParallelSubagents)) {
-    throw new ManagedRunUnavailableError(
-      provider.name,
-      'subagents run model requests and cannot be served by a managed provider',
-    );
-  }
+  if (options.enableAgentRuntime || options.enableParallelSubagents)
+    requireCapability(provider, 'modelRequests', 'subagents');
   const { cwd } = options;
   const sessionId = options.sessionId ?? createSessionId();
   const skillCommandSource = new SkillCommandSource(
@@ -278,7 +274,7 @@ export async function createSession(
     defaultTrustLevel: options.config.defaultTrustLevel,
     model: options.model ?? options.config.provider.model,
     // A managed run refuses any provider timeout, so none is set for it, not even the default.
-    ...(managed
+    ...(!executionCapabilities(provider).requestOptions
       ? {}
       : {
           providerTimeout: options.config.provider.timeout ?? DEFAULT_PROVIDER_IDLE_TIMEOUT_MS,

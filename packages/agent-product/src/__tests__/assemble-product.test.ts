@@ -85,7 +85,12 @@ describe('assembleProduct — capability fold', () => {
       product.buildRuntimeOptions({
         session: { host: testHost, cwd: '/tmp', provider: testProvider(), bare: true },
       }),
-    ).toThrow(/Managed execution is not available.*different provider/);
+    ).toThrow(
+      expect.objectContaining({
+        capability: 'reconfiguration',
+        use: 'replacing the provider the session options supply',
+      }),
+    );
   });
 
   it('passes a managed provider through to the session options', () => {

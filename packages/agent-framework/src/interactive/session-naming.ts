@@ -4,7 +4,7 @@
  * apply the result via `IInteractiveSession.setName`.
  */
 
-import { createSystemMessage, createUserMessage } from '@robota-sdk/agent-core';
+import { createSystemMessage, createUserMessage, requireCapability } from '@robota-sdk/agent-core';
 
 import { SIDE_CALL_PURPOSES } from './side-call-usage.js';
 
@@ -44,8 +44,8 @@ function sanitizeName(raw: string): string {
 /**
  * Generate a short session title from the first user message, asked of `provider` through the
  * session's side-call port so the request is observed and its usage recorded with the session's.
- * Falls back to a sanitized form of the message when the model returns nothing usable. A managed
- * provider is refused by the port.
+ * Falls back to a sanitized form of the message when the model returns nothing usable. A provider
+ * that cannot answer model requests is refused.
  */
 export async function generateSessionName(
   sideCall: TSideCall,
@@ -53,6 +53,7 @@ export async function generateSessionName(
   firstMessage: string,
   options: IGenerateSessionNameOptions = {},
 ): Promise<string> {
+  requireCapability(provider, 'modelRequests', 'session naming');
   const sanitize = options.sanitize ?? sanitizeName;
   const truncated = firstMessage.slice(0, MAX_FIRST_MESSAGE_CHARS);
   const response = await sideCall(SIDE_CALL_PURPOSES.sessionTitle, {

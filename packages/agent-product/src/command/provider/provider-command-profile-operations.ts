@@ -14,8 +14,12 @@ import {
 } from './provider-connection-setup.js';
 import { validateProviderConnection } from './provider-connection-validation.js';
 
+import { reconfigurationRefusal } from '../reconfiguration-refusal.js';
+import { saveThenSwapProvider } from './provider-swap-after-save.js';
+
 import type { IUserInteraction } from '@robota-sdk/agent-core';
 import type {
+  ICommandHostSessionAccess,
   IProviderCommandModuleOptions,
   IProviderProfileSettings,
   IProviderSetupInput,
@@ -35,6 +39,7 @@ export async function buildProviderSwitch(
   providers: Record<string, IProviderProfileSettings> | undefined,
   profileName: string | undefined,
   options: IProviderCommandModuleOptions,
+  host: ICommandHostSessionAccess,
 ): Promise<ICommandResult> {
   if (!profileName) {
     return { message: 'Usage: /provider switch <profile>', success: false };
@@ -56,6 +61,8 @@ export async function buildProviderSwitch(
   if (initial.currentProvider === profileName) {
     return { message: `Already using provider "${profileName}".`, success: true };
   }
+  const refusal = reconfigurationRefusal(host.getSession(), `switch to "${profileName}"`);
+  if (refusal !== undefined) return refusal;
   const profile = providers[profileName];
   // The hot-swap this returns as a `hostActions` entry builds this exact profile against
   // these exact definitions (`resolveUserSettingsProviderSwitch` in agent-framework). Validating it
@@ -85,12 +92,12 @@ export async function buildProviderSwitch(
     target.providers?.[profileName] !== undefined || merged.providers?.[profileName] !== undefined
       ? { ...target, currentProvider: profileName }
       : setCurrentProvider(target, profileName);
-  options.settings.writeTargetSettings(next);
+  const refused = await saveThenSwapProvider(host, options, next, profileName, profileName);
+  if (refused !== undefined) return refused;
   const modelLabel = profile.model ?? 'unknown model';
   return {
     message: `Switched to ${profileName} (${modelLabel}). History preserved.`,
     success: true,
-    hostActions: [{ type: 'provider-hot-swap', profileName }],
   };
 }
 
@@ -98,6 +105,7 @@ export async function buildProviderEdit(
   ui: IUserInteraction,
   profileName: string,
   options: IProviderCommandModuleOptions,
+  host: ICommandHostSessionAccess,
 ): Promise<ICommandResult> {
   const settings = options.settings.readMergedSettings();
   const profile = settings.providers?.[profileName];
@@ -106,6 +114,11 @@ export async function buildProviderEdit(
   }
   if (!profile.type) {
     return { message: `Provider profile "${profileName}" is missing type.`, success: false };
+  }
+  // Editing the profile in use switches the live provider, so a session that cannot switch refuses first.
+  if (settings.currentProvider === profileName) {
+    const refusal = reconfigurationRefusal(host.getSession(), `edit "${profileName}"`);
+    if (refusal !== undefined) return refusal;
   }
   let flow;
   try {
@@ -124,7 +137,7 @@ export async function buildProviderEdit(
   return runProviderSetupAsk(
     ui,
     flow,
-    (input) => completeProviderEdit(input, profileName, options),
+    (input) => completeProviderEdit(input, profileName, options, host),
     'Provider edit cancelled.',
   );
 }
@@ -164,11 +177,12 @@ function getProviderProfileSetupValues(profile: IProviderProfileSettings): {
   };
 }
 
-function completeProviderEdit(
+async function completeProviderEdit(
   input: IProviderSetupInput,
   profileName: string,
   options: IProviderCommandModuleOptions,
-): ICommandResult {
+  host: ICommandHostSessionAccess,
+): Promise<ICommandResult> {
   const merged = options.settings.readMergedSettings();
   const currentProfile = merged.providers?.[profileName];
   if (!currentProfile) {
@@ -204,15 +218,16 @@ function completeProviderEdit(
   if (!updatedProfile) {
     return { message: `Provider profile "${profileName}" was not updated.`, success: false };
   }
-  options.settings.writeTargetSettings(
-    upsertProviderProfile(target, profileName, { ...currentProfile, ...updatedProfile }),
-  );
+  const edited = upsertProviderProfile(target, profileName, {
+    ...currentProfile,
+    ...updatedProfile,
+  });
   const isCurrent = merged.currentProvider === profileName;
-  return {
-    message: isCurrent
-      ? `Provider ${profileName} updated. Switching...`
-      : `Provider ${profileName} updated.`,
-    success: true,
-    ...(isCurrent ? { hostActions: [{ type: 'provider-hot-swap' as const, profileName }] } : {}),
-  };
+  if (isCurrent) {
+    const refused = await saveThenSwapProvider(host, options, edited, profileName, profileName);
+    if (refused !== undefined) return refused;
+    return { message: `Provider ${profileName} updated. Switching...`, success: true };
+  }
+  options.settings.writeTargetSettings(edited);
+  return { message: `Provider ${profileName} updated.`, success: true };
 }

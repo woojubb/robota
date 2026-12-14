@@ -163,6 +163,10 @@ export interface IManagedRunProvider extends IModelFactsPort {
 /** The provider slot: a chat provider or a managed-run provider. */
 export type TExecutionProvider = IAIProvider | IManagedRunProvider;
 
+/**
+ * Kept only for packages still built against the published SDK; the workspace packages refuse
+ * through `ExecutionCapabilityError`.
+ */
 export class ManagedRunUnavailableError extends Error {
   readonly code = 'MANAGED_RUN_UNAVAILABLE';
 
@@ -190,7 +194,10 @@ export class ManagedTurnInterruptedError extends Error {
   }
 }
 
-/** A helper request provider must be a model-step provider; a managed one cannot answer chat. */
+/**
+ * A helper request provider must be a model-step provider. Kept only for packages still built
+ * against the published SDK; the workspace packages refuse through `ExecutionCapabilityError`.
+ */
 export class ManagedHelperProviderError extends Error {
   readonly code = 'MANAGED_HELPER_PROVIDER_INVALID';
 

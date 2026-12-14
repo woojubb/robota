@@ -124,7 +124,7 @@ describe('org policy enforcement in provider commands', () => {
     );
 
     expect(result?.success).toBe(true);
-    expect(result?.hostActions).toEqual([{ type: 'provider-hot-swap', profileName: 'openai' }]);
+    expect(result?.hostActions).toBeUndefined();
   });
 
   it('rejects plaintext API key during edit when requireApiKeyFromEnv is true', async () => {

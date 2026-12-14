@@ -12,8 +12,8 @@
 
 import {
   classifyProviderFailure,
+  ExecutionCapabilityError,
   findModelDefinition,
-  ManagedRunUnavailableError,
 } from '@robota-sdk/agent-core';
 
 import { runWithRoleFallback } from './role-model-routing.js';
@@ -182,7 +182,7 @@ export class FallbackProvider implements IAIProvider {
     };
     // Output already shown cannot be withdrawn, so a failure after it stands.
     const shouldRetry = (error: unknown): boolean =>
-      !(error instanceof ManagedRunUnavailableError) &&
+      !(error instanceof ExecutionCapabilityError) &&
       (error instanceof UnreachableFallbackError ||
         (!streamed && classifyProviderFailure(error, signal).switchable));
 
@@ -285,7 +285,7 @@ export class FallbackProvider implements IAIProvider {
     }
     const result = await built;
     if ('error' in result) {
-      if (result.error instanceof ManagedRunUnavailableError) throw result.error;
+      if (result.error instanceof ExecutionCapabilityError) throw result.error;
       throw new UnreachableFallbackError(target, result.error);
     }
     return result.provider;

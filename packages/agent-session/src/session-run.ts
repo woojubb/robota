@@ -11,7 +11,8 @@ import {
   createSystemMessage,
   executionCapabilities,
   getProviderCapabilities,
-  isManagedRunProvider,
+  modelStepProvider,
+  requireCapability,
   runHooks,
   traceEnvFor,
   ExecutionSuspendedError,
@@ -19,7 +20,7 @@ import {
 } from '@robota-sdk/agent-core';
 
 import { MANAGED_AUTO_REFUSAL } from './managed-helper.js';
-import { perTurnRunOptions } from './session-run-options.js';
+import { assertSessionRunOptions, perTurnRunOptions } from './session-run-options.js';
 import { createRunObservers } from './session-run-observation.js';
 
 import type { IRunContext } from './session-run-context.js';
@@ -46,7 +47,10 @@ export async function executeRun(
   managedTurn?: IManagedTurnAdmission,
   beforeHostWork?: () => void,
 ): Promise<string> {
-  if (isManagedRunProvider(ctx.aiProvider)) {
+  // The turn's own options are refused by name first; the core's table stays the terminal check.
+  assertSessionRunOptions(ctx.aiProvider, runOptions);
+  const providerCapabilities = executionCapabilities(ctx.aiProvider);
+  if (!providerCapabilities.modelRequests)
     ctx.agent.assertManagedRunSupported({
       ...perTurnRunOptions(runOptions),
       signal: abortSignal,
@@ -54,19 +58,18 @@ export async function executeRun(
       maxExecutionRounds: ctx.maxTurns ?? 0,
       ...(managedTurn ? { managedTurn } : {}),
     });
-    const modelBackedHook = Object.values((ctx.hooks ?? {}) as THooksConfig).some((groups) =>
-      groups?.some((group) =>
-        group.hooks.some((hook) => hook.type === 'prompt' || hook.type === 'agent'),
-      ),
-    );
-    if (ctx.permissionMode === 'auto' && ctx.managedAutoAllowed !== true)
-      throw new ExecutionRecoveryError('EXECUTION_RECOVERY_REQUIRED', MANAGED_AUTO_REFUSAL);
-    if (modelBackedHook)
-      throw new ExecutionRecoveryError(
-        'EXECUTION_RECOVERY_REQUIRED',
-        'Managed execution requires an isolated model-helper route',
-      );
-  }
+  const modelBackedHook = Object.values((ctx.hooks ?? {}) as THooksConfig).some((groups) =>
+    groups?.some((group) =>
+      group.hooks.some((hook) => hook.type === 'prompt' || hook.type === 'agent'),
+    ),
+  );
+  if (modelBackedHook) requireCapability(ctx.aiProvider, 'modelRequests', 'a prompt or agent hook');
+  if (
+    !providerCapabilities.modelRequests &&
+    ctx.permissionMode === 'auto' &&
+    ctx.managedAutoAllowed !== true
+  )
+    throw new ExecutionRecoveryError('EXECUTION_RECOVERY_REQUIRED', MANAGED_AUTO_REFUSAL);
   beforeHostWork?.();
   // Command hooks fired on this prompt's path name its root span; hooks elsewhere get nothing.
   const traceContext = runOptions?.traceContext;
@@ -110,12 +113,8 @@ export async function executeRun(
     ...(ephemeralSystemContext?.trim() ? [createSystemMessage(ephemeralSystemContext)] : []),
   ];
   ctx.contextTracker.updateFromHistory(ctx.agent.getHistory());
-  // A managed provider holds its own context and cannot be compacted, so the trigger stays off
-  // for it: tripping it would refuse every later turn while the context is still reported.
-  if (
-    !isManagedRunProvider(ctx.aiProvider) &&
-    ctx.contextTracker.shouldAutoCompact([...ctx.agent.getHistory(), ...pendingMessages])
-  ) {
+  // The tracker is built by the compaction capability: without it the trigger is off.
+  if (ctx.contextTracker.shouldAutoCompact([...ctx.agent.getHistory(), ...pendingMessages])) {
     if (runOptions?.executionJournal) {
       await ctx.compact(abortSignal, hookTraceEnv, runOptions.executionJournal);
     } else {
@@ -128,9 +127,9 @@ export async function executeRun(
 
   const history = ctx.agent.getHistory();
   const historyJson = JSON.stringify(history);
-  const providerCapabilities = isManagedRunProvider(ctx.aiProvider)
-    ? undefined
-    : getProviderCapabilities(ctx.aiProvider);
+  const nativeWebCapabilities = providerCapabilities.modelRequests
+    ? getProviderCapabilities(modelStepProvider(ctx.aiProvider, 'the native web tool report'))
+    : undefined;
   ctx.log('pre_run', {
     historyLength: history.length,
     historyChars: historyJson.length,
@@ -140,17 +139,17 @@ export async function executeRun(
     model: ctx.model,
     provider: ctx.aiProvider.name,
     maxTokens: ctx.contextTracker.getContextState().maxTokens,
-    nativeWebSearchSupported: providerCapabilities?.nativeWebTools.webSearch.supported ?? false,
-    nativeWebSearchEnabled: providerCapabilities?.nativeWebTools.webSearch.enabled ?? false,
-    nativeWebFetchSupported: providerCapabilities?.nativeWebTools.webFetch.supported ?? false,
-    nativeWebFetchEnabled: providerCapabilities?.nativeWebTools.webFetch.enabled ?? false,
+    nativeWebSearchSupported: nativeWebCapabilities?.nativeWebTools.webSearch.supported ?? false,
+    nativeWebSearchEnabled: nativeWebCapabilities?.nativeWebTools.webSearch.enabled ?? false,
+    nativeWebFetchSupported: nativeWebCapabilities?.nativeWebTools.webFetch.supported ?? false,
+    nativeWebFetchEnabled: nativeWebCapabilities?.nativeWebTools.webFetch.enabled ?? false,
   });
   ctx.contextTracker.updateFromHistory([...history, ...pendingMessages]);
   ctx.onContextUpdate?.(ctx.contextTracker.getContextState());
 
   // Reply text reaches the host only when the provider streams it; a callback it cannot feed is not sent.
   const { onTextDelta, ...observers } = createRunObservers(ctx, traceContext);
-  const streamsReply = executionCapabilities(ctx.aiProvider).replyStreaming;
+  const streamsReply = providerCapabilities.replyStreaming;
   let response: string;
   try {
     response = await ctx.agent.run(enrichedMessage, {

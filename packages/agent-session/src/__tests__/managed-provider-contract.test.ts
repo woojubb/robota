@@ -56,8 +56,8 @@ describe('managed provider session boundary', () => {
       expect(hook).toHaveBeenCalledOnce();
       expect(runs).toHaveLength(0);
       expect(session.getProvider()).toBe(step.provider);
-      session.swapProvider(managed, 'test-model');
-      await expect(session.run('later')).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
+      expect(() => session.swapProvider(managed, 'test-model')).toThrow(/reconfiguration/);
+      expect(session.getProvider()).toBe(step.provider);
       expect(hook).toHaveBeenCalledOnce();
       session.swapProvider(step.provider, 'test-model');
       const tool = new FunctionTool(
@@ -102,9 +102,15 @@ describe('managed provider session boundary', () => {
     const before = session.getHistory();
     try {
       expect(session.getExecutionProvider()).toBe(provider);
-      expect(() => session.getProvider()).toThrow(/Managed execution is not available/);
-      await expect(session.run('hello')).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
-      await expect(session.compact()).rejects.toMatchObject({ code: 'MANAGED_RUN_UNAVAILABLE' });
+      expect(() => session.getProvider()).toThrow(/needs modelRequests/);
+      await expect(session.run('hello')).rejects.toMatchObject({
+        code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+        capability: 'modelRequests',
+      });
+      await expect(session.compact()).rejects.toMatchObject({
+        code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+        capability: 'compaction',
+      });
       expect(session.getHistory()).toEqual(before);
       expect(runs).toHaveLength(0);
       expect(hook).not.toHaveBeenCalled();

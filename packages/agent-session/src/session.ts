@@ -10,7 +10,7 @@ import {
   ExecutionSuspendedError,
   isManagedRunProvider,
   isUniversalValueEqual,
-  ManagedRunUnavailableError,
+  requireCapability,
 } from '@robota-sdk/agent-core';
 
 import { SessionBase } from './session-base.js';
@@ -246,6 +246,7 @@ export class Session extends SessionBase {
     this.addPermissionModeGuard((next) => this.requireClassifierFor(next));
     const { contextTracker, compactionOrchestrator } = buildSessionTrackers(
       options,
+      provider,
       this.model,
       this.sessionId,
       this.cwd,
@@ -682,10 +683,14 @@ export class Session extends SessionBase {
         unresolvedExecutionMessage(this.unresolvedExecutions),
       );
   }
+  /** A provider that cannot answer model requests runs a turn only through its recoverable, journaled path. */
   private assertProviderRunnable(allowManaged = false): void {
-    if (isManagedRunProvider(this.aiProvider) && !allowManaged) {
-      throw new ManagedRunUnavailableError(this.aiProvider.name);
-    }
+    if (!allowManaged)
+      requireCapability(
+        this.aiProvider,
+        'modelRequests',
+        'run a turn without a recoverable journal',
+      );
   }
   private assertCheckpointSettled(): void {
     if (this.checkpointing || this.recoveryState.kind === 'save-required')
@@ -976,6 +981,10 @@ export class Session extends SessionBase {
     if (this.turnClaim.isRunning()) {
       throw new SessionBusyError('Cannot change the provider while a session operation is active');
     }
+    // Both ends must allow it: the provider in place cannot be replaced, and a provider that cannot
+    // be reconfigured cannot be put in place of one that can. The conversation continues unchanged.
+    requireCapability(this.aiProvider, 'reconfiguration', 'changing the provider');
+    requireCapability(newProvider, 'reconfiguration', 'changing the provider');
     this.agent.swapDefaultProvider(newProvider, model, options);
     if ('onServerToolUse' in newProvider) {
       (
@@ -984,7 +993,6 @@ export class Session extends SessionBase {
         this.log('server_tool', { tool: name, ...input });
     }
     this.aiProvider = newProvider;
-    this.managedContinuation.end();
     this.setActiveModel(model);
   }
 

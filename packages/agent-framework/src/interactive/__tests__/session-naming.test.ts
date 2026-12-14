@@ -23,6 +23,7 @@ describe('generateSessionName', () => {
     await expect(generateSessionName(sideCall, provider, 'first message')).rejects.toMatchObject({
       code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
       capability: 'modelRequests',
+      use: 'session naming',
     });
     expect(runs).toHaveLength(0);
   });

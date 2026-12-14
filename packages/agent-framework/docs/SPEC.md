@@ -311,7 +311,7 @@ These are behaviors a caller cannot infer from a type signature alone.
   failed title does not use up the naming, so one bad first turn cannot leave a session unnamed for
   good; once named, it is never renamed. A name it already has is kept, and a rename made while the
   title is generated wins. The title-generation call always disables tool use, so hosted web tools
-  can never be invoked merely to generate a title. Under a managed provider the title comes from the
+  can never be invoked merely to generate a title. A provider that cannot answer model requests gets its title from the
   session's explicit helper provider, or the session stays unnamed and says so once. The title request
   is a side call through the session's port, like every request a session makes beside its turns (an
   advice request, a permission verdict, a compaction): each is observed once, and the session records

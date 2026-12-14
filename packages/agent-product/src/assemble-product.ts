@@ -1,8 +1,8 @@
 import { mergeCapabilityPacks } from './capability-pack/index.js';
 import {
   createProviderFromConfig,
-  isManagedRunProvider,
-  ManagedRunUnavailableError,
+  modelStepProvider,
+  requireCapability,
 } from '@robota-sdk/agent-core';
 import { buildRuntimeSession } from '@robota-sdk/agent-framework';
 import { createPresetRegistry } from './preset/index.js';
@@ -87,16 +87,14 @@ function overlaySessionOptions(
   materials: IOverlayMaterials,
 ): TInteractiveSessionOptions {
   const provider = base.provider ?? materials.provider;
-  // A managed provider passes through: the session admits its turns only through the durable journal.
-  // What it must not do is lose its turns, unnoticed, to a different provider the shell supplied.
-  if (
-    materials.provider !== undefined &&
-    isManagedRunProvider(materials.provider) &&
-    provider !== materials.provider
-  )
-    throw new ManagedRunUnavailableError(
-      materials.provider.name,
-      'the session options supply a different provider',
+  // A provider that cannot be reconfigured passes through: the session admits its turns only
+  // through the durable journal. What it must not do is lose its turns, unnoticed, to a different
+  // provider the shell supplied.
+  if (materials.provider !== undefined && provider !== materials.provider)
+    requireCapability(
+      materials.provider,
+      'reconfiguration',
+      'replacing the provider the session options supply',
     );
   const providerErrorGuidance = base.providerErrorGuidance ?? materials.providerErrorGuidance;
   const promptFileReferenceTag = base.promptFileReferenceTag ?? materials.promptFileReferenceTag;
@@ -125,14 +123,13 @@ function overlaySessionOptions(
   };
 
   if ('session' in base) {
-    if (provider !== undefined && isManagedRunProvider(provider))
-      throw new ManagedRunUnavailableError(
-        provider.name,
-        "a pre-built session's options carry only a model-step provider",
-      );
+    const stepProvider =
+      provider === undefined
+        ? undefined
+        : modelStepProvider(provider, "a pre-built session's options");
     return {
       ...base,
-      provider,
+      provider: stepProvider,
       ...(providerErrorGuidance !== undefined ? { providerErrorGuidance } : {}),
       ...(promptFileReferenceTag !== undefined ? { promptFileReferenceTag } : {}),
       ...(modelCommandToolPrefix !== undefined ? { modelCommandToolPrefix } : {}),

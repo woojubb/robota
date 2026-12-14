@@ -153,6 +153,16 @@ export function createTestSessionRuntime(
     setAutoCompactThreshold: () => {},
     getSessionTokenUsage: () => undefined,
     getModelId: () => undefined,
+    // A chat provider: every capability, continuing from the saved messages.
+    getExecutionCapabilities: () => ({
+      modelRequests: true,
+      requestOptions: true,
+      replyStreaming: true,
+      compaction: true,
+      reconfiguration: true,
+      parkedApprovals: true,
+      continuation: 'history',
+    }),
     getModelEffort: () => 'high',
     // No tools by default, so a fixture that does not care about the tool surface reports
     // zero schema tokens rather than a made-up figure. A case that does care overrides it.
@@ -202,6 +212,7 @@ export function createTestCommandHost(
     clearConversationHistory: () => {},
     // "nothing was pending" — matches a host that keeps no journal.
     abandonUnresolvedExecutions: async () => ({ executionIds: [], message: '' }),
+    switchProvider: async () => {},
     getSessionUsage: () => [],
     // "this host wrote a copy" — a stable id and the default fork name, nothing on disk.
     forkSession: (input) =>

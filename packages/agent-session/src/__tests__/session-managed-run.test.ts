@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FunctionTool,
-  ManagedHelperProviderError,
   ManagedTurnInterruptedError,
   sumMessagesUsage,
 } from '@robota-sdk/agent-core';
@@ -22,7 +21,6 @@ import {
   managedToolFrame as frame,
 } from '@robota-sdk/agent-core/testing';
 import { CONSECUTIVE_BLOCK_LIMIT } from '../auto-mode-gate.js';
-import { AUTO_COMPACT_THRESHOLD } from '../context-window-tracker.js';
 import { Session } from '../session.js';
 import { SessionBusyError } from '../turn-claim.js';
 import { MANAGED_AUTO_REFUSAL } from '../managed-helper.js';
@@ -372,11 +370,28 @@ describe('managed Session turn', () => {
     ).rejects.toMatchObject({
       code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
       capability: 'requestOptions',
-      use: 'withholdHostedTools',
+      use: 'peerTurn',
     });
     expect(run).not.toHaveBeenCalled();
     expect(hook).not.toHaveBeenCalled();
     expect(f.effect).not.toHaveBeenCalled();
+    expect(f.records).toHaveLength(0);
+  });
+
+  it('refuses a per-turn memory context by the option name before invoking the provider', async () => {
+    const run = vi.fn<IManagedRunProvider['run']>();
+    const f = fixture(run);
+    await expect(
+      f.session.runRecoverable('recall', {
+        executionJournal: f.journal,
+        ephemeralSystemContext: 'remembered facts',
+      }),
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'requestOptions',
+      use: 'ephemeralSystemContext',
+    });
+    expect(run).not.toHaveBeenCalled();
     expect(f.records).toHaveLength(0);
   });
 
@@ -393,7 +408,10 @@ describe('managed Session turn', () => {
     });
     await expect(
       f.session.runRecoverable('perform actions', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'modelRequests',
+    });
     expect(helper).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
   });
@@ -794,10 +812,8 @@ describe('managed continuation binding', () => {
     });
     await f.session.runRecoverable('first', { executionJournal: f.journal });
     await expect(f.session.compact()).rejects.toMatchObject({
-      code: 'MANAGED_RUN_UNAVAILABLE',
-      message: expect.stringContaining(
-        'Managed execution is not available for provider managed-fixture: compaction would replace',
-      ),
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'compaction',
     });
     await f.session.runRecoverable('second', { executionJournal: f.journal });
     expect(seen[1].binding).toMatchObject({
@@ -866,25 +882,34 @@ describe('managed continuation binding', () => {
     expect(turn).toBe(2);
   });
 
-  it('ends continuation on a model swap', async () => {
+  it('refuses a model change with the reason and the conversation continues', async () => {
     let turn = 0;
     const f = live(async () => finalFrame(`model-final-${++turn}`, 'done'));
     await f.session.runRecoverable('first', { executionJournal: f.journal });
-    await f.session.applyModelOptions({ model: 'other-model' });
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ message: ended });
+    const model = f.session.getModelId();
+    await expect(f.session.applyModelOptions({ model: 'other-model' })).rejects.toMatchObject({
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'reconfiguration',
+    });
+    await expect(f.session.applyModelOptions({ temperature: 0.2 })).rejects.toMatchObject({
+      capability: 'requestOptions',
+      use: 'temperature',
+    });
+    expect(f.session.getModelId()).toBe(model);
+    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    expect(f.provider.run).toHaveBeenCalledTimes(2);
   });
 
-  it('ends continuation on a provider swap', async () => {
+  it('refuses a provider swap with the reason and the conversation continues', async () => {
     let turn = 0;
     const f = live(async () => finalFrame(`swap-final-${++turn}`, 'done'));
     await f.session.runRecoverable('first', { executionJournal: f.journal });
     const other = fixture(async () => finalFrame('other-final', 'other'), {}, 'live-process');
-    f.session.swapProvider(other.provider, 'fixture-model');
-    await expect(
-      f.session.runRecoverable('second', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ message: ended });
+    expect(() => f.session.swapProvider(other.provider, 'fixture-model')).toThrow(
+      expect.objectContaining({ capability: 'reconfiguration' }),
+    );
+    await f.session.runRecoverable('second', { executionJournal: f.journal });
+    expect(f.provider.run).toHaveBeenCalledTimes(2);
     expect(other.provider.run).not.toHaveBeenCalled();
   });
 
@@ -915,7 +940,7 @@ describe('refusals before native input', () => {
         seen.push(input);
         return finalFrame(`auto-compact-final-${seen.length}`, `answer-${seen.length}`);
       },
-      { checkpointHistory: () => {}, contextMaxTokens: 600, autoCompactThreshold: 0.5 },
+      { checkpointHistory: () => {}, contextMaxTokens: 600 },
       'live-process',
     );
     await f.session.runRecoverable('first', { executionJournal: f.journal });
@@ -927,9 +952,20 @@ describe('refusals before native input', () => {
     });
     expect(f.session.getContextState().usedTokens).toBeGreaterThan(300);
     await expect(f.session.compact()).rejects.toMatchObject({
-      code: 'MANAGED_RUN_UNAVAILABLE',
-      message: expect.stringContaining('compaction would replace'),
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'compaction',
     });
+  });
+
+  it('builds the compaction tracker from the capability and refuses a numeric threshold', async () => {
+    const f = fixture(async () => finalFrame('t-final', 'done'), {}, 'live-process');
+    expect(f.session.getAutoCompactThreshold()).toBe(false);
+    expect(() => f.session.setAutoCompactThreshold(0.5)).toThrow(
+      expect.objectContaining({ capability: 'compaction' }),
+    );
+    expect(() =>
+      fixture(async () => finalFrame('t-final', 'done'), { autoCompactThreshold: 0.5 }),
+    ).toThrow(expect.objectContaining({ capability: 'compaction' }));
   });
 
   it('admits the next turn on the context of the last request after a long tool turn', async () => {
@@ -950,7 +986,6 @@ describe('refusals before native input', () => {
       {
         checkpointHistory: () => {},
         contextMaxTokens: 200_000,
-        autoCompactThreshold: AUTO_COMPACT_THRESHOLD,
       },
       'live-process',
     );
@@ -1001,7 +1036,7 @@ describe('managed helper isolation', () => {
       .provider as never;
     expect(() =>
       fixture(async () => finalFrame('x', 'y'), { helperProvider: managedHelper }),
-    ).toThrow(ManagedHelperProviderError);
+    ).toThrow(expect.objectContaining({ capability: 'modelRequests', use: 'the helper provider' }));
   });
 
   it('exposes the explicit helper and never invents one', () => {
@@ -1095,7 +1130,10 @@ describe('managed helper isolation', () => {
     );
     await expect(
       f.session.runRecoverable('go', { executionJournal: f.journal }),
-    ).rejects.toMatchObject({ code: 'EXECUTION_RECOVERY_REQUIRED' });
+    ).rejects.toMatchObject({
+      code: 'EXECUTION_CAPABILITY_UNAVAILABLE',
+      capability: 'modelRequests',
+    });
     expect(f.provider.run).not.toHaveBeenCalled();
   });
 });
