@@ -234,14 +234,14 @@ describe('managed Session turn', () => {
           ['second-call', 2],
         ]),
       );
-      expect(first.map((receipt) => receipt.result.result)).toEqual(['effect:1', 'effect:2']);
+      expect(first.map((receipt) => receipt.observation.content)).toEqual(['effect:1', 'effect:2']);
       await host.emit({
         kind: 'usage',
         frameId: 'final-frame',
         usage: { promptTokens: 3, completionTokens: 2, totalTokens: 5 },
       });
       const second = await host.execute(frame('second-frame', [['third-call', 3]]));
-      expect(second[0].result.result).toBe('effect:3');
+      expect(second[0].observation.content).toBe('effect:3');
       return finalFrame('final-frame', 'done');
     });
     const result = await f.session.runRecoverable('perform actions', {

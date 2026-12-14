@@ -11,6 +11,7 @@ import { attachToolBatchJournal } from './execution-tool-journal';
 import { resolveBatchScheduling } from './execution-batch-policy';
 import { snapshotReceiptFrame } from './execution-receipt-frame';
 import type {
+  ISettledToolAction,
   IToolBatchJournalContext,
   IToolBatchJournalSettlement,
 } from './execution-tool-journal';
@@ -26,6 +27,7 @@ import type {
 import type { IToolCall } from '../interfaces/messages';
 import type { IRunTraceContext } from '../interfaces/trace-context';
 import type { ConversationStore } from '../managers/conversation-history-manager';
+import type { IManagedToolReceipt } from '../interfaces/managed-provider';
 
 export type { IToolResultsOutcome } from './execution-round-tool-results';
 
@@ -263,16 +265,16 @@ export async function executeAndRecordToolCalls(
   });
 
   const executorSummary = await toolExecutionService.executeTools(toolContext);
-  const receipts = journalSettlement?.receipts();
-  if (effectiveJournalContext?.captureReceipts && !receipts)
+  const settled = journalSettlement?.settled();
+  if (effectiveJournalContext?.captureReceipts && !settled)
     throw new ExecutionRecoveryError(
       'EXECUTION_RECOVERY_INVALID',
       'Tool batch has no complete set of durable settlements',
     );
   // History and receipts must reflect the same journaled snapshot, even if a tool retains and
   // mutates its original output while the journal is awaiting acknowledgement.
-  const toolSummary = receipts
-    ? { ...executorSummary, results: receipts.map((receipt) => structuredClone(receipt.result)) }
+  const toolSummary = settled
+    ? { ...executorSummary, results: settled.map((action) => structuredClone(action.result)) }
     : executorSummary;
   const unknownToolNames = toolSummary.results
     .filter(isUnknownToolExecutionResult)
@@ -327,6 +329,8 @@ export async function executeAndRecordToolCalls(
       ? undefined
       : { contextLimit, cumulativeInputTokens: roundState.cumulativeInputTokens },
   );
+  const receipts =
+    settled && toolReceipts(settled, conversationStore, messageCountBeforeToolResults);
   emitCommittedToolMessages(
     conversationStore,
     messageCountBeforeToolResults,
@@ -358,4 +362,32 @@ export async function executeAndRecordToolCalls(
     unknownToolNames,
     ...(receipts ? { receipts } : {}),
   };
+}
+
+/** A receipt carries the tool message the renderer committed, never the raw result behind it. */
+function toolReceipts(
+  settled: readonly ISettledToolAction[],
+  conversationStore: ConversationStore,
+  fromIndex: number,
+): readonly IManagedToolReceipt[] {
+  const committed = conversationStore.getMessages().slice(fromIndex);
+  return settled.map((action) => {
+    const message = committed.find(
+      (candidate) => candidate.role === 'tool' && candidate.toolCallId === action.toolCallId,
+    );
+    if (message?.role !== 'tool')
+      throw new ExecutionRecoveryError(
+        'EXECUTION_RECOVERY_INVALID',
+        'Tool batch has no committed observation for a settled call',
+      );
+    return {
+      toolCallId: action.toolCallId,
+      actionId: action.actionId,
+      observation: {
+        content: message.content,
+        ...(message.parts && { parts: structuredClone(message.parts) }),
+        isError: message.metadata?.['success'] !== true,
+      },
+    };
+  });
 }
