@@ -2,11 +2,7 @@ import { traceHeadersFor } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 
 import { QWEN_CAPABILITY_TABLE } from './capability-table';
-import {
-  DEFAULT_QWEN_PROVIDER_RESPONSES_BASE_URL,
-  QWEN_PROVIDER_BASE_URLS,
-  QWEN_PROVIDER_RESPONSES_BASE_URLS,
-} from './defaults';
+import { DEFAULT_QWEN_PROVIDER_RESPONSES_BASE_URL, QWEN_PROVIDER_BASE_URLS } from './defaults';
 import { QWEN_TABLES } from './models';
 import { getQwenProviderCapabilities } from './provider-capabilities';
 import { chatStreamWithQwenResponsesApi, chatWithQwenResponsesApi } from './responses-chat';
@@ -22,8 +18,6 @@ import type {
   IProviderModelLimitsTable,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
-
-const QWEN_RESPONSES_ENDPOINTS = Object.values(QWEN_PROVIDER_RESPONSES_BASE_URLS);
 
 function qwenSpec(options: IQwenProviderOptions): IOpenAICompatibleProviderSpec {
   return {
@@ -123,7 +117,7 @@ export class QwenProvider extends OpenAICompatibleProvider {
       builtInWebTools: this.qwenOptions.builtInWebTools,
       onTextDelta: this.onTextDelta,
       requestHeaders: this.responsesTraceHeaders(options),
-      billing: { endpoints: QWEN_RESPONSES_ENDPOINTS },
+      onSettlement: options?.onSettlement,
     };
   }
 

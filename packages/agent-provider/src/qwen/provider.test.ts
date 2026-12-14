@@ -3,6 +3,7 @@ import type OpenAI from 'openai';
 import type {
   IAssistantMessage,
   IExecutor,
+  IProviderCallStatement,
   IProviderNativeRawPayloadEvent,
   IToolSchema,
   TUniversalMessage,
@@ -28,6 +29,32 @@ vi.mock('openai', () => {
   });
   return { default: MockOpenAI };
 });
+
+/** Qwen registers no prices, so every statement it makes states a cost with no rate. */
+const NO_RATE = { status: 'unknown', reason: 'no-rate' } as const;
+
+function statements(): {
+  states: IProviderCallStatement[];
+  onSettlement: (statement: IProviderCallStatement) => void;
+} {
+  const states: IProviderCallStatement[] = [];
+  return { states, onSettlement: (statement) => states.push(statement) };
+}
+
+/** The call's usage and request id are its statement's, not the reply's. */
+function expectNoUsage(reply: TUniversalMessage): void {
+  for (const key of [
+    'usage',
+    'usageProvenance',
+    'providerRequestId',
+    'promptTokens',
+    'completionTokens',
+    'totalTokens',
+  ]) {
+    expect(reply).not.toHaveProperty(key);
+    expect(reply.metadata ?? {}).not.toHaveProperty(key);
+  }
+}
 
 const timestamp = new Date('2026-05-01T00:00:00.000Z');
 
@@ -262,9 +289,11 @@ describe('QwenProvider', () => {
       },
     } satisfies OpenAI.Chat.ChatCompletion);
 
+    const { states, onSettlement } = statements();
     const result = await provider.chat([createUserMessage('Inspect README')], {
       model: 'qwen-plus',
       tools: [createToolSchema()],
+      onSettlement,
     });
 
     expect(client.chat.completions.create).toHaveBeenCalledWith({
@@ -285,13 +314,10 @@ describe('QwenProvider', () => {
     expect(result.content).toBe('');
     expect(result.metadata?.['finishReason']).toBe('tool_calls');
     if (result.role !== 'assistant') throw new Error('Expected assistant message');
-    expect(result).toMatchObject({
-      usage: {
-        promptTokens: 10,
-        completionTokens: 4,
-        totalTokens: 14,
-      },
-    });
+    expectNoUsage(result);
+    expect(states).toEqual([
+      { usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 }, cost: NO_RATE },
+    ]);
     expect(result.toolCalls).toEqual([
       {
         id: 'call_1',
@@ -369,7 +395,7 @@ describe('QwenProvider', () => {
     expect(result.metadata?.['finishReason']).toBe('stop');
   });
 
-  it('keeps usage totals from an earlier chunk AND the request ID when a later chunk carries no usage', async () => {
+  it('states usage totals from an earlier chunk AND the request ID when a later chunk carries no usage', async () => {
     const provider = new QwenProvider({ apiKey: 'dashscope-key' });
     const client = getClient(provider);
     const usageChunk: OpenAI.Chat.ChatCompletionChunk = {
@@ -387,16 +413,21 @@ describe('QwenProvider', () => {
       withResponse: async () => ({ data: stream, request_id: 'req_qwen_usage_and_id' }),
     });
 
+    const { states, onSettlement } = statements();
     const result = await provider.chat([createUserMessage('Hello')], {
       model: 'qwen-plus',
       onTextDelta: () => {},
+      onSettlement,
     });
 
-    if (result.role !== 'assistant') throw new Error('Expected assistant message');
-    expect(result).toMatchObject({
-      usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
-    });
-    expect(result.metadata?.['providerRequestId']).toBe('req_qwen_usage_and_id');
+    expectNoUsage(result);
+    expect(states).toEqual([
+      {
+        usage: { promptTokens: 10, completionTokens: 2, totalTokens: 12 },
+        cost: NO_RATE,
+        requestId: 'req_qwen_usage_and_id',
+      },
+    ]);
   });
 
   it('emits ordered native Chat Completions stream chunks', async () => {
@@ -449,8 +480,10 @@ describe('QwenProvider', () => {
       },
     });
 
+    const { states, onSettlement } = statements();
     const result = await provider.chat([createUserMessage('Latest Qwen news')], {
       model: 'qwen3.6-plus',
+      onSettlement,
     });
 
     expect(client.responses.create).toHaveBeenCalledWith(
@@ -462,9 +495,12 @@ describe('QwenProvider', () => {
       },
       undefined,
     );
+    expectNoUsage(result);
+    expect(states).toEqual([
+      { usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 }, cost: NO_RATE },
+    ]);
     expect(result.content).toBe('Search-backed answer');
     expect(result.metadata?.['providerToolMode']).toBe('qwen_responses');
-    expect(result.metadata?.['usageProvenance']).toBe('complete');
     expect(result.metadata?.['providerBuiltInToolsEnabled']).toEqual(['web_search']);
     expect(result.metadata?.['providerBuiltInToolsUsed']).toEqual(['web_search']);
     expect(result.metadata?.['qwenWebSearchCalls']).toBe(1);
@@ -776,9 +812,15 @@ describe('QwenProvider', () => {
       ],
     } satisfies OpenAI.Chat.ChatCompletion & { _request_id: string });
 
-    const result = await provider.chat([createUserMessage('Hello')], { model: 'qwen-plus' });
+    const { states, onSettlement } = statements();
+    const result = await provider.chat([createUserMessage('Hello')], {
+      model: 'qwen-plus',
+      onSettlement,
+    });
 
-    expect(result.metadata?.['providerRequestId']).toBe('req_qwen_123');
+    expectNoUsage(result);
+    expect(states).toHaveLength(1);
+    expect(states[0]?.requestId).toBe('req_qwen_123');
   });
 
   it('never fabricates a request ID when the chat-completions response has no _request_id', async () => {
@@ -799,9 +841,11 @@ describe('QwenProvider', () => {
       ],
     } satisfies OpenAI.Chat.ChatCompletion);
 
-    const result = await provider.chat([createUserMessage('Hello')], { model: 'qwen-plus' });
+    const { states, onSettlement } = statements();
+    await provider.chat([createUserMessage('Hello')], { model: 'qwen-plus', onSettlement });
 
-    expect(result.metadata?.['providerRequestId']).toBeUndefined();
+    expect(states).toHaveLength(1);
+    expect(states[0]).not.toHaveProperty('requestId');
   });
 
   it('carries the server-returned request ID onto every yielded chat-completions chunk when withResponse is available', async () => {
@@ -813,17 +857,19 @@ describe('QwenProvider', () => {
       withResponse: async () => ({ data: stream, request_id: 'req_qwen_stream' }),
     });
 
+    const { states, onSettlement } = statements();
     const chunks: TUniversalMessage[] = [];
     for await (const chunk of provider.chatStream?.([createUserMessage('Stream')], {
       model: 'qwen-plus',
+      onSettlement,
     }) ?? []) {
       chunks.push(chunk);
     }
 
     expect(chunks.length).toBeGreaterThan(0);
-    expect(
-      chunks.every((chunk) => chunk.metadata?.['providerRequestId'] === 'req_qwen_stream'),
-    ).toBe(true);
+    chunks.forEach(expectNoUsage);
+    expect(states).toHaveLength(1);
+    expect(states[0]?.requestId).toBe('req_qwen_stream');
   });
 
   it('carries the server-returned request ID onto the assembled chat-completions streaming message when withResponse is available', async () => {
@@ -835,27 +881,34 @@ describe('QwenProvider', () => {
       withResponse: async () => ({ data: stream, request_id: 'req_qwen_assembly' }),
     });
 
+    const { states, onSettlement } = statements();
     const result = await provider.chat([createUserMessage('Hello')], {
       model: 'qwen-plus',
       onTextDelta: () => {},
+      onSettlement,
     });
 
-    expect(result.metadata?.['providerRequestId']).toBe('req_qwen_assembly');
+    expectNoUsage(result);
+    expect(states).toHaveLength(1);
+    expect(states[0]?.requestId).toBe('req_qwen_assembly');
   });
 
-  it('leaves the assembled chat-completions streaming message unchanged when withResponse is unavailable', async () => {
+  it('states no request id for an assembled chat-completions stream when withResponse is unavailable', async () => {
     const provider = new QwenProvider({ apiKey: 'dashscope-key' });
     const client = getClient(provider);
     client.chat.completions.create.mockResolvedValue(
       asyncIterableFrom([createChunk('Hello'), createChunk(' there', 'stop')]),
     );
 
-    const result = await provider.chat([createUserMessage('Hello')], {
+    const { states, onSettlement } = statements();
+    await provider.chat([createUserMessage('Hello')], {
       model: 'qwen-plus',
       onTextDelta: () => {},
+      onSettlement,
     });
 
-    expect(result.metadata?.['providerRequestId']).toBeUndefined();
+    expect(states).toHaveLength(1);
+    expect(states[0]).not.toHaveProperty('requestId');
   });
 
   it('carries the server-returned request ID (response._request_id) onto metadata for the Responses API', async () => {
@@ -873,11 +926,14 @@ describe('QwenProvider', () => {
       output: [],
     });
 
+    const { states, onSettlement } = statements();
     const result = await provider.chat([createUserMessage('Latest Qwen news')], {
       model: 'qwen3.6-plus',
+      onSettlement,
     });
 
-    expect(result.metadata?.['providerRequestId']).toBe('req_qwen_responses_123');
+    expectNoUsage(result);
+    expect(states).toEqual([{ cost: NO_RATE, requestId: 'req_qwen_responses_123' }]);
   });
 
   it('never fabricates a request ID when the Responses API payload has no _request_id', async () => {
@@ -894,11 +950,13 @@ describe('QwenProvider', () => {
       output: [],
     });
 
-    const result = await provider.chat([createUserMessage('Latest Qwen news')], {
+    const { states, onSettlement } = statements();
+    await provider.chat([createUserMessage('Latest Qwen news')], {
       model: 'qwen3.6-plus',
+      onSettlement,
     });
 
-    expect(result.metadata?.['providerRequestId']).toBeUndefined();
+    expect(states).toEqual([{ cost: NO_RATE }]);
   });
 
   it('carries the server-returned request ID onto the assembled Responses API streaming message when withResponse is available', async () => {
@@ -925,12 +983,15 @@ describe('QwenProvider', () => {
       withResponse: async () => ({ data: stream, request_id: 'req_qwen_responses_stream' }),
     });
 
+    const { states, onSettlement } = statements();
     const result = await provider.chat([createUserMessage('Fetch example')], {
       model: 'qwen3.6-plus',
       onTextDelta: () => {},
+      onSettlement,
     });
 
-    expect(result.metadata?.['providerRequestId']).toBe('req_qwen_responses_stream');
+    expectNoUsage(result);
+    expect(states).toEqual([{ cost: NO_RATE, requestId: 'req_qwen_responses_stream' }]);
   });
 
   it('wraps upstream chat failures with Qwen context', async () => {

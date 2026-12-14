@@ -13,17 +13,45 @@
 import type {
   IAIProvider,
   IChatOptions,
+  IPendingProviderCallCost,
+  IProviderCallStatement,
   IRawProviderResponse,
+  TProviderCallCost,
   TUniversalMessage,
 } from '../index.js';
-import type { TProviderUsageProvenance } from '../services/provider-call-usage.js';
 
-/** Optional token usage a scripted turn reports, so usage-based tests are possible. */
+/**
+ * Token usage a scripted turn states through the settlement port, so usage-based tests are
+ * possible. A turn that declares none states nothing: its usage is absent and its cost unknown.
+ */
 export interface IScriptedTurnUsage {
   inputTokens: number;
   outputTokens: number;
-  /** Mark fixture totals as adapter-attested when the caller needs a price. */
-  provenance?: TProviderUsageProvenance;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+  /** `partial` states the counts as incomplete; `absent` states no counts. Default `complete`. */
+  provenance?: 'complete' | 'partial' | 'absent';
+  /** The cost the turn states. Default: unknown, there being no rate behind a scripted call. */
+  cost?: TProviderCallCost | IPendingProviderCallCost;
+  requestId?: string;
+}
+
+function statementOf(usage: IScriptedTurnUsage): IProviderCallStatement {
+  const stated = usage.provenance !== 'absent';
+  return {
+    ...(stated && {
+      usage: {
+        promptTokens: usage.inputTokens,
+        completionTokens: usage.outputTokens,
+        totalTokens: usage.inputTokens + usage.outputTokens,
+        ...(usage.cacheReadTokens !== undefined && { cacheReadTokens: usage.cacheReadTokens }),
+        ...(usage.cacheWriteTokens !== undefined && { cacheWriteTokens: usage.cacheWriteTokens }),
+        ...(usage.provenance === 'partial' && { incomplete: true as const }),
+      },
+    }),
+    cost: usage.cost ?? { status: 'unknown', reason: 'no-rate' },
+    ...(usage.requestId !== undefined && { requestId: usage.requestId }),
+  };
 }
 
 /**
@@ -70,19 +98,8 @@ export function createScriptedProvider(turns: readonly TScriptedTurn[]): IScript
         );
       }
       cursor += 1;
-      // Surface declared usage in metadata so the real usage pipeline records it.
-      const usageMetadata = turn.usage
-        ? {
-            metadata: {
-              inputTokens: turn.usage.inputTokens,
-              outputTokens: turn.usage.outputTokens,
-              totalTokens: turn.usage.inputTokens + turn.usage.outputTokens,
-              ...(turn.usage.provenance !== undefined && {
-                usageProvenance: turn.usage.provenance,
-              }),
-            },
-          }
-        : {};
+      // The declared usage is stated through the port, as every adapter states it.
+      if (turn.usage) options?.onSettlement?.(statementOf(turn.usage));
       if (turn.thinking !== undefined && turn.thinking.length > 0) {
         options?.onThinkingDelta?.(turn.thinking);
       }
@@ -102,7 +119,6 @@ export function createScriptedProvider(turns: readonly TScriptedTurn[]): IScript
           content: turn.text,
           state: 'complete',
           timestamp: new Date(),
-          ...usageMetadata,
         };
       }
       return {
@@ -111,7 +127,6 @@ export function createScriptedProvider(turns: readonly TScriptedTurn[]): IScript
         content: null,
         state: 'complete',
         timestamp: new Date(),
-        ...usageMetadata,
         toolCalls: turn.toolCalls.map((call, index) => ({
           id: `scripted-call-${cursor}-${index}`,
           type: 'function' as const,

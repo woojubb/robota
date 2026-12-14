@@ -3,7 +3,7 @@
  */
 import type { IRunOptions } from '../interfaces/run-options';
 import type { TUniversalMessage } from '../interfaces/messages';
-import type { ITokenUsage } from '../interfaces/provider';
+import type { ITokenUsage } from '../interfaces/token-usage';
 import type {
   TToolParameters,
   IToolExecutionResult,

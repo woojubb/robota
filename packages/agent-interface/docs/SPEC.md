@@ -77,7 +77,7 @@ A canonical usage observation may also carry an optional prompt-execution root i
 only the prompt call through its first terminal callback, not final turn settlement — that
 first-callback outcome may later differ from the observation's turn outcome. Related child-span
 entries (provider-call, tool-body) carry the same root linkage and timing. A provider-call child may
-also carry only attested usage evidence for a table-derived cost estimate. No entry ever carries prompt,
+also carry only the usage the adapter stated, for a cost estimate. No entry ever carries prompt,
 response, tool, user, or session content.
 
 A bounded live prompt-trace projection exposes only this execution evidence, plus correlation IDs
@@ -88,8 +88,8 @@ valid duration aggregates survive omitted detail without claiming wall-time addi
 invalid observations into measured work, and queue evidence describes selection for admission rather
 than effects.
 The provider-call child's request-ID field is live-projection-only: it is never written to the persisted
-provider-call trace and never becomes a metric (the same value reaches assistant-message metadata
-and live traces and logs by separate routes). None of
+provider-call trace and never becomes a metric, and no reply or committed message carries it (it reaches live traces and logs from the
+provider-call observation alone). None of
 these entries represents final turn settlement, a cost total, detached-work completion, or collector
 receipt. Older observations without the root identity remain valid. Opt-in prompt, response and tool
 text never joins that projection: it has its own content batch, linked only by the prompt's trace

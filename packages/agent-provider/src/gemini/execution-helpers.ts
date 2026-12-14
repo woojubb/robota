@@ -7,7 +7,7 @@ import {
   convertFromGeminiResponse,
   convertToolsToGeminiFormat,
 } from './message-converter';
-import { readGeminiResponseId, withProviderRequestId } from './provider-request-id';
+import { readGeminiResponseId } from './provider-request-id';
 import { mapGeminiUsageMetadata } from './usage';
 import {
   createGeminiReplyRecord,
@@ -20,7 +20,23 @@ import { toGeminiFunctionCallingConfig } from './tool-schema-converter';
 import type { IGeminiProviderOptions } from './types';
 import type { GoogleGenAI } from '@google/genai';
 import type { Content, GenerateContentParameters, GenerateContentResponse } from '@google/genai';
-import type { TUniversalMessage, IAssistantMessage, IChatOptions } from '@robota-sdk/agent-core';
+import type {
+  TUniversalMessage,
+  IAssistantMessage,
+  IChatOptions,
+  IProviderCallStatement,
+} from '@robota-sdk/agent-core';
+
+/** What one answered Gemini request said about itself, as the endpoint gave it. */
+export interface IGeminiCallWire {
+  /** The requested model. */
+  readonly model: string;
+  readonly usage?: IProviderCallStatement['usage'];
+  readonly requestId?: string;
+}
+
+/** Receives the wire facts of one call exactly once, when the call has been answered. */
+export type TGeminiCallSettle = (wire: IGeminiCallWire) => void;
 
 /**
  * Execute a direct (non-streaming) chat request against the Gemini API.
@@ -32,6 +48,7 @@ export async function executeDirect(
   options?: IChatOptions,
   providerName = 'gemini',
   requestHeaders: Readonly<Record<string, string>> = {},
+  settle?: TGeminiCallSettle,
 ): Promise<TUniversalMessage> {
   const model = resolveGeminiModel(providerOptions, options);
   const responseModalities = buildResponseModalities(
@@ -48,6 +65,7 @@ export async function executeDirect(
       options,
       providerName,
       requestHeaders,
+      settle,
     );
   }
 
@@ -76,17 +94,21 @@ export async function executeDirect(
   const record = createGeminiReplyRecord();
   recordGeminiResponse(record, result, convertedResponse);
   const reportedModel = result.modelVersion;
-  return withProviderRequestId(
-    {
-      ...convertedResponse,
-      metadata: {
-        ...convertedResponse.metadata,
-        ...geminiReplyMetadata(record, usesGoogleSearch(request)),
-        model: typeof reportedModel === 'string' && reportedModel.trim() ? reportedModel : model,
-      },
+  const usage = mapGeminiUsageMetadata(result.usageMetadata);
+  const requestId = readGeminiResponseId(result);
+  settle?.({
+    model,
+    ...(usage !== undefined && { usage }),
+    ...(requestId !== undefined && { requestId }),
+  });
+  return {
+    ...convertedResponse,
+    metadata: {
+      ...convertedResponse.metadata,
+      ...geminiReplyMetadata(record, usesGoogleSearch(request)),
+      model: typeof reportedModel === 'string' && reportedModel.trim() ? reportedModel : model,
     },
-    readGeminiResponseId(result),
-  );
+  };
 }
 
 /**
@@ -99,6 +121,7 @@ export async function* executeDirectStream(
   options?: IChatOptions,
   providerName = 'gemini',
   requestHeaders: Readonly<Record<string, string>> = {},
+  settle?: TGeminiCallSettle,
 ): AsyncIterable<TUniversalMessage> {
   const model = resolveGeminiModel(providerOptions, options);
   const responseModalities = buildResponseModalities(
@@ -127,7 +150,23 @@ export async function* executeDirectStream(
     withRequestHeaders(request, requestHeaders),
   );
   const record = createGeminiReplyRecord();
-  yield* streamResponseChunks(stream, options, providerName, record);
+  const wire = createStreamWire();
+  let failed = false;
+  try {
+    yield* streamResponseChunks(stream, options, providerName, record, wire);
+  } catch (error) {
+    failed = true;
+    throw error;
+  } finally {
+    if (!failed && settle) {
+      // A stream that ended without usage, or that the consumer stopped early, is incomplete evidence.
+      settle({
+        model,
+        usage: wire.usage ?? { incomplete: true },
+        ...(wire.requestId !== undefined && { requestId: wire.requestId }),
+      });
+    }
+  }
   const metadata = geminiReplyMetadata(record, usesGoogleSearch(request));
   if (Object.keys(metadata).length > 0) {
     yield {
@@ -141,43 +180,50 @@ export async function* executeDirectStream(
   }
 }
 
+interface IStreamWire {
+  /** The latest usage the stream reported (usage is cumulative across chunks). */
+  usage?: NonNullable<IProviderCallStatement['usage']>;
+  /** The first non-empty response id seen across chunks. */
+  requestId?: string;
+}
+
+function createStreamWire(): IStreamWire {
+  return {};
+}
+
 async function* streamResponseChunks(
   stream: AsyncIterable<GenerateContentResponse>,
   options: IChatOptions | undefined,
   providerName: string,
   record: IGeminiReplyRecord,
+  wire: IStreamWire,
 ): AsyncIterable<TUniversalMessage> {
   let sequence = 0;
-  // The first non-empty responseId seen across chunks; if chunks disagree, this keeps the first.
-  let providerRequestId: string | undefined;
   for await (const chunk of stream) {
     emitGeminiNativeRawPayload(options, providerName, 'stream_event', chunk, sequence);
     sequence++;
-    if (providerRequestId === undefined) {
-      providerRequestId = readGeminiResponseId(chunk);
-    }
+    wire.requestId ??= readGeminiResponseId(chunk);
+    const usage = mapGeminiUsageMetadata(chunk.usageMetadata);
+    if (usage !== undefined) wire.usage = usage;
     const convertedChunk = convertStreamChunk(chunk);
     recordGeminiResponse(record, chunk, convertedChunk);
     if (convertedChunk) {
       if (typeof convertedChunk.content === 'string') {
         options?.onTextDelta?.(convertedChunk.content);
       }
-      yield withProviderRequestId(convertedChunk, providerRequestId);
+      yield convertedChunk;
       continue;
     }
     const text = extractStreamText(chunk);
     if (text) {
       options?.onTextDelta?.(text);
-      yield withProviderRequestId(
-        {
-          id: randomId(),
-          role: 'assistant',
-          content: text,
-          state: 'complete' as const,
-          timestamp: new Date(),
-        },
-        providerRequestId,
-      );
+      yield {
+        id: randomId(),
+        role: 'assistant',
+        content: text,
+        state: 'complete' as const,
+        timestamp: new Date(),
+      };
     }
   }
 }
@@ -256,13 +302,11 @@ async function assembleStreamingChatResponse(
   options: IChatOptions,
   providerName = 'gemini',
   requestHeaders: Readonly<Record<string, string>> = {},
+  settle?: TGeminiCallSettle,
 ): Promise<TUniversalMessage> {
   const textParts: string[] = [];
   const toolCalls: NonNullable<IAssistantMessage['toolCalls']> = [];
   let metadata: TUniversalMessage['metadata'];
-  // The first non-empty providerRequestId seen; tracked separately so a later chunk that only
-  // carries the ID (and no other metadata) doesn't blank out an earlier chunk's usage totals.
-  let providerRequestId: string | undefined;
   for await (const chunk of executeDirectStream(
     client,
     providerOptions,
@@ -270,6 +314,7 @@ async function assembleStreamingChatResponse(
     options,
     providerName,
     requestHeaders,
+    settle,
   )) {
     if (typeof chunk.content === 'string') {
       textParts.push(chunk.content);
@@ -282,22 +327,12 @@ async function assembleStreamingChatResponse(
         }
       }
     }
-    if (chunk.metadata) {
-      const { providerRequestId: chunkProviderRequestId, ...rest } = chunk.metadata;
-      if (
-        providerRequestId === undefined &&
-        typeof chunkProviderRequestId === 'string' &&
-        chunkProviderRequestId.length > 0
-      ) {
-        providerRequestId = chunkProviderRequestId;
-      }
-      if (Object.keys(rest).length > 0) {
-        metadata = { ...metadata, ...rest } as TUniversalMessage['metadata'];
-      }
+    if (chunk.metadata && Object.keys(chunk.metadata).length > 0) {
+      metadata = { ...metadata, ...chunk.metadata } as TUniversalMessage['metadata'];
     }
   }
   const content = textParts.join('');
-  const message: TUniversalMessage = {
+  return {
     id: randomId(),
     role: 'assistant',
     content,
@@ -307,7 +342,6 @@ async function assembleStreamingChatResponse(
     state: 'complete',
     timestamp: new Date(),
   };
-  return withProviderRequestId(message, providerRequestId);
 }
 
 /**
@@ -360,14 +394,5 @@ function convertStreamChunk(chunk: GenerateContentResponse): TUniversalMessage |
   if (candidate?.content?.parts && candidate.content.parts.length > 0) {
     return convertFromGeminiResponse(chunk);
   }
-  const usage = mapGeminiUsageMetadata(chunk.usageMetadata);
-  if (!usage) return undefined;
-  return {
-    id: randomId(),
-    role: 'assistant',
-    content: null,
-    state: 'complete',
-    timestamp: new Date(),
-    metadata: usage,
-  };
+  return undefined;
 }

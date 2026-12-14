@@ -1,9 +1,8 @@
-import { verifiedProviderCallUsage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GemmaProvider } from '../provider';
 
-import type { TUniversalMessage } from '@robota-sdk/agent-core';
+import type { IProviderCallStatement, TUniversalMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
 const MESSAGES: TUniversalMessage[] = [
@@ -34,11 +33,19 @@ describe('Gemma on the shared OpenAI-compatible provider', () => {
     expect(reply.metadata?.['model']).toBe('gemma-answered');
   });
 
-  it('states no cost for a call, even on the default local endpoint', async () => {
-    const reply = await provider('http://localhost:1234/v1').chat(MESSAGES, { model: 'gemma' });
-    const usage = verifiedProviderCallUsage(reply);
-    expect(usage?.estimatedCostUsd).toBeUndefined();
-    expect(usage?.billedCostUsd).toBeUndefined();
+  it('states an unknown, unpriced cost for a call, even on the default local endpoint', async () => {
+    const states: IProviderCallStatement[] = [];
+    const reply = await provider('http://localhost:1234/v1').chat(MESSAGES, {
+      model: 'gemma',
+      onSettlement: (statement) => states.push(statement),
+    });
+    expect(reply).not.toHaveProperty('usage');
+    expect(states).toEqual([
+      {
+        usage: { promptTokens: 2, completionTokens: 3, totalTokens: 5 },
+        cost: { status: 'unknown', reason: 'no-rate' },
+      },
+    ]);
   });
 
   it('has no endpoint answer', () => {

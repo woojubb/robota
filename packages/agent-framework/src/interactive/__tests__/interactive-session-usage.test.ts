@@ -1,10 +1,5 @@
-import {
-  buildProviderCallObservation,
-  calculateModelCost,
-  clearRegisteredModelPrices,
-  registerModelPrices,
-} from '@robota-sdk/agent-core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { buildProviderCallObservation } from '@robota-sdk/agent-core';
+import { describe, expect, it } from 'vitest';
 
 import {
   buildResult,
@@ -14,7 +9,12 @@ import {
 } from '../interactive-session-execution.js';
 import { attributeTurnModels } from '../interactive-session-usage-observation.js';
 
-import type { IContextWindowState, TProviderCallObservation } from '@robota-sdk/agent-core';
+import type {
+  IContextWindowState,
+  TProviderCallCost,
+  TProviderCallObservation,
+  TProviderCallUsage,
+} from '@robota-sdk/agent-core';
 
 const CONTEXT_STATE: IContextWindowState = {
   maxTokens: 1000,
@@ -23,36 +23,18 @@ const CONTEXT_STATE: IContextWindowState = {
   remainingPercentage: 85,
 };
 
-beforeEach(() => {
-  registerModelPrices(
-    { id: 'main-model', inputPerMillion: 2.5, outputPerMillion: 10 },
-    { id: 'small-model', inputPerMillion: 0.15, outputPerMillion: 0.6 },
-    { id: 'plain-model', inputPerMillion: 2, outputPerMillion: 10 },
-    {
-      id: 'cached-model',
-      inputPerMillion: 2,
-      outputPerMillion: 10,
-      cacheReadPerMillion: 0.2,
-      cacheWritePerMillion: 2.5,
-    },
-    {
-      id: 'tiered-model',
-      inputPerMillion: 0.1,
-      outputPerMillion: 0.5,
-      longPrompt: { aboveInputTokens: 100_000, inputPerMillion: 0.5, outputPerMillion: 2.5 },
-    },
-  );
-});
-afterEach(() => clearRegisteredModelPrices());
-
 const STAMP = Date.parse('2026-01-01T00:00:00.000Z');
 
-/** One settled call as core observes it: the builder prices it from what the adapter attested. */
+/** One settled call as core observes it: the usage and cost are exactly what the adapter stated. */
 function observed(
   callId: string,
   modelId: string,
-  usage: Record<string, unknown> | undefined,
-  options: { round?: number; outcome?: 'success' | 'failure' | 'interrupted' } = {},
+  usage: TProviderCallUsage | undefined,
+  options: {
+    round?: number;
+    outcome?: 'success' | 'failure' | 'interrupted';
+    cost?: TProviderCallCost;
+  } = {},
 ): TProviderCallObservation {
   return buildProviderCallObservation({
     callId,
@@ -63,11 +45,16 @@ function observed(
     disposition: 'invoked',
     providerId: 'vendor',
     modelId,
-    ...(usage !== undefined && { settlement: { usage: usage as never } }),
+    ...(usage !== undefined && { usage }),
+    ...(options.cost !== undefined && { cost: options.cost }),
   });
 }
 
-const complete = (promptTokens: number, completionTokens: number, extra: object = {}) => ({
+const complete = (
+  promptTokens: number,
+  completionTokens: number,
+  extra: object = {},
+): TProviderCallUsage => ({
   provenance: 'complete',
   promptTokens,
   completionTokens,
@@ -75,8 +62,13 @@ const complete = (promptTokens: number, completionTokens: number, extra: object 
   ...extra,
 });
 
+const estimated = (amountMicroUsd: number): TProviderCallCost => ({
+  status: 'estimated',
+  amountMicroUsd,
+});
+
 describe('interactive session usage summaries', () => {
-  it('folds the turn usage from its provider calls and leaves an unregistered price unknown', () => {
+  it('folds the turn usage from its provider calls and leaves a cost the call did not state unknown', () => {
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, undefined, [
       observed('call-1', 'no-such-model-xyz', complete(100, 50)),
     ]);
@@ -94,30 +86,32 @@ describe('interactive session usage summaries', () => {
     });
   });
 
-  it('prices only actual provider calls and labels table-derived cost estimated', () => {
-    // main-model = $2.5/M input, $10/M output → (100/1e6)*2.5 + (50/1e6)*10 = 0.00075.
+  it('takes the cost an actual provider call stated and keeps its estimated label', () => {
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', [
-      observed('call-1', 'main-model', complete(100, 50)),
+      observed('call-1', 'main-model', complete(100, 50), { cost: estimated(750) }),
     ]);
 
     expect(result.usage?.costStatus).toBe('estimated');
     expect(result.usage?.costUsd).toBeCloseTo(0.00075, 10);
   });
 
-  it('sums distinct rounds in one turn and prices each model separately', () => {
+  it('sums distinct rounds in one turn and folds the cost each call stated', () => {
     const calls = [
-      observed('call-1', 'main-model', complete(100, 50), { round: 1 }),
-      observed('call-2', 'small-model', complete(200, 100), { round: 2 }),
+      observed('call-1', 'main-model', complete(100, 50), { round: 1, cost: estimated(750) }),
+      observed('call-2', 'small-model', complete(200, 100), { round: 2, cost: estimated(90) }),
     ];
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
     expect(result.usage).toMatchObject({ promptTokens: 300, completionTokens: 150, totalTokens: 450, costStatus: 'estimated' });
     expect(result.usage?.costUsd).toBeCloseTo(0.00084, 8);
   });
 
-  it('states no cost for a turn that has a call it could not price', () => {
+  it('states no cost for a turn that has a call whose cost is unknown', () => {
     const calls = [
-      observed('call-1', 'main-model', complete(100, 50), { round: 1 }),
-      observed('call-2', 'no-such-model-xyz', complete(200, 100), { round: 2 }),
+      observed('call-1', 'main-model', complete(100, 50), { round: 1, cost: estimated(750) }),
+      observed('call-2', 'no-such-model-xyz', complete(200, 100), {
+        round: 2,
+        cost: { status: 'unknown', reason: 'no-rate' },
+      }),
     ];
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
     expect(result.usage).toMatchObject({ kind: 'exact', totalTokens: 450, costStatus: 'unknown' });
@@ -126,36 +120,32 @@ describe('interactive session usage summaries', () => {
 
   it('keeps a failed call that reported nothing from stating a cost, and from counting its tokens', () => {
     const calls = [
-      observed('call-1', 'main-model', complete(100, 50), { round: 1 }),
+      observed('call-1', 'main-model', complete(100, 50), { round: 1, cost: estimated(750) }),
       observed('call-2', 'main-model', undefined, { round: 2, outcome: 'failure' }),
     ];
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'main-model', calls);
     expect(result.usage).toMatchObject({ kind: 'estimated', totalTokens: 150, costStatus: 'unknown' });
   });
 
-  it('prices a cached call at the cache rates and leaves an inconsistent one without usage', () => {
+  it('takes the stated cost of a cached call and leaves an unstated one unknown', () => {
     const cached = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'cached-model', [
-      observed('call-1', 'cached-model', complete(1_000, 100, { cacheReadTokens: 800, cacheWriteTokens: 100 })),
+      observed('call-1', 'cached-model', complete(1_000, 100, { cacheReadTokens: 800, cacheWriteTokens: 100 }), {
+        cost: estimated(1_610),
+      }),
     ]);
-    expect(cached.usage?.costUsd).toBeCloseTo((100 * 2 + 800 * 0.2 + 100 * 2.5 + 100 * 10) / 1_000_000, 10);
+    expect(cached.usage?.costUsd).toBeCloseTo(1_610 / 1_000_000, 10);
     const inconsistent = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'cached-model', [
       observed('call-1', 'cached-model', complete(1_000, 100, { cacheReadTokens: 800, cacheWriteTokens: 300 })),
     ]);
-    expect(inconsistent.usage).toBeUndefined();
+    expect(inconsistent.usage).toMatchObject({ kind: 'exact', totalTokens: 1_100, costStatus: 'unknown' });
   });
 
-  it('does not state a cost for a model key that is only an inherited property name', () => {
-    const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, 'constructor', [
-      observed('call-1', 'constructor', complete(1, 1)),
-    ]);
-    expect(result.usage?.costStatus).toBe('unknown');
-    expect(result.usage?.costUsd).toBeUndefined();
-  });
-
-  it('keeps verified gateway snapshot usage exact while leaving an unregistered cost unknown', () => {
+  it('keeps verified gateway snapshot usage exact while leaving an unstated cost unknown', () => {
     const model = 'deepseek/deepseek-v4.1-flash-1017';
     const result = buildResult('done', [], [], 0, CONTEXT_STATE, undefined, model, [
-      observed('call-1', model, complete(1_591, 117)),
+      observed('call-1', model, complete(1_591, 117), {
+        cost: { status: 'unknown', reason: 'no-rate' },
+      }),
     ]);
     expect(result.usage).toMatchObject({
       kind: 'exact', promptTokens: 1_591, completionTokens: 117,
@@ -245,37 +235,44 @@ describe('interactive session usage summaries', () => {
 });
 
 describe('attributeTurnModels pricing', () => {
-  it('prices each call of a multi-model turn at its cache rates', () => {
+  it('attributes each call of a multi-model turn the cost it stated', () => {
     const { modelShares } = attributeTurnModels([
-      observed('call-1', 'cached-model', complete(1_000, 100, { cacheReadTokens: 900 })),
-      observed('call-2', 'plain-model', complete(1_000, 100)),
+      observed('call-1', 'cached-model', complete(1_000, 100, { cacheReadTokens: 900 }), {
+        cost: estimated(1_380),
+      }),
+      observed('call-2', 'plain-model', complete(1_000, 100), { cost: estimated(3_000) }),
     ]);
     const cached = modelShares?.find((share) => share.modelId === 'cached-model');
-    expect(cached?.costUsd).toBeCloseTo((100 * 2 + 900 * 0.2 + 100 * 10) / 1_000_000, 10);
+    expect(cached?.costUsd).toBeCloseTo(1_380 / 1_000_000, 10);
   });
 
-  it.each([0, 0.25, null])('uses the billed amount (%s) ahead of an available list price', (billedCostUsd) => {
+  it.each([
+    { stated: { status: 'billed', amountMicroUsd: 0 } as TProviderCallCost, costUsd: 0 },
+    { stated: { status: 'billed', amountMicroUsd: 250_000 } as TProviderCallCost, costUsd: 0.25 },
+    {
+      stated: { status: 'unknown', reason: 'charge-unavailable' } as TProviderCallCost,
+      costUsd: undefined,
+    },
+  ])('attributes the stated cost $stated to the model', ({ stated, costUsd }) => {
     const { modelShares } = attributeTurnModels([
-      observed('call-1', 'main-model', complete(20, 10, { billedCostUsd, estimatedCostUsd: 0.5 })),
-      observed('call-2', 'plain-model', complete(20, 10)),
+      observed('call-1', 'main-model', complete(20, 10), { cost: stated }),
+      observed('call-2', 'plain-model', complete(20, 10), { cost: estimated(100) }),
     ]);
     const share = modelShares?.find(({ modelId }) => modelId === 'main-model');
-    expect(share?.costUsd).toBe(billedCostUsd ?? undefined);
-    expect(share?.costStatus).toBe(billedCostUsd === null ? 'unknown' : 'estimated');
+    expect(share?.costUsd).toBe(costUsd);
+    expect(share?.costStatus).toBe(costUsd === undefined ? 'unknown' : 'estimated');
   });
 
-  it('prices each call on its own so a tiered model is not charged the long-prompt rate for a summed total', () => {
+  it('sums the cost each call of one model stated for itself', () => {
     const { modelShares } = attributeTurnModels([
-      observed('call-1', 'tiered-model', complete(60_000, 1_000)),
-      observed('call-2', 'tiered-model', complete(60_000, 1_000)),
-      observed('call-3', 'plain-model', complete(60_000, 1_000)),
+      observed('call-1', 'tiered-model', complete(60_000, 1_000), { cost: estimated(6_500) }),
+      observed('call-2', 'tiered-model', complete(60_000, 1_000), { cost: estimated(6_500) }),
+      observed('call-3', 'plain-model', complete(60_000, 1_000), { cost: estimated(1_000) }),
     ]);
 
-    const haiku = modelShares?.find((share) => share.modelId === 'tiered-model');
-    const perCall = calculateModelCost('tiered-model', 60_000, 1_000) as number;
-    expect(haiku?.promptTokens).toBe(120_000);
-    expect(haiku?.costUsd).toBeCloseTo(perCall * 2, 10);
-    expect(haiku?.costUsd).toBeLessThan(calculateModelCost('tiered-model', 120_000, 2_000)!);
+    const tiered = modelShares?.find((share) => share.modelId === 'tiered-model');
+    expect(tiered?.promptTokens).toBe(120_000);
+    expect(tiered?.costUsd).toBeCloseTo(13_000 / 1_000_000, 10);
   });
 
   it('names the one model that answered, and ignores a call that failed', () => {

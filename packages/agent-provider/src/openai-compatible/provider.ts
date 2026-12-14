@@ -55,7 +55,8 @@ export interface IOpenAICompatibleProviderSpec {
   readonly streamUsage?: boolean;
   /**
    * The provider's own cost reading for calls its endpoints answered; meaningful only with
-   * `endpoints`. See the cost rule in `call-billing.ts`.
+   * `endpoints`. See the cost rule in `call-billing.ts`. A provider with none states its cost as
+   * unknown (`no-rate`).
    */
   readonly charge?: IOpenAICompatibleCharge;
   /**
@@ -65,8 +66,8 @@ export interface IOpenAICompatibleProviderSpec {
   readonly normalizeChunk?: TOpenAICompatibleChunkNormalizer;
   /**
    * Projects reply text the provider's servers return in text forms (reasoning, tool calls) into
-   * proper messages. It runs after the charge and raw-payload observers and leaves usage and the
-   * provider request id as the wire gave them.
+   * proper messages. It runs after the charge and raw-payload observers; usage and the request id
+   * belong to the call's statement, not to the reply.
    */
   readonly replyProjection?: IOpenAICompatibleReplyProjection;
 }
@@ -317,9 +318,10 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
       onTextDelta: this.onTextDelta,
       requestHeaders: this.traceRequestHeaders(options),
       logger: this.logger,
-      ...(this.spec.endpoints && {
-        billing: { endpoints: this.spec.endpoints, charge: this.spec.charge },
-      }),
+      ...(this.spec.endpoints &&
+        this.spec.charge && {
+          billing: { endpoints: this.spec.endpoints, charge: this.spec.charge },
+        }),
     };
   }
 

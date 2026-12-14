@@ -1,9 +1,4 @@
-import {
-  attestProviderBilledCost,
-  clearRegisteredModelPrices,
-  registerModelPrices,
-} from '@robota-sdk/agent-core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createSession } from '../../assembly/create-session.js';
 import { createSubagentSession } from '../../assembly/create-subagent-session.js';
@@ -36,7 +31,9 @@ import type { IAdvisorSessionAccess } from '../advisor-tool.js';
 import type { ICreateSessionOptions } from '../../assembly/create-session-types.js';
 import type {
   IAIProvider,
+  IChatOptions,
   IHistoryEntry,
+  IProviderCallStatement,
   TProviderCallObservation,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
@@ -50,23 +47,26 @@ const MAIN = 'vendor-a@api.vendor-a.test';
 function provider(
   name: string,
   content: string | null = 'Check the failing test first.',
-  metadata: Record<string, string | number> = {
-    usageProvenance: 'complete',
-    inputTokens: 1200,
-    outputTokens: 80,
+  statement: IProviderCallStatement = {
+    usage: { promptTokens: 1200, completionTokens: 80, totalTokens: 1280 },
+    cost: { status: 'unknown', reason: 'no-rate' },
   },
+  metadata?: Record<string, string>,
 ): IAIProvider & { chat: TChat } {
   return {
     name,
     version: 'test',
-    chat: vi.fn(async () => ({
-      id: 'advice',
-      role: 'assistant' as const,
-      content,
-      state: 'complete' as const,
-      timestamp: new Date(),
-      metadata,
-    })),
+    chat: vi.fn(async (_messages: TUniversalMessage[], chatOptions?: IChatOptions) => {
+      chatOptions?.onSettlement?.(statement);
+      return {
+        id: 'advice',
+        role: 'assistant' as const,
+        content,
+        state: 'complete' as const,
+        timestamp: new Date(),
+        ...(metadata !== undefined && { metadata }),
+      };
+    }),
     generateResponse: async () => ({ content: '' }),
     supportsTools: () => false,
     validateConfig: () => true,
@@ -392,7 +392,9 @@ describe('AdvisorController', () => {
   });
 
   it('reads a refusal as declined', async () => {
-    const refusing = provider('vendor-a', 'I cannot help with that.', { stopReason: 'refusal' });
+    const refusing = provider('vendor-a', 'I cannot help with that.', undefined, {
+      stopReason: 'refusal',
+    });
     expect((await controller(refusing).consult(request())).outcome).toBe('declined');
   });
 
@@ -603,28 +605,16 @@ describe('AdvisorController', () => {
     });
   });
 
-  it('records a charge the advisor route reports as billed, not at list price', async () => {
-    registerModelPrices({ id: 'strong-model', inputPerMillion: 3, outputPerMillion: 15 });
+  it('records a charge the advisor route states as billed', async () => {
     const { sideCall, observations } = createSideCallPort();
-    const billed = provider('vendor-b');
-    billed.chat.mockImplementation(async () =>
-      attestProviderBilledCost(
-        {
-          id: 'advice',
-          role: 'assistant' as const,
-          content: 'Check the failing test first.',
-          state: 'complete' as const,
-          timestamp: new Date(),
-          metadata: { usageProvenance: 'complete', inputTokens: 1200, outputTokens: 80 },
-        },
-        0.4242,
-      ),
-    );
+    const billed = provider('vendor-b', 'Check the failing test first.', {
+      usage: { promptTokens: 1200, completionTokens: 80, totalTokens: 1280 },
+      cost: { status: 'billed', amountMicroUsd: 424_200 },
+    });
     await controller(billed).consult(request({ sideCall }));
     expect(observations[0]).toMatchObject({ cost: { status: 'billed', amountMicroUsd: 424_200 } });
     const recorded = sideCallUsageEntries(observations[0]!)!;
     expect((recorded[1]?.data as { costUsd?: number }).costUsd).toBe(0.4242);
-    clearRegisteredModelPrices();
   });
 });
 
@@ -678,8 +668,6 @@ describe('advisorTurnId', () => {
 });
 
 describe('Advisor tool in assembled sessions', () => {
-  afterEach(() => clearRegisteredModelPrices());
-
   const terminal = {
     write: () => undefined,
     writeLine: () => undefined,
@@ -753,9 +741,11 @@ describe('Advisor tool in assembled sessions', () => {
     expect(promptOf(advisor).split(marker!)).toHaveLength(2);
   });
 
-  it('hands the host the advisor call, priced on the advisor model', async () => {
-    registerModelPrices({ id: 'advisor-model', inputPerMillion: 3, outputPerMillion: 15 });
-    const advisor = provider('vendor-b');
+  it('hands the host the advisor call with the cost the advisor provider stated', async () => {
+    const advisor = provider('vendor-b', 'Check the failing test first.', {
+      usage: { promptTokens: 1200, completionTokens: 80, totalTokens: 1280 },
+      cost: { status: 'estimated', amountMicroUsd: 4_800 },
+    });
     const c = controller(advisor, {
       resolveTarget: () => ({ provider: advisor, model: 'advisor-model', destination: MAIN }),
     });
@@ -775,22 +765,19 @@ describe('Advisor tool in assembled sessions', () => {
       type: 'usage-observation',
       data: { modelId: 'advisor-model', providerId: 'vendor-b' },
     });
-    expect((recorded[1]?.data as { costUsd?: number }).costUsd).toBeGreaterThan(0);
+    expect((recorded[1]?.data as { costUsd?: number }).costUsd).toBe(0.0048);
     expect(session.getSessionTokenUsage()).toBeUndefined();
   });
 
-  it('prices advisor usage with the cache rates of the advisor model', async () => {
-    registerModelPrices({
-      id: 'advisor-cached-model',
-      inputPerMillion: 3,
-      outputPerMillion: 15,
-      cacheReadPerMillion: 0.3,
-    });
+  it('hands the host the cache usage and cost the advisor provider stated', async () => {
     const advisor = provider('vendor-b', 'Check the failing test first.', {
-      usageProvenance: 'complete',
-      inputTokens: 1000,
-      outputTokens: 100,
-      cacheReadTokens: 800,
+      usage: {
+        promptTokens: 1000,
+        completionTokens: 100,
+        totalTokens: 1100,
+        cacheReadTokens: 800,
+      },
+      cost: { status: 'estimated', amountMicroUsd: 2_340 },
     });
     const c = controller(advisor, {
       resolveTarget: () => ({ provider: advisor, model: 'advisor-cached-model', destination: MAIN }),
@@ -804,9 +791,13 @@ describe('Advisor tool in assembled sessions', () => {
     );
     session.injectMessage('user', 'hello');
     await session.invokeRuntimeTool(ADVISOR_TOOL_NAME, {});
+    expect(observed[0]).toMatchObject({
+      usage: { promptTokens: 1000, completionTokens: 100, cacheReadTokens: 800 },
+      cost: { status: 'estimated', amountMicroUsd: 2_340 },
+    });
     const recorded = sideCallUsageEntries(observed[0]!)!;
     const costUsd = (recorded[1]?.data as { costUsd?: number }).costUsd;
-    expect(costUsd).toBeCloseTo((200 * 3 + 800 * 0.3 + 100 * 15) / 1_000_000, 10);
+    expect(costUsd).toBeCloseTo(2_340 / 1_000_000, 10);
   });
 
   it('asks for consent once the main model is switched to another destination', async () => {

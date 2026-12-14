@@ -70,18 +70,20 @@ describe('Gemini model prices', () => {
         },
       });
       const provider = new GeminiProvider({ apiKey: 'test-key', defaultModel: requested });
-      const response = await provider.chat([core.createUserMessage('Make a title')]);
-      const usage = core.verifiedProviderCallUsage(response);
+      const statements: import('@robota-sdk/agent-core').IProviderCallStatement[] = [];
+      const response = await provider.chat([core.createUserMessage('Make a title')], {
+        onSettlement: (statement) => statements.push(statement),
+      });
       expect(response.metadata?.['model']).toBe('gemini-3-flash-preview');
-      expect(usage).toMatchObject({
-        provenance: 'complete',
+      expect(statements).toHaveLength(1);
+      expect(statements[0]?.usage).toMatchObject({
         promptTokens: 1000,
         completionTokens: 100,
+        cacheReadTokens: 800,
       });
-      expect(core.calculateModelCost('gemini-3-flash-preview', 1000, 100, usage)).toBeCloseTo(
-        0.00044,
-        10,
-      );
+      expect(
+        core.calculateModelCost('gemini-3-flash-preview', 1000, 100, { cacheReadTokens: 800 }),
+      ).toBeCloseTo(0.00044, 10);
     },
   );
 

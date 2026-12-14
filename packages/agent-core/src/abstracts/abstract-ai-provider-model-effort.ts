@@ -13,6 +13,7 @@ import type {
 } from '../interfaces/model-effort-capability';
 import type { IChatOptions, IProviderRequest } from '../interfaces/provider';
 import type { IRawProviderResponse } from '../interfaces/provider';
+import type { IProviderCallStatement } from '../interfaces/provider-settlement';
 import type { ILogger } from '../utils/logger';
 
 interface IGenericRawResponseProvider {
@@ -30,6 +31,7 @@ function createGenericChatOptions(
   effortTable: (() => IProviderModelEffortTable | undefined) | undefined,
   logger: ILogger,
   captureTerminalOutcome: (outcome: IModelEffortOutcome) => void,
+  captureSettlement: (statement: IProviderCallStatement) => void,
 ): IChatOptions {
   const shouldCaptureTerminalOutcome =
     payload.effort !== undefined || payload.effortResolution !== undefined;
@@ -52,6 +54,7 @@ function createGenericChatOptions(
     ...(payload.effort !== undefined && { effort: payload.effort }),
     ...(payload.effortResolution !== undefined && { effortResolution: payload.effortResolution }),
     ...(onModelEffortOutcome !== undefined && { onModelEffortOutcome }),
+    onSettlement: captureSettlement,
     ...(payload.temperature !== undefined && { temperature: payload.temperature }),
     ...(payload.maxTokens !== undefined && { maxTokens: payload.maxTokens }),
     ...(payload.tools !== undefined && { tools: payload.tools }),
@@ -111,12 +114,16 @@ export async function generateGenericResponse(
   payload: IProviderRequest,
 ): Promise<IRawProviderResponse> {
   let terminalOutcome: IModelEffortOutcome | undefined;
+  let settlement: IProviderCallStatement | undefined;
   const options = createGenericChatOptions(
     payload,
     provider.effortTable?.bind(provider),
     logger,
     (outcome) => {
       terminalOutcome = outcome;
+    },
+    (statement) => {
+      settlement = statement;
     },
   );
   const response = await provider.chat(payload.messages, options);
@@ -133,6 +140,7 @@ export async function generateGenericResponse(
     model: payload.model,
     metadata: payload.metadata,
     ...(terminalOutcome !== undefined && { modelEffortOutcome: terminalOutcome }),
+    ...(settlement !== undefined && { settlement }),
   };
 }
 
@@ -147,12 +155,16 @@ export async function* generateGenericStreamingResponse(
   }
 
   let terminalOutcome: IModelEffortOutcome | undefined;
+  let settlement: IProviderCallStatement | undefined;
   const options = createGenericChatOptions(
     payload,
     provider.effortTable?.bind(provider),
     logger,
     (outcome) => {
       terminalOutcome = outcome;
+    },
+    (statement) => {
+      settlement = statement;
     },
   );
   for await (const chunk of provider.chatStream(payload.messages, options)) {
@@ -169,12 +181,13 @@ export async function* generateGenericStreamingResponse(
     logger,
   );
   requireGenericTerminalOutcome(provider.name, options, terminalOutcome);
-  if (terminalOutcome !== undefined) {
+  if (terminalOutcome !== undefined || settlement !== undefined) {
     yield {
       content: null,
       model: payload.model,
       metadata: payload.metadata,
-      modelEffortOutcome: terminalOutcome,
+      ...(terminalOutcome !== undefined && { modelEffortOutcome: terminalOutcome }),
+      ...(settlement !== undefined && { settlement }),
     };
   }
 }

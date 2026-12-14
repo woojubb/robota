@@ -498,16 +498,7 @@ describe('a Session with a paid tool', () => {
       },
       { text: 'done', usage: { inputTokens: 30, outputTokens: 6 } },
     ]);
-    const provider = {
-      ...scripted.provider,
-      chat: async (
-        messages: Parameters<typeof scripted.provider.chat>[0],
-        options: Parameters<typeof scripted.provider.chat>[1],
-      ) => {
-        const reply = await scripted.provider.chat(messages, options);
-        return { ...reply, metadata: { ...reply.metadata, usageProvenance: 'complete' } };
-      },
-    };
+    const provider = scripted.provider;
     let room: Roundtable | undefined;
     const seenWhenRun: UsageRecord[][] = [];
     const effect = vi.fn(async () => {

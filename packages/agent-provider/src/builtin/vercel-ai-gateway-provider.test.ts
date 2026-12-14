@@ -1,11 +1,11 @@
-import { createUserMessage, verifiedProviderCallUsage } from '@robota-sdk/agent-core';
+import { createUserMessage } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OpenAIProvider } from '../openai/index';
 import { VercelAIGatewayProvider } from '../vercel-ai-gateway/index';
 
-import type { IExecutor } from '@robota-sdk/agent-core';
+import type { IExecutor, IProviderCallStatement } from '@robota-sdk/agent-core';
 
 const baseURL = 'https://ai-gateway.vercel.sh/v1';
 const model = 'openai/gpt-oss-20b';
@@ -60,24 +60,26 @@ function wire() {
 }
 
 describe('an openai provider pointed at the Vercel AI Gateway URL', () => {
-  it('sends exactly one request per call and states no charge', async () => {
+  it('sends exactly one request per call and states an unverified endpoint for each', async () => {
     const { client, requests } = wire();
     const provider = new OpenAIProvider({
       client,
       defaultModel: model,
       apiSurface: 'chat-completions',
     });
-    const reply = await provider.chat(messages);
-    expect(verifiedProviderCallUsage(reply)).toMatchObject({ totalTokens: 5 });
-    expect(verifiedProviderCallUsage(reply)).not.toHaveProperty('billedCostUsd');
-    await provider.chat(messages, { onTextDelta: () => undefined });
-    const streamed = [];
-    for await (const part of provider.chatStream(messages)) streamed.push(part);
-    expect(
-      streamed
-        .map((part) => verifiedProviderCallUsage(part))
-        .some((bill) => 'billedCostUsd' in bill),
-    ).toBe(false);
+    const states: IProviderCallStatement[] = [];
+    const options = { onSettlement: (s: IProviderCallStatement) => states.push(s) };
+    const reply = await provider.chat(messages, options);
+    expect(reply).not.toHaveProperty('usage');
+    await provider.chat(messages, { ...options, onTextDelta: () => undefined });
+    for await (const part of provider.chatStream(messages, options)) {
+      expect(part).not.toHaveProperty('usage');
+    }
+    expect(states).toHaveLength(3);
+    for (const statement of states) {
+      expect(statement.cost).toEqual({ status: 'unknown', reason: 'unverified-endpoint' });
+      expect(statement.usage).toMatchObject({ totalTokens: 5 });
+    }
     expect(requests.map((request) => request.method)).toEqual(['POST', 'POST', 'POST']);
   });
 });
@@ -86,7 +88,9 @@ describe('a Vercel AI Gateway provider', () => {
   it('states the charge the gateway answered with, in the one request it sends', async () => {
     const { client, requests } = wire();
     const provider = new VercelAIGatewayProvider({ client, defaultModel: model });
-    expect(verifiedProviderCallUsage(await provider.chat(messages)).billedCostUsd).toBe(0.5);
+    const states: IProviderCallStatement[] = [];
+    await provider.chat(messages, { onSettlement: (s) => states.push(s) });
+    expect(states.map((s) => s.cost)).toEqual([{ status: 'billed', amountMicroUsd: 500_000 }]);
     expect(requests.map((request) => request.method)).toEqual(['POST']);
   });
 

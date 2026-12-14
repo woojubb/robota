@@ -200,10 +200,11 @@ async function runParallelBarrier(): Promise<void> {
 async function runAgentAdapterTurn(): Promise<void> {
   section("D2 — a runtimeParticipant speaks, metered through the adapter's own usage ledger");
 
-  // The scripted turn reports no token counts: this provider does not mark its usage as verified, so
-  // the ledger would record provenance 'unknown' anyway. The assertions below check what the ledger
-  // actually records (one settled record), not token counts.
-  const scripted = createScriptedProvider([{ text: 'adapter reply' }]);
+  // The scripted turn states its token counts through the settlement port, as a provider adapter
+  // does, so the ledger records them as reported.
+  const scripted = createScriptedProvider([
+    { text: 'adapter reply', usage: { inputTokens: 12, outputTokens: 3 } },
+  ]);
 
   const assistant = robotaParticipant({
     id: 'assistant',
@@ -259,16 +260,21 @@ async function runAgentAdapterTurn(): Promise<void> {
     'that usage record settled (not just reserved) for the adapter turn',
     assistantRecord?.status === 'settled',
   );
+  check(
+    'the record carries the usage the provider stated, as reported',
+    assistantRecord?.status === 'settled' &&
+      assistantRecord.provenance === 'reported' &&
+      assistantRecord.tokens?.input === 12 &&
+      assistantRecord.tokens?.output === 3,
+  );
 
   await room.dispose();
   note(
     'usage flows assistant.run() -> the executionJournal agent-core calls -> meterJournal ' +
       "(agent-roundtable-robota) -> TurnServices.recordUsage -> the conversation's own usage ledger, " +
-      'entirely through public exports of the two packed packages. The scripted provider here never ' +
-      'sets the `usageProvenance` metadata marker a real provider adapter attests, so the ledger ' +
-      "settles this call with provenance 'unknown' and no token counts — that is what is actually " +
-      'metered from a provider that never attests its own usage, not the scripted numbers a script ' +
-      'happens to declare.',
+      'entirely through public exports of the two packed packages. The scripted provider states its ' +
+      'usage through the settlement port, as a real provider adapter does, so the ledger settles this ' +
+      "call with provenance 'reported' and the stated token counts.",
   );
 }
 

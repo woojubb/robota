@@ -2,6 +2,7 @@ import type { IChatOptions } from './provider';
 import type { IToolSchema } from './tool-schema';
 import type { TUniversalMessage, IAssistantMessage } from './messages';
 import type { IModelEffortOutcome } from './model-effort-capability';
+import type { IProviderCallStatement } from './provider-settlement';
 
 /**
  * Request for executing a streaming chat completion through an executor
@@ -31,6 +32,11 @@ export interface IStreamExecutionRequest extends IChatExecutionRequest {
 export interface IExecutorChatResult {
   message: IAssistantMessage;
   modelEffortOutcome?: IModelEffortOutcome;
+  /**
+   * What the adapter stated for the request. An executor that answers from elsewhere carries a
+   * final cost: a pending one does not cross a process boundary.
+   */
+  settlement?: IProviderCallStatement;
 }
 
 /** A streamed message, kept separate from the one result-bearing terminal event. */
@@ -43,6 +49,8 @@ export interface IExecutorStreamMessageEvent {
 export interface IExecutorStreamTerminalEvent {
   kind: 'terminal';
   modelEffortOutcome?: IModelEffortOutcome;
+  /** What the adapter stated for the request; see {@link IExecutorChatResult.settlement}. */
+  settlement?: IProviderCallStatement;
 }
 
 export type TExecutorStreamEvent = IExecutorStreamMessageEvent | IExecutorStreamTerminalEvent;

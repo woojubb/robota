@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { TUniversalMessage } from '../interfaces/messages';
 import { readTokenUsageFromMessage } from '../context/token-usage';
-import { collectAssistantUsageMetadata, collectCommittedUsageMetadata } from './execution-usage';
+import { readCallUsage } from '../context/call-cost';
+import {
+  COMMITTED_USAGE_KEYS,
+  collectAssistantUsageMetadata,
+  committedUsageMetadata,
+  readCommittedUsage,
+  withCommittedUsage,
+} from './execution-usage';
 
 function assistantWith(
   usage: Record<string, number>,
@@ -13,31 +20,11 @@ function assistantWith(
     content: 'done',
     state: 'complete',
     timestamp: new Date(),
-    metadata,
-    usage,
+    metadata: { ...usage, ...metadata },
   } as TUniversalMessage;
 }
 
 describe('collectAssistantUsageMetadata', () => {
-  it('normalizes OpenAI-compatible top-level provider usage into input/output metadata', () => {
-    const message = {
-      id: 'assistant_1',
-      role: 'assistant',
-      content: 'done',
-      state: 'complete',
-      timestamp: new Date(),
-      usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 },
-    } as TUniversalMessage & {
-      usage: { promptTokens: number; completionTokens: number; totalTokens: number };
-    };
-
-    expect(collectAssistantUsageMetadata(message)).toEqual({
-      inputTokens: 10,
-      outputTokens: 4,
-      usage: { totalTokens: 14, inputTokens: 10, outputTokens: 4 },
-    });
-  });
-
   it('normalizes Gemini-style metadata prompt/completion fields without provider branches', () => {
     const message: TUniversalMessage = {
       id: 'assistant_2',
@@ -181,8 +168,13 @@ describe('collectAssistantUsageMetadata', () => {
       state: 'complete',
       timestamp: new Date(),
       metadata: {
-        ...collectCommittedUsageMetadata(
-          assistantWith({ promptTokens: 50, completionTokens: 5, cacheReadTokens: 30 }),
+        ...committedUsageMetadata(
+          readCallUsage({
+            promptTokens: 50,
+            completionTokens: 5,
+            totalTokens: 55,
+            cacheReadTokens: 30,
+          }),
         ),
       },
     };
@@ -194,14 +186,18 @@ describe('collectAssistantUsageMetadata', () => {
   });
 });
 
-describe('collectCommittedUsageMetadata', () => {
-  it('marks usage the adapter attested as a consistent triple complete', () => {
-    const message = assistantWith(
-      { promptTokens: 20, completionTokens: 5, totalTokens: 25, cacheReadTokens: 8 },
-      { usageProvenance: 'complete' },
-    );
-
-    expect(collectCommittedUsageMetadata(message)).toEqual({
+describe('committedUsageMetadata', () => {
+  it('records a consistent triple as complete, with its cache parts', () => {
+    expect(
+      committedUsageMetadata(
+        readCallUsage({
+          promptTokens: 20,
+          completionTokens: 5,
+          totalTokens: 25,
+          cacheReadTokens: 8,
+        }),
+      ),
+    ).toEqual({
       inputTokens: 20,
       outputTokens: 5,
       totalTokens: 25,
@@ -211,43 +207,127 @@ describe('collectCommittedUsageMetadata', () => {
     });
   });
 
-  it('records usage whose total the provider omitted as their sum, marked partial', () => {
-    const message = assistantWith(
-      { promptTokens: 100, completionTokens: 10 },
-      { usageProvenance: 'partial' },
-    );
-
-    expect(collectCommittedUsageMetadata(message)).toMatchObject({
-      inputTokens: 100,
-      outputTokens: 10,
-      totalTokens: 110,
-      usageProvenance: 'partial',
-    });
-  });
-
-  it('records usage whose total disagrees with its parts, marked partial', () => {
-    const message = assistantWith(
-      { promptTokens: 100, completionTokens: 10, totalTokens: 999 },
-      { usageProvenance: 'complete' },
-    );
-
-    expect(collectCommittedUsageMetadata(message)).toMatchObject({
-      inputTokens: 100,
-      outputTokens: 10,
-      totalTokens: 110,
-      usageProvenance: 'partial',
-    });
-  });
-
-  it('records only the provenance when the provider reported no counts', () => {
+  it('records usage whose total was omitted as their sum, marked partial', () => {
     expect(
-      collectCommittedUsageMetadata({
-        id: 'assistant_none',
-        role: 'assistant',
-        content: 'done',
-        state: 'complete',
-        timestamp: new Date(),
+      committedUsageMetadata(readCallUsage({ promptTokens: 100, completionTokens: 10 })),
+    ).toMatchObject({
+      inputTokens: 100,
+      outputTokens: 10,
+      totalTokens: 110,
+      usageProvenance: 'partial',
+    });
+  });
+
+  it('records usage whose total disagrees with its parts as their sum, marked partial', () => {
+    expect(
+      committedUsageMetadata(
+        readCallUsage({ promptTokens: 100, completionTokens: 10, totalTokens: 999 }),
+      ),
+    ).toMatchObject({
+      inputTokens: 100,
+      outputTokens: 10,
+      totalTokens: 110,
+      usageProvenance: 'partial',
+    });
+  });
+
+  it('records only the provenance when no counts were stated', () => {
+    expect(committedUsageMetadata({ provenance: 'absent' })).toEqual({ usageProvenance: 'absent' });
+  });
+});
+
+describe('withCommittedUsage and readCommittedUsage', () => {
+  const adapterReply = (): TUniversalMessage =>
+    ({
+      id: 'adapter-reply',
+      role: 'assistant',
+      content: 'done',
+      state: 'complete',
+      timestamp: new Date(),
+      usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+      metadata: {
+        inputTokens: 999,
+        promptTokens: 999,
+        usageProvenance: 'complete',
+        usage: '{"promptTokens":999}',
+        providerRequestId: 'kept',
+      },
+    }) as TUniversalMessage;
+
+  it('writes the stated usage and removes every usage key the adapter left, without mutating it', () => {
+    const reply = adapterReply();
+    const before = structuredClone(reply);
+    const committed = withCommittedUsage(
+      reply,
+      readCallUsage({
+        promptTokens: 20,
+        completionTokens: 5,
+        totalTokens: 25,
+        cacheWriteTokens: 4,
       }),
-    ).toEqual({ usageProvenance: 'absent' });
+    );
+
+    expect(reply).toEqual(before);
+    expect(committed).not.toBe(reply);
+    expect(committed).not.toHaveProperty('usage');
+    expect(committed.metadata).toMatchObject({
+      inputTokens: 20,
+      outputTokens: 5,
+      totalTokens: 25,
+      cacheWriteTokens: 4,
+      usageProvenance: 'complete',
+      providerRequestId: 'kept',
+    });
+    expect(committed.metadata).not.toHaveProperty('promptTokens');
+    expect(readCommittedUsage(committed)).toEqual({
+      provenance: 'complete',
+      promptTokens: 20,
+      completionTokens: 5,
+      totalTokens: 25,
+      cacheWriteTokens: 4,
+    });
+  });
+
+  it('commits absent usage as no usage keys at all, whatever the adapter left on its reply', () => {
+    const committed = withCommittedUsage(adapterReply(), { provenance: 'absent' });
+
+    for (const key of COMMITTED_USAGE_KEYS) expect(committed.metadata).not.toHaveProperty(key);
+    expect(committed).not.toHaveProperty('usage');
+    expect(readCommittedUsage(committed)).toEqual({ provenance: 'absent' });
+  });
+
+  it('adds no metadata to a reply that had none and states no usage', () => {
+    const bare = {
+      id: 'b',
+      role: 'assistant',
+      content: 'x',
+      state: 'complete',
+      timestamp: new Date(),
+    };
+    expect(
+      withCommittedUsage(bare as TUniversalMessage, { provenance: 'absent' }),
+    ).not.toHaveProperty('metadata');
+  });
+
+  it('reads a partial commit as partial and never as complete', () => {
+    const committed = withCommittedUsage(
+      adapterReply(),
+      readCallUsage({ promptTokens: 100, completionTokens: 10, totalTokens: 999 }),
+    );
+
+    expect(readCommittedUsage(committed)).toEqual({
+      provenance: 'partial',
+      promptTokens: 100,
+      completionTokens: 10,
+    });
+  });
+
+  it("reads counts without the engine's provenance marker as absent", () => {
+    expect(
+      readCommittedUsage({
+        ...adapterReply(),
+        metadata: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+      }),
+    ).toEqual({ provenance: 'absent' });
   });
 });

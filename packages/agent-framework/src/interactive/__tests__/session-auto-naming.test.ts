@@ -3,17 +3,13 @@
  * then. A failed turn or a failed title generation leaves the next turn to try again.
  */
 
-import {
-  clearRegisteredModelPrices,
-  createAssistantMessage,
-  registerModelPrices,
-} from '@robota-sdk/agent-core';
+import { createAssistantMessage } from '@robota-sdk/agent-core';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { InteractiveSession } from '../interactive-session.js';
@@ -21,7 +17,13 @@ import { SessionAutoNaming, UNNAMED_MANAGED_NOTICE } from '../session-auto-namin
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { createSideCallPort } from '../../__tests__/side-call-port.js';
 
-import type { IAIProvider, TExecutionProvider, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  IChatOptions,
+  IProviderCallStatement,
+  TExecutionProvider,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import type {
   IInteractiveSessionEvents,
   IInteractiveSessionRecord,
@@ -30,7 +32,6 @@ import type {
 } from '@robota-sdk/agent-interface/session';
 
 const testHost = createTestFrameworkHost();
-afterEach(() => clearRegisteredModelPrices());
 
 interface IFakeProvider extends IAIProvider {
   chat: Mock<IAIProvider['chat']>;
@@ -100,6 +101,7 @@ async function runTurn(session: InteractiveSession, input: string): Promise<void
 function realSession(
   title: Promise<TUniversalMessage> | TUniversalMessage,
   extra: Partial<ConstructorParameters<typeof InteractiveSession>[0]> = {},
+  titleStatement?: IProviderCallStatement,
 ): { session: InteractiveSession; provider: IFakeProvider; dispose: () => Promise<void> } {
   const cwd = mkdtempSync(join(tmpdir(), 'robota-auto-name-'));
   const provider = {
@@ -108,7 +110,11 @@ function realSession(
     chat: vi
       .fn()
       .mockImplementationOnce(async () => createAssistantMessage('answer'))
-      .mockImplementationOnce(() => Promise.resolve(title)),
+      .mockImplementationOnce(async (_messages: TUniversalMessage[], options?: IChatOptions) => {
+        const reply = await title;
+        if (titleStatement !== undefined) options?.onSettlement?.(titleStatement);
+        return reply;
+      }),
     generateResponse: vi.fn(),
     supportsTools: () => true,
     validateConfig: () => true,
@@ -214,13 +220,6 @@ describe('InteractiveSession auto-naming', () => {
   });
 
   it('persists the separately priced title request after a concurrent manual rename', async () => {
-    registerModelPrices({
-      id: 'title-model',
-      inputPerMillion: 2,
-      outputPerMillion: 5,
-      cacheReadPerMillion: 0.25,
-      cacheWritePerMillion: 3,
-    });
     const reply = deferred<TUniversalMessage>();
     let stored: IInteractiveSessionRecord | undefined;
     const sessionStore = withHoldReadClaim({
@@ -232,7 +231,16 @@ describe('InteractiveSession auto-naming', () => {
       list: () => [],
       delete: () => false,
     });
-    const { session, provider, dispose } = realSession(reply.promise, { sessionStore } as never);
+    const { session, provider, dispose } = realSession(reply.promise, { sessionStore } as never, {
+      usage: {
+        promptTokens: 100,
+        completionTokens: 10,
+        totalTokens: 110,
+        cacheReadTokens: 60,
+        cacheWriteTokens: 10,
+      },
+      cost: { status: 'estimated', amountMicroUsd: 155 },
+    });
 
     try {
       await runTurn(session, 'A private first prompt');
@@ -240,20 +248,12 @@ describe('InteractiveSession auto-naming', () => {
       session.setName('owner-title');
       reply.resolve(
         createAssistantMessage('private-title-response', {
-          metadata: {
-            model: 'title-model',
-            usageProvenance: 'complete',
-            promptTokens: 100,
-            completionTokens: 10,
-            totalTokens: 110,
-            cacheReadTokens: 60,
-            cacheWriteTokens: 10,
-          },
+          metadata: { model: 'title-model' },
         }),
       );
 
       const source = { scope: 'tool', id: 'session-title', label: 'Session title' };
-      const costUsd = (30 * 2 + 60 * 0.25 + 10 * 3 + 10 * 5) / 1_000_000;
+      const costUsd = 155 / 1_000_000;
       await vi.waitFor(() =>
         expect(stored?.history?.filter((entry) => entry.type === 'usage-summary')).toEqual([
           expect.objectContaining({
@@ -285,16 +285,14 @@ describe('InteractiveSession auto-naming', () => {
     }
   });
 
-  it('records attested title tokens without guessing the cost of an unreported model', async () => {
+  it('records stated title tokens without guessing the cost of an unpriced model', async () => {
     const { session, dispose } = realSession(
-      createAssistantMessage('generated-title', {
-        metadata: {
-          usageProvenance: 'complete',
-          promptTokens: 2,
-          completionTokens: 3,
-          totalTokens: 5,
-        },
-      }),
+      createAssistantMessage('generated-title'),
+      {},
+      {
+        usage: { promptTokens: 2, completionTokens: 3, totalTokens: 5 },
+        cost: { status: 'unknown', reason: 'no-rate' },
+      },
     );
 
     try {

@@ -17,7 +17,7 @@ import { sumHistoryUsage, sumMessagesUsage } from '../execution-usage';
 
 import type { IAgentConfig } from '../../interfaces/agent';
 import type { TUniversalMessage } from '../../interfaces/messages';
-import type { IAIProvider } from '../../interfaces/provider';
+import type { IAIProvider, IChatOptions } from '../../interfaces/provider';
 import type { IToolResult, TToolParameters } from '../../interfaces/tool';
 import type { IToolSchema } from '../../interfaces/tool-schema';
 
@@ -42,7 +42,7 @@ interface IReply {
   provenance: 'complete' | 'partial';
 }
 
-/** Replays declared replies, each carrying provider usage the way the OpenAI adapters attach it. */
+/** Replays declared replies, each stating its provider usage through the settlement port. */
 class UsageReportingProvider {
   readonly name = 'usage-provider';
   readonly version = '1.0.0';
@@ -50,10 +50,17 @@ class UsageReportingProvider {
 
   constructor(private readonly replies: readonly IReply[]) {}
 
-  async chat(): Promise<TUniversalMessage> {
+  async chat(_messages: TUniversalMessage[], options?: IChatOptions): Promise<TUniversalMessage> {
     const reply = this.replies[this.cursor];
     if (reply === undefined) throw new Error(`script exhausted at call ${this.cursor + 1}`);
     this.cursor += 1;
+    options?.onSettlement?.({
+      usage: {
+        ...reply.usage,
+        ...(reply.provenance === 'partial' && { incomplete: true as const }),
+      },
+      cost: { status: 'unknown', reason: 'no-rate' },
+    });
     return {
       id: `reply-${this.cursor}`,
       role: 'assistant',
@@ -69,8 +76,6 @@ class UsageReportingProvider {
           },
         ],
       }),
-      usage: reply.usage,
-      metadata: { usageProvenance: reply.provenance },
     } as TUniversalMessage;
   }
 
@@ -347,7 +352,7 @@ describe('a total that disagrees with its parts is partial on every path', () =>
       await agent.run('question', { onExecutionEvent });
 
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
-      expect(completed?.data['usage']).toEqual({ provenance: 'partial' });
+      expect(completed?.data['usage']).toMatchObject({ provenance: 'partial' });
       expect(assistants(agent).at(-1)?.metadata?.['usageProvenance']).toBe('partial');
     } finally {
       await agent.destroy();
@@ -372,7 +377,7 @@ describe('a total that disagrees with its parts is partial on every path', () =>
       await agent.run('question', { onExecutionEvent });
 
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
-      expect(completed?.data['usage']).toEqual({ provenance: 'partial' });
+      expect(completed?.data['usage']).toMatchObject({ provenance: 'partial' });
       expect(assistants(agent).at(-1)?.metadata?.['usageProvenance']).toBe('partial');
     } finally {
       await agent.destroy();

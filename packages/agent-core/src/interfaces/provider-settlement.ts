@@ -1,4 +1,4 @@
-import type { ITokenUsageWithPromptCache } from './provider';
+import type { ITokenUsageWithPromptCache } from './token-usage';
 
 /**
  * The usage of one settled provider call, by how far it can be trusted.
@@ -27,3 +27,30 @@ export type TProviderCallCost =
       readonly amountMicroUsd: number;
     }
   | { readonly status: 'unknown'; readonly reason: TProviderCostUnknownReason };
+
+/**
+ * A charge on its way. The engine waits no longer than `withinMs` and never past the call's
+ * cancellation; a charge that has not arrived by then is `unknown` with reason `charge-unavailable`.
+ */
+export interface IPendingProviderCallCost {
+  readonly pending: PromiseLike<TProviderCallCost>;
+  readonly withinMs: number;
+}
+
+/**
+ * What an adapter states, once, for the request it answered. The counts are raw as the endpoint gave
+ * them; whether they are complete is decided by core, never by the adapter that read them.
+ */
+export interface IProviderCallStatement {
+  readonly usage?: Readonly<Partial<ITokenUsageWithPromptCache>> & { readonly incomplete?: true };
+  readonly cost: TProviderCallCost | IPendingProviderCallCost;
+  /** The identifier the serving endpoint gave this request, when it gave one. */
+  readonly requestId?: string;
+}
+
+/** The settled call as core holds it once the statement was read. */
+export interface IProviderCallSettlement {
+  readonly usage: TProviderCallUsage;
+  readonly cost: TProviderCallCost;
+  readonly requestId?: string;
+}

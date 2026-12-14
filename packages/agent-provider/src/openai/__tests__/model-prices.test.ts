@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { IChatOptions } from '@robota-sdk/agent-core';
+
 // A fresh module graph per case starts core's price registry empty.
 const CLIENT = {} as never;
 
@@ -80,24 +82,24 @@ describe('OpenAI model prices', () => {
       reported: 'gpt-4o-2024-08-06',
       requested: 'gpt-4o-mini',
       model: 'gpt-4o-2024-08-06',
-      cost: 0.00275,
+      micro: 2750,
     },
     {
       reported: 'gpt-4o-mini-2024-07-18',
       requested: 'gpt-4o',
       model: 'gpt-4o-mini-2024-07-18',
-      cost: 0.000165,
+      micro: 165,
     },
-    { reported: undefined, requested: 'gpt-4o', model: 'gpt-4o', cost: 0.00275 },
+    { reported: undefined, requested: 'gpt-4o', model: 'gpt-4o', micro: 2750 },
     {
       reported: 'gpt-4o-2099-01-01',
       requested: 'gpt-4o',
       model: 'gpt-4o-2099-01-01',
-      cost: undefined,
+      micro: undefined,
     },
   ])(
     'uses model $model to price a Chat Completions reply',
-    async ({ reported, requested, model, cost }) => {
+    async ({ reported, requested, model, micro }) => {
       vi.resetModules();
       const { default: OpenAI } = await import('openai');
       const { OpenAIProvider } = await import('../provider.js');
@@ -124,15 +126,26 @@ describe('OpenAI model prices', () => {
         apiSurface: 'chat-completions',
         defaultModel: requested,
       });
-      const response = await provider.chat([core.createUserMessage('Make a title')]);
-      const usage = core.verifiedProviderCallUsage(response);
+      const states: Parameters<NonNullable<IChatOptions['onSettlement']>>[0][] = [];
+      const response = await provider.chat([core.createUserMessage('Make a title')], {
+        onSettlement: (statement) => states.push(statement),
+      });
       expect(response.metadata?.['model']).toBe(model);
-      expect(usage).toMatchObject({
-        provenance: 'complete',
+      expect(states).toHaveLength(1);
+      expect(states[0]?.usage).toEqual({
         promptTokens: 1000,
         completionTokens: 100,
+        totalTokens: 1100,
+        cacheReadTokens: 600,
       });
-      expect(core.calculateModelCost(model, 1000, 100, usage)).toBe(cost);
+      // The cost is whole micro-USD from the table row: 400 uncached and 600 cached prompt tokens
+      // plus 100 completion tokens, each at its per-million rate, and a unit of USD per million tokens
+      // is one micro-USD per token.
+      expect(states[0]?.cost).toEqual(
+        micro === undefined
+          ? { status: 'unknown', reason: 'no-rate' }
+          : { status: 'estimated', amountMicroUsd: micro },
+      );
     },
   );
 

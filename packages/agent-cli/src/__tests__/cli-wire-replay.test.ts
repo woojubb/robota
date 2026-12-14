@@ -191,7 +191,7 @@ it.skipIf(process.platform === 'win32')(
       cache_read_input_tokens: 9_000,
       cache_creation_input_tokens: 600,
       output_tokens: 200,
-      // The endpoint's bill for this response, independent of the SDK's price calculation.
+      // A charge the endpoint states for this response; nothing behind a redirected base URL trusts it.
       cost: 0.00915,
     };
     let cacheMarkersSent = false;
@@ -223,14 +223,19 @@ it.skipIf(process.platform === 'win32')(
           "A request to an endpoint other than Anthropic's own should carry no cache markers",
         ).toBe(false);
         expect(cost).toMatch(/Tokens:\s*10,000 input\s*\/\s*200 output/u);
-        expect(cost).toMatch(/Cost:\s*\$0\.0092\b/u);
+        expect(cost).not.toMatch(/Cost:/u);
         await exit(tui);
 
         const entries = history();
-        expect(entries.find((entry) => entry.type === 'usage-observation')?.data).toMatchObject({
-          usage: { costUsd: expect.closeTo(finalUsage.cost, 12) },
+        // The adapter states the tokens it saw but, behind an environment-redirected base URL,
+        // cannot state a cost: the cost is unknown, not a figure, not the endpoint's own bill.
+        const observation = entries.find((entry) => entry.type === 'usage-observation')?.data;
+        expect(observation).toMatchObject({
+          usage: { promptTokens: 10_000, completionTokens: 200, costStatus: 'unknown' },
         });
+        expect(observation).not.toHaveProperty('usage.costUsd');
         expect(entries.find((entry) => entry.type === 'provider-call-trace')?.data).toMatchObject({
+          estimatedCostUsd: null,
           promptTokens: 10_000,
           completionTokens: 200,
           cacheReadTokens: 9_000,

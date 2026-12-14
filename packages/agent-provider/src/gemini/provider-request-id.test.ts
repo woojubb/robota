@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 
 import { GeminiProvider } from './provider';
 
-import type { TUniversalMessage } from '@robota-sdk/agent-core';
+import type { IProviderCallStatement, TUniversalMessage } from '@robota-sdk/agent-core';
 
 const generateContentMock = vi.fn();
 const generateContentStreamMock = vi.fn();
@@ -29,6 +29,14 @@ vi.mock('@google/genai', () => {
   };
 });
 
+async function statementsOf(
+  run: (onSettlement: (statement: IProviderCallStatement) => void) => Promise<unknown>,
+): Promise<IProviderCallStatement[]> {
+  const states: IProviderCallStatement[] = [];
+  await run((statement) => states.push(statement));
+  return states;
+}
+
 const inputMessages: TUniversalMessage[] = [
   {
     id: 'msg-1',
@@ -45,27 +53,35 @@ describe('GeminiProvider - provider request ID (non-stream)', () => {
     generateContentStreamMock.mockReset();
   });
 
-  it('carries the Gemini responseId as metadata.providerRequestId when present', async () => {
+  it('states the Gemini responseId as the statement requestId, not on the reply', async () => {
     generateContentMock.mockResolvedValue({
       responseId: 'resp_abc123',
       candidates: [{ content: { parts: [{ text: 'hi' }] } }],
     });
 
     const provider = new GeminiProvider({ apiKey: 'test-key' });
-    const result = await provider.chat(inputMessages, { model: 'gemini-pro' });
+    let result: TUniversalMessage | undefined;
+    const states = await statementsOf(async (onSettlement) => {
+      result = await provider.chat(inputMessages, { model: 'gemini-pro', onSettlement });
+    });
 
-    expect(result.metadata?.providerRequestId).toBe('resp_abc123');
+    expect(states).toHaveLength(1);
+    expect(states[0]?.requestId).toBe('resp_abc123');
+    expect(result?.metadata?.providerRequestId).toBeUndefined();
   });
 
-  it('leaves metadata.providerRequestId absent when the SDK returns no responseId', async () => {
+  it('states no requestId when the SDK returns no responseId', async () => {
     generateContentMock.mockResolvedValue({
       candidates: [{ content: { parts: [{ text: 'hi' }] } }],
     });
 
     const provider = new GeminiProvider({ apiKey: 'test-key' });
-    const result = await provider.chat(inputMessages, { model: 'gemini-pro' });
+    const states = await statementsOf((onSettlement) =>
+      provider.chat(inputMessages, { model: 'gemini-pro', onSettlement }),
+    );
 
-    expect(result.metadata?.providerRequestId).toBeUndefined();
+    expect(states).toHaveLength(1);
+    expect(states[0]).not.toHaveProperty('requestId');
   });
 });
 
@@ -75,44 +91,42 @@ describe('GeminiProvider - provider request ID (stream)', () => {
     generateContentStreamMock.mockReset();
   });
 
-  it('carries the first non-empty responseId seen across stream chunks onto yielded messages', async () => {
+  async function drain(
+    provider: GeminiProvider,
+    onSettlement: (statement: IProviderCallStatement) => void,
+  ): Promise<TUniversalMessage[]> {
+    const chunks: TUniversalMessage[] = [];
+    for await (const chunk of provider.chatStream(inputMessages, {
+      model: 'gemini-pro',
+      onSettlement,
+    })) {
+      chunks.push(chunk);
+    }
+    return chunks;
+  }
+
+  it('states the first non-empty responseId seen across stream chunks and stamps no chunk', async () => {
     generateContentStreamMock.mockResolvedValue(
       (async function* () {
-        yield { responseId: 'resp_stream_1', text: 'Hello' };
-        yield { responseId: 'resp_stream_1', text: ' world' };
+        yield { text: 'Hello' };
+        yield { responseId: 'resp_first', text: ' world' };
+        yield { responseId: 'resp_second', text: '!' };
       })(),
     );
 
     const provider = new GeminiProvider({ apiKey: 'test-key' });
-    const chunks: TUniversalMessage[] = [];
-    for await (const chunk of provider.chatStream(inputMessages, { model: 'gemini-pro' })) {
-      chunks.push(chunk);
-    }
+    let chunks: TUniversalMessage[] = [];
+    const states = await statementsOf(async (onSettlement) => {
+      chunks = await drain(provider, onSettlement);
+    });
 
-    expect(chunks).toHaveLength(2);
-    expect(chunks.every((chunk) => chunk.metadata?.providerRequestId === 'resp_stream_1')).toBe(
-      true,
-    );
+    expect(chunks).toHaveLength(3);
+    expect(chunks.every((chunk) => chunk.metadata?.providerRequestId === undefined)).toBe(true);
+    expect(states).toHaveLength(1);
+    expect(states[0]?.requestId).toBe('resp_first');
   });
 
-  it('keeps the first responseId seen when later chunks disagree', async () => {
-    generateContentStreamMock.mockResolvedValue(
-      (async function* () {
-        yield { responseId: 'resp_first', text: 'Hello' };
-        yield { responseId: 'resp_second', text: ' world' };
-      })(),
-    );
-
-    const provider = new GeminiProvider({ apiKey: 'test-key' });
-    const chunks: TUniversalMessage[] = [];
-    for await (const chunk of provider.chatStream(inputMessages, { model: 'gemini-pro' })) {
-      chunks.push(chunk);
-    }
-
-    expect(chunks.every((chunk) => chunk.metadata?.providerRequestId === 'resp_first')).toBe(true);
-  });
-
-  it('leaves metadata.providerRequestId absent when no chunk carries one', async () => {
+  it('states no requestId when no chunk carries one', async () => {
     generateContentStreamMock.mockResolvedValue(
       (async function* () {
         yield { text: 'Hello' };
@@ -120,15 +134,12 @@ describe('GeminiProvider - provider request ID (stream)', () => {
     );
 
     const provider = new GeminiProvider({ apiKey: 'test-key' });
-    const chunks: TUniversalMessage[] = [];
-    for await (const chunk of provider.chatStream(inputMessages, { model: 'gemini-pro' })) {
-      chunks.push(chunk);
-    }
+    const states = await statementsOf((onSettlement) => drain(provider, onSettlement));
 
-    expect(chunks[0]?.metadata?.providerRequestId).toBeUndefined();
+    expect(states[0]).not.toHaveProperty('requestId');
   });
 
-  it('keeps complete usage metadata from an earlier chunk when a later chunk carries only the response ID', async () => {
+  it('states the usage of the stream and leaves the assembled reply bare when chat() consumes onTextDelta', async () => {
     generateContentStreamMock.mockResolvedValue(
       (async function* () {
         yield {
@@ -139,46 +150,25 @@ describe('GeminiProvider - provider request ID (stream)', () => {
         yield {
           responseId: 'r1',
           candidates: [
-            {
-              content: {
-                parts: [{ functionCall: { id: 'call_1', name: 'lookup', args: {} } }],
-              },
-            },
+            { content: { parts: [{ functionCall: { id: 'call_1', name: 'lookup', args: {} } }] } },
           ],
         };
       })(),
     );
 
     const provider = new GeminiProvider({ apiKey: 'test-key' });
-    const result = await provider.chat(inputMessages, {
-      model: 'gemini-pro',
-      onTextDelta: vi.fn(),
+    let result: TUniversalMessage | undefined;
+    const states = await statementsOf(async (onSettlement) => {
+      result = await provider.chat(inputMessages, {
+        model: 'gemini-pro',
+        onTextDelta: vi.fn(),
+        onSettlement,
+      });
     });
 
-    expect(result.metadata).toEqual({
-      promptTokens: 1,
-      completionTokens: 1,
-      totalTokens: 2,
-      usageProvenance: 'complete',
-      providerRequestId: 'r1',
-    });
-  });
-
-  it('carries the stream responseId onto the assembled message when chat() consumes onTextDelta', async () => {
-    generateContentStreamMock.mockResolvedValue(
-      (async function* () {
-        yield { responseId: 'resp_assembled_1', text: 'Hello' };
-        yield {
-          responseId: 'resp_assembled_1',
-          usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 1, totalTokenCount: 2 },
-        };
-      })(),
-    );
-
-    const provider = new GeminiProvider({ apiKey: 'test-key' });
-    provider.onTextDelta = () => {};
-    const result = await provider.chat(inputMessages, { model: 'gemini-pro' });
-
-    expect(result.metadata?.providerRequestId).toBe('resp_assembled_1');
+    expect(result?.metadata).toBeUndefined();
+    expect(states).toHaveLength(1);
+    expect(states[0]?.requestId).toBe('r1');
+    expect(states[0]?.usage).toEqual({ promptTokens: 1, completionTokens: 1, totalTokens: 2 });
   });
 });

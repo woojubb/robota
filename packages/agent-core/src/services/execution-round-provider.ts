@@ -12,6 +12,7 @@ import { withOutboundTraceContext } from './execution-trace-context.js';
 import { randomId } from '../utils/random-id.js';
 import { isCacheIdentitySafe, isPlainDataObject } from './cache/cache-key-builder';
 import { directProviderScope, type IProviderCallScope } from './provider-call';
+import { isCommittedUsageKey } from './execution-usage';
 
 import type { IModelRoute } from './execution-model-route';
 import type { IStructuredOutputTransportOutcome } from './execution-structured-output-guard';
@@ -166,6 +167,7 @@ const CACHE_OPTION_KEYS = [
 const KNOWN_CHAT_OPTIONS = new Set<string>([
   ...CACHE_OPTION_KEYS,
   'onModelEffortOutcome',
+  'onSettlement',
   'onTextDelta',
   'onThinkingDelta',
   'onProviderNativeRawPayload',
@@ -173,18 +175,6 @@ const KNOWN_CHAT_OPTIONS = new Set<string>([
   'outboundTraceContext',
   'executionId',
   'onModelFallback',
-]);
-
-const USAGE_METADATA_KEYS = new Set([
-  'inputTokens',
-  'outputTokens',
-  'promptTokens',
-  'completionTokens',
-  'totalTokens',
-  'cacheReadTokens',
-  'cacheWriteTokens',
-  'usageProvenance',
-  'usage',
 ]);
 
 /** Cached responses have no provider call, so they must not repeat its usage. */
@@ -195,7 +185,7 @@ function containsOnlyUsageMetadata(response: IAssistantMessage): boolean {
     metadata !== null &&
     typeof metadata === 'object' &&
     isPlainDataObject(metadata) &&
-    Object.keys(metadata).every((key) => USAGE_METADATA_KEYS.has(key))
+    Object.keys(metadata).every((key) => isCommittedUsageKey(key))
   );
 }
 

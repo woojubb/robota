@@ -42,18 +42,16 @@ function provider(name: string, content: string): IAIProvider & { requests: ICha
     requests,
     async chat(_messages: TUniversalMessage[], options: IChatOptions = {}) {
       requests.push(options);
+      options.onSettlement?.({
+        usage: { promptTokens: 120, completionTokens: 30, totalTokens: 150 },
+        cost: { status: 'unknown', reason: 'no-rate' },
+      });
       return {
         id: randomUUID(),
         role: 'assistant',
         content,
         state: 'complete',
         timestamp: new Date(),
-        metadata: {
-          usageProvenance: 'complete',
-          promptTokens: 120,
-          completionTokens: 30,
-          totalTokens: 150,
-        },
       } as TUniversalMessage;
     },
   } as IAIProvider & { requests: IChatOptions[] };

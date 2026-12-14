@@ -561,7 +561,7 @@ describe('convertFromGeminiResponse', () => {
     });
   });
 
-  it('includes usage metadata when present', () => {
+  it('carries no usage on the reply, whatever the wire reported', () => {
     const response = {
       candidates: [
         {
@@ -577,12 +577,7 @@ describe('convertFromGeminiResponse', () => {
       },
     };
     const result = convertFromGeminiResponse(response as never);
-    expect(result.metadata).toEqual({
-      promptTokens: 10,
-      completionTokens: 20,
-      totalTokens: 30,
-      usageProvenance: 'complete',
-    });
+    expect(result.metadata).toBeUndefined();
   });
 
   it('does not include metadata when usageMetadata is absent', () => {

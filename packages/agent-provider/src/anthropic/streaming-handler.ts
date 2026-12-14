@@ -1,10 +1,10 @@
 import { randomId } from '@robota-sdk/agent-core';
 
 import { formatCitedSources, formatWebSearchResults } from './message-converter';
-import { awaitWithProviderRequestId } from './provider-request-id';
-import { countAnthropicUsage } from './usage';
+import { awaitWithRequestId } from './provider-request-id';
+import { AnthropicUsageTracker } from './usage';
 
-import type { IAnthropicUsage } from './types/api-types';
+import type { TStatedUsage } from './usage';
 import type Anthropic from '@anthropic-ai/sdk';
 import type {
   TProviderNativeRawPayloadCallback,
@@ -22,11 +22,18 @@ export function anthropicRequestOptions(
   return { ...(signal ? { signal } : {}), ...(hasHeaders ? { headers: { ...headers } } : {}) };
 }
 
+/** What the endpoint showed about one answered call, for the provider to state. */
+export interface IAnthropicCallEvidence {
+  usage: TStatedUsage | undefined;
+  requestId: string | undefined;
+}
+
 /**
  * Stream the Anthropic API response and assemble a complete TUniversalMessage.
  *
  * Calls onTextDelta for each text chunk as it arrives.
- * Returns the fully assembled TUniversalMessage when the stream is done.
+ * Returns the fully assembled TUniversalMessage when the stream is done, with what the endpoint
+ * showed about the call kept apart from the reply.
  */
 export async function streamAndAssemble(
   client: Anthropic,
@@ -37,7 +44,7 @@ export async function streamAndAssemble(
   onProviderNativeRawPayload?: TProviderNativeRawPayloadCallback,
   /** Per-request headers (trusted `traceparent`), added after the request payload was captured. */
   requestHeaders: Readonly<Record<string, string>> = {},
-): Promise<TUniversalMessage> {
+): Promise<{ message: TUniversalMessage; evidence: IAnthropicCallEvidence }> {
   const streamParams: Anthropic.MessageCreateParamsStreaming = {
     ...params,
     stream: true,
@@ -49,7 +56,7 @@ export async function streamAndAssemble(
     payloadKind: 'request',
     payload: streamParams,
   });
-  const { data: stream, providerRequestId } = await awaitWithProviderRequestId(
+  const { data: stream, requestId } = await awaitWithRequestId(
     client.messages.create(streamParams, anthropicRequestOptions(signal, requestHeaders)),
   );
 
@@ -65,11 +72,11 @@ export async function streamAndAssemble(
     | { kind: 'server'; name: string; json: string }
     | undefined;
   const citations: Anthropic.Messages.TextCitation[] = [];
-  let usage: IAnthropicUsage = { input_tokens: 0, output_tokens: 0 };
-  let sawUsageStart = false;
-  let sawUsageEnd = false;
-  let model = '';
-  let stopReason: string | null = null;
+  const tracker = new AnthropicUsageTracker();
+  const evidence = (aborted: boolean): IAnthropicCallEvidence => ({
+    usage: tracker.stated(aborted),
+    requestId,
+  });
 
   try {
     let sequence = 0;
@@ -82,14 +89,8 @@ export async function streamAndAssemble(
         payload: event,
       });
       sequence++;
+      tracker.observe(event);
       switch (event.type) {
-        case 'message_start':
-          // Copy: the raw event is also reported, and later updates must not mutate it.
-          usage = { ...event.message.usage };
-          sawUsageStart = true;
-          model = event.message.model;
-          break;
-
         case 'content_block_start':
           if (event.content_block.type === 'tool_use') {
             currentTool = {
@@ -136,38 +137,24 @@ export async function streamAndAssemble(
           }
           currentTool = undefined;
           break;
-
-        case 'message_delta':
-          if (event.usage) {
-            // The delta's counts are cumulative and supersede the start's, so keep the larger.
-            usage.output_tokens = event.usage.output_tokens;
-            usage.input_tokens = largerCount(usage.input_tokens, event.usage.input_tokens) ?? 0;
-            const cacheCreation = largerCount(
-              usage.cache_creation_input_tokens,
-              event.usage.cache_creation_input_tokens,
-            );
-            if (cacheCreation !== undefined) usage.cache_creation_input_tokens = cacheCreation;
-            const cacheRead = largerCount(
-              usage.cache_read_input_tokens,
-              event.usage.cache_read_input_tokens,
-            );
-            if (cacheRead !== undefined) usage.cache_read_input_tokens = cacheRead;
-            sawUsageEnd = true;
-          }
-          stopReason = event.delta.stop_reason;
-          break;
       }
     }
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
-      return buildPartialResult(textParts, toolCalls, usage, model, providerRequestId);
+      return {
+        message: buildPartialResult(textParts, toolCalls, tracker.model),
+        evidence: evidence(true),
+      };
     }
     throw err;
   }
 
   // If aborted via break (not via catch), return partial response
   if (signal?.aborted) {
-    return buildPartialResult(textParts, toolCalls, usage, model, providerRequestId);
+    return {
+        message: buildPartialResult(textParts, toolCalls, tracker.model),
+        evidence: evidence(true),
+      };
   }
 
   const citedSources = formatCitedSources(citations);
@@ -187,29 +174,12 @@ export async function streamAndAssemble(
     ...(toolCalls.length > 0 && { toolCalls }),
   };
 
-  result.metadata = {
-    ...countAnthropicUsage(usage),
-    model,
-    ...((sawUsageStart || sawUsageEnd) && {
-      usageProvenance: sawUsageStart && sawUsageEnd && stopReason ? 'complete' : 'partial',
-    }),
-    ...(providerRequestId !== undefined && { providerRequestId }),
-  };
-  if (stopReason) {
-    result.metadata['stopReason'] = stopReason;
+  result.metadata = { model: tracker.model };
+  if (tracker.stopReason) {
+    result.metadata['stopReason'] = tracker.stopReason;
   }
 
-  return result;
-}
-
-/** The larger of the start and delta counts; a count the delta omits or nulls keeps the start's. */
-function largerCount(
-  start: number | null | undefined,
-  delta: number | null | undefined,
-): number | undefined {
-  const startCount = typeof start === 'number' && Number.isFinite(start) ? start : undefined;
-  if (typeof delta !== 'number' || !Number.isFinite(delta)) return startCount;
-  return startCount === undefined ? delta : Math.max(startCount, delta);
+  return { message: result, evidence: evidence(false) };
 }
 
 function serverToolQuery(json: string): string {
@@ -232,9 +202,7 @@ function buildPartialResult(
     type: 'function';
     function: { name: string; arguments: string };
   }>,
-  usage: IAnthropicUsage,
   model: string,
-  providerRequestId?: string,
 ): TUniversalMessage {
   const partialText = textParts.join('') || '';
   const partialResult: TUniversalMessage = {
@@ -245,13 +213,7 @@ function buildPartialResult(
     timestamp: new Date(),
     ...(toolCalls.length > 0 && { toolCalls }),
   };
-  partialResult.metadata = {
-    ...countAnthropicUsage(usage),
-    model,
-    stopReason: 'aborted',
-    usageProvenance: 'partial',
-    ...(providerRequestId !== undefined && { providerRequestId }),
-  };
+  partialResult.metadata = { model, stopReason: 'aborted' };
   return partialResult;
 }
 

@@ -1,6 +1,5 @@
 import { randomId } from '@robota-sdk/agent-core';
 
-import { mapGeminiUsageMetadata } from './usage';
 import type { Part, FunctionCall, GenerateContentResponse } from '@google/genai';
 import type {
   TUniversalMessage,
@@ -65,11 +64,6 @@ export function convertFromGeminiResponse(response: GenerateContentResponse): TU
     }));
   }
 
-  const usageMetadata = mapUsageMetadata(response);
-  if (usageMetadata) {
-    result.metadata = usageMetadata;
-  }
-
   return result;
 }
 
@@ -114,10 +108,6 @@ function collectInlineImagePart(part: Part, messageParts: TUniversalMessagePart[
     data: part.inlineData.data,
     mimeType: part.inlineData.mimeType,
   });
-}
-
-function mapUsageMetadata(response: GenerateContentResponse): TUniversalMessage['metadata'] {
-  return mapGeminiUsageMetadata(response.usageMetadata);
 }
 
 export { convertToolsToGeminiFormat } from './tool-schema-converter';

@@ -6,6 +6,7 @@ import type {
   IExecutor,
   IAssistantMessage,
   IProviderNativeRawPayloadEvent,
+  IProviderCallStatement,
 } from '@robota-sdk/agent-core';
 
 // Mock the @anthropic-ai/sdk module
@@ -368,7 +369,12 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const options: IChatOptions = { model: 'claude-sonnet-4-6', maxTokens: 1024 };
+      const states: IProviderCallStatement[] = [];
+      const options: IChatOptions = {
+        model: 'claude-sonnet-4-6',
+        maxTokens: 1024,
+        onSettlement: (statement) => states.push(statement),
+      };
 
       const result = await provider.chat(messages, options);
 
@@ -388,11 +394,13 @@ describe('AnthropicProvider', () => {
       expect(result.role).toBe('assistant');
       expect(result.content).toBe('Hello there!');
       expect(result.metadata).toBeDefined();
-      expect(result.metadata?.inputTokens).toBe(10);
-      expect(result.metadata?.outputTokens).toBe(20);
+      expect(result.metadata).not.toHaveProperty('inputTokens');
+      expect(result.metadata).not.toHaveProperty('outputTokens');
+      expect(states).toHaveLength(1);
+      expect(states[0]?.usage).toMatchObject({ promptTokens: 10, completionTokens: 20 });
     });
 
-    it('carries the server-returned request ID onto metadata when withResponse is available', async () => {
+    it('states the server-returned request ID when withResponse is available, never on the reply', async () => {
       const stream = makeStreamEvents(makeTextResponse('Hello there!'));
       mockClient.messages.create.mockReturnValue({
         then: (resolve: (value: unknown) => void) => resolve(stream),
@@ -408,9 +416,15 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
+      const states: IProviderCallStatement[] = [];
+      const result = await provider.chat(messages, {
+        model: 'claude-sonnet-4-6',
+        onSettlement: (statement) => states.push(statement),
+      });
 
-      expect(result.metadata?.providerRequestId).toBe('req_abc123');
+      expect(states).toHaveLength(1);
+      expect(states[0]?.requestId).toBe('req_abc123');
+      expect(result.metadata).not.toHaveProperty('providerRequestId');
     });
 
     it('never fabricates a request ID when the client has no withResponse (older SDK or test double)', async () => {
@@ -425,9 +439,14 @@ describe('AnthropicProvider', () => {
           timestamp: new Date(),
         },
       ];
-      const result = await provider.chat(messages, { model: 'claude-sonnet-4-6' });
+      const states: IProviderCallStatement[] = [];
+      await provider.chat(messages, {
+        model: 'claude-sonnet-4-6',
+        onSettlement: (statement) => states.push(statement),
+      });
 
-      expect(result.metadata?.providerRequestId).toBeUndefined();
+      expect(states).toHaveLength(1);
+      expect(states[0]).not.toHaveProperty('requestId');
     });
 
     it('merges a verified effort control with output_config.format and reports it', async () => {
@@ -1282,7 +1301,7 @@ describe('AnthropicProvider', () => {
       expect(chunks[0].content).toBe('Hi');
     });
 
-    it('carries the server-returned request ID onto every yielded chunk when withResponse is available', async () => {
+    it('states the server-returned request ID once for the stream and stamps no chunk', async () => {
       const asyncChunks = (async function* () {
         yield { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hi' } };
         yield { type: 'content_block_delta', delta: { type: 'text_delta', text: ' there' } };
@@ -1302,17 +1321,21 @@ describe('AnthropicProvider', () => {
         },
       ];
 
+      const states: IProviderCallStatement[] = [];
       const chunks: TUniversalMessage[] = [];
       for await (const chunk of provider.chatStream(messages, {
         model: 'claude-sonnet-4-6',
+        onSettlement: (statement) => states.push(statement),
       })) {
         chunks.push(chunk);
       }
 
       expect(chunks).toHaveLength(2);
-      expect(chunks.every((chunk) => chunk.metadata?.providerRequestId === 'req_stream_1')).toBe(
-        true,
-      );
+      expect(
+        chunks.every((chunk) => !chunk.metadata || !('providerRequestId' in chunk.metadata)),
+      ).toBe(true);
+      expect(states).toHaveLength(1);
+      expect(states[0]?.requestId).toBe('req_stream_1');
     });
 
     it('never fabricates a request ID when the client has no withResponse (older SDK or test double)', async () => {
@@ -1331,14 +1354,16 @@ describe('AnthropicProvider', () => {
         },
       ];
 
-      const chunks: TUniversalMessage[] = [];
+      const states: IProviderCallStatement[] = [];
       for await (const chunk of provider.chatStream(messages, {
         model: 'claude-sonnet-4-6',
+        onSettlement: (statement) => states.push(statement),
       })) {
-        chunks.push(chunk);
+        expect(chunk.metadata?.providerRequestId).toBeUndefined();
       }
 
-      expect(chunks[0]?.metadata?.providerRequestId).toBeUndefined();
+      expect(states).toHaveLength(1);
+      expect(states[0]).not.toHaveProperty('requestId');
     });
 
     it('should include temperature and tools in stream request', async () => {

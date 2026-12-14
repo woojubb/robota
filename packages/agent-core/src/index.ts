@@ -262,18 +262,13 @@ export { AgentTemplates, type ITemplateApplicationResult } from './managers/agen
 export { ConversationHistory, ConversationStore } from './managers/conversation-history-manager';
 export {
   collectAssistantUsageMetadata,
+  readCommittedUsage,
   sumHistoryUsage,
   sumMessagesUsage,
+  withCommittedUsage,
   type IAssistantUsageMetadata,
   type ISessionUsageTotals,
 } from './services/execution-usage';
-export {
-  attestProviderBilledCost,
-  attestProviderEstimatedCost,
-  verifiedProviderCallUsage,
-  type IVerifiedProviderCallUsage,
-  type TProviderUsageProvenance,
-} from './services/provider-call-usage';
 
 // Core types
 export type {
@@ -341,8 +336,10 @@ export {
 } from './services/provider-call-observation';
 export type { IProviderCallObservationInput } from './services/provider-call-observation';
 export { callProvider } from './services/provider-call';
+export { ProviderCallJoin } from './services/provider-call-join';
 export type {
   IProviderCall,
+  IProviderCallResult,
   IProviderCallScope,
   TProviderCallRoute,
   TProviderChat,
@@ -420,6 +417,7 @@ export {
   isMicroUsdAmount,
   isTokenCount,
   readCallUsage,
+  usdToMicroUsd,
   readCostTotal,
 } from './context/index.js';
 export type { TCostTotal, ICallTotals, IModelCallTotals } from './context/index.js';

@@ -2,19 +2,15 @@ import { toProviderError } from '@robota-sdk/agent-core';
 
 import { streamWithAbort } from './abortable-stream';
 import { readClientBaseUrl } from './call-billing';
-import { beginCallSettlement, withStreamUsageEvidence } from './call-settlement';
+import { beginCallSettlement } from './call-settlement';
 import { observeProviderNativeRawPayloadStream } from './native-payload-observer';
-import {
-  awaitWithProviderRequestId,
-  readOpenAICompatibleRequestId,
-  withProviderRequestId,
-} from './request-id';
+import { awaitWithProviderRequestId, readOpenAICompatibleRequestId } from './request-id';
 import { openAICompatibleRequestOptions } from './request-options';
 import { OpenAICompatibleResponseParser } from './response-parser';
 import { assembleOpenAICompatibleStream } from './stream-assembler';
 
 import type { IOpenAICompatibleBilling } from './call-billing';
-import type { ICallSettlement } from './call-settlement';
+import type { ICallSettlement, TOpenAICompatibleEstimate } from './call-settlement';
 import type {
   IOpenAICompatibleReplyProjection,
   IOpenAICompatibleReplyProjector,
@@ -45,9 +41,14 @@ export interface IOpenAICompatibleChatCall {
   readonly logger?: ILogger;
   /** Where the provider's own calls are billed; the cost rule of `call-billing.ts` applies to it. */
   readonly billing?: IOpenAICompatibleBilling;
+  /**
+   * The call's estimated cost, used when `billing` is absent; absent too, the cost is unknown
+   * (`no-rate`).
+   */
+  readonly estimate?: TOpenAICompatibleEstimate;
   /** Rewrites each streamed chunk after the charge and raw-payload observers saw it, before it is parsed. */
   readonly normalizeChunk?: TOpenAICompatibleChunkNormalizer;
-  /** Projects the reply after the charge and raw-payload observers; usage and request id stay as the wire gave them. */
+  /** Projects the reply after the charge and raw-payload observers; the reply carries no usage or request id. */
   readonly replyProjection?: IOpenAICompatibleReplyProjection;
 }
 
@@ -61,7 +62,8 @@ const API_SURFACE = 'chat-completions';
 /**
  * One reply. A call that carries a text-delta callback is streamed and assembled; any other is a
  * single response. Order: raw request event, one `create()`, response facts, then each payload goes
- * to the charge observer, then the raw-payload observer, then the parser or assembler.
+ * to the charge observer, then the raw-payload observer, then the parser or assembler. The call's
+ * one statement is made before the reply is returned; the reply itself carries no usage.
  */
 export async function completeOpenAICompatibleChat(
   call: IOpenAICompatibleChatCall,
@@ -69,11 +71,14 @@ export async function completeOpenAICompatibleChat(
   const onTextDelta = call.chatOptions?.onTextDelta ?? call.onTextDelta;
   const streamed = onTextDelta !== undefined;
   const projector = beginProjection(call);
+  let settlement: ICallSettlement;
+  let reply: TUniversalMessage;
   try {
     if (streamed) {
-      const { stream, providerRequestId, settlement } = await openStream(call);
+      const opened = await openStream(call);
+      settlement = opened.settlement;
       const assembled = await assembleOpenAICompatibleStream({
-        stream: observe(call, stream, settlement),
+        stream: observe(call, opened.stream, settlement),
         onTextDelta,
         signal: call.chatOptions?.signal,
         ...(projector?.textProjector && { textProjector: projector.textProjector }),
@@ -82,49 +87,39 @@ export async function completeOpenAICompatibleChat(
           toolCallTextProjector: projector.toolCallTextProjector,
         }),
       });
-      const projected = projector
-        ? withWireUsage(assembled, projector.projectAssembled(assembled))
-        : assembled;
-      return settle(call, settlement, withProviderRequestId(projected, providerRequestId));
-    }
-
-    emitRaw(call, 'request', call.request);
-    const {
-      data: response,
-      providerRequestId,
-      responseUrl,
-      responseRedirected,
-    } = await awaitWithProviderRequestId(create<OpenAI.Chat.ChatCompletion>(call, call.request));
-    const settlement = beginCallSettlement({
-      billing: call.billing,
-      clientBaseUrl: readClientBaseUrl(call.client),
-      request: call.request as unknown as OpenAI.Chat.ChatCompletionCreateParams,
-      signal: call.chatOptions?.signal,
-      responseUrl,
-      responseRedirected,
-    });
-    settlement?.observeCompletion(response);
-    emitRaw(call, 'response', response);
-    const parsed = new OpenAICompatibleResponseParser({
-      logger: call.logger,
-      ...(projector?.toolCallTextProjector && {
-        toolCallTextProjector: projector.toolCallTextProjector,
-      }),
-    }).parseResponse(response);
-    const projected = projector
-      ? withWireUsage(parsed, projector.projectReply(parsed, response))
-      : parsed;
-    return settle(
-      call,
-      settlement,
-      withModel(
-        withProviderRequestId(
-          projected,
-          providerRequestId ?? readOpenAICompatibleRequestId(response),
-        ),
+      reply = projector ? projector.projectAssembled(assembled) : assembled;
+    } else {
+      emitRaw(call, 'request', call.request);
+      const {
+        data: response,
+        providerRequestId,
+        responseUrl,
+        responseRedirected,
+      } = await awaitWithProviderRequestId(create<OpenAI.Chat.ChatCompletion>(call, call.request));
+      const requestId = providerRequestId ?? readOpenAICompatibleRequestId(response);
+      settlement = beginCallSettlement({
+        billing: call.billing,
+        ...(call.estimate && { estimate: call.estimate }),
+        clientBaseUrl: readClientBaseUrl(call.client),
+        request: call.request as unknown as OpenAI.Chat.ChatCompletionCreateParams,
+        signal: call.chatOptions?.signal,
+        responseUrl,
+        responseRedirected,
+        ...(requestId !== undefined && { requestId }),
+      });
+      settlement.observeCompletion(response);
+      emitRaw(call, 'response', response);
+      const parsed = new OpenAICompatibleResponseParser({
+        logger: call.logger,
+        ...(projector?.toolCallTextProjector && {
+          toolCallTextProjector: projector.toolCallTextProjector,
+        }),
+      }).parseResponse(response);
+      reply = withModel(
+        projector ? projector.projectReply(parsed, response) : parsed,
         response.model,
-      ),
-    );
+      );
+    }
   } catch (error) {
     throw toProviderError(
       error,
@@ -132,51 +127,39 @@ export async function completeOpenAICompatibleChat(
       `${call.label} ${streamed ? 'stream' : 'chat'} failed`,
     );
   }
+  call.chatOptions?.onSettlement?.(settlement.statement(isAborted(call)));
+  return reply;
 }
 
 /**
- * The reply as parsed frames, as they arrive. An abort ends the stream. When the cost rule states a
- * cost, the final usage frame is held until the stream ends and carries the call's one cost; a usage
- * frame a later frame replaced is released with its cost unknown.
+ * The reply as parsed frames, as they arrive. An abort ends the stream. The call's one statement is
+ * made after the last frame; no frame carries usage, and a usage-only chunk yields no frame.
  */
 export async function* streamOpenAICompatibleChat(
   call: IOpenAICompatibleChatCall,
 ): AsyncIterable<TUniversalMessage> {
+  let settlement: ICallSettlement;
   try {
     const parser = new OpenAICompatibleResponseParser({ logger: call.logger });
     const projector = beginProjection(call);
-    const { stream, providerRequestId, settlement } = await openStream(call);
-    let held: TUniversalMessage | undefined;
+    const opened = await openStream(call);
+    settlement = opened.settlement;
     for await (const chunk of streamWithAbort(
-      observe(call, stream, settlement),
+      observe(call, opened.stream, settlement),
       call.chatOptions?.signal,
     )) {
       const message = parser.parseStreamingChunk(chunk);
-      const frames = settledFrames(
-        projector ? projector.projectFrame(chunk, message) : message ? [message] : [],
-        message,
-        settlement !== undefined && chunk.usage != null,
-      );
-      for (const [index, frame] of frames.entries()) {
-        const reply = withProviderRequestId(frame, providerRequestId);
-        if (held && settlement) {
-          yield settlement.supersede(held);
-          held = undefined;
-        }
-        if (settlement && chunk.usage && index === frames.length - 1) {
-          held = withStreamUsageEvidence(reply, chunk);
-        } else yield reply;
-      }
+      yield* projector ? projector.projectFrame(chunk, message) : message ? [message] : [];
     }
-    for (const frame of projector?.flushFrames() ?? []) {
-      yield withProviderRequestId(frame, providerRequestId);
-    }
-    if (held && settlement) {
-      yield await settlement.settle(held, call.chatOptions?.signal?.aborted === true);
-    }
+    yield* projector?.flushFrames() ?? [];
   } catch (error) {
     throw toProviderError(error, call.provider, `${call.label} stream failed`);
   }
+  call.chatOptions?.onSettlement?.(settlement.statement(isAborted(call)));
+}
+
+function isAborted(call: IOpenAICompatibleChatCall): boolean {
+  return call.chatOptions?.signal?.aborted === true;
 }
 
 function beginProjection(
@@ -189,41 +172,9 @@ function beginProjection(
   });
 }
 
-/**
- * A usage frame the cost rule settles keeps the wire's usage: a projection may reshape the frames of
- * a chunk, but it can neither drop the frame that carries the call's usage nor change its counts.
- * A frame kept for the usage alone carries no text, so text the projection held back stays held.
- */
-function settledFrames(
-  frames: readonly TUniversalMessage[],
-  wire: TUniversalMessage | null | undefined,
-  settles: boolean,
-): readonly TUniversalMessage[] {
-  if (!settles || !wire) return frames;
-  if (frames.length === 0) return [{ ...wire, content: '' } as TUniversalMessage];
-  return [...frames.slice(0, -1), withWireUsage(wire, frames[frames.length - 1]!)];
-}
-
-/** A projection reads text; the usage is the wire's. */
-function withWireUsage(wire: TUniversalMessage, projected: TUniversalMessage): TUniversalMessage {
-  const { usage: _projectedUsage, ...rest } = projected as unknown as Record<string, unknown>;
-  const { usage } = wire as { usage?: unknown };
-  return (usage === undefined ? rest : { ...rest, usage }) as unknown as TUniversalMessage;
-}
-
-/** The reply with the call's cost stated by the rule; unchanged when the rule states nothing. */
-async function settle(
-  call: IOpenAICompatibleChatCall,
-  settlement: ICallSettlement | undefined,
-  reply: TUniversalMessage,
-): Promise<TUniversalMessage> {
-  return settlement ? settlement.settle(reply, call.chatOptions?.signal?.aborted === true) : reply;
-}
-
 async function openStream(call: IOpenAICompatibleChatCall): Promise<{
   stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>;
-  providerRequestId?: string;
-  settlement?: ICallSettlement;
+  settlement: ICallSettlement;
 }> {
   const body = {
     ...call.request,
@@ -237,17 +188,15 @@ async function openStream(call: IOpenAICompatibleChatCall): Promise<{
     );
   const settlement = beginCallSettlement({
     billing: call.billing,
+    ...(call.estimate && { estimate: call.estimate }),
     clientBaseUrl: readClientBaseUrl(call.client),
     request: body as unknown as OpenAI.Chat.ChatCompletionCreateParams,
     signal: call.chatOptions?.signal,
     responseUrl,
     responseRedirected,
+    ...(providerRequestId !== undefined && { requestId: providerRequestId }),
   });
-  return {
-    stream: data,
-    ...(providerRequestId !== undefined && { providerRequestId }),
-    ...(settlement && { settlement }),
-  };
+  return { stream: data, settlement };
 }
 
 function create<T>(
@@ -274,28 +223,31 @@ function create<T>(
 
 /**
  * Each chunk reaches the charge observer first, then the raw-payload observer, then the provider's
- * normalizer, then the consumer.
+ * normalizer, then the consumer. The call's usage is read from the normalized chunk.
  */
 function observe(
   call: IOpenAICompatibleChatCall,
   stream: AsyncIterable<OpenAI.Chat.ChatCompletionChunk>,
-  settlement: ICallSettlement | undefined,
+  settlement: ICallSettlement,
 ): AsyncIterable<OpenAI.Chat.ChatCompletionChunk> {
   async function* charged(): AsyncIterable<OpenAI.Chat.ChatCompletionChunk> {
     for await (const chunk of stream) {
-      settlement?.observeChunk(chunk);
+      settlement.observeChunk(chunk);
       yield chunk;
     }
   }
-  const observed = observeProviderNativeRawPayloadStream(settlement ? charged() : stream, {
+  const observed = observeProviderNativeRawPayloadStream(charged(), {
     provider: call.provider,
     apiSurface: API_SURFACE,
     onProviderNativeRawPayload: call.chatOptions?.onProviderNativeRawPayload,
   });
   const normalize = call.normalizeChunk;
-  if (!normalize) return observed;
   return (async function* normalized(): AsyncIterable<OpenAI.Chat.ChatCompletionChunk> {
-    for await (const chunk of observed) yield normalize(chunk);
+    for await (const chunk of observed) {
+      const read = normalize ? normalize(chunk) : chunk;
+      settlement.observeNormalized(read);
+      yield read;
+    }
   })();
 }
 

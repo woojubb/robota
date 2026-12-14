@@ -34,16 +34,14 @@ class GatedProvider extends AbstractAIProvider {
     this.name = name;
   }
 
-  async chat(messages: TUniversalMessage[], _options?: IChatOptions): Promise<TUniversalMessage> {
+  async chat(messages: TUniversalMessage[], options?: IChatOptions): Promise<TUniversalMessage> {
     this.calls.push(String(messages.at(-1)?.content));
     if (this.gated) await new Promise<void>((resolve) => this.gates.push(resolve));
-    return reply(`${this.name} answered`, {
-      usageProvenance: 'complete',
-      promptTokens: 10,
-      completionTokens: 5,
-      totalTokens: 15,
-      model: 'gpt-4o-mini',
+    options?.onSettlement?.({
+      usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15 },
+      cost: { status: 'unknown', reason: 'no-rate' },
     });
+    return reply(`${this.name} answered`, { model: 'gpt-4o-mini' });
   }
 
   release(): void {

@@ -4,6 +4,7 @@ import { GemmaProvider } from './index';
 import type {
   IAssistantMessage,
   IExecutor,
+  IProviderCallStatement,
   IProviderNativeRawPayloadEvent,
   IToolSchema,
   TUniversalMessage,
@@ -716,7 +717,7 @@ describe('GemmaProvider', () => {
     ]);
   });
 
-  it('carries the server-returned request ID (response._request_id) onto metadata', async () => {
+  it('states the server-returned request ID (response._request_id), and the reply carries none', async () => {
     const provider = new GemmaProvider({ apiKey: 'lm-studio' });
     const client = (
       provider as unknown as {
@@ -739,9 +740,14 @@ describe('GemmaProvider', () => {
       ],
     });
 
-    const result = await provider.chat([createUserMessage('Hello')], { model: 'supergemma4' });
+    const states: IProviderCallStatement[] = [];
+    const result = await provider.chat([createUserMessage('Hello')], {
+      model: 'supergemma4',
+      onSettlement: (statement) => states.push(statement),
+    });
 
-    expect(result.metadata?.['providerRequestId']).toBe('req_gemma_123');
+    expect(states.map((statement) => statement.requestId)).toEqual(['req_gemma_123']);
+    expect(result.metadata).not.toHaveProperty('providerRequestId');
   });
 
   it('never fabricates a request ID when the response has no _request_id', async () => {
@@ -766,12 +772,17 @@ describe('GemmaProvider', () => {
       ],
     });
 
-    const result = await provider.chat([createUserMessage('Hello')], { model: 'supergemma4' });
+    const states: IProviderCallStatement[] = [];
+    await provider.chat([createUserMessage('Hello')], {
+      model: 'supergemma4',
+      onSettlement: (statement) => states.push(statement),
+    });
 
-    expect(result.metadata?.['providerRequestId']).toBeUndefined();
+    expect(states).toHaveLength(1);
+    expect(states[0]).not.toHaveProperty('requestId');
   });
 
-  it('carries the server-returned request ID onto every yielded chunk when withResponse is available', async () => {
+  it('states the server-returned request ID once for a stream, and no chunk carries it', async () => {
     const provider = new GemmaProvider({ apiKey: 'lm-studio' });
     const client = (
       provider as unknown as {
@@ -785,19 +796,20 @@ describe('GemmaProvider', () => {
     });
 
     const chunks: TUniversalMessage[] = [];
+    const states: IProviderCallStatement[] = [];
     for await (const chunk of provider.chatStream?.([createUserMessage('Stream')], {
       model: 'supergemma4',
+      onSettlement: (statement) => states.push(statement),
     }) ?? []) {
       chunks.push(chunk);
     }
 
     expect(chunks.length).toBeGreaterThan(0);
-    expect(chunks.every((chunk) => chunk.metadata?.['providerRequestId'] === 'req_gemma_stream')).toBe(
-      true,
-    );
+    expect(states.map((statement) => statement.requestId)).toEqual(['req_gemma_stream']);
+    expect(chunks.some((chunk) => 'providerRequestId' in (chunk.metadata ?? {}))).toBe(false);
   });
 
-  it('carries the server-returned request ID onto the assembled streaming message when withResponse is available', async () => {
+  it('states the server-returned request ID for an assembled streaming message', async () => {
     const provider = new GemmaProvider({ apiKey: 'lm-studio' });
     const client = (
       provider as unknown as {
@@ -810,12 +822,15 @@ describe('GemmaProvider', () => {
       withResponse: async () => ({ data: stream, request_id: 'req_gemma_assembly' }),
     });
 
+    const states: IProviderCallStatement[] = [];
     const result = await provider.chat([createUserMessage('Hello')], {
       model: 'supergemma4',
       onTextDelta: () => {},
+      onSettlement: (statement) => states.push(statement),
     });
 
-    expect(result.metadata?.['providerRequestId']).toBe('req_gemma_assembly');
+    expect(states.map((statement) => statement.requestId)).toEqual(['req_gemma_assembly']);
+    expect(result.metadata).not.toHaveProperty('providerRequestId');
   });
 
   it('leaves the assembled streaming message unchanged when withResponse is unavailable', async () => {
@@ -829,11 +844,14 @@ describe('GemmaProvider', () => {
       asyncIterableFrom([createChunk('Hello'), createChunk(' there', 'stop')]),
     );
 
+    const states: IProviderCallStatement[] = [];
     const result = await provider.chat([createUserMessage('Hello')], {
       model: 'supergemma4',
       onTextDelta: () => {},
+      onSettlement: (statement) => states.push(statement),
     });
 
-    expect(result.metadata?.['providerRequestId']).toBeUndefined();
+    expect(states).toHaveLength(1);
+    expect(states[0]).not.toHaveProperty('requestId');
   });
 });
