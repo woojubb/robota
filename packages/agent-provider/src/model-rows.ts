@@ -39,7 +39,7 @@ export interface IVendorModelTables {
   readonly limits?: IProviderModelLimitsTable;
   readonly price?: IProviderModelPriceTable;
   readonly effort?: IProviderModelEffortTable;
-  /** One entry per offered row; snapshot IDs are not listed and an unavailable row is not offered. */
+  /** One entry per row with its lifecycle; snapshot IDs are not listed. */
   readonly catalog: readonly IProviderModelCatalogEntry[];
 }
 
