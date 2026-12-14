@@ -1,4 +1,9 @@
-import { findProviderDefinition, formatSupportedProviderTypes } from '@robota-sdk/agent-core';
+import {
+  credentialMustBeReference,
+  findProviderDefinition,
+  formatSupportedProviderTypes,
+  isEnvReference,
+} from '@robota-sdk/agent-core';
 import { suggestProviderProfileName } from '@robota-sdk/agent-framework';
 
 import type {
@@ -27,6 +32,8 @@ export interface IProviderSetupFlowState {
   stepIndex: number;
   values: Partial<Record<TProviderSetupField, string>>;
   existingProfileNames: readonly string[];
+  /** The definition holds its credential by reference, so the key step takes no secret text. */
+  referenceOnly: boolean;
   profileName?: string;
   setCurrent?: boolean;
 }
@@ -72,6 +79,7 @@ export function createProviderSetupFlow(
     stepIndex: 0,
     values: {},
     existingProfileNames: options.existingProfileNames ?? [],
+    referenceOnly: credentialMustBeReference(definition),
     ...(options.profileName !== undefined ? { profileName: options.profileName } : {}),
     ...(options.setCurrent !== undefined ? { setCurrent: options.setCurrent } : {}),
   };
@@ -132,7 +140,10 @@ export function submitProviderSetupValue(
 ): TProviderSetupFlowSubmitResult {
   const step = getProviderSetupStep(state);
   const value = rawValue.trim() || step.defaultValue || '';
-  const validationMessage = validateProviderSetupValue(step, value);
+  const validationMessage =
+    state.referenceOnly && step.key === 'apiKey' && value.length > 0 && !isEnvReference(value)
+      ? 'Enter an environment reference such as $ENV:VARIABLE_NAME.'
+      : validateProviderSetupValue(step, value);
   if (validationMessage !== undefined) {
     return { status: 'error', state, message: validationMessage };
   }

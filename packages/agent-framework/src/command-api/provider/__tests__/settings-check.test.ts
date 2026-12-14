@@ -112,4 +112,20 @@ describe('checkSettingsDocument', () => {
     };
     expect(checkSettingsDocument(settings)).toBe('incomplete');
   });
+
+  it('treats plaintext as incomplete for a definition that holds its credential by reference', () => {
+    const defs: IProviderDefinition[] = [
+      {
+        type: 'held',
+        credentialRequirement: { anyOf: ['apiKey'], held: 'reference' },
+        createProvider: stubCreateProvider,
+      },
+    ];
+    const profile = (apiKey: string): TProviderSettingsDocument => ({
+      currentProvider: 'p',
+      providers: { p: { type: 'held', model: 'm', apiKey } },
+    });
+    expect(checkSettingsDocument(profile('plaintext-secret'), defs)).toBe('incomplete');
+    expect(checkSettingsDocument(profile('$ENV:HELD_KEY'), defs, { HELD_KEY: 'x' })).toBe('valid');
+  });
 });

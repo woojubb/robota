@@ -1,3 +1,4 @@
+import { isManagedRunProvider } from '../interfaces/managed-provider.js';
 import {
   findProviderDefinition,
   formatSupportedProviderTypes,
@@ -109,7 +110,25 @@ export function createProviderFromConfig<D extends TProviderDefinition>(
       `Provider ${settings.name} requires ${formatCredentialRequirement(credentialRequirement)}`,
     );
   }
-  return definition.createProvider(settings) as ReturnType<D['createProvider']>;
+  if (
+    credentialRequirement?.held === 'reference' &&
+    settings.apiKey !== undefined &&
+    settings.apiKeyEnv === undefined &&
+    settings.apiKeyRef === undefined
+  ) {
+    throw new Error(
+      `Provider ${settings.name} requires a credential reference; use $ENV:VARIABLE_NAME or a host credential reference, not the secret itself`,
+    );
+  }
+  const provider = definition.createProvider(settings);
+  const declaredKind = definition.executionKind ?? 'model-step';
+  const builtKind = isManagedRunProvider(provider) ? 'managed-run' : 'model-step';
+  if (declaredKind !== builtKind) {
+    throw new Error(
+      `Provider definition ${definition.type} declares execution kind ${declaredKind} but built a ${builtKind} provider`,
+    );
+  }
+  return provider as ReturnType<D['createProvider']>;
 }
 
 /** Whether `settings` satisfies at least one of the credential fields the requirement allows. */

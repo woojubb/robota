@@ -1,5 +1,6 @@
 import {
   ENV_REFERENCE_PREFIX,
+  credentialMustBeReference,
   findProviderDefinition,
   isEnvReference,
   selectAction,
@@ -71,13 +72,20 @@ export async function runProviderConnectionSetup(
       ),
     };
   }
+  const referenceOnly = credentialMustBeReference(definition, {
+    requireReference: options.orgPolicy?.requireApiKeyFromEnv,
+  });
+  const referenceRequired = (organization: string, provider: string): string =>
+    options.orgPolicy?.requireApiKeyFromEnv
+      ? formatOrgPolicyViolationMessage(organization, options.orgPolicy.adminContact)
+      : provider;
   const methods = (definition?.connectionMethods ?? []).filter(
-    (method) => options.orgPolicy?.requireApiKeyFromEnv !== true || method === 'api-key',
+    (method) => !referenceOnly || method === 'api-key',
   );
-  let description = options.orgPolicy?.requireApiKeyFromEnv
-    ? formatOrgPolicyViolationMessage(
+  let description = referenceOnly
+    ? referenceRequired(
         'Your organization requires an environment reference such as $ENV:OPENROUTER_API_KEY.',
-        options.orgPolicy.adminContact,
+        'This provider requires an environment reference such as $ENV:VARIABLE_NAME.',
       )
     : undefined;
   for (;;) {
@@ -106,11 +114,11 @@ export async function runProviderConnectionSetup(
       );
       if (keyAnswer.type !== 'answer') return cancelled();
       apiKey = keyAnswer.text?.trim();
-      if (!apiKey || (options.orgPolicy?.requireApiKeyFromEnv && !isEnvReference(apiKey))) {
-        description = options.orgPolicy?.requireApiKeyFromEnv
-          ? formatOrgPolicyViolationMessage(
+      if (!apiKey || (referenceOnly && !isEnvReference(apiKey))) {
+        description = referenceOnly
+          ? referenceRequired(
               'Enter an environment reference such as $ENV:OPENROUTER_API_KEY.',
-              options.orgPolicy.adminContact,
+              'Enter an environment reference such as $ENV:VARIABLE_NAME.',
             )
           : 'An API key is required.';
         continue;

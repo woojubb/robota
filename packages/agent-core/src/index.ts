@@ -98,6 +98,7 @@ export {
   findProviderDefinition,
   formatSupportedProviderTypes,
   getProviderCredentialRequirement,
+  credentialMustBeReference,
 } from './interfaces';
 export { normalizeProviderConfig, createProviderFromConfig } from './providers/provider-factory.js';
 

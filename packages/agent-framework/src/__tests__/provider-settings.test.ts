@@ -136,6 +136,36 @@ describe('provider settings helpers', () => {
     ).toThrow('missing model');
   });
 
+  it('refuses plaintext in a profile write for a definition that holds its credential by reference', () => {
+    const held: readonly IProviderDefinition[] = [
+      {
+        type: 'held',
+        defaults: { model: 'm' },
+        credentialRequirement: { anyOf: ['apiKey'], held: 'reference' },
+        createProvider: () => {
+          throw new Error('not used');
+        },
+      },
+    ];
+    const input = { profile: 'p', type: 'held', model: 'm' };
+    expect(() =>
+      buildProviderSetupPatch({ ...input, apiKey: 'plaintext-secret' }, { providerDefinitions: held }),
+    ).toThrow('credential reference');
+    expect(() =>
+      validateProviderProfile(
+        'p',
+        { type: 'held', model: 'm', apiKey: 'plaintext-secret' },
+        { providerDefinitions: held },
+      ),
+    ).toThrow('credential reference');
+    expect(
+      buildProviderSetupPatch(
+        { ...input, apiKeyEnv: 'HELD_KEY' },
+        { providerDefinitions: held, env: { HELD_KEY: 'x' } },
+      ).providers.p?.apiKey,
+    ).toBe('$ENV:HELD_KEY');
+  });
+
   it('builds provider profiles from injected provider defaults', () => {
     const patch = buildProviderSetupPatch(
       {

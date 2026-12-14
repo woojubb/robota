@@ -1,4 +1,5 @@
 import {
+  credentialMustBeReference,
   findProviderDefinition,
   getProviderCredentialRequirement,
   hasUsableSecretReference,
@@ -9,6 +10,7 @@ import {
   type TProviderCredentialReference,
 } from '@robota-sdk/agent-core';
 
+import { isApiKeyPlaintext } from '../org-policy/org-policy-format.js';
 import { resolveProviderEnvironment } from './provider-environment.js';
 
 import type { TProviderEnvironment } from './provider-environment.js';
@@ -58,6 +60,7 @@ function isUsableProviderProfile(
   if (!type) return hasUsableSecretReference(profile.apiKey, resolve);
   const definition = findProviderDefinition(providerDefinitions, type);
   if (definition === undefined) return false;
+  if (isApiKeyPlaintext(profile.apiKey) && credentialMustBeReference(definition)) return false;
   if (profile.apiKeyRef !== undefined)
     return (
       profile.apiKey === undefined &&

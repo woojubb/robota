@@ -46,7 +46,7 @@ describe('InteractiveSession provider switch', () => {
     const built = createScriptedManagedProvider([], { name: 'managed' }).provider;
     Object.assign(built, { close: closed });
     const definitions: IProviderDefinition<IManagedRunProvider>[] = [
-      { type: 'managed', createProvider: () => built },
+      { type: 'managed', executionKind: 'managed-run', createProvider: () => built },
     ];
     const path = join(dir, 'settings.json');
     writeFileSync(

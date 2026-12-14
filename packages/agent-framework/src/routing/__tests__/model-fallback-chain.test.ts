@@ -60,6 +60,7 @@ describe('resolveModelFallbackChain', () => {
   it('refuses a managed provider as a model-step fallback', () => {
     const managed: IProviderDefinition<IManagedRunProvider> = {
       type: 'managed',
+      executionKind: 'managed-run',
       createProvider: () => createScriptedManagedProvider([], { name: 'managed' }).provider,
     };
     const chain = resolveModelFallbackChain(input(['managed'], {

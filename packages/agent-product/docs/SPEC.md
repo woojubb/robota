@@ -421,8 +421,9 @@ that default for the edited fixed loop.
 
 **`orgPolicy` in `/provider`.** When an `IOrgPolicy` is supplied: a switch to a profile outside
 `allowedProviders` is rejected before any settings write; a completed provider setup whose API key is
-a plaintext value (not an `$ENV:` reference) is rejected when `requireApiKeyFromEnv` is set, before
-the setup patch is built; and a configured `adminContact` is appended to every violation message.
+a plaintext value (not an `$ENV:` reference) is rejected when `requireApiKeyFromEnv` is set, or
+whenever the definition declares it holds its credential by reference, before the setup patch is
+built, and the setup prompt re-asks for an environment reference in both cases; and a configured `adminContact` is appended to every violation message.
 Service connections delegate credential acquisition and resolution to the host; profile settings
 hold only its opaque reference, and cancellation or failure before completed setup preserves the
 previous profile. Ordinary editing preserves the credential; replacement requires an explicit

@@ -74,6 +74,11 @@ export type TProviderSetupHelpLinkKind = 'api-key' | 'console' | 'official';
 
 export interface IProviderCredentialRequirement {
   anyOf: readonly TProviderCredentialField[];
+  /**
+   * `'reference'`: the profile names where the secret lives (an `$ENV:` variable or a host credential
+   * reference) and never holds its text. Absent: a profile may hold the secret itself.
+   */
+  held?: 'reference';
 }
 
 export interface IProviderSetupHelpLink {
@@ -158,6 +163,12 @@ export interface IProviderDefinition<P extends TExecutionProvider = IAIProvider>
    * the same values, or the credential goes somewhere its owner did not choose.
    */
   destinationEnvironment?: readonly string[];
+  /**
+   * The kind `createProvider` builds; absent means model-step. `createProviderFromConfig` refuses a
+   * provider whose kind differs, so a composition root may filter definitions by this declaration
+   * without building anything.
+   */
+  executionKind?: 'managed-run';
   createProvider: (config: IProviderDefinitionConfig) => P;
   probeProfile?: (profile: IProviderProfileConfig) => Promise<IProviderProbeResult>;
   /** Diagnostic-only reachability declaration; read by no setup, persistence or runtime path. */
@@ -198,4 +209,19 @@ export function getProviderCredentialRequirement(
     return { anyOf: ['apiKey'] };
   }
   return undefined;
+}
+
+/**
+ * The one question every setup prompt, flag and settings write asks before it accepts a secret: must
+ * the profile hold a reference to it rather than its text? True when the definition declares so or
+ * when the host requires references for every definition (an organization policy).
+ */
+export function credentialMustBeReference(
+  definition: TProviderDefinition | undefined,
+  host?: { readonly requireReference?: boolean },
+): boolean {
+  return (
+    host?.requireReference === true ||
+    getProviderCredentialRequirement(definition)?.held === 'reference'
+  );
 }

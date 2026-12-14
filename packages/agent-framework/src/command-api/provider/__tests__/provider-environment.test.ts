@@ -73,7 +73,10 @@ describe('managed provider profiles', () => {
       { type: 'first', createProvider: () => ({ ...step, first: true }) },
       { type: 'second', createProvider: () => ({ ...step, second: true }) },
     ];
-    const mixed = [...heterogeneous, { type: 'managed', createProvider: () => managed }];
+    const mixed = [
+      ...heterogeneous,
+      { type: 'managed', executionKind: 'managed-run' as const, createProvider: () => managed },
+    ];
     const legacySource = documentSource({
       currentProvider: 'p',
       providers: { p: { type: 'first', model: 'm' } },
@@ -96,6 +99,7 @@ describe('managed provider profiles', () => {
     const provider = createScriptedManagedProvider([], { name: 'managed' }).provider;
     const definition: IProviderDefinition<IManagedRunProvider> = {
       type: 'managed',
+      executionKind: 'managed-run',
       createProvider: () => provider,
     };
     const source = documentSource({

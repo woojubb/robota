@@ -1,3 +1,4 @@
+import { credentialMustBeReference, findProviderDefinition } from '@robota-sdk/agent-core';
 import {
   buildProviderSetupPatch,
   formatOrgPolicyViolationMessage,
@@ -189,12 +190,19 @@ async function completeProviderEdit(
     return { message: `Provider profile "${profileName}" was not found.`, success: false };
   }
   const { orgPolicy } = options;
-  if (orgPolicy?.requireApiKeyFromEnv && isApiKeyPlaintext(input.apiKey)) {
+  if (
+    isApiKeyPlaintext(input.apiKey) &&
+    credentialMustBeReference(findProviderDefinition(options.providerDefinitions, input.type), {
+      requireReference: orgPolicy?.requireApiKeyFromEnv,
+    })
+  ) {
     return {
-      message: formatOrgPolicyViolationMessage(
-        'Your organization policy requires API keys to be stored as environment variable references ($ENV:VAR_NAME), not as plaintext.',
-        orgPolicy.adminContact,
-      ),
+      message: orgPolicy?.requireApiKeyFromEnv
+        ? formatOrgPolicyViolationMessage(
+            'Your organization policy requires API keys to be stored as environment variable references ($ENV:VAR_NAME), not as plaintext.',
+            orgPolicy.adminContact,
+          )
+        : `Provider ${input.type} requires its API key to be stored as an environment variable reference ($ENV:VAR_NAME), not as plaintext.`,
       success: false,
     };
   }
