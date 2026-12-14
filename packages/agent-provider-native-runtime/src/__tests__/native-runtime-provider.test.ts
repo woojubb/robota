@@ -690,6 +690,7 @@ describe('NativeRuntimeProvider', () => {
       {
         id: 'toolu_1',
         content: [
+          { type: 'text', text: '1' },
           { type: 'text', text: 'Source: host act' },
           { type: 'text', text: 'value for toolu_1' },
           { type: 'image', data: 'AAAA', mimeType: 'image/png' },
@@ -699,6 +700,7 @@ describe('NativeRuntimeProvider', () => {
       {
         id: 'toolu_2',
         content: [
+          { type: 'text', text: '1' },
           { type: 'text', text: 'Source: host act' },
           { type: 'text', text: 'value for toolu_2' },
           { type: 'image', data: 'AAAA', mimeType: 'image/png' },

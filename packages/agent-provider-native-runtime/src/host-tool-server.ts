@@ -55,13 +55,14 @@ function contentOf(part: TUniversalMessagePart): TToolServerContent {
  */
 export function observedResult(observation: IManagedToolReceipt['observation']): IToolServerResult {
   const { content, parts, isError } = observation;
-  return {
-    isError,
-    content:
-      parts !== undefined && parts.length > 0
-        ? parts.map(contentOf)
-        : [{ type: 'text', text: content }],
-  };
+  // Parts sit beside the message text, as the host's model-step providers state them: the text
+  // leads unless a text part already carries it.
+  const carried = parts?.some((part) => part.type === 'text' && part.text === content) ?? false;
+  const blocks = [
+    ...(content !== '' && !carried ? [{ type: 'text' as const, text: content }] : []),
+    ...(parts ?? []).map(contentOf),
+  ];
+  return { isError, content: blocks.length > 0 ? blocks : [{ type: 'text', text: content }] };
 }
 
 /**

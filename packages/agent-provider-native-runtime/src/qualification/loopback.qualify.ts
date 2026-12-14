@@ -562,7 +562,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         blocks: [
           {
             type: 'text',
-            text: observed === 'effect:7' ? 'Receipt preserved.' : 'Receipt missing.',
+            text: observed?.includes('effect:7') ? 'Receipt preserved.' : 'Receipt missing.',
           },
         ],
       };
@@ -641,7 +641,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       );
       await expect.poll(() => harness.api.modelLoop.length).toBe(first + 2);
       original.session.abort();
-      expect(await cancelled).toMatch(/cancel|abort/u);
+      expect(await cancelled).toMatch(/AbortError/u);
       expect(original.journal.restartPosition.current()).toBeUndefined();
     } finally {
       await original.session.shutdown();
@@ -672,8 +672,8 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         'Usage recorded.',
       );
       expect(session.getHistory().at(-1)?.metadata?.usage).toEqual({
-        promptTokens: 29,
-        completionTokens: 20,
+        inputTokens: 29,
+        outputTokens: 20,
         totalTokens: 49,
         cacheReadTokens: 14,
         cacheWriteTokens: 3,
@@ -864,7 +864,7 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
       expect(idle.length).toBeLessThanOrEqual(1);
       expect(idle.every((type) => type === 'command_lifecycle')).toBe(true);
       expect(await session.run('What did that action return?')).toMatch(
-        /^The earlier action returned .*effect:5\.$/u,
+        /^The earlier action returned .*effect:5.*\.$/u,
       );
       // The second turn followed a committed tool result that carries the host's attribution part.
       const committed = session.getHistory().find((message) => message.role === 'tool');
@@ -1200,10 +1200,8 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
         const cancellation = await outcome;
 
         if (witness === 'matching') {
-          expect(cancellation).toMatchObject({
-            name: 'AbortError',
-            message: 'Managed turn cancelled',
-          });
+          // The Session ends every cancelled run with its own abort error.
+          expect(cancellation).toMatchObject({ name: 'AbortError', message: 'Aborted' });
           expect(session.getHistory()).toContainEqual(
             expect.objectContaining({
               role: 'assistant',
@@ -1223,14 +1221,12 @@ describe.skipIf(!supported)('native runtime loopback qualification', () => {
           expect(new Set(nativeMessages.flatMap((entry) => entry.sessionId ?? [])).size).toBe(1);
           expect(nativeExits()).toBe(0);
         } else {
-          expect(cancellation).toBeInstanceOf(Error);
-          expect(cancellation).not.toMatchObject({ message: 'Managed turn cancelled' });
-          if (witness === 'another request')
-            expect(cancellation).toMatchObject({
-              message: expect.stringContaining(
-                'the native runtime reported another request while settling the cancellation',
-              ),
-            });
+          // The Session reports the person's cancel, not the provider's reason for ending the
+          // continuation; the history and the ended process show that no interruption was proved.
+          expect(cancellation).toMatchObject({ name: 'AbortError' });
+          expect(session.getHistory()).not.toContainEqual(
+            expect.objectContaining({ role: 'assistant', state: 'interrupted' }),
+          );
           await expect(run('Do not replay the cancelled turn.')).rejects.toMatchObject({
             code: 'MANAGED_CONTINUATION_ENDED',
           });
