@@ -147,6 +147,37 @@ export function createProductExecutionJournalStore(
   });
 }
 
+/** The private directory of one managed connection, and the state root a native sandbox must not read. */
+export type TProductConnectionDirectory = (connection: {
+  readonly sessionId: string;
+  readonly connectionId: string;
+}) => { readonly directory: string; readonly stateRoot: string };
+
+/**
+ * Where a managed provider keeps what one connection retains across a restart: the directory the
+ * journal store gives that connection, inside its session's journal directory so deleting the
+ * session removes it, and the product state root. Absent exactly when {@link productJournalStorage}
+ * is. The store is built when a connection first asks, as every store here is.
+ */
+export function productConnectionDirectory(
+  runtime: ICliRuntimeContext,
+  persistsSession: boolean,
+): TProductConnectionDirectory | undefined {
+  const storage = productJournalStorage(runtime, persistsSession);
+  if (storage === undefined) return undefined;
+  let store: NodeExecutionJournalStore | undefined;
+  return (connection) => {
+    if (store === undefined) {
+      enterProductStores(runtime);
+      store = new NodeExecutionJournalStore(storage.sessions, {
+        sealing: 'plain',
+        ownedRoot: dirname(storage.sessions),
+      });
+    }
+    return { directory: store.connectionDirectory(connection), stateRoot: storage.userRoot };
+  };
+}
+
 /** The user store a managed run keeps its journal and restart checkpoints in. */
 export interface IProductJournalStorage {
   readonly userRoot: string;

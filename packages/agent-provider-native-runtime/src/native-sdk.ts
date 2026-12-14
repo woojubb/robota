@@ -154,8 +154,13 @@ export interface IToolServerModule {
   readonly CallToolRequestSchema: unknown;
 }
 
+/** One block of a tool result as the in-process server returns it: text, or a base64 image. */
+export type TToolServerContent =
+  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'image'; readonly data: string; readonly mimeType: string };
+
 /** A tool result as the in-process server returns it. */
 export interface IToolServerResult {
   readonly isError: boolean;
-  readonly content: readonly { readonly type: 'text'; readonly text: string }[];
+  readonly content: readonly TToolServerContent[];
 }

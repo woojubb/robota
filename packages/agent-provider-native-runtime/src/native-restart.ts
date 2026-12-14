@@ -11,18 +11,25 @@ import {
   readdirSync,
   realpathSync,
 } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { sha256Hex } from '@robota-sdk/agent-core';
-import { ensureOwnerOnlyDirectory } from '@robota-sdk/agent-core/node';
-import type { IManagedConnectionBinding, IManagedTurnInput } from '@robota-sdk/agent-core';
+import { ensureOwnerOnlyDirectory, isPathInside } from '@robota-sdk/agent-core/node';
+import type { IManagedConnectionBinding, IManagedRestartPosition } from '@robota-sdk/agent-core';
 
 import { refusal } from './refusal.js';
 
-export interface INativeRestartStorage {
-  readonly userRoot: string;
-  readonly sessions: string;
+/** The private directory of one connection and the state root the native sandbox must not read. */
+export interface INativeConnectionDirectory {
+  readonly directory: string;
+  readonly stateRoot: string;
 }
+
+/** Where the host keeps what one connection must retain across a restart. */
+export type TNativeRestartStorage = (connection: {
+  readonly sessionId: string;
+  readonly connectionId: string;
+}) => INativeConnectionDirectory;
 
 export interface INativeInterruptionPosition {
   readonly nativePromptId: string;
@@ -32,28 +39,29 @@ export interface INativeInterruptionPosition {
   readonly replyDigest: string;
 }
 
-/** The private package can build against a host that still has the original managed-run types. */
+/** Where a native turn ended in the private transcript, as the host's saved message names it. */
 export interface INativeRestartPosition {
+  readonly after: 'completed' | 'rejected' | 'interrupted';
   readonly nativeSessionId: string;
   readonly nativeMessageId: string;
+  /** The identity of the message the host saved for the turn's end. */
+  readonly hostMessageId: string;
   readonly nativeTranscriptDigest?: string;
   readonly interruption?: INativeInterruptionPosition;
 }
 
-export interface INativeRestartInput extends IManagedTurnInput {
-  readonly checkpointNativeRestart?: true;
-  readonly restartPosition?: INativeRestartPosition;
-}
-
 export interface INativeTranscript {
   readonly scratch: string;
-  readonly userRoot: string;
+  readonly stateRoot: string;
   readonly nativeSessionId: string;
   readonly resumed: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
-const SAFE_SESSION = /^[a-zA-Z0-9_-]{1,120}$/u;
+const SHA256 = /^[0-9a-f]{64}$/u;
+/** The opaque state this provider hands the host, and the only one it reads back. */
+export const NATIVE_STATE_KIND = 'native-transcript';
+const NATIVE_STATE_VERSION = 1;
 const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
 export const NATIVE_INTERRUPTION_MARKER = '[Request interrupted by user]';
 
@@ -257,32 +265,18 @@ export function nativeTranscriptDigest(
 
 export function prepareNativeTranscript(input: {
   readonly provider: string;
-  readonly storage: INativeRestartStorage;
+  readonly storage: TNativeRestartStorage;
   readonly binding: IManagedConnectionBinding;
   readonly route: readonly unknown[];
   readonly position?: INativeRestartPosition;
 }): INativeTranscript {
   const { provider, storage, binding, route, position } = input;
-  if (!SAFE_SESSION.test(binding.sessionId) || !UUID.test(binding.connectionId))
-    throw refusal(provider, 'the host supplied an invalid native checkpoint owner');
-  const sessionDir = relative(storage.userRoot, storage.sessions);
-  if (
-    sessionDir === '' ||
-    isAbsolute(sessionDir) ||
-    sessionDir === '..' ||
-    sessionDir.startsWith(`..${sep}`)
-  )
+  const given = storage({ sessionId: binding.sessionId, connectionId: binding.connectionId });
+  const stateRoot = realpathSync(given.stateRoot);
+  const directory = realpathSync(given.directory);
+  if (directory === stateRoot || !isPathInside(stateRoot, directory))
     throw refusal(provider, 'the native transcript directory must belong to the product state');
-  const userRoot = realpathSync(storage.userRoot);
-  const sessions = join(userRoot, sessionDir);
-  const path = join(
-    sessions,
-    'journals',
-    binding.sessionId,
-    'native',
-    binding.connectionId,
-    sha256Hex(JSON.stringify(route)),
-  );
+  const path = join(directory, sha256Hex(JSON.stringify(route)));
   if (position !== undefined) {
     try {
       const stat = lstatSync(path);
@@ -296,7 +290,7 @@ export function prepareNativeTranscript(input: {
       )
         return {
           scratch: path,
-          userRoot,
+          stateRoot,
           nativeSessionId: position.nativeSessionId,
           resumed: true,
         };
@@ -305,11 +299,129 @@ export function prepareNativeTranscript(input: {
     }
     throw refusal(provider, 'the private native transcript no longer matches the saved position');
   }
-  ensureOwnerOnlyDirectory(dirname(path), {
-    withinRoot: userRoot,
+  ensureOwnerOnlyDirectory(directory, {
+    withinRoot: stateRoot,
     rejectSymlinks: true,
     durable: true,
   });
   mkdirSync(path, { mode: 0o700 });
-  return { scratch: path, userRoot, nativeSessionId: randomUUID(), resumed: false };
+  return { scratch: path, stateRoot, nativeSessionId: randomUUID(), resumed: false };
+}
+
+const STATE_KEYS = ['after', 'nativeSessionId', 'nativeMessageId', 'nativeTranscriptDigest'];
+const INTERRUPTION_KEYS = ['nativePromptId', 'nativeAssistantId'];
+
+/**
+ * The position the host stores: the claims it checks against its own saved conversation, and the
+ * identities of the private transcript, which only this provider reads. An interruption keeps the
+ * digests in the claims alone, so the transcript is always checked against what the host verified.
+ */
+export function encodeRestartPosition(position: INativeRestartPosition): IManagedRestartPosition {
+  const { interruption, nativeTranscriptDigest } = position;
+  const claims: IManagedRestartPosition['claims'] =
+    interruption === undefined
+      ? {
+          after: position.after === 'rejected' ? 'rejected' : 'completed',
+          messageId: position.hostMessageId,
+        }
+      : {
+          after: 'interrupted',
+          messageId: interruption.hostMessageId,
+          promptDigest: interruption.promptDigest,
+          replyDigest: interruption.replyDigest,
+        };
+  return {
+    claims,
+    state: {
+      kind: NATIVE_STATE_KIND,
+      version: NATIVE_STATE_VERSION,
+      value: {
+        after: position.after,
+        nativeSessionId: position.nativeSessionId,
+        nativeMessageId: position.nativeMessageId,
+        ...(nativeTranscriptDigest === undefined ? {} : { nativeTranscriptDigest }),
+        ...(interruption === undefined
+          ? {}
+          : {
+              interruption: {
+                nativePromptId: interruption.nativePromptId,
+                nativeAssistantId: interruption.nativeAssistantId,
+              },
+            }),
+      },
+    },
+  };
+}
+
+function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(value).every((key) => keys.includes(key));
+}
+
+/**
+ * Read the position back, refusing anything this provider did not write or the host's claims do not
+ * agree with: the state names the transcript, the claims name the host's saved message, and both
+ * must describe the same turn end.
+ */
+export function decodeRestartPosition(
+  provider: string,
+  restart: IManagedRestartPosition,
+): INativeRestartPosition {
+  const unreadable = (): never => {
+    throw refusal(provider, 'the saved native restart position is not one this provider wrote');
+  };
+  const { claims, state } = restart;
+  const value = record(state.value);
+  if (
+    state.kind !== NATIVE_STATE_KIND ||
+    state.version !== NATIVE_STATE_VERSION ||
+    value === undefined
+  )
+    return unreadable();
+  const interruption = value['interruption'];
+  const proof = interruption === undefined ? undefined : record(interruption);
+  if (
+    !hasOnlyKeys(value, [...STATE_KEYS, 'interruption']) ||
+    value['after'] !== claims.after ||
+    typeof value['nativeSessionId'] !== 'string' ||
+    !UUID.test(value['nativeSessionId']) ||
+    typeof value['nativeMessageId'] !== 'string' ||
+    !UUID.test(value['nativeMessageId']) ||
+    typeof value['nativeTranscriptDigest'] !== 'string' ||
+    !SHA256.test(value['nativeTranscriptDigest']) ||
+    (interruption !== undefined && proof === undefined)
+  )
+    return unreadable();
+  const base = {
+    nativeSessionId: value['nativeSessionId'],
+    nativeMessageId: value['nativeMessageId'],
+    nativeTranscriptDigest: value['nativeTranscriptDigest'],
+  };
+  if (claims.after === 'interrupted') {
+    if (
+      proof === undefined ||
+      !hasOnlyKeys(proof, INTERRUPTION_KEYS) ||
+      typeof proof['nativePromptId'] !== 'string' ||
+      typeof proof['nativeAssistantId'] !== 'string'
+    )
+      return unreadable();
+    return {
+      ...base,
+      after: 'interrupted',
+      hostMessageId: claims.messageId,
+      interruption: {
+        nativePromptId: proof['nativePromptId'],
+        nativeAssistantId: proof['nativeAssistantId'],
+        hostMessageId: claims.messageId,
+        promptDigest: claims.promptDigest,
+        replyDigest: claims.replyDigest,
+      },
+    };
+  }
+  // A rejected turn's saved message is the native rejection row itself.
+  if (
+    proof !== undefined ||
+    (claims.after === 'rejected' && claims.messageId !== base.nativeMessageId)
+  )
+    return unreadable();
+  return { ...base, after: claims.after, hostMessageId: claims.messageId };
 }

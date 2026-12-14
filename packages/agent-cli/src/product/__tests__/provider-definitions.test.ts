@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
+import { SESSION_JOURNALS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -17,7 +18,8 @@ import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { readCliProviderSettings } from '../../startup/provider-startup.js';
 import { createNativeRuntimeProviderDefinition } from '@robota-sdk/agent-provider-native-runtime';
 import { nativeRuntimeProviderAdditions } from '../native-runtime-additions.js';
-import type { IProviderAdditions } from '../provider-additions.js';
+import type { IProductDefinitionInputs, IProviderAdditions } from '../provider-additions.js';
+import type { TProductConnectionDirectory } from '../session-stores.js';
 import {
   modelStepProviderDefinitions,
   productProviderDefinitions,
@@ -239,7 +241,8 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       definitions: () => [
         createNativeRuntimeProviderDefinition({
           nativeRoot: undefined,
-          refusalHints: { missingRoot: 'pass the entry flag' },
+          maxLiveConnections: 4,
+          hints: { missingRoot: 'pass the entry flag' },
         }),
       ],
     };
@@ -277,11 +280,11 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       apiKey: 'synthetic-key',
       apiKeyEnv: 'NATIVE_TEST_TOKEN',
     };
-    const restartFrom = (definitions: readonly TProviderDefinition[]) => {
+    const continuationOf = (definitions: readonly TProviderDefinition[]) => {
       const definition = definitions.find(({ type }) => type === settings.name);
       if (definition === undefined) throw new Error('no native runtime definition');
       const provider = definition.createProvider(settings);
-      return 'restartFromCheckpoint' in provider ? provider.restartFromCheckpoint : undefined;
+      return 'continuation' in provider ? provider.continuation.mode : undefined;
     };
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     try {
@@ -291,19 +294,19 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
         { productRuntime: plain, providerAdditions: nativeRuntimeProviderAdditions },
         'fixture',
       );
-      expect(restartFrom(persistent.providerDefinitions)).toBe(true);
+      expect(continuationOf(persistent.providerDefinitions)).toBe('restartable');
       const ephemeral = buildCommandSetup(
         workspace,
         parseCliArgs([...argv, '--no-session-persistence']),
         { productRuntime: plain, providerAdditions: nativeRuntimeProviderAdditions },
         'fixture',
       );
-      expect(restartFrom(ephemeral.providerDefinitions)).toBeUndefined();
+      expect(continuationOf(ephemeral.providerDefinitions)).toBe('live');
       expect(
-        restartFrom(
+        continuationOf(
           startProviderDefinitions({ providerAdditions: nativeRuntimeProviderAdditions }, plain),
         ),
-      ).toBeUndefined();
+      ).toBe('live');
     } finally {
       platform.mockRestore();
     }
@@ -339,7 +342,7 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
         model: 'fixture-model',
         apiKey: 'synthetic-key',
         apiKeyEnv: 'NATIVE_TEST_TOKEN',
-      })).toHaveProperty('restartFromCheckpoint', undefined);
+      })).toMatchObject({ continuation: { mode: 'live' } });
     } finally {
       platform.mockRestore();
     }
@@ -419,24 +422,33 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     ).toContain('entry-added');
   });
 
-  it('gives the factory the session storage only for a plain, persisted run', () => {
+  it('gives the factory a connection directory only for a plain, persisted run', () => {
     const productRuntime = createTestProductRuntime('test-product', { HOME: cwd });
-    const seen: unknown[] = [];
+    const seen: (TProductConnectionDirectory | undefined)[] = [];
     const providerAdditions = {
-      definitions: (inputs: { sessionStorage?: unknown }) => {
-        seen.push(inputs.sessionStorage);
+      definitions: (inputs: IProductDefinitionInputs) => {
+        seen.push(inputs.connectionDirectory);
         return [];
       },
     };
     startProviderDefinitions({ providerAdditions }, productRuntime, true);
     startProviderDefinitions({ providerAdditions }, productRuntime);
-    expect(seen).toEqual([
-      {
-        userRoot: productRuntime.layout.userRoot,
-        sessions: productRuntime.layout.userPaths.sessions,
-      },
-      undefined,
-    ]);
+    expect(seen.map((entry) => typeof entry)).toEqual(['function', 'undefined']);
+    // The directory is the one the journal store keeps for that connection, inside its session's
+    // journal directory, and a session id with a dot is a session id.
+    const connection = { sessionId: 'session.one', connectionId: 'connection-1' };
+    const resolved = seen[0]!(connection);
+    expect(resolved).toEqual({
+      directory: join(
+        productRuntime.layout.userPaths.sessions,
+        SESSION_JOURNALS_DIRECTORY,
+        'session.one',
+        'connections',
+        'connection-1',
+      ),
+      stateRoot: productRuntime.layout.userRoot,
+    });
+    expect(statSync(resolved.directory).isDirectory()).toBe(true);
   });
 
   it('applies to the child-process subagent composition the same way', () => {

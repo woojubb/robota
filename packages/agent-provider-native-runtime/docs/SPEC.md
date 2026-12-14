@@ -17,8 +17,7 @@ bundle, and the user supplies the separately installed runtime and their own sub
   process stays, what the turn did remains in the conversation, and the next message continues it.
   A later turn is accepted only when the host's binding, the model, the offered tools, the
   system text and the history since the previous prompt all match what the connection recorded;
-  anything else is refused before the process receives any input. A different tool set leaves the
-  original conversation usable with its unchanged tools, while other mismatches end it. After
+  anything else is refused before the process receives any input and changes nothing. After
   reconstruction, the provider accepts only the host's verified position and the exact private
   native transcript for that binding and provider route. A verified terminal API rejection before
   streamed output or tool activity preserves live continuation once the host records the failure.
@@ -66,10 +65,11 @@ bundle, and the user supplies the separately installed runtime and their own sub
   by command and session identity. Any other message or callback closes the connection.
 - A frame naming a tool the host did not offer is refused before any host effect; at most a native
   model request may already have been made.
-- The host owns the lifetime of every native process and limits how many stay alive. The adapter
-  retains an acknowledged transcript only for a host that authorizes plain restart storage. That
-  transcript stays in the owning session's private journal directory so deletion removes it with
-  the session. The host seal carries its fingerprint and no credential.
+- The host owns the lifetime of every native process: it releases each connection and sets how many
+  stay alive, and a conversation over that number is refused, never made room for by closing
+  another. The adapter retains an acknowledged transcript only for a host that authorizes plain
+  restart storage. That transcript stays in the owning session's private journal directory so
+  deletion removes it with the session. The host seal carries its fingerprint and no credential.
 
 ## Non-goals
 

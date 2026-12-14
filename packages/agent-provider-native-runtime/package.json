@@ -40,7 +40,8 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.4.0"
+    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.4.0",
+    "@robota-sdk/agent-os": "npm:@robota-sdk/agent-os@3.3.3"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

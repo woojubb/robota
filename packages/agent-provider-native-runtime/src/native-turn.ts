@@ -1,6 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
 
-import * as core from '@robota-sdk/agent-core';
 import { isUniversalValueEqual, sha256Hex } from '@robota-sdk/agent-core';
 
 import type {
@@ -8,11 +7,10 @@ import type {
   IManagedTurnHost,
   IToolCall,
   TManagedToolBatch,
-  TManagedTurnResult,
   TUniversalValue,
 } from '@robota-sdk/agent-core';
 
-import { toolResultText, type IHostToolCall } from './host-tool-server.js';
+import { observedResult, type IHostToolCall } from './host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
 import {
   NATIVE_INTERRUPTION_MARKER,
@@ -94,8 +92,16 @@ interface INativeApiRejection {
   readonly status: TNativeApiRejectionStatus;
 }
 
+/** The reply, or the cut-off text of an interrupted turn, under the model message's own identity. */
+interface INativeReply {
+  readonly id: string;
+  readonly content: string;
+}
+
 type TNativeTurnOutcome =
-  { readonly kind: 'completed'; readonly result: TManagedTurnResult } | INativeApiRejection;
+  | { readonly kind: 'completed'; readonly reply: INativeReply }
+  | INativeApiRejection
+  | { readonly kind: 'interrupted'; readonly partial?: INativeReply };
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 
@@ -577,10 +583,9 @@ export class NativeTurn {
     if (this.#failure !== undefined) return TURN_ENDED;
     // Not delivered: the executable was already told this call was stopped.
     if (this.#interrupting) return TURN_CANCELLED;
-    const settled = toolResultText(receipt.result);
     call.delivered = true;
     call.actionId = receipt.actionId;
-    return { isError: settled.isError, content: [{ type: 'text', text: settled.text }] };
+    return observedResult(receipt.observation);
   };
 
   /**
@@ -728,10 +733,21 @@ export class NativeTurn {
     }
   }
 
+  /**
+   * Anything the native runtime sends shows it is alive, which keeps the host's idle bound from
+   * ending a long reply. The host records the report itself and ends its own turn on a refusal, so
+   * nothing waits for the answer; after a cancel the host takes no more events.
+   */
+  #reportActivity(): void {
+    if (this.#interrupting || this.#host.signal.aborted) return;
+    void this.#host.emit({ kind: 'activity' }).catch(() => undefined);
+  }
+
   /** Consume one native message. Returns true once the turn is decided: a result or a latched failure. */
   observe(value: unknown): boolean {
     this.#checkStopDeadline(performance.now());
     if (this.#failure !== undefined) return true;
+    this.#reportActivity();
     const message = record(value);
     if (message === undefined) {
       this.#refuse('the native runtime sent a message that is not an object');
@@ -1259,7 +1275,7 @@ export class NativeTurn {
   }
 
   /** The end of a cancelled turn: the executable stopped it, and the host has settled what it held. */
-  async #interruptedOutcome(): Promise<never> {
+  async #interruptedOutcome(): Promise<TNativeTurnOutcome> {
     const receipts = [...this.#calls.values()].map((call) => call.receipt);
     await Promise.race([
       Promise.allSettled([...this.#pending, ...receipts]),
@@ -1282,8 +1298,8 @@ export class NativeTurn {
             this.#provider,
             `the native runtime finished the cancelled turn without delivering the host result for ${id}`,
           );
-    // Read from core when a turn is cut, not when this module loads (see native-connection.ts).
-    throw new core.ManagedTurnInterruptedError(this.#provider, this.#partial());
+    const partial = this.#partial();
+    return { kind: 'interrupted', ...(partial === undefined ? {} : { partial }) };
   }
 
   /** The SDK identity of the exact final assistant frame accepted by the host. */
@@ -1298,7 +1314,12 @@ export class NativeTurn {
       reported.nativeSessionId !== sessionId
     )
       return undefined;
-    return { nativeSessionId: sessionId, nativeMessageId: reported.uuid };
+    return {
+      after: 'completed',
+      nativeSessionId: sessionId,
+      nativeMessageId: reported.uuid,
+      hostMessageId: reported.id,
+    };
   }
 
   interruptionRestartPosition(
@@ -1339,8 +1360,10 @@ export class NativeTurn {
     )
       return undefined;
     return {
+      after: 'interrupted',
       nativeSessionId: terminal.sessionId,
       nativeMessageId: marker,
+      hostMessageId: assistant.id,
       interruption: {
         nativePromptId: terminal.promptId,
         nativeAssistantId: assistant.uuid,
@@ -1375,7 +1398,12 @@ export class NativeTurn {
       return undefined;
     return {
       kind: 'api-rejected',
-      position: { nativeSessionId: assistant.sessionId, nativeMessageId: assistant.uuid },
+      position: {
+        after: 'rejected',
+        nativeSessionId: assistant.sessionId,
+        nativeMessageId: assistant.uuid,
+        hostMessageId: assistant.uuid,
+      },
       status: assistant.status,
     };
   }
@@ -1406,15 +1434,6 @@ export class NativeTurn {
       throw refusal(this.#provider, 'the native runtime ended without a final answer');
     if (result.text === undefined || result.text.trim() !== final.text.trim())
       throw refusal(this.#provider, 'the native result differs from its streamed final answer');
-    return {
-      kind: 'completed',
-      result: {
-        id: final.id,
-        role: 'assistant',
-        content: final.text,
-        timestamp: new Date(),
-        state: 'complete',
-      },
-    };
+    return { kind: 'completed', reply: { id: final.id, content: final.text } };
   }
 }

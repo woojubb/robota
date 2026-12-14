@@ -2,10 +2,10 @@ import type { IManagedRunProvider, IProviderDefinition } from '@robota-sdk/agent
 
 import { assertSandboxAvailable, isLoopbackDestination } from './native-process.js';
 import { refusal } from './refusal.js';
-import {
-  NativeRuntimeProvider,
-  type INativeRuntimeProviderOptions,
-} from './native-runtime-provider.js';
+import { NativeRuntimeProvider } from './native-runtime-provider.js';
+
+import type { IRefusalHints } from './native-root.js';
+import type { TNativeRestartStorage } from './native-restart.js';
 
 /** The provider profile `type` that selects the native runtime. */
 export const NATIVE_RUNTIME_PROVIDER_TYPE = 'native-runtime';
@@ -16,22 +16,30 @@ export interface INativeRuntimeLoopbackFixture {
   readonly credentialEnv: string;
 }
 
+export interface INativeRuntimeDefinitionOptions {
+  readonly nativeRoot: string | undefined;
+  /** How many conversations may hold a native process at once; a further one is refused in prepare and nobody is evicted. */
+  readonly maxLiveConnections: number;
+  /** The private directory of one connection, from the store that owns the session's journal, and the state root the sandbox denies. Absent: continuation 'live', never 'restartable'. */
+  readonly restartStorage?: TNativeRestartStorage;
+  readonly scratchRoot?: string;
+  readonly onStderr?: (text: string) => void;
+  readonly loopbackFixture?: INativeRuntimeLoopbackFixture;
+  /** The host's own words appended to a refusal that an install root is missing or unverified. */
+  readonly hints?: IRefusalHints;
+}
+
 /**
  * The definition a local host adds to its own provider registry. The profile holds a credential
  * reference (`apiKey: "$ENV:NAME"` or `apiKeyRef`), which the host resolves for this provider only;
  * the provider reads no environment of its own, so nothing else decides where the credential goes.
  * An owner-local test entry may supply a fixture credential separately from provider settings.
  * Its definition only builds the fixture profile with the exact endpoint and reference. The
- * definition's refusals state the fact; `refusalHints` are the entry's own words for how to name
- * or install the root, appended to the refusals for a missing or uninstalled one.
+ * definition's refusals state the fact; `hints` are the entry's own words for how to name or
+ * install the root, appended to the refusals for a missing or uninstalled one.
  */
 export function createNativeRuntimeProviderDefinition(
-  options: Pick<
-    INativeRuntimeProviderOptions,
-    'nativeRoot' | 'scratchRoot' | 'onStderr' | 'restartStorage' | 'refusalHints'
-  > & {
-    readonly loopbackFixture?: INativeRuntimeLoopbackFixture;
-  },
+  options: INativeRuntimeDefinitionOptions,
 ): IProviderDefinition<IManagedRunProvider> {
   const { loopbackFixture, ...providerOptions } = options;
   if (
@@ -52,9 +60,7 @@ export function createNativeRuntimeProviderDefinition(
       throw refusal(
         profile,
         `no native runtime install root is configured${
-          options.refusalHints?.missingRoot === undefined
-            ? ''
-            : `; ${options.refusalHints.missingRoot}`
+          options.hints?.missingRoot === undefined ? '' : `; ${options.hints.missingRoot}`
         }`,
       );
     return options.nativeRoot;
@@ -65,8 +71,11 @@ export function createNativeRuntimeProviderDefinition(
     description:
       'Runs the pinned local native agent runtime using an environment credential reference.',
     category: 'cloud-paid',
+    executionKind: 'managed-run',
     // The fixture's credential is held by the private entry, outside the provider environment.
-    ...(loopbackFixture === undefined ? { requiresApiKey: true } : {}),
+    ...(loopbackFixture === undefined
+      ? { credentialRequirement: { anyOf: ['apiKey'], held: 'reference' } }
+      : {}),
     connectionMethods: ['api-key'],
     setupSteps: [{ key: 'model', title: 'Native runtime model', required: true }],
     destinationEnvironment: [],

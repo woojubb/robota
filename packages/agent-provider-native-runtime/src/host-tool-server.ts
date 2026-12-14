@@ -1,6 +1,13 @@
-import type { IToolExecutionResult } from '@robota-sdk/agent-core';
+import { nonVisualObservationText } from '@robota-sdk/agent-core';
 
-import type { IToolServerInstance, IToolServerModule, IToolServerResult } from './native-sdk.js';
+import type { IManagedToolReceipt, TUniversalMessagePart } from '@robota-sdk/agent-core';
+
+import type {
+  IToolServerInstance,
+  IToolServerModule,
+  IToolServerResult,
+  TToolServerContent,
+} from './native-sdk.js';
 import { HOST_TOOL_SERVER_NAME, type IToolNameMapping } from './tool-name-mapping.js';
 
 /**
@@ -25,13 +32,36 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-/** How a tool result reads to the model: the same text the host history keeps for it. */
-export function toolResultText(result: IToolExecutionResult): { text: string; isError: boolean } {
-  const rendered = (value: unknown): string =>
-    typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value);
-  if (result.success) return { text: rendered(result.result), isError: false };
-  const detail = result.result === undefined ? '' : `\n${rendered(result.result)}`;
-  return { text: `Error: ${result.error ?? 'the tool failed'}${detail}`, isError: true };
+/**
+ * One part of the committed observation as the native runtime reads it. Text and inline images go
+ * across as they are; every other part becomes the same text the host's model-step providers state
+ * for it, and a URI is never fetched.
+ */
+function contentOf(part: TUniversalMessagePart): TToolServerContent {
+  if (part.type === 'text') return { type: 'text', text: part.text };
+  if (part.type === 'image_inline')
+    return { type: 'image', data: part.data, mimeType: part.mimeType };
+  if (part.type === 'image_uri')
+    return {
+      type: 'text',
+      text: `Image reference (not fetched): ${JSON.stringify({ uri: part.uri, mimeType: part.mimeType })}`,
+    };
+  return { type: 'text', text: nonVisualObservationText(part) ?? 'Unsupported observation' };
+}
+
+/**
+ * What the model reads for one settled call: the tool message the host committed, parts included,
+ * so the native runtime sees what the host's own history holds for the call, attribution and all.
+ */
+export function observedResult(observation: IManagedToolReceipt['observation']): IToolServerResult {
+  const { content, parts, isError } = observation;
+  return {
+    isError,
+    content:
+      parts !== undefined && parts.length > 0
+        ? parts.map(contentOf)
+        : [{ type: 'text', text: content }],
+  };
 }
 
 /**

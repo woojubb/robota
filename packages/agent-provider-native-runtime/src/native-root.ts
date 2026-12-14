@@ -19,8 +19,8 @@ import type { IToolServerModule, TNativeQuery } from './native-sdk.js';
 export interface IRefusalHints {
   /** How to name an install root when none is configured. */
   readonly missingRoot?: string;
-  /** How to install the runtime into `root`. */
-  readonly notInstalled?: (root: string) => string;
+  /** How to install the runtime into the root. */
+  readonly install?: string;
 }
 
 /** The command that installs the pinned native runtime into an owner-local root. */
@@ -94,10 +94,7 @@ function notInstalled(
   reason: string,
   hints?: IRefusalHints,
 ): Error {
-  return refusal(
-    provider,
-    withHint(`the native runtime root ${root} ${reason}`, hints?.notInstalled?.(root)),
-  );
+  return refusal(provider, withHint(`the native runtime root ${root} ${reason}`, hints?.install));
 }
 
 /**

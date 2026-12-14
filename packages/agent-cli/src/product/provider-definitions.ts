@@ -1,7 +1,7 @@
 import { modelStepProvider } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 
-import { productJournalStorage } from './session-stores.js';
+import { productConnectionDirectory } from './session-stores.js';
 
 import type { IProviderDefinition, TProviderDefinition } from '@robota-sdk/agent-core';
 import type { IStartCliOptions } from '../startup/cli-options-types.js';
@@ -45,11 +45,11 @@ export function startProviderDefinitions(
   persistsSession = false,
 ): readonly TProviderDefinition[] {
   if (options.providerDefinitions !== undefined) return options.providerDefinitions;
-  const sessionStorage = productJournalStorage(runtime, persistsSession);
+  const connectionDirectory = productConnectionDirectory(runtime, persistsSession);
   return productProviderDefinitions(
     options.providerAdditions?.definitions({
       environment: runtime.environment,
-      ...(sessionStorage === undefined ? {} : { sessionStorage }),
+      ...(connectionDirectory === undefined ? {} : { connectionDirectory }),
     }),
   );
 }
