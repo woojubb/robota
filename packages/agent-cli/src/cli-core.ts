@@ -37,7 +37,6 @@ import {
 import { readSettings, writeSettings } from '@robota-sdk/agent-framework/node';
 import { assembleProduct } from '@robota-sdk/agent-product';
 
-import { createFileCostBudgetAdapter } from './startup/cost-budget-adapter.js';
 import { applyModelFallbackChain } from './startup/model-fallback-startup.js';
 import { createSetupPlaceholderProvider } from './startup/setup-placeholder-provider.js';
 import { readCliProviderSettings } from './startup/provider-startup.js';
@@ -852,8 +851,6 @@ async function runCliCore(
   };
   const { controller: remoteControlController, setChannel: setRemoteControlChannel } =
     createRemoteControlController(transportRegistry, usageReporters, productRuntime);
-  // This product stores `/cost budget` in `the configured project directory/budget.json`; commands see only its port.
-  commandHostAdapters.costBudget = createFileCostBudgetAdapter(cwd, productRuntime);
   commandHostAdapters.sandbox = createSandboxCommandAdapter(sandbox, {
     read: () => readSettings(productUserSettingsPath(productRuntime)),
     write: (settings) => writeSettings(productUserSettingsPath(productRuntime), settings),

@@ -190,7 +190,7 @@ describe('CLI workspace trust admission', () => {
     expect(output).toContain('AGENTS.md');
     expect(output).toContain('CLAUDE.md');
     expect(output).toContain('.test-product/output-styles');
-    expect(output).toContain('.test-product/budget.json');
+    expect(output).not.toContain('budget.json');
     expect(output).toContain('package.json');
     expect(output).toContain('tsconfig.json');
     expect(output).toContain('pnpm-lock.yaml');
