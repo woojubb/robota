@@ -138,13 +138,13 @@ type StartedEffects = Map<string, { callId: string; tokens: number }>;
 
 /** What a metered journal holds between a record and the one that completes it. */
 interface Pending {
-  effects: StartedEffects;
+  started: StartedEffects;
   /** Answered calls waiting for their `model-charge`, which makes the call's report final. */
   answers: Map<string, Extract<TExecutionJournalRecord, { kind: 'model-response' }>>;
 }
 
 function pendingState(): Pending {
-  return { effects: new Map(), answers: new Map() };
+  return { started: new Map(), answers: new Map() };
 }
 
 /**
@@ -230,7 +230,7 @@ async function meteredAppend(
         // never starts. A denied approval writes no start record and so is never charged.
         const callId = await effectCalls.claim(record);
         await services.admitToolEffect({ callId, toolName: record.toolName, tokens });
-        pending.effects.set(record.actionId, { callId, tokens });
+        pending.started.set(record.actionId, { callId, tokens });
       }
     });
     await inner.append(record);
@@ -263,7 +263,7 @@ async function meteredAppend(
   }
   await inner.append(record);
   if (record.kind === 'tool-result') {
-    const effect = pending.effects.get(record.actionId);
+    const effect = pending.started.get(record.actionId);
     if (effect)
       await services.recordUsage(
         effectReport(effect.callId, effect.tokens, record.result.success === true),
