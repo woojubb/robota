@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EventHistoryModule, PROVIDER_CALL_EVENTS } from '@robota-sdk/agent-core';
-import type { IAIProvider, IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
+import type {
+  IAIProvider,
+  IChatOptions,
+  TProviderCallObservation,
+  TUniversalMessage,
+} from '@robota-sdk/agent-core';
 import { Session } from '../session.js';
 
 function createSharedProvider(): IAIProvider & {
@@ -57,39 +61,28 @@ function createSession(provider: IAIProvider, onTextDelta: (delta: string) => vo
 }
 
 describe('Session provider callback isolation', () => {
-  it('publishes one content-free provider lifecycle through the real session event bus', async () => {
-    const provider = createSharedProvider();
-    const session = createSession(provider, () => {});
-    const observations: Record<string, unknown>[] = [];
-    const append = vi.fn();
-    const history = new EventHistoryModule(
-      { append, read: () => [] } as never,
-      session.getEventService(),
-    );
-    session.getEventService().subscribe((event, data) => {
-      if (event === PROVIDER_CALL_EVENTS.COMPLETED) observations.push(data);
+  it('tells the host about each provider call once, content-free, through onProviderCall', async () => {
+    const observations: TProviderCallObservation[] = [];
+    const session = new Session({
+      hookTypeExecutors: [],
+      cwd: process.cwd(),
+      tools: [],
+      provider: createSharedProvider(),
+      systemMessage: 'test system',
+      terminal: createTerminal(),
+      model: 'test-model',
+      onProviderCall: (observation) => observations.push(observation),
     });
 
-    try {
-      await expect(session.run('private prompt')).resolves.toEqual(expect.any(String));
-    } finally {
-      history.detach(session.getEventService());
-    }
+    await expect(session.run('private prompt')).resolves.toEqual(expect.any(String));
 
     expect(observations).toHaveLength(1);
-    expect(observations[0]).toMatchObject({ round: 1, outcome: 'success' });
-    expect(new Date(observations[0]!['startedAt'] as string).getTime()).toBeLessThanOrEqual(
-      new Date(observations[0]!['endedAt'] as string).getTime(),
-    );
+    expect(observations[0]).toMatchObject({
+      kind: 'call',
+      source: { kind: 'round', round: 1 },
+      outcome: 'success',
+    });
     expect(JSON.stringify(observations)).not.toMatch(/private prompt|final text|streamed text/);
-    expect(append).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventName: PROVIDER_CALL_EVENTS.COMPLETED,
-        context: expect.objectContaining({
-          ownerPath: [expect.objectContaining({ type: 'session' })],
-        }),
-      }),
-    );
   });
 
   it('keeps onTextDelta isolated when sessions share a provider instance', async () => {

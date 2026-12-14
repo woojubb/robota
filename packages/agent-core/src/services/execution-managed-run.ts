@@ -3,6 +3,8 @@ import { createManagedToolExecutor } from './execution-managed-host';
 import { appendExecutionRecord } from './execution-journal';
 import { finalizeExecution } from './execution-pipeline';
 import { initializeConversationStore } from './execution-service-helpers';
+import { PROVIDER_CALL_EVENTS } from '../event-service/span-events';
+import { buildManagedRequestObservation } from './provider-call-observation';
 import { collectCommittedUsageMetadata, providerUsageMetadata } from './execution-usage';
 import type { ICommittedUsageMetadata } from './execution-usage';
 import { userMessageMetadata } from './execution-user-message';
@@ -399,6 +401,18 @@ export async function executeManagedRun(input: {
             return;
           }
           usageByFrame.set(saved.frameId, value);
+          if (reported(value) !== undefined) {
+            context.onExecutionEvent?.(PROVIDER_CALL_EVENTS.COMPLETED, {
+              ...buildManagedRequestObservation({
+                executionId,
+                conversationId,
+                frameId: saved.frameId,
+                providerId: provider.name,
+                modelId: selected.model,
+                usage: value,
+              }),
+            });
+          }
         } else throw unavailable('Managed provider emitted an invalid frame event');
       } catch (error) {
         latch(error);

@@ -91,6 +91,7 @@ export type {
   TProviderCallUsage,
   TProviderCostUnknownReason,
 } from './provider-settlement';
+export type { TProviderCallObservation, TProviderCallSource } from './provider-call-observation';
 export type {
   TManagedToolBatch,
   IManagedToolReceipt,

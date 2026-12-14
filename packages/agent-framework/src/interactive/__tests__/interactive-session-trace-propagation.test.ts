@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { outboundTraceContextFor } from '@robota-sdk/agent-core';
 
+import { invokedCall, reportProviderCall } from './report-provider-call.js';
 import { InteractiveSession } from '../interactive-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
@@ -76,16 +77,16 @@ describe('trusted trace context propagation', () => {
       // What core hands an adapter for this call ID.
       seenTraceparent = outboundTraceContextFor(traceContext!, CALL_ID)?.traceparent;
       const at = new Date().toISOString();
-      mock.emit('provider_call_completed', {
-        startedAt: at,
-        endedAt: at,
-        outcome: 'success',
-        round: 1,
-        callId: CALL_ID,
-        disposition: 'invoked',
-        providerId: 'anthropic',
-        modelId: 'm',
-      });
+      reportProviderCall(
+        session,
+        invokedCall({
+          callId: CALL_ID,
+          startedAt: at,
+          endedAt: at,
+          providerId: 'anthropic',
+          modelId: 'm',
+        }),
+      );
       return 'response';
     });
     const enqueue = vi.fn();

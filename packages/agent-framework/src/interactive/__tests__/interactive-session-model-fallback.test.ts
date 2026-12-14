@@ -5,6 +5,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { invokedCall, reportProviderCall } from './report-provider-call.js';
 import { InteractiveSession } from '../interactive-session.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
@@ -82,18 +83,15 @@ describe('a turn that moved to another model', () => {
         toModel: 'gpt-next',
         reason: 'overloaded',
       });
-      listener?.('provider_call_completed', {
-        timestamp: new Date(),
-        startedAt: at,
-        endedAt: at,
-        outcome: 'success',
-        round: 1,
-        callId: '123e4567-e89b-42d3-a456-426614174000',
-        disposition: 'invoked',
-        providerId: 'openai',
-        modelId: 'gpt-next',
-        usageProvenance: 'absent',
-      });
+      reportProviderCall(
+        session,
+        invokedCall({
+          callId: '123e4567-e89b-42d3-a456-426614174000',
+          startedAt: at,
+          endedAt: at,
+          modelId: 'gpt-next',
+        }),
+      );
       return 'answer';
     });
     const session = new InteractiveSession({
@@ -135,22 +133,21 @@ describe('a turn that moved to another model', () => {
       modelId: string,
       tokens: [number, number],
     ) => {
-      const at = new Date().toISOString();
-      listener?.('provider_call_completed', {
-        timestamp: new Date(),
-        startedAt: at,
-        endedAt: at,
-        outcome: 'success',
-        round,
-        callId,
-        disposition: 'invoked',
-        providerId,
-        modelId,
-        usageProvenance: 'complete',
-        promptTokens: tokens[0],
-        completionTokens: tokens[1],
-        totalTokens: tokens[0] + tokens[1],
-      });
+      reportProviderCall(
+        session,
+        invokedCall({
+          callId,
+          source: { kind: 'round', round },
+          providerId,
+          modelId,
+          usage: {
+            provenance: 'complete',
+            promptTokens: tokens[0],
+            completionTokens: tokens[1],
+            totalTokens: tokens[0] + tokens[1],
+          },
+        }),
+      );
     };
     mockSession.run.mockImplementation(async () => {
       call(1, '123e4567-e89b-42d3-a456-426614174001', 'test-provider', 'test-model', [100, 10]);

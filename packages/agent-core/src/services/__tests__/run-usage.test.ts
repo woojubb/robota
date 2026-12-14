@@ -147,12 +147,14 @@ describe('prompt-cache reads reach the committed reply and the provider-call eve
       });
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
       expect(completed?.data).toMatchObject({
-        usageProvenance: 'complete',
-        promptTokens: 1000,
-        completionTokens: 20,
-        totalTokens: 1020,
-        cacheReadTokens: 800,
-        cacheWriteTokens: 150,
+        usage: {
+          provenance: 'complete',
+          promptTokens: 1000,
+          completionTokens: 20,
+          totalTokens: 1020,
+          cacheReadTokens: 800,
+          cacheWriteTokens: 150,
+        },
       });
     } finally {
       await agent.destroy();
@@ -174,8 +176,8 @@ describe('prompt-cache reads reach the committed reply and the provider-call eve
         'cacheReadTokens',
       );
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
-      expect(completed?.data).not.toHaveProperty('cacheReadTokens');
-      expect(completed?.data).not.toHaveProperty('cacheWriteTokens');
+      expect(completed?.data['usage']).not.toHaveProperty('cacheReadTokens');
+      expect(completed?.data['usage']).not.toHaveProperty('cacheWriteTokens');
     } finally {
       await agent.destroy();
     }
@@ -345,8 +347,7 @@ describe('a total that disagrees with its parts is partial on every path', () =>
       await agent.run('question', { onExecutionEvent });
 
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
-      expect(completed?.data['usageProvenance']).toBe('partial');
-      expect(completed?.data).not.toHaveProperty('promptTokens');
+      expect(completed?.data['usage']).toEqual({ provenance: 'partial' });
       expect(assistants(agent).at(-1)?.metadata?.['usageProvenance']).toBe('partial');
     } finally {
       await agent.destroy();
@@ -371,7 +372,7 @@ describe('a total that disagrees with its parts is partial on every path', () =>
       await agent.run('question', { onExecutionEvent });
 
       const completed = events.find((entry) => entry.event === PROVIDER_CALL_EVENTS.COMPLETED);
-      expect(completed?.data['usageProvenance']).toBe('partial');
+      expect(completed?.data['usage']).toEqual({ provenance: 'partial' });
       expect(assistants(agent).at(-1)?.metadata?.['usageProvenance']).toBe('partial');
     } finally {
       await agent.destroy();

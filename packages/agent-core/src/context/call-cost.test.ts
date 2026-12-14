@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   estimateCallCost,
+  foldCalls,
+  foldCallsByModel,
   foldCosts,
   isMicroUsdAmount,
   isTokenCount,
@@ -16,6 +18,7 @@ import {
 import * as entry from '../index.js';
 
 import type { IModelPrice } from './model-pricing';
+import type { TProviderCallObservation } from '../interfaces/provider-call-observation';
 import type { TProviderCallCost } from '../interfaces/provider-settlement';
 
 describe('isTokenCount and isMicroUsdAmount', () => {
@@ -417,5 +420,108 @@ describe('estimateCallCost', () => {
       status: 'unknown',
       reason: 'no-rate',
     });
+  });
+});
+
+describe('foldCalls', () => {
+  const when = { startedAt: '2026-01-01T00:00:00.000Z', endedAt: '2026-01-01T00:00:01.000Z' };
+  const invoked = (
+    callId: string,
+    modelId: string,
+    usage: TProviderCallObservation extends infer T
+      ? T extends { usage: infer U }
+        ? U
+        : never
+      : never,
+    cost: TProviderCallCost,
+  ): TProviderCallObservation => ({
+    kind: 'call',
+    callId,
+    source: { kind: 'round', round: 1 },
+    ...when,
+    outcome: 'success',
+    disposition: 'invoked',
+    providerId: 'p',
+    modelId,
+    usage,
+    cost,
+  });
+  const complete = (prompt: number, completion: number, cacheReadTokens?: number) =>
+    ({
+      provenance: 'complete',
+      promptTokens: prompt,
+      completionTokens: completion,
+      totalTokens: prompt + completion,
+      ...(cacheReadTokens !== undefined && { cacheReadTokens }),
+    }) as const;
+
+  it('sums tokens and costs of distinct calls, counting a call reported twice once', () => {
+    const first = invoked('a', 'm1', complete(10, 2, 4), { status: 'billed', amountMicroUsd: 30 });
+    const folded = foldCalls([
+      first,
+      first,
+      invoked('b', 'm2', complete(5, 1), { status: 'estimated', amountMicroUsd: 12 }),
+      {
+        kind: 'call',
+        callId: 'c',
+        source: { kind: 'round', round: 2 },
+        ...when,
+        outcome: 'success',
+        disposition: 'cache-hit',
+      },
+    ]);
+    expect(folded).toEqual({
+      calls: 2,
+      usageUnknown: 0,
+      promptTokens: 15,
+      completionTokens: 3,
+      totalTokens: 18,
+      cacheReadTokens: 4,
+      cost: { status: 'estimated', amountMicroUsd: 42 },
+    });
+  });
+
+  it('leaves a call without complete usage or cost out of the sums and says so', () => {
+    const folded = foldCalls([
+      invoked('a', 'm1', complete(10, 2), { status: 'billed', amountMicroUsd: 30 }),
+      invoked('b', 'm1', { provenance: 'absent' }, { status: 'unknown', reason: 'not-reported' }),
+    ]);
+    expect(folded).toMatchObject({
+      calls: 2,
+      usageUnknown: 1,
+      totalTokens: 12,
+      cost: { status: 'billed', amountMicroUsd: 30, unpriced: 1 },
+    });
+  });
+
+  it('folds a managed request like a call', () => {
+    const folded = foldCalls([
+      {
+        kind: 'managed-request',
+        callId: 'e:f',
+        frameId: 'f',
+        providerId: 'p',
+        modelId: 'm',
+        usage: complete(8, 2),
+        cost: { status: 'unknown', reason: 'not-reported' },
+      },
+    ]);
+    expect(folded).toMatchObject({
+      calls: 1,
+      totalTokens: 10,
+      cost: { status: 'unknown', unpriced: 1 },
+    });
+  });
+
+  it('folds per model in first-seen order', () => {
+    const byModel = foldCallsByModel([
+      invoked('a', 'm1', complete(10, 2), { status: 'billed', amountMicroUsd: 30 }),
+      invoked('b', 'm2', complete(5, 1), { status: 'billed', amountMicroUsd: 12 }),
+      invoked('c', 'm1', complete(1, 1), { status: 'billed', amountMicroUsd: 3 }),
+    ]);
+    expect(byModel.map((share) => [share.modelId, share.totalTokens, share.cost])).toEqual([
+      ['m1', 14, { status: 'billed', amountMicroUsd: 33 }],
+      ['m2', 6, { status: 'billed', amountMicroUsd: 12 }],
+    ]);
   });
 });

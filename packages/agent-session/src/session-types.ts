@@ -26,6 +26,7 @@ import type {
   IExecutionJournal,
   IContextWindowState,
   IToolWithEventService,
+  TProviderCallObservation,
   IUserInteraction,
   TSessionEndReason,
   TPermissionMode,
@@ -184,6 +185,12 @@ export interface ISessionOptions<P extends TExecutionProvider = IAIProvider> {
     /** The source's view of the result, for a surface that can host one; never model context. */
     view?: IToolAppView;
   }) => void;
+  /**
+   * Callback when a provider call of a run settles with its cost final, one per attempted call.
+   * Observations can arrive out of round order; key them by call ID. A throwing callback never
+   * affects the run.
+   */
+  onProviderCall?: (observation: TProviderCallObservation) => void;
   /** Callback when context is compacted */
   onCompact?: (summary: string) => void;
   /** Callback with structured compaction metadata */
@@ -294,29 +301,4 @@ export interface ISessionRunOptions {
   peerTurn?: boolean;
   /** Host-owned trusted trace context for this turn's provider calls (agent-core `IRunOptions`). */
   traceContext?: IRunTraceContext;
-}
-
-export interface IProviderCallTraceObservation {
-  readonly callId?: string;
-  readonly round: number;
-  readonly startedAt: string;
-  readonly endedAt: string;
-  readonly outcome: 'success' | 'failure' | 'interrupted';
-  readonly disposition?: 'invoked' | 'cache-hit' | 'preflight-refused';
-  readonly providerId?: string;
-  readonly modelId?: string;
-  readonly usageProvenance?: 'complete' | 'partial' | 'absent';
-  readonly promptTokens?: number;
-  readonly completionTokens?: number;
-  readonly totalTokens?: number;
-  /** Provider-reported charge for the call. Null marks a missing or invalid charge. */
-  readonly billedCostUsd?: number | null;
-  /** Estimate for the verified request route. Null marks an explicitly unknown estimate. */
-  readonly estimatedCostUsd?: number | null;
-  /** The part of `promptTokens` served from the provider's prompt cache; present only when the adapter reported it. */
-  readonly cacheReadTokens?: number;
-  /** The part of `promptTokens` written into the provider's prompt cache; present only when the adapter reported it. */
-  readonly cacheWriteTokens?: number;
-  /** Present only for an invoked call whose adapter attested one; never fabricated. */
-  readonly providerRequestId?: string;
 }

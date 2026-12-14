@@ -1,6 +1,6 @@
 import { trace } from '@opentelemetry/api';
 import { InMemorySpanExporter, SimpleSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
-import { AbstractTool, ConversationAgent } from '@robota-sdk/agent-core';
+import { AbstractTool, ConversationAgent, attestProviderBilledCost } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -42,7 +42,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-async function tracedRun(mode: TOtelProjectionMode, options: { fail?: boolean; ids?: boolean; observe?: boolean } = {}) {
+async function tracedRun(mode: TOtelProjectionMode, options: { fail?: boolean; ids?: boolean; observe?: boolean; billedCostUsd?: number } = {}) {
   const exporter = new InMemorySpanExporter();
   const idGenerator = createStructuralIdGenerator();
   const provider = new TracerProvider({
@@ -63,8 +63,9 @@ async function tracedRun(mode: TOtelProjectionMode, options: { fail?: boolean; i
     canPropagateTraceContext: () => true,
     chat: async (...args: Parameters<typeof chat>) => {
       const message = await chat(...args);
-      return message.metadata?.['inputTokens'] === undefined
-        ? message : { ...message, metadata: { ...message.metadata, usageProvenance: 'complete' } };
+      if (message.metadata?.['inputTokens'] === undefined) return message;
+      const settled = { ...message, metadata: { ...message.metadata, usageProvenance: 'complete' } };
+      return options.billedCostUsd === undefined ? settled : attestProviderBilledCost(settled, options.billedCostUsd);
     },
   });
   const agent = new ConversationAgent({
@@ -120,6 +121,22 @@ describe('createOtelTracing', () => {
       'gen_ai.operation.name': 'execute_tool', 'gen_ai.tool.name': 'lookup', 'agent.outcome': 'success',
     });
     expect(tools[0]?.attributes['gen_ai.tool.call.id']).toEqual(expect.any(String));
+  });
+
+  it('records the charge a billed call settled with', async () => {
+    const { spans } = await tracedRun('agent', { billedCostUsd: 0.0012 });
+    const [billed] = byName(spans, 'agent.provider_call');
+    expect(billed?.attributes).toMatchObject({
+      'agent.provider.cost.usd.billed': 0.0012,
+      'agent.cost.provenance': 'provider-reported',
+    });
+  });
+
+  it('records no charge for a call that settled without one', async () => {
+    const { spans } = await tracedRun('agent');
+    for (const span of byName(spans, 'agent.provider_call')) {
+      expect(span.attributes).not.toHaveProperty('agent.provider.cost.usd.billed');
+    }
   });
 
   it('names spans as the projection does in agent mode', async () => {

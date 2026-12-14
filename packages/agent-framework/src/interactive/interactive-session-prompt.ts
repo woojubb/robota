@@ -34,14 +34,17 @@ import type { IContextReferenceItem } from '../context/context-reference-invento
 import type { IPromptFileReferenceRecord } from '../context/prompt-file-references.js';
 import type { IProviderErrorGuidance } from '../utils/error-humanizer.js';
 import type { TWorkspaceProjectAccess } from '../workspace-trust/index.js';
-import type { IHistoryEntry, IRunTraceContext } from '@robota-sdk/agent-core';
+import type {
+  IHistoryEntry,
+  IRunTraceContext,
+  TProviderCallObservation,
+} from '@robota-sdk/agent-core';
 import type { ISessionExecutionJournal, Session } from '@robota-sdk/agent-session';
 import type {
   ISpanCollector,
   ISpanCollectorOptions,
   IToolBodyTraceObservation,
   IToolPermissionDecisionObservation,
-  TRawProviderCallTraceObservation,
 } from './interactive-session-execution.js';
 import type {
   IPeerTurnContext,
@@ -105,17 +108,15 @@ export interface IPromptTurnContext {
   /** Accumulated streamed text of the in-flight turn (preserved on error). */
   getStreamingText: () => string;
   onComplete: (result: IExecutionResult) => void;
-  onProviderCallCompleted?: (observation: TRawProviderCallTraceObservation) => void;
+  /** Subscribe to the provider calls the session reports for this turn. */
+  observeProviderCalls?: ISpanCollectorOptions['observeProviderCalls'];
+  onProviderCallCompleted?: (observation: TProviderCallObservation) => void;
   onToolBodyCompleted?: (observation: IToolBodyTraceObservation) => void;
   onToolPermissionDecided?: (observation: IToolPermissionDecisionObservation) => void;
   onQueueSummary?: (summary: ISpanCollector['queueSummary']) => void;
   /** Synchronous, per event: which tool calls reached this turn's own collector. */
   onToolCallObserved?: ISpanCollectorOptions['onToolCallObserved'];
-  onCompletionsOmitted?: (counts: {
-    readonly provider: number;
-    readonly tool: number;
-    readonly permission: number;
-  }) => void;
+  onCompletionsOmitted?: (counts: { readonly tool: number; readonly permission: number }) => void;
   onInterrupted: (result: IExecutionResult) => void;
   onError: (err: Error) => void;
   onContextUpdate: () => void;
@@ -156,6 +157,7 @@ export async function executePromptTurn(
   // Collect the per-operation span events tools emit during this turn's run, so
   // they can be projected onto history under the owning turn (drained just before its usage-summary).
   const spanCollector = collectSpanEntries(ctx.getSession().getEventService(), {
+    ...(ctx.observeProviderCalls ? { observeProviderCalls: ctx.observeProviderCalls } : {}),
     ...(ctx.onToolCallObserved ? { onToolCallObserved: ctx.onToolCallObserved } : {}),
     // Said where the user reads the turn, ahead of the answer the other model gives.
     onProviderFallback: (notice) =>

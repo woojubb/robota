@@ -98,6 +98,7 @@ export function buildCreateSessionOptions(
     onCompactEvent: options.onCompactEvent,
     ...(options.onUsageRecorded !== undefined ? { onUsageRecorded: options.onUsageRecorded } : {}),
     onToolExecution: options.onToolExecution,
+    ...(options.onProviderCall !== undefined ? { onProviderCall: options.onProviderCall } : {}),
     checkpointHistory: options.checkpointHistory,
     sessionId,
     allowedTools: options.allowedTools,

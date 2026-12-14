@@ -908,6 +908,7 @@ export class InteractiveSession
         for (const entry of entries) this.histTracker.append(entry);
       },
       onToolExecution: (event) => this.execCtrl.handleToolExecution(event),
+      onProviderCall: (observation) => this.execCtrl.handleProviderCall(observation),
       checkpointHistory: () => this.persistCurrentSession(true),
       executeModelCommand: (command, args) => this.executeModelCommand(command, args),
       isModelCommandInvocable: (command) =>

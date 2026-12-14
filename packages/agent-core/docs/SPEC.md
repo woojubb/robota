@@ -284,10 +284,16 @@ If a run is aborted mid-stream, partial content already produced is preserved in
 
 ## Execution Loop and Error Handling
 
-Each attempted provider round, including a forced-summary call, emits one content-free completion observation with its actual
-start/end time, round number, and success/failure/interruption outcome. It describes the shared
+Each attempted provider round, including a forced-summary call, emits one content-free completion observation once its cost is final:
+its source, actual start/end time and success/failure/interruption outcome, and for a call that reached the adapter the
+usage the adapter attested and the cost in whole micro-USD. It describes the shared
 provider-call boundary (which may be served from cache), not proof of an outbound network request;
-request and response bodies belong only to their separate execution events and, when configured, the execution journal. Tool queue observations describe submission until selection for pre-dispatch admission or refusal, excluding admission, permission and body work; they never certify an effect or replace a settlement, and observer failure cannot change execution.
+request and response bodies belong only to their separate execution events and, when configured, the execution journal.
+The event's data is the observation itself, built in one place; observations of a run can arrive out of round order, so a
+consumer keys them by call ID, and one reader rebuilds the value from validated fields across the untyped event hop,
+assuming nothing about how call IDs are minted. A charge the adapter reported wins over its route estimate, which wins over the registered
+list price; a call that failed or was interrupted states no cost, and a managed provider's native request is observed with an unknown
+cost because its provider states none. Tool queue observations describe submission until selection for pre-dispatch admission or refusal, excluding admission, permission and body work; they never certify an effect or replace a settlement, and observer failure cannot change execution.
 
 The default round budget for one run is a fixed number of model/tool rounds, overridable per-run or per-config (run-scoped values win); a budget of zero disables the round cap entirely and leaves stopping to abort, the context-window guard, and provider timeouts.
 
