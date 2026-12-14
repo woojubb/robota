@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { createCliEffortAdapter, resolveCliModelEffort } from '../effort-resolution.js';
+import { resolveCliModelEffort } from '../effort-resolution.js';
 
 /** The running product's own alias prefix: the name an error must give, not the canonical one. */
 const ENV_PREFIX = 'CEDAR_';
@@ -15,7 +15,7 @@ describe('resolveCliModelEffort', () => {
         { effort: 'high' },
         { effort: 'xhigh' },
       ),
-    ).toMatchObject({ effective: 'low', source: 'flag' });
+    ).toBe('low');
   });
 
   it('reads the environment and settings boundaries as untrusted values', () => {
@@ -27,7 +27,10 @@ describe('resolveCliModelEffort', () => {
         {},
         {},
       ),
-    ).toMatchObject({ effective: 'medium', source: 'environment' });
+    ).toBe('medium');
+    expect(
+      resolveCliModelEffort({ effort: undefined }, {}, ENV_PREFIX, { effort: 'low' }, {}),
+    ).toBe('low');
   });
 
   it('names the effort variable the running product accepts, not the canonical one', () => {
@@ -50,14 +53,7 @@ describe('resolveCliModelEffort', () => {
     expect(refuse('ROBOTA_')).toMatch(/^Invalid ROBOTA_EFFORT "turbo"/u);
   });
 
-  it('keeps a live auto command as the provider-boundary selection', async () => {
-    const adapter = createCliEffortAdapter(
-      resolveCliModelEffort({ effort: undefined }, {}, ENV_PREFIX, {}, {}),
-    );
-    const applyModelOptions = vi.fn().mockResolvedValue(undefined);
-
-    await adapter.apply('auto', { applyModelOptions } as never);
-
-    expect(applyModelOptions).toHaveBeenCalledWith({ effort: 'auto' });
+  it('states no default when nothing was chosen, leaving the level to the serving provider', () => {
+    expect(resolveCliModelEffort({ effort: undefined }, {}, ENV_PREFIX, {}, {})).toBeUndefined();
   });
 });

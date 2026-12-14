@@ -3,16 +3,19 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import * as core from '@robota-sdk/agent-core';
-import { isUniversalValueEqual } from '@robota-sdk/agent-core';
-import { ensureOwnerOnlyDirectory } from '@robota-sdk/agent-core/node';
+import { advanceManagedBinding, isUniversalValueEqual } from '@robota-sdk/agent-core';
+import {
+  ensureOwnerOnlyDirectory,
+  removeDirectoryOnProcessExit,
+} from '@robota-sdk/agent-core/node';
 
 import type {
   IManagedConnectionBinding,
+  IManagedRestartPosition,
   IManagedTurnHost,
   IManagedTurnInput,
   IToolSchema,
-  TManagedTurnResult,
+  TManagedTurnOutcome,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
@@ -20,6 +23,7 @@ import { createHostToolServer, type IHostToolCall } from './host-tool-server.js'
 import { nativeEnvironment, type INativeLaunch, type TNativeNetwork } from './native-process.js';
 import type { INativeRuntime } from './native-root.js';
 import {
+  encodeRestartPosition,
   nativeTranscriptDigest,
   type INativeRestartPosition,
   type INativeTranscript,
@@ -69,11 +73,7 @@ export interface INativeConnectionSetup {
   readonly onClose: () => void;
 }
 
-/** The host prefix a turn continues from; the fresh one is empty. */
-type TBase = Pick<IManagedConnectionBinding, 'revision' | 'frameIds' | 'actionFrontier'>;
-
-type TContinuationPrompt =
-  { kind: 'accepted'; index: number; content: string } | { kind: 'tools-changed' };
+const ENDED = 'the native connection for this conversation has ended; start a new conversation';
 
 const sameSet = (left: readonly string[], right: readonly string[]): boolean =>
   left.length === right.length && new Set([...left, ...right]).size === left.length;
@@ -96,12 +96,14 @@ export function leadingSystem(messages: readonly TUniversalMessage[]): {
 
 /**
  * Whether what a turn sends is text. The native runtime is sent the leading system text and the
- * final user message only; every message between them is the host's record of what the native
- * conversation already holds, so parts there (a tool result with attribution) are not sent.
+ * prompt, which is text by its type; every message between them is the host's record of what the
+ * native conversation already holds, so parts there are not sent again: a tool result reached the
+ * native runtime, parts and all, in the turn that ran the tool.
  */
-export function sendsTextOnly(messages: readonly TUniversalMessage[]): boolean {
-  const sent = [...messages.slice(0, leadingSystem(messages).count), messages.at(-1)];
-  return sent.every((message) => (message?.parts?.length ?? 0) === 0);
+export function sendsTextOnly(history: readonly TUniversalMessage[]): boolean {
+  return history
+    .slice(0, leadingSystem(history).count)
+    .every((message) => (message.parts?.length ?? 0) === 0);
 }
 
 /**
@@ -134,8 +136,6 @@ export class NativeConnection implements INativeTurnConnection {
   readonly id: string;
   readonly sessionId: string;
   readonly expectedNativeSessionId?: string;
-  /** The provider's clock at this connection's last turn; it closes the least recently used idle one. */
-  lastUsed = 0;
   #revision = 0;
   #frameIds: readonly string[] = [];
   #actionFrontier: readonly string[] = [];
@@ -152,9 +152,12 @@ export class NativeConnection implements INativeTurnConnection {
   #reading = false;
   #closed = false;
   #restartBoundary: { position: INativeRestartPosition; apiError?: true } | undefined;
+  #capturedRevision: number | undefined;
   #nextResultIndex: number | undefined = 0;
   #terminalCommand: NativeTurn['terminalCommand'];
   #keepTranscript = false;
+  /** Removes the scratch directory when the host process ends, while the connection owns it. */
+  #exitRemoval: (() => void) | undefined;
 
   private constructor(setup: INativeConnectionSetup, scratch: string) {
     this.#setup = setup;
@@ -169,7 +172,7 @@ export class NativeConnection implements INativeTurnConnection {
       provider: setup.provider,
       executable: setup.runtime.executable,
       scratch,
-      privateStateRoot: setup.transcript?.userRoot,
+      privateStateRoot: setup.transcript?.stateRoot,
       network: setup.network,
       credential: setup.credential,
       terminate: this.abortController.signal,
@@ -229,6 +232,7 @@ export class NativeConnection implements INativeTurnConnection {
         env: nativeEnvironment({ scratch, destination: setup.destination }),
       },
     });
+    if (!this.#keepTranscript) this.#exitRemoval = removeDirectoryOnProcessExit(scratch);
   }
 
   /** Create the scratch directory and the query; the process itself starts with the first turn. */
@@ -254,7 +258,8 @@ export class NativeConnection implements INativeTurnConnection {
     }
   }
 
-  captureRestartPosition(binding: IManagedConnectionBinding): INativeRestartPosition | undefined {
+  /** The position matching `binding`, once the process is idle at exactly that committed prefix. */
+  capturePosition(binding: IManagedConnectionBinding): IManagedRestartPosition | undefined {
     const boundary = this.#restartBoundary;
     if (
       this.#closed ||
@@ -270,8 +275,30 @@ export class NativeConnection implements INativeTurnConnection {
     const { position, apiError } = boundary;
     const digest = nativeTranscriptDigest(this.#scratch, position, true, apiError);
     if (digest === undefined) return undefined;
-    this.#keepTranscript = true;
-    return { ...structuredClone(position), nativeTranscriptDigest: digest };
+    this.#capturedRevision = binding.revision;
+    return encodeRestartPosition({ ...structuredClone(position), nativeTranscriptDigest: digest });
+  }
+
+  /** The host sealed the position captured for `binding`: its transcript now outlives the connection. */
+  sealed(binding: IManagedConnectionBinding): void {
+    if (
+      this.#closed ||
+      binding.connectionId !== this.id ||
+      binding.revision !== this.#capturedRevision ||
+      binding.revision !== this.#revision
+    )
+      return;
+    this.#retainTranscript(true);
+  }
+
+  /** Whether the transcript outlives the connection; while it does not, the host process's end removes it. */
+  #retainTranscript(keep: boolean): void {
+    this.#keepTranscript = keep;
+    if (keep) {
+      this.#exitRemoval?.();
+      this.#exitRemoval = undefined;
+    } else if (this.#exitRemoval === undefined && !this.#closed)
+      this.#exitRemoval = removeDirectoryOnProcessExit(this.#scratch);
   }
 
   get closed(): boolean {
@@ -284,17 +311,17 @@ export class NativeConnection implements INativeTurnConnection {
   }
 
   /**
-   * Decide whether `input` continues this connection and return the one user message to send.
-   * A changed tool set can be refused while leaving the original conversation usable.
+   * Decide whether `input` continues this connection, changing nothing, and return where its prompt
+   * sits in the conversation. The host's own fence has checked the same facts; this is the
+   * provider's check of what it recorded, made before the process receives any input.
    */
-  continuationPrompt(input: IManagedTurnInput): TContinuationPrompt {
+  checkContinuation(input: IManagedTurnInput): number {
     const provider = this.#setup.provider;
-    const { binding, messages } = input;
+    const { binding, history } = input;
     const refuse = (reason: string): never => {
       throw refusal(provider, reason);
     };
-    if (this.#closed)
-      refuse('the native connection for this conversation has ended; start a new conversation');
+    if (this.#closed) refuse(ENDED);
     if (binding.sessionId !== this.sessionId)
       refuse('the native connection belongs to a different session');
     if (binding.revision !== this.#revision)
@@ -316,62 +343,56 @@ export class NativeConnection implements INativeTurnConnection {
       refuse('the committed frames or actions differ from what the native connection recorded');
     if (input.model !== this.#setup.model)
       refuse('the native connection was started with a different model');
-    if (!sendsTextOnly(messages)) refuse('the native runtime receives text messages only');
-    const last = messages.at(-1);
-    if (last === undefined || last.role !== 'user')
-      return refuse('a managed turn must end with the user message');
-    if (leadingSystem(messages).system !== this.#setup.system)
+    if (!sendsTextOnly(history)) refuse('the native runtime receives text messages only');
+    if (leadingSystem(history).system !== this.#setup.system)
       refuse('the system text differs from the one the native connection started with');
-    const previous = messages[this.#promptIndex];
-    const index = messages.length - 1;
+    const previous = history[this.#promptIndex];
     if (
-      index <= this.#promptIndex ||
       previous === undefined ||
       previous.role !== 'user' ||
       previous.content !== this.#promptContent
     )
       refuse('the history does not continue the previous prompt of the native connection');
     if (
-      messages
-        .slice(this.#promptIndex + 1, index)
+      history
+        .slice(this.#promptIndex + 1)
         .some((message) => message.role !== 'assistant' && message.role !== 'tool')
     )
       refuse('the history after the previous prompt holds more than assistant and tool messages');
     if (!isUniversalValueEqual([...input.tools], [...this.#setup.tools]))
-      return { kind: 'tools-changed' };
-    if (interrupted !== undefined) {
-      this.#frameIds = [...binding.frameIds];
-      this.#actionFrontier = [...binding.actionFrontier];
-      this.#interrupted = undefined;
-    }
-    return { kind: 'accepted', index, content: last.content };
+      refuse('the offered tools differ from the ones the native connection started with');
+    return history.length;
   }
 
   /**
-   * Run one turn on the process: send `prompt`, wait for the native result and verify it. On
-   * success the connection records the committed prefix. Confirmed interruptions and verified
-   * API rejections preserve the process and propagate the turn error. An unverified failure closes
-   * the connection and kills the process.
+   * Run one turn on the process: send `prompt`, wait for the native result and verify it, and answer
+   * how the turn ended. On success the connection records the committed prefix. Confirmed
+   * interruptions and verified API rejections keep the process; an unverified failure closes the
+   * connection, kills the process and propagates.
    */
   async runTurn(
     host: IManagedTurnHost,
     prompt: { index: number; content: string },
-    base: TBase,
-  ): Promise<TManagedTurnResult> {
+    base: IManagedConnectionBinding,
+  ): Promise<TManagedTurnOutcome> {
+    const provider = this.#setup.provider;
     if (this.#turn !== undefined)
-      throw refusal(this.#setup.provider, 'a turn is already running on this native connection');
-    if (this.#closed)
-      throw refusal(
-        this.#setup.provider,
-        'the native connection for this conversation has ended; start a new conversation',
-      );
+      throw refusal(provider, 'a turn is already running on this native connection');
+    if (this.#closed) throw refusal(provider, ENDED);
+    // The host retired the position it saved at this turn's start, so nothing keeps the transcript.
+    this.#retainTranscript(false);
     this.#restartBoundary = undefined;
+    // The host's record of a cancelled turn is the frontier this turn continues from.
+    if (this.#interrupted !== undefined) {
+      this.#frameIds = [...base.frameIds];
+      this.#actionFrontier = [...base.actionFrontier];
+      this.#interrupted = undefined;
+    }
     const uuid = randomUUID();
-    const turn = new NativeTurn(this.#setup.provider, this.#setup.mapping, host, this, {
+    const turn = new NativeTurn(provider, this.#setup.mapping, host, this, {
       uuid,
       expectedResultIndex: this.#nextResultIndex,
     });
-    let settledFailure: Error | undefined;
     this.#turn = turn;
     this.#decided = false;
     try {
@@ -389,70 +410,59 @@ export class NativeConnection implements INativeTurnConnection {
       }
       await turn.ended;
       const outcome = await turn.outcome();
-      if (outcome.kind === 'api-rejected') {
-        host.signal.throwIfAborted();
-        if (this.#closed || !('settleFailure' in host) || typeof host.settleFailure !== 'function')
-          throw refusal(
-            this.#setup.provider,
-            `the native API rejected the request (HTTP ${outcome.status})`,
-          );
-        // This private adapter still builds against hosts predating the optional capability.
-        const error: unknown = host.settleFailure({
-          kind: 'api-rejected',
-          messageId: outcome.position.nativeMessageId,
-          status: outcome.status,
-        });
-        if (!(error instanceof Error))
-          throw refusal(this.#setup.provider, 'the host did not accept the native API failure');
-        settledFailure = error;
-      }
-      this.#revision = base.revision + 1;
-      this.#frameIds = [...base.frameIds, ...turn.frameIds];
-      this.#actionFrontier = [...base.actionFrontier, ...turn.actionIds];
-      this.#promptIndex = prompt.index;
-      this.#promptContent = prompt.content;
-      if (outcome.kind === 'completed') {
-        const position = turn.restartPosition;
-        if (position !== undefined) this.#restartBoundary = { position };
-        return outcome.result;
-      }
-      this.#restartBoundary = { position: outcome.position, apiError: true };
-      throw settledFailure;
-    } catch (error) {
-      if (settledFailure !== undefined && error === settledFailure) throw error;
-      // Read from core when a turn is cut, not when this module loads: the CLI links the adapter into
-      // every process, and only a configured native runtime ever runs a turn.
-      if (error instanceof core.ManagedTurnInterruptedError) {
+      const reached = advanceManagedBinding(base, {
+        frameIds: turn.frameIds,
+        actionIds: turn.actionIds,
+      });
+      if (reached === undefined)
+        throw refusal(provider, 'the turn repeated a frame or action identity the host holds');
+      if (outcome.kind === 'interrupted') {
         const position =
           this.#setup.transcript !== undefined && !this.#closed
-            ? turn.interruptionRestartPosition(prompt.content, error.partial)
+            ? turn.interruptionRestartPosition(prompt.content, outcome.partial)
             : undefined;
         const acknowledged =
           position !== undefined && (await turn.waitForTerminalAcknowledgement());
-        if (this.#closed || turn.failed) {
-          const failure = refusal(
-            this.#setup.provider,
-            'the native connection ended while stopping the cancelled turn',
-          );
-          turn.latch(failure);
-          this.#shutdown();
-          throw failure;
-        }
-        this.#revision = base.revision + 1;
+        if (this.#closed || turn.failed)
+          throw refusal(provider, 'the native connection ended while stopping the cancelled turn');
+        this.#revision = reached.revision;
         this.#promptIndex = prompt.index;
         this.#promptContent = prompt.content;
+        // The host's record may lack a frame the cancel overtook, so the next turn is accepted
+        // against these bounds instead of an exact prefix.
         this.#interrupted = {
           baseFrameCount: base.frameIds.length,
-          frameIds: [...base.frameIds, ...turn.frameIds],
-          delivered: [...base.actionFrontier, ...turn.actionIds],
+          frameIds: reached.frameIds,
+          delivered: reached.actionFrontier,
         };
         if (acknowledged) {
           // Permission and tool callbacks can arrive while the terminal acknowledgement is pending.
-          const boundary = turn.interruptionRestartPosition(prompt.content, error.partial);
+          const boundary = turn.interruptionRestartPosition(prompt.content, outcome.partial);
           if (boundary !== undefined) this.#restartBoundary = { position: boundary };
         }
-        throw error;
+        return {
+          kind: 'interrupted',
+          ...(outcome.partial === undefined ? {} : { partial: outcome.partial }),
+        };
       }
+      if (outcome.kind === 'api-rejected') host.signal.throwIfAborted();
+      this.#revision = reached.revision;
+      this.#frameIds = [...reached.frameIds];
+      this.#actionFrontier = [...reached.actionFrontier];
+      this.#promptIndex = prompt.index;
+      this.#promptContent = prompt.content;
+      if (outcome.kind === 'api-rejected') {
+        this.#restartBoundary = { position: outcome.position, apiError: true };
+        return {
+          kind: 'rejected',
+          messageId: outcome.position.hostMessageId,
+          failure: { status: outcome.status },
+        };
+      }
+      const position = turn.restartPosition;
+      if (position !== undefined) this.#restartBoundary = { position };
+      return { kind: 'completed', reply: outcome.reply };
+    } catch (error) {
       // A failure without a verified boundary ends the live session.
       turn.latch(error);
       this.#shutdown();
@@ -488,8 +498,18 @@ export class NativeConnection implements INativeTurnConnection {
     } catch {
       // The process is already being killed.
     }
-    if (!this.#keepTranscript) rmSync(this.#scratch, { recursive: true, force: true });
-    this.#setup.onClose();
+    try {
+      if (!this.#keepTranscript) {
+        rmSync(this.#scratch, { recursive: true, force: true });
+        this.#exitRemoval?.();
+        this.#exitRemoval = undefined;
+      }
+    } catch {
+      // allow-fallback: the connection is over whether or not its directory could be removed; the
+      // directory stays registered, so the host process's end tries again.
+    } finally {
+      this.#setup.onClose();
+    }
   }
 
   /** The process did something no turn accounts for: the turn, if any, fails and nothing continues. */

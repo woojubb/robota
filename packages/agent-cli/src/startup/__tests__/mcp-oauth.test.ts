@@ -556,6 +556,7 @@ describe('/mcp login inside a session', () => {
     const session = new Session({
       hookTypeExecutors: [],
       cwd: userHome,
+      model: 'test-model',
       tools: [...(options.sessionTools ?? []), ...(await composition.connect())],
       provider: {
         name: 'test',

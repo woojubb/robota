@@ -1,5 +1,7 @@
+import { credentialMustBeReference } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { NativeRuntimeProvider } from '../native-runtime-provider.js';
 import { createNativeRuntimeProviderDefinition } from '../provider-definition.js';
 
 const PROFILE = {
@@ -8,6 +10,9 @@ const PROFILE = {
   apiKey: 'token',
   apiKeyEnv: 'NATIVE_TEST_TOKEN',
 };
+
+/** The default options of a definition: a root and room for four conversations. */
+const options = { maxLiveConnections: 4 } as const;
 
 function onHost<T>(platform: NodeJS.Platform, run: () => T): T {
   const spy = vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
@@ -20,20 +25,49 @@ function onHost<T>(platform: NodeJS.Platform, run: () => T): T {
 
 describe('the native-runtime provider definition', () => {
   it('builds a provider for a configured root', () => {
-    const definition = createNativeRuntimeProviderDefinition({ nativeRoot: '/owner/root' });
-    expect(onHost('darwin', () => definition.createProvider(PROFILE).validateConfig())).toBe(true);
+    const definition = createNativeRuntimeProviderDefinition({
+      ...options,
+      nativeRoot: '/owner/root',
+    });
+    const built = onHost('darwin', () => definition.createProvider(PROFILE));
+    expect(built).toBeInstanceOf(NativeRuntimeProvider);
+    expect((built as NativeRuntimeProvider).validateConfig()).toBe(true);
+    // Neither a restart directory nor a credential reference makes it restartable.
+    expect(built.continuation.mode).toBe('live');
+  });
+
+  it('declares its execution kind and that its credential is held as a reference', () => {
+    const definition = createNativeRuntimeProviderDefinition({
+      ...options,
+      nativeRoot: '/owner/root',
+    });
+    expect(definition.executionKind).toBe('managed-run');
+    expect(definition.credentialRequirement).toEqual({ anyOf: ['apiKey'], held: 'reference' });
+    expect(credentialMustBeReference(definition)).toBe(true);
+  });
+
+  it('is restartable only when the host gives it a directory per connection', () => {
+    const definition = createNativeRuntimeProviderDefinition({
+      ...options,
+      nativeRoot: '/owner/root',
+      restartStorage: () => ({ directory: '/state/connection', stateRoot: '/state' }),
+    });
+    expect(onHost('darwin', () => definition.createProvider(PROFILE)).continuation.mode).toBe(
+      'restartable',
+    );
   });
 
   it('refuses a missing or blank root with the fact, then the entry hint, and names no host variable itself', () => {
     for (const nativeRoot of [undefined, ' ']) {
       const hinted = createNativeRuntimeProviderDefinition({
+        ...options,
         nativeRoot,
-        refusalHints: { missingRoot: 'pass the entry flag' },
+        hints: { missingRoot: 'pass the entry flag' },
       });
       expect(() => onHost('darwin', () => hinted.createProvider(PROFILE))).toThrow(
         'no native runtime install root is configured; pass the entry flag',
       );
-      const bare = createNativeRuntimeProviderDefinition({ nativeRoot });
+      const bare = createNativeRuntimeProviderDefinition({ ...options, nativeRoot });
       let message = '';
       try {
         onHost('darwin', () => bare.createProvider(PROFILE));
@@ -48,7 +82,10 @@ describe('the native-runtime provider definition', () => {
   it.each(['linux', 'win32'] as const)(
     'reports unavailable isolation when selected on %s',
     (host) => {
-      const definition = createNativeRuntimeProviderDefinition({ nativeRoot: '/owner/root' });
+      const definition = createNativeRuntimeProviderDefinition({
+        ...options,
+        nativeRoot: '/owner/root',
+      });
       expect(() => onHost(host, () => definition.createProvider(PROFILE))).toThrow(
         `no supported process sandbox exists on ${host}`,
       );
@@ -56,7 +93,10 @@ describe('the native-runtime provider definition', () => {
   );
 
   it('refuses a loopback profile without a host grant', () => {
-    const definition = createNativeRuntimeProviderDefinition({ nativeRoot: '/owner/root' });
+    const definition = createNativeRuntimeProviderDefinition({
+      ...options,
+      nativeRoot: '/owner/root',
+    });
     expect(() =>
       onHost('darwin', () =>
         definition.createProvider({ ...PROFILE, baseURL: 'http://127.0.0.1:4100' }),
@@ -68,6 +108,7 @@ describe('the native-runtime provider definition', () => {
     const endpoint = 'http://127.0.0.1:4100/';
     const credentialEnv = 'OWNER_NATIVE_FIXTURE_TOKEN';
     const fixture = createNativeRuntimeProviderDefinition({
+      ...options,
       nativeRoot: '/fixture/runtime',
       loopbackFixture: { endpoint, credential: 'synthetic-fixture-credential', credentialEnv },
     });
@@ -77,8 +118,11 @@ describe('the native-runtime provider definition', () => {
       baseURL: endpoint,
       apiKeyEnv: credentialEnv,
     };
+    expect(fixture.credentialRequirement).toBeUndefined();
     expect(fixture.requiresApiKey).toBeUndefined();
-    expect(onHost('darwin', () => fixture.createProvider(config).validateConfig())).toBe(true);
+    expect(fixture.executionKind).toBe('managed-run');
+    const built = onHost('darwin', () => fixture.createProvider(config));
+    expect((built as NativeRuntimeProvider).validateConfig()).toBe(true);
     for (const override of [
       { baseURL: 'http://127.0.0.1:4100' },
       { baseURL: 'http://127.0.0.1:4101/' },

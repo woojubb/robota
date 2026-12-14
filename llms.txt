@@ -21,12 +21,12 @@ main entry is platform-neutral unless the package exists to drive a Node host ([
 Provider clients and host capabilities have their own requirements.
 
 - [packages/agent-core/README.md](packages/agent-core/README.md): `ConversationAgent` class — `run`/`runStream`, conversation history, plugins, structured output
-- [content/guide/providers.md](content/guide/providers.md): one `@robota-sdk/agent-provider` subpath per vendor (no root entry) — `anthropic`, `openai`, `gemini`, `deepseek`, `qwen`, `gemma`, `bytedance` (video)
+- [content/guide/providers.md](content/guide/providers.md): one `@robota-sdk/agent-provider` subpath per vendor (no root entry) — `anthropic`, `openai`, `gemini`, `deepseek`, `qwen`, `gemma`, `openrouter`, `groq`, `vercel-ai-gateway`, `bytedance` (video)
 - [packages/agent-tools/README.md](packages/agent-tools/README.md): zod-validated function tools + built-in tool factories
 
 ## Capabilities
 
-- **OpenAI-compatible gateway via `baseURL`** — any gateway (Vercel AI Gateway, LiteLLM, OpenRouter), Azure, vLLM, Ollama, LM Studio; non-OpenAI model slugs pass through verbatim; streaming + tool calling included. Owner JSDoc: [packages/agent-provider/src/openai/types.ts](packages/agent-provider/src/openai/types.ts); guide: [content/guide/providers.md](content/guide/providers.md)
+- **Gateway providers** — `openrouter`, `groq` and `vercel-ai-gateway` subpaths, each stating its own cost. **Other OpenAI-compatible endpoints via `baseURL`** — LiteLLM, Azure, vLLM, Ollama, LM Studio; an `openai` profile on another endpoint has unknown cost; model slugs pass through verbatim; streaming + tool calling included. Owner JSDoc: [packages/agent-provider/src/openai/types.ts](packages/agent-provider/src/openai/types.ts); guide: [content/guide/providers.md](content/guide/providers.md)
 - **Streaming** — `runStream()` or per-run `onTextDelta`: [content/guide/building-agents.md](content/guide/building-agents.md)
 - **Schema-enforced structured output** — `run(prompt, { output: zodSchema })` returns a validated typed object with provider-native mapping + bounded retry: [packages/agent-core/docs/SPEC.md](packages/agent-core/docs/SPEC.md) § Structured Output Contract
 - **Runtime tool validation** — zod schemas validate tool args before executors run: [packages/agent-tools/README.md](packages/agent-tools/README.md)

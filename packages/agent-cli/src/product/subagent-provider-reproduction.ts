@@ -2,6 +2,8 @@ import { createInProcessSubagentRunner } from '@robota-sdk/agent-framework';
 
 import type { TSubagentRunnerFactory } from '@robota-sdk/agent-framework';
 
+import { PRODUCT_MODEL_ALIASES } from './model-aliases.js';
+
 /**
  * Whether a child process can arrive at the parent's PROVIDER composition, and which
  * subagent runner follows from the answer.
@@ -111,5 +113,16 @@ export function selectProductSubagentRunner(options: {
         'this one. Process isolation is off for subagents; the provider is shared.',
     );
   }
-  return createInProcessSubagentRunner;
+  return createProductInProcessSubagentRunner;
 }
+
+/**
+ * The in-process runner with the product's short model names. The terminal UI builds its sessions
+ * without `modelAliases`, so the fallback carries the map itself: a definition's `model: sonnet`
+ * must reach the provider as a model id, as it does in the child-process worker.
+ */
+export const createProductInProcessSubagentRunner: TSubagentRunnerFactory = (deps) =>
+  createInProcessSubagentRunner({
+    ...deps,
+    modelAliases: deps.modelAliases ?? PRODUCT_MODEL_ALIASES,
+  });

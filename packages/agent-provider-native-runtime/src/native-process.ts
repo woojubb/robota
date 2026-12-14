@@ -1,7 +1,10 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+import { endProcessGroupOnProcessExit } from '@robota-sdk/agent-core/node';
+import { killProcessTree } from '@robota-sdk/agent-os/process';
 
 import type { INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js';
 
@@ -11,7 +14,6 @@ import { refusal } from './refusal.js';
 /** The variable the native runtime reads its subscription token from. */
 export const NATIVE_CREDENTIAL_VARIABLE = 'CLAUDE_CODE_OAUTH_TOKEN';
 const SANDBOX_EXECUTABLE = '/usr/bin/sandbox-exec';
-const PROCESS_TABLE = '/bin/ps';
 
 /**
  * Where the native process may connect: `loopback` reaches only this machine (the qualification's
@@ -150,59 +152,9 @@ export interface INativeLaunch {
   readonly network: TNativeNetwork;
   /** Held only here and handed only to the child's environment. */
   readonly credential: string;
-  /** Aborted when the turn fails or its cancel is not stopped cleanly: the native process tree is killed at once. */
+  /** Aborted when the turn fails or its cancel is not stopped cleanly: the native process group is killed at once. */
   readonly terminate: AbortSignal;
   readonly onStderr?: (text: string) => void;
-}
-
-/** Every live process descended from `root`, from one reading of the process table. */
-function descendantsOf(root: number): number[] {
-  let table: string;
-  try {
-    table = execFileSync(PROCESS_TABLE, ['-A', '-o', 'pid=,ppid='], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-      timeout: 1000,
-    });
-  } catch {
-    return [];
-  }
-  const children = new Map<number, number[]>();
-  for (const line of table.split('\n')) {
-    const [pid, parent] = line.trim().split(/\s+/u).map(Number);
-    if (pid === undefined || parent === undefined || !Number.isSafeInteger(pid)) continue;
-    children.set(parent, [...(children.get(parent) ?? []), pid]);
-  }
-  const found: number[] = [];
-  const pending = [root];
-  while (pending.length > 0)
-    for (const pid of children.get(pending.pop()!) ?? []) {
-      found.push(pid);
-      pending.push(pid);
-    }
-  return found;
-}
-
-/**
- * Kill a native process and everything it started, at once. It is stopped first, so while its
- * descendants are found it can start nothing more: no other process and no other model request.
- */
-export function killProcessTree(child: ChildProcess): void {
-  const pid = child.pid;
-  if (pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
-  try {
-    process.kill(pid, 'SIGSTOP');
-  } catch {
-    // Already gone; the kill below is then a no-op.
-  }
-  for (const descendant of descendantsOf(pid)) {
-    try {
-      process.kill(descendant, 'SIGKILL');
-    } catch {
-      // Already gone.
-    }
-  }
-  child.kill('SIGKILL');
 }
 
 /** The platforms this provider can confine the native process on. */
@@ -218,8 +170,9 @@ export function assertSandboxAvailable(provider: string): void {
  * The SDK stops its process only after a close grace: it ends the process input and signals the
  * process seconds later. Meanwhile the native runtime keeps running its own loop: every call it can
  * no longer get answered counts as refused, and it asks the model again. So the process is also
- * bound to `launch.terminate`: a failed turn kills the process tree at once, and only a
- * completed turn is left to the SDK's clean shutdown.
+ * bound to `launch.terminate`: a failed turn kills the process group at once, and only a
+ * completed turn is left to the SDK's clean shutdown. The process leads a group of its own, so one
+ * signal reaches everything it started, and the host process's exit ends the group too.
  */
 export function createNativeLauncher(
   launch: INativeLaunch,
@@ -248,6 +201,7 @@ export function createNativeLauncher(
         cwd: options.cwd ?? launch.scratch,
         env: { ...options.env, [NATIVE_CREDENTIAL_VARIABLE]: launch.credential },
         stdio: ['pipe', 'pipe', 'pipe'],
+        detached: true,
       },
     );
     const { stdin, stdout, stderr } = child;
@@ -258,9 +212,18 @@ export function createNativeLauncher(
     stderr.setEncoding('utf8');
     stderr.on('data', (text: string) => launch.onStderr?.(text));
     options.signal.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
-    const terminate = (): void => killProcessTree(child);
+    // The group is registered only while its leader lives: afterwards its id may be another's.
+    const cancelGroupEnd =
+      child.pid === undefined ? undefined : endProcessGroupOnProcessExit(child.pid);
+    // The kill is a SIGKILL of the whole group, sent before this call returns.
+    const terminate = (): void => {
+      void killProcessTree(child, { signal: 'SIGKILL', processGroup: true }).catch(() => undefined);
+    };
     launch.terminate.addEventListener('abort', terminate, { once: true });
-    child.once('exit', () => launch.terminate.removeEventListener('abort', terminate));
+    child.once('exit', () => {
+      cancelGroupEnd?.();
+      launch.terminate.removeEventListener('abort', terminate);
+    });
     return {
       stdin,
       stdout,

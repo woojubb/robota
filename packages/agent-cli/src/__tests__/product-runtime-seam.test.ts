@@ -120,7 +120,7 @@ function runtimeFixtureOptions(overrides: IProbeOverrides = {}) {
     host: testHost,
     product,
     cwd: SEAM_CWD,
-    provider: createScriptedProvider([{ text: 'ok' }]).provider,
+    providerOptions: { provider: createScriptedProvider([{ text: 'ok' }]).provider },
     selectedCommandModules: selectProductCommandModules(product, fixedCommandModules, {}),
     ...(overrides.permissionMode !== undefined ? { permissionMode: overrides.permissionMode } : {}),
   });

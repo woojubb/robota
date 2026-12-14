@@ -1,12 +1,13 @@
 /**
- * A print run hands a managed provider, the journal it records in and the helper for its side requests
- * to the headless channel. Without them the channel receives neither key, so a model-step run is unchanged.
+ * A print run hands the provider and its execution (the journal it records in, the helper for its
+ * side requests) to the headless channel as the one value `composeManagedRun` made, by reference.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { PRODUCT_MODEL_ALIASES } from '../../product/model-aliases.js';
 import { runPrintMode } from '../print-mode.js';
 
 const seen = vi.hoisted(() => vi.fn());
@@ -33,7 +34,7 @@ class ExitSentinel extends Error {}
 const testHost = createTestFrameworkHost();
 const UNSET_AFTER_COMMAND_ADAPTERS = 22;
 
-async function runWith(provider: unknown, managedRun?: Record<string, unknown>): Promise<void> {
+async function runWith(providerOptions: unknown): Promise<void> {
   vi.spyOn(process, 'exit').mockImplementation(() => {
     throw new ExitSentinel('exit');
   });
@@ -44,7 +45,7 @@ async function runWith(provider: unknown, managedRun?: Record<string, unknown>):
       testHost,
       '/work',
       { positional: ['hello'], outputFormat: 'text' },
-      provider,
+      providerOptions,
       {},
       [],
       {},
@@ -53,7 +54,6 @@ async function runWith(provider: unknown, managedRun?: Record<string, unknown>):
       [],
       {},
       ...Array.from({ length: UNSET_AFTER_COMMAND_ADAPTERS }, () => undefined),
-      managedRun,
     ),
   ).rejects.toBeInstanceOf(ExitSentinel);
 }
@@ -64,31 +64,36 @@ describe('print mode with a managed provider', () => {
     vi.restoreAllMocks();
   });
 
-  it('gives the channel the managed provider, its journal and its helper', async () => {
+  it('gives the channel the managed provider and its execution, the same objects the composition made', async () => {
     const provider = { name: 'managed' };
-    const executionJournals = { name: 'journals' };
-    const helperProvider = { name: 'helper' };
-
-    await runWith(provider, {
-      executionJournals,
-      helperProvider,
+    const execution = {
+      journals: { name: 'journals' },
+      helperProvider: { name: 'helper' },
       providerOwnership: 'borrowed',
-    });
+    };
 
-    expect(seen.mock.calls[0]?.[0]).toMatchObject({
-      provider,
-      executionJournals,
-      helperProvider,
-      providerOwnership: 'borrowed',
-    });
-  });
-
-  it('passes neither key when no journal and no helper were composed', async () => {
-    await runWith({ name: 'managed' }, {});
+    await runWith({ provider, execution });
 
     const options = seen.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(options['provider']).toBe(provider);
+    expect(options['execution']).toBe(execution);
+  });
+
+  it('passes no execution when the composition made none, and none of the old per-layer keys', async () => {
+    await runWith({ provider: { name: 'model-step' } });
+
+    const options = seen.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect('execution' in options).toBe(false);
     expect('executionJournals' in options).toBe(false);
     expect('helperProvider' in options).toBe(false);
     expect('providerOwnership' in options).toBe(false);
+  });
+
+  it('teaches the channel the product model aliases, and states the effort the result reports', async () => {
+    await runWith({ provider: { name: 'model-step' } });
+
+    const options = seen.mock.calls[0]?.[0] as Record<string, unknown>;
+    expect(options['modelAliases']).toBe(PRODUCT_MODEL_ALIASES);
+    expect(options['reportEffort']).toBe(true);
   });
 });

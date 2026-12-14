@@ -11,6 +11,7 @@ import type {
 import { composeCliAdvisor } from '../advisor-composition.js';
 import { applyModelFallbackChain } from '../model-fallback-startup.js';
 import { buildPooledSessionOptions, buildServeSessionOptions } from '../../modes/serve-mode.js';
+import { directSideCall } from '../../__tests__/helpers/direct-side-call.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { createLiveContentSecretsGetter } from '../../telemetry/live-content-secrets.js';
 import { prepareLiveContentRedactor } from '../../telemetry/live-content-redaction.js';
@@ -45,6 +46,7 @@ function fixture() {
     return {
       name: 'openrouter',
       version: 'fixture',
+      modelLimits: () => ({ contextWindow: 200_000 }),
       supportsTools: () => false,
       validateConfig: () => true,
       generateResponse: async () => ({ content: 'unused' }),
@@ -81,6 +83,7 @@ describe('CLI consumers of stored provider references', () => {
   it('carries the host resolver into served and recreated sessions', () => {
     const f = fixture();
     const options = buildServeSessionOptions({
+      provider: {} as never,
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -122,6 +125,7 @@ describe('CLI consumers of stored provider references', () => {
       mainDestination: 'openrouter@openrouter.ai',
       sessionId: 'fixture-session',
       turnId: 'fixture-turn',
+      sideCall: directSideCall,
     });
     expect(answer.outcome).toBe('answered');
     expect(answer.text).toContain('STORED_CONSUMER_OK');

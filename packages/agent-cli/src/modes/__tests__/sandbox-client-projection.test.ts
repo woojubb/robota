@@ -27,7 +27,7 @@ function makeArgs(): never {
 
 describe('the serve projection carries the sandbox client', () => {
   it('forwards a supplied sandbox into the session options', () => {
-    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: makeArgs(),
       preset: {},
@@ -38,7 +38,7 @@ describe('the serve projection carries the sandbox client', () => {
   });
 
   it('carries none when none was supplied', () => {
-    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: makeArgs(),
       preset: {},

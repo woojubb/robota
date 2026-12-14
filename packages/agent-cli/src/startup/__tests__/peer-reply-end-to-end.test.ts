@@ -57,7 +57,7 @@ async function liveSession(sessionId: string, turns: readonly TScriptedTurn[]) {
   const adapters: ICommandHostAdapters = {
     localPeers: { list: () => [], ownSessionId: () => sessionId },
   };
-  const session = new InteractiveSession({
+  const session = new InteractiveSession({ model: 'test-model',
     host: testHost,
     cwd: workspace,
     provider: scripted.provider,

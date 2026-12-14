@@ -275,6 +275,7 @@ async function run(): Promise<void> {
         host: testHost,
         cwd: workspaceDir,
         provider: scripted.provider,
+        model: 'scripted-model',
         bare: true,
         permissionMode: 'bypassPermissions',
         additionalTools: [discoveredTool],

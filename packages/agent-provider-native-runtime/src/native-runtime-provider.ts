@@ -1,10 +1,10 @@
-import { sha256Hex } from '@robota-sdk/agent-core';
 import type {
-  IManagedConnectionBinding,
   IManagedRunProvider,
   IManagedTurnHost,
   IManagedTurnInput,
-  TManagedTurnResult,
+  TManagedContinuation,
+  TManagedPreparation,
+  TManagedTurnOutcome,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
@@ -18,13 +18,13 @@ import {
 } from './native-process.js';
 import { loadNativeRuntime, type INativeRuntime, type IRefusalHints } from './native-root.js';
 import {
+  decodeRestartPosition,
   prepareNativeTranscript,
-  type INativeRestartInput,
   type INativeRestartPosition,
-  type INativeRestartStorage,
+  type TNativeRestartStorage,
 } from './native-restart.js';
 import { refusal } from './refusal.js';
-import { createToolNameMapping } from './tool-name-mapping.js';
+import { createToolNameMapping, type IToolNameMapping } from './tool-name-mapping.js';
 
 import type { INativeSpawnOptions, INativeSpawnedProcess } from './native-sdk.js';
 
@@ -56,9 +56,12 @@ export interface INativeRuntimeProviderOptions {
   readonly network?: TNativeNetwork;
   /** The directory each native process gets its own scratch directory under. */
   readonly scratchRoot?: string;
-  readonly restartStorage?: INativeRestartStorage;
+  /** How many conversations may hold a native process at once; a further one is refused, nobody is evicted. */
+  readonly maxLiveConnections: number;
+  /** The private directory of one connection. Absent: continuation is live only, never restartable. */
+  readonly restartStorage?: TNativeRestartStorage;
   /** The entry's words appended to the refusals for a missing or uninstalled root. */
-  readonly refusalHints?: IRefusalHints;
+  readonly hints?: IRefusalHints;
   /** The stable host reference, as distinct from the resolved credential. */
   readonly credentialReference?: readonly string[];
   /** Native diagnostics; never forwarded anywhere by this provider. */
@@ -72,75 +75,49 @@ const DEFAULT_DEPENDENCIES: INativeRuntimeDependencies = {
 
 const DEFAULT_INTERRUPT_GRACE_MS = 10_000;
 const DEFAULT_LATE_INTERRUPT_GRACE_MS = 20_000;
+/** What a cancelled turn may take beyond both stop graces: the host settling the calls it held. */
+const SETTLE_MARGIN_MS = 5_000;
 
-/** At most this many native processes stay alive; another conversation evicts the least recently used idle one. */
-const MAX_LIVE_CONNECTIONS = 4;
+/** What a turn that starts a process, or restarts one, shares before it runs. */
+interface ILaunchPlan {
+  readonly system: string;
+  readonly prompt: string;
+  readonly index: number;
+  readonly mapping: IToolNameMapping;
+  readonly runtime: INativeRuntime;
+  readonly position?: INativeRestartPosition;
+}
 
 /**
  * The first turn of a conversation reduced to what the native runtime receives: the host's system
- * prompt and the one user message. Anything else is earlier conversation, which a new native
- * process cannot rebuild faithfully, so it is refused before a process starts.
+ * prompt and the prompt. Anything else is earlier conversation, which a new native process cannot
+ * rebuild faithfully, so it is refused before a process starts.
  */
 function freshTurn(
   provider: string,
-  messages: readonly TUniversalMessage[],
-): { system: string; prompt: string; index: number } {
-  const last = messages.at(-1);
-  if (last === undefined || last.role !== 'user')
-    throw refusal(provider, 'a managed turn must end with the user message');
-  const earlier = messages.slice(0, -1);
-  if (earlier.some((message) => message.role !== 'system'))
+  history: readonly TUniversalMessage[],
+): { system: string; index: number } {
+  if (history.some((message) => message.role !== 'system'))
     throw refusal(
       provider,
       'a new native conversation starts from the system prompt and one user message; earlier conversation cannot be rebuilt',
     );
-  if (!sendsTextOnly(messages))
+  if (!sendsTextOnly(history))
     throw refusal(provider, 'the native runtime receives text messages only');
-  return {
-    system: leadingSystem(messages).system,
-    prompt: last.content,
-    index: messages.length - 1,
-  };
+  return { system: leadingSystem(history).system, index: history.length };
 }
 
+/**
+ * The turn that follows a restart: the host has checked the saved conversation against the position,
+ * so what remains is that the native runtime is sent text only and told the system text again.
+ */
 function resumedTurn(
   provider: string,
-  messages: readonly TUniversalMessage[],
-  position: INativeRestartPosition,
-): ReturnType<typeof freshTurn> {
-  const last = messages.at(-1);
-  const prior = messages.at(-2);
-  const interruption = position.interruption;
-  if (
-    last?.role !== 'user' ||
-    prior?.role !== 'assistant' ||
-    prior.state !== (interruption === undefined ? 'complete' : 'interrupted')
-  )
-    throw refusal(
-      provider,
-      'the native restart needs the acknowledged final assistant and a new prompt',
-    );
-  if (interruption !== undefined) {
-    const priorPrompt = messages.at(-3);
-    if (
-      priorPrompt?.role !== 'user' ||
-      prior.id !== interruption.hostMessageId ||
-      typeof prior.content !== 'string' ||
-      sha256Hex(priorPrompt.content) !== interruption.promptDigest ||
-      sha256Hex(prior.content) !== interruption.replyDigest
-    )
-      throw refusal(
-        provider,
-        'the saved interrupted reply differs from the native restart position',
-      );
-  }
-  if (!sendsTextOnly(messages))
+  history: readonly TUniversalMessage[],
+): { system: string; index: number } {
+  if (!sendsTextOnly(history))
     throw refusal(provider, 'the native runtime receives text messages only');
-  return {
-    system: leadingSystem(messages).system,
-    prompt: last.content,
-    index: messages.length - 1,
-  };
+  return { system: leadingSystem(history).system, index: history.length };
 }
 
 /**
@@ -152,22 +129,17 @@ function resumedTurn(
  */
 export class NativeRuntimeProvider implements IManagedRunProvider {
   readonly kind = 'managed-run' as const;
-  readonly continuation = 'live-process' as const;
+  readonly continuation: TManagedContinuation;
   readonly name: string;
   readonly version = `${PINNED_NATIVE_RUNTIME.sdkVersion}+${PINNED_NATIVE_RUNTIME.executableVersion}`;
   /** The native process serves only managed turns; helper requests go to a separate provider. */
-  readonly isolatesHelperRequests = true as const;
+  readonly isolatesHelperRequests = true;
+  readonly stopWithinMs: number;
   readonly #options: INativeRuntimeProviderOptions;
   readonly #network: TNativeNetwork;
   readonly #destination: URL | undefined;
   readonly #dependencies: INativeRuntimeDependencies;
   readonly #connections = new Map<string, NativeConnection>();
-  #clock = 0;
-  /** While any native process is alive, the host process's exit kills it: nothing outlives the host. */
-  readonly #onExit = (): void => {
-    for (const connection of [...this.#connections.values()])
-      connection.close('the host process exited');
-  };
 
   constructor(
     options: INativeRuntimeProviderOptions,
@@ -178,6 +150,21 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     this.#dependencies = { ...DEFAULT_DEPENDENCIES, ...dependencies };
     this.#network = options.network ?? 'model-service';
     this.#destination = checkedDestination(options.name, options.baseURL, this.#network);
+    this.stopWithinMs =
+      (this.#dependencies.interruptGraceMs ?? DEFAULT_INTERRUPT_GRACE_MS) +
+      (this.#dependencies.lateInterruptGraceMs ?? DEFAULT_LATE_INTERRUPT_GRACE_MS) +
+      SETTLE_MARGIN_MS;
+    const release = (connectionId: string): void => this.#release(connectionId);
+    this.continuation =
+      options.restartStorage !== undefined && options.credentialReference !== undefined
+        ? {
+            mode: 'restartable',
+            release,
+            position: (committed) =>
+              this.#connections.get(committed.connectionId)?.capturePosition(committed),
+            sealed: (committed) => this.#connections.get(committed.connectionId)?.sealed(committed),
+          }
+        : { mode: 'live', release };
   }
 
   validateConfig(): boolean {
@@ -190,121 +177,143 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     );
   }
 
-  get restartFromCheckpoint(): true | undefined {
-    if (this.#options.restartStorage && this.#options.credentialReference) return true;
-    return undefined;
-  }
-
-  captureRestartPosition(binding: IManagedConnectionBinding): INativeRestartPosition | undefined {
-    return this.#connections.get(binding.connectionId)?.captureRestartPosition(binding);
-  }
-
-  async run(input: INativeRestartInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
-    const { binding, restartPosition } = input;
-    if (restartPosition !== undefined) {
-      if (
-        this.restartFromCheckpoint !== true ||
-        input.checkpointNativeRestart !== true ||
-        binding.revision === 0 ||
-        this.#connections.has(binding.connectionId)
-      )
-        throw refusal(this.name, 'the host cannot attach this native restart position');
-      return this.#begin(input, host);
-    }
-    if (binding.revision > 0) return this.#continue(input, host);
+  /**
+   * Decide everything a turn can be refused for before the native process receives any input, and
+   * change nothing: nothing starts, nothing is written, no connection is touched. An ended
+   * connection is answered, not thrown, so the host can offer the restart path.
+   */
+  async prepare(input: IManagedTurnInput, signal: AbortSignal): Promise<TManagedPreparation> {
+    signal.throwIfAborted();
+    const { binding, restart } = input;
+    if (restart !== undefined) return this.#prepareRestart(input, restart, signal);
+    if (binding.revision > 0) return this.#prepareContinuation(input);
     if (binding.actionFrontier.length > 0 || binding.frameIds.length > 0)
       throw refusal(this.name, 'a first turn cannot carry committed frames or actions');
-    return this.#begin(input, host);
+    return this.#prepareFirst(input, signal);
   }
 
-  async #continue(input: IManagedTurnInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
+  #prepareContinuation(input: IManagedTurnInput): TManagedPreparation {
     const { binding } = input;
     const connection = this.#connections.get(binding.connectionId);
     if (connection === undefined || connection.closed)
-      throw refusal(
-        this.name,
-        'the native connection for this conversation has ended; start a new conversation',
-      );
+      return { kind: 'refused', reason: 'connection-ended' };
     // The running turn owns the connection; a second caller is turned away without touching it.
     if (connection.active)
       throw refusal(this.name, 'a turn is already running on this native connection');
-    let prompt: ReturnType<NativeConnection['continuationPrompt']>;
-    try {
-      prompt = connection.continuationPrompt(input);
-      host.signal.throwIfAborted();
-    } catch (error) {
-      // The session cannot continue this connection after a refused or aborted turn either.
-      connection.close('the continuation was refused');
-      throw error;
-    }
-    if (prompt.kind === 'tools-changed')
-      throw refusal(
-        this.name,
-        'the offered tools differ from the ones the native connection started with; restore the original tools to continue',
-      );
-    connection.lastUsed = ++this.#clock;
-    return connection.runTurn(host, prompt, binding);
+    const index = connection.checkContinuation(input);
+    return {
+      kind: 'ready',
+      turn: {
+        run: async (host) => {
+          host.signal.throwIfAborted();
+          return connection.runTurn(host, { index, content: input.prompt }, binding);
+        },
+      },
+    };
   }
 
-  async #begin(input: INativeRestartInput, host: IManagedTurnHost): Promise<TManagedTurnResult> {
+  async #prepareFirst(input: IManagedTurnInput, signal: AbortSignal): Promise<TManagedPreparation> {
+    const turn = freshTurn(this.name, input.history);
+    return this.#readyToStart(input, signal, { ...turn, prompt: input.prompt });
+  }
+
+  async #prepareRestart(
+    input: IManagedTurnInput,
+    restart: NonNullable<IManagedTurnInput['restart']>,
+    signal: AbortSignal,
+  ): Promise<TManagedPreparation> {
+    const { binding } = input;
+    if (
+      this.continuation.mode !== 'restartable' ||
+      binding.revision === 0 ||
+      this.#connections.has(binding.connectionId)
+    )
+      throw refusal(this.name, 'the host cannot attach this native restart position');
+    const position = decodeRestartPosition(this.name, restart);
+    const turn = resumedTurn(this.name, input.history);
+    return this.#readyToStart(input, signal, { ...turn, prompt: input.prompt }, position);
+  }
+
+  /** The checks a turn that starts a process shares, then the turn that starts it. */
+  async #readyToStart(
+    input: IManagedTurnInput,
+    signal: AbortSignal,
+    turn: { system: string; prompt: string; index: number },
+    position?: INativeRestartPosition,
+  ): Promise<TManagedPreparation> {
     const provider = this.name;
     const { binding } = input;
-    // A fresh turn means the host holds no earlier conversation: whatever this session had is over.
-    for (const connection of [...this.#connections.values()])
-      if (connection.sessionId === binding.sessionId && !connection.active)
-        connection.close('the session started a new conversation');
-    const turnInput =
-      input.restartPosition === undefined
-        ? freshTurn(provider, input.messages)
-        : resumedTurn(provider, input.messages, input.restartPosition);
     const credential = this.#options.credential;
     if (credential === undefined || credential.length === 0)
       throw refusal(provider, 'no credential is configured');
-    const destination = this.#destination;
     const mapping = createToolNameMapping(provider, input.tools);
-    host.signal.throwIfAborted();
+    this.#assertRoom(binding.connectionId);
     const runtime = await this.#dependencies.loadRuntime(
       provider,
       this.#options.nativeRoot,
-      this.#options.refusalHints,
+      this.#options.hints,
     );
-    host.signal.throwIfAborted();
-    this.#makeRoom();
-    const storage = this.#options.restartStorage;
-    const transcript =
-      input.checkpointNativeRestart === true &&
-      storage !== undefined &&
-      this.restartFromCheckpoint === true
-        ? prepareNativeTranscript({
-            provider,
-            storage,
-            binding,
-            route: [
-              provider,
-              this.version,
-              runtime.root,
-              input.model,
-              destination?.href ?? null,
-              this.#options.credentialReference,
-            ],
-            position: input.restartPosition,
-          })
-        : undefined;
+    signal.throwIfAborted();
+    // The same checks stand again when the turn runs: another conversation may have taken the room.
+    this.#assertRoom(binding.connectionId);
+    // A restart is verified against its private transcript now, so a turn the transcript cannot
+    // carry is refused before the host commits the prompt.
+    if (position !== undefined) this.#transcript(input, runtime, position);
+    const plan: ILaunchPlan = { ...turn, mapping, runtime, ...(position && { position }) };
+    return {
+      kind: 'ready',
+      turn: { run: (host) => this.#start(input, plan, credential, host) },
+    };
+  }
 
+  /** The route a private transcript is bound to: nothing else may resume it. */
+  #transcript(
+    input: IManagedTurnInput,
+    runtime: INativeRuntime,
+    position?: INativeRestartPosition,
+  ) {
+    const storage = this.#options.restartStorage;
+    if (storage === undefined || this.continuation.mode !== 'restartable') return undefined;
+    return prepareNativeTranscript({
+      provider: this.name,
+      storage,
+      binding: input.binding,
+      route: [
+        this.name,
+        this.version,
+        runtime.root,
+        input.model,
+        this.#destination?.href ?? null,
+        this.#options.credentialReference,
+      ],
+      ...(position === undefined ? {} : { position }),
+    });
+  }
+
+  async #start(
+    input: IManagedTurnInput,
+    plan: ILaunchPlan,
+    credential: string,
+    host: IManagedTurnHost,
+  ): Promise<TManagedTurnOutcome> {
+    const { binding } = input;
+    host.signal.throwIfAborted();
+    this.#assertRoom(binding.connectionId);
+    const transcript = this.#transcript(input, plan.runtime, plan.position);
     const connection = NativeConnection.start({
-      provider,
+      provider: this.name,
       id: binding.connectionId,
       sessionId: binding.sessionId,
       model: input.model,
-      system: turnInput.system,
+      system: plan.system,
       tools: structuredClone([...input.tools]),
-      mapping,
+      mapping: plan.mapping,
       version: this.version,
-      runtime,
+      runtime: plan.runtime,
       createLauncher: this.#dependencies.createLauncher,
       credential,
       network: this.#network,
-      destination,
+      destination: this.#destination,
       scratchRoot: this.#options.scratchRoot,
       ...(transcript === undefined ? {} : { transcript }),
       interruptGraceMs: this.#dependencies.interruptGraceMs ?? DEFAULT_INTERRUPT_GRACE_MS,
@@ -314,35 +323,27 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
       onClose: () => {
         if (this.#connections.get(binding.connectionId) === connection)
           this.#connections.delete(binding.connectionId);
-        if (this.#connections.size === 0) process.removeListener('exit', this.#onExit);
       },
     });
-    connection.lastUsed = ++this.#clock;
-    if (this.#connections.size === 0) process.on('exit', this.#onExit);
     this.#connections.set(binding.connectionId, connection);
-    return connection.runTurn(host, { index: turnInput.index, content: turnInput.prompt }, binding);
+    return connection.runTurn(host, { index: plan.index, content: plan.prompt }, binding);
   }
 
-  /** Keep the number of live processes bounded: the least recently used idle one makes room. */
-  #makeRoom(): void {
-    while (this.#connections.size >= MAX_LIVE_CONNECTIONS) {
-      let oldest: NativeConnection | undefined;
-      for (const connection of this.#connections.values())
-        if (!connection.active && (oldest === undefined || connection.lastUsed < oldest.lastUsed))
-          oldest = connection;
-      if (oldest === undefined)
-        throw refusal(this.name, 'too many native conversations are running at once');
-      oldest.close('the native connection was evicted for a newer conversation');
-    }
+  /** A conversation that would exceed the limit is refused; no other one is closed to make room. */
+  #assertRoom(connectionId: string): void {
+    if (this.#connections.has(connectionId))
+      throw refusal(this.name, 'a native connection already exists for this conversation');
+    if (this.#connections.size >= this.#options.maxLiveConnections)
+      throw refusal(this.name, 'too many native conversations are running at once');
+  }
+
+  #release(connectionId: string): void {
+    this.#connections.get(connectionId)?.close('the host released the native connection');
   }
 
   /** Stop every native process this provider still runs. */
   async close(): Promise<void> {
     for (const connection of [...this.#connections.values()])
       connection.close('the provider was closed');
-  }
-
-  async dispose(): Promise<void> {
-    await this.close();
   }
 }

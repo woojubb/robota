@@ -223,7 +223,6 @@ describe('MCP servers the user must act on, as the model learns of them', () => 
       agentName: 'test-product',
       activePresetId: 'default',
       persona: undefined,
-      effortResolution: undefined,
     };
     expect(withAppendedSystemPrompt(surface, undefined)).toBe(surface);
     expect(withAppendedSystemPrompt(surface, 'notice').cliAppendSystemPrompt).toBe('notice');

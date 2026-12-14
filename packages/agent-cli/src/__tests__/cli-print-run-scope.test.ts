@@ -9,6 +9,8 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
+
 import { startCli } from '../cli.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 
@@ -49,22 +51,13 @@ describe('a print run exit', () => {
       }),
     );
     const main: IManagedRunProvider = {
-      kind: 'managed-run',
-      name: 'scope-main',
-      version: 'test',
-      validateConfig: () => true,
-      run: async () => ({
-        id: 'final',
-        role: 'assistant' as const,
-        content: 'done',
-        timestamp: new Date(),
-        state: 'complete' as const,
-      }),
+      ...createScriptedManagedProvider([{ reply: 'done' }], { name: 'scope-main' }).provider,
       close: async () => void closed.push('provider'),
     };
     const definitions: IProviderDefinition[] = [
       {
         type: 'scope-main',
+        executionKind: 'managed-run',
         defaults: { model: 'main-model' },
         requiresApiKey: false,
         createProvider: () => main as unknown as IAIProvider,

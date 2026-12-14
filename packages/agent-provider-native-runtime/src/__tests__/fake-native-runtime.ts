@@ -11,6 +11,7 @@ import type {
   IManagedToolReceipt,
   IManagedTurnHost,
   IManagedTurnInput,
+  IToolCall,
   TManagedToolBatch,
   TManagedTurnEvent,
 } from '@robota-sdk/agent-core';
@@ -89,6 +90,10 @@ export interface IFakeTurn {
   };
   /** Present: the turn is cancelled by the host and ends as the executable ends an interrupted turn. */
   readonly stop?: IFakeStop;
+  /** Present: the final answer is also reported as the assistant row the private transcript holds. */
+  readonly reportAssistant?: { readonly uuid: string };
+  /** Stream the final answer in this many deltas, this many milliseconds apart. */
+  readonly finalPacing?: { readonly chunks: number; readonly everyMs: number };
 }
 
 export interface IFakeScript extends IFakeTurn {
@@ -130,6 +135,8 @@ export interface IFakeRun {
   readonly userMessages: string[];
   readonly permissions: { id: string; decision: Promise<PermissionResult> }[];
   readonly toolResults: { id: string; isError: boolean; text: string }[];
+  /** Every content block the process received for each delivered call, in order. */
+  readonly toolContents: { id: string; content: readonly unknown[] }[];
 }
 
 const message = (value: unknown): SDKMessage => value as SDKMessage;
@@ -167,6 +174,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
   const userMessages: string[] = [];
   const permissions: IFakeRun['permissions'] = [];
   const toolResults: IFakeRun['toolResults'] = [];
+  const toolContents: IFakeRun['toolContents'] = [];
   const interruptions = { calls: 0, waiters: [] as (() => void)[] };
   let currentStop: IFakeStop | undefined;
   const interruptedSince = (since: number): Promise<void> =>
@@ -352,6 +360,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
               isError: result.isError === true,
               text: result.content[0]?.text ?? '',
             });
+            toolContents.push({ id: call.id, content: result.content });
             delivered.push({ type: 'tool_result', tool_use_id: call.id });
           }
           yield message({
@@ -387,11 +396,20 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
               },
             },
             { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-            {
-              type: 'content_block_delta',
-              index: 0,
-              delta: { type: 'text_delta', text: turn.final },
-            },
+            ...(turn.finalPacing === undefined
+              ? [
+                  {
+                    type: 'content_block_delta',
+                    index: 0,
+                    delta: { type: 'text_delta', text: turn.final },
+                  },
+                ]
+              : Array.from({ length: turn.finalPacing.chunks }, (_, chunk) => ({
+                  type: 'content_block_delta',
+                  index: 0,
+                  delta: { type: 'text_delta', text: chunk === 0 ? turn.final : '' },
+                  paceMs: turn.finalPacing!.everyMs,
+                }))),
             { type: 'content_block_stop', index: 0 },
             {
               type: 'message_delta',
@@ -400,8 +418,23 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
             },
             { type: 'message_stop' },
           ];
-          for (const event of finalEvents)
+          for (const { paceMs, ...event } of finalEvents as (Record<string, unknown> & {
+            paceMs?: number;
+          })[]) {
+            if (paceMs !== undefined) await new Promise((resolve) => setTimeout(resolve, paceMs));
             yield message({ type: 'stream_event', parent_tool_use_id: null, event });
+          }
+          if (turn.reportAssistant !== undefined)
+            yield message({
+              type: 'assistant',
+              parent_tool_use_id: null,
+              uuid: turn.reportAssistant.uuid,
+              session_id: sessionId,
+              message: {
+                id: `msg_${messageNumber}`,
+                content: [{ type: 'text', text: turn.final }],
+              },
+            });
           // The executable reports success here whatever happened to the host.
           yield message({
             type: 'result',
@@ -459,6 +492,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
     userMessages,
     permissions,
     toolResults,
+    toolContents,
   };
 }
 
@@ -477,6 +511,8 @@ export function fakeHost(
   options: {
     fail?: Error;
     omitReceiptFor?: string;
+    /** What the host committed for a call; by default the plain text of its arguments. */
+    observation?: (call: IToolCall) => IManagedToolReceipt['observation'];
     /**
      * Hold every frame until the host is aborted, then settle it after `settleAfterMs`: the way a
      * cancelled host call ends (`reject`) or completes anyway (`resolve`).
@@ -518,7 +554,10 @@ export function fakeHost(
           .map((call) => ({
             toolCallId: call.id,
             actionId: `action_${call.id}`,
-            result: { success: true, result: `done:${call.function.arguments}` },
+            observation: options.observation?.(call) ?? {
+              content: `done:${call.function.arguments}`,
+              isError: false,
+            },
           }));
       },
     },
@@ -531,12 +570,13 @@ export const ACT_TOOL = {
   parameters: { type: 'object' as const, properties: { value: { type: 'number' as const } } },
 };
 
+/** The input of a conversation's first turn: the system text, nothing committed, the prompt. */
 export function turnInput(overrides: Partial<IManagedTurnInput> = {}): IManagedTurnInput {
   return {
-    messages: [
+    history: [
       { id: 's', role: 'system', content: 'Host prompt', timestamp: new Date(), state: 'complete' },
-      { id: 'u', role: 'user', content: 'Do it', timestamp: new Date(), state: 'complete' },
     ],
+    prompt: 'Do it',
     tools: [ACT_TOOL],
     model: 'fake-model',
     binding: {
@@ -547,7 +587,69 @@ export function turnInput(overrides: Partial<IManagedTurnInput> = {}): IManagedT
       actionFrontier: [],
       frameIds: [],
     },
-    options: {},
     ...overrides,
   };
 }
+
+/** A turn the model service refuses with a client error before the executable streams or runs a tool. */
+export function rejectedTurn(
+  options: {
+    status?: 400 | 403 | 422;
+    assistant?: Record<string, unknown>;
+    result?: Record<string, unknown>;
+    frames?: IFakeScript['frames'];
+    beforeFailure?: Record<string, unknown>;
+  } = {},
+): IFakeScript {
+  const failureId = REJECTION_MESSAGE_ID;
+  return {
+    frames: options.frames ?? [],
+    final: '',
+    terminalFailure: ({ sessionId, resultIndex, promptId }) => [
+      ...['queued', 'started'].map((state) => ({
+        type: 'command_lifecycle',
+        state,
+        uuid: '00000000-0000-4000-8000-000000000004',
+        command_uuid: promptId,
+        session_id: sessionId,
+      })),
+      {
+        type: 'system',
+        subtype: 'status',
+        status: 'requesting',
+        uuid: '00000000-0000-4000-8000-000000000005',
+        user_message_uuids: [promptId],
+        session_id: sessionId,
+        ...options.beforeFailure,
+      },
+      {
+        type: 'assistant',
+        session_id: sessionId,
+        uuid: failureId,
+        user_message_uuid: promptId,
+        api_error_status: options.status ?? 400,
+        error: options.status === 403 ? 'authentication_failed' : 'unknown',
+        message: {
+          id: 'synthetic',
+          content: [{ type: 'text', text: 'Backend detail excluded from the host error' }],
+        },
+        ...options.assistant,
+      },
+      {
+        type: 'result',
+        subtype: 'success',
+        is_error: true,
+        session_id: sessionId,
+        uuid: '00000000-0000-4000-8000-000000000003',
+        user_message_uuid: promptId,
+        result_index: resultIndex,
+        terminal_reason: 'api_error',
+        api_error_status: options.status ?? 400,
+        ...options.result,
+      },
+    ],
+  };
+}
+
+/** The identity of the native row that holds a rejected turn's error. */
+export const REJECTION_MESSAGE_ID = '00000000-0000-4000-8000-000000000002';

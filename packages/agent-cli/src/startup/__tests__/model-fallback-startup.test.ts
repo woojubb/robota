@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { FallbackProvider } from '@robota-sdk/agent-framework';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -73,19 +74,9 @@ describe('--fallback-model', () => {
 });
 
 describe('applyModelFallbackChain', () => {
-  const managed = {
-    kind: 'managed-run',
+  const managed: IManagedRunProvider = createScriptedManagedProvider([{ reply: 'done' }], {
     name: 'managed',
-    version: 'test',
-    validateConfig: () => true,
-    run: async () => ({
-      id: 'final',
-      role: 'assistant',
-      content: 'done',
-      state: 'complete',
-      timestamp: new Date(),
-    }),
-  } satisfies IManagedRunProvider;
+  }).provider;
   const applyTo = (document: Record<string, unknown>, fallbackFlag?: string[]) =>
     applyModelFallbackChain({
       provider: managed,
@@ -102,7 +93,7 @@ describe('applyModelFallbackChain', () => {
 
   it('refuses a chain for a managed provider instead of dropping it', () => {
     expect(() => applyTo({ ...PROFILES, fallbackModel: ['openai'] })).toThrow(
-      /managed: a model fallback chain cannot move its turns/,
+      /a model fallback chain .* needs modelRequests, which provider managed does not offer/,
     );
     expect(() => applyTo(PROFILES, ['openai'])).toThrow(/remove --fallback-model/);
   });

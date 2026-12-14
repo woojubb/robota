@@ -1,5 +1,5 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createInProcessSubagentRunner } from '@robota-sdk/agent-framework';
 import { TRANSPORT_ENVIRONMENT } from '@robota-sdk/agent-executor';
@@ -11,12 +11,15 @@ import {
   productChildProviderEnvironment,
 } from '../subagent-composition.js';
 import {
+  createProductInProcessSubagentRunner,
   nonReproducibleProviderComposition,
   selectProductSubagentRunner,
 } from '../subagent-provider-reproduction.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import type { TSubagentRunnerFactory } from '@robota-sdk/agent-framework';
+import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
+import { PrintTerminal } from '../../print-terminal.js';
 import { workerDefinitions } from '../../__tests__/helpers/worker-definitions.js';
 
 describe('the provider dimension of "can the child reproduce this?"', () => {
@@ -95,7 +98,7 @@ describe('a composition a child cannot rebuild keeps its subagents in-process', 
     // even if the child runner had been constructed and discarded — and constructing it is what
     // reads `providerConfig`, which carries `apiKey`. Zero calls is the property.
     expect(built).toBe(0);
-    expect(runner).toBe(createInProcessSubagentRunner);
+    expect(runner).toBe(createProductInProcessSubagentRunner);
     expect(notices).toHaveLength(1);
     expect(notices[0]).toMatch(/--session-log/);
     // Isolation was given up. Saying so is the difference between a fallback and a silent downgrade.
@@ -117,12 +120,67 @@ describe('a composition a child cannot rebuild keeps its subagents in-process', 
     // driving the CLI through `startCli({ providerDefinitions })` failed — none of which spawn a
     // subagent. Supplying your own providers is the supported way to embed the product, so refusing
     // it was a false positive against working software.
-    expect(runner).toBe(createInProcessSubagentRunner);
+    expect(runner).toBe(createProductInProcessSubagentRunner);
     // And SILENTLY, which is the second half of the same measurement. Four more tests assert an
     // empty stderr for print and JSON runs, where stderr is part of the output contract — and an
     // embedding program cannot act on the warning anyway, since the product exposes no paired worker
     // entry to fix it with. The operator-typed `--session-log` case above is the one that speaks.
     expect(notices).toEqual([]);
+  });
+
+  it('resolves an agent definition short model name on the in-process fallback', async () => {
+    const chat = vi.fn(async () => ({
+      id: 'fallback-child-reply',
+      role: 'assistant' as const,
+      content: 'done',
+      timestamp: new Date(),
+      state: 'complete' as const,
+    }));
+    const provider = { name: 'anthropic', chat, chatStream: chat, supportsTools: () => true };
+    const runner = selectProductSubagentRunner({
+      reproduction: { callerSuppliedDefinitions: true, replayProvider: false },
+      buildChildProcess: () => {
+        throw new Error('the child runner must not be built for an unreproducible composition');
+      },
+      notice: () => {},
+    })({
+      host: createTestFrameworkHost(),
+      model: 'claude-opus-4-6',
+      config: {
+        defaultTrustLevel: 'moderate',
+        provider: { name: 'anthropic', model: 'claude-opus-4-6' },
+        permissions: { allow: [], deny: [] },
+        env: {},
+      },
+      context: { agentsMd: '', projectNotesMd: '' },
+      tools: [],
+      terminal: new PrintTerminal(),
+      provider,
+      customAgentRegistry: () => ({
+        name: 'short-name',
+        description: 'Fixture child',
+        systemPrompt: 'Reply once.',
+        model: 'sonnet',
+      }),
+    } as never);
+
+    const child = runner.start({
+      taskId: 'short-name-child',
+      request: {
+        agentType: 'short-name',
+        prompt: 'Reply once.',
+        parentSessionId: 'parent',
+        depth: 1,
+        cwd: '/tmp/synthetic-workspace',
+      },
+    } as never);
+    await child.result;
+
+    const calls = chat.mock.calls as unknown as ReadonlyArray<
+      readonly [unknown, { model?: string }?]
+    >;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0]?.[1]?.model).toBe('claude-sonnet-4-6');
   });
 
   it('builds the child-process runner for an ordinary run, and says nothing', () => {
@@ -160,7 +218,7 @@ describe('a composition a child cannot rebuild keeps its subagents in-process', 
       },
       notice: () => {},
     });
-    expect(runner).toBe(createInProcessSubagentRunner);
+    expect(runner).toBe(createProductInProcessSubagentRunner);
     expect(built).toBe(0);
   });
 
@@ -184,7 +242,7 @@ describe('a composition a child cannot rebuild keeps its subagents in-process', 
         ...base,
         providerConfig: { name: 'openai', model: 'fixture-model', apiKey: 'synthetic-literal-key' },
       }),
-    ).toBe(createInProcessSubagentRunner);
+    ).toBe(createProductInProcessSubagentRunner);
     expect(
       createProductSubagentRunnerFactory({
         ...base,
@@ -195,7 +253,7 @@ describe('a composition a child cannot rebuild keeps its subagents in-process', 
           apiKeyEnv: 'SYNTHETIC_REF_KEY',
         },
       }),
-    ).toBe(createInProcessSubagentRunner);
+    ).toBe(createProductInProcessSubagentRunner);
   });
 
   it('retains the child-process runner for a referenced selected-file key with matching destination environment', () => {
@@ -223,7 +281,7 @@ describe('a composition a child cannot rebuild keeps its subagents in-process', 
       notice: () => {},
       persistTranscripts: true,
     });
-    expect(runner).not.toBe(createInProcessSubagentRunner);
+    expect(runner).not.toBe(createProductInProcessSubagentRunner);
   });
 
   it('keeps host-stored provider origins in process even before the raw key has been resolved', () => {
@@ -248,7 +306,7 @@ describe('a composition a child cannot rebuild keeps its subagents in-process', 
       notice: () => {},
       persistTranscripts: true,
     });
-    expect(runner).toBe(createInProcessSubagentRunner);
+    expect(runner).toBe(createProductInProcessSubagentRunner);
   });
 
   it('projects only named provider inputs across A/B/A child environments', () => {

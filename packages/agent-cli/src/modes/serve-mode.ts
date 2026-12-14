@@ -51,14 +51,15 @@ import {
   SessionPool,
   buildRuntimeSession,
   createExternalEventGrantHistory,
+  sessionProviderOptions,
   startRuntimeHost,
 } from '@robota-sdk/agent-framework';
 import { startServeHttpHost, type IServeHttpHost } from './serve-http-host.js';
+import { PRODUCT_MODEL_ALIASES } from '../product/model-aliases.js';
 import { productSecureMode } from '../product/session-sealing.js';
 import { ensureWorkspaceRootBroker } from '../startup/workspace-root-broker-composition.js';
 import { secureServeRefusal } from './secure-serve-refusal.js';
 import type { IServeHttpOptions } from '../utils/serve-http-args.js';
-import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import type { IPresetSurfaceOptions } from '../startup/preset-surface-options.js';
 import type {
@@ -78,12 +79,9 @@ import {
 import { realpathSync } from 'node:fs';
 import type {
   IAgentConfig,
-  IAIProvider,
-  TExecutionProvider,
   TProviderDefinition,
   IToolWithEventService,
   TProviderCredentialResolver,
-  TProviderOwnership,
 } from '@robota-sdk/agent-core';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
 import type {
@@ -102,6 +100,7 @@ import type {
   ISkillRootDescriptor,
   IToolCallHandoffPolicy,
   TInteractiveSessionOptions,
+  TSessionProviderOptions,
   TWorkspaceProjectAccess,
   ILivePromptTracePort,
 } from '@robota-sdk/agent-framework';
@@ -116,7 +115,10 @@ import type { IInteractiveSession, ISessionLoopState } from '@robota-sdk/agent-i
  */
 export type IServeModePresetOptions = Partial<IPresetSurfaceOptions>;
 
-export interface IServeModeOptions {
+/** The provider is the framework seam's: a model-step one, or a managed one with the execution it needs. */
+export type IServeModeOptions = IServeModeOptionsBase & TSessionProviderOptions;
+
+export interface IServeModeOptionsBase {
   productRuntime: ICliRuntimeContext;
   /**
    * Present exactly for a secure runtime, which answered its spawner's pair: the identity that
@@ -131,7 +133,6 @@ export interface IServeModeOptions {
   /** Explicit host-owned control root for isolated embedded runtimes and tests. */
   supervisedRoot?: string;
   args: IParsedCliArgs;
-  provider: TExecutionProvider;
   /**
    * Forwarded to the session so `/provider switch` can construct the provider it switches TO.
    *
@@ -143,12 +144,6 @@ export interface IServeModeOptions {
   providerDefinitions?: readonly TProviderDefinition[];
   resolveProviderCredential?: TProviderCredentialResolver;
   providerErrorGuidance?: IProviderErrorGuidance;
-  /** The durable journal a managed turn is recorded in; absent where none may be written. */
-  executionJournals?: IExecutionJournalStore;
-  /** The model-step provider a managed session's side requests go to. */
-  helperProvider?: IAIProvider;
-  /** `'borrowed'` when the caller built the provider for every session and closes it itself. */
-  providerOwnership?: TProviderOwnership;
   promptFileReferenceTag?: string;
   modelCommandToolPrefix?: string;
   subagentHookEnvironmentNames?: TInteractiveSessionOptions['subagentHookEnvironmentNames'];
@@ -264,7 +259,8 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
     host: opts.host,
     cwd: opts.cwd,
     ...(opts.livePromptTrace ? { livePromptTrace: opts.livePromptTrace } : {}),
-    provider: opts.provider,
+    ...sessionProviderOptions(opts),
+    modelAliases: PRODUCT_MODEL_ALIASES,
     // The session reads these when `/provider switch` hot-swaps. Absent, the switch throws
     // "Unknown provider: <name>. Currently supported: " with an EMPTY list — measured, not inferred.
     ...(opts.providerDefinitions ? { providerDefinitions: opts.providerDefinitions } : {}),
@@ -274,9 +270,6 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
     ...(opts.providerErrorGuidance !== undefined
       ? { providerErrorGuidance: opts.providerErrorGuidance }
       : {}),
-    ...(opts.executionJournals !== undefined ? { executionJournals: opts.executionJournals } : {}),
-    ...(opts.helperProvider !== undefined ? { helperProvider: opts.helperProvider } : {}),
-    ...(opts.providerOwnership !== undefined ? { providerOwnership: opts.providerOwnership } : {}),
     ...(opts.promptFileReferenceTag !== undefined
       ? { promptFileReferenceTag: opts.promptFileReferenceTag }
       : {}),

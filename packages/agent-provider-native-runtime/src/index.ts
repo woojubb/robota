@@ -4,22 +4,8 @@
  * an owner-local root outside the repository.
  */
 export {
-  NativeRuntimeProvider,
-  type INativeRuntimeDependencies,
-  type INativeRuntimeProviderOptions,
-} from './native-runtime-provider.js';
-export {
   createNativeRuntimeProviderDefinition,
   NATIVE_RUNTIME_PROVIDER_TYPE,
+  type INativeRuntimeDefinitionOptions,
+  type INativeRuntimeLoopbackFixture,
 } from './provider-definition.js';
-export { PINNED_NATIVE_RUNTIME, type IVerifiedExecutable } from './native-executable.js';
-export {
-  INSTALL_COMMAND,
-  loadNativeRuntime,
-  verifyInstallRoot,
-  type INativeRuntime,
-  type IRefusalHints,
-} from './native-root.js';
-export { NATIVE_CALL_ID_META_KEY } from './host-tool-server.js';
-export { type TNativeNetwork } from './native-process.js';
-export type { INativeQuery, IToolServerModule } from './native-sdk.js';

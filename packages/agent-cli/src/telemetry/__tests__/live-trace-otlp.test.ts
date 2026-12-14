@@ -99,7 +99,7 @@ function batch(): ILivePromptTraceBatch {
       traceId: TRACE_ID, parentSpanId: ROOT_ID, spanId: CHILD_ID,
       startedAt: '2026-09-24T00:00:00.500Z', endedAt: '2026-09-24T00:00:01.500Z',
       outcome: 'success', round: 1, disposition: 'invoked', providerId: 'safe-provider',
-      usageProvenance: 'complete', promptTokens: 2, completionTokens: 3, totalTokens: 5,
+      usage: { provenance: 'complete', promptTokens: 2, completionTokens: 3, totalTokens: 5 },
     } }],
     omittedChildren: { provider: 0, tool: 0, permission: 0 },
   };
@@ -127,7 +127,7 @@ describe('Node live OTLP trace export', () => {
       expect(port).toBeDefined();
       const providerChild = batch().children[0] as unknown as { kind: 'provider'; trace: Record<string, unknown> };
       port!.enqueue({ ...batch(), children: [{ ...providerChild, trace: {
-        ...providerChild.trace, modelId: 'gpt-4o', estimatedCostUsd: 0.000035,
+        ...providerChild.trace, modelId: 'gpt-4o', cost: { status: 'estimated', amountMicroUsd: 35 },
       } }] } as unknown as ILivePromptTraceBatch);
       await port!.shutdown();
       expect(requests).toHaveLength(1);

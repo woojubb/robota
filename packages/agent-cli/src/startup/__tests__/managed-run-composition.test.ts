@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { InteractiveSession } from '@robota-sdk/agent-framework';
+import { InteractiveSession, sessionProviderOptions } from '@robota-sdk/agent-framework';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
@@ -26,13 +26,13 @@ import {
 } from '../managed-run-composition.js';
 
 import { FunctionTool } from '@robota-sdk/agent-core';
+import { createScriptedManagedProvider, managedToolFrame } from '@robota-sdk/agent-core/testing';
 import type {
   IAIProvider,
   IManagedRunProvider,
-  TManagedToolBatch,
   IProviderDefinitionConfig,
 } from '@robota-sdk/agent-core';
-import type { ICommandModule, IModelEffortResolution } from '@robota-sdk/agent-framework';
+import type { ICommandModule } from '@robota-sdk/agent-framework';
 import type { IManagedRunCompositionInput } from '../managed-run-composition.js';
 
 let home: string;
@@ -64,33 +64,10 @@ const providerDefinitions = ['vendor-a', 'vendor-b'].map((type) => ({
 const modelStep = { name: 'main', chat: vi.fn() } as unknown as IAIProvider;
 
 function managedProvider(): IManagedRunProvider {
-  return {
-    kind: 'managed-run',
-    name: 'managed-fixture',
-    version: 'fixture',
-    validateConfig: () => true,
-    run: async (_input, host) => {
-      await host.execute(frame());
-      return {
-        id: 'final',
-        role: 'assistant' as const,
-        content: 'managed answer',
-        timestamp: new Date(),
-        state: 'complete' as const,
-      };
-    },
-  };
-}
-
-function frame(): TManagedToolBatch {
-  return {
-    id: 'frame-1',
-    role: 'assistant',
-    content: '',
-    state: 'complete',
-    timestamp: new Date(),
-    toolCalls: [{ id: 'call-1', type: 'function', function: { name: 'Act', arguments: '{}' } }],
-  } as TManagedToolBatch;
+  return createScriptedManagedProvider(
+    [{ execute: managedToolFrame('frame-1', [['call-1']], 'Act') }, { reply: 'managed answer' }],
+    { name: 'managed-fixture' },
+  ).provider;
 }
 
 const actTool = new FunctionTool(
@@ -116,19 +93,20 @@ function input(overrides: Partial<IManagedRunCompositionInput> = {}): IManagedRu
 describe('the journal a session records managed turns in', () => {
   it('is the product store in the user session directory, and records a managed turn there', async () => {
     const options = input();
-    const { executionJournals } = await composeManagedRun(options);
+    const { providerOptions } = await composeManagedRun(options);
+    const executionJournals = providerOptions.execution?.journals;
     expect(executionJournals).toBeDefined();
 
     const sessions = options.productRuntime.layout.userPaths.sessions;
     const session = new InteractiveSession({
       host: createTestFrameworkHost(),
       cwd: home,
-      provider: options.provider,
+      ...providerOptions,
+      model: 'managed-model',
       bare: true,
       defaultTools: [],
       additionalTools: [actTool],
       permissionMode: 'bypassPermissions',
-      executionJournals,
     });
     const failures: Error[] = [];
     session.on('error', (error: Error) => failures.push(error));
@@ -149,24 +127,40 @@ describe('the journal a session records managed turns in', () => {
 
   it('is handed to a model-step session too, which never writes into it', async () => {
     const options = input({ provider: modelStep });
-    const { executionJournals } = await composeManagedRun(options);
+    const { providerOptions } = await composeManagedRun(options);
 
-    expect(executionJournals).toBeDefined();
+    expect(providerOptions.execution?.journals).toBeDefined();
     expect(existsSync(join(options.productRuntime.layout.userPaths.sessions, 'journals'))).toBe(
       false,
     );
   });
 
   it('marks the provider borrowed on every composition, so no session closes the run shared one', async () => {
-    expect((await composeManagedRun(input())).providerOwnership).toBe('borrowed');
-    expect((await composeManagedRun(input({ noSessionPersistence: true }))).providerOwnership).toBe(
+    expect((await composeManagedRun(input())).providerOptions.execution?.providerOwnership).toBe(
       'borrowed',
     );
+    const unpersisted = input({ provider: modelStep, noSessionPersistence: true });
+    expect(
+      (await composeManagedRun(unpersisted)).providerOptions.execution?.providerOwnership,
+    ).toBe('borrowed');
   });
 
-  it('is absent from a run that persists no session', async () => {
-    const result = await composeManagedRun(input({ noSessionPersistence: true }));
-    expect(result.executionJournals).toBeUndefined();
+  it('is the same provider and execution value every surface takes, never copied field by field', async () => {
+    const { providerOptions } = await composeManagedRun(input());
+    expect(sessionProviderOptions(providerOptions).execution).toBe(providerOptions.execution);
+  });
+
+  it('is absent from a model-step run that persists no session', async () => {
+    const result = await composeManagedRun(
+      input({ provider: modelStep, noSessionPersistence: true }),
+    );
+    expect(result.providerOptions.execution?.journals).toBeUndefined();
+  });
+
+  it('refuses a managed provider in a run that keeps no journal, rather than writing its turns in plain text', async () => {
+    await expect(composeManagedRun(input({ noSessionPersistence: true }))).rejects.toThrow(
+      /runs whole turns itself and records them in a durable journal/,
+    );
   });
 
   it('is never built beside sealed conversations, which the journal has no format for', async () => {
@@ -184,8 +178,8 @@ describe('the helper provider setting', () => {
   const named = { [HELPER_PROVIDER_SETTING_KEY]: 'helper' };
 
   it('names the provider profile a managed session sends its side requests to', async () => {
-    const { helperProvider } = await composeManagedRun(input({ userSettings: named }));
-    expect(helperProvider).toMatchObject({ model: 'helper-model' });
+    const { providerOptions } = await composeManagedRun(input({ userSettings: named }));
+    expect(providerOptions.execution?.helperProvider).toMatchObject({ model: 'helper-model' });
   });
 
   it('is closed with the run scope, and only the helper that was built', async () => {
@@ -213,31 +207,37 @@ describe('the helper provider setting', () => {
   });
 
   it('is never inferred: with no setting a managed session has no helper', async () => {
-    expect((await composeManagedRun(input())).helperProvider).toBeUndefined();
+    expect(
+      (await composeManagedRun(input())).providerOptions.execution?.helperProvider,
+    ).toBeUndefined();
   });
 
   it('is not built for a model-step provider, which sends nothing aside', async () => {
     const result = await composeManagedRun(input({ provider: modelStep, userSettings: named }));
-    expect(result.helperProvider).toBeUndefined();
+    expect(result.providerOptions.execution?.helperProvider).toBeUndefined();
   });
 
   it('is ignored in safe mode, which starts without saved customizations', async () => {
     const result = await composeManagedRun(input({ userSettings: named, safeMode: true }));
-    expect(result.helperProvider).toBeUndefined();
+    expect(result.providerOptions.execution?.helperProvider).toBeUndefined();
   });
 
   it('follows the organization policy and says so instead of starting with it', async () => {
     const result = await composeManagedRun(
       input({ userSettings: named, orgPolicy: { allowedProviders: ['main'] } }),
     );
-    expect(result.helperProvider).toBeUndefined();
+    expect(result.providerOptions.execution?.helperProvider).toBeUndefined();
     expect(result.notice).toMatch(/"helper" is not allowed by your organization policy/);
   });
 
   it('fails the start, naming the setting, when the profile builds a managed provider', async () => {
     const definitions = [
       ...providerDefinitions,
-      { type: 'vendor-c', createProvider: () => managedProvider() },
+      {
+        type: 'vendor-c',
+        executionKind: 'managed-run' as const,
+        createProvider: () => managedProvider(),
+      },
     ];
     writeFileSync(
       settingsPath,
@@ -252,7 +252,7 @@ describe('the helper provider setting', () => {
     await expect(
       composeManagedRun(input({ userSettings: named, providerDefinitions: definitions })),
     ).rejects.toThrow(
-      /Setting "helperProvider" names "helper": helperProvider must be a model-step/,
+      /Setting "helperProvider" names "helper": the helper provider needs modelRequests, which provider managed-fixture does not offer/,
     );
   });
 
@@ -301,21 +301,18 @@ describe('what a managed session offers besides its provider', () => {
     });
   });
 
-  const resolution = (requested: IModelEffortResolution['requested']): IModelEffortResolution => ({
-    requested,
-    effective: requested === 'auto' ? 'high' : requested,
-    source: requested === 'auto' ? 'model-default' : 'flag',
-    disposition: requested === 'auto' ? 'model-default' : 'applied',
-    modelDefault: 'high',
-  });
-
   it('starts a managed session with no effort setting when none was chosen', () => {
-    expect(startupEffortFor(managedProvider(), resolution('auto'))).toBeUndefined();
-    expect(startupEffortFor(modelStep, resolution('auto'))).toEqual(resolution('auto'));
+    expect(startupEffortFor(managedProvider(), 'auto')).toBeUndefined();
+    expect(startupEffortFor(modelStep, 'auto')).toBe('auto');
   });
 
   it('keeps an effort someone chose, for the session to refuse rather than drop', () => {
-    expect(startupEffortFor(managedProvider(), resolution('low'))).toEqual(resolution('low'));
+    expect(startupEffortFor(managedProvider(), 'low')).toBe('low');
+  });
+
+  it('leaves no selection as none for either kind of provider', () => {
+    expect(startupEffortFor(managedProvider(), undefined)).toBeUndefined();
+    expect(startupEffortFor(modelStep, undefined)).toBeUndefined();
   });
 });
 

@@ -8,7 +8,6 @@ import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/bui
 import { createProviderCommandModule } from '@robota-sdk/agent-product/command';
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import {
-  createInProcessSubagentRunner,
   InteractiveSession,
   readProviderSettings,
 } from '@robota-sdk/agent-framework';
@@ -16,6 +15,7 @@ import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 import { createOutboundDelivery, createSessionMessageHandler } from '@robota-sdk/agent-transport';
 import { describe, expect, it, vi } from 'vitest';
 
+import { MODEL_STEP_CAPABILITIES } from '../../__tests__/helpers/execution-capabilities.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { createProductSubagentRunnerFactory } from '../../product/subagent-composition.js';
 import { PrintTerminal } from '../../print-terminal.js';
@@ -184,6 +184,7 @@ async function fixture(
     getModelId: () => model,
     getPermissionMode: () => 'default',
     getModelEffort: () => 'auto',
+    getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES,
     swapProvider: vi.fn((next: IAIProvider, nextModel: string) => {
       provider = next;
       model = nextModel;
@@ -372,7 +373,6 @@ describe('OpenRouter connection through the App session protocol', () => {
             notice: () => {},
             persistTranscripts: true,
           });
-          expect(runnerFactory).toBe(createInProcessSubagentRunner);
           const chat = vi.spyOn(restarted.bootstrap.provider, 'chat').mockResolvedValue({
             id: 'new-connection-child-reply',
             role: 'assistant',
@@ -382,6 +382,7 @@ describe('OpenRouter connection through the App session protocol', () => {
           });
           const runner = runnerFactory({
             host: testHost,
+            model: MODEL,
             config: {
               defaultTrustLevel: 'moderate',
               provider: config,

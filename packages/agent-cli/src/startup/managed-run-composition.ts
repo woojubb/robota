@@ -3,13 +3,14 @@
  * durable journal the run is recorded in, and the model-step provider the host's side requests (naming,
  * permission classification) go to instead. Both are explicit: the journal is the product's own store,
  * and the helper is the provider profile the user named in the `helperProvider` setting, never one
- * inferred from the main provider, the environment or a default.
+ * inferred from the main provider, the environment or a default. The provider and this execution are
+ * one value, the framework's session provider options, which every surface hands on by reference.
  */
 
 import {
   createProviderFromConfig,
   isManagedRunProvider,
-  ManagedHelperProviderError,
+  modelStepProvider,
 } from '@robota-sdk/agent-core';
 import { readProviderSettings } from '@robota-sdk/agent-framework';
 
@@ -23,8 +24,9 @@ import type {
 } from '@robota-sdk/agent-core';
 import type {
   ICommandModule,
-  IModelEffortResolution,
   IOrgPolicy,
+  TEffortSelection,
+  TSessionProviderOptions,
   TSettingsSource,
 } from '@robota-sdk/agent-framework';
 import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
@@ -51,9 +53,15 @@ export interface IManagedRunCompositionInput {
 }
 
 export interface IManagedRunComposition {
-  /** The CLI built the provider for every session of the run and closes it when the run ends. */
-  readonly providerOwnership: 'borrowed';
-  readonly executionJournals?: IExecutionJournalStore;
+  /**
+   * The provider with its execution, for every session of the run. The CLI built the provider and
+   * closes it when the run ends, so the sessions borrow it.
+   */
+  readonly providerOptions: TSessionProviderOptions;
+  readonly notice?: string;
+}
+
+interface IHelperResolution {
   readonly helperProvider?: IAIProvider;
   readonly notice?: string;
 }
@@ -61,7 +69,7 @@ export interface IManagedRunComposition {
 async function resolveHelperProvider(
   input: IManagedRunCompositionInput,
   profile: string,
-): Promise<Pick<IManagedRunComposition, 'helperProvider' | 'notice'>> {
+): Promise<IHelperResolution> {
   const allowed = input.orgPolicy?.allowedProviders;
   if (allowed !== undefined && !allowed.includes(profile)) {
     return {
@@ -78,8 +86,10 @@ async function resolveHelperProvider(
       input.resolveProviderCredential === undefined
         ? settings
         : await input.resolveProviderCredential(settings);
-    const helper = createProviderFromConfig(resolved, input.providerDefinitions);
-    if (isManagedRunProvider(helper)) throw new ManagedHelperProviderError(helper.name);
+    const helper = modelStepProvider(
+      createProviderFromConfig(resolved, input.providerDefinitions),
+      'the helper provider',
+    );
     input.scope.add('Helper provider', () => closeRunProvider(helper));
     return { helperProvider: helper };
   } catch (error) {
@@ -92,10 +102,42 @@ async function resolveHelperProvider(
 }
 
 /**
- * The managed-run session options of one run. The journal goes to every session that keeps its
- * conversation, a model-step one included: it never writes there, but it is what finds an execution a
- * managed run left unfinished and refuses to continue behind it. It is absent where the process seals
- * its conversations and where the run persists none. The helper is built only for a managed provider,
+ * The provider and its execution as the framework seam takes them. A managed provider cannot run
+ * without the journal its turns are recorded in, so a run that keeps none refuses it here, at start,
+ * rather than writing a managed turn in plain text; a model-step provider takes no helper.
+ */
+function sessionProviderOptions(
+  provider: TExecutionProvider,
+  journals: IExecutionJournalStore | undefined,
+  helperProvider: IAIProvider | undefined,
+): TSessionProviderOptions {
+  if (!isManagedRunProvider(provider))
+    return {
+      provider,
+      execution: {
+        providerOwnership: 'borrowed',
+        ...(journals !== undefined ? { journals } : {}),
+      },
+    };
+  if (journals === undefined)
+    throw new Error(
+      `Provider "${provider.name}" runs whole turns itself and records them in a durable journal, which this run keeps none of (it persists no session, or it seals its conversations).`,
+    );
+  return {
+    provider,
+    execution: {
+      journals,
+      providerOwnership: 'borrowed',
+      ...(helperProvider !== undefined ? { helperProvider } : {}),
+    },
+  };
+}
+
+/**
+ * The provider options of one run. The journal goes to every session that keeps its conversation, a
+ * model-step one included: it never writes there, but it is what finds an execution a managed run
+ * left unfinished and refuses to continue behind it. It is absent where the process seals its
+ * conversations and where the run persists none. The helper is built only for a managed provider,
  * the one case its side requests would otherwise have nowhere to go.
  */
 export async function composeManagedRun(
@@ -106,14 +148,17 @@ export async function composeManagedRun(
     !input.noSessionPersistence,
   );
   const profile = input.safeMode ? undefined : input.userSettings[HELPER_PROVIDER_SETTING_KEY];
-  const helper =
+  const helper: IHelperResolution =
     isManagedRunProvider(input.provider) && typeof profile === 'string' && profile.trim() !== ''
       ? await resolveHelperProvider(input, profile.trim())
       : {};
   return {
-    providerOwnership: 'borrowed',
-    ...(executionJournals !== undefined ? { executionJournals } : {}),
-    ...helper,
+    providerOptions: sessionProviderOptions(
+      input.provider,
+      executionJournals,
+      helper.helperProvider,
+    ),
+    ...(helper.notice !== undefined ? { notice: helper.notice } : {}),
   };
 }
 
@@ -158,7 +203,7 @@ export function commandModulesForProvider(
  */
 export function startupEffortFor(
   provider: TExecutionProvider,
-  resolution: IModelEffortResolution,
-): IModelEffortResolution | undefined {
-  return isManagedRunProvider(provider) && resolution.requested === 'auto' ? undefined : resolution;
+  selection: TEffortSelection | undefined,
+): TEffortSelection | undefined {
+  return isManagedRunProvider(provider) && selection === 'auto' ? undefined : selection;
 }

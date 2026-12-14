@@ -17,7 +17,8 @@ const base: ILivePromptTraceBatch = {
 };
 
 /** A recorded estimate a call carries; the projection exports it as given. */
-const RECORDED_COST = 0.00075;
+/** The micro-USD amount the estimated call records; 750 micro-USD is $0.00075. */
+const RECORDED_COST = 750;
 
 const window = {
   instanceId: 'test-instance',
@@ -42,16 +43,18 @@ function permission(decision: string, toolCallId: string): ILivePromptTraceBatch
 function provider(
   providerId: string | undefined, modelId: string | undefined,
   usageProvenance: 'complete' | 'partial' | 'absent' = 'complete',
-  estimatedCostUsd?: number,
+  estimatedMicroUsd?: number,
 ): ILivePromptTraceBatch['children'][number] {
   return { kind: 'provider', trace: {
     traceId: base.root.traceId, parentSpanId: base.root.spanId, spanId: 'abcdef1234567890',
     startedAt: base.root.startedAt, endedAt: base.root.endedAt,
-    outcome: 'success', round: 1, disposition: 'invoked', usageProvenance,
+    outcome: 'success', round: 1, disposition: 'invoked',
+    usage: usageProvenance === 'complete'
+      ? { provenance: 'complete', promptTokens: 100, completionTokens: 50, totalTokens: 150 }
+      : { provenance: usageProvenance },
     ...(providerId ? { providerId } : {}),
     ...(modelId ? { modelId } : {}),
-    ...(estimatedCostUsd !== undefined ? { estimatedCostUsd } : {}),
-    ...(usageProvenance === 'complete' ? { promptTokens: 100, completionTokens: 50, totalTokens: 150 } : {}),
+    ...(estimatedMicroUsd !== undefined ? { cost: { status: 'estimated', amountMicroUsd: estimatedMicroUsd } } : {}),
   } };
 }
 
@@ -194,7 +197,7 @@ describe('metric attribute opt-in — provider/model grouping', () => {
     expect(cost.dataPoints[0]!.attributes).toEqual({
       'agent.provider.id': 'acme', 'agent.model.id': 'gpt-4o', 'agent.cost.provenance': 'price-table-calculated',
     });
-    expect(cost.dataPoints[0]!.value).toBe(RECORDED_COST);
+    expect(cost.dataPoints[0]!.value).toBe(RECORDED_COST / 1_000_000);
   });
 
   it('never repeats an attribute set within one metric and combines session with provider/model', () => {

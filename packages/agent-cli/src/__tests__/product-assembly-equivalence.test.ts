@@ -341,8 +341,13 @@ describe('the assembled test-product runtime matches the pre-change baseline', (
     expect(assembleProductFixture().unknownModuleNames).toEqual([]);
   });
 
-  it('retains the baseline provider surface and appends OpenRouter', () => {
-    const expected = [...BASELINE_PROVIDER_DEFINITION_TYPES, 'openrouter'];
+  it('retains the baseline provider surface and appends the three gateways', () => {
+    const expected = [
+      ...BASELINE_PROVIDER_DEFINITION_TYPES,
+      'openrouter',
+      'groq',
+      'vercel-ai-gateway',
+    ];
     expect(assembleProductFixture().product.providerDefinitions.map((d) => d.type)).toEqual(
       expected,
     );

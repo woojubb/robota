@@ -24,6 +24,7 @@ import { resolveProductShellExecutable } from './shell.js';
 import { createProductWorkerSealing, resolveProductRunnerSealing } from './session-sealing.js';
 import { declareProductProcessMode, enterProductStores } from './process-presence.js';
 
+import { PRODUCT_MODEL_ALIASES } from './model-aliases.js';
 import { childProductEnvironment } from './child-environment.js';
 export { childProductEnvironment } from './child-environment.js';
 import type { ICliRuntimeContext } from './runtime-context.js';
@@ -213,6 +214,7 @@ export function createProductSubagentComposition(
         : tools;
     },
     providerDefinitions,
+    modelAliases: PRODUCT_MODEL_ALIASES,
     // A `/fork` job names a record to resume, and only the product knows where its records
     // live. This rebuilds the SAME composition the parent's `buildCommandSetup` builds for the
     // parent's cwd — not the execution root, which for a worktree-isolated child holds no records of

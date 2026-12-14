@@ -156,7 +156,7 @@ async function runPrint(
     await runPrintMode(
       createTestProductRuntime(), testHost, cwd,
       makeArgs({ positional: [prompt] }),
-      provider,
+      { provider },
       sessionStore,
       [],
       (() => {
@@ -167,7 +167,7 @@ async function runPrint(
       [],
       {} as never,
       sessionResolution,
-      {},
+      { model: 'test-model' },
       {},
       undefined,
       beforeExit,
@@ -372,7 +372,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
       await runPrintMode(
         createTestProductRuntime(), testHost, cwd,
         makeArgs({ positional: ['hello'] }),
-        provider,
+        { provider },
         sessionStore,
         [],
         (() => {
@@ -383,7 +383,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
         [],
         {} as never,
         {},
-        { cliAppendSystemPrompt: 'REMEMBER-THE-PASSPHRASE' },
+        { model: 'test-model', cliAppendSystemPrompt: 'REMEMBER-THE-PASSPHRASE' },
       );
     } catch (error) {
       if (!(error instanceof ExitSentinel)) throw error;
@@ -397,7 +397,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
     // `TInteractiveSessionOptions` is a union, and the injected member has no `appendSystemPrompt`
     // because it takes an already-built session. Serve always builds the standard member, so the
     // read is narrowed here rather than by widening the framework's public surface for a test.
-    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
       cwd,
       args: makeArgs({}),
       preset: { cliAppendSystemPrompt: 'SERVED-ADDITION' },
@@ -407,7 +407,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
 
   it('serve mode forwards the host live trace port to its session', () => {
     const livePromptTrace = { enqueue: vi.fn() };
-    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
       cwd, args: makeArgs({}), preset: {}, livePromptTrace,
     } as never);
     expect(options.livePromptTrace).toBe(livePromptTrace);
@@ -442,7 +442,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
     // ignored under `-p` and `--serve` — the half-applied divergence the item exists to close,
     // reintroduced at two of three shells. The projection test above cannot catch it: it asserts the
     // surfaces ACCEPT the field, which is a compile-time property, not that they READ it.
-    const options = buildServeSessionOptions({ host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
       cwd,
       args: makeArgs({ allowedTools: 'FromFlag', deniedTools: 'FromFlag' }),
       preset: { allowedTools: ['FromPreset'], deniedTools: ['DeniedByPreset'] },
@@ -502,7 +502,7 @@ describe('the core harness reaches the model on every surface', () => {
       await runPrintMode(
         createTestProductRuntime(), testHost, cwd,
         makeArgs({ positional: ['hello'] }),
-        provider,
+        { provider },
         sessionStore,
         [],
         (() => {
@@ -513,12 +513,12 @@ describe('the core harness reaches the model on every surface', () => {
         [],
         {} as never,
         {},
-        surface,
+        { model: 'test-model', ...surface },
       );
     } catch (error) {
       if (!(error instanceof ExitSentinel)) throw error;
     }
-    const served = buildServeSessionOptions({
+    const served = buildServeSessionOptions({ provider: {} as never,
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd,

@@ -274,6 +274,7 @@ describe('-r over a store that seals', () => {
 
     // The session raises the accepted bytes once it has restored from them.
     const session = new InteractiveSession({
+      model: 'test-model',
       host: testHost,
       cwd: CWD,
       sessionStore: w.store,
@@ -308,6 +309,7 @@ describe('-r over a store that seals', () => {
     expect(
       () =>
         new InteractiveSession({
+          model: 'test-model',
           host: testHost,
           cwd: CWD,
           sessionStore: w.store,
@@ -479,6 +481,7 @@ describe('-r <unverified id> --fork-session', () => {
     expect(
       () =>
         new InteractiveSession({
+          model: 'test-model',
           host: testHost,
           cwd: CWD,
           sessionStore: w.store,

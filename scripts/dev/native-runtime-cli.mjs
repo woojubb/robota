@@ -47,15 +47,16 @@ const root = flagRoot ?? process.env[ROOT_ENV];
 // This entry always offers the native runtime, bound to that root, with the fixture and a stderr
 // sink. A missing root is refused when a profile of the native type is built, not here.
 const providerAdditions = {
-  definitions: ({ sessionStorage }) => [
+  definitions: ({ connectionDirectory }) => [
     createNativeRuntimeProviderDefinition({
       nativeRoot: root === undefined || root.trim() === '' ? undefined : root,
-      refusalHints: {
+      maxLiveConnections: 4,
+      hints: {
         missingRoot: `pass ${ROOT_FLAG} <dir> or set ${ROOT_ENV}`,
-        notInstalled: (dir) =>
-          `install it with \`pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root ${dir}\``,
+        install:
+          'install it with `pnpm --filter @robota-sdk/agent-provider-native-runtime install-native-runtime -- --root <dir>`',
       },
-      ...(sessionStorage === undefined ? {} : { restartStorage: sessionStorage }),
+      ...(connectionDirectory === undefined ? {} : { restartStorage: connectionDirectory }),
       ...(loopbackFixture === undefined ? {} : { loopbackFixture }),
       // The owner's own terminal is where a failed native start can be diagnosed.
       onStderr: (text) => process.stderr.write(`native-runtime: ${text}`),
