@@ -1,5 +1,57 @@
 # @robota-sdk/agent-transport
 
+## 4.2.0
+### Minor Changes
+
+- 403330d: A context state can say that no window is known. `IContextWindowState.maxTokens`, `usedPercentage` and `remainingPercentage` become optional and are stated together or not at all; `IUsageSnapshot.contextMaxTokens` and `contextUsedPercentage` likewise, and the wire compaction event's `beforeUsedPercentage` and `afterUsedPercentage` are optional. Readers of these members must handle their absence. The session log codec and the personal-usage decoder accept the share all present or all absent and report anything else. A side request and a source-attributed usage summary no longer record a zero maximum, and `/context`, `/compact`, the terminal status bar and usage summary, and the web status control print the used tokens alone when there is no maximum.
+- 62de6ba: The session status snapshot carries `capabilities`, what the session's provider lets the host do, read from the live provider each time. The member is required: the wire decoder refuses a `session_status` frame without it or with it malformed, so a newer client cannot attach to an older daemon.
+
+### Patch Changes
+
+- 6421668: A cost and a call's usage are each one value in the record contracts. `TUsageCost` (a status of `billed`, `estimated` or `unknown`, the amount in whole micro-USD, and how many parts were left unpriced) replaces `costStatus` and `costUsd` on `IUsageSnapshot` and `IUsageModelShare`, and `costUsd`, `costStatus`, `costExact` and `unpricedTurns` on the per-source report and the personal-usage totals and dimensions. `IProviderCallTraceEntry` carries `usage` (`TUsageCallUsage`) and `cost` in place of `usageProvenance`, the token counts, `billedCostUsd` and `estimatedCostUsd`. A turn's cost is the fold of its calls' costs: the sum of the priced calls with the number left out, no longer withheld when one call is unpriced, and `billed` when every priced call was billed. The analytics reducers read every stored cost and usage through core's readers, so a malformed stored cost is an unknown one in each of them, and they print the status beside the amount. Provider-call spans carry `agent.cost.status` and the billed or estimated amount, the same live and stored, in place of `agent.cost.provenance`. The personal-usage dashboard no longer shows a sub-cent total as zero. Core's `readCallUsage` never upgrades a stored value that says `partial`.
+- Updated dependencies [be9b990]
+- Updated dependencies [403330d]
+- Updated dependencies [31f81c8]
+- Updated dependencies [9bb5735]
+- Updated dependencies [4e30f66]
+- Updated dependencies [2eb6bee]
+- Updated dependencies [8d30918]
+- Updated dependencies [1da535b]
+- Updated dependencies [837e5b1]
+- Updated dependencies [a7c7a06]
+- Updated dependencies [bdf4381]
+- Updated dependencies [763c1d1]
+- Updated dependencies [9ef73d1]
+- Updated dependencies [8c18842]
+- Updated dependencies [d143817]
+- Updated dependencies [0253725]
+- Updated dependencies [262abd6]
+- Updated dependencies [6421668]
+- Updated dependencies [93e2d49]
+- Updated dependencies [2603e05]
+- Updated dependencies [409f7ae]
+- Updated dependencies [f26dadb]
+- Updated dependencies [ae4f3fe]
+- Updated dependencies [74e7c11]
+- Updated dependencies [6171f8e]
+- Updated dependencies [0253725]
+- Updated dependencies [2fb094c]
+- Updated dependencies [f56a304]
+- Updated dependencies [fef4f94]
+- Updated dependencies [9b6be09]
+- Updated dependencies [95e7fa9]
+- Updated dependencies [0f0272c]
+- Updated dependencies [37709a4]
+- Updated dependencies [b116aa0]
+- Updated dependencies [d1b5e3f]
+- Updated dependencies [0021fbf]
+- Updated dependencies [78a49ef]
+- Updated dependencies [073bb9f]
+- Updated dependencies [62de6ba]
+- Updated dependencies [488ecc3]
+  - @robota-sdk/agent-interface@3.4.0
+  - @robota-sdk/agent-core@3.4.0
+
 ## 4.1.0
 ### Minor Changes
 

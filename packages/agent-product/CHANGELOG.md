@@ -1,5 +1,83 @@
 # @robota-sdk/agent-product
 
+## 3.10.0
+### Minor Changes
+
+- 403330d: A context state can say that no window is known. `IContextWindowState.maxTokens`, `usedPercentage` and `remainingPercentage` become optional and are stated together or not at all; `IUsageSnapshot.contextMaxTokens` and `contextUsedPercentage` likewise, and the wire compaction event's `beforeUsedPercentage` and `afterUsedPercentage` are optional. Readers of these members must handle their absence. The session log codec and the personal-usage decoder accept the share all present or all absent and report anything else. A side request and a source-attributed usage summary no longer record a zero maximum, and `/context`, `/compact`, the terminal status bar and usage summary, and the web status control print the used tokens alone when there is no maximum.
+- 2eb6bee: A provider definition declares its execution kind and, through `credentialRequirement.held`, that its profile names where the secret lives and never holds its text. `createProviderFromConfig` refuses a provider whose kind differs from the declaration, so a managed-run definition must declare `executionKind: 'managed-run'`, and refuses a profile that holds the secret text. The profile write and the settings check refuse plaintext for such a definition, and the setup prompt asks for an environment reference as it does under an organization policy. `credentialMustBeReference` answers that one question for every caller.
+- a425bdf: Effort is read from the serving provider when asked. `Session` and the framework's `ICommandSessionModel` expose `getModelEffortCapability()`, the effort levels the provider declares for the active model. `/effort` reads that capability and the session's selection when it runs, so its choices follow `/model`, a level the model lacks is refused with the supported list, and a model with no effort entry reports that it has no effort levels. `createEffortCommandModule()` takes no capability.
+  
+  `@robota-sdk/agent-framework` removes `resolveModelEffort`, `IModelEffortResolution`, `IModelEffortInputs`, `TEffortDisposition`, `TEffortSource`, `ICommandEffortAdapter` and `ICommandHostAdapters.effort`. The headless runner and channel option `effortResolution` becomes `reportEffort`, which reports the session's effort resolved by its provider. The CLI folds its own effort sources and no longer imports the framework resolver.
+- 6421668: A cost and a call's usage are each one value in the record contracts. `TUsageCost` (a status of `billed`, `estimated` or `unknown`, the amount in whole micro-USD, and how many parts were left unpriced) replaces `costStatus` and `costUsd` on `IUsageSnapshot` and `IUsageModelShare`, and `costUsd`, `costStatus`, `costExact` and `unpricedTurns` on the per-source report and the personal-usage totals and dimensions. `IProviderCallTraceEntry` carries `usage` (`TUsageCallUsage`) and `cost` in place of `usageProvenance`, the token counts, `billedCostUsd` and `estimatedCostUsd`. A turn's cost is the fold of its calls' costs: the sum of the priced calls with the number left out, no longer withheld when one call is unpriced, and `billed` when every priced call was billed. The analytics reducers read every stored cost and usage through core's readers, so a malformed stored cost is an unknown one in each of them, and they print the status beside the amount. Provider-call spans carry `agent.cost.status` and the billed or estimated amount, the same live and stored, in place of `agent.cost.provenance`. The personal-usage dashboard no longer shows a sub-cent total as zero. Core's `readCallUsage` never upgrades a stored value that says `partial`.
+- 409f7ae: A usage observation is the only stored usage record. A turn, each call a session makes beside its turns (a title, advice, a permission verdict, a compaction) and each child run is one observation, named by its source; the session no longer writes `usage-summary`. `IUsageSource.scope` `side` replaces `tool`, `IUsageSnapshot.source` is removed, `IUsageObservation.turnId` is optional (present for a turn and for a unit that ran inside one), and `IPersonalUsageCoverage.invalidObservations` replaces `legacyObservations`. A stored usage entry that does not decode, or is in a shape the session no longer writes, is counted as invalid and adds nothing; it is never read through a second path. `agent-session-analytics` reads usage through `decodeUsageObservation` and `decodeProviderCallTrace`, takes a turn's observation as the timeline boundary, and no longer matches a turn's observation to a summary by content. `agent-framework` removes `getSessionUsage`, `ISessionUsageRecord` and the session role's `getSessionTokenUsage` (and `agent-session` its `getSessionTokenUsage`), adds `onProviderCall` to the interactive session options for a host that meters, and adds `getFullHistory` to the command host's session access. `/cost` composes the per-source usage reducer over the session's recorded history, so it and the usage report give the same totals, lists a side call under its own source, and says how many parts could not be priced; `agent-product` now depends on `agent-session-analytics`. The terminal prints one usage line per turn from its observation and none for a side call, and the usage dashboard says how many usage records could not be read.
+- 8be37ac: The `/cost budget` subcommand and the monthly figure behind it are removed, since nothing enforced the figure. `agent-framework` no longer exports `ICommandCostBudget` or `ICommandCostBudgetAdapter`, and `ICommandHostAdapters` no longer has `costBudget`. `/cost` takes no arguments and answers any argument with its usage.
+- b116aa0: Every layer asks the provider's capability statement instead of probing its kind. The SDK packages no longer raise `ManagedRunUnavailableError` or `ManagedHelperProviderError`; they remain exported only for packages still built against published pins. A refusal is the `ExecutionCapabilityError` that names the capability and the use (`modelRequests` for a helper, subagent, fallback model, title, model-backed hook or pre-built session; `compaction`; `reconfiguration`; `requestOptions`). The managed option rules (`assertManagedOptions`, `TManagedOptionRule`, `TManagedOptionTable`) are exported so a host holds its own table. The Session keeps a table over its per-turn run options and refuses by the option's own name (`ephemeralSystemContext`, `peerTurn`, `toolChoice`, `traceContext`) before the core is reached. A provider without compaction gets a tracker with the trigger off, and a numeric auto-compact threshold for it is refused. A provider or model change the provider's reconfiguration does not allow is refused with the reason and the conversation continues, where it used to end the live continuation without a word; `applyModelOptions` refuses effort, temperature and output limits by `requestOptions`. The interactive session closes a provider the Session refused. `getExecutionCapabilities()` joins the command session identity port and `switchProvider(profileName)` joins the command host's session access (`InteractiveSession.switchProvider` is public). `/model` to another profile and `/provider switch|edit` now perform the swap themselves instead of returning a `provider-hot-swap` host action, and write the previous settings back when the Session refuses, so a refused change persists nothing. The roundtable adapter refuses a provider without `requestOptions` as an unmetered caller.
+
+### Patch Changes
+
+- 0253725: The model list leaves out a model its catalog marks unavailable and carries a preview or deprecated lifecycle on the offered model. The `/model` picker and listing and the web model menus show it as a tag after the label. The profile's own configured model always stays listed.
+- ea77d8a: A session's provider and its execution value are one type, `TSessionProviderOptions`, at every layer that carries them: `provider` beside an optional `execution` of `{ journals, providerOwnership }`, or a managed provider beside a required `execution` of `{ journals, providerOwnership, helperProvider }`. A managed provider without journals, or a helper beside a model-step provider, no longer compiles.
+  
+  The per-layer fields `executionJournals`, `helperProvider` and `providerOwnership` are removed from `IInteractiveSessionStandardOptions`, `IInteractiveSessionInjectedOptions`, `ICreateSessionOptions`, `IHeadlessInteractionChannelOptions`, `IRenderOptions` and `ITuiInteractionChannelOptions`; pass them as `execution.journals`, `execution.helperProvider` and `execution.providerOwnership`. `ICreateSessionOptions.journalSource` is replaced by `execution.journals` and `assertJournalWriter`, and `createSession` refuses a managed provider without journals, a helper beside a model-step provider, and journals without the writer proof, each with the reason. The framework exports `sessionProviderOptions` to carry the two fields from one options object to the next by reference.
+  
+  `assembleProduct` no longer fills in the product's own provider for a standard session whose options name none.
+- 1f6eb7a: Costs are reported only as recorded with each call; a call recorded without a cost counts as unpriced instead of being priced from its model id.
+- Updated dependencies [be9b990]
+- Updated dependencies [403330d]
+- Updated dependencies [31f81c8]
+- Updated dependencies [9bb5735]
+- Updated dependencies [4e30f66]
+- Updated dependencies [2eb6bee]
+- Updated dependencies [8d30918]
+- Updated dependencies [1da535b]
+- Updated dependencies [837e5b1]
+- Updated dependencies [a7c7a06]
+- Updated dependencies [a425bdf]
+- Updated dependencies [bdf4381]
+- Updated dependencies [763c1d1]
+- Updated dependencies [9ef73d1]
+- Updated dependencies [93e2d49]
+- Updated dependencies [9772c58]
+- Updated dependencies [8c18842]
+- Updated dependencies [d143817]
+- Updated dependencies [0253725]
+- Updated dependencies [904c8bb]
+- Updated dependencies [262abd6]
+- Updated dependencies [6421668]
+- Updated dependencies [ea77d8a]
+- Updated dependencies [93e2d49]
+- Updated dependencies [2603e05]
+- Updated dependencies [409f7ae]
+- Updated dependencies [f26dadb]
+- Updated dependencies [ae4f3fe]
+- Updated dependencies [74e7c11]
+- Updated dependencies [6171f8e]
+- Updated dependencies [6171f8e]
+- Updated dependencies [0253725]
+- Updated dependencies [2fb094c]
+- Updated dependencies [f56a304]
+- Updated dependencies [fef4f94]
+- Updated dependencies [9b6be09]
+- Updated dependencies [1f6eb7a]
+- Updated dependencies [95e7fa9]
+- Updated dependencies [0f0272c]
+- Updated dependencies [37709a4]
+- Updated dependencies [8be37ac]
+- Updated dependencies [b116aa0]
+- Updated dependencies [d1b5e3f]
+- Updated dependencies [0021fbf]
+- Updated dependencies [0021fbf]
+- Updated dependencies [aee76c3]
+- Updated dependencies [d0da9a8]
+- Updated dependencies [78a49ef]
+- Updated dependencies [073bb9f]
+- Updated dependencies [62de6ba]
+- Updated dependencies [488ecc3]
+  - @robota-sdk/agent-interface@3.4.0
+  - @robota-sdk/agent-framework@3.4.0
+  - @robota-sdk/agent-core@3.4.0
+  - @robota-sdk/agent-session-analytics@3.3.0
+
 ## 3.9.2
 ### Patch Changes
 

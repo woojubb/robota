@@ -1,5 +1,50 @@
 # @robota-sdk/agent-plugin
 
+## 3.3.0
+### Minor Changes
+
+- 1da535b: Remove `LimitsPlugin`, the blended-rate helper `estimateBlendedCostPer1000` and `PluginCategory.LIMITS`. A plugin's hooks are advisory and cannot refuse work, so spend is admitted where a call is recorded in the execution journal instead.
+
+### Patch Changes
+
+- 2ff8802: The execution analytics plugin closes every operation still open when a turn fails, not only the first one, so a provider or tool call that the error cut short is recorded as failed instead of staying active.
+- Updated dependencies [403330d]
+- Updated dependencies [31f81c8]
+- Updated dependencies [9bb5735]
+- Updated dependencies [4e30f66]
+- Updated dependencies [2eb6bee]
+- Updated dependencies [8d30918]
+- Updated dependencies [1da535b]
+- Updated dependencies [837e5b1]
+- Updated dependencies [a7c7a06]
+- Updated dependencies [bdf4381]
+- Updated dependencies [763c1d1]
+- Updated dependencies [9ef73d1]
+- Updated dependencies [8c18842]
+- Updated dependencies [d143817]
+- Updated dependencies [262abd6]
+- Updated dependencies [6421668]
+- Updated dependencies [93e2d49]
+- Updated dependencies [2603e05]
+- Updated dependencies [f26dadb]
+- Updated dependencies [ae4f3fe]
+- Updated dependencies [74e7c11]
+- Updated dependencies [6171f8e]
+- Updated dependencies [0253725]
+- Updated dependencies [2fb094c]
+- Updated dependencies [f56a304]
+- Updated dependencies [fef4f94]
+- Updated dependencies [9b6be09]
+- Updated dependencies [95e7fa9]
+- Updated dependencies [0f0272c]
+- Updated dependencies [37709a4]
+- Updated dependencies [b116aa0]
+- Updated dependencies [d1b5e3f]
+- Updated dependencies [78a49ef]
+- Updated dependencies [073bb9f]
+- Updated dependencies [488ecc3]
+  - @robota-sdk/agent-core@3.4.0
+
 ## 3.2.4
 ### Patch Changes
 

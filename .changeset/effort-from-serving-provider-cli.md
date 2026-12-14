@@ -1,7 +1,4 @@
 ---
-'@robota-sdk/agent-framework': minor
-'@robota-sdk/agent-session': minor
-'@robota-sdk/agent-product': minor
 '@robota-sdk/agent-cli': patch
 ---
 
