@@ -12,7 +12,7 @@ import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { Session } from '../session.js';
 
 import type { IAIProvider, IToolWithEventService } from '@robota-sdk/agent-core';
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 
 function tool(name: string, run: () => Promise<string> = async () => name): FunctionTool {
   return new FunctionTool(
@@ -21,7 +21,9 @@ function tool(name: string, run: () => Promise<string> = async () => name): Func
   );
 }
 
-function session(overrides: Partial<ISessionOptions> = {}): Session {
+function session(
+  overrides: Partial<ISessionCommonOptions> & { provider?: IAIProvider } = {},
+): Session {
   return new Session({
     hookTypeExecutors: [],
     cwd: '/tmp',

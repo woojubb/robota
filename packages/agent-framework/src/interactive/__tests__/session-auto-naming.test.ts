@@ -82,7 +82,7 @@ function runtimeSession(initial: IAIProvider): Record<string, unknown> {
     getToolSchemas: vi.fn().mockReturnValue([]),
     getEventService: () => ({ subscribe: () => {}, unsubscribe: () => {} }),
     injectMessage: vi.fn(),
-    getProvider: () => provider,
+    getExecutionProvider: () => provider,
     swapProvider: (next: IAIProvider) => {
       provider = next;
     },
@@ -349,8 +349,8 @@ describe('InteractiveSession auto-naming under a managed provider', () => {
       session: {
         ...runtime,
         getExecutionProvider: () => managedProvider,
-        getHelperProvider: () => helper,
       } as never,
+      helperProvider: helper as never,
       cwd: '/tmp',
       autoName: true,
     });

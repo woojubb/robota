@@ -18,9 +18,10 @@ import type {
   ICommandSandboxApproval,
 } from './permission-types.js';
 import type { ISessionLogger } from './session-logger.js';
+import type { ISessionJournalPort } from './execution-journal-store.js';
 import type {
-  TExecutionProvider,
   IAIProvider,
+  IManagedRunProvider,
   TProviderOwnership,
   IAgentConfig,
   IExecutionJournal,
@@ -54,8 +55,8 @@ export interface ISessionShutdownOptions {
   reason?: TSessionEndReason;
 }
 
-/** Options for constructing a Session */
-export interface ISessionOptions<P extends TExecutionProvider = IAIProvider> {
+/** Everything a Session is built from except how it executes: see {@link TSessionExecution}. */
+export interface ISessionCommonOptions {
   readonly pathProtection?: IPathProtectionPolicy;
   /** Pre-constructed tools to register with the agent */
   tools: IToolWithEventService[];
@@ -67,10 +68,6 @@ export interface ISessionOptions<P extends TExecutionProvider = IAIProvider> {
    * start. The permission gate is applied by the session itself either way.
    */
   wrapAddedTools?: (tools: IToolWithEventService[]) => IToolWithEventService[];
-  /** Pre-constructed AI provider */
-  provider: P;
-  /** Defaults to owned; a borrowed provider is closed by its external owner. */
-  providerOwnership?: TProviderOwnership;
   /** Pre-built system message string */
   systemMessage: string;
   /** The sections `systemMessage` was composed from, when it was composed from sections. */
@@ -151,17 +148,11 @@ export interface ISessionOptions<P extends TExecutionProvider = IAIProvider> {
   /** Decides for `auto` mode. Without one the session refuses that mode. */
   permissionClassifier?: IPermissionClassifier;
   /**
-   * The classifier was built only from `helperProvider`, never from the session's own provider.
-   * Under a managed provider that also declares `isolatesHelperRequests`, only such a classifier
-   * lets `auto` mode run.
+   * What the person is told when `auto` is refused for want of a classifier, so the composer that
+   * decided none can exist (for a managed provider, whose requests the classifier may not make)
+   * says what makes one available.
    */
-  permissionClassifierFromHelper?: boolean;
-  /**
-   * Model-step provider for the host's own side requests (permission classification, naming) when
-   * the session's provider is managed. Never inferred from environment variables or defaults; a
-   * managed provider is refused here.
-   */
-  helperProvider?: IAIProvider;
+  autoModeRefusal?: string;
   /** Called when the user selects "allow for project" — persists the tool pattern to project settings. */
   onProjectAllowTool?: (toolName: string) => void;
   /** Callback for text deltas — enables streaming text to the UI in real-time */
@@ -271,6 +262,31 @@ export interface ISessionOptions<P extends TExecutionProvider = IAIProvider> {
   temperature?: number;
   maxOutputTokens?: number;
 }
+
+/**
+ * How the Session executes. A model-step provider may carry a journal port; a managed provider runs
+ * the whole turn itself, so the journal is the only proof of what the turn did once the process is
+ * gone and the Session cannot be built without one. The field keeps the name `provider`, so a
+ * literal naming a managed provider and no journal port does not compile.
+ */
+export type TSessionExecution =
+  | {
+      /** Pre-constructed model-step provider. */
+      provider: IAIProvider;
+      /** Defaults to owned; a borrowed provider is closed by its external owner. */
+      providerOwnership?: TProviderOwnership;
+      /** When present, the Session retires a saved native position before it changes the prefix. */
+      executionJournal?: ISessionJournalPort;
+    }
+  | {
+      /** Pre-constructed managed provider. */
+      provider: IManagedRunProvider;
+      providerOwnership?: TProviderOwnership;
+      executionJournal: ISessionJournalPort;
+    };
+
+/** Options for constructing a Session. */
+export type ISessionOptions = ISessionCommonOptions & TSessionExecution;
 
 /**
  * The per-TURN options a caller may attach to one `Session.run()`.

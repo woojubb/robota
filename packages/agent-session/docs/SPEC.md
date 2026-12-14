@@ -21,7 +21,7 @@ persistence paths that consume it (the store, the artifact envelope, the replay 
 
 ## Boundaries / Non-goals
 
-- Does not own AI provider creation — accepts a pre-constructed execution provider via injection, with explicit borrowed lifetime leaving close responsibility to its external owner and owned lifetime as the default. A managed provider runs under a claimed Session with a readable host journal. Only a provider whose continuation is live or restartable may take a later turn, and only on the same unchanged committed conversation and tool projection; the Session keeps that binding in memory, refuses additions to its tools before applying them, ends the binding on a history or rewind change, refuses a provider or model change the provider's reconfiguration capability does not allow (the conversation continues unchanged), and never lets a committed turn be reported as failed. Approvals in a managed turn are answered in place by the host's approver (a fail-closed denial without one) and saved as the wait and its answer before the effect, because a managed turn cannot resume after parking; a cancelled turn saves no answer. Live continuation is decided from the host's settlement of the turn, never from the identity of the error that left it: a cancel the provider stopped cleanly preserves the turn’s records and any interrupted reply, and an attested rejection before any tool activity also allows continuation. A turn refused or cancelled while its provider prepares changes nothing: history, the binding and the saved position stay as they were and the next turn runs; a preparation that finds the connection ended refuses the turn with that reason and leaves only the restart from the saved position. A cancelled turn that kept no partial still ends in an empty interrupted reply of the host's own. A thrown failure, or a turn that ends without a settlement, ends continuation, and every ending, shutdown included, releases the provider's connection once; a refused turn names why continuation ended. A reconstructed managed conversation restarts only from a sealed position the Session itself verifies: it checks the position's claims against its saved final message (after an interruption, against the exact saved prompt and partial reply, with no tool work), and the rest of the checkpoint against its own owner stamp, configuration, saved conversation and journal. Each mismatch is refused under its own reason, and a checkpoint an earlier build wrote in another shape, or whose stored state changed, reads as unreadable. The position's state belongs to the provider and the Session never reads it. Failed or changed native continuation, compaction (a summary would replace history and end continuation), streaming, model-backed hooks and unqualified capability modes are refused before provider or tool effects, each by the capability it needs; a per-turn option the provider cannot honour is refused by the option's own name before the core's table is reached; `auto` mode runs only with a classifier built from an explicit model-step helper provider under a managed provider that declares its helper requests isolated, and a managed provider is never accepted as that helper. Which hosted tools (such as model-native web search) a provider runs is decided where it is constructed; creating a session or swapping its provider never switches one on.
+- Does not own AI provider creation — accepts a pre-constructed execution provider via injection, with explicit borrowed lifetime leaving close responsibility to its external owner and owned lifetime as the default. Which hosted tools (such as model-native web search) a provider runs is decided where it is constructed; creating a session or swapping its provider never switches one on. A managed provider's guarantees are in "Managed execution".
 - Does not own tool implementations — accepts pre-constructed tools via injection.
 - Does not own system-prompt building — accepts a pre-built system message string. It owns
   exactly one model-facing prompt surface: the compaction summarization prompt, whose base
@@ -200,6 +200,17 @@ A session runs one turn at a time:
 - Concurrency _across transports_ (e.g. correlating requests from multiple external callers) is
   explicitly out of scope for this contract; it is owned by a different object one layer up.
 
+### Managed execution
+
+A managed provider runs the whole turn itself, so the journal is the only proof of what the turn did once the process is gone.
+
+- The Session holds that journal: a managed provider is built with the conversation's journal and the proof that this process may write it, and the Session refuses to be built without them, saying why. `run` routes a managed provider itself; there is no helper beside it. A turn is refused behind an execution its journal shows unfinished, because resuming it would re-run effects nobody can prove did not happen. A turn that settled in the conversation is sealed, completed or failed; one the Session still holds open stays unsealed until it is abandoned. A turn that parks is refused: a managed turn cannot resume after parking, and a per-turn journal is refused for a managed provider because the Session's own is the record.
+- Only a provider whose continuation is live or restartable may take a later turn, and only on the same unchanged committed conversation and tool projection. The Session keeps that binding in memory, refuses additions to its tools before applying them, ends it on a history or rewind change, refuses a provider or model change the provider's reconfiguration capability does not allow (the conversation continues unchanged), and never lets a committed turn be reported as failed. Approvals are answered in place by the host's approver (a fail-closed denial without one) and saved as the wait and its answer before the effect; a cancelled turn saves no answer.
+- Live continuation is decided from the host's settlement of the turn, never from the identity of the error that left it: a cancel the provider stopped cleanly preserves the turn's records and any interrupted reply, and an attested rejection before any tool activity also allows continuation. A turn refused or cancelled while its provider prepares changes nothing; a preparation that finds the connection ended refuses the turn with that reason and leaves only the restart from the saved position. A cancelled turn that kept no partial still ends in an empty interrupted reply of the host's own. A thrown failure, or a turn that ends without a settlement, ends continuation, and every ending, shutdown included, releases the provider's connection once; a refused turn names why continuation ended.
+- A reconstructed managed conversation restarts only from a sealed position the Session itself verifies: it checks the position's claims against its saved final message (after an interruption, against the exact saved prompt and partial reply, with no tool work), and the rest of the checkpoint against its own owner stamp, configuration, saved conversation and journal. Each mismatch is refused under its own reason, and a checkpoint an earlier build wrote in another shape, or whose stored state changed, reads as unreadable. The position's state belongs to the provider and the Session never reads it. Restoring a saved conversation keeps the saved position; emptying or rewriting the conversation, abandoning an execution and a workspace rewind retire it, because each changes the prefix it names.
+- Failed or changed native continuation, compaction (a summary would replace history and end continuation), streaming, model-backed hooks and unqualified capability modes are refused before provider or tool effects, each by the capability it needs; a per-turn option the provider cannot honour is refused by the option's own name before the core's table is reached.
+- `auto` mode runs whenever the Session has a classifier. Whose classifier it is, and whether a managed provider may be judged by it, is the composer's decision: the Session never picks a provider for it.
+
 ### Recoverable execution and checkpointed approval
 
 - An execution journal supplied to a turn is awaited by the agent and by session compaction
@@ -239,18 +250,18 @@ A session runs one turn at a time:
   immediately before the commit of the turn's user message, because the saved prefix first changes
   there; a process lost before that step restarts from the position and one lost after it is refused,
   at the cost that a loss between the retirement and the save forgets a position although nothing
-  reached the provider. A model-step turn or a workspace rewind retires it before it can change the
+  reached the provider. A model-step turn, emptying or rewriting the conversation, or a workspace rewind retires it before it can change the
   saved prefix. An execution that holds records and was never sealed is one a crash interrupted, and its effects are
   unproven. A journal that cannot be read in full is refused, not repaired: nothing truncates history
   that may hold the only proof of a dispatched effect. Abandoning such an execution seals it without opening it, so the
   bytes stay for inspection and it can never be resumed. A host that seals its stored artifacts
   has no sealed journal, and the store refuses to be built for it rather than write a sealed
   session's conversation in plain text.
-- A host may hold the session on executions its durable journal shows open that the session's
-  history cannot account for (a crash ended the process mid-turn). The hold is memory only,
-  because the journal is the authority and is read again whenever the session is started; while it
-  stands the session refuses input like a pending execution, and lifting it requires the host to
-  have sealed those executions as abandoned.
+- The session may hold itself on executions its durable journal shows open that its history
+  cannot account for (a crash ended the process mid-turn). The hold is memory only, because the
+  journal is the authority and is read again whenever the host starts the session; while it stands
+  the session refuses input like a pending execution, and lifting it requires those executions to be
+  sealed as abandoned, which the session does.
 - A wait holds no live approver. The turn claim is held until the execution and its pending writes
   settle. Injected hooks and tools own their own model calls and must declare their journal
   integration separately; a classifier asks through the session's side-call port and holds no provider.
@@ -309,7 +320,7 @@ could disagree.
   ask-everything policy still reach a person. A classifier that keeps refusing hands the decision
   back to a person rather than denying indefinitely. A session with no classifier refuses the mode. The
   classifier is given the session's side-call port when it judges, so its verdict requests are observed; they
-  go to the session's provider, or to the explicit helper when the classifier exists only through it.
+  go to the provider the classifier names, else the session's own.
 
 ### Hook lifecycle
 

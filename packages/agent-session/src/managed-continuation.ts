@@ -13,7 +13,10 @@ import type {
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
 
+import type { ISessionJournalPort } from './execution-journal-store.js';
 import { ManagedContinuationEndedError } from './managed-continuation-ended.js';
+import { retireRestartPosition } from './managed-restart-ledger.js';
+import { SessionBusyError } from './turn-claim.js';
 import type { TContinuationEnded, TRestartRefusal } from './managed-continuation-ended.js';
 import type { TRestartVerification } from './managed-restart-checkpoint.js';
 
@@ -37,8 +40,11 @@ interface IHeldRestart {
 
 /** What a managed turn was admitted against; used to fence the provider input and the commit. */
 export interface IManagedTurnFence {
+  provider: IManagedRunProvider;
   binding: IManagedConnectionBinding;
   restartPosition?: IManagedRestartPosition;
+  /** The execution a freshly verified position came from, which `begin` retires with the prefix it names. */
+  restartExecutionId?: string;
   history: TUniversalMessage[];
   tools: IToolSchema[];
   model: string;
@@ -70,6 +76,30 @@ export class ManagedContinuation {
   private projectingTools = false;
   private restoredPrefix = false;
   private held: IHeldRestart | undefined;
+
+  /**
+   * `port` is the conversation's durable journal: the saved restart position lives there, so the
+   * changes that outdate it retire it. `isRunning` tells whether a turn holds the Session, which a
+   * change from outside a turn must never overlap.
+   */
+  constructor(
+    private readonly port: ISessionJournalPort | undefined,
+    private readonly isRunning: () => boolean,
+  ) {}
+
+  /** Retire the saved position before work outside a turn changes the prefix it names. */
+  private retireStoredPosition(): void {
+    const { port } = this;
+    if (port === undefined) return;
+    retireRestartPosition({
+      journal: port.journal,
+      assertWriter: () => {
+        if (this.isRunning())
+          throw new SessionBusyError('Cannot invalidate a managed restart position during a turn');
+        port.assertWriter();
+      },
+    });
+  }
 
   /** Keep the tools fixed from live-turn admission until the Session releases the turn. */
   claimToolProjection(): () => void {
@@ -108,20 +138,28 @@ export class ManagedContinuation {
     this.epoch += 1;
   }
 
-  /** Forget what this process held with no connection to release: a conversation installed from a save. */
+  /**
+   * Forget what this process held with no connection to release: a conversation installed from a
+   * save. Memory only, because the saved position is what that conversation restarts from.
+   */
   reset(): void {
     this.forget();
     this.ended = undefined;
   }
 
-  /** The conversation was emptied: its connection is over and a new one may start. */
+  /** The conversation was emptied: the saved position goes first, then its connection, and a new one may start. */
   clear(): void {
+    this.retireStoredPosition();
     this.releaseOpen();
     this.ended = undefined;
   }
 
-  /** End continuation because history, provider, model or code state moved outside a turn. */
+  /**
+   * End continuation because history, provider, model or code state moved outside a turn: the saved
+   * position is retired under the writer assertion, then memory and the provider's connection.
+   */
   invalidate(ended: TContinuationEnded): void {
+    this.retireStoredPosition();
     this.releaseOpen();
     this.ended = ended;
   }
@@ -184,6 +222,7 @@ export class ManagedContinuation {
       frameIds: [],
     };
     const fence = (binding: IManagedConnectionBinding): IManagedTurnFence => ({
+      provider,
       binding,
       history,
       tools,
@@ -240,7 +279,7 @@ export class ManagedContinuation {
       return { ...fence(structuredClone(held.binding)), restartPosition: held.position };
     }
     if (restart?.ok) {
-      const { binding, position } = restart.checkpoint;
+      const { binding, position, executionId } = restart.checkpoint;
       this.held = {
         provider,
         model,
@@ -249,7 +288,7 @@ export class ManagedContinuation {
         binding: structuredClone(binding),
         position: structuredClone(position),
       };
-      return { ...fence(binding), restartPosition: position };
+      return { ...fence(binding), restartPosition: position, restartExecutionId: executionId };
     }
     throw new ManagedContinuationEndedError('restart-unavailable', restart?.reason);
   }
@@ -262,9 +301,12 @@ export class ManagedContinuation {
    * A live connection stays unusable until its turn commits; a failed turn leaves it so. Called in
    * the step that commits the turn's user message, so a turn refused before it changes nothing.
    */
-  begin(provider: IManagedRunProvider, fence: IManagedTurnFence): void {
-    if (provider.continuation.mode === 'fresh') return;
+  begin(fence: IManagedTurnFence): void {
+    const { provider } = fence;
     if (fence.epoch !== this.epoch) throw new ManagedContinuationEndedError('history-changed');
+    // The saved position goes with the prefix it names, durable before the user message commits.
+    if (this.port !== undefined) retireRestartPosition(this.port, fence.restartExecutionId);
+    if (provider.continuation.mode === 'fresh') return;
     this.live = undefined;
     this.held = undefined;
     this.restoredPrefix = false;

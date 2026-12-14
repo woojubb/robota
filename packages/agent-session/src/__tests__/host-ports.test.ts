@@ -17,7 +17,7 @@ import { buildPermissionEnforcer } from '../session-components.js';
 import { Session } from '../session.js';
 
 import type { IPermissionEnforcerOptions } from '../permission-types.js';
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions, ISessionOptions } from '../session-types.js';
 import type { ITerminalOutput } from '@robota-sdk/agent-core';
 
 function terminal(): ITerminalOutput {
@@ -33,7 +33,7 @@ function terminal(): ITerminalOutput {
 }
 
 const sessions: Session[] = [];
-function session(options: Partial<ISessionOptions> = {}): Session {
+function session(options: Partial<ISessionCommonOptions> = {}): Session {
   const created = new Session({
     hookTypeExecutors: [],
     cwd: '/work',
@@ -64,7 +64,7 @@ afterEach(async () => {
 });
 
 describe('hookTypeExecutors is required wherever it is consumed', () => {
-  const missing = undefined as unknown as ISessionOptions['hookTypeExecutors'];
+  const missing = undefined as unknown as ISessionCommonOptions['hookTypeExecutors'];
 
   it('PermissionEnforcer refuses a missing list', () => {
     const options: IPermissionEnforcerOptions = {

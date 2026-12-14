@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { Session } from '@robota-sdk/agent-session';
 import type {
+  IAIProvider,
   IRecoverableExecutionJournal,
   IToolWaitRequest,
+  TProviderOwnership,
   ISpinner,
   ITerminalOutput,
 } from '@robota-sdk/agent-core';
-import type { ISessionOptions, TSessionExecutionResult } from '@robota-sdk/agent-session';
+import type { ISessionCommonOptions, TSessionExecutionResult } from '@robota-sdk/agent-session';
 import type {
   AgentParticipant,
   AttemptRecovery,
@@ -55,8 +57,17 @@ import type { OpenContext } from './open-context';
 
 export type { OpenContext } from './open-context';
 
-/** `ISessionOptions` minus the fields this adapter owns: identity, streaming and terminal I/O. */
-export type SessionHostOptions = Omit<ISessionOptions, 'sessionId' | 'onTextDelta' | 'terminal'> & {
+/**
+ * The Session options minus the fields this adapter owns: identity, streaming and terminal I/O. The
+ * provider is a model-step one: each turn journals through the participant's own per-turn journal,
+ * never through a Session journal port.
+ */
+export type SessionHostOptions = Omit<
+  ISessionCommonOptions,
+  'sessionId' | 'onTextDelta' | 'terminal'
+> & {
+  provider: IAIProvider;
+  providerOwnership?: TProviderOwnership;
   terminal?: ITerminalOutput;
 };
 

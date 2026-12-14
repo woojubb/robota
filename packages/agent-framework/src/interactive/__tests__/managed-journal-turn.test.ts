@@ -171,15 +171,10 @@ describe('InteractiveSession managed turns', () => {
     expect(await store.forSession(id).unresolved()).toEqual([]);
   });
 
-  it('refuses a managed turn when the host supplied no journal', async () => {
+  it('refuses a managed provider when the host supplied no journal, before any turn', () => {
     const managed = managedProvider();
-    const session = interactive(managed.provider);
-    const failures: Error[] = [];
-    session.on('error', (error: Error) => failures.push(error));
-    await session.submit('go');
+    expect(() => interactive(managed.provider)).toThrow(/executionJournals/);
     expect(managed.provider.prepare).not.toHaveBeenCalled();
-    expect(failures).toHaveLength(1);
-    expect(failures[0]?.message).toMatch(/managed/i);
   });
 
   it('leaves a model-step turn on its own path and never writes a journal', async () => {
@@ -254,7 +249,7 @@ describe('InteractiveSession managed turns', () => {
       executionIds: [],
       message: 'No managed execution is waiting to be abandoned.',
     });
-    const without = interactive(managedProvider().provider);
+    const without = interactive(createScriptedProvider([{ text: 'plain' }]).provider);
     expect((await without.abandonUnresolvedExecutions()).executionIds).toEqual([]);
   });
 });
@@ -488,6 +483,77 @@ describe('InteractiveSession managed restart', () => {
       ended: 'restart-unavailable',
     });
     expect(next.provider.prepare).not.toHaveBeenCalled();
+  });
+});
+
+describe('InteractiveSession over the file journal store', () => {
+  it('runs several turns, survives a cancel, and restarts from the saved position', async () => {
+    let cancelEntered!: () => void;
+    const inCancelTurn = new Promise<void>((resolve) => (cancelEntered = resolve));
+    let turns = 0;
+    const { provider } = createScriptedManagedProvider(
+      [
+        async (input, host) => {
+          turns += 1;
+          if (turns === 2) {
+            cancelEntered();
+            await new Promise<void>((resolve) =>
+              host.signal.addEventListener('abort', () => resolve(), { once: true }),
+            );
+            return { kind: 'interrupted' as const };
+          }
+          return managedFinalReply(
+            `final-${input.binding.revision}`,
+            turns === 1 ? 'one' : 'three',
+          );
+        },
+      ],
+      {
+        name: 'managed-fixture',
+        version: 'fixture',
+        continuation: 'restartable',
+        position: (binding: IManagedConnectionBinding) => ({
+          claims: { after: 'completed' as const, messageId: `final-${binding.revision - 1}` },
+          state: { kind: 'fixture', version: 1, value: { revision: binding.revision } },
+        }),
+      },
+    );
+    const sessionStore = new NodeSessionStore(join(root, 'sessions'), { sealing: 'plain' });
+    const original = interactive(provider, { sessionStore, executionJournals: journals() });
+    await expect((await original.submit('first')).completed).resolves.toMatchObject({
+      response: 'one',
+    });
+    const cancel = new AbortController();
+    const cancelled = original.submit('second', undefined, undefined, { signal: cancel.signal });
+    await inCancelTurn;
+    cancel.abort();
+    await (await cancelled).completed.catch(() => undefined);
+    await expect((await original.submit('third')).completed).resolves.toMatchObject({
+      response: 'three',
+    });
+    const id = original.owner().getSessionId();
+    const journal = journals().forSession(id);
+    expect(await journal.unresolved()).toEqual([]);
+    const saved = journal.restartPosition.current();
+    expect(saved).toBe(
+      original.owner().getConversationSnapshot().messages.at(-1)?.metadata?.executionId,
+    );
+    await original.shutdown();
+
+    const next = managedProvider({ restart: true });
+    const restored = interactive(next.provider, {
+      sessionStore: new NodeSessionStore(join(root, 'sessions'), { sealing: 'plain' }),
+      executionJournals: journals(),
+      resumeSessionId: id,
+    });
+    await expect((await restored.submit('after restart')).completed).resolves.toMatchObject({
+      response: 'managed answer',
+    });
+    expect(next.provider.prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ restart: expect.objectContaining({ claims: expect.anything() }) }),
+      expect.anything(),
+    );
+    expect(await journals().forSession(id).unresolved()).toEqual([]);
   });
 });
 

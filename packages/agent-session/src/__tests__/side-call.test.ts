@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Session } from '../session.js';
 
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 import type {
   IAIProvider,
   IChatOptions,
@@ -57,7 +57,7 @@ function provider(name: string, content: string): IAIProvider & { requests: ICha
   } as IAIProvider & { requests: IChatOptions[] };
 }
 
-function fixture(main: IAIProvider, options: Partial<ISessionOptions> = {}) {
+function fixture(main: IAIProvider, options: Partial<ISessionCommonOptions> = {}) {
   const observed: TProviderCallObservation[] = [];
   const session = new Session({
     hookTypeExecutors: [],

@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createScriptedProvider, type TScriptedTurn } from '@robota-sdk/agent-core/testing';
 import { Session } from '../session.js';
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 
 const sessions: Session[] = [];
 afterEach(async () => {
   await Promise.all(sessions.splice(0).map((session) => session.shutdown()));
 });
 
-function fixture(turns: TScriptedTurn[], options: Partial<ISessionOptions> = {}) {
+function fixture(turns: TScriptedTurn[], options: Partial<ISessionCommonOptions> = {}) {
   const scripted = createScriptedProvider(turns);
   const session = new Session({
     hookTypeExecutors: [],

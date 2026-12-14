@@ -45,7 +45,7 @@ function commit(
     tools: [tool],
     hasStore: true,
   });
-  live.begin(p, fence);
+  live.begin(fence);
   return live.commit(
     fence,
     {
@@ -76,7 +76,7 @@ function admit(
 
 describe('ManagedContinuation admission causes', () => {
   it('refuses a different provider, model and tool projection with distinct messages', () => {
-    const live = new ManagedContinuation();
+    const live = new ManagedContinuation(undefined, () => false);
     const p = provider();
     commit(live, p, ['a1']);
     expect(admit(live, { provider: provider() })).toThrow(
@@ -98,7 +98,7 @@ describe('ManagedContinuation admission causes', () => {
     ['settled action', ['a1', 'a1'], []],
     ['frame identity', [], ['f1', 'f1']],
   ])('does not turn a repeated %s into a continuation', (_label, actions, frames) => {
-    const live = new ManagedContinuation();
+    const live = new ManagedContinuation(undefined, () => false);
     const scripted = createScriptedManagedProvider([], { name: 'unit', continuation: 'live' });
     const p = scripted.provider;
     expect(commit(live, p, actions, frames)).toBeUndefined();
@@ -113,7 +113,7 @@ describe('ManagedContinuation admission causes', () => {
   });
 
   it('releases a committed connection once however its end is reported', () => {
-    const live = new ManagedContinuation();
+    const live = new ManagedContinuation(undefined, () => false);
     const scripted = createScriptedManagedProvider([], { name: 'unit', continuation: 'live' });
     const binding = commit(live, scripted.provider, ['a1']);
     live.endUnattested();

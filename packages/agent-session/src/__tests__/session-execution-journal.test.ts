@@ -7,6 +7,7 @@ import {
 } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import type {
+  IAIProvider,
   IExecutionJournal,
   IToolExecutionContext,
   TExecutionJournalRecord,
@@ -14,7 +15,7 @@ import type {
   TToolEffectAdmission,
   TToolParameters,
 } from '@robota-sdk/agent-core';
-import type { ISessionOptions } from '../session-types.js';
+import type { ISessionCommonOptions } from '../session-types.js';
 import { Session } from '../session.js';
 
 const sessions: Session[] = [];
@@ -23,7 +24,7 @@ afterEach(async () => {
   clearRegisteredToolProfiles();
 });
 
-function fixture(options: Partial<ISessionOptions> = {}) {
+function fixture(options: Partial<ISessionCommonOptions> & { provider?: IAIProvider } = {}) {
   const scripted = createScriptedProvider([{ text: 'summary' }, { text: 'answer' }]);
   const session = new Session({
     hookTypeExecutors: [],
