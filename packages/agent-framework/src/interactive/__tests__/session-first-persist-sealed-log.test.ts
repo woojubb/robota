@@ -61,6 +61,7 @@ describe.runIf(linux)(
         sessionStore: store,
         sessionLogSink: new WorkspaceSessionLogSink(logs, { sealing: { sealer } }),
         provider: createScriptedProvider([{ text: `an answer ${CANARY}` }]).provider,
+        model: 'scripted-model',
         bare: true,
         defaultTools: [],
       });
