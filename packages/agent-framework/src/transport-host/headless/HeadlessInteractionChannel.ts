@@ -7,10 +7,12 @@
 
 import { createHeadlessRunner, type IHeadlessOutput, type TOutputFormat } from './headless-runner.js';
 import { requireFrameworkHost } from '../../host/require-framework-host.js';
+import { sessionProviderOptions } from '../../assembly/session-provider-options.js';
 import { buildRuntimeSession } from '../../runtime/runtime-host.js';
 
 import type { IAgentDefinition } from '../../agents/agent-definition-types.js';
 import type { ICreateSessionOptions } from '../../assembly/create-session-types.js';
+import type { TSessionProviderOptions } from '../../assembly/session-provider-options.js';
 import type { IEditCheckpointStore } from '../../checkpoints/edit-checkpoint-types.js';
 import type { IHostSettingsSource, IProjectSettingsPath } from '../../config/settings-source.js';
 import type { IResolvedConfig } from '../../config/config-types.js';
@@ -31,33 +33,22 @@ import type { IProviderErrorGuidance } from '../../utils/error-humanizer.js';
 import type { TShellExecFn } from '../../utils/skill-prompt.js';
 import type { TWorkspaceProjectAccess } from '../../workspace-trust/types.js';
 import type {
-  IAIProvider,
   IToolWithEventService,
-  TExecutionProvider,
   TPermissionMode,
-  TProviderOwnership,
 } from '@robota-sdk/agent-core';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/session';
-import type { IExecutionJournalStore } from '@robota-sdk/agent-session';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
 
-export interface IHeadlessInteractionChannelOptions {
+/** The provider is the seam's: a model-step provider, or a managed one that needs `execution.journals`. */
+export type IHeadlessInteractionChannelOptions = IHeadlessInteractionChannelOptionsBase &
+  TSessionProviderOptions;
+
+export interface IHeadlessInteractionChannelOptionsBase {
   /** The platform the session runs on; `{}` is a host with nothing to lend. */
   host: IFrameworkHost;
   cwd: string;
   livePromptTrace?: ILivePromptTracePort;
-  /** A model-step provider, or a managed one that runs its own loop (then `executionJournals` is required). */
-  provider: TExecutionProvider;
-  /** The durable journal a managed provider's turns are recorded in. */
-  executionJournals?: IExecutionJournalStore;
-  /** The model-step provider for a managed session's side requests (naming, permission classification). */
-  helperProvider?: IAIProvider;
-  /**
-   * Whether the session closes `provider` when it shuts down. A host that builds one provider for
-   * several sessions passes `'borrowed'` and closes it itself; absent, the session owns it.
-   */
-  providerOwnership?: TProviderOwnership;
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;
   modelCommandToolPrefix?: string;
@@ -214,16 +205,7 @@ export class HeadlessInteractionChannel {
       host: this.opts.host,
       cwd: this.opts.cwd,
       ...(this.opts.livePromptTrace ? { livePromptTrace: this.opts.livePromptTrace } : {}),
-      provider: this.opts.provider,
-      ...(this.opts.executionJournals !== undefined
-        ? { executionJournals: this.opts.executionJournals }
-        : {}),
-      ...(this.opts.helperProvider !== undefined
-        ? { helperProvider: this.opts.helperProvider }
-        : {}),
-      ...(this.opts.providerOwnership !== undefined
-        ? { providerOwnership: this.opts.providerOwnership }
-        : {}),
+      ...sessionProviderOptions(this.opts),
       ...(this.opts.providerErrorGuidance !== undefined
         ? { providerErrorGuidance: this.opts.providerErrorGuidance }
         : {}),

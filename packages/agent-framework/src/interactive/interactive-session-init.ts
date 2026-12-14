@@ -35,9 +35,9 @@ import {
   mergePluginHooksWithSources,
   mergeHooksIntoConfig,
 } from '../plugins/plugin-hooks-merger.js';
+import { sessionProviderOptions } from '../assembly/session-provider-options.js';
 
 import type { ICommand } from '../command-api/types.js';
-import type { ISessionJournalSource } from '../assembly/create-session-types.js';
 import type {
   IInteractiveSessionStandardOptions,
   IInitOptions,
@@ -196,8 +196,8 @@ export interface IAsyncInitDeps {
   pendingRestoreConversation?: ISessionConversationSnapshot | null;
   /** The scope of a complete conversation read under its own durable writer claim. */
   pendingManagedRestoreOwner?: Pick<ISessionConversationSnapshot, 'id' | 'cwd'>;
-  /** The durable journals the Session holds and the proof this process may write them. */
-  journalSource?: ISessionJournalSource;
+  /** The proof, per session, that this process may write the journals the options name. */
+  assertJournalWriter?: (sessionId: string) => void;
   /** The resumed record's assembled prompt — see {@link applyForkedSystemPrompt}. */
   restoredSystemPrompt: string | undefined;
   /** The sections `restoredSystemPrompt` was composed from, when the record carried them. */
@@ -273,11 +273,9 @@ export async function initializeInteractiveSessionAsync(
   const created = await createInteractiveSession({
     host: options.host,
     cwd: options.cwd,
-    provider: options.provider,
-    ...(options.helperProvider !== undefined ? { helperProvider: options.helperProvider } : {}),
-    ...(deps.journalSource !== undefined ? { journalSource: deps.journalSource } : {}),
-    ...(options.providerOwnership !== undefined
-      ? { providerOwnership: options.providerOwnership }
+    ...sessionProviderOptions(options),
+    ...(deps.assertJournalWriter !== undefined
+      ? { assertJournalWriter: deps.assertJournalWriter }
       : {}),
     ...(options.resumeAdmissionSignal !== undefined
       ? { resumeAdmissionSignal: options.resumeAdmissionSignal }

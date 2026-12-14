@@ -19,7 +19,7 @@ import { createPeerReplyTool } from '../tools/peer-reply-tool.js';
 import { createPeerSendFileTool } from '../tools/peer-send-file-tool.js';
 import { wrapReversibleExecutionTools } from '../reversible-execution/index.js';
 
-import type { ICreateSessionOptions } from './create-session-types.js';
+import type { ICreateSessionOptionsBase } from './create-session-types.js';
 import type { IAdvisorSessionAccess } from '../advisor/advisor-tool.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 
@@ -73,7 +73,7 @@ export interface IAssembledSessionTools {
 
 /** Assemble the session's tool list from the default tier, the contributed tiers, and the wrappers. */
 export function assembleSessionTools(
-  options: ICreateSessionOptions,
+  options: ICreateSessionOptionsBase,
   cwd: string,
   sessionAccess: () => IAdvisorSessionAccess | undefined = () => undefined,
 ): IAssembledSessionTools {

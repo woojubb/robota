@@ -15,7 +15,7 @@ import { storeAgentToolDeps } from '../tools/agent-tool.js';
 import { createBackgroundProcessTool } from '../tools/background-process-tool.js';
 import { formatProjectedModelCommandToolPromptDescription } from '../tools/model-command-tool-projection.js';
 
-import type { ICreateSessionOptions } from './create-session-types.js';
+import type { ICreateSessionOptionsBase } from './create-session-types.js';
 import type { IToolCallHandoffDeps } from './tool-call-handoff.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { ICapabilityDescriptor } from '../capabilities/types.js';
@@ -87,7 +87,7 @@ export interface IBackgroundProcessResult {
 }
 
 export function buildBackgroundProcessTool(
-  options: ICreateSessionOptions,
+  options: ICreateSessionOptionsBase,
   backgroundTaskManager: IBackgroundTaskManager,
   sessionId: string,
   cwd: string,
@@ -119,7 +119,7 @@ export function buildBackgroundProcessTool(
  * process creates). Absent policy or absent runner ⇒ no-op, unchanged behavior.
  */
 export function buildToolCallHandoff(
-  options: ICreateSessionOptions,
+  options: ICreateSessionOptionsBase,
   backgroundTaskManager: IBackgroundTaskManager,
   sessionId: string,
   cwd: string,
@@ -177,7 +177,7 @@ const APPEND_SYSTEM_PROMPT_SECTION_ID = 'append-system-prompt';
  * say which; a caller-supplied builder returns text only and its sections are not known.
  */
 function composeSessionPrompt(
-  options: ICreateSessionOptions,
+  options: ICreateSessionOptionsBase,
   params: ISystemPromptParams,
 ): IComposedSystemPrompt {
   const customBuilder = options.systemPromptBuilder;
@@ -211,7 +211,7 @@ function composeFromSections(params: ISystemPromptParams): IComposedSystemPrompt
  * closure values always take precedence over these static params.
  */
 function buildStaticPromptParams(
-  options: ICreateSessionOptions,
+  options: ICreateSessionOptionsBase,
   cwd: string,
   resolvedToolDescriptions: string[],
   modelVisibleSkills: Array<{
@@ -254,7 +254,7 @@ function buildStaticPromptParams(
 }
 
 export function buildSessionSystemPrompt(
-  options: ICreateSessionOptions,
+  options: ICreateSessionOptionsBase,
   cwd: string,
   modelInvocableCommandDescriptors: ICapabilityDescriptor[],
   modelCommandToolProjection: ReturnType<typeof createModelCommandToolProjection> | undefined,

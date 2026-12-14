@@ -664,6 +664,14 @@ export type {
 } from './assembly/index.js';
 // The framework owns this options type even though its session factory is not public.
 export type { ICreateSessionOptions, TSessionResponseFormat } from './assembly/index.js';
+// The one execution value every session-options layer intersects, and the one way to carry it on.
+export { sessionProviderOptions } from './assembly/index.js';
+export type {
+  IManagedSessionExecutionOptions,
+  ISessionExecutionOptions,
+  TInjectedSessionProviderOptions,
+  TSessionProviderOptions,
+} from './assembly/index.js';
 // The short-name map a host injects for agent-definition model names.
 export type { TModelAliases } from './assembly/index.js';
 // The `toolCallHandoff` policy shape reachable from `ICreateSessionOptions` — the ONLY

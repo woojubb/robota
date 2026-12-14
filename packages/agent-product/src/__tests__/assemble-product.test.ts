@@ -104,7 +104,13 @@ describe('assembleProduct — capability fold', () => {
       providerSettings: { name: 'managed', model: 'test-model' },
     });
     const options = product.buildRuntimeOptions({
-      session: { host: testHost, cwd: '/tmp', provider, bare: true },
+      session: {
+        host: testHost,
+        cwd: '/tmp',
+        provider,
+        execution: { journals: {} as never },
+        bare: true,
+      },
     });
     expect(options.provider).toBe(provider);
   });

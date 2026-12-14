@@ -18,7 +18,7 @@ import { buildSessionSystemPrompt } from '../create-session-runtime.js';
 import { sliceSystemPromptByManifest } from '../../context/system-prompt-manifest-slice.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
-import type { ICreateSessionOptions } from '../create-session-types.js';
+import type { ICreateSessionOptionsBase } from '../create-session-types.js';
 import type { TUniversalMessage } from '@robota-sdk/agent-core';
 import type { ITerminalOutput } from '@robota-sdk/agent-session';
 
@@ -53,7 +53,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function options(overrides: Partial<ICreateSessionOptions> = {}): ICreateSessionOptions {
+function options(overrides: Partial<ICreateSessionOptionsBase> = {}): ICreateSessionOptionsBase {
   return {
     host: createTestFrameworkHost(),
     cwd: '/workspace',

@@ -21,10 +21,8 @@ import type { TInteractivePermissionHandler } from './types.js';
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
 import type { IPeerReplyPort } from '../tools/peer-reply-tool.js';
 import type { IPeerSendFilePort } from '../tools/peer-send-file-tool.js';
-import type {
-  ISessionJournalSource,
-  TSessionResponseFormat,
-} from '../assembly/create-session-types.js';
+import type { TSessionResponseFormat } from '../assembly/create-session-types.js';
+import type { TSessionProviderOptions } from '../assembly/session-provider-options.js';
 import type { ICreateSessionOptions } from '../assembly/index.js';
 import type { ICapabilityDescriptor } from '../capabilities/types.js';
 import type { IEditCheckpointRecorder } from '../checkpoints/edit-checkpoint-types.js';
@@ -47,9 +45,6 @@ import type { TSubagentRunnerFactory } from '../subagents/index.js';
 import type { TWorkspaceProjectAccess } from '../workspace-trust/index.js';
 import type { TGuardrail } from '@robota-sdk/agent-core';
 import type {
-  TExecutionProvider,
-  TProviderOwnership,
-  IAIProvider,
   IContextWindowState,
   IToolWithEventService,
   IUserInteraction,
@@ -62,7 +57,9 @@ import type { ISandboxClient, IWorkspaceManifest } from '@robota-sdk/agent-tools
 
 /** Standard construction: cwd + provider. Config/context loaded internally. */
 
-export interface IInitOptions {
+export type IInitOptions = IInitOptionsBase & TSessionProviderOptions;
+
+export interface IInitOptionsBase {
   /** Revokes an owner-approved restore before initialization effects continue. */
   resumeAdmissionSignal?: AbortSignal;
   /** The platform the session runs on, carried from the construction options. */
@@ -70,11 +67,8 @@ export interface IInitOptions {
   /** Additive response style applied to the composed system prompt. */
   outputStyle?: IOutputStylePrompt;
   cwd: string;
-  provider: TExecutionProvider;
-  helperProvider?: IAIProvider;
-  /** The durable journals the Session holds and the proof this process may write them. */
-  journalSource?: ISessionJournalSource;
-  providerOwnership?: TProviderOwnership;
+  /** The proof, per session, that this process may write the journals `execution.journals` names. */
+  assertJournalWriter?: (sessionId: string) => void;
   projectAccess?: TWorkspaceProjectAccess;
   projectSettingsPaths?: readonly IProjectSettingsPath[];
   baselinePermissionAllow?: readonly string[];

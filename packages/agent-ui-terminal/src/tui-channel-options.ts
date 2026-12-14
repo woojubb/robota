@@ -1,12 +1,9 @@
 import type { IAttentionSource } from './attention/attention-tracker.js';
 import type { TerminalHandoffController } from './terminal-handoff-controller.js';
 import type {
-  IAIProvider,
   IProviderDefinition,
   IToolWithEventService,
-  TExecutionProvider,
   TPermissionMode,
-  TProviderOwnership,
 } from '@robota-sdk/agent-core';
 import type {
   IAgentDefinition,
@@ -24,6 +21,7 @@ import type {
   ILivePromptTracePort,
   IEditCheckpointStore,
   TInteractiveSessionOptions,
+  TSessionProviderOptions,
   IMemoryStore,
   IPromptHistoryOptions,
   IPerTurnRecallConfig,
@@ -49,8 +47,13 @@ import type { ITransportRegistryView } from '@robota-sdk/agent-interface/transpo
  * one projection now sit together and neither is buried in an implementation file. That matters for
  * this item specifically: a field added to the resolved preset has to be added here to reach the
  * interactive surface at all, and a surface nobody can find is a surface people forget.
+ *
+ * The provider is the seam's: carried to the session as one value, never field by field.
  */
-export interface ITuiInteractionChannelOptions {
+export type ITuiInteractionChannelOptions = ITuiInteractionChannelOptionsBase &
+  TSessionProviderOptions;
+
+export interface ITuiInteractionChannelOptionsBase {
   /** The platform the TUI's sessions run on; `{}` is a host with nothing to lend. */
   host: IFrameworkHost;
   livePromptTrace?: ILivePromptTracePort;
@@ -64,14 +67,6 @@ export interface ITuiInteractionChannelOptions {
    */
   providerDefinitions?: readonly IProviderDefinition[];
   cwd: string;
-  /** A model-step provider, or a managed one that runs its own loop (then `executionJournals` is required). */
-  provider: TExecutionProvider;
-  /** The durable journal a managed provider's turns are recorded in; absent for a model-step run that keeps none. */
-  executionJournals?: TInteractiveSessionOptions['executionJournals'];
-  /** The model-step provider for a managed session's side requests (naming, permission classification). */
-  helperProvider?: IAIProvider;
-  /** `'borrowed'` when the host that built `provider` closes it; the session then never does. */
-  providerOwnership?: TProviderOwnership;
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;
   modelCommandToolPrefix?: string;

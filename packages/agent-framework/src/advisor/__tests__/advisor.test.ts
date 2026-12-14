@@ -28,7 +28,7 @@ import { sideCallUsageEntries } from '../../interactive/side-call-usage.js';
 
 import type { IAdvisorControllerOptions, IAdvisorConsultRequest } from '../advisor-controller.js';
 import type { IAdvisorSessionAccess } from '../advisor-tool.js';
-import type { ICreateSessionOptions } from '../../assembly/create-session-types.js';
+import type { ICreateSessionOptions, ICreateSessionOptionsBase } from '../../assembly/create-session-types.js';
 import type {
   IAIProvider,
   IChatOptions,
@@ -699,7 +699,7 @@ describe('Advisor tool in assembled sessions', () => {
     spinner: () => ({ stop: () => undefined, update: () => undefined }),
   };
 
-  function options(extra: Partial<ICreateSessionOptions> = {}): ICreateSessionOptions {
+  function options(extra: Partial<ICreateSessionOptionsBase> & { provider?: IAIProvider } = {}): ICreateSessionOptions {
     const main = provider('vendor-a');
     // The host records where the main provider sends requests when it builds it.
     rememberProviderDestination(main, MAIN);

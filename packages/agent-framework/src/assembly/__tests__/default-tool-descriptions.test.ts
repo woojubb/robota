@@ -9,7 +9,7 @@ import {
 } from '../create-session-runtime.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 
-import type { ICreateSessionOptions } from '../create-session-types.js';
+import type { ICreateSessionOptionsBase } from '../create-session-types.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { ITerminalOutput } from '@robota-sdk/agent-session';
 
@@ -48,7 +48,9 @@ const NOOP_TERMINAL: ITerminalOutput = {
   spinner: () => ({ stop: () => undefined, update: () => undefined }),
 };
 
-function makeOptions(overrides: Partial<ICreateSessionOptions> = {}): ICreateSessionOptions {
+function makeOptions(
+  overrides: Partial<ICreateSessionOptionsBase> = {},
+): ICreateSessionOptionsBase {
   return {
     host: testHost,
     cwd: process.cwd(),
@@ -79,7 +81,7 @@ function tool(name: string, description: string, deferLoading?: boolean): IToolW
 /** The assembled system prompt for a session holding exactly these tools. */
 function promptFor(
   tools: readonly IToolWithEventService[],
-  overrides: Partial<ICreateSessionOptions> = {},
+  overrides: Partial<ICreateSessionOptionsBase> = {},
 ): string {
   const { finalSystemMessage } = buildSessionSystemPrompt(
     makeOptions(overrides),

@@ -16,17 +16,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createHeadlessTransport } from '../headless-transport.js';
 import { createTestFrameworkHost } from '../../../testing/framework-host.js';
 
-import type { TInteractiveSessionOptions } from '../../../interactive/interactive-session-options.js';
+import type { IInteractiveSessionStandardOptions } from '../../../interactive/interactive-session-options.js';
 
 /** The streams a Node composition root hands the headless runner; tests spy on them. */
 const processOutput = { stdout: process.stdout, stderr: process.stderr };
 
 const testHost = createTestFrameworkHost();
 
-type TStandardSessionOptions = Extract<
-  TInteractiveSessionOptions,
-  { cwd: string; provider: unknown }
->;
+type TStandardSessionOptions = IInteractiveSessionStandardOptions;
 type TTestProvider = Extract<TStandardSessionOptions['provider'], { chat: unknown }>;
 type TResolvedConfig = NonNullable<TStandardSessionOptions['config']>;
 
