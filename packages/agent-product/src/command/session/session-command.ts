@@ -15,8 +15,6 @@ import { formatTokens, formatUsd } from './model-pricing.js';
 import { registeredUnlockCommand } from '../key-custody/registered-unlock-command.js';
 
 import type {
-  ICommandCostBudgetAdapter,
-  ICommandHostAdapterAccess,
   ICommandHostCatalog,
   ICommandHostNoCapability,
   ICommandHostSessionAccess,
@@ -110,26 +108,7 @@ export function executeResumeCommand(): ICommandResult {
   };
 }
 
-type TCostCommandContext = ICommandHostSessionAccess &
-  ICommandHostWorkspace &
-  ICommandHostAdapterAccess;
-
-/**
- * The budget lives behind `ICommandCostBudgetAdapter`, composed by the shell.
- * This package owns no path literal and no filesystem call for it any more — atomic/symlink-safe
- * writing is the adapter's policy (agent-cli's file adapter keeps the O_NOFOLLOW guard).
- */
-function costBudgetAdapter(context: TCostCommandContext): ICommandCostBudgetAdapter | undefined {
-  return context.getCommandHostAdapters?.().costBudget;
-}
-
-const BUDGET_UNAVAILABLE_MESSAGE =
-  'Budget persistence is not available on this host (no cost-budget adapter was composed).';
-
-/** What to tell the operator when the adapter refused the write; the adapter names the cause. */
-function describeBudgetWriteFailure(error: unknown): string {
-  return `Could not write the budget: ${error instanceof Error ? error.message : String(error)}`;
-}
+type TCostCommandContext = ICommandHostSessionAccess & ICommandHostWorkspace;
 
 interface ICostTotals {
   inputTokens: number;
@@ -206,17 +185,6 @@ function buildCostOutput(context: TCostCommandContext): {
       data.estimatedCostUsd = cost;
       data.costModels = totals.models;
       if (totals.partial) data.costPartial = true;
-
-      const budget = costBudgetAdapter(context)?.read();
-      if (budget?.monthly) {
-        const remaining = budget.monthly - cost;
-        const pct = Math.min(100, Math.round((cost / budget.monthly) * 100));
-        lines.push(
-          `Budget:   ${formatUsd(remaining)} remaining of ${formatUsd(budget.monthly)}/mo  (${pct}% used)`,
-        );
-        data.budgetMonthly = budget.monthly;
-        data.budgetRemainingUsd = remaining;
-      }
     }
   } else {
     lines.push('Tokens:   not yet available (no turns completed)');
@@ -226,49 +194,8 @@ function buildCostOutput(context: TCostCommandContext): {
 }
 
 export function executeCostCommand(context: TCostCommandContext, args: string): ICommandResult {
-  const trimmed = args.trim();
-
-  if (trimmed.startsWith('budget')) {
-    const budgetArg = trimmed.slice('budget'.length).trim();
-    // Argument shape is judged before the host is asked for persistence: a malformed amount is a
-    // usage error on every host, not a symptom of the adapter that would have stored it.
-    const amount = budgetArg === 'clear' || budgetArg === '' ? undefined : parseFloat(budgetArg);
-    if (amount !== undefined && (!Number.isFinite(amount) || amount <= 0)) {
-      return {
-        success: false,
-        message: 'Usage: /cost budget <amount>  (e.g. /cost budget 5.00)',
-      };
-    }
-    const adapter = costBudgetAdapter(context);
-    if (adapter === undefined) return { success: false, message: BUDGET_UNAVAILABLE_MESSAGE };
-
-    if (budgetArg === 'clear') {
-      try {
-        adapter.clear();
-      } catch (error) {
-        return { success: false, message: describeBudgetWriteFailure(error) };
-      }
-      return { success: true, message: 'Monthly budget cleared.' };
-    }
-
-    if (budgetArg === '') {
-      const current = adapter.read();
-      if (!current?.monthly) {
-        return {
-          success: true,
-          message: 'No budget set. Use: /cost budget <amount>',
-        };
-      }
-      return { success: true, message: `Monthly budget: ${formatUsd(current.monthly)}` };
-    }
-
-    if (amount === undefined) return { success: false, message: BUDGET_UNAVAILABLE_MESSAGE };
-    try {
-      adapter.write({ monthly: amount });
-    } catch (error) {
-      return { success: false, message: describeBudgetWriteFailure(error) };
-    }
-    return { success: true, message: `Monthly budget set to ${formatUsd(amount)}.` };
+  if (args.trim() !== '') {
+    return { success: false, message: 'Usage: /cost  (takes no arguments)' };
   }
 
   const { lines, data } = buildCostOutput(context);

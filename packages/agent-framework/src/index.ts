@@ -202,7 +202,6 @@ export {
 } from './commands/index.js';
 export type {} from './capabilities/types.js';
 export type { IOrgPolicy } from './command-api/org-policy/index.js';
-export type { ICommandCostBudget, ICommandCostBudgetAdapter } from './command-api/index.js';
 export {
   formatOrgPolicyViolationMessage,
   isApiKeyPlaintext,
