@@ -233,7 +233,7 @@ it.skipIf(process.platform === 'win32')(
         expect(observation).toMatchObject({
           usage: { promptTokens: 10_000, completionTokens: 200, costStatus: 'unknown' },
         });
-        expect(observation?.['usage']).not.toHaveProperty('costUsd');
+        expect(observation).not.toHaveProperty('usage.costUsd');
         expect(entries.find((entry) => entry.type === 'provider-call-trace')?.data).toMatchObject({
           estimatedCostUsd: null,
           promptTokens: 10_000,
