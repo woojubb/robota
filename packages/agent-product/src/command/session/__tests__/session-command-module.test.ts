@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ArtifactLockedError } from '@robota-sdk/agent-core';
 import type {
-  ICommandCostBudget,
-  ICommandCostBudgetAdapter,
   ICommandHostContext,
   ICommandSessionRuntime,
   ISessionUsageRecord,
@@ -155,7 +153,7 @@ describe('createSessionCommandModule', () => {
     );
   });
 
-  it('provides cost metadata and a model-invocable report with a user-only budget from the same module owner', () => {
+  it('provides cost metadata and a model-invocable report from the same module owner', () => {
     const module = createSessionCommandModule();
     const command = module.systemCommands?.find((item) => item.name === 'cost');
     const entry = module.commandSources?.[0]?.getCommands().find((item) => item.name === 'cost');
@@ -176,12 +174,9 @@ describe('createSessionCommandModule', () => {
         modelInvocable: true,
       }),
     );
-    expect(entry?.argumentHint).toBe('[budget [<amount>|clear]]');
-    expect(command?.argumentHint).toBe(entry?.argumentHint);
-    expect(entry?.subcommands).toEqual([
-      expect.objectContaining({ name: 'budget', modelInvocable: false }),
-    ]);
-    expect(command?.subcommands).toEqual(entry?.subcommands);
+    expect(entry?.argumentHint).toBeUndefined();
+    expect(entry?.subcommands).toBeUndefined();
+    expect(command?.subcommands).toBeUndefined();
   });
 
   it('provides validate-session metadata and user-only executable command from the same module owner', () => {
@@ -520,104 +515,16 @@ describe('createSessionCommandModule', () => {
     });
   });
 
-  /**
-   * The command talks to an injected `ICommandCostBudgetAdapter` and never to
-   * the filesystem — so the tests hold the budget in memory, with no casts and no temp directory.
-   * The file adapter's own policy (atomic write, symlink refusal) is tested where it lives, in agent-cli.
-   */
-  function memoryBudgetAdapter(initial?: ICommandCostBudget): ICommandCostBudgetAdapter & {
-    writes: string[];
-  } {
-    let stored = initial;
-    const adapter = {
-      writes: [] as string[],
-      read: () => stored,
-      write: (budget: ICommandCostBudget) => {
-        adapter.writes.push(`write:${budget.monthly}`);
-        stored = budget;
-      },
-      clear: () => {
-        adapter.writes.push('clear');
-        stored = undefined;
-      },
-    };
-    return adapter;
-  }
-
-  function budgetContext(adapter: ICommandCostBudgetAdapter | undefined) {
-    return {
-      ...createCommandContext(),
-      getCommandHostAdapters: () => (adapter ? { costBudget: adapter } : {}),
-    };
-  }
-
-  it('sets a monthly budget via /cost budget subcommand through the injected adapter', async () => {
+  it('refuses any argument to /cost, including the retired budget subcommand', async () => {
     const executor = new SystemCommandExecutor([
       ...(createSessionCommandModule().systemCommands ?? []),
     ]);
-    const adapter = memoryBudgetAdapter();
 
-    const result = await executor.execute('cost', budgetContext(adapter), 'budget 5.00');
-
-    expect(result?.success).toBe(true);
-    expect(result?.message).toContain('$5.00');
-    expect(adapter.read()).toEqual({ monthly: 5 });
-  });
-
-  it('reads back a persisted budget and clears it through the adapter (set → restart → read)', async () => {
-    const executor = new SystemCommandExecutor([
-      ...(createSessionCommandModule().systemCommands ?? []),
-    ]);
-    // "restart": a fresh context over the same stored document
-    const adapter = memoryBudgetAdapter({ monthly: 5 });
-    const shown = await executor.execute('cost', budgetContext(adapter), 'budget');
-    expect(shown?.message).toContain('Monthly budget: $5.00');
-
-    const cleared = await executor.execute('cost', budgetContext(adapter), 'budget clear');
-    expect(cleared?.success).toBe(true);
-    expect(adapter.writes).toEqual(['clear']);
-    const after = await executor.execute('cost', budgetContext(adapter), 'budget');
-    expect(after?.message).toContain('No budget set');
-  });
-
-  it("surfaces the adapter's typed write failure instead of a filesystem error", async () => {
-    const executor = new SystemCommandExecutor([
-      ...(createSessionCommandModule().systemCommands ?? []),
-    ]);
-    const refusing: ICommandCostBudgetAdapter = {
-      read: () => undefined,
-      write: () => {
-        throw new Error('Refused: budget.json is a symbolic link');
-      },
-      clear: () => {
-        throw new Error('Refused: budget.json is a symbolic link');
-      },
-    };
-    for (const args of ['budget clear', 'budget 5.00']) {
-      const result = await executor.execute('cost', budgetContext(refusing), args);
+    for (const args of ['budget', 'budget 5.00', 'notanumber']) {
+      const result = await executor.execute('cost', createCommandContext(), args);
       expect(result?.success).toBe(false);
-      expect(result?.message).toContain('symbolic link');
+      expect(result?.message).toBe('Usage: /cost  (takes no arguments)');
     }
-  });
-
-  it('says budget persistence is unavailable when the host composed no adapter', async () => {
-    const executor = new SystemCommandExecutor([
-      ...(createSessionCommandModule().systemCommands ?? []),
-    ]);
-    const result = await executor.execute('cost', budgetContext(undefined), 'budget 5.00');
-    expect(result?.success).toBe(false);
-    expect(result?.message).toContain('not available');
-  });
-
-  it('rejects invalid budget amount', async () => {
-    const executor = new SystemCommandExecutor([
-      ...(createSessionCommandModule().systemCommands ?? []),
-    ]);
-
-    const result = await executor.execute('cost', createCommandContext(), 'budget notanumber');
-
-    expect(result?.success).toBe(false);
-    expect(result?.message).toContain('Usage:');
   });
 
   it('validates the current session replay log through the SDK common API', async () => {

@@ -34,8 +34,7 @@ Subcommands you may run (bare \`context\` is also allowed):
     "userInvocable": true,
   },
   "cost": {
-    "description": "Report this session’s token usage and estimated cost. Use it before an expensive step (a large refactor, many subagents) or when the user asks what the session has cost. Returns the message count, input/output token totals and the estimated USD cost, with the remaining monthly budget when one is set. Setting or clearing the budget is the user’s decision: suggest \`/cost budget <amount>\`.
-Run it with no arguments.",
+    "description": "Report this session’s token usage and estimated cost. Use it before an expensive step (a large refactor, many subagents) or when the user asks what the session has cost. Returns the message count, input/output token totals and the estimated USD cost.",
     "kind": "builtin-command",
     "modelInvocable": true,
     "name": "cost",
