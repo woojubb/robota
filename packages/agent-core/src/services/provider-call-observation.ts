@@ -31,7 +31,7 @@ export interface IProviderCallObservationInput extends ICallIdentityInput {
   readonly modelId?: string;
   /** What core read from the adapter's statement; absent when the adapter stated nothing. */
   readonly usage?: TProviderCallUsage;
-  /** The call's final cost; a call that stated none, or did not succeed, has none to state. */
+  /** The call's final cost; a call that stated none, or whose reply was never journaled, has none to state. */
   readonly cost?: TProviderCallCost;
   readonly requestId?: string;
 }
@@ -44,8 +44,9 @@ const unknown = (reason: TProviderCostUnknownReason): TProviderCallCost => ({
 /**
  * The observation of one attempted provider call whose cost is final: its source and interval, how
  * it ended, and, for a call that reached the provider, the usage and cost its adapter stated. A
- * call with no stated usage has absent usage; one with no stated cost, or that did not succeed, has
- * an unknown cost that was not reported.
+ * call with no stated usage has absent usage; one with no stated cost, or whose reply was never
+ * journaled, has an unknown cost that was not reported. A call that failed after its reply was
+ * journaled carries the same final cost as its charge record.
  */
 export function buildProviderCallObservation(
   input: IProviderCallObservationInput,
@@ -73,10 +74,7 @@ export function buildProviderCallObservation(
     ...(input.modelId !== undefined && { modelId: input.modelId }),
     ...(input.requestId !== undefined && { requestId: input.requestId }),
     usage: input.usage ?? { provenance: 'absent' },
-    cost:
-      input.outcome === 'success'
-        ? (input.cost ?? unknown('not-reported'))
-        : unknown('not-reported'),
+    cost: input.cost ?? unknown('not-reported'),
   };
 }
 

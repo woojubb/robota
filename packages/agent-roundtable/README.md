@@ -290,6 +290,10 @@ call can cost given its declared bound (or `null` when it cannot be priced). The
 the conversation, so `loadRoundtable` takes no `budget`: the saved one governs, and a different one is
 not accepted.
 
+A report may carry `charge`, a `Money` the reporter attests the call was charged; it is stored on the settled
+record, and `pricing.cost(record)` decides whether it is the call's cost or ignores it. A report without one
+states no charge, which is never zero.
+
 Every agent factory and the selector must declare `modelCalls` as `'none'` or `'enforced'`, where
 `'enforced'` means the caller also passes a `bound: { inputTokens, maxOutputTokens }` with each
 `admitModelCall`. A merely `'metered'` or undeclared caller is refused at construction with

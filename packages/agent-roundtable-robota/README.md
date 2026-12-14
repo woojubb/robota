@@ -298,9 +298,30 @@ await agent.run(prompt, { signal: execOptions.signal, executionJournal: metered 
 
 Every `model-request` record is admitted through `services.admitModelCall` before it reaches the
 inner journal — a rejected admission stops the call before it is dispatched, and a limit or unbounded-call rejection reaches the run as an `ExecutionRefusedError` carrying its code — and every
-`model-response`/`model-failure`/`model-cache-hit` is reported through `services.recordUsage` once
-it settles. A `Session`-backed, checkpoint-resumable journal uses `meterRecoverableJournal` from
+`model-failure`/`model-cache-hit` is reported through `services.recordUsage` once
+it settles. A call that answered is reported when its `model-charge` record arrives, once its cost is final: the
+tokens come from the response's committed usage, and `charge` is the billed or estimated amount in USD
+micros, or absent when the cost is unknown (the call then keeps its bound under a cost budget). A `Session`-backed, checkpoint-resumable journal uses `meterRecoverableJournal` from
 `@robota-sdk/agent-roundtable-robota/session` instead, which adds a passed-through `read`.
+
+## `settledCallPricing`: storing the charge a call attests
+
+```ts
+import { settledCallPricing } from '@robota-sdk/agent-roundtable-robota';
+
+createRoundtable({
+  // ...participants, budget: { cost: { currency: 'USD', micros: '5000000' } }
+  pricing: settledCallPricing({
+    version: 'provider-prices-1',
+    bound: (call) => myBoundPrice(call),
+  }),
+});
+```
+
+A pricing policy whose stored cost for a settled call is the `charge` its runtime attested, and none (an
+unpriced call, never a free one) when the call attested none. The call's bound is set aside before any charge
+exists, so the host prices it through `bound`. A host that pays other rates passes its own `PricePolicy`, which
+may ignore the charge.
 
 ## Errors
 
