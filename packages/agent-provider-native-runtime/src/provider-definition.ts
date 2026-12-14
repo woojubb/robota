@@ -1,7 +1,6 @@
 import type { IManagedRunProvider, IProviderDefinition } from '@robota-sdk/agent-core';
 
 import { assertSandboxAvailable, isLoopbackDestination } from './native-process.js';
-import { verifyInstallRoot } from './native-root.js';
 import { refusal } from './refusal.js';
 import {
   NativeRuntimeProvider,
@@ -17,27 +16,24 @@ export interface INativeRuntimeLoopbackFixture {
   readonly credentialEnv: string;
 }
 
-interface INativeRuntimeProviderDefinition extends IProviderDefinition<IManagedRunProvider> {
-  assertInstalled(profile: string): void;
-}
-
 /**
  * The definition a local host adds to its own provider registry. The profile holds a credential
  * reference (`apiKey: "$ENV:NAME"` or `apiKeyRef`), which the host resolves for this provider only;
  * the provider reads no environment of its own, so nothing else decides where the credential goes.
  * An owner-local test entry may supply a fixture credential separately from provider settings.
- * Its definition only builds the fixture profile with the exact endpoint and reference.
+ * Its definition only builds the fixture profile with the exact endpoint and reference. The
+ * definition's refusals state the fact; `refusalHints` are the entry's own words for how to name
+ * or install the root, appended to the refusals for a missing or uninstalled one.
  */
 export function createNativeRuntimeProviderDefinition(
   options: Pick<
     INativeRuntimeProviderOptions,
-    'nativeRoot' | 'scratchRoot' | 'onStderr' | 'restartStorage'
+    'nativeRoot' | 'scratchRoot' | 'onStderr' | 'restartStorage' | 'refusalHints'
   > & {
     readonly loopbackFixture?: INativeRuntimeLoopbackFixture;
-    readonly reservedCredentialEnv?: string;
   },
-): INativeRuntimeProviderDefinition {
-  const { loopbackFixture, reservedCredentialEnv, ...providerOptions } = options;
+): IProviderDefinition<IManagedRunProvider> {
+  const { loopbackFixture, ...providerOptions } = options;
   if (
     loopbackFixture !== undefined &&
     (!isLoopbackDestination(loopbackFixture.endpoint) ||
@@ -53,7 +49,14 @@ export function createNativeRuntimeProviderDefinition(
     if (process.versions.bun !== undefined)
       throw refusal(profile, 'use the Node CLI from npm to load the external native SDK');
     if (options.nativeRoot === undefined || options.nativeRoot.trim() === '')
-      throw refusal(profile, 'set NATIVE_RUNTIME_ROOT to the installed native runtime directory');
+      throw refusal(
+        profile,
+        `no native runtime install root is configured${
+          options.refusalHints?.missingRoot === undefined
+            ? ''
+            : `; ${options.refusalHints.missingRoot}`
+        }`,
+      );
     return options.nativeRoot;
   };
   return {
@@ -67,9 +70,6 @@ export function createNativeRuntimeProviderDefinition(
     connectionMethods: ['api-key'],
     setupSteps: [{ key: 'model', title: 'Native runtime model', required: true }],
     destinationEnvironment: [],
-    assertInstalled: (profile) => {
-      verifyInstallRoot(profile, assertSupportedRoot(profile));
-    },
     createProvider: (config) => {
       assertSupportedRoot(config.name);
       if (loopbackFixture !== undefined) {
@@ -84,11 +84,6 @@ export function createNativeRuntimeProviderDefinition(
             'the native fixture requires its exact endpoint and dedicated environment reference',
           );
       } else {
-        if (reservedCredentialEnv !== undefined && config.apiKeyEnv === reservedCredentialEnv)
-          throw refusal(
-            config.name,
-            'the loopback credential is reserved for the owner-local native fixture',
-          );
         if (!config.apiKeyEnv && config.apiKeyRef === undefined)
           throw refusal(config.name, 'configure a credential reference using $ENV:VARIABLE_NAME');
       }

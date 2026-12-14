@@ -51,10 +51,20 @@ describe.skipIf(process.platform === 'win32')('native runtime install root', () 
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it('refuses a missing root and names the install command', async () => {
-    await expect(loadNativeRuntime('p', undefined)).rejects.toThrow('install-native-runtime');
-    await expect(loadNativeRuntime('p', join(root, 'absent'))).rejects.toThrow(
-      /does not exist; install it with `pnpm --filter @robota-sdk\/agent-provider-native-runtime install-native-runtime -- --root /u,
+  it('refuses a missing root with the fact and appends only the entry hint', async () => {
+    const hints = { missingRoot: 'name one', notInstalled: (dir: string) => `install ${dir}` };
+    await expect(loadNativeRuntime('p', undefined)).rejects.toThrow(
+      /^Managed execution is not available for provider p: no native runtime root is configured$/u,
+    );
+    await expect(loadNativeRuntime('p', undefined, hints)).rejects.toThrow(
+      'no native runtime root is configured; name one',
+    );
+    const absent = join(root, 'absent');
+    await expect(loadNativeRuntime('p', absent)).rejects.toThrow(
+      new RegExp(`does not exist$`, 'u'),
+    );
+    await expect(loadNativeRuntime('p', absent, hints)).rejects.toThrow(
+      `does not exist; install ${absent}`,
     );
     expect(() => verifyInstallRoot('p', 'relative/root')).toThrow('is not an absolute path');
   });

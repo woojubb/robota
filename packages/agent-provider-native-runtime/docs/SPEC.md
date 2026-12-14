@@ -41,7 +41,8 @@ bundle, and the user supplies the separately installed runtime and their own sub
   from it, the root must belong to the user and be writable by nobody else, hold exactly that
   manifest, lockfile and bridge module, and record the pinned versions and registry integrity; the
   executable must match the checksum kept in this package. A missing or unverified root is refused
-  with the command that installs one.
+  with the fact, followed by the entry's own words for naming or installing one: the library cannot
+  know how a given host installs it.
 - The executable is launched inside a process sandbox: it reads nothing under the user's home or
   temporary directory or private product state outside its pinned executable and its own scratch
   directory, writes only that directory, starts no other program, cannot reach the system

@@ -18,6 +18,7 @@ export {
   loadNativeRuntime,
   verifyInstallRoot,
   type INativeRuntime,
+  type IRefusalHints,
 } from './native-root.js';
 export { NATIVE_CALL_ID_META_KEY } from './host-tool-server.js';
 export { type TNativeNetwork } from './native-process.js';

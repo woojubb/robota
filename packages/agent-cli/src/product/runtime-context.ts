@@ -1,6 +1,5 @@
 import { isAbsolute, join } from 'node:path';
 
-import { withoutNativeFixtureEnvironment } from './command-environment.js';
 
 import { createIdentityContext } from '@robota-sdk/agent-remote-pairing';
 
@@ -182,7 +181,7 @@ export function createCliRuntimeContext(
   };
   return freeze({
     config,
-    environment: withoutNativeFixtureEnvironment(environment),
+    environment,
     conversationMode,
     ...((environment.HOME ?? environment.USERPROFILE) !== undefined
       ? { userHome: environment.HOME ?? environment.USERPROFILE }
