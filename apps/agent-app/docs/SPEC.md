@@ -57,3 +57,8 @@ web app (`@robota-sdk/agent-gui-web`), which it reaches only through that packag
 - Packaging embeds the configured platform CLI because the window delegates workspace trust and daemon
   ownership to the CLI; a serve-only host cannot fulfill that contract. The desktop shell and bundled
   runtime report one artifact version, while the runtime retains its source version for diagnosis.
+- The packaged main process is one bundle, not collected `node_modules`. A generated product reaches each published
+  SDK package under its own scope's alias and under the real name the published code requires; a package directory
+  holds one name, so the other would be missing, and a package loaded through both its CommonJS and ES module builds
+  would have two identities. The bundle's entry imports only the remote debugging refusal, so no other module is
+  evaluated before a refused launch exits.
