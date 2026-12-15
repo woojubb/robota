@@ -150,6 +150,8 @@ export interface IRenderOptionsBase {
   providerDefinitions?: readonly IProviderDefinition[];
   providerType?: string | undefined;
   modelId?: string;
+  /** Resolves a short model name in an agent definition or fork skill to a full model id. */
+  modelAliases?: ITuiInteractionChannelOptions['modelAliases'];
   /** Resolved provider-neutral response style. */
   outputStyle?: IOutputStylePrompt;
   /** Resolved preset effort, forwarded to the session's `effort` seam. */
@@ -346,6 +348,7 @@ export function toChannelOptions(
     // The display model id doubles as the session's model override so `--model` actually reaches
     // the provider chat call (header/status line == the model actually called).
     ...(options.modelId !== undefined ? { model: options.modelId } : {}),
+    ...(options.modelAliases !== undefined ? { modelAliases: options.modelAliases } : {}),
     ...(options.effort !== undefined ? { effort: options.effort } : {}),
     ...(options.temperature !== undefined ? { temperature: options.temperature } : {}),
     ...(options.maxOutputTokens !== undefined ? { maxOutputTokens: options.maxOutputTokens } : {}),
