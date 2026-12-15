@@ -69,13 +69,16 @@ export function createSettingsAdvisorConsentStore(settingsPath: string): IAdviso
 
 /**
  * What asked for an advisor, named for a refusal: the flag, or the saved setting when the flag is
- * absent. Absent when none is asked for (including `off`).
+ * absent. Absent when none is asked for (including `off`) and when the kill switch turns the
+ * advisor off, since an advisor that will not run is no request to refuse.
  */
 export function advisorRequestOrigin(
   flag: string | undefined,
   userSettings: Record<string, unknown>,
   safeMode: boolean,
+  env: Record<string, string | undefined>,
 ): string | undefined {
+  if (isAdvisorKillSwitchOn(env)) return undefined;
   if (resolveStartupAdvisorSpec(flag, undefined) !== undefined) return '--advisor';
   const saved = safeMode ? undefined : userSettings[ADVISOR_MODEL_SETTING_KEY];
   return resolveStartupAdvisorSpec(flag, saved) === undefined

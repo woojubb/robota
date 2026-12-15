@@ -1094,7 +1094,12 @@ async function runCliCore(
     memory: requestedMemory,
     effort: effortRequest,
     parallelSubagents: resolvedPreset.enableParallelSubagents,
-    advisorOrigin: advisorRequestOrigin(args.advisor, userSettings, safeMode),
+    advisorOrigin: advisorRequestOrigin(
+      args.advisor,
+      userSettings,
+      safeMode,
+      productRuntime.environment,
+    ),
     autoCompactThreshold: readMergedProviderSettings(workspaceComposition.settingsSources)
       .autoCompactThreshold,
   });
@@ -1103,14 +1108,10 @@ async function runCliCore(
   const startupNotices = [managedRun.notice, sessionCapabilities.notice, windowNotice].filter(
     (notice): notice is string => notice !== undefined,
   );
-  // The TUI shows them in its own transcript, after the screen-reader announcement they must not precede.
+  // The TUI shows them in its own transcript, after the screen-reader announcement they must not
+  // precede. Every other surface writes them to stderr, so a run's stdout stays its output alone.
   const deliverStartupNotices = createStartupNoticeDelivery(tuiSurface ? startupNotices : []);
-  if (!tuiSurface) {
-    for (const notice of startupNotices) {
-      if (args.printMode) process.stderr.write(`${notice}\n`);
-      else terminal.writeLine(notice);
-    }
-  }
+  if (!tuiSurface) for (const notice of startupNotices) process.stderr.write(`${notice}\n`);
   // The kernel's RUNTIME SEAM. `commandModules`, `agentDefinitions`, `toolOptions` and
   // `permissionMode` bind here; the runner collaborators bind to `product` just above. The one
   // surface that does NOT pass through this assembly is `the product eval`, a documented shell exception —

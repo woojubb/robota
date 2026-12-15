@@ -76,11 +76,14 @@ function input(overrides: Partial<ICliAdvisorInput> = {}): ICliAdvisorInput {
 describe('advisorRequestOrigin', () => {
   it('names the flag, else the saved setting, and nothing when none or off is asked for', () => {
     const saved = { advisorModel: 'other/model' };
-    expect(advisorRequestOrigin('opus', saved, false)).toBe('--advisor');
-    expect(advisorRequestOrigin(undefined, saved, false)).toBe('the "advisorModel" setting');
-    expect(advisorRequestOrigin(undefined, saved, true)).toBeUndefined();
-    expect(advisorRequestOrigin('off', saved, false)).toBeUndefined();
-    expect(advisorRequestOrigin(undefined, {}, false)).toBeUndefined();
+    expect(advisorRequestOrigin('opus', saved, false, {})).toBe('--advisor');
+    expect(advisorRequestOrigin(undefined, saved, false, {})).toBe('the "advisorModel" setting');
+    expect(advisorRequestOrigin(undefined, saved, true, {})).toBeUndefined();
+    expect(advisorRequestOrigin('off', saved, false, {})).toBeUndefined();
+    expect(advisorRequestOrigin(undefined, {}, false, {})).toBeUndefined();
+    expect(
+      advisorRequestOrigin('opus', saved, false, { PRODUCT_DISABLE_ADVISOR: '1' }),
+    ).toBeUndefined();
   });
 });
 
