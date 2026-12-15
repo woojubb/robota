@@ -3,20 +3,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, rmSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import type {
-  IAIProvider,
-  IChatOptions,
-  IProviderDefinition,
-  IProviderRequest,
-  IRawProviderResponse,
-  TUniversalMessage,
-} from '@robota-sdk/agent-core';
+import type { IAIProvider, IProviderDefinition, TUniversalMessage } from '@robota-sdk/agent-core';
+import { scriptedReplies } from './helpers/scripted-replies.js';
 import { startCli } from '../cli.js';
 
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-cli-update-check-test-')));
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
-let lastChatMessages: TUniversalMessage[] = [];
+let lastRequests: TUniversalMessage[][] = [];
+const lastChatMessages = (): TUniversalMessage[] => lastRequests.at(-1) ?? [];
 
 const fakeProviderDefinition: IProviderDefinition = {
   type: 'fake',
@@ -36,25 +31,9 @@ function jsonResponse(body: unknown): Response {
 }
 
 function createFakeProvider(): IAIProvider {
-  return {
-    name: 'fake',
-    version: 'test',
-    async chat(messages: TUniversalMessage[], _options?: IChatOptions): Promise<TUniversalMessage> {
-      lastChatMessages = [...messages];
-      return {
-        id: 'assistant-1',
-        role: 'assistant',
-        content: 'done',
-        timestamp: new Date(),
-        state: 'complete',
-      };
-    },
-    async generateResponse(_payload: IProviderRequest): Promise<IRawProviderResponse> {
-      return { content: 'unused' };
-    },
-    supportsTools: () => false,
-    validateConfig: () => true,
-  };
+  const { provider, requests } = scriptedReplies('done');
+  lastRequests = requests;
+  return provider;
 }
 
 function writeProjectSettings(projectDir: string): void {
@@ -87,7 +66,7 @@ function writeProjectSettings(projectDir: string): void {
 
 describe('CLI update check command', () => {
   afterEach(() => {
-    lastChatMessages = [];
+    lastRequests = [];
     process.argv = ORIGINAL_ARGV;
     process.env.HOME = ORIGINAL_HOME;
     vi.restoreAllMocks();
@@ -128,12 +107,12 @@ describe('CLI update check command', () => {
     expect(stdout.mock.calls.join('')).toContain('done');
     expect(stderr.mock.calls.join('')).toContain('Restricted workspace mode: project settings are ignored');
     expect(
-      lastChatMessages.some(
+      lastChatMessages().some(
         (message) =>
           typeof message.content === 'string' && message.content.includes('Loop objective'),
       ),
     ).toBe(true);
-    expect(lastChatMessages.some((message) => message.content === 'Summarize the task file.')).toBe(
+    expect(lastChatMessages().some((message) => message.content === 'Summarize the task file.')).toBe(
       true,
     );
     expect(existsSync(join(project, '.test-product', 'sessions'))).toBe(false);

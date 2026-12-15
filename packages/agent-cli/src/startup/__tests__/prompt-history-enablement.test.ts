@@ -124,7 +124,7 @@ describe('prompt-history composition', () => {
   });
 
   it('the serve projection carries no writer: prompt intake is TUI state', () => {
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: {
         permissionMode: undefined,

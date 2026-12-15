@@ -1,3 +1,4 @@
+import { scriptedReplies } from '../../__tests__/helpers/scripted-replies.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 /**
  * The product side of MCP OAuth: `the product mcp login` finds the server a session would connect to,
@@ -558,20 +559,7 @@ describe('/mcp login inside a session', () => {
       cwd: userHome,
       model: 'test-model',
       tools: [...(options.sessionTools ?? []), ...(await composition.connect())],
-      provider: {
-        name: 'test',
-        version: '1',
-        chat: async () => ({
-          id: 'reply',
-          role: 'assistant',
-          content: 'ok',
-          timestamp: new Date(),
-          state: 'complete',
-        }),
-        generateResponse: async () => ({ content: 'ok' }),
-        supportsTools: () => true,
-        validateConfig: () => true,
-      },
+      provider: scriptedReplies('ok').provider,
       systemMessage: 'test',
       terminal: {
         write: () => undefined,

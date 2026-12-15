@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startCli } from '../cli.js';
-import type { IAIProvider, IProviderDefinition } from '@robota-sdk/agent-core';
+import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import { scriptedReplies } from './helpers/scripted-replies.js';
 
 const originalArgv = process.argv;
 const originalHome = process.env.HOME;
@@ -20,16 +21,7 @@ const providerDefinition: IProviderDefinition = {
   type: 'livetrace-no-mix-test',
   defaults: { model: 'test-model', apiKey: '$ENV:PRODUCT_LIVE_TRACE_TEST_KEY' },
   requiresApiKey: true,
-  createProvider: (): IAIProvider => ({
-    name: 'livetrace-no-mix-test', version: 'test',
-    async chat() {
-      return { id: 'assistant-1', role: 'assistant', content: 'private response',
-        state: 'complete', timestamp: new Date() };
-    },
-    async generateResponse() { return { content: 'unused' }; },
-    supportsTools: () => true,
-    validateConfig: () => true,
-  }),
+  createProvider: () => scriptedReplies('private response').provider,
 };
 
 interface ICapturedRequest { readonly authorization?: string }

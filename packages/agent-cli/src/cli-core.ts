@@ -1272,7 +1272,7 @@ async function runCliCore(
   if (mcpServe || acp) {
     if (protocolStdout === undefined) throw new Error('Protocol stdout was not reserved');
     const sessionOptions = buildServeSessionOptions({
-      ...providerOptions,
+      providerOptions,
       productRuntime,
       host,
       cwd,
@@ -1358,7 +1358,7 @@ async function runCliCore(
   // reuses the exact provider/session/transport assembly.
   if (args.serve) {
     const serveRun = runServeMode({
-      ...providerOptions,
+      providerOptions,
       productRuntime,
       host,
       cwd,
@@ -1463,6 +1463,7 @@ async function runCliCore(
   });
 
   const tuiRun = presentation.renderApp({
+    // `renderApp` takes the provider and its execution flat; this spread is the only place they come apart.
     ...providerOptions,
     host,
     productDisplayName: `${productRuntime.config.identity.displayName}`,

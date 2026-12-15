@@ -8,7 +8,7 @@ const testHost = createTestFrameworkHost();
 
 describe('served session naming', () => {
   it('builds sessions that name themselves, so a daemon and its pool name their own sessions', () => {
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: { noSessionPersistence: true } as never,
       preset: {},

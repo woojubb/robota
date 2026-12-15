@@ -74,7 +74,7 @@ function fixture(initialSettings: TProviderSettingsDocument = {}) {
       args: { noSessionPersistence: true },
       preset: {},
       setupRequired: initialSettings.currentProvider === undefined,
-      provider: createSetupPlaceholderProvider(),
+      providerOptions: { provider: createSetupPlaceholderProvider() },
       providerDefinitions: [definition],
       userSettingsSources: [createNodeHostSettingsSource('user', settingsPath)],
       commandModules: [
