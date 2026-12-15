@@ -76,10 +76,11 @@ describe('refusalRemedy', () => {
 });
 
 describe('describeRefusal', () => {
-  it('follows the error sentence with the remedy', () => {
+  it('follows the error sentence with the remedy, closing the sentence first', () => {
     const error = new ExecutionCapabilityError('p', 'requestOptions', 'effort high (--effort)');
+    expect(error.message.endsWith('.')).toBe(false);
     expect(describeRefusal(error, 'robota')).toBe(
-      `${error.message} ${refusalRemedy(error, 'robota')}`,
+      `${error.message}. ${refusalRemedy(error, 'robota')}`,
     );
   });
 

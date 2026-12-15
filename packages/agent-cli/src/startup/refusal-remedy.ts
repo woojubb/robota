@@ -64,5 +64,7 @@ export function refusalRemedy(error: unknown, cliName: string): string | undefin
 export function describeRefusal(error: unknown, cliName: string): string {
   const message = error instanceof Error ? error.message : String(error);
   const remedy = refusalRemedy(error, cliName);
-  return remedy === undefined ? message : `${message} ${remedy}`;
+  if (remedy === undefined) return message;
+  // An error sentence may end without a full stop; the remedy is always a sentence of its own.
+  return `${/[.!?]$/u.test(message) ? message : `${message}.`} ${remedy}`;
 }
