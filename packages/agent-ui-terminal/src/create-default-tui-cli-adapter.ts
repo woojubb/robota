@@ -8,12 +8,12 @@ import {
 
 import type { IKeyCustodyPort } from './key-custody/key-custody-port.js';
 import type { ITuiCliAdapter } from './tui-cli-adapter.js';
-import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import type { CommandRegistry } from '@robota-sdk/agent-framework';
 import type { TSettingsSource } from '@robota-sdk/agent-framework';
 
 export interface IDefaultTuiCliAdapterOptions {
-  providerDefinitions: readonly IProviderDefinition[];
+  providerDefinitions: readonly TProviderDefinition[];
   reloadPluginCommandSource: (registry: CommandRegistry) => void;
   userSettingsPath: string;
   settingsSources: readonly TSettingsSource[];
