@@ -10,7 +10,6 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  */
 
 import { createProductKeybindingsOptions } from '../product/keybindings.js';
-import { modelStepProviderDefinitions } from '../product/provider-definitions.js';
 import {
   createProductUserSettingsSources,
   productUserSettingsPath,
@@ -154,9 +153,7 @@ export function createProductTuiCliAdapter(
   },
 ): ITuiCliAdapter {
   return createDefaultTuiCliAdapter({
-    // The terminal UI's provider switch and setup take model-step definitions only, so a profile of a
-    // managed definition is unknown there.
-    providerDefinitions: modelStepProviderDefinitions(inputs.providerDefinitions),
+    providerDefinitions: inputs.providerDefinitions,
     reloadPluginCommandSource: inputs.reloadPluginCommandSource,
     userSettingsPath: productUserSettingsPath(inputs.productRuntime),
     settingsSources: createProductUserSettingsSources(inputs.productRuntime),
