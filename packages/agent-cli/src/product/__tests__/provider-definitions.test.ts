@@ -202,7 +202,7 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
       connectionMethods: ['api-key'],
       setupSteps: [{ key: 'model' }],
     });
-    // The worker rebuilds the same registry, so the same type resolves there too.
+    // A worker sends model requests itself, so the registry it rebuilds leaves a managed type out.
     expect(
       createProductSubagentComposition(
         productRuntime,
@@ -210,7 +210,7 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
           startProviderDefinitions({ providerAdditions: nativeRuntimeProviderAdditions }, productRuntime),
         ),
       ).providerDefinitions.some(({ type }) => type === 'native-runtime'),
-    ).toBe(true);
+    ).toBe(false);
 
     const config = { name: 'native-runtime', model: 'fixture-model', apiKey: 'synthetic-key' };
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
@@ -487,17 +487,17 @@ describe('modelStepProviderDefinitions', () => {
   const managed: IManagedRunProvider = createScriptedManagedProvider([{ reply: 'done' }], {
     name: 'managed',
   }).provider;
+  const createManaged = vi.fn(() => managed);
   const definitions: TProviderDefinition[] = [
-    { type: 'managed', displayName: 'Managed', createProvider: () => managed },
+    { type: 'managed', executionKind: 'managed-run', createProvider: createManaged },
     ...productProviderDefinitions(),
   ];
 
-  it('refuses to build a managed provider for a use that sends model requests, saying why', () => {
-    const [wrapped] = modelStepProviderDefinitions(definitions);
-    expect(wrapped?.displayName).toBe('Managed');
-    expect(() => wrapped?.createProvider({ name: 'managed', model: 'm' })).toThrow(
-      /a use that sends model requests itself needs modelRequests, which provider managed does not offer/,
-    );
+  it('drops a definition declaring the managed-run kind, before anything is built', () => {
+    const types = modelStepProviderDefinitions(definitions).map(({ type }) => type);
+    expect(types).not.toContain('managed');
+    expect(types).toContain(ANTHROPIC.name);
+    expect(createManaged).not.toHaveBeenCalled();
   });
 
   it('builds model-step providers unchanged', () => {

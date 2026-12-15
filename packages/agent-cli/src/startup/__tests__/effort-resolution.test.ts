@@ -15,7 +15,7 @@ describe('resolveCliModelEffort', () => {
         { effort: 'high' },
         { effort: 'xhigh' },
       ),
-    ).toBe('low');
+    ).toEqual({ value: 'low', source: 'flag', origin: '--effort' });
   });
 
   it('reads the environment and settings boundaries as untrusted values', () => {
@@ -27,10 +27,13 @@ describe('resolveCliModelEffort', () => {
         {},
         {},
       ),
-    ).toBe('medium');
+    ).toEqual({ value: 'medium', source: 'environment', origin: 'CEDAR_EFFORT' });
     expect(
       resolveCliModelEffort({ effort: undefined }, {}, ENV_PREFIX, { effort: 'low' }, {}),
-    ).toBe('low');
+    ).toEqual({ value: 'low', source: 'settings', origin: 'the "effort" setting' });
+    expect(
+      resolveCliModelEffort({ effort: undefined }, {}, ENV_PREFIX, {}, { effort: 'auto' }),
+    ).toEqual({ value: 'auto', source: 'preset', origin: 'the active preset' });
   });
 
   it('names the effort variable the running product accepts, not the canonical one', () => {

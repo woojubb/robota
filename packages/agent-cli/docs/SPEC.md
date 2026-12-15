@@ -615,10 +615,10 @@ here because the reasoning differs between them:
 
 A provider that runs its own loop (a managed run) is recorded in a durable execution journal that the
 CLI supplies, with the provider, as one execution value to every session it starts (the terminal UI, print mode, `--serve`, `acp`, `mcp serve`).
-A managed session offers no command that starts subagents and takes no model fallback
-chain, and a use that sends model requests itself (a subagent, a workflow, an advisor, an eval run)
-refuses a managed definition when it builds the provider, because a managed provider answers whole
-turns and no single request; each says so instead of failing later. The journal is built by the same factory module as every
+What the product turns on by default or a preset bundles is withheld, with one startup notice, when the
+session's capabilities lack it, and what the person named in a flag or a setting is refused at start by
+name. A use that sends model requests itself (a subagent, a workflow, an eval run) draws only on definitions
+that declare no managed kind, because a managed provider answers whole turns and no single request. The journal is built by the same factory module as every
 conversation store, kept beside the user's session records whichever store holds the session so a
 managed turn writes nothing under a project, and removed with its session. It has no sealed format,
 so where the process seals its conversations, and in a run that persists no session, none is supplied

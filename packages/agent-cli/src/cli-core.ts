@@ -179,13 +179,9 @@ import {
   mcpStartupModelNotice,
 } from './startup/mcp-startup.js';
 import { resolveMcpApprovalStore } from './startup/mcp-approval-file-store.js';
-import { composeCliAdvisor } from './startup/advisor-composition.js';
-import {
-  closeRunProvider,
-  commandModulesForProvider,
-  composeManagedRun,
-  startupEffortFor,
-} from './startup/managed-run-composition.js';
+import { advisorRequestOrigin, composeCliAdvisor } from './startup/advisor-composition.js';
+import { closeRunProvider, composeManagedRun } from './startup/managed-run-composition.js';
+import { composeSessionCapabilities } from './startup/session-capabilities.js';
 import {
   modelStepProviderDefinitions,
   startProviderDefinitions,
@@ -915,9 +911,9 @@ async function runCliCore(
         ),
       );
   const modelId = resolvedPreset.model ?? providerSettings.model;
-  let effortSelection;
+  let effortRequest;
   try {
-    effortSelection = resolveCliModelEffort(
+    effortRequest = resolveCliModelEffort(
       args,
       productRuntime.environment,
       productRuntime.config.identity.envPrefix,
@@ -1079,25 +1075,42 @@ async function runCliCore(
     resolveProviderCredential: providerConnectionHost.resolveCredential,
     scope,
   });
-  if (managedRun.notice !== undefined) process.stderr.write(`${managedRun.notice}\n`);
   const { providerOptions } = managedRun;
 
-  const windowNotice = setupRequired ? undefined : contextWindowNotice(provider, modelId);
-  // The TUI shows it in its own transcript, after the screen-reader announcement it must not precede.
-  const deliverWindowNotice = createStartupNoticeDelivery(tuiSurface ? windowNotice : undefined);
-  if (windowNotice !== undefined && !tuiSurface) {
-    if (args.printMode) process.stderr.write(`${windowNotice}\n`);
-    else terminal.writeLine(windowNotice);
-  }
-
-  const providerCommandModules = commandModulesForProvider(
+  // One memory switch (default OFF), resolved once and threaded into print/serve/TUI.
+  // Precedence there is settings ← flag ← env (env wins). The screen-reader switch below is
+  // deliberately the OTHER way round (the flag wins) — see both resolvers' SPEC entries.
+  const requestedMemory = resolveMemorySurfaceOptions({
+    productRuntime,
+    settings: userSettings,
+    args,
+    memoryStore: workspaceComposition.memoryStore,
+    cwd,
+  });
+  // The one place the session's defaults are matched to what its provider offers.
+  const sessionCapabilities = composeSessionCapabilities({
     provider,
-    selectProductCommandModules(product, fixedCommandModules, resolvedPreset),
+    commandModules: selectProductCommandModules(product, fixedCommandModules, resolvedPreset),
+    memory: requestedMemory,
+    effort: effortRequest,
+    parallelSubagents: resolvedPreset.enableParallelSubagents,
+    advisorOrigin: advisorRequestOrigin(args.advisor, userSettings, safeMode),
+    autoCompactThreshold: readMergedProviderSettings(workspaceComposition.settingsSources)
+      .autoCompactThreshold,
+  });
+  const memorySessionOptions = sessionCapabilities.memory;
+  const windowNotice = setupRequired ? undefined : contextWindowNotice(provider, modelId);
+  const startupNotices = [managedRun.notice, sessionCapabilities.notice, windowNotice].filter(
+    (notice): notice is string => notice !== undefined,
   );
-  if (providerCommandModules.withheldCommands.length > 0)
-    process.stderr.write(
-      `Commands that start subagents are unavailable with the managed provider "${provider.name}": ${providerCommandModules.withheldCommands.join(', ')}.\n`,
-    );
+  // The TUI shows them in its own transcript, after the screen-reader announcement they must not precede.
+  const deliverStartupNotices = createStartupNoticeDelivery(tuiSurface ? startupNotices : []);
+  if (!tuiSurface) {
+    for (const notice of startupNotices) {
+      if (args.printMode) process.stderr.write(`${notice}\n`);
+      else terminal.writeLine(notice);
+    }
+  }
   // The kernel's RUNTIME SEAM. `commandModules`, `agentDefinitions`, `toolOptions` and
   // `permissionMode` bind here; the runner collaborators bind to `product` just above. The one
   // surface that does NOT pass through this assembly is `the product eval`, a documented shell exception —
@@ -1117,7 +1130,7 @@ async function runCliCore(
     host,
     cwd,
     providerOptions,
-    selectedCommandModules: providerCommandModules.modules,
+    selectedCommandModules: sessionCapabilities.commandModules,
     ...(args.permissionMode !== undefined ? { permissionMode: args.permissionMode } : {}),
     projectAccess: workspaceComposition.projectAccess,
   });
@@ -1155,12 +1168,16 @@ async function runCliCore(
   const presetSurface = withAppendedSystemPrompt(
     buildPresetSurfaceOptions(
       productRuntime,
-      resolvedPreset,
+      {
+        ...resolvedPreset,
+        effort: undefined,
+        enableParallelSubagents: sessionCapabilities.enableParallelSubagents,
+      },
       selectedPresetId,
       permissionMode,
       cli,
       outputStyle,
-      startupEffortFor(provider, effortSelection),
+      sessionCapabilities.effort,
     ),
     mcp === undefined
       ? undefined
@@ -1200,16 +1217,6 @@ async function runCliCore(
   if (startupResume.kind === 'exit') process.exit(startupResume.code);
   const resumeSessionId = startupResume.resumeSessionId;
 
-  // One memory switch (default OFF), resolved once and threaded into print/serve/TUI.
-  // Precedence there is settings ← flag ← env (env wins). The screen-reader switch below is
-  // deliberately the OTHER way round (the flag wins) — see both resolvers' SPEC entries.
-  const memorySessionOptions = resolveMemorySurfaceOptions({
-    productRuntime,
-    settings: userSettings,
-    args,
-    memoryStore: workspaceComposition.memoryStore,
-    cwd,
-  });
   const screenReader = resolveScreenReaderRenderFields(
     userSettings,
     args.screenReader,
@@ -1464,6 +1471,7 @@ async function runCliCore(
     observerFailureWarningCode,
     commandHookShell: shellExecutable,
     promptFileReferenceTag,
+    // The terminal UI's provider switch takes model-step definitions only; a managed profile is unknown there.
     providerDefinitions: modelStepProviderDefinitions(providerDefinitions),
     resolveProviderCredential: providerConnectionHost.resolveCredential,
     ...(toolCallHandoff !== undefined ? { toolCallHandoff } : {}),
@@ -1477,7 +1485,7 @@ async function runCliCore(
       (channel: ILiveKeyCustodyChannel) => {
         setRemoteControlChannel(channel);
         keyCustody?.setChannel(keyCustodyChannelOf(channel));
-        deliverWindowNotice(channel);
+        deliverStartupNotices(channel);
       },
       startPeers,
     ),

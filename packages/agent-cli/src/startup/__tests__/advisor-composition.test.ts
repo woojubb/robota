@@ -11,6 +11,7 @@ import { directSideCall } from '../../__tests__/helpers/direct-side-call.js';
 import { parseCliArgs } from '../../utils/cli-args.js';
 import {
   ADVISOR_CONSENT_SETTING_KEY,
+  advisorRequestOrigin,
   composeCliAdvisor,
   createSettingsAdvisorConsentStore,
 } from '../advisor-composition.js';
@@ -71,6 +72,17 @@ function input(overrides: Partial<ICliAdvisorInput> = {}): ICliAdvisorInput {
     ...overrides,
   };
 }
+
+describe('advisorRequestOrigin', () => {
+  it('names the flag, else the saved setting, and nothing when none or off is asked for', () => {
+    const saved = { advisorModel: 'other/model' };
+    expect(advisorRequestOrigin('opus', saved, false)).toBe('--advisor');
+    expect(advisorRequestOrigin(undefined, saved, false)).toBe('the "advisorModel" setting');
+    expect(advisorRequestOrigin(undefined, saved, true)).toBeUndefined();
+    expect(advisorRequestOrigin('off', saved, false)).toBeUndefined();
+    expect(advisorRequestOrigin(undefined, {}, false)).toBeUndefined();
+  });
+});
 
 describe('composeCliAdvisor', () => {
   it('adds no tool when no advisor is configured', () => {

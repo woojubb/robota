@@ -67,6 +67,22 @@ export function createSettingsAdvisorConsentStore(settingsPath: string): IAdviso
   };
 }
 
+/**
+ * What asked for an advisor, named for a refusal: the flag, or the saved setting when the flag is
+ * absent. Absent when none is asked for (including `off`).
+ */
+export function advisorRequestOrigin(
+  flag: string | undefined,
+  userSettings: Record<string, unknown>,
+  safeMode: boolean,
+): string | undefined {
+  if (resolveStartupAdvisorSpec(flag, undefined) !== undefined) return '--advisor';
+  const saved = safeMode ? undefined : userSettings[ADVISOR_MODEL_SETTING_KEY];
+  return resolveStartupAdvisorSpec(flag, saved) === undefined
+    ? undefined
+    : `the "${ADVISOR_MODEL_SETTING_KEY}" setting`;
+}
+
 export interface ICliAdvisorInput {
   readonly flag: string | undefined;
   readonly userSettings: Record<string, unknown>;
