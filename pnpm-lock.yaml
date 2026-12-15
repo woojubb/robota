@@ -188,9 +188,6 @@ importers:
         specifier: 3.3.1
         version: 3.3.1
     devDependencies:
-      '@electron/asar':
-        specifier: ^3.4.1
-        version: 3.4.1
       '@robota-sdk/agent-cli':
         specifier: workspace:^
         version: link:../../packages/agent-cli
