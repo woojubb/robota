@@ -198,7 +198,7 @@ async function fixture(
       cwd: directory,
       args: { noSessionPersistence: true },
       preset: {},
-      provider,
+      providerOptions: { provider },
       setupRequired: initialSettings.currentProvider === undefined,
       providerDefinitions: [definition],
       userSettingsSources: sources,

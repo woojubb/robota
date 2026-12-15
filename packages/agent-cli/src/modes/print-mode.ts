@@ -22,6 +22,7 @@ import type {
 import type { createProjectSessionStore } from '@robota-sdk/agent-framework/node';
 import { HeadlessInteractionChannel } from '@robota-sdk/agent-framework';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
+import { describeRefusal } from '../startup/refusal-remedy.js';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
@@ -140,6 +141,7 @@ export async function runPrintMode(
     host,
     cwd,
     ...(livePromptTrace ? { livePromptTrace } : {}),
+    // The channel's options are flat; this spread is the only place the value comes apart.
     ...providerOptions,
     modelAliases: PRODUCT_MODEL_ALIASES,
     shellExec: (command, env) =>
@@ -249,7 +251,7 @@ export async function runPrintMode(
       await channel.run(prompt);
     }
   } catch (error) {
-    process.stderr.write((error instanceof Error ? error.message : String(error)) + '\n');
+    process.stderr.write(describeRefusal(error, productRuntime.config.identity.cliName) + '\n');
     await beforeExit?.();
     await exitAfterFlush(1);
   }

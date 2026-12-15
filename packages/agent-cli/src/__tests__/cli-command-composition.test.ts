@@ -1,3 +1,4 @@
+import { scriptedReplies } from './helpers/scripted-replies.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,27 +63,7 @@ const noopProviderSettingsAdapter = {
 };
 
 function createFakeProvider(): IAIProvider {
-  return {
-    name: 'fake',
-    version: 'test',
-    async chat(
-      _messages: TUniversalMessage[],
-      _options?: IChatOptions,
-    ): Promise<TUniversalMessage> {
-      return {
-        id: 'assistant-1',
-        role: 'assistant',
-        content: 'unused',
-        timestamp: new Date(),
-        state: 'complete',
-      };
-    },
-    async generateResponse(_payload: IProviderRequest): Promise<IRawProviderResponse> {
-      return { content: 'unused' };
-    },
-    supportsTools: () => false,
-    validateConfig: () => true,
-  };
+  return scriptedReplies('unused').provider;
 }
 
 function parseJsonObject(output: string): Record<string, unknown> {

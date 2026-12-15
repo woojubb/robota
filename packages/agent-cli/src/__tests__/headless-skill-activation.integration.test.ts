@@ -14,6 +14,8 @@ import type {
 import { createHeadlessTransport } from '@robota-sdk/agent-framework';
 import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
+import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import { scriptedReplies } from './helpers/scripted-replies.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -22,8 +24,6 @@ type TStandardSessionOptions = Extract<
   { cwd: string; provider: unknown }
 >;
 type TTestProvider = Extract<TStandardSessionOptions['provider'], { chat: unknown }>;
-type TChatResponse = Awaited<ReturnType<TTestProvider['chat']>>;
-type TToolCalls = Extract<TChatResponse, { role: 'assistant' }>['toolCalls'];
 
 interface IObservedProvider {
   provider: TTestProvider;
@@ -96,156 +96,55 @@ function createConfig(): IResolvedConfig {
   };
 }
 
-function assistantMessage(content: string | null, toolCalls?: TToolCalls): TChatResponse {
-  return {
-    id: `assistant-${Math.random().toString(36).slice(2)}`,
-    role: 'assistant',
-    content,
-    state: 'complete',
-    timestamp: new Date(),
-    ...(toolCalls !== undefined ? { toolCalls } : {}),
-  };
-}
-
 function createSkillToolCallingProvider(): IObservedProvider {
-  let chatCallCount = 0;
-  let firstCallToolNames: string[] = [];
-  let firstCallSkillsToolArgsDescription: string | undefined;
-  let firstPromptContent = '';
-  let toolResultContent = '';
-
-  const provider: TTestProvider = {
-    name: 'headless-test-provider',
-    version: '1.0.0',
-    async chat(messages, options) {
-      chatCallCount += 1;
-
-      if (chatCallCount === 1) {
-        firstPromptContent = messages.map((message) => message.content).join('\n');
-        firstCallToolNames = options?.tools?.map((tool) => tool.name) ?? [];
-        const skillsToolSchema = options?.tools?.find((tool) => tool.name === 'command_skills');
-        firstCallSkillsToolArgsDescription =
-          skillsToolSchema?.parameters.properties['args']?.description;
-        return assistantMessage(null, [
-          {
-            id: 'call_command_skills',
-            type: 'function',
-            function: {
-              name: 'command_skills',
-              arguments: JSON.stringify({ args: 'repo-writing docs/architecture.md' }),
-            },
-          },
-        ]);
-      }
-
-      const toolMessage = messages.find(
-        (message) => message.role === 'tool' && message.name === 'command_skills',
-      );
-      toolResultContent = toolMessage?.content ?? '';
-      return assistantMessage('Headless skill activated');
+  const { provider, requests, chatOptions } = createScriptedProvider([
+    {
+      toolCalls: [{ name: 'command_skills', args: { args: 'repo-writing docs/architecture.md' } }],
     },
-    async generateResponse() {
-      return { content: 'unused' };
-    },
-    supportsTools() {
-      return true;
-    },
-    validateConfig() {
-      return true;
-    },
-  };
-
+    { text: 'Headless skill activated' },
+  ]);
+  const skillsTool = () => chatOptions[0]?.tools?.find((tool) => tool.name === 'command_skills');
   return {
     provider,
-    getChatCallCount: () => chatCallCount,
-    getFirstCallToolNames: () => firstCallToolNames,
-    getFirstCallSkillsToolArgsDescription: () => firstCallSkillsToolArgsDescription,
-    getFirstPromptContent: () => firstPromptContent,
-    getToolResultContent: () => toolResultContent,
+    getChatCallCount: () => requests.length,
+    getFirstCallToolNames: () => chatOptions[0]?.tools?.map((tool) => tool.name) ?? [],
+    getFirstCallSkillsToolArgsDescription: () =>
+      skillsTool()?.parameters.properties['args']?.description,
+    getFirstPromptContent: () => (requests[0] ?? []).map((message) => message.content).join('\n'),
+    getToolResultContent: () =>
+      (requests.at(-1) ?? []).find(
+        (message) => message.role === 'tool' && message.name === 'command_skills',
+      )?.content ?? '',
   };
 }
 
 function createPromptObservingProvider(response: string): IObservedPromptProvider {
-  let chatCallCount = 0;
-  let promptContent = '';
-
-  const provider: TTestProvider = {
-    name: 'headless-test-provider',
-    version: '1.0.0',
-    async chat(messages) {
-      chatCallCount += 1;
-      promptContent = messages.map((message) => message.content).join('\n');
-      return assistantMessage(response);
-    },
-    async generateResponse() {
-      return { content: 'unused' };
-    },
-    supportsTools() {
-      return true;
-    },
-    validateConfig() {
-      return true;
-    },
-  };
-
+  const { provider, requests } = scriptedReplies(response);
   return {
     provider,
-    getChatCallCount: () => chatCallCount,
-    getPromptContent: () => promptContent,
+    getChatCallCount: () => requests.length,
+    getPromptContent: () => (requests.at(-1) ?? []).map((message) => message.content).join('\n'),
   };
 }
 
 function createUnknownToolCallingProvider(): IObservedUnknownToolProvider {
-  let chatCallCount = 0;
-  let toolResultContent = '';
-  let forcedInstruction = '';
-  let forcedCallToolNames: string[] | undefined;
-
-  const provider: TTestProvider = {
-    name: 'headless-test-provider',
-    version: '1.0.0',
-    async chat(messages, options) {
-      chatCallCount += 1;
-
-      if (chatCallCount <= 2) {
-        return assistantMessage(null, [
-          {
-            id: `call_unknown_agent_${chatCallCount}`,
-            type: 'function',
-            function: {
-              name: 'agent',
-              arguments: JSON.stringify({ prompt: `spawn worker ${chatCallCount}` }),
-            },
-          },
-        ]);
-      }
-
-      const toolMessage = [...messages]
-        .reverse()
-        .find((message) => message.role === 'tool' && message.name === 'agent');
-      toolResultContent = toolMessage?.content ?? '';
-      const userMessage = [...messages].reverse().find((message) => message.role === 'user');
-      forcedInstruction = userMessage?.content ?? '';
-      forcedCallToolNames = options?.tools?.map((tool) => tool.name);
-      return assistantMessage('The agent tool was not executed because it is not registered.');
-    },
-    async generateResponse() {
-      return { content: 'unused' };
-    },
-    supportsTools() {
-      return true;
-    },
-    validateConfig() {
-      return true;
-    },
-  };
-
+  const { provider, requests, chatOptions } = createScriptedProvider([
+    { toolCalls: [{ name: 'agent', args: { prompt: 'spawn worker 1' } }] },
+    { toolCalls: [{ name: 'agent', args: { prompt: 'spawn worker 2' } }] },
+    { text: 'The agent tool was not executed because it is not registered.' },
+  ]);
+  // What the third request carried: the forced final turn, after two calls to a tool nobody registered.
+  const forced = () => (requests.length >= 3 ? requests.at(-1) : undefined) ?? [];
   return {
     provider,
-    getChatCallCount: () => chatCallCount,
-    getToolResultContent: () => toolResultContent,
-    getForcedInstruction: () => forcedInstruction,
-    getForcedCallToolNames: () => forcedCallToolNames,
+    getChatCallCount: () => requests.length,
+    getToolResultContent: () =>
+      [...forced()].reverse().find((message) => message.role === 'tool' && message.name === 'agent')
+        ?.content ?? '',
+    getForcedInstruction: () =>
+      [...forced()].reverse().find((message) => message.role === 'user')?.content ?? '',
+    getForcedCallToolNames: () =>
+      requests.length >= 3 ? chatOptions.at(-1)?.tools?.map((tool) => tool.name) : undefined,
   };
 }
 

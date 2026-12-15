@@ -13,7 +13,7 @@ const PRODUCT_PERMISSION_BASELINE = productPermissionBaseline(createTestProductR
 describe('served session user settings sources', () => {
   it('forwards the CLI-selected sources into the runtime session', () => {
     const sources = createProductUserSettingsSources(createTestProductRuntime('test-product', { HOME: '/test-home' }));
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: { noSessionPersistence: true } as never,
       preset: {},
@@ -28,7 +28,7 @@ describe('served session user settings sources', () => {
   });
 
   it('keeps safe mode in the runtime session', () => {
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: { noSessionPersistence: true } as never,
       preset: {},

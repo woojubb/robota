@@ -27,7 +27,8 @@ import { createProductSubagentRunnerFactory } from '../product/subagent-composit
 import { sweepStaleEphemeralState } from '../startup/ephemeral-state.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 
-import type { IAIProvider, IProviderDefinition } from '@robota-sdk/agent-core';
+import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import { scriptedReplies } from './helpers/scripted-replies.js';
 
 vi.mock('../product/subagent-composition.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../product/subagent-composition.js')>();
@@ -52,24 +53,7 @@ const providerDefinition: IProviderDefinition = {
   type: 'no-persistence-test',
   defaults: { model: 'test-model', apiKey: '$ENV:PRODUCT_NO_PERSISTENCE_TEST_KEY' },
   requiresApiKey: true,
-  createProvider: (): IAIProvider => ({
-    name: 'no-persistence-test',
-    version: 'test',
-    async chat() {
-      return {
-        id: 'assistant-1',
-        role: 'assistant',
-        content: 'a reply',
-        state: 'complete',
-        timestamp: new Date(),
-      };
-    },
-    async generateResponse() {
-      return { content: 'unused' };
-    },
-    supportsTools: () => true,
-    validateConfig: () => true,
-  }),
+  createProvider: () => scriptedReplies('a reply').provider,
 };
 
 function tempRoot(prefix: string): string {

@@ -26,6 +26,7 @@ import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import type { IPrintModeSessionResolution } from '../print-mode.js';
 import type { IParsedCliArgs } from '../../utils/cli-args.js';
 import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
+import { scriptedReplies } from '../../__tests__/helpers/scripted-replies.js';
 import type { IOrgPolicy } from '@robota-sdk/agent-framework';
 
 const testHost = createTestFrameworkHost();
@@ -52,31 +53,8 @@ interface IRecordingProvider {
 }
 
 function createRecordingProvider(response: string): IRecordingProvider {
-  let last: TUniversalMessage[] = [];
-  const provider: IAIProvider = {
-    name: 'print-test-provider',
-    version: '1.0.0',
-    async chat(messages) {
-      last = messages;
-      return {
-        id: `assistant-${last.length}`,
-        role: 'assistant',
-        content: response,
-        state: 'complete',
-        timestamp: new Date(),
-      };
-    },
-    async generateResponse() {
-      return { content: 'unused' };
-    },
-    supportsTools() {
-      return true;
-    },
-    validateConfig() {
-      return true;
-    },
-  };
-  return { provider, lastMessages: () => last };
+  const { provider, requests } = scriptedReplies(response);
+  return { provider, lastMessages: () => requests.at(-1) ?? [] };
 }
 
 function systemTextOf(messages: TUniversalMessage[]): string {
@@ -397,7 +375,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
     // `TInteractiveSessionOptions` is a union, and the injected member has no `appendSystemPrompt`
     // because it takes an already-built session. Serve always builds the standard member, so the
     // read is narrowed here rather than by widening the framework's public surface for a test.
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd,
       args: makeArgs({}),
       preset: { cliAppendSystemPrompt: 'SERVED-ADDITION' },
@@ -407,7 +385,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
 
   it('serve mode forwards the host live trace port to its session', () => {
     const livePromptTrace = { enqueue: vi.fn() };
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd, args: makeArgs({}), preset: {}, livePromptTrace,
     } as never);
     expect(options.livePromptTrace).toBe(livePromptTrace);
@@ -442,7 +420,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
     // ignored under `-p` and `--serve` — the half-applied divergence the item exists to close,
     // reintroduced at two of three shells. The projection test above cannot catch it: it asserts the
     // surfaces ACCEPT the field, which is a compile-time property, not that they READ it.
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd,
       args: makeArgs({ allowedTools: 'FromFlag', deniedTools: 'FromFlag' }),
       preset: { allowedTools: ['FromPreset'], deniedTools: ['DeniedByPreset'] },
@@ -518,7 +496,7 @@ describe('the core harness reaches the model on every surface', () => {
     } catch (error) {
       if (!(error instanceof ExitSentinel)) throw error;
     }
-    const served = buildServeSessionOptions({ provider: {} as never,
+    const served = buildServeSessionOptions({ providerOptions: { provider: {} as never },
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd,

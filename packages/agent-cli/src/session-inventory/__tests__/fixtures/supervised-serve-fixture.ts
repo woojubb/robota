@@ -52,7 +52,7 @@ const options = {
     ...(process.env['PRODUCT_TEST_PERMISSION_MODE'] === undefined
       ? [] : ['--permission-mode', process.env['PRODUCT_TEST_PERMISSION_MODE']]),
   ]),
-  provider,
+  providerOptions: { provider },
   sessionStore:
     sessionsDirectory === undefined
       ? {}

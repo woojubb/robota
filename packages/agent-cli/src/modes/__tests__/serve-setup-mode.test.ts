@@ -33,7 +33,7 @@ const testHost = createTestFrameworkHost();
 describe('a served runtime starts in setup mode with no provider', () => {
   it('buildServeSessionOptions forwards setupRequired', () => {
     const options = buildServeSessionOptions({
-      provider: {} as never,
+      providerOptions: { provider: {} as never },
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -47,7 +47,7 @@ describe('a served runtime starts in setup mode with no provider', () => {
 
   it('omits the key entirely when setup is not required, rather than setting it false', () => {
     const options = buildServeSessionOptions({
-      provider: {} as never,
+      providerOptions: { provider: {} as never },
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -114,7 +114,7 @@ describe('a served runtime starts in setup mode with no provider', () => {
         cwd: dir,
         args: { noSessionPersistence: true } as never,
         preset: {},
-        provider: createSetupPlaceholderProvider(),
+        providerOptions: { provider: createSetupPlaceholderProvider() },
         providerDefinitions: definitions,
         setupRequired: true,
         commandModules: [
