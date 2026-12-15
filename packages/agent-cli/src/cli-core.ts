@@ -49,6 +49,7 @@ import { optionArgv } from './utils/option-argv.js';
 import { isSubcommandName } from './utils/cli-help.js';
 import { resolveShellPresetOrExit } from './startup/preset-selection.js';
 import { productPluginDirectories } from './product/plugin-paths.js';
+import { PRODUCT_MODEL_ALIASES } from './product/model-aliases.js';
 import {
   createProductSandbox,
   createSandboxCommandAdapter,
@@ -1473,8 +1474,8 @@ async function runCliCore(
     observerFailureWarningCode,
     commandHookShell: shellExecutable,
     promptFileReferenceTag,
-    // The terminal UI's provider switch takes model-step definitions only; a managed profile is unknown there.
-    providerDefinitions: modelStepProviderDefinitions(providerDefinitions),
+    providerDefinitions,
+    modelAliases: PRODUCT_MODEL_ALIASES,
     resolveProviderCredential: providerConnectionHost.resolveCredential,
     ...(toolCallHandoff !== undefined ? { toolCallHandoff } : {}),
     ...tuiInitialInputProps(

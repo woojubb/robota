@@ -170,7 +170,7 @@
     "@robota-sdk/agent-telemetry-otel": "npm:@robota-sdk/agent-telemetry-otel@3.3.0",
     "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.3.3",
     "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.2.0",
-    "@robota-sdk/agent-ui-terminal": "npm:@robota-sdk/agent-ui-terminal@3.4.0",
+    "@robota-sdk/agent-ui-terminal": "npm:@robota-sdk/agent-ui-terminal@3.4.1",
     "@robota-sdk/product-config": "npm:@robota-sdk/product-config@3.2.2",
     "@robota-sdk/workflows": "0.0.9",
     "@types/marked": "^6.0.0",
