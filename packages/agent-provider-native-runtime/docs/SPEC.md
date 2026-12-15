@@ -12,13 +12,14 @@ bundle, and the user supplies the separately installed runtime and their own sub
   complete assistant tool frame goes to the host before any of its effects. The host journals the
   frame, applies its own permissions and scheduling, runs the tools and returns only settled
   receipts; the native runtime receives nothing else as a tool result.
-- A live conversation continues on its own native process under the host's binding, and a turn the
-  host cancels stops alone, leaving the process and what the turn did in the conversation.
-- A later turn is accepted only when it matches what the connection recorded, and is refused before
-  the process receives any input otherwise.
+- A live conversation continues on its own native process under the host's binding. A turn the host
+  cancels, or one the model service rejects in a verified way before streamed output or tool
+  activity, ends alone, leaving the process and what the turn did in the conversation.
+- A later turn is accepted only when it matches what the connection recorded; anything else is
+  refused before the process receives any input and changes nothing.
 - Restart continues only from the host's verified position and the exact private native transcript
-  for that binding and provider route; a verified API rejection or a confirmed interruption keeps
-  that position only where the transcript proves the exact stopped turn.
+  for that binding and provider route; a confirmed interruption keeps a partial reply across restart
+  only where the transcript proves the exact stopped turn.
 - The native runtime's only tools are the host's offered tools, reached through an in-process tool
   server; every other capability of the runtime is off, and its effective tool inventory must equal
   the host's mapped tools before the turn may continue.
