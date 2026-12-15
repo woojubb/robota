@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { IAIProvider } from '@robota-sdk/agent-core';
+import type { IAIProvider, TProviderDefinition } from '@robota-sdk/agent-core';
 import {
   createNodeHostContributionSource,
   createNodeHostSettingsSource,
@@ -35,6 +35,29 @@ describe('toChannelOptions', () => {
       agentType: 'ACME_AGENT_TYPE',
     });
     expect('commandHookShell' in session && session.commandHookShell).toBe('/bin/bash');
+  });
+
+  it('keeps a managed-run definition through render, channel, and session', () => {
+    const managed = {
+      type: 'managed-test',
+      executionKind: 'managed-run',
+      createProvider: () => {
+        throw new Error('not built in this test');
+      },
+    } as unknown as TProviderDefinition;
+    const providerDefinitions: readonly TProviderDefinition[] = [managed];
+    const channel = toChannelOptions({
+      host: testHost,
+      cwd: '/tmp/project',
+      provider: {} as IAIProvider,
+      cliAdapter: {} as ITuiCliAdapter,
+      providerDefinitions,
+    });
+    expect(channel.providerDefinitions).toBe(providerDefinitions);
+    const session = buildTuiSessionOptions(channel);
+    expect('providerDefinitions' in session && session.providerDefinitions).toBe(
+      providerDefinitions,
+    );
   });
 
   it('keeps the model alias map through render, channel, and session', () => {

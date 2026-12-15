@@ -43,7 +43,7 @@ import type { ITuiClientCommands } from './wire-tui-client-commands.js';
 import type {
   TProviderCredentialResolver,
   IToolWithEventService,
-  IProviderDefinition,
+  TProviderDefinition,
 } from '@robota-sdk/agent-core';
 import type { TPermissionMode } from '@robota-sdk/agent-core';
 import type {
@@ -147,7 +147,7 @@ export interface IRenderOptionsBase {
    * packages. Without them the hot-swap throws with an empty supported-list, which is the failure
    * this option exists to prevent rather than a nicety.
    */
-  providerDefinitions?: readonly IProviderDefinition[];
+  providerDefinitions?: readonly TProviderDefinition[];
   providerType?: string | undefined;
   modelId?: string;
   /** Resolves a short model name in an agent definition or fork skill to a full model id. */
