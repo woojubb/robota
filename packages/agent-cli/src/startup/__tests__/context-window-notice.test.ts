@@ -27,17 +27,18 @@ describe('the context window notice', () => {
 });
 
 describe('delivering a startup notice into the TUI transcript', () => {
-  it('adds the notice to the first channel only, and nothing when there is none', () => {
+  it('adds the notices to the first channel only, and nothing when there are none', () => {
     const added: unknown[] = [];
     const channel = { stateManager: { addEntry: (entry: unknown) => added.push(entry) } };
-    const deliver = createStartupNoticeDelivery('window unknown');
+    const deliver = createStartupNoticeDelivery(['capabilities withheld', 'window unknown']);
     deliver(channel);
     deliver(channel);
-    expect(added).toHaveLength(1);
-    expect(JSON.stringify(added[0])).toContain('window unknown');
+    expect(added).toHaveLength(2);
+    expect(JSON.stringify(added[0])).toContain('capabilities withheld');
+    expect(JSON.stringify(added[1])).toContain('window unknown');
 
-    createStartupNoticeDelivery(undefined)(channel);
-    expect(added).toHaveLength(1);
+    createStartupNoticeDelivery([])(channel);
+    expect(added).toHaveLength(2);
   });
 });
 

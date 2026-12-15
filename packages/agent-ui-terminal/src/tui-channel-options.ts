@@ -1,7 +1,7 @@
 import type { IAttentionSource } from './attention/attention-tracker.js';
 import type { TerminalHandoffController } from './terminal-handoff-controller.js';
 import type {
-  IProviderDefinition,
+  TProviderDefinition,
   IToolWithEventService,
   TPermissionMode,
 } from '@robota-sdk/agent-core';
@@ -66,7 +66,7 @@ export interface ITuiInteractionChannelOptionsBase {
    * "Unknown provider: <name>. Currently supported: " — an empty supported-list, which is both wrong
    * and unactionable. The definitions live in the composition root; the session cannot discover them.
    */
-  providerDefinitions?: readonly IProviderDefinition[];
+  providerDefinitions?: readonly TProviderDefinition[];
   cwd: string;
   providerErrorGuidance?: IProviderErrorGuidance;
   promptFileReferenceTag?: string;

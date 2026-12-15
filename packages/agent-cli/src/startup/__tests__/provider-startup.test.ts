@@ -25,6 +25,8 @@ import { resolveCliRuntimeContext } from '../product-bootstrap.js';
 import { routeProjectSetup, runProjectSetupWithoutStores } from '../project-setup-routing.js';
 import { buildCommandSetup, createProviderSetupHost } from '../command-setup.js';
 import { createStartupProviderInteraction } from '../../cli-input.js';
+import { requireCapability } from '@robota-sdk/agent-core';
+import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 import { createNativeRuntimeProviderDefinition } from '@robota-sdk/agent-provider-native-runtime';
 import { nativeRuntimeProviderAdditions } from '../../product/native-runtime-additions.js';
 import { startProviderDefinitions } from '../../product/provider-definitions.js';
@@ -281,7 +283,7 @@ describe('provider startup', () => {
       });
 
     await expect(setup(['--api-key', 'synthetic-native-token'])).rejects.toThrow(
-      'require a reference',
+      'Provider native-runtime requires a credential reference',
     );
     expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
 
@@ -294,7 +296,7 @@ describe('provider startup', () => {
     expect(readFileSync(settingsPath, 'utf8')).not.toContain('synthetic-native-token');
   });
 
-  it('prompts for a native credential reference and keeps the settings file on literal wizard input', async () => {
+  it('asks again until a credential held as a reference is given as one, in the wizard and in /provider add', async () => {
     const home = join(TMP_BASE, 'native-interactive');
     const productRuntime = createTestProductRuntime('test-product', {
       HOME: home,
@@ -308,7 +310,6 @@ describe('provider startup', () => {
       { providerAdditions: nativeRuntimeProviderAdditions },
       productRuntime,
     );
-    const previous = readFileSync(settingsPath, 'utf8');
     const connect = vi.fn();
     const { providerConnectionHost } = createProviderSetupHost(
       {
@@ -323,16 +324,31 @@ describe('provider startup', () => {
       productRuntime,
     );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const setup = (credential: string) => {
-      const answers = ['1', 'native-runtime', '1', credential, 'fixture-model', ''];
-      const promptInput = async (label: string, masked?: boolean) => {
-        if (label.includes('Native runtime credential reference')) expect(masked).toBe(true);
-        return answers.shift() ?? '';
+    // Every secret prompt answers the literal first and the reference after, so a prompt that
+    // accepted the literal would save it.
+    const credentialPrompts: string[] = [];
+    const answerFor = (): ((label: string, masked?: boolean) => Promise<string>) => {
+      const seen: string[] = [];
+      return async (label, masked) => {
+        if (masked === true) {
+          const answer = seen.length === 0 ? 'synthetic-native-token' : '$ENV:FIXTURE_NATIVE_TOKEN';
+          seen.push(answer);
+          credentialPrompts.push(label);
+          return answer;
+        }
+        return label.includes('model') || label.includes('Model') ? 'fixture-model' : '1';
       };
-      return runInteractiveProviderSetup(
+    };
+    const wizard = answerFor();
+    const answers = ['1', 'native-runtime'];
+    const wizardInput = async (label: string, masked?: boolean) =>
+      masked === true ? wizard(label, masked) : (answers.shift() ?? wizard(label, masked));
+
+    try {
+      await runInteractiveProviderSetup(
         home,
         parseCliArgs(['--configure']),
-        promptInput,
+        wizardInput,
         NOOP_TERMINAL,
         definitions,
         {
@@ -341,14 +357,16 @@ describe('provider startup', () => {
           settingsSources: workspace.settingsSources,
           settingsStores: workspace.settingsStores,
           connectionHost: providerConnectionHost,
-          interaction: createStartupProviderInteraction(promptInput),
+          interaction: createStartupProviderInteraction(wizardInput),
         },
       );
-    };
+      expect(credentialPrompts).toHaveLength(2);
+      expect(readUserSettings(home)).toMatchObject({
+        providers: { 'native-runtime': { apiKey: '$ENV:FIXTURE_NATIVE_TOKEN' } },
+      });
+      expect(readFileSync(settingsPath, 'utf8')).not.toContain('synthetic-native-token');
 
-    try {
-      await expect(setup('synthetic-native-token')).rejects.toThrow('as $ENV:VARIABLE_NAME');
-      expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
+      writeJson(settingsPath, { language: 'en' });
       const command = buildCommandSetup(
         home,
         parseCliArgs([]),
@@ -358,19 +376,16 @@ describe('provider startup', () => {
         .baseCommandModules.find(({ name }) => name === 'agent-command-provider')
         ?.systemCommands?.find(({ name }) => name === 'provider');
       if (command === undefined) throw new Error('Missing /provider command.');
-      const interaction = createStartupProviderInteraction(async (_label, masked) =>
-        masked ? 'synthetic-native-token' : '1',
-      );
-      const context = { getUserInteraction: () => interaction } as ICommandHostContext;
-      await expect(command.execute(context, 'add native-runtime')).resolves.toMatchObject({
-        success: false,
-        message: expect.stringContaining('as $ENV:VARIABLE_NAME'),
-      });
-      expect(readFileSync(settingsPath, 'utf8')).toBe(previous);
-      await setup('$ENV:FIXTURE_NATIVE_TOKEN');
-      expect(readUserSettings(home)).toMatchObject({
-        providers: { 'native-runtime': { apiKey: '$ENV:FIXTURE_NATIVE_TOKEN' } },
-      });
+      credentialPrompts.length = 0;
+      const interaction = createStartupProviderInteraction(answerFor());
+      await expect(
+        command.execute(
+          { getUserInteraction: () => interaction } as ICommandHostContext,
+          'add native-runtime',
+        ),
+      ).resolves.toMatchObject({ success: true });
+      expect(credentialPrompts).toHaveLength(2);
+      expect(readFileSync(settingsPath, 'utf8')).not.toContain('synthetic-native-token');
       expect(connect).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
     } finally {
@@ -378,7 +393,7 @@ describe('provider startup', () => {
     }
   });
 
-  it('refuses native provider and model hot-swaps before saving and still switches ordinary providers', async () => {
+  it('refuses a switch to a managed profile by the capability the session lacks, and puts the settings back', async () => {
     const home = join(TMP_BASE, 'native-hot-swap');
     const productRuntime = createTestProductRuntime('test-product', {
       HOME: home,
@@ -400,80 +415,38 @@ describe('provider startup', () => {
     };
     writeJson(settingsPath, initial);
     const original = readFileSync(settingsPath, 'utf8');
-    const commands = buildCommandSetup(
+    const provider = buildCommandSetup(
       home,
       parseCliArgs([]),
       { productRuntime, providerAdditions: nativeRuntimeProviderAdditions },
       'fixture',
-    ).baseCommandModules.flatMap(({ systemCommands }) => systemCommands ?? []);
-    const provider = commands.find(({ name }) => name === 'provider');
-    const model = commands.find(({ name }) => name === 'model');
-    if (provider === undefined || model === undefined)
-      throw new Error('Missing provider or model command.');
-    const plain = {
+    )
+      .baseCommandModules.flatMap(({ systemCommands }) => systemCommands ?? [])
+      .find(({ name }) => name === 'provider');
+    if (provider === undefined) throw new Error('Missing provider command.');
+    const managed = createScriptedManagedProvider([{ reply: 'done' }], {
+      name: 'native-runtime',
+    }).provider;
+    const context = {
       getUserInteraction: () => undefined,
-      getSession: () => ({
-        getModelId: () => 'gpt-4o',
-        getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES,
-      }),
-      // The command puts the saved profile in place itself; the session refuses a native one.
+      getSession: () => ({ getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES }),
+      // The session's own refusal, as `session.setProvider` raises it for a provider that cannot be reconfigured.
       switchProvider: async (profile: string) => {
-        if (profile === 'native') throw new Error('this session cannot take that provider');
+        if (profile === 'native')
+          requireCapability(managed, 'reconfiguration', 'changing the provider');
       },
     } as unknown as ICommandHostContext;
-    const picker = {
-      ...plain,
-      getUserInteraction: () =>
-        createStartupProviderInteraction(async (label) =>
-          label.includes('Select provider profile') ? 'native' : 'switch',
-        ),
-    };
-    const guidance = {
+
+    await expect(provider.execute(context, 'switch native')).resolves.toMatchObject({
       success: false,
-      message: expect.stringContaining('test-product --provider <profile>'),
-    };
-    const refused = { success: false, message: expect.stringContaining('Could not switch') };
-    await expect(provider.execute(plain, 'switch native')).resolves.toMatchObject(refused);
-    await expect(provider.execute(picker, 'list')).resolves.toMatchObject(refused);
-    await expect(model.execute(plain, 'fixture-native-model')).resolves.toMatchObject(refused);
+      message: expect.stringContaining('reconfiguration'),
+    });
     // A refused switch writes the previous document back, so it is the same document, not the same bytes.
     expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toEqual(JSON.parse(original));
-
-    await expect(provider.execute(plain, 'switch other')).resolves.toMatchObject({
+    await expect(provider.execute(context, 'switch other')).resolves.toMatchObject({
       success: true,
     });
     expect(readUserSettings(home)).toMatchObject({ currentProvider: 'other' });
-
-    writeJson(settingsPath, { ...initial, currentProvider: 'native' });
-    const nativeCurrent = readFileSync(settingsPath, 'utf8');
-    const edit = {
-      ...plain,
-      getUserInteraction: () => createStartupProviderInteraction(async () => 'new-model'),
-    };
-    await expect(provider.execute(edit, 'edit native')).resolves.toMatchObject(refused);
-    expect(JSON.parse(readFileSync(settingsPath, 'utf8'))).toEqual(JSON.parse(nativeCurrent));
-
-    const applyModelOptions = vi.fn();
-    const getModelId = vi.fn(() => 'startup-model-override');
-    const activeNative = {
-      ...plain,
-      getSession: () => ({
-        getModelId,
-        getExecutionCapabilities: () => MODEL_STEP_CAPABILITIES,
-        getExecutionProvider: () => ({ kind: 'managed-run', name: 'native-runtime' }),
-        applyModelOptions,
-      }),
-    } as unknown as ICommandHostContext;
-    await expect(model.execute(activeNative, 'fixture-native-model')).resolves.toMatchObject({
-      success: false,
-      message: expect.stringContaining('--provider <profile> --model <model>'),
-    });
-    getModelId.mockReturnValue('fixture-native-model');
-    await expect(model.execute(activeNative, 'fixture-native-model')).resolves.toMatchObject({
-      success: true,
-    });
-    expect(applyModelOptions).not.toHaveBeenCalled();
-    expect(readFileSync(settingsPath, 'utf8')).toBe(nativeCurrent);
   });
 
   it.each([
@@ -534,48 +507,6 @@ describe('provider startup', () => {
       expect(readFileSync(projectSettingsPath, 'utf8')).toBe(projectBefore);
     },
   );
-
-  it('keeps a native setup write only when its live command returns a restart', async () => {
-    const home = join(TMP_BASE, 'native-setup-selection');
-    const productRuntime = createTestProductRuntime('test-product', {
-      HOME: home,
-      NATIVE_RUNTIME_ROOT: '/owner/runtime',
-      FIXTURE_NATIVE_TOKEN: 'synthetic-native-token',
-    });
-    const settingsPath = productRuntime.layout.userPaths.settings;
-    writeJson(settingsPath, { language: 'en' });
-    const original = readFileSync(settingsPath, 'utf8');
-    const provider = buildCommandSetup(
-      home,
-      parseCliArgs([]),
-      { productRuntime, providerAdditions: nativeRuntimeProviderAdditions },
-      'fixture',
-    )
-      .baseCommandModules.flatMap(({ systemCommands }) => systemCommands ?? [])
-      .find(({ name }) => name === 'provider');
-    if (provider === undefined) throw new Error('Missing provider command.');
-    const add = (isSetupRequired: boolean) => {
-      const answers = ['1', '$ENV:FIXTURE_NATIVE_TOKEN', 'fixture-model'];
-      const interaction = createStartupProviderInteraction(async () => answers.shift() ?? '');
-      return provider.execute(
-        {
-          getUserInteraction: () => interaction,
-          isSetupRequired: () => isSetupRequired,
-        } as ICommandHostContext,
-        'add native-runtime',
-      );
-    };
-    await expect(add(true)).resolves.toMatchObject({
-      success: false,
-      message: expect.stringContaining('--provider <profile>'),
-    });
-    expect(readFileSync(settingsPath, 'utf8')).toBe(original);
-    await expect(add(false)).resolves.toMatchObject({
-      success: true,
-      hostActions: [{ type: 'session-restart' }],
-    });
-    expect(readUserSettings(home)).toMatchObject({ currentProvider: 'native-runtime' });
-  });
 
   it('writes OpenAI settings during interactive setup', async () => {
     const home = join(TMP_BASE, 'home-openai');

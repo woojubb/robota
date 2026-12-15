@@ -9,7 +9,8 @@
 import {
   createLogger,
   ExecutionCapabilityError,
-  isManagedRunProvider,
+  executionCapabilities,
+  modelStepProvider,
 } from '@robota-sdk/agent-core';
 import {
   applyModelFallback,
@@ -53,15 +54,15 @@ export interface IApplyModelFallbackChainInput<P extends TExecutionProvider = IA
 
 /**
  * The provider to run sessions on: the one given, or a fallback chain over it. A chain moves a model
- * request to another model, and a managed provider makes no model requests the host could move, so
- * a chain configured for one is refused rather than ignored.
+ * request to another model, so a chain configured for a provider that answers no model requests the
+ * host sends is refused rather than ignored.
  */
 export function applyModelFallbackChain<P extends TExecutionProvider>(
   input: IApplyModelFallbackChainInput<P>,
 ): P | IAIProvider {
   const settings = readMergedProviderSettings(input.settingsSources);
   const entries = selectFallbackModelEntries(input.fallbackFlag, settings);
-  if (isManagedRunProvider(input.provider)) {
+  if (!executionCapabilities(input.provider).modelRequests) {
     if (entries.length === 0) return input.provider;
     throw new ExecutionCapabilityError(
       input.provider.name,
@@ -74,7 +75,7 @@ export function applyModelFallbackChain<P extends TExecutionProvider>(
       ? undefined
       : (input.providerOverride ?? settings.currentProvider);
   const { provider, notices } = applyModelFallback({
-    provider: input.provider,
+    provider: modelStepProvider(input.provider, 'a model fallback chain'),
     entries,
     settings,
     primary: { ...(profile !== undefined && { profile }), config: input.primaryConfig },

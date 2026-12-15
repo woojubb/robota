@@ -2,8 +2,6 @@ import { resolveCliRuntimeContext } from './product-bootstrap.js';
 import { resolve } from 'node:path';
 
 import type { TProviderDefinition } from '@robota-sdk/agent-core';
-import { NATIVE_RUNTIME_PROVIDER_TYPE } from '@robota-sdk/agent-provider-native-runtime';
-import { withNativeProfileCommands } from './native-provider-setup.js';
 import {
   createSettingsPermissionRulesAdapter,
   OrgPolicyParseError,
@@ -224,17 +222,6 @@ export function providerSelectionSettingsPath(
   }
 }
 
-function isProviderWriteLayer(source: TSettingsSource, target: TSettingsSource): boolean {
-  if (source.kind === 'host' && target.kind === 'host')
-    return source.path !== undefined && source.path === target.path;
-  return (
-    source.kind === 'project' &&
-    target.kind === 'project' &&
-    source.relativePath === target.relativePath &&
-    source.reader === target.reader
-  );
-}
-
 /**
  * What provider setup needs from the host: the organization's policy and the credential host it
  * shapes. Nothing of a session's workspace, so a command that only sets providers up composes this
@@ -247,22 +234,7 @@ export function createProviderSetupHost(
   const orgPolicy = loadOrgPolicy(userPaths(productRuntime).orgPolicy);
   const providerConnectionHost =
     options.providerConnectionHost ?? createCliOpenRouterConnectionHost(productRuntime, orgPolicy);
-  return {
-    orgPolicy,
-    providerConnectionHost: {
-      async connect(request, persist) {
-        // The shared setup already persists an environment reference without invoking this port.
-        if (request.type === NATIVE_RUNTIME_PROVIDER_TYPE)
-          throw new Error(
-            'Native runtime setup requires a $ENV:VARIABLE_NAME credential reference.',
-          );
-        return providerConnectionHost.connect(request, persist);
-      },
-      resolveCredential: (config) => providerConnectionHost.resolveCredential(config),
-      getResolvedSecrets: () => providerConnectionHost.getResolvedSecrets(),
-      shutdown: () => providerConnectionHost.shutdown(),
-    },
-  };
+  return { orgPolicy, providerConnectionHost };
 }
 
 export function buildCommandSetup(
@@ -434,32 +406,7 @@ export function buildCommandSetup(
       ? { disabledCommandModules: packCommandModuleNames }
       : {}),
   } satisfies Parameters<typeof createDefaultCommandModules>[0];
-  const { modules } = createDefaultCommandModules(defaultModuleOptions);
-  const baseCommandModules = withNativeProfileCommands(
-    modules,
-    {
-      providerDefinitions,
-      settings: providerSettingsAdapter,
-      connectionHost: providerConnectionHost,
-      resolveCredential: providerConnectionHost.resolveCredential,
-      env: productRuntime.environment,
-      orgPolicy: orgPolicy ?? undefined,
-      missingEnvironmentCredentialHint: defaultModuleOptions.missingEnvironmentCredentialHint,
-    },
-    {
-      cliName: productRuntime.vocabulary.cliName,
-      projectSettings(next) {
-        const candidate = JSON.stringify(next);
-        return readMergedProviderSettings(
-          providerSettingsSources.map<TSettingsSource>((source) =>
-            isProviderWriteLayer(source, providerSettingsStore.source)
-              ? { kind: 'host', scope: 'user', displayName: source.displayName, read: () => candidate }
-              : source,
-          ),
-        );
-      },
-    },
-  );
+  const { modules: baseCommandModules } = createDefaultCommandModules(defaultModuleOptions);
   const startupUpdateNoticePromise = shouldRunStartupCliUpdateCheck(args)
     ? getStartupCliUpdateNotice({ productRuntime, currentVersion: version })
     : undefined;

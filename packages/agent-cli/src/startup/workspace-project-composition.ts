@@ -37,10 +37,7 @@ import {
   createProductProjectSessionStore,
   createProductUserSessionStore,
 } from '../product/session-stores.js';
-import {
-  createProductUserSettingsSources,
-  withNativeProviderSettingsPolicy,
-} from '../product/user-settings.js';
+import { createProductUserSettingsSources } from '../product/user-settings.js';
 import { optionArgv } from '../utils/option-argv.js';
 
 export interface ICreateCliWorkspaceCompositionOptions {
@@ -181,9 +178,7 @@ function createTrustedCliWorkspaceSources(
       ? [userSettingsStore]
       : [
           userSettingsStore,
-          withNativeProviderSettingsPolicy(
-            createWorkspaceProjectSettingsStore(authority, options.projectSettingsWriter),
-          ),
+          createWorkspaceProjectSettingsStore(authority, options.projectSettingsWriter),
         ];
   return {
     projectAccess,
@@ -361,8 +356,9 @@ export function createCliWorkspaceSources(
       );
     }
   }
-  const userSettingsStore = withNativeProviderSettingsPolicy(
-    createNodeHostSettingsStore('user', options.productRuntime.layout.userPaths.settings),
+  const userSettingsStore = createNodeHostSettingsStore(
+    'user',
+    options.productRuntime.layout.userPaths.settings,
   );
 
   if (projectAccess.status === 'restricted') {

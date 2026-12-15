@@ -12,15 +12,15 @@ describe('the desktop headless runtime offers the opt-in native runtime', () => 
   });
   const types = (definitions: readonly { type: string }[]) => definitions.map(({ type }) => type);
 
-  it('resolves the same set for the parent and for its worker', () => {
+  it('resolves the parent set for its worker, less the managed definitions it cannot serve', () => {
     const runtime = resolveCliRuntimeContext({ ...headlessStartOptions, productRuntime });
     const parent = startProviderDefinitions(headlessStartOptions, runtime);
 
     expect(types(parent)).toContain('native-runtime');
+    // A worker sends model requests itself, so a definition declaring a managed run is not in its set.
     expect(types(createHeadlessWorkerComposition(runtime).providerDefinitions)).toEqual(
-      types(parent),
+      types(parent).filter((type) => type !== 'native-runtime'),
     );
-    // The worker carries the root, so the child rebuilds the same registry.
     expect(runtime.forwardedEnvironment).toContain('NATIVE_RUNTIME_ROOT');
   });
 

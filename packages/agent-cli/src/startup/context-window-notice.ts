@@ -20,20 +20,20 @@ export function contextWindowNotice(
 }
 
 /**
- * Delivers a startup notice into the TUI's own transcript, once, on the first live channel.
+ * Delivers the startup notices into the TUI's own transcript, once, on the first live channel.
  *
  * A line written to the terminal before the TUI renders lands ahead of the screen-reader mode
  * announcement, which a screen-reader user needs as the first thing they hear. The channel is the
  * TUI's own notice surface and appears after it; a session switch builds a later channel and does
- * not repeat the line.
+ * not repeat the lines.
  */
 export function createStartupNoticeDelivery(
-  message: string | undefined,
+  messages: readonly string[],
 ): (channel: { readonly stateManager: { addEntry(entry: IHistoryEntry): void } }) => void {
-  let pending = message;
+  let pending = messages;
   return (channel) => {
-    if (pending === undefined) return;
-    channel.stateManager.addEntry(messageToHistoryEntry(createSystemMessage(pending)));
-    pending = undefined;
+    for (const message of pending)
+      channel.stateManager.addEntry(messageToHistoryEntry(createSystemMessage(message)));
+    pending = [];
   };
 }
