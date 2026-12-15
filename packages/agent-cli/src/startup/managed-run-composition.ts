@@ -9,6 +9,7 @@
 
 import {
   createProviderFromConfig,
+  executionCapabilities,
   isManagedRunProvider,
   modelStepProvider,
 } from '@robota-sdk/agent-core';
@@ -23,9 +24,7 @@ import type {
   TProviderCredentialResolver,
 } from '@robota-sdk/agent-core';
 import type {
-  ICommandModule,
   IOrgPolicy,
-  TEffortSelection,
   TSessionProviderOptions,
   TSettingsSource,
 } from '@robota-sdk/agent-framework';
@@ -102,7 +101,8 @@ async function resolveHelperProvider(
 }
 
 /**
- * The provider and its execution as the framework seam takes them. A managed provider cannot run
+ * The provider and its execution as the framework seam takes them. Whether the provider is a managed
+ * run is a question of kind, which no capability answers: a managed provider cannot run
  * without the journal its turns are recorded in, so a run that keeps none refuses it here, at start,
  * rather than writing a managed turn in plain text; a model-step provider takes no helper.
  */
@@ -148,8 +148,11 @@ export async function composeManagedRun(
     !input.noSessionPersistence,
   );
   const profile = input.safeMode ? undefined : input.userSettings[HELPER_PROVIDER_SETTING_KEY];
+  // The helper takes the side requests a provider that answers none itself would leave nowhere to go.
   const helper: IHelperResolution =
-    isManagedRunProvider(input.provider) && typeof profile === 'string' && profile.trim() !== ''
+    !executionCapabilities(input.provider).modelRequests &&
+    typeof profile === 'string' &&
+    profile.trim() !== ''
       ? await resolveHelperProvider(input, profile.trim())
       : {};
   return {
@@ -173,37 +176,4 @@ export async function closeRunProvider(provider: TExecutionProvider): Promise<vo
     const reason = error instanceof Error ? error.message : String(error);
     process.stderr.write(`Provider "${provider.name}" did not close cleanly: ${reason}\n`);
   }
-}
-
-/**
- * The command modules a session on `provider` offers. A module that needs the agent runtime starts
- * subagents, and a subagent sends model requests a managed provider does not answer, so those
- * modules are left out of a managed session and their commands named, instead of failing the
- * session at startup.
- */
-export function commandModulesForProvider(
-  provider: TExecutionProvider,
-  modules: readonly ICommandModule[],
-): { readonly modules: readonly ICommandModule[]; readonly withheldCommands: readonly string[] } {
-  if (!isManagedRunProvider(provider)) return { modules, withheldCommands: [] };
-  const needsRuntime = (module: ICommandModule): boolean =>
-    module.sessionRequirements?.includes('runtime') === true;
-  return {
-    modules: modules.filter((module) => !needsRuntime(module)),
-    withheldCommands: modules
-      .filter(needsRuntime)
-      .flatMap((module) => module.systemCommands?.map((command) => `/${command.name}`) ?? []),
-  };
-}
-
-/**
- * The effort a session on `provider` starts with. `auto` asks for no effort setting, and a managed
- * provider runs its loop without one, so it starts with none; an effort someone chose still reaches
- * the session, which refuses a managed turn it cannot honor instead of dropping the choice.
- */
-export function startupEffortFor(
-  provider: TExecutionProvider,
-  selection: TEffortSelection | undefined,
-): TEffortSelection | undefined {
-  return isManagedRunProvider(provider) && selection === 'auto' ? undefined : selection;
 }

@@ -154,9 +154,8 @@ export function createProductTuiCliAdapter(
   },
 ): ITuiCliAdapter {
   return createDefaultTuiCliAdapter({
-    // A provider the terminal builds from a definition (`/provider switch`) is adopted by the running
-    // session, which cannot compose the journal and helper a managed provider needs; only the
-    // startup provider is composed for that, so what a switch builds must be model-step.
+    // The terminal UI's provider switch and setup take model-step definitions only, so a profile of a
+    // managed definition is unknown there.
     providerDefinitions: modelStepProviderDefinitions(inputs.providerDefinitions),
     reloadPluginCommandSource: inputs.reloadPluginCommandSource,
     userSettingsPath: productUserSettingsPath(inputs.productRuntime),

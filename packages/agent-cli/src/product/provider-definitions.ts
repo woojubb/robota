@@ -1,4 +1,3 @@
-import { modelStepProvider } from '@robota-sdk/agent-core';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 
 import { productConnectionDirectory } from './session-stores.js';
@@ -69,19 +68,16 @@ function withNativeWebSearchDefault(definition: IProviderDefinition): IProviderD
 }
 
 /**
- * `definitions` for a use that sends model requests itself (a subagent, a workflow author, a session
- * with no durable journal). A definition cannot say what kind of provider it builds until it builds
- * one, so a managed provider is refused there, with the reason, rather than handed on to fail later.
+ * The definitions a use that sends model requests itself may build from (a subagent, a workflow
+ * author, an eval run): those that declare no execution kind, since a provider that runs its own
+ * loop answers none of those requests. The declaration says so before anything is built, so a
+ * profile of a managed definition is refused as an unknown type, with the supported ones listed,
+ * rather than built and refused later.
  */
 export function modelStepProviderDefinitions(
   definitions: readonly TProviderDefinition[],
 ): readonly IProviderDefinition[] {
-  return definitions.map((definition) => ({
-    ...definition,
-    createProvider: (config) =>
-      modelStepProvider(
-        definition.createProvider(config),
-        'a use that sends model requests itself',
-      ),
-  }));
+  return definitions.filter(
+    (definition): definition is IProviderDefinition => definition.executionKind === undefined,
+  );
 }

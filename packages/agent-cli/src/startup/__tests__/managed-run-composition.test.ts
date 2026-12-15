@@ -18,11 +18,9 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
 import { createRunScope } from '../run-scope.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import {
-  commandModulesForProvider,
   closeRunProvider,
   composeManagedRun,
   HELPER_PROVIDER_SETTING_KEY,
-  startupEffortFor,
 } from '../managed-run-composition.js';
 
 import { FunctionTool } from '@robota-sdk/agent-core';
@@ -32,7 +30,6 @@ import type {
   IManagedRunProvider,
   IProviderDefinitionConfig,
 } from '@robota-sdk/agent-core';
-import type { ICommandModule } from '@robota-sdk/agent-framework';
 import type { IManagedRunCompositionInput } from '../managed-run-composition.js';
 
 let home: string;
@@ -271,48 +268,6 @@ describe('the helper provider setting', () => {
       input({ userSettings: named, resolveProviderCredential: resolveProviderCredential as never }),
     );
     expect(resolveProviderCredential).toHaveBeenCalledOnce();
-  });
-});
-
-describe('what a managed session offers besides its provider', () => {
-  const command = (name: string) => ({
-    name,
-    description: name,
-    execute: async () => ({ success: true, message: '' }),
-  });
-  const subagents: ICommandModule = {
-    name: 'subagents',
-    sessionRequirements: ['runtime'],
-    systemCommands: [command('agent'), command('fork')],
-  };
-  const plain: ICommandModule = { name: 'plain', systemCommands: [] };
-
-  it('leaves out the commands that start subagents, naming them', () => {
-    const result = commandModulesForProvider(managedProvider(), [plain, subagents]);
-    expect(result.modules).toEqual([plain]);
-    expect(result.withheldCommands).toEqual(['/agent', '/fork']);
-  });
-
-  it('keeps every command for a model-step provider', () => {
-    const modules = [plain, subagents];
-    expect(commandModulesForProvider(modelStep, modules)).toEqual({
-      modules,
-      withheldCommands: [],
-    });
-  });
-
-  it('starts a managed session with no effort setting when none was chosen', () => {
-    expect(startupEffortFor(managedProvider(), 'auto')).toBeUndefined();
-    expect(startupEffortFor(modelStep, 'auto')).toBe('auto');
-  });
-
-  it('keeps an effort someone chose, for the session to refuse rather than drop', () => {
-    expect(startupEffortFor(managedProvider(), 'low')).toBe('low');
-  });
-
-  it('leaves no selection as none for either kind of provider', () => {
-    expect(startupEffortFor(managedProvider(), undefined)).toBeUndefined();
-    expect(startupEffortFor(modelStep, undefined)).toBeUndefined();
   });
 });
 
