@@ -28,22 +28,19 @@ import {
   type INativeRestartPosition,
   type INativeTranscript,
 } from './native-restart.js';
-import {
-  matchesTerminalNativeCommand,
-  NativeTurn,
-  type INativeTurnConnection,
-} from './native-turn.js';
+import { NativeTurn, type INativeTurnConnection } from './native-turn.js';
 import { refusal } from './refusal.js';
 import { HOST_TOOL_SERVER_NAME, type IToolNameMapping } from './tool-name-mapping.js';
 
-import type {
-  INativeQuery,
-  INativeSpawnOptions,
-  INativeSpawnedProcess,
-  INativeUserMessage,
-  IToolServerResult,
-  TNativeCanUseTool,
-  TNativeHookCallback,
+import {
+  matchesTerminalNativeCommand,
+  type INativeQuery,
+  type INativeSpawnOptions,
+  type INativeSpawnedProcess,
+  type INativeUserMessage,
+  type IToolServerResult,
+  type TNativeCanUseTool,
+  type TNativeHookCallback,
 } from './native-sdk.js';
 
 /** Everything one native process is started with; later turns must match it. */
@@ -119,6 +116,29 @@ interface IInterruptedFrontier {
   readonly delivered: readonly string[];
 }
 
+/** The restart position of the last turn, and whether that turn ended on an API rejection. */
+interface IRestartBoundary {
+  readonly position: INativeRestartPosition;
+  readonly apiError?: true;
+}
+
+/**
+ * What the connection has committed: the state a later turn is accepted against and a restart
+ * position is captured from. A turn is committed once, after it ended in a verified way, and the
+ * host's record of it is then the fact the connection holds; nothing outside `NativeConnection.#commit`
+ * writes it. `frameIds` and `actionFrontier` are the exact committed prefix; while `interrupted` is
+ * set they are stale and the bounds in `interrupted` stand in for them.
+ */
+interface ICommitted {
+  readonly revision: number;
+  readonly frameIds: readonly string[];
+  readonly actionFrontier: readonly string[];
+  readonly promptIndex: number;
+  readonly promptContent: string;
+  readonly interrupted: IInterruptedFrontier | undefined;
+  readonly restartBoundary: IRestartBoundary | undefined;
+}
+
 /**
  * One native process serving one conversation across committed turns. It owns the process's
  * scratch directory, its input and its message stream; the callbacks the process makes go to
@@ -136,12 +156,15 @@ export class NativeConnection implements INativeTurnConnection {
   readonly id: string;
   readonly sessionId: string;
   readonly expectedNativeSessionId?: string;
-  #revision = 0;
-  #frameIds: readonly string[] = [];
-  #actionFrontier: readonly string[] = [];
-  #promptIndex = -1;
-  #promptContent = '';
-  #interrupted: IInterruptedFrontier | undefined;
+  #committed: ICommitted = {
+    revision: 0,
+    frameIds: [],
+    actionFrontier: [],
+    promptIndex: -1,
+    promptContent: '',
+    interrupted: undefined,
+    restartBoundary: undefined,
+  };
   readonly #setup: INativeConnectionSetup;
   readonly #scratch: string;
   readonly #inbox: INativeUserMessage[] = [];
@@ -151,7 +174,6 @@ export class NativeConnection implements INativeTurnConnection {
   #decided = false;
   #reading = false;
   #closed = false;
-  #restartBoundary: { position: INativeRestartPosition; apiError?: true } | undefined;
   #capturedRevision: number | undefined;
   #nextResultIndex: number | undefined = 0;
   #terminalCommand: NativeTurn['terminalCommand'];
@@ -260,15 +282,15 @@ export class NativeConnection implements INativeTurnConnection {
 
   /** The position matching `binding`, once the process is idle at exactly that committed prefix. */
   capturePosition(binding: IManagedConnectionBinding): IManagedRestartPosition | undefined {
-    const boundary = this.#restartBoundary;
+    const { restartBoundary: boundary } = this.#committed;
     if (
       this.#closed ||
       this.active ||
       binding.sessionId !== this.sessionId ||
       binding.connectionId !== this.id ||
-      binding.revision !== this.#revision ||
-      !sameSet(binding.frameIds, this.#frameIds) ||
-      !sameSet(binding.actionFrontier, this.#actionFrontier) ||
+      binding.revision !== this.#committed.revision ||
+      !sameSet(binding.frameIds, this.#committed.frameIds) ||
+      !sameSet(binding.actionFrontier, this.#committed.actionFrontier) ||
       boundary === undefined
     )
       return undefined;
@@ -285,7 +307,7 @@ export class NativeConnection implements INativeTurnConnection {
       this.#closed ||
       binding.connectionId !== this.id ||
       binding.revision !== this.#capturedRevision ||
-      binding.revision !== this.#revision
+      binding.revision !== this.#committed.revision
     )
       return;
     this.#retainTranscript(true);
@@ -299,6 +321,18 @@ export class NativeConnection implements INativeTurnConnection {
       this.#exitRemoval = undefined;
     } else if (this.#exitRemoval === undefined && !this.#closed)
       this.#exitRemoval = removeDirectoryOnProcessExit(this.#scratch);
+  }
+
+  /**
+   * The one place committed state changes. "Committed" is what the connection holds as the host's
+   * record: the revision and prompt a later turn must continue, the exact frame and action prefix
+   * (or, after a cancel, the bounds the host's record must lie within), and the transcript position
+   * a restart may start from. A turn ending, a cancel or a rejection each pass the state they leave
+   * as data; the one start-of-turn call retires the previous restart position and adopts the host's
+   * record after a cancel.
+   */
+  #commit(next: ICommitted): void {
+    this.#committed = next;
   }
 
   get closed(): boolean {
@@ -324,9 +358,9 @@ export class NativeConnection implements INativeTurnConnection {
     if (this.#closed) refuse(ENDED);
     if (binding.sessionId !== this.sessionId)
       refuse('the native connection belongs to a different session');
-    if (binding.revision !== this.#revision)
+    if (binding.revision !== this.#committed.revision)
       refuse('the native connection is not at the committed revision');
-    const interrupted = this.#interrupted;
+    const { interrupted } = this.#committed;
     if (interrupted !== undefined) {
       const frames = binding.frameIds;
       if (
@@ -337,8 +371,8 @@ export class NativeConnection implements INativeTurnConnection {
       )
         refuse('the host record of the cancelled turn differs from what the native connection saw');
     } else if (
-      !isUniversalValueEqual([...binding.frameIds], [...this.#frameIds]) ||
-      !sameSet(binding.actionFrontier, this.#actionFrontier)
+      !isUniversalValueEqual([...binding.frameIds], [...this.#committed.frameIds]) ||
+      !sameSet(binding.actionFrontier, this.#committed.actionFrontier)
     )
       refuse('the committed frames or actions differ from what the native connection recorded');
     if (input.model !== this.#setup.model)
@@ -346,16 +380,16 @@ export class NativeConnection implements INativeTurnConnection {
     if (!sendsTextOnly(history)) refuse('the native runtime receives text messages only');
     if (leadingSystem(history).system !== this.#setup.system)
       refuse('the system text differs from the one the native connection started with');
-    const previous = history[this.#promptIndex];
+    const previous = history[this.#committed.promptIndex];
     if (
       previous === undefined ||
       previous.role !== 'user' ||
-      previous.content !== this.#promptContent
+      previous.content !== this.#committed.promptContent
     )
       refuse('the history does not continue the previous prompt of the native connection');
     if (
       history
-        .slice(this.#promptIndex + 1)
+        .slice(this.#committed.promptIndex + 1)
         .some((message) => message.role !== 'assistant' && message.role !== 'tool')
     )
       refuse('the history after the previous prompt holds more than assistant and tool messages');
@@ -381,13 +415,18 @@ export class NativeConnection implements INativeTurnConnection {
     if (this.#closed) throw refusal(provider, ENDED);
     // The host retired the position it saved at this turn's start, so nothing keeps the transcript.
     this.#retainTranscript(false);
-    this.#restartBoundary = undefined;
     // The host's record of a cancelled turn is the frontier this turn continues from.
-    if (this.#interrupted !== undefined) {
-      this.#frameIds = [...base.frameIds];
-      this.#actionFrontier = [...base.actionFrontier];
-      this.#interrupted = undefined;
-    }
+    this.#commit({
+      ...this.#committed,
+      restartBoundary: undefined,
+      ...(this.#committed.interrupted === undefined
+        ? {}
+        : {
+            frameIds: [...base.frameIds],
+            actionFrontier: [...base.actionFrontier],
+            interrupted: undefined,
+          }),
+    });
     const uuid = randomUUID();
     const turn = new NativeTurn(provider, this.#setup.mapping, host, this, {
       uuid,
@@ -425,42 +464,51 @@ export class NativeConnection implements INativeTurnConnection {
           position !== undefined && (await turn.waitForTerminalAcknowledgement());
         if (this.#closed || turn.failed)
           throw refusal(provider, 'the native connection ended while stopping the cancelled turn');
-        this.#revision = reached.revision;
-        this.#promptIndex = prompt.index;
-        this.#promptContent = prompt.content;
+        // Permission and tool callbacks can arrive while the terminal acknowledgement is pending, so
+        // the boundary is read after it.
+        const boundary = acknowledged
+          ? turn.interruptionRestartPosition(prompt.content, outcome.partial)
+          : undefined;
         // The host's record may lack a frame the cancel overtook, so the next turn is accepted
-        // against these bounds instead of an exact prefix.
-        this.#interrupted = {
-          baseFrameCount: base.frameIds.length,
-          frameIds: reached.frameIds,
-          delivered: reached.actionFrontier,
-        };
-        if (acknowledged) {
-          // Permission and tool callbacks can arrive while the terminal acknowledgement is pending.
-          const boundary = turn.interruptionRestartPosition(prompt.content, outcome.partial);
-          if (boundary !== undefined) this.#restartBoundary = { position: boundary };
-        }
+        // against these bounds instead of an exact prefix; the committed prefix stays as it was.
+        this.#commit({
+          ...this.#committed,
+          revision: reached.revision,
+          promptIndex: prompt.index,
+          promptContent: prompt.content,
+          interrupted: {
+            baseFrameCount: base.frameIds.length,
+            frameIds: reached.frameIds,
+            delivered: reached.actionFrontier,
+          },
+          restartBoundary: boundary === undefined ? undefined : { position: boundary },
+        });
         return {
           kind: 'interrupted',
           ...(outcome.partial === undefined ? {} : { partial: outcome.partial }),
         };
       }
       if (outcome.kind === 'api-rejected') host.signal.throwIfAborted();
-      this.#revision = reached.revision;
-      this.#frameIds = [...reached.frameIds];
-      this.#actionFrontier = [...reached.actionFrontier];
-      this.#promptIndex = prompt.index;
-      this.#promptContent = prompt.content;
+      const position = outcome.kind === 'api-rejected' ? outcome.position : turn.restartPosition;
+      this.#commit({
+        revision: reached.revision,
+        frameIds: [...reached.frameIds],
+        actionFrontier: [...reached.actionFrontier],
+        promptIndex: prompt.index,
+        promptContent: prompt.content,
+        interrupted: undefined,
+        restartBoundary:
+          position === undefined
+            ? undefined
+            : { position, ...(outcome.kind === 'api-rejected' ? { apiError: true as const } : {}) },
+      });
       if (outcome.kind === 'api-rejected') {
-        this.#restartBoundary = { position: outcome.position, apiError: true };
         return {
           kind: 'rejected',
           messageId: outcome.position.hostMessageId,
           failure: { status: outcome.status },
         };
       }
-      const position = turn.restartPosition;
-      if (position !== undefined) this.#restartBoundary = { position };
       return { kind: 'completed', reply: outcome.reply };
     } catch (error) {
       // A failure without a verified boundary ends the live session.

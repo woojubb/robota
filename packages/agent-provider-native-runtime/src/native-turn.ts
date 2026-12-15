@@ -12,11 +12,7 @@ import type {
 
 import { observedResult, type IHostToolCall } from './host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
-import {
-  NATIVE_INTERRUPTION_MARKER,
-  nativeSingleText,
-  type INativeRestartPosition,
-} from './native-restart.js';
+import { nativeSingleText, type INativeRestartPosition } from './native-restart.js';
 import { refusal } from './refusal.js';
 import {
   HOST_TOOL_SERVER_NAME,
@@ -24,11 +20,21 @@ import {
   type IToolNameMapping,
 } from './tool-name-mapping.js';
 
-import type {
-  IToolServerResult,
-  TNativeCanUseTool,
-  TNativeHookCallback,
-  TNativePermissionResult,
+import {
+  hasFields,
+  isUuid,
+  matchesNativeCommand,
+  NATIVE_INTERRUPTION_MARKER,
+  NATIVE_INTERRUPTION_MARKER_PREFIX,
+  NATIVE_STOPPED_REASONS,
+  record,
+  type INativeMessageUsage,
+  type ITerminalNativeCommand,
+  type IToolServerResult,
+  type TNativeApiRejectionStatus,
+  type TNativeCanUseTool,
+  type TNativeHookCallback,
+  type TNativePermissionResult,
 } from './native-sdk.js';
 
 type TPlainObject = Record<string, TUniversalValue>;
@@ -47,13 +53,6 @@ interface IAssembledMessage {
   id: string;
   blocks: Map<number, IAssembledBlock>;
   usage: INativeMessageUsage;
-}
-
-interface INativeMessageUsage {
-  inputTokens: number | undefined;
-  outputTokens: number | undefined;
-  cacheReadTokens: number | undefined;
-  cacheWriteTokens: number | undefined;
 }
 
 /** One native call the host admitted, and how far it got through the native protocol. */
@@ -84,8 +83,6 @@ export interface INativeTurnConnection {
   interruptNative(): Promise<unknown>;
 }
 
-type TNativeApiRejectionStatus = 400 | 403 | 422;
-
 interface INativeApiRejection {
   readonly kind: 'api-rejected';
   readonly position: INativeRestartPosition;
@@ -103,53 +100,6 @@ type TNativeTurnOutcome =
   | INativeApiRejection
   | { readonly kind: 'interrupted'; readonly partial?: INativeReply };
 
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
-
-function isUuid(value: unknown): value is string {
-  return typeof value === 'string' && UUID.test(value);
-}
-
-interface INativeCommand {
-  readonly sessionId: string;
-  readonly promptId: string;
-}
-
-interface ITerminalNativeCommand extends INativeCommand {
-  readonly state: 'completed' | 'cancelled';
-}
-
-function hasFields(message: TRecord, fields: readonly string[]): boolean {
-  return (
-    Object.keys(message).length === fields.length &&
-    fields.every((key) => Object.hasOwn(message, key))
-  );
-}
-
-function matchesNativeCommand(
-  value: unknown,
-  expected: INativeCommand,
-  states: readonly string[],
-): boolean {
-  const message = record(value);
-  return (
-    message !== undefined &&
-    hasFields(message, ['type', 'state', 'session_id', 'command_uuid', 'uuid']) &&
-    message['type'] === 'command_lifecycle' &&
-    typeof message['state'] === 'string' &&
-    states.includes(message['state']) &&
-    message['session_id'] === expected.sessionId &&
-    message['command_uuid'] === expected.promptId &&
-    isUuid(message['uuid'])
-  );
-}
-
-export function matchesTerminalNativeCommand(
-  value: unknown,
-  expected: ITerminalNativeCommand,
-): boolean {
-  return matchesNativeCommand(value, expected, [expected.state]);
-}
-
 interface IDeferred {
   promise: Promise<void>;
   resolve: () => void;
@@ -166,12 +116,6 @@ function deferred(): IDeferred {
   // A waiter nobody awaits must not surface as an unhandled rejection.
   promise.catch(() => undefined);
   return { promise, resolve, reject };
-}
-
-function record(value: unknown): TRecord | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as TRecord)
-    : undefined;
 }
 
 function text(value: unknown): string | undefined {
@@ -205,11 +149,6 @@ const TURN_CANCELLED: IToolServerResult = {
   content: [{ type: 'text', text: 'The turn was cancelled.' }],
 };
 
-/** The marker the native runtime puts into the conversation where a turn was interrupted. */
-const INTERRUPT_MARKER = '[Request interrupted by user';
-
-/** How the pinned executable ends a turn it stopped on request. */
-const STOPPED_REASONS = new Set(['aborted_streaming', 'aborted_tools']);
 const TERMINAL_ACKNOWLEDGEMENT_MS = 250;
 
 function reportedTokens(previous: number | undefined, value: unknown): number | undefined {
@@ -1225,7 +1164,7 @@ export class NativeTurn {
     const blocks = Array.isArray(content) ? content.map(record) : [];
     const only = blocks.length === 1 ? blocks[0] : undefined;
     if (only?.['type'] === 'text') {
-      if (text(only['text'])?.startsWith(INTERRUPT_MARKER) === true) return;
+      if (text(only['text'])?.startsWith(NATIVE_INTERRUPTION_MARKER_PREFIX) === true) return;
       return this.#refuse('the native runtime sent an unexpected message while stopping the turn');
     }
     if (blocks.length === 0 || blocks.some((block) => block?.['type'] !== 'tool_result'))
@@ -1270,7 +1209,7 @@ export class NativeTurn {
       result?.subtype === 'error_during_execution' &&
       result.isError &&
       result.terminalReason !== undefined &&
-      STOPPED_REASONS.has(result.terminalReason)
+      NATIVE_STOPPED_REASONS.has(result.terminalReason)
     );
   }
 

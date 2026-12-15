@@ -10,7 +10,7 @@
 import { startCliEntry } from '../../packages/agent-cli/src/cli-entry.ts';
 import { keepInspectorClosedOnSignal } from '../../packages/agent-cli/src/process-hardening.ts';
 import { resolveCliRuntimeContext } from '../../packages/agent-cli/src/startup/product-bootstrap.ts';
-import { createNativeRuntimeProviderDefinition } from '../../packages/agent-provider-native-runtime/src/provider-definition.ts';
+import { createNativeRuntimeProviderDefinition } from '../../packages/agent-provider-native-runtime/src/index.ts';
 
 const ROOT_FLAG = '--native-root';
 const ROOT_ENV = 'NATIVE_RUNTIME_ROOT';
