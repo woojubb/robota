@@ -42,7 +42,8 @@ local testing; `PRODUCT_CLI_NAME` selects the configured CLI command when that o
 
 `pnpm --filter @robota-sdk/agent-app dist:app` builds the shell and page, copies the host-platform CLI
 binary into the app, and produces installers with electron-builder: AppImage and deb on Linux, dmg and zip
-on macOS, NSIS on Windows. Compile the binary first with
+on macOS, NSIS on Windows. The main process is packaged as one bundle; its only installed dependency is koffi's
+native binary. Compile the binary first with
 `pnpm --filter ./packages/agent-cli build:bun:<target>` (for example `darwin-arm64`, `linux-x64` or
 `windows-x64`; it needs Bun). `bundle:runtime` takes it from
 `packages/agent-cli/dist-bun/<artifact prefix>-<target>` and fails when it is missing;
