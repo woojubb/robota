@@ -24,7 +24,7 @@ import { createCliWorkspaceComposition } from '../../startup/workspace-project-c
 import { productProjectStateDirectories } from '../../product/project-state-directories.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
-import type { IServeModeOptions, IServeModeOptionsBase } from '../serve-mode.js';
+import type { IServeModeOptions } from '../serve-mode.js';
 import type { IAIProvider, TUniversalMessage } from '@robota-sdk/agent-core';
 import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
 import type { IWorkspaceIdentity, InteractiveSession } from '@robota-sdk/agent-framework';
@@ -115,7 +115,7 @@ function editingProvider(): IAIProvider {
   } as unknown as IAIProvider;
 }
 
-function serveOptions(cwd: string, overrides: Partial<IServeModeOptionsBase> = {}): IServeModeOptions {
+function serveOptions(cwd: string, overrides: Partial<IServeModeOptions> = {}): IServeModeOptions {
   return { host: testHost,productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
     cwd,
     args: {
@@ -124,7 +124,7 @@ function serveOptions(cwd: string, overrides: Partial<IServeModeOptionsBase> = {
       // A named session does not ask the provider for a title after its first turn.
       sessionName: 'rewind-test',
     } as unknown as IServeModeOptions['args'],
-    provider: editingProvider(),
+    providerOptions: { provider: editingProvider() },
     model: 'rewind-model',
     sessionStore: {} as IServeModeOptions['sessionStore'],
     backgroundTaskRunners: [],
@@ -306,7 +306,7 @@ describe('a session built with the CLI options for a trusted workspace', () => {
       vi.spyOn(store, 'restoreActiveBranch').mockImplementation(() => undefined);
       return store;
     };
-    const persisted = (overrides: Partial<IServeModeOptionsBase>): IServeModeOptions =>
+    const persisted = (overrides: Partial<IServeModeOptions>): IServeModeOptions =>
       serveOptions(cwd, {
         sessionStore: sessionStore as IServeModeOptions['sessionStore'],
         ...overrides,

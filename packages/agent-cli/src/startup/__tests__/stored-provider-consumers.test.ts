@@ -83,7 +83,7 @@ describe('CLI consumers of stored provider references', () => {
   it('carries the host resolver into served and recreated sessions', () => {
     const f = fixture();
     const options = buildServeSessionOptions({
-      provider: {} as never,
+      providerOptions: { provider: {} as never },
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',

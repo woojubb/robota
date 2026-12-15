@@ -51,7 +51,6 @@ import {
   SessionPool,
   buildRuntimeSession,
   createExternalEventGrantHistory,
-  sessionProviderOptions,
   startRuntimeHost,
 } from '@robota-sdk/agent-framework';
 import { startServeHttpHost, type IServeHttpHost } from './serve-http-host.js';
@@ -115,10 +114,9 @@ import type { IInteractiveSession, ISessionLoopState } from '@robota-sdk/agent-i
  */
 export type IServeModePresetOptions = Partial<IPresetSurfaceOptions>;
 
-/** The provider is the framework seam's: a model-step one, or a managed one with the execution it needs. */
-export type IServeModeOptions = IServeModeOptionsBase & TSessionProviderOptions;
-
-export interface IServeModeOptionsBase {
+export interface IServeModeOptions {
+  /** The provider and its execution, from `composeManagedRun`; handed on as one value. */
+  providerOptions: TSessionProviderOptions;
   productRuntime: ICliRuntimeContext;
   /**
    * Present exactly for a secure runtime, which answered its spawner's pair: the identity that
@@ -259,7 +257,8 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
     host: opts.host,
     cwd: opts.cwd,
     ...(opts.livePromptTrace ? { livePromptTrace: opts.livePromptTrace } : {}),
-    ...sessionProviderOptions(opts),
+    // `TInteractiveSessionOptions` is the framework's flat shape: the one place the value is spread.
+    ...opts.providerOptions,
     modelAliases: PRODUCT_MODEL_ALIASES,
     // The session reads these when `/provider switch` hot-swaps. Absent, the switch throws
     // "Unknown provider: <name>. Currently supported: " with an EMPTY list — measured, not inferred.

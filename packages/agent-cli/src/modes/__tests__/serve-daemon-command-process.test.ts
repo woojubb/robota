@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
-import type { IServeModeOptions, IServeModeOptionsBase } from '../serve-mode.js';
+import type { IServeModeOptions } from '../serve-mode.js';
 import type { ICommandHostAdapters } from '@robota-sdk/agent-framework';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
 
@@ -95,7 +95,7 @@ function serveOptions(
   return { host: testHost,productRuntime: createTestProductRuntime(),
     cwd: '/work/project',
     args: args as IServeModeOptions['args'],
-    provider: {} as IAIProvider,
+    providerOptions: { provider: {} as IAIProvider },
     sessionStore: undefined as unknown as IServeModeOptions['sessionStore'],
     backgroundTaskRunners: [],
     subagentRunnerFactory: (() =>

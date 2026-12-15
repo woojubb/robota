@@ -53,7 +53,7 @@ const DEFINITIONS: readonly IProviderDefinition[] = [
 describe('provider definitions reach a served session', () => {
   it('buildServeSessionOptions forwards them into the session options', () => {
     const options = buildServeSessionOptions({
-      provider: {} as never,
+      providerOptions: { provider: {} as never },
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -70,7 +70,7 @@ describe('provider definitions reach a served session', () => {
     // the honest shape for "this surface did not provide them" — see the identical reasoning in the
     // TUI's own version of this case.
     const options = buildServeSessionOptions({
-      provider: {} as never,
+      providerOptions: { provider: {} as never },
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -135,7 +135,9 @@ describe('provider definitions reach a served session', () => {
         cwd: dir,
         args: { noSessionPersistence: true } as never,
         preset: {},
-        provider: DEFINITIONS[0]!.createProvider({ name: 'acme-a', model: 'model-a' }),
+        providerOptions: {
+          provider: DEFINITIONS[0]!.createProvider({ name: 'acme-a', model: 'model-a' }),
+        },
         providerDefinitions: DEFINITIONS,
         commandModules: [
           createProviderCommandModule({

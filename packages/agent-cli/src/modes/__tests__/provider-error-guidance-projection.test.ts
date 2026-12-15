@@ -8,7 +8,7 @@ const testHost = createTestFrameworkHost();
 
 describe('serve and MCP provider recovery guidance', () => {
   it('preserves host model identifiers in both served modes', () => {
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: { noSessionPersistence: true } as never,
       preset: {},
@@ -33,7 +33,7 @@ describe('serve and MCP provider recovery guidance', () => {
 
   it('preserves the product guidance in the session options both modes use', () => {
     const providerErrorGuidance = { authentication: 'Configure product A.' };
-    const options = buildServeSessionOptions({ provider: {} as never, host: testHost,productRuntime: createTestProductRuntime(),
+    const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd: '/work',
       args: { noSessionPersistence: true } as never,
       preset: {},
@@ -51,8 +51,7 @@ describe('serve and MCP provider recovery guidance', () => {
       providerOwnership: 'borrowed',
     } as never;
     const options = buildServeSessionOptions({
-      provider,
-      execution,
+      providerOptions: { provider, execution },
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',
@@ -66,7 +65,7 @@ describe('serve and MCP provider recovery guidance', () => {
 
   it('forwards no execution when the run composed none', () => {
     const options = buildServeSessionOptions({
-      provider: { name: 'model-step' } as never,
+      providerOptions: { provider: { name: 'model-step' } as never },
       host: testHost,
       productRuntime: createTestProductRuntime(),
       cwd: '/work',

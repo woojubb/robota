@@ -16,17 +16,17 @@ import type {
   TManagedTurnEvent,
 } from '@robota-sdk/agent-core';
 
-import { NATIVE_CALL_ID_META_KEY } from '../host-tool-server.js';
 import { PINNED_NATIVE_RUNTIME, type IVerifiedExecutable } from '../native-executable.js';
 import { createNativeLauncher, type INativeLaunch } from '../native-process.js';
 import type { INativeRuntimeDependencies } from '../native-runtime-provider.js';
-import type {
-  INativeQuery,
-  INativeQueryOptions,
-  INativeUserMessage,
-  IToolServerInstance,
-  IToolServerModule,
-  TNativePermissionResult,
+import {
+  NATIVE_CALL_ID_META_KEY,
+  type INativeQuery,
+  type INativeQueryOptions,
+  type INativeUserMessage,
+  type IToolServerInstance,
+  type IToolServerModule,
+  type TNativePermissionResult,
 } from '../native-sdk.js';
 
 type Options = INativeQueryOptions;

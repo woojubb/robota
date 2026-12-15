@@ -1,3 +1,4 @@
+import { scriptedReplies } from './helpers/scripted-replies.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 /**
  * Exit-code contract tests.
@@ -124,26 +125,5 @@ describe('provider config error exit codes', () => {
 });
 
 function createFakeProvider(): IAIProvider {
-  return {
-    name: 'fakezero',
-    version: 'test',
-    async chat(): Promise<TUniversalMessage> {
-      return {
-        id: 'assistant-1',
-        role: 'assistant',
-        content: 'done',
-        state: 'complete',
-        timestamp: new Date(),
-      };
-    },
-    async generateResponse(): Promise<IRawProviderResponse> {
-      return { content: 'unused' };
-    },
-    supportsTools(): boolean {
-      return true;
-    },
-    validateConfig(): boolean {
-      return true;
-    },
-  };
+  return scriptedReplies('done').provider;
 }

@@ -12,7 +12,7 @@ import { KeyHolder, SECURE_SURFACES } from '@robota-sdk/agent-local-host';
 import { createMemoryKeyringStore } from '../../secure/__tests__/helpers.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
-import type { IServeModeOptions, IServeModeOptionsBase } from '../serve-mode.js';
+import type { IServeModeOptions } from '../serve-mode.js';
 
 const testHost = createTestFrameworkHost();
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
@@ -122,7 +122,7 @@ afterEach(() => {
 
 function secureOptions(
   args: Record<string, unknown> = {},
-  overrides: Partial<IServeModeOptionsBase> = {},
+  overrides: Partial<IServeModeOptions> = {},
 ): IServeModeOptions {
   return {
     host: testHost,
@@ -133,7 +133,7 @@ function secureOptions(
       supervisedSpawnerPair: true,
       ...args,
     } as unknown as IServeModeOptions['args'],
-    provider: {} as IAIProvider,
+    providerOptions: { provider: {} as IAIProvider },
     sessionStore: {} as IServeModeOptions['sessionStore'],
     backgroundTaskRunners: [],
     subagentRunnerFactory: (() => undefined) as unknown as IServeModeOptions['subagentRunnerFactory'],
@@ -162,7 +162,7 @@ describe('a secure runtime at start', () => {
     ['event grants', {}, { supervisedExternalEventGrants: true }, reasonOf('external-events')],
     ['--daemon', {}, { daemon: true }, 'A secure runtime does not start as a daemon: it becomes its workspace daemon when its owner asks, over an owner link.'],
   ])('refuses %s before its host starts, with the reason it states', async (_name, overrides, args, reason) => {
-    await expect(runServeMode(secureOptions(args, overrides as Partial<IServeModeOptionsBase>))).rejects.toThrow(reason);
+    await expect(runServeMode(secureOptions(args, overrides as Partial<IServeModeOptions>))).rejects.toThrow(reason);
 
     expect(startedHosts).not.toHaveBeenCalled();
     expect(sent).toEqual([]);

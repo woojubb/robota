@@ -14,7 +14,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startCli } from '../cli.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 
-import type { IAIProvider, IProviderDefinition } from '@robota-sdk/agent-core';
+import type { IProviderDefinition } from '@robota-sdk/agent-core';
+import { scriptedReplies } from './helpers/scripted-replies.js';
 
 const DEAD_PID = 2_147_000_000;
 const originalArgv = process.argv;
@@ -26,24 +27,7 @@ const providerDefinition: IProviderDefinition = {
   type: 'scratch-sweep-test',
   defaults: { model: 'test-model', apiKey: '$ENV:PRODUCT_SCRATCH_SWEEP_TEST_KEY' },
   requiresApiKey: true,
-  createProvider: (): IAIProvider => ({
-    name: 'scratch-sweep-test',
-    version: 'test',
-    async chat() {
-      return {
-        id: 'assistant-1',
-        role: 'assistant',
-        content: 'a reply',
-        state: 'complete',
-        timestamp: new Date(),
-      };
-    },
-    async generateResponse() {
-      return { content: 'unused' };
-    },
-    supportsTools: () => true,
-    validateConfig: () => true,
-  }),
+  createProvider: () => scriptedReplies('a reply').provider,
 };
 
 function tempRoot(prefix: string): string {

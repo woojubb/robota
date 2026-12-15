@@ -356,6 +356,7 @@ export function buildProductRuntimeOptions(
     session: {
       host: input.host,
       cwd: input.cwd,
+      // `buildRuntimeOptions` takes the session fields flat; the value comes apart only here.
       ...input.providerOptions,
       commandModules: input.selectedCommandModules,
       // Hand the tool axis to the packs. The kernel's overlay appends their tools to

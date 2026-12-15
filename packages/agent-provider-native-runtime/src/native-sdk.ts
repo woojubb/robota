@@ -1,10 +1,95 @@
 import type { Readable, Writable } from 'node:stream';
 
 /**
- * The slice of the pinned native SDK this provider uses, declared here so the workspace never
- * depends on the SDK at compile time. The SDK itself is loaded at run time from the owner-local
- * install root (see `native-root.ts`); everything it hands back is read defensively.
+ * Every shape of the pinned native SDK and executable this provider relies on, declared in this one
+ * module so the workspace never depends on the SDK at compile time and a pin change touches one
+ * file. The SDK itself is loaded at run time from the owner-local install root (see
+ * `native-root.ts`); everything it hands back is read defensively. Observed properties of the
+ * pinned executable (message shapes, markers, metadata keys) are not a documented contract.
  */
+
+/** A plain object read defensively from an untyped native or tool-server value. */
+export function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+export const NATIVE_UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
+
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && NATIVE_UUID.test(value);
+}
+
+/**
+ * The metadata key under which the pinned executable sends the model's tool-use id with each
+ * in-process tool call. Its absence fails the turn rather than falling back to matching by name.
+ */
+export const NATIVE_CALL_ID_META_KEY = 'claudecode/toolUseId';
+
+/** The text the native runtime puts into the conversation where a turn was interrupted. */
+export const NATIVE_INTERRUPTION_MARKER_PREFIX = '[Request interrupted by user';
+export const NATIVE_INTERRUPTION_MARKER = `${NATIVE_INTERRUPTION_MARKER_PREFIX}]`;
+
+/** How the pinned executable ends a turn it stopped on request. */
+export const NATIVE_STOPPED_REASONS: ReadonlySet<string> = new Set([
+  'aborted_streaming',
+  'aborted_tools',
+]);
+
+/** The HTTP statuses of a model-service rejection the provider can prove and continue after. */
+export type TNativeApiRejectionStatus = 400 | 403 | 422;
+
+/** Token counts one native model message reports; start and delta counts are cumulative. */
+export interface INativeMessageUsage {
+  inputTokens: number | undefined;
+  outputTokens: number | undefined;
+  cacheReadTokens: number | undefined;
+  cacheWriteTokens: number | undefined;
+}
+
+/** The lifecycle message the executable sends for a command the provider stamped with a UUID. */
+export interface INativeCommand {
+  readonly sessionId: string;
+  readonly promptId: string;
+}
+
+export interface ITerminalNativeCommand extends INativeCommand {
+  readonly state: 'completed' | 'cancelled';
+}
+
+/** Whether `message` carries exactly these fields, no more and no fewer. */
+export function hasFields(message: Record<string, unknown>, fields: readonly string[]): boolean {
+  return (
+    Object.keys(message).length === fields.length &&
+    fields.every((key) => Object.hasOwn(message, key))
+  );
+}
+
+export function matchesNativeCommand(
+  value: unknown,
+  expected: INativeCommand,
+  states: readonly string[],
+): boolean {
+  const message = record(value);
+  return (
+    message !== undefined &&
+    hasFields(message, ['type', 'state', 'session_id', 'command_uuid', 'uuid']) &&
+    message['type'] === 'command_lifecycle' &&
+    typeof message['state'] === 'string' &&
+    states.includes(message['state']) &&
+    message['session_id'] === expected.sessionId &&
+    message['command_uuid'] === expected.promptId &&
+    isUuid(message['uuid'])
+  );
+}
+
+export function matchesTerminalNativeCommand(
+  value: unknown,
+  expected: ITerminalNativeCommand,
+): boolean {
+  return matchesNativeCommand(value, expected, [expected.state]);
+}
 
 /** The one user message a turn sends. */
 export interface INativeUserMessage {
