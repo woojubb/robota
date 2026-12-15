@@ -1,38 +1,46 @@
 // Check the packaged desktop app itself, after `electron-builder --dir`: the fuse wire the packager wrote into the
-// binary, and that a launch asking for Chromium remote debugging exits before it opens anything. Neither needs a window.
+// binary, that a launch asking for Chromium remote debugging exits before it opens anything, and that a normal launch
+// loads the whole main process and opens its window.
 // Usage: node e2e/packaged-app-e2e.mjs [path to the packaged .app or executable]
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { fuseMismatches, getCurrentFuseWire } from './electron-fuses.mjs';
-import { readDesktopTestIdentity } from './product-fixture.mjs';
+import { buildProductTestEnvironment, readDesktopTestIdentity } from './product-fixture.mjs';
 import { REMOTE_DEBUGGING_REFUSED_EXIT_CODE } from '../dist/electron/launch-guard.js';
+import { stopFixtureBroker } from '../../../packages/agent-cli/scripts/e2e-native-file-authority.mjs';
 
-// A refused launch exits as soon as the main script runs (about a second cold on an M-series Mac); only a launch that
-// is not refused waits the budget out, so it is sized for a slow CI runner rather than for speed.
+// A refused launch exits as soon as the main script runs (about a second cold on an M-series Mac), and a normal one
+// opens its window soon after; only a launch that does neither waits the budget out, so it is sized for a slow CI
+// runner rather than for speed.
 const LAUNCH_BUDGET_MS = 30_000;
 
 const appDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
+const identity = readDesktopTestIdentity(join(appDirectory, 'dist', 'electron'));
+if (!identity) throw new Error('Generated desktop product identity not found.');
 
-/** The packaged app electron-builder wrote for this host, as `{ fuseTarget, executable }`. */
+/** The packaged app electron-builder wrote for this host, as `{ fuseTarget, executable, runtime }`. */
 function packagedApp(override) {
-  const identity = readDesktopTestIdentity(join(appDirectory, 'dist', 'electron'));
-  if (!identity) throw new Error('Generated desktop product identity not found.');
   const name = `${identity.identity.cliName}-desktop`;
+  const runtimeName = `${identity.identity.desktopExecutableName}${process.platform === 'win32' ? '.exe' : ''}`;
   const arch = process.arch === 'x64' ? '' : `-${process.arch}`;
   const release = join(appDirectory, 'release');
   if (process.platform === 'darwin') {
     const bundle = override ?? join(release, `mac${arch}`, `${name}.app`);
-    return { fuseTarget: bundle, executable: join(bundle, 'Contents', 'MacOS', name) };
+    return {
+      fuseTarget: bundle,
+      executable: join(bundle, 'Contents', 'MacOS', name),
+      runtime: join(bundle, 'Contents', 'Resources', runtimeName),
+    };
   }
   const executable =
     override ??
     join(release, `${process.platform === 'win32' ? 'win' : 'linux'}${arch}-unpacked`, `${name}${process.platform === 'win32' ? '.exe' : ''}`);
-  return { fuseTarget: executable, executable };
+  return { fuseTarget: executable, executable, runtime: join(dirname(executable), 'resources', runtimeName) };
 }
 
 const app = packagedApp(process.argv[2]);
@@ -55,30 +63,97 @@ const portOpen = (port) =>
     socket.once('error', () => resolve(false));
   });
 
-/** Launch with `args` and a throwaway HOME; report how it ended and whether remote debugging came up meanwhile. */
-async function launch(args, { port, pipes = false } = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'packaged-app-home-'));
-  const env = { PATH: process.env.PATH ?? '', HOME: home, USERPROFILE: home, ELECTRON_ENABLE_LOGGING: '1' };
-  if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
-  // --remote-debugging-pipe speaks over file descriptors 3 and 4.
-  const child = spawn(app.executable, args, { env, stdio: ['ignore', 'pipe', 'pipe', ...(pipes ? ['pipe', 'pipe'] : [])] });
-  let output = '';
-  child.stdout.on('data', (chunk) => (output += chunk));
-  child.stderr.on('data', (chunk) => (output += chunk));
-  let debuggerUp = false;
-  const exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve({ code, signal })));
-  const deadline = Date.now() + LAUNCH_BUDGET_MS;
-  let ended;
-  while (!ended && Date.now() < deadline) {
-    ended = await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 250))]);
-    if (/DevTools listening/u.test(output) || (port !== undefined && (await portOpen(port)))) debuggerUp = true;
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The command lines of the processes `pid` started. */
+function childCommands(pid) {
+  if (process.platform === 'win32') {
+    return execFileSync(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | ForEach-Object { $_.CommandLine }`],
+      { encoding: 'utf8' },
+    ).split(/\r?\n/u).filter((line) => line.trim() !== '');
   }
-  if (!ended) {
+  return execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8' })
+    .split('\n')
+    .map((line) => /^\s*(\d+)\s+(.*)$/u.exec(line))
+    .filter((match) => match?.[1] === String(pid))
+    .map((match) => match[2]);
+}
+
+/** Start the packaged app with `args` and `env`; report how it ended and its output, and leave nothing running. */
+function startApp(args, env, stdio = ['ignore', 'pipe', 'pipe']) {
+  const child = spawn(app.executable, args, { env, stdio });
+  const run = { child, output: '', ended: undefined };
+  child.stdout.on('data', (chunk) => (run.output += chunk));
+  child.stderr.on('data', (chunk) => (run.output += chunk));
+  run.exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve((run.ended = { code, signal }))));
+  run.stop = async () => {
+    if (run.ended) return;
     child.kill('SIGKILL');
-    await exited;
+    await run.exited;
+  };
+  return run;
+}
+
+const baseEnvironment = (home) => ({
+  PATH: process.env.PATH ?? '',
+  HOME: home,
+  USERPROFILE: home,
+  ELECTRON_ENABLE_LOGGING: '1',
+  ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+});
+
+/** Launch with `args` and a throwaway HOME; report how it ended and whether remote debugging came up meanwhile. */
+async function launchRefused(args, { port, pipes = false } = {}) {
+  const home = mkdtempSync(join(tmpdir(), 'packaged-app-home-'));
+  // --remote-debugging-pipe speaks over file descriptors 3 and 4.
+  const run = startApp(args, baseEnvironment(home), ['ignore', 'pipe', 'pipe', ...(pipes ? ['pipe', 'pipe'] : [])]);
+  let debuggerUp = false;
+  const deadline = Date.now() + LAUNCH_BUDGET_MS;
+  while (!run.ended && Date.now() < deadline) {
+    await Promise.race([run.exited, pause(250)]);
+    if (/DevTools listening/u.test(run.output) || (port !== undefined && (await portOpen(port)))) debuggerUp = true;
   }
+  const { ended } = run;
+  await run.stop();
   rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
-  return { ended, debuggerUp, output };
+  return { ended, debuggerUp, output: run.output };
+}
+
+/**
+ * Launch as a person would, on a folder the app reopens from its recent list, and report whether its main window came
+ * up (a renderer process of its own) while it kept running. The window's first CLI run checks the folder's trust; it
+ * is let finish and its broker is stopped, so nothing the launch started outlives the check.
+ */
+async function launchNormally() {
+  const root = mkdtempSync(join(tmpdir(), 'packaged-app-launch-'));
+  const fixture = buildProductTestEnvironment(join(root, 'product'), identity);
+  const workspace = join(root, 'workspace');
+  const desktopData = join(fixture.environment.PRODUCT_USER_STATE_DIR, 'desktop');
+  mkdirSync(workspace);
+  mkdirSync(desktopData, { recursive: true });
+  writeFileSync(join(desktopData, 'recent-folders.json'), JSON.stringify([workspace]));
+  const run = startApp([], { ...fixture.environment, ...baseEnvironment(root) });
+  let windowOpened = false;
+  let ended;
+  try {
+    const deadline = Date.now() + LAUNCH_BUDGET_MS;
+    while (!run.ended && !windowOpened && Date.now() < deadline) {
+      await Promise.race([run.exited, pause(250)]);
+      windowOpened = !run.ended && childCommands(run.child.pid).some((command) => command.includes('--type=renderer'));
+    }
+    while (windowOpened && !run.ended && Date.now() < deadline &&
+        childCommands(run.child.pid).some((command) => command.includes(app.runtime))) {
+      await Promise.race([run.exited, pause(250)]);
+    }
+    ({ ended } = run);
+  } finally {
+    await run.stop();
+    await stopFixtureBroker(fixture.environment);
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+  return { windowOpened, ended, output: run.output };
 }
 
 let ok = true;
@@ -89,6 +164,7 @@ const check = (label, cond, detail) => {
     if (detail) console.log(`  ${detail.replaceAll('\n', '\n  ')}`);
   }
 };
+const tail = (output) => output.split('\n').slice(-8).join('\n');
 
 const mismatches = fuseMismatches(await getCurrentFuseWire(app.fuseTarget));
 check('packaged binary carries every intended Electron fuse', mismatches.length === 0, mismatches.join('\n'));
@@ -99,13 +175,20 @@ for (const [label, args, options] of [
   ['--remote-debugging-port <port>', ['--remote-debugging-port', String(port)], { port }],
   ['--remote-debugging-pipe', ['--remote-debugging-pipe'], { pipes: true }],
 ]) {
-  const { ended, debuggerUp, output } = await launch(args, options);
+  const { ended, debuggerUp, output } = await launchRefused(args, options);
   check(
     `${label}: the packaged app refuses to start and opens no DevTools endpoint`,
     ended?.code === REMOTE_DEBUGGING_REFUSED_EXIT_CODE && !debuggerUp,
-    `exit ${ended ? JSON.stringify(ended) : 'none (killed)'}; DevTools endpoint ${debuggerUp ? 'opened' : 'not seen'}\n${output.split('\n').slice(-8).join('\n')}`,
+    `exit ${ended ? JSON.stringify(ended) : 'none (killed)'}; DevTools endpoint ${debuggerUp ? 'opened' : 'not seen'}\n${tail(output)}`,
   );
 }
+
+const normal = await launchNormally();
+check(
+  'a normal launch loads the packaged main process, opens its window and keeps running',
+  normal.windowOpened && !normal.ended,
+  `window ${normal.windowOpened ? 'opened' : 'not seen'}; exit ${normal.ended ? JSON.stringify(normal.ended) : 'none (killed)'}\n${tail(normal.output)}`,
+);
 
 console.log(ok ? '\npackaged app e2e PASSED' : '\npackaged app e2e FAILED');
 process.exit(ok ? 0 : 1);

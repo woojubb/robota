@@ -20,15 +20,23 @@ appId: '__PRODUCT_APP_ID__'
 productName: '__PRODUCT_DISPLAY_NAME__'
 artifactName: '__PRODUCT_DESKTOP_ARTIFACT_PREFIX__-${version}-${arch}.${ext}'
 executableName: '__PRODUCT_DESKTOP_APP_EXECUTABLE__'
-# The app has NO native node modules (renderer + electron main + a bundled external runtime binary), and pnpm's
-# non-flat store confuses @electron/rebuild's dep walk — skip the native rebuild entirely.
+# The main process is one bundle (scripts/build-electron.mjs); its only installed dependency is koffi, whose
+# Node-API binary needs no rebuild for Electron, and pnpm's non-flat store confuses @electron/rebuild's dep walk —
+# skip the native rebuild entirely.
 npmRebuild: false
 directories:
   output: release
   buildResources: build
+# Only what the packaged app loads: the bundled main process (the TypeScript build next to it serves development
+# launches and tests), its self-contained preloads, the secret prompt page, the product identity, and the renderer.
 files:
-  - dist/**
   - package.json
+  - dist/electron/start*.mjs
+  - dist/electron/*preload.js
+  - dist/electron/secret/**
+  - dist/electron/product-identity.json
+  - dist/electron/product-runtime-defaults.json
+  - dist/renderer/**
 extraResources:
   # The single configured host binary produced by bundle-runtime.mjs.
   - from: resources-bin

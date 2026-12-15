@@ -4,7 +4,7 @@
   "private": true,
   "description": "agent-app — the Electron shell of the robota desktop app: starts or reuses the workspace's `robota` daemon, hands its loopback address to the page, and loads the GUI web app @robota-sdk/agent-gui-web.",
   "author": "Robota",
-  "main": "dist/electron/main.js",
+  "main": "dist/electron/start.mjs",
   "scripts": {
     "build:renderer": "node scripts/copy-renderer.mjs",
     "build:electron": "node scripts/build-electron.mjs",
@@ -29,24 +29,25 @@
   },
   "devDependencies": {
     "@electron/asar": "^3.4.1",
+    "@robota-sdk/agent-cli": "workspace:^",
     "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.4.0",
     "@robota-sdk/agent-gui-web": "workspace:^",
     "@robota-sdk/agent-keyring": "npm:@robota-sdk/agent-keyring@3.2.2",
+    "@robota-sdk/agent-local-host": "workspace:^",
     "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.4.0",
+    "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.2.0",
     "@robota-sdk/agent-ui-web": "npm:@robota-sdk/agent-ui-web@3.5.1",
+    "@robota-sdk/product-config": "npm:@robota-sdk/product-config@3.2.2",
     "@types/ws": "^8.18.1",
     "electron": "^43.8.12",
     "electron-builder": "26.15.7",
     "playwright": "^1.49.1",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "ws": "^8.21.1"
   },
   "dependencies": {
-    "@robota-sdk/agent-cli": "workspace:^",
-    "@robota-sdk/agent-local-host": "workspace:^",
-    "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.2.0",
-    "@robota-sdk/product-config": "npm:@robota-sdk/product-config@3.2.2",
-    "ws": "^8.21.1"
+    "koffi": "3.3.1"
   },
   "volta": {
     "extends": "../../package.json"
