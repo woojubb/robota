@@ -17,6 +17,7 @@ import { sha256Hex } from '@robota-sdk/agent-core';
 import { ensureOwnerOnlyDirectory, isPathInside } from '@robota-sdk/agent-core/node';
 import type { IManagedConnectionBinding, IManagedRestartPosition } from '@robota-sdk/agent-core';
 
+import { NATIVE_INTERRUPTION_MARKER, NATIVE_UUID, record } from './native-sdk.js';
 import { refusal } from './refusal.js';
 
 /** The private directory of one connection and the state root the native sandbox must not read. */
@@ -57,19 +58,11 @@ export interface INativeTranscript {
   readonly resumed: boolean;
 }
 
-const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
 /** The opaque state this provider hands the host, and the only one it reads back. */
 export const NATIVE_STATE_KIND = 'native-transcript';
 const NATIVE_STATE_VERSION = 1;
 const MAX_TRANSCRIPT_BYTES = 32 * 1024 * 1024;
-export const NATIVE_INTERRUPTION_MARKER = '[Request interrupted by user]';
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 export function nativeSingleText(content: unknown): string | undefined {
   const block = Array.isArray(content) && content.length === 1 ? record(content[0]) : undefined;
@@ -127,7 +120,7 @@ function tokenReminderId(row: Record<string, unknown>, promptId: string): string
     typeof attachment['text'] === 'string' &&
     Object.keys(attachment).length === 2 &&
     typeof uuid === 'string' &&
-    UUID.test(uuid)
+    NATIVE_UUID.test(uuid)
   )
     return uuid;
   return undefined;
@@ -135,7 +128,7 @@ function tokenReminderId(row: Record<string, unknown>, promptId: string): string
 
 /** Read only the verified binding's private transcript, with a single native session identity. */
 function transcriptFile(scratch: string, nativeSessionId: string): string | undefined {
-  if (!UUID.test(nativeSessionId)) return undefined;
+  if (!NATIVE_UUID.test(nativeSessionId)) return undefined;
   const projects = join(scratch, 'config', 'projects');
   if (!lstatSync(projects).isDirectory() || realpathSync(projects) !== projects) return undefined;
   const files: string[] = [];
@@ -179,7 +172,7 @@ function fingerprintTranscript(
       typeof proof.hostMessageId !== 'string' ||
       proof.hostMessageId.length === 0 ||
       new Set(boundaryIds).size !== boundaryIds.length ||
-      boundaryIds.some((uuid) => typeof uuid !== 'string' || !UUID.test(uuid)))
+      boundaryIds.some((uuid) => typeof uuid !== 'string' || !NATIVE_UUID.test(uuid)))
   )
     return undefined;
   const seen = new Set<string>();
@@ -235,7 +228,7 @@ export function nativeTranscriptDigest(
   apiError?: true,
 ): string | undefined {
   try {
-    if (!UUID.test(position.nativeMessageId)) return undefined;
+    if (!NATIVE_UUID.test(position.nativeMessageId)) return undefined;
     const path = transcriptFile(scratch, position.nativeSessionId);
     if (path === undefined) return undefined;
     const descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -383,9 +376,9 @@ export function decodeRestartPosition(
     !hasOnlyKeys(value, [...STATE_KEYS, 'interruption']) ||
     value['after'] !== claims.after ||
     typeof value['nativeSessionId'] !== 'string' ||
-    !UUID.test(value['nativeSessionId']) ||
+    !NATIVE_UUID.test(value['nativeSessionId']) ||
     typeof value['nativeMessageId'] !== 'string' ||
-    !UUID.test(value['nativeMessageId']) ||
+    !NATIVE_UUID.test(value['nativeMessageId']) ||
     typeof value['nativeTranscriptDigest'] !== 'string' ||
     !SHA256.test(value['nativeTranscriptDigest']) ||
     (interruption !== undefined && proof === undefined)

@@ -2,20 +2,15 @@ import { nonVisualObservationText } from '@robota-sdk/agent-core';
 
 import type { IManagedToolReceipt, TUniversalMessagePart } from '@robota-sdk/agent-core';
 
-import type {
-  IToolServerInstance,
-  IToolServerModule,
-  IToolServerResult,
-  TToolServerContent,
+import {
+  NATIVE_CALL_ID_META_KEY,
+  record,
+  type IToolServerInstance,
+  type IToolServerModule,
+  type IToolServerResult,
+  type TToolServerContent,
 } from './native-sdk.js';
 import { HOST_TOOL_SERVER_NAME, type IToolNameMapping } from './tool-name-mapping.js';
-
-/**
- * The metadata key under which the pinned executable sends the model's tool-use id with each
- * in-process tool call. It is an observed property of that executable, not a documented contract,
- * so its absence fails the turn rather than falling back to matching calls by name.
- */
-export const NATIVE_CALL_ID_META_KEY = 'claudecode/toolUseId';
 
 export interface IHostToolCall {
   readonly serverName: string;
@@ -24,12 +19,6 @@ export interface IHostToolCall {
   readonly requestCallId: unknown;
   /** The native call id the handler context carried, if any. */
   readonly handlerCallId: unknown;
-}
-
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 /**
