@@ -21,6 +21,7 @@ import type {
   ILivePromptTracePort,
   IEditCheckpointStore,
   TInteractiveSessionOptions,
+  TModelAliases,
   TSessionProviderOptions,
   IMemoryStore,
   IPromptHistoryOptions,
@@ -104,6 +105,8 @@ export interface ITuiInteractionChannelOptionsBase {
    * session's default model.
    */
   model?: string;
+  /** Resolves a short model name in an agent definition or fork skill to a full model id. */
+  modelAliases?: TModelAliases;
   /** Resolved provider-neutral response style. */
   outputStyle?: IOutputStylePrompt;
   /** Resolved preset effort, threaded to the session's `effort` seam. */
