@@ -65,20 +65,30 @@ const portOpen = (port) =>
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The command lines of the processes `pid` started. */
-function childCommands(pid) {
-  if (process.platform === 'win32') {
-    return execFileSync(
+/** The command lines of every process below `pid`: on Linux, Chromium's renderers are children of its zygote. */
+function descendantCommands(pid) {
+  const rows = process.platform === 'win32'
+    ? JSON.parse(execFileSync(
       'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}' | ForEach-Object { $_.CommandLine }`],
-      { encoding: 'utf8' },
-    ).split(/\r?\n/u).filter((line) => line.trim() !== '');
+      ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress'],
+      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    )).map((row) => [row.ProcessId, row.ParentProcessId, row.CommandLine ?? ''])
+    : execFileSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+      .split('\n')
+      .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/u.exec(line))
+      .filter(Boolean)
+      .map((match) => [Number(match[1]), Number(match[2]), match[3]]);
+  const descendants = new Set([pid]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [child, parent] of rows) {
+      if (descendants.has(parent) && !descendants.has(child)) {
+        descendants.add(child);
+        grew = true;
+      }
+    }
   }
-  return execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8' })
-    .split('\n')
-    .map((line) => /^\s*(\d+)\s+(.*)$/u.exec(line))
-    .filter((match) => match?.[1] === String(pid))
-    .map((match) => match[2]);
+  return rows.filter(([child]) => child !== pid && descendants.has(child)).map(([, , command]) => command);
 }
 
 /** Start the packaged app with `args` and `env`; report how it ended and its output, and leave nothing running. */
@@ -141,10 +151,10 @@ async function launchNormally() {
     const deadline = Date.now() + LAUNCH_BUDGET_MS;
     while (!run.ended && !windowOpened && Date.now() < deadline) {
       await Promise.race([run.exited, pause(250)]);
-      windowOpened = !run.ended && childCommands(run.child.pid).some((command) => command.includes('--type=renderer'));
+      windowOpened = !run.ended && descendantCommands(run.child.pid).some((command) => command.includes('--type=renderer'));
     }
     while (windowOpened && !run.ended && Date.now() < deadline &&
-        childCommands(run.child.pid).some((command) => command.includes(app.runtime))) {
+        descendantCommands(run.child.pid).some((command) => command.includes(app.runtime))) {
       await Promise.race([run.exited, pause(250)]);
     }
     ({ ended } = run);
