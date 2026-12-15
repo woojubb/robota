@@ -2,7 +2,7 @@
 // binary, that a launch asking for Chromium remote debugging exits before it opens anything, and that a normal launch
 // loads the whole main process and opens its window.
 // Usage: node e2e/packaged-app-e2e.mjs [path to the packaged .app or executable]
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -94,13 +94,17 @@ function descendantCommands(pid) {
 /** Start the packaged app with `args` and `env`; report how it ended and its output, and leave nothing running. */
 function startApp(args, env, stdio = ['ignore', 'pipe', 'pipe']) {
   const child = spawn(app.executable, args, { env, stdio });
-  const run = { child, output: '', ended: undefined };
+  const run = { child, env, output: '', ended: undefined };
   child.stdout.on('data', (chunk) => (run.output += chunk));
   child.stderr.on('data', (chunk) => (run.output += chunk));
   run.exited = new Promise((resolve) => child.once('exit', (code, signal) => resolve((run.ended = { code, signal }))));
   run.stop = async () => {
     if (run.ended) return;
-    child.kill('SIGKILL');
+    // Windows keeps Chromium's helpers, and the folders they hold, alive past the main process unless the tree goes.
+    if (process.platform === 'win32') {
+      try { execFileSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' }); }
+      catch { child.kill('SIGKILL'); }
+    } else child.kill('SIGKILL');
     await run.exited;
   };
   return run;
@@ -133,8 +137,9 @@ async function launchRefused(args, { port, pipes = false } = {}) {
 
 /**
  * Launch as a person would, on a folder the app reopens from its recent list, and report whether its main window came
- * up (a renderer process of its own) while it kept running. The window's first CLI run checks the folder's trust; it
- * is let finish and its broker is stopped, so nothing the launch started outlives the check.
+ * up (a renderer process of its own) while it kept running. The window then runs its bundled CLI in that folder: a
+ * trust check, and a daemon start where the CLI asks no question. Those runs are let finish, and the daemon and the
+ * trust broker are stopped afterwards, so nothing the launch started outlives the check.
  */
 async function launchNormally() {
   const root = mkdtempSync(join(tmpdir(), 'packaged-app-launch-'));
@@ -153,13 +158,16 @@ async function launchNormally() {
       await Promise.race([run.exited, pause(250)]);
       windowOpened = !run.ended && descendantCommands(run.child.pid).some((command) => command.includes('--type=renderer'));
     }
-    while (windowOpened && !run.ended && Date.now() < deadline &&
-        descendantCommands(run.child.pid).some((command) => command.includes(app.runtime))) {
+    for (let idle = 0; windowOpened && !run.ended && idle < 2 && Date.now() < deadline;) {
       await Promise.race([run.exited, pause(250)]);
+      idle = descendantCommands(run.child.pid).some((command) => command.includes(app.runtime)) ? 0 : idle + 1;
     }
     ({ ended } = run);
   } finally {
     await run.stop();
+    // A runtime that cannot run here (a placeholder in a local build) has started nothing to stop.
+    await new Promise((resolve) =>
+      execFile(app.runtime, ['daemon', 'stop'], { cwd: workspace, env: run.env, timeout: 30_000 }, () => resolve()));
     await stopFixtureBroker(fixture.environment);
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
