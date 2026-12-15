@@ -71,6 +71,7 @@ export function buildTuiSessionOptions(
     // Forward the resolved model so `--model` takes effect rather than falling through to the
     // session's config/default model.
     ...(opts.model !== undefined ? { model: opts.model } : {}),
+    ...(opts.modelAliases !== undefined ? { modelAliases: opts.modelAliases } : {}),
     ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
     ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
     ...(opts.maxOutputTokens !== undefined ? { maxOutputTokens: opts.maxOutputTokens } : {}),

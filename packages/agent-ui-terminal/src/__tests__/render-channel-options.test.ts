@@ -37,6 +37,20 @@ describe('toChannelOptions', () => {
     expect('commandHookShell' in session && session.commandHookShell).toBe('/bin/bash');
   });
 
+  it('keeps the model alias map through render, channel, and session', () => {
+    const modelAliases = { anthropic: { sonnet: 'claude-sonnet-5-5' } };
+    const channel = toChannelOptions({
+      host: testHost,
+      cwd: '/tmp/project',
+      provider: {} as IAIProvider,
+      cliAdapter: {} as ITuiCliAdapter,
+      modelAliases,
+    });
+    expect(channel.modelAliases).toBe(modelAliases);
+    const session = buildTuiSessionOptions(channel);
+    expect('modelAliases' in session && session.modelAliases).toBe(modelAliases);
+  });
+
   it('keeps safe mode (no instructions, plugins or settings hooks) through render, channel, and session', () => {
     const channel = toChannelOptions({
       host: testHost,
