@@ -1,5 +1,28 @@
 # @robota-sdk/agent-cli
 
+## 4.2.1
+### Patch Changes
+
+- 70ba986: Bind native runtime subscription credentials to the official API. The owner-local source fixture uses an explicitly approved loopback endpoint and a dedicated credential reference.
+- db6d452: The CLI runs on the redesigned SDK. Effort follows the serving provider: the CLI keeps no default level of its own, passes the level you chose (flag, environment, settings or preset) and has headless results report the level the provider applied. A model whose context window nothing states now gets one notice at startup that names the profile key to set, `options.models["<model>"].contextWindow`, and usage then shows tokens without a maximum. `groq` and `vercel-ai-gateway` join the provider types of `--configure-provider` and `/provider add`; an `openai` profile pointed at another endpoint reports tokens and an unknown cost instead of OpenAI's list price. `/cost`, `usage` and live telemetry read each call's one recorded cost: billed and estimated amounts are summed and an unknown cost is counted as unpriced. Short model names in agent definitions (`sonnet`, `haiku`, `opus`) resolve for Anthropic only, and a name meant for another provider is refused. A managed provider in a run that keeps no journal is refused at start, with the reason. With the native runtime, a conversation beyond four open ones in one process is refused instead of ending the oldest idle one, its private transcript lives in the connection's own directory of the session's journal directory, and a restart position an earlier build saved is not resumed.
+- 084062c: The CLI no longer stores a monthly cost budget, so `/cost budget` reports that budgets are unavailable on this host and the trust preview no longer lists a budget file.
+- 0414d7d: The CLI no longer knows the owner-local native fixture: a variable that carried a former fixture name is an ordinary variable, and a profile of the native type without an install root is refused when its provider is built, with the entry's own words for naming one.
+- 090d697: The live metric no longer prices a call from the global price registry: a complete call with no recorded billed or estimated cost is counted as unpriced.
+- bdb515f: An entry adds providers to the product's own set through `providerAdditions`, which every provider-listing site, the subagent worker and the child and restart environments share, and which leaves the set the product's own so child-process subagents still rebuild it. The native runtime is offered by the published entry only where its install root is configured, and the root now reaches daemon children, subagent workers and directory-change restarts. The restart storage of a managed run is decided once beside the execution journal's store.
+- 823b32b: A CLI run now closes the managed run's helper provider when it ends, and a print-mode run also closes the provider connection host on exit.
+- ad62c1a: In the terminal UI, short model names in agent definitions and fork skills now resolve as they do on the other surfaces. Switching to a provider profile the session cannot take is refused by capability, with its reason, instead of being reported as an unknown provider.
+- 7650cf9: Continue a saved native-runtime session across Node CLI processes using its verified checkpoint. Preserve legacy managed journals when secure activation cannot safely move them.
+- 6dfc150: Effort is read from the serving provider when asked. `Session` and the framework's `ICommandSessionModel` expose `getModelEffortCapability()`, the effort levels the provider declares for the active model. `/effort` reads that capability and the session's selection when it runs, so its choices follow `/model`, a level the model lacks is refused with the supported list, and a model with no effort entry reports that it has no effort levels. `createEffortCommandModule()` takes no capability.
+  
+  `@robota-sdk/agent-framework` removes `resolveModelEffort`, `IModelEffortResolution`, `IModelEffortInputs`, `TEffortDisposition`, `TEffortSource`, `ICommandEffortAdapter` and `ICommandHostAdapters.effort`. The headless runner and channel option `effortResolution` becomes `reportEffort`, which reports the session's effort resolved by its provider. The CLI folds its own effort sources and no longer imports the framework resolver.
+- b5bf8af: Live provider cost metrics include the reported prompt-cache reads and writes in their per-request estimates.
+- 0c0b890: Export verified provider charges as a separate live cost metric, including zero charges. Prefer the trace's observed estimate or explicit unknown value when an estimate is needed.
+- 64a111b: Print mode and the interactive terminal run a managed-run provider like `--serve`, `acp` and `mcp serve` do: each composes the execution journal and the configured helper provider and hands them to its session, instead of refusing the provider at startup.
+- 17046ca: Keep a native-runtime conversation going after a tool whose result carries attribution, as every MCP tool result does: only the system text and the new prompt are sent to the native runtime, so only they must be plain text.
+- f0946e8: The CLI can use a verified user-installed native runtime on macOS when a profile selects it with a credential reference and the user sets its install root.
+- 1fddde9: Keep a native conversation usable when an exact cancellation result arrives late, provided the turn had no tool activity or outstanding host work.
+- 6dfc150: Continue a native conversation after a verified permission or input rejection (HTTP 403 or 422) before any tool work. The host records a fixed failure message with the HTTP status.
+
 ## 4.2.0
 ### Minor Changes
 
