@@ -42,6 +42,12 @@ const credentials = z
 const changePassword = z
   .object({ current: z.string().min(1).max(256), next: z.string().min(1).max(256) })
   .strict();
+const enroll = z.object({ email: z.string().trim().min(3).max(254) }).strict();
+const recover = z.object({ email: z.string().trim().min(3).max(254) }).strict();
+const tokenPassword = z
+  .object({ token: z.string().min(1).max(512), password: z.string().min(1).max(256) })
+  .strict();
+const deleteAccount = z.object({ password: z.string().min(1).max(256) }).strict();
 const setRole = z.object({ role: z.enum(['member', 'admin']) }).strict();
 const submitRun = z
   .object({
@@ -103,3 +109,9 @@ export const parseCredentials = (value: unknown): { email: string; password: str
 export const parseChangePassword = (value: unknown): { current: string; next: string } =>
   parse(changePassword, value);
 export const parseSetRole = (value: unknown): { role: 'member' | 'admin' } => parse(setRole, value);
+export const parseEnroll = (value: unknown): { email: string } => parse(enroll, value);
+export const parseRecover = (value: unknown): { email: string } => parse(recover, value);
+export const parseTokenPassword = (value: unknown): { token: string; password: string } =>
+  parse(tokenPassword, value);
+export const parseDeleteAccount = (value: unknown): { password: string } =>
+  parse(deleteAccount, value);

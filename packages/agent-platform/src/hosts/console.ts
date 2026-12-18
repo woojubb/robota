@@ -3,24 +3,71 @@ import { CONSOLE_FILES } from '../console/assets.generated.js';
 
 const DEFAULT_TITLE = 'Platform console';
 
-const API_URL_TAG = '<meta name="platform-api-url" content="" />';
+/** What a deployment adds to its console: where it sends people, each an https address, and what it offers them. */
+export interface IConsoleLinks {
+  terms?: string;
+  privacy?: string;
+  /** An https address, or an email address to write to. */
+  contact?: string;
+  /** Something built on the deployment, shown on the landing page. */
+  showcase?: { title: string; text: string; url: string };
+  /**
+   * What an account gets here, such as a free beta: plain text, a blank line between paragraphs. Shown on
+   * the landing page, its title also beside the sign-up button; the kit itself promises nothing.
+   */
+  offer?: { title: string; text: string };
+}
 
 /**
  * The web console as embedded files, ready for a gateway's `assets`, under the deployment's own title.
- * `apiUrl` is where its guides tell machines to call, when the API answers on another host.
+ * `apiUrl` is where its guides tell machines to call, when the API answers on another host. An address in
+ * `links` that is not one of these is a mistake in the composition, so it is refused when the host is assembled.
  */
-export function consoleAssets(options: { title?: string; apiUrl?: string } = {}): TAssets {
+export function consoleAssets(
+  options: { title?: string; apiUrl?: string; links?: IConsoleLinks } = {},
+): TAssets {
   const title = escape(options.title ?? DEFAULT_TITLE);
-  const apiTag = `<meta name="platform-api-url" content="${escape(options.apiUrl ?? '')}" />`;
+  const { terms, privacy, contact, showcase, offer } = options.links ?? {};
+  const told = {
+    'api-url': options.apiUrl,
+    'terms-url': https('terms', terms),
+    'privacy-url': https('privacy', privacy),
+    'contact-url':
+      contact !== undefined && EMAIL.test(contact)
+        ? `mailto:${contact}`
+        : https('contact', contact),
+    'showcase-title': showcase?.title,
+    'showcase-text': showcase?.text,
+    'showcase-url': https('showcase', showcase?.url),
+    'offer-title': offer?.title,
+    'offer-text': offer?.text,
+  };
+  const page = (html: string): string =>
+    Object.entries(told).reduce(
+      (text, [name, value]) =>
+        // A function, since a replacement text gives `$` a meaning of its own.
+        text.replace(metaTag(name, ''), () => metaTag(name, escape(value ?? ''))),
+      html.replaceAll(DEFAULT_TITLE, () => title),
+    );
   const files = Object.fromEntries(
     Object.entries(CONSOLE_FILES).map(([path, file]) => [
       path,
-      file.type.startsWith('text/html')
-        ? { ...file, body: file.body.replaceAll(DEFAULT_TITLE, title).replace(API_URL_TAG, apiTag) }
-        : file,
+      file.type.startsWith('text/html') ? { ...file, body: page(file.body) } : file,
     ]),
   );
   return staticAssets(files);
+}
+
+/** A plain address only: nothing that could add a header or a body to the mail it opens. */
+const EMAIL = /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/;
+
+const metaTag = (name: string, content: string): string =>
+  `<meta name="platform-${name}" content="${content}" />`;
+
+function https(name: string, url: string | undefined): string | undefined {
+  if (url !== undefined && !(URL.canParse(url) && new URL(url).protocol === 'https:'))
+    throw new Error(`The console link "${name}" must be an https address`);
+  return url;
 }
 
 function escape(text: string): string {

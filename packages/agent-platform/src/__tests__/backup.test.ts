@@ -85,6 +85,28 @@ describe('directory backup', () => {
     expect(webhook).toMatchObject({ url: 'https://receiver.example/hook', failures: 0 });
   });
 
+  it('restores an account whose address is still unconfirmed, with its version', async () => {
+    const source = await start();
+    await source.host.accounts.enroll('new@example.com');
+    const account = (await source.host.accounts.claimMail('new@example.com'))!;
+    const backup = JSON.parse(
+      await (await call(source, 'GET', '/v1/backup')).text(),
+    ) as IBackupView;
+    expect(backup.counts.accounts).toBe(1);
+    const target = await start();
+    expect((await call(target, 'POST', '/v1/backup/restore', backup)).status).toBe(200);
+    expect((await target.host.accounts.get(account.id))?.status).toBe('unconfirmed');
+    expect(
+      await target.host.accounts.confirm(
+        account.id,
+        account.sessionVersion,
+        'correct horse battery',
+      ),
+    ).toMatchObject({
+      status: 'active',
+    });
+  });
+
   it('refuses a deployment that holds records, and a backup another keyring sealed', async () => {
     const source = await start();
     await source.client.createProject('one');

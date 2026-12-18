@@ -1,7 +1,14 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import type { ICapabilityBinding, IRecordStorage } from '../application/ports.js';
+import type {
+  ICapabilityBinding,
+  IMail,
+  IMailer,
+  IRecordStorage,
+  TDefer,
+  TReportError,
+} from '../application/ports.js';
 import type { IConnectionKind } from '../domain/capability.js';
 import { PlatformClient } from '../client/client.js';
 import { createStandaloneHost } from '../hosts/standalone.js';
@@ -32,6 +39,11 @@ export async function startHarness(
     clock?: TClock;
     heartbeatMs?: number;
     signUp?: boolean;
+    accountMail?: { mailer: IMailer; publicUrl: string };
+    consoleTitle?: string;
+    defer?: TDefer;
+    report?: TReportError;
+    runRetentionDays?: number;
   } = {},
 ): Promise<IHarness> {
   const host = createStandaloneHost({
@@ -43,6 +55,11 @@ export async function startHarness(
     ...(options.webhookFetch ? { webhookFetch: options.webhookFetch } : {}),
     operatorTokens: [OPERATOR],
     sessionSecret: SESSION_SECRET,
+    ...(options.accountMail ? { accountMail: options.accountMail } : {}),
+    ...(options.consoleTitle ? { consoleTitle: options.consoleTitle } : {}),
+    ...(options.defer ? { defer: options.defer } : {}),
+    ...(options.report ? { report: options.report } : {}),
+    ...(options.runRetentionDays ? { runRetentionDays: options.runRetentionDays } : {}),
     ...(options.signUp === false ? { accounts: { signUp: false } } : {}),
     ...(options.storage ? { storage: options.storage } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
@@ -59,4 +76,19 @@ export async function startHarness(
     host,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
+}
+
+export const CONSOLE_URL = 'https://console.example';
+
+/** A mailer that keeps what it was given, for tests that read the links. */
+export function capturingMailer(): { mailer: IMailer; sent: IMail[] } {
+  const sent: IMail[] = [];
+  return { sent, mailer: { send: async (mail) => void sent.push(mail) } };
+}
+
+/** The token in the last link a mail carries, and which kind of link it is. */
+export function linkIn(mail: IMail | undefined): { kind: string; token: string } {
+  const found = /#\/(confirm|reset)\/(\S+)/.exec(mail?.text ?? '');
+  if (!found) throw new Error('The mail carries no link');
+  return { kind: found[1] ?? '', token: found[2] ?? '' };
 }
