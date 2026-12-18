@@ -43,7 +43,6 @@ export abstract class SessionBase {
   protected abstract model: string;
   protected abstract systemMessage: string;
   protected abstract systemPromptManifest: ISystemPromptManifest | undefined;
-  protected abstract messageCount: number;
   /** The session's execution root — owned here, with the check that it was supplied. */
   protected readonly cwd: string;
 
@@ -255,8 +254,9 @@ export abstract class SessionBase {
     return this.toolSchemas;
   }
 
+  /** The messages the conversation holds now, as its saved record counts them. */
   getMessageCount(): number {
-    return this.messageCount;
+    return this.agent.getHistory().length;
   }
 
   /** Get tools that have been session-approved (via "Allow always" choice). */
