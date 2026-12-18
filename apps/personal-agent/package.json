@@ -9,9 +9,10 @@
   },
   "scripts": {
     "personal-agent": "node bin/personal-agent.mjs",
-    "test": "vitest run",
-    "typecheck": "tsgo --noEmit",
-    "lint": "eslint src/ --ext .ts"
+    "test": "pnpm run build && vitest run && vitest run --config vitest.web.config.ts",
+    "typecheck": "tsgo --noEmit && tsgo --noEmit -p web/tsconfig.json && tsgo --noEmit -p web/tsconfig.test.json",
+    "lint": "eslint src web --ext .ts,.tsx --max-warnings 0",
+    "build": "vite build --config web/vite.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",
@@ -27,7 +28,6 @@
     "@robota-sdk/agent-session": "workspace:^",
     "@robota-sdk/agent-tools": "workspace:^",
     "@robota-sdk/agent-transport": "workspace:^",
-    "@robota-sdk/personal-gui-web": "workspace:^",
     "hono": "^4.13.16",
     "openai": "^6.0.0",
     "playwright": "^1.49.1",
@@ -37,12 +37,31 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@robota-sdk/agent-ui-web": "workspace:^",
+    "@tailwindcss/vite": "^4.3.3",
+    "@testing-library/react": "^16.1.0",
     "@types/node": "^22.0.0",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
     "@types/ws": "^8.18.1",
+    "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^25.0.1",
+    "lucide-react": "^1.26.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
+    "vite": "^7.3.8",
     "vitest": "^4.1.12"
   },
   "engines": {
     "node": ">=22.12.0"
-  }
+  },
+  "files": [
+    "bin",
+    "src",
+    "dist/web",
+    "!src/**/__tests__",
+    "!src/testing"
+  ]
 }
