@@ -33,7 +33,10 @@ export interface IEnv {
   EXECUTOR_TOKEN: string;
   DISPATCH_TOKEN: string;
   PROVIDER_API_KEY: string;
+  /** The provider's type, its endpoint, and the options its definition takes, such as model limits. */
+  PROVIDER?: string;
   PROVIDER_BASE_URL: string;
+  PROVIDER_OPTIONS?: Record<string, unknown>;
   /** Comma-separated; the first is the default. */
   MODELS: string;
   /** Signs account sessions (at least 32 characters). */
@@ -178,7 +181,9 @@ export class Executor extends Container<IEnv> {
       ROBOTA_SERVER_DISPATCH_TOKENS: env.DISPATCH_TOKEN,
       ROBOTA_SERVER_MODELS: env.MODELS,
       ROBOTA_SERVER_PROVIDER_API_KEY: env.PROVIDER_API_KEY,
+      ROBOTA_SERVER_PROVIDER: env.PROVIDER,
       ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
+      ROBOTA_SERVER_PROVIDER_OPTIONS: env.PROVIDER_OPTIONS && JSON.stringify(env.PROVIDER_OPTIONS),
       ROBOTA_SERVER_EXECUTOR: env.EXECUTOR_MODE,
       ROBOTA_SERVER_FIXTURE_DELAY_MS: env.FIXTURE_DELAY_MS,
     };

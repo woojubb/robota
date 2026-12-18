@@ -44,7 +44,7 @@ export {
   type IRun,
   type IRunRef,
 } from './domain/records.js';
-export { UNKNOWN_USAGE, type ISettlement } from './domain/run.js';
+export { UNKNOWN_USAGE, addUsage, type ISettlement } from './domain/run.js';
 
 export { deploymentRunCap, projectLimitsPolicy } from './application/admission.js';
 export { KeyAuthenticator, createRouteAuthorizer, isAdmin } from './application/authenticator.js';

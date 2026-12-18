@@ -66,7 +66,7 @@ After any delivery, re-open console tabs, because a tab loads the new console on
 
 ## Secrets and variables
 
-Plain variables are in `wrangler.jsonc` (`vars`): `MODELS`, `PROVIDER_BASE_URL`, `SIGN_UP`, `API_HOST`, `CONSOLE_HOST`.
+Plain variables are in `wrangler.jsonc` (`vars`): `MODELS`, `PROVIDER`, `PROVIDER_BASE_URL`, `PROVIDER_OPTIONS`, `SIGN_UP`, `API_HOST`, `CONSOLE_HOST`. `PROVIDER_OPTIONS` states the limits of each model in `MODELS`, so adding a model means adding its limits. `PROVIDER_BASE_URL` stays beside `PROVIDER` although the provider knows its own endpoint: an executor that predates `PROVIDER` reads only the URL, and without it would present the key to another vendor.
 
 Sign-up is closed on the hosted server. An operator token or an admin account creates each account with `POST /v1/accounts`, and the person changes the password after signing in.
 
@@ -90,7 +90,7 @@ An executor reads its environment only when its container starts. Each minute th
 
 A connection key is retired in three steps: add the new key last in `CONNECTION_KEYS`; call `POST /v1/keyring/reseal` with an operator token until its `byKey` counts values under the new key only (each call moves up to 100, and `GET /v1/keyring` reads the counts); then remove the old key. The keyring goes to the data host alone, so these steps wait for no executor: reseal once `GET /v1/keyring` names the new sealing key. Before any keyring write, prove the kept copy with a restore drill: export `GET /v1/backup` and restore it into a local standalone server started with the kept keyring. A keyring that cannot open the backup is refused by name, and the same drill rehearses recovery. It proves the key that seals; a key being retired is proven by the reseal counts reaching zero under it. The drill reads the kept copy, not the encrypted second one, so make that one again when the new key is in the store and before the host has it: from the first value sealed under the new key, an earlier copy no longer opens everything.
 
-**Spend.** The provider's monthly cap on `PROVIDER_API_KEY` is the only money ceiling; project limits (`PUT /v1/projects/<id>/limits`) slow spending and do not bound it. A model call the provider refuses ends the run with a reason naming the kind of failure, such as a spent budget or a refused key. Nothing retries or falls back, so production runs fail with that reason until the operator raises the cap or replaces the key.
+**Spend.** Each run's usage records what the provider charged for it (`chargeMicroUsd`, millionths of a dollar) and how many calls stated no charge (`unstatedCharges`). The provider's monthly cap on `PROVIDER_API_KEY` is the only money ceiling; project limits (`PUT /v1/projects/<id>/limits`) slow spending and do not bound it. A model call the provider refuses ends the run with a reason naming the kind of failure, such as a spent budget or a refused key. Nothing retries or falls back, so production runs fail with that reason until the operator raises the cap or replaces the key.
 
 **After a leak or a lost machine.** A leaked deploy credential can deploy any code and so read every Worker secret: reissue it, replace every secret, check the deployments for one that is neither a delivery nor a secret write of your own, and compare the directory with an earlier backup. A leaked operator token: replace it and make the same comparison. A lost machine: revoke its sessions with the code host, the deploy host and the provider first, check `main` for commits nobody made, then replace everything its store held.
 

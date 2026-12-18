@@ -1,11 +1,12 @@
 import type { IMCPHttpEgress } from '@robota-sdk/agent-mcp';
 import {
+  PROVIDER_CALL_EVENTS,
   callProvider,
   type IAIProvider,
   type IToolSchema,
+  type TProviderCallObservation,
   type TUniversalMessage,
 } from '@robota-sdk/agent-core';
-import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
 import {
   ExecutionError,
@@ -19,6 +20,7 @@ import { resolveMcpConnections } from './mcp-connection.js';
 import { watchConsent } from './consent.js';
 import { egressFetch } from './egress-fetch.js';
 import { connectMcpServers } from './mcp-tools.js';
+import { callsUsage } from './model-usage.js';
 import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
 import type { IRobotaAgentTurnConfig } from './robota-executor.js';
 
@@ -46,10 +48,7 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
   constructor(private readonly config: IRobotaAgentRunConfig) {}
 
   isAvailable(): boolean {
-    return (
-      this.config.createProvider !== undefined ||
-      (typeof this.config.apiKey === 'string' && this.config.apiKey.length > 0)
-    );
+    return this.config.createProvider !== undefined;
   }
 
   async execute(
@@ -57,17 +56,8 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
     signal: AbortSignal,
     context: IExecutionContext,
   ): Promise<TExecutionOutcome<IAgentRunResult>> {
-    if (!this.isAvailable())
-      throw new ExecutionError('unavailable', 'No provider credential is configured');
-    const provider =
-      this.config.createProvider?.(request.model) ??
-      new OpenAIProvider({
-        apiKey: this.config.apiKey,
-        defaultModel: request.model,
-        ...(this.config.baseURL !== undefined ? { baseURL: this.config.baseURL } : {}),
-        apiSurface: 'chat-completions',
-        timeout: this.config.timeoutMs ?? 120_000,
-      });
+    const provider = this.config.createProvider?.(request.model);
+    if (!provider) throw new ExecutionError('unavailable', 'No provider credential is configured');
     // A run admitted before connections existed has none; it resumes like any other.
     const connections = request.connections ?? [];
     if (request.mcpServers.length === 0 && connections.length === 0)
@@ -117,12 +107,17 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
       description: tool.description,
       parameters: tool.parameters as unknown as IToolSchema['parameters'],
     }));
-    // Every model call goes through the one call path, and its units are what the adapter stated.
-    const { reply, usage } = await callProvider(
+    // Every model call goes through the one call path, and its usage is what the adapter stated.
+    const calls: TProviderCallObservation[] = [];
+    const { reply, settled } = await callProvider(
       {
         source: { kind: 'round', round: (round += 1) },
         signal: options.signal,
         route: () => ({ providerId: provider.name, modelId: request.model }),
+        emit: (event, data) => {
+          if (event === PROVIDER_CALL_EVENTS.COMPLETED)
+            calls.push(data as unknown as TProviderCallObservation);
+        },
       },
       (call) =>
         call.invoke(
@@ -144,20 +139,12 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
             arguments: call.function.arguments,
           }))
         : [];
-    // This run counts units, not cost, so it does not wait on a charge that is still on its way.
-    // Counts the adapter did not state completely are not units: the call reports none, so the run's usage is unknown.
-    const attested = usage.provenance === 'complete' ? usage : undefined;
+    // The call is observed once its charge is final.
+    await settled;
     return {
       content: typeof reply.content === 'string' && reply.content !== '' ? reply.content : null,
       toolCalls,
-      ...(attested
-        ? {
-            usage: {
-              promptTokens: attested.promptTokens,
-              completionTokens: attested.completionTokens,
-            },
-          }
-        : {}),
+      usage: callsUsage(calls),
     };
   };
 }

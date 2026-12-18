@@ -10,6 +10,7 @@ import {
 } from '@robota-sdk/agent-platform-robota';
 
 import type { IServerConfig } from './config.js';
+import { providerFactory } from './provider.js';
 import { report, type IComposed } from './serve.js';
 
 // MCP servers are reached only through the Node egress, which refuses private destinations.
@@ -28,9 +29,11 @@ export function bindings(config: IServerConfig) {
       ...mcp,
     ];
   const models = { models: config.models, defaultModel: config.defaultModel };
+  const createProvider = providerFactory(config);
+  const provider = createProvider ? { createProvider } : {};
   return [
-    agentRun({ ...models, provider: { ...config.provider, mcpEgress } }),
-    agentTurn({ ...models, provider: config.provider }),
+    agentRun({ ...models, provider: { ...provider, mcpEgress } }),
+    agentTurn({ ...models, provider }),
     ...mcp,
   ];
 }

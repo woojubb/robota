@@ -28,6 +28,13 @@ describe('server configuration', () => {
     ).toThrow(/MODELS/);
   });
 
+  it('refuses provider options that are not a JSON object, without repeating them', () => {
+    for (const options of ['{"models":', '[]', 'null'])
+      expect(() => readConfig({ ...base, ROBOTA_SERVER_PROVIDER_OPTIONS: options })).toThrow(
+        /^ROBOTA_SERVER_PROVIDER_OPTIONS must be a JSON object$/,
+      );
+  });
+
   it('accepts a complete split deployment', () => {
     const shared = {
       ROBOTA_SERVER_DATA_URL: 'http://data.internal/',

@@ -6,7 +6,9 @@ import {
   createStandaloneHost,
   DomainError,
   ExecutionError,
+  UNKNOWN_USAGE,
   type IExecutionContext,
+  type IUsage,
 } from '@robota-sdk/agent-platform';
 import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { serveFetch } from '@robota-sdk/agent-platform/node';
@@ -148,7 +150,11 @@ function context(overrides: Partial<IExecutionContext> = {}) {
   };
 }
 
-const usage = { promptTokens: 10, completionTokens: 5 };
+const usage: IUsage = {
+  units: 15,
+  detail: { promptTokens: 10, completionTokens: 5 },
+  status: 'reported',
+};
 const request = (over: Partial<IAgentRunRunRequest> = {}): IAgentRunRunRequest => ({
   input: 'Weather in Seoul?',
   model: 'a',
@@ -293,7 +299,11 @@ describe('the agent loop', () => {
 
   it('marks usage unknown once any model call could not report tokens', async () => {
     const model = scripted([
-      { content: null, toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }] },
+      {
+        content: null,
+        toolCalls: [{ id: 'c1', name: 'nope', arguments: '{}' }],
+        usage: UNKNOWN_USAGE,
+      },
       { content: 'Done.', toolCalls: [], usage },
     ]);
     const done = await runAgentSegment(request(), context().context, model.call, signal);
@@ -346,7 +356,8 @@ describe('the agent loop', () => {
         code: 'failed',
         message: 'The model call failed',
         reason,
-        usage: { units: 15 },
+        // The call that failed may have been charged, so the run says its sum leaves one out.
+        usage: { units: 15, detail: { unstatedCharges: 1 }, status: 'reported' },
       });
     }
 

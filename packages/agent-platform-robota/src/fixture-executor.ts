@@ -2,6 +2,7 @@ import {
   ExecutionError,
   type ICapabilityExecutor,
   type IExecutionContext,
+  type IUsage,
   type TExecutionOutcome,
 } from '@robota-sdk/agent-platform';
 
@@ -79,10 +80,12 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
       const last = messages.at(-1);
       const tool = request.tools[0];
       const prompt = messages.map((message) => message.content ?? '').join(' ');
-      const usage = (reply: string) => ({
-        promptTokens: Math.ceil(prompt.length / 4),
-        completionTokens: Math.ceil(reply.length / 4),
-      });
+      const usage = (reply: string): IUsage => {
+        const promptTokens = Math.ceil(prompt.length / 4);
+        const completionTokens = Math.ceil(reply.length / 4);
+        const units = promptTokens + completionTokens;
+        return { units, detail: { promptTokens, completionTokens }, status: 'reported' };
+      };
       if (last?.role === 'user' && options.tools.length > 0 && tool) {
         return {
           content: `Looking that up with ${tool.name}.`,

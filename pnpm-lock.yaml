@@ -270,6 +270,9 @@ importers:
 
   apps/agent-server:
     dependencies:
+      '@robota-sdk/agent-core':
+        specifier: workspace:^
+        version: link:../../packages/agent-core
       '@robota-sdk/agent-mcp':
         specifier: workspace:^
         version: link:../../packages/agent-mcp
@@ -279,6 +282,12 @@ importers:
       '@robota-sdk/agent-platform-robota':
         specifier: workspace:^
         version: link:../../packages/agent-platform-robota
+      '@robota-sdk/agent-provider':
+        specifier: workspace:^
+        version: link:../../packages/agent-provider
+      openai:
+        specifier: ^6.0.0
+        version: 6.0.0(ws@8.21.1)(zod@4.6.7)
     devDependencies:
       '@cloudflare/containers':
         specifier: 0.3.7
@@ -1906,12 +1915,6 @@ importers:
       '@robota-sdk/agent-product':
         specifier: workspace:^
         version: link:../agent-product
-      '@robota-sdk/agent-provider':
-        specifier: workspace:^
-        version: link:../agent-provider
-      openai:
-        specifier: ^6.0.0
-        version: 6.0.0(ws@8.21.1)(zod@4.6.7)
       zod:
         specifier: '>=4.6.7 <5.0.0'
         version: 4.6.7

@@ -1,5 +1,5 @@
 import { createWebFetchEgress } from '@robota-sdk/agent-mcp';
-import { DomainError, type IExecutionContext } from '@robota-sdk/agent-platform';
+import { DomainError, type IExecutionContext, type IUsage } from '@robota-sdk/agent-platform';
 import { describe, expect, it } from 'vitest';
 
 import { runAgentSegment, type IModelReply, type TLoopMessage } from '../agent-loop.js';
@@ -7,7 +7,11 @@ import { createAgentRunCapability, type IAgentRunRunRequest } from '../agent-run
 import { connectMcpServers, type IHostedTools } from '../mcp-tools.js';
 
 const CTX = { projectId: 'p_test', connections: [] };
-const usage = { promptTokens: 10, completionTokens: 5 };
+const usage: IUsage = {
+  units: 15,
+  detail: { promptTokens: 10, completionTokens: 5 },
+  status: 'reported',
+};
 const signal = new AbortController().signal;
 const RUN = { projectId: 'p_test', runId: 'run-mcp-1' };
 

@@ -1,21 +1,17 @@
-import { foldCalls } from '@robota-sdk/agent-core';
 import type { IAIProvider, TProviderCallObservation } from '@robota-sdk/agent-core';
 import { assembleProduct } from '@robota-sdk/agent-product';
-import { OpenAIProvider } from '@robota-sdk/agent-provider/openai';
 
 import { ExecutionError, type ICapabilityExecutor, type IUsage } from '@robota-sdk/agent-platform';
 
 import { AGENT_TURN, type IAgentTurnResult, type IAgentTurnRunRequest } from './agent-turn.js';
 import { modelFailure } from './model-failure.js';
+import { callsUsage } from './model-usage.js';
 
 export interface IRobotaAgentTurnConfig {
-  /** OpenAI-compatible Chat Completions base URL, including its API prefix. */
-  baseURL?: string;
-  apiKey?: string;
-  timeoutMs?: number;
   /**
-   * Bring any Robota provider instead of the OpenAI-compatible default; it receives the run's model.
-   * With it, `apiKey` and `baseURL` are not used and availability is the factory's own business.
+   * Builds the provider that answers a run; it receives the run's model. The host chooses the provider
+   * and holds its credential, and leaves this out when it has none, which makes the capability
+   * unavailable.
    */
   createProvider?: (model: string) => IAIProvider;
 }
@@ -34,27 +30,15 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
   constructor(private readonly config: IRobotaAgentTurnConfig) {}
 
   isAvailable(): boolean {
-    return (
-      this.config.createProvider !== undefined ||
-      (typeof this.config.apiKey === 'string' && this.config.apiKey.length > 0)
-    );
+    return this.config.createProvider !== undefined;
   }
 
   async execute(
     request: IAgentTurnRunRequest,
     signal: AbortSignal,
   ): Promise<{ result: IAgentTurnResult; usage: IUsage }> {
-    if (!this.isAvailable())
-      throw new ExecutionError('unavailable', 'No provider credential is configured');
-    const provider =
-      this.config.createProvider?.(request.model) ??
-      new OpenAIProvider({
-        apiKey: this.config.apiKey,
-        defaultModel: request.model,
-        ...(this.config.baseURL !== undefined ? { baseURL: this.config.baseURL } : {}),
-        apiSurface: 'chat-completions',
-        timeout: this.config.timeoutMs ?? 120_000,
-      });
+    const provider = this.config.createProvider?.(request.model);
+    if (!provider) throw new ExecutionError('unavailable', 'No provider credential is configured');
     const product = assembleProduct({
       id: 'hosted-run',
       providerDefinitions: [],
@@ -62,7 +46,7 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
       packs: [],
     });
     // The run's spend is what its calls settled with, so a run that is cancelled or fails after a
-    // call settled still reports the tokens that call stated.
+    // call settled still reports the tokens and the charge that call stated.
     const calls: TProviderCallObservation[] = [];
     const session = product.buildRuntime({
       session: {
@@ -81,16 +65,7 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
       },
     });
     session.on('permission_request', ({ id }) => session.resolvePermission(id, false));
-    const spent = (): IUsage => {
-      const { promptTokens, completionTokens, calls: counted, usageUnknown } = foldCalls(calls);
-      return counted === usageUnknown
-        ? { units: 0, detail: {}, status: 'unknown' }
-        : {
-            units: promptTokens + completionTokens,
-            detail: { promptTokens, completionTokens },
-            status: 'reported',
-          };
-    };
+    const spent = (): IUsage => callsUsage(calls);
     let failed = false;
     session.on('error', () => {
       failed = true;
@@ -116,6 +91,13 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
         throw new ExecutionError('cancelled', 'The run was cancelled', { usage: spent() });
       if (failed || result.interrupted) {
         throw new ExecutionError('failed', 'The agent run did not complete', { usage: spent() });
+      }
+      // An input past the model's window is refused before any call, and the notice saying so is no answer.
+      if (session.getSession().getHistory().at(-1)?.metadata?.['contextOverflow'] === true) {
+        throw new ExecutionError('failed', 'The input is too long for the model', {
+          reason: 'agent.turn/input-too-long',
+          usage: spent(),
+        });
       }
       return { result: { output: result.response }, usage: spent() };
     } finally {
