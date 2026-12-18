@@ -40,6 +40,8 @@ export interface IStandaloneHostOptions extends Omit<
   webhookFetch?: typeof fetch;
   accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
+  /** Finished runs older than this many days are deleted by the recovery sweep; absent keeps them. */
+  runRetentionDays?: number;
   leaseMs?: number;
   heartbeatMs?: number;
 }
@@ -57,8 +59,12 @@ export function createStandaloneHost(options: IStandaloneHostOptions): IGatewayH
   const directory = new Directory(storage, options.clock, {
     ...options.directory,
     ...(secretBox ? { secretBox } : {}),
+    onProjectRemoved: (projectId) => ledger.projectRemoved(projectId),
   });
-  const accounts = new Accounts(storage, options.clock, options.accounts);
+  const accounts = new Accounts(storage, options.clock, {
+    ...options.accounts,
+    onProjectRemoved: (projectId) => ledger.projectRemoved(projectId),
+  });
   const webhooks = new Webhooks(storage, {
     ...(secretBox ? { secretBox } : {}),
     ...(options.webhookFetch ? { send: options.webhookFetch } : {}),
@@ -69,6 +75,9 @@ export function createStandaloneHost(options: IStandaloneHostOptions): IGatewayH
   const ledger = new Ledger(storage, {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.admission ? { admission: options.admission } : {}),
+    ...(options.runRetentionDays !== undefined
+      ? { runRetentionDays: options.runRetentionDays }
+      : {}),
     ...(secretBox ? { secretBox } : {}),
     onEvents: (projectId) => webhooks.notify(projectId),
   });

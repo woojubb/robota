@@ -1,18 +1,36 @@
 import type { IAccountView, TAccountRole } from '../contracts/index.js';
 import type { IAccount } from '../domain/records.js';
-import { systemClock, type TClock } from '../kernel/clock.js';
+import { systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { newAccountId } from '../kernel/ids.js';
 import { hashPassword, verifyPassword } from '../kernel/password.js';
-import type { IAccountRecords, IAccountsOptions, ITransactional } from './ports.js';
+import type {
+  IAccountRecords,
+  IAccountsOptions,
+  IDirectoryRecords,
+  ITransactional,
+} from './ports.js';
 import type { IAccounts, IAccountState } from './services.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_PASSWORD = 256;
+/** At least this long between two mails to one address, and at most this many in a UTC day. */
+const MAIL_INTERVAL_MS = 60_000;
+const MAIL_PER_DAY = 5;
+/** The most unconfirmed accounts one sweep removes, so it never holds the store long. */
+const DROP_BATCH = 200;
 
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
-const state = ({ password: _password, ...account }: IAccount): IAccountState => account;
+/** Whether an address is well formed, as sign-up and recovery judge it. */
+export const isWellFormedEmail = (email: string): boolean => {
+  const normalized = normalizeEmail(email);
+  return normalized.length <= 254 && EMAIL.test(normalized);
+};
+
+// What leaves this class is never the password hash and never the private mail ledger.
+const state = ({ password: _password, mailClaims: _claims, ...account }: IAccount): IAccountState =>
+  account;
 const view = ({ sessionVersion: _version, ...account }: IAccountState): IAccountView => account;
 
 /**
@@ -22,43 +40,87 @@ const view = ({ sessionVersion: _version, ...account }: IAccountState): IAccount
 export class Accounts implements IAccounts {
   private readonly open: boolean;
   private readonly minPasswordLength: number;
+  private readonly onProjectRemoved: ((projectId: string) => void) | undefined;
 
   constructor(
-    private readonly storage: ITransactional<IAccountRecords>,
+    private readonly storage: ITransactional<
+      IAccountRecords & Pick<IDirectoryRecords, 'listProjectsByOwner' | 'deleteProject'>
+    >,
     private readonly clock: TClock = systemClock,
     options: IAccountsOptions = {},
   ) {
     this.open = options.signUp ?? true;
     this.minPasswordLength = options.minPasswordLength ?? 8;
+    this.onProjectRemoved = options.onProjectRemoved;
   }
 
   signUp(email: string, password: string): Promise<IAccountState> {
     if (!this.open) return Promise.reject(new DomainError('forbidden', 'Sign-up is closed'));
-    return this.create(email, password);
+    return this.create(email, password, false);
   }
 
-  async create(email: string, password: string): Promise<IAccountState> {
+  /**
+   * An operator's account is active at once. An address still unconfirmed is taken over: the operator
+   * chose its password, so nothing a stranger prepared survives.
+   */
+  async create(email: string, password: string, takeOver = true): Promise<IAccountState> {
     const normalized = normalizeEmail(email);
-    if (normalized.length > 254 || !EMAIL.test(normalized)) {
+    if (!isWellFormedEmail(email)) {
       throw new DomainError('invalid_request', 'Enter a valid email address');
     }
     this.checkPassword(password);
-    const account: IAccount = {
-      id: newAccountId(),
-      email: normalized,
-      role: 'member',
-      status: 'active',
-      createdAt: this.clock().toISOString(),
-      password: await hashPassword(password),
-      sessionVersion: 1,
-    };
-    await this.storage.transaction(async (tx) => {
-      if (await tx.findAccountByEmail(normalized)) {
-        throw new DomainError('invalid_request', 'An account with this email already exists');
+    const hashed = await hashPassword(password);
+    return this.storage.transaction(async (tx) => {
+      const existing = await tx.findAccountByEmail(normalized);
+      if (existing?.status === 'unconfirmed' && takeOver) {
+        const taken: IAccount = {
+          ...existing,
+          password: hashed,
+          status: 'active',
+          sessionVersion: existing.sessionVersion + 1,
+        };
+        await tx.putAccount(taken);
+        return state(taken);
       }
+      if (existing)
+        throw new DomainError('invalid_request', 'An account with this email already exists');
+      const account: IAccount = {
+        id: newAccountId(),
+        email: normalized,
+        role: 'member',
+        status: 'active',
+        createdAt: this.clock().toISOString(),
+        password: hashed,
+        sessionVersion: 1,
+      };
       await tx.putAccount(account);
+      return state(account);
     });
-    return state(account);
+  }
+
+  async enroll(email: string): Promise<void> {
+    if (!this.open) throw new DomainError('forbidden', 'Sign-up is closed');
+    const normalized = normalizeEmail(email);
+    if (!isWellFormedEmail(email)) {
+      throw new DomainError('invalid_request', 'Enter a valid email address');
+    }
+    const now = this.clock().toISOString();
+    await this.storage.transaction(async (tx) => {
+      const existing = await tx.findAccountByEmail(normalized);
+      if (!existing) {
+        await tx.putAccount({
+          id: newAccountId(),
+          email: normalized,
+          role: 'member',
+          status: 'unconfirmed',
+          createdAt: now,
+          sessionVersion: 1,
+        });
+      } else if (existing.status === 'unconfirmed') {
+        // Repeating changes nothing but the clock that drops an address nobody confirmed.
+        await tx.putAccount({ ...existing, createdAt: now });
+      }
+    });
   }
 
   signUpOpen(): Promise<boolean> {
@@ -71,6 +133,100 @@ export class Accounts implements IAccounts {
     );
     const matches = await verifyPassword(password.slice(0, MAX_PASSWORD), account?.password);
     return matches && account?.status === 'active' ? state(account) : undefined;
+  }
+
+  async confirm(
+    id: string,
+    sessionVersion: number,
+    password: string,
+  ): Promise<IAccountState | undefined> {
+    // Checked before anything is written, so a refused password does not use the link up.
+    this.checkPassword(password);
+    const hashed = await hashPassword(password);
+    return this.storage.transaction(async (tx) => {
+      const account = await tx.getAccount(id);
+      if (account?.status !== 'unconfirmed' || account.sessionVersion !== sessionVersion)
+        return undefined;
+      const confirmed: IAccount = {
+        ...account,
+        password: hashed,
+        status: 'active',
+        // Raising the version is what makes the link a single use.
+        sessionVersion: account.sessionVersion + 1,
+      };
+      await tx.putAccount(confirmed);
+      return state(confirmed);
+    });
+  }
+
+  async resetPassword(
+    id: string,
+    sessionVersion: number,
+    next: string,
+  ): Promise<IAccountState | undefined> {
+    this.checkPassword(next);
+    const password = await hashPassword(next);
+    return this.storage.transaction(async (tx) => {
+      const account = await tx.getAccount(id);
+      if (!account || account.status === 'disabled' || account.sessionVersion !== sessionVersion)
+        return undefined;
+      const reset: IAccount = {
+        ...account,
+        password,
+        status: 'active',
+        sessionVersion: account.sessionVersion + 1,
+      };
+      await tx.putAccount(reset);
+      return state(reset);
+    });
+  }
+
+  claimMail(email: string): Promise<IAccountState | undefined> {
+    const now = this.clock().toISOString();
+    const day = utcDay(now);
+    return this.storage.transaction(async (tx) => {
+      const account = await tx.findAccountByEmail(normalizeEmail(email));
+      if (!account || account.status === 'disabled') return undefined;
+      const claims = account.mailClaims;
+      if (claims && Date.parse(now) - Date.parse(claims.last) < MAIL_INTERVAL_MS) return undefined;
+      const today = claims?.day === day ? claims.count : 0;
+      if (today >= MAIL_PER_DAY) return undefined;
+      const claimed: IAccount = { ...account, mailClaims: { last: now, day, count: today + 1 } };
+      await tx.putAccount(claimed);
+      return state(claimed);
+    });
+  }
+
+  async remove(id: string, password?: string): Promise<void> {
+    if (password !== undefined) {
+      const account = await this.storage.transaction((tx) => tx.getAccount(id));
+      if (!account || !(await verifyPassword(password.slice(0, MAX_PASSWORD), account.password))) {
+        throw new DomainError('forbidden', 'The current password is not correct');
+      }
+    }
+    const removed = await this.storage.transaction(async (tx) => {
+      const account = await tx.getAccount(id);
+      if (!account) throw new DomainError('not_found', 'Account not found');
+      if (
+        account.role === 'admin' &&
+        (await tx.listAccounts()).filter((other) => other.role === 'admin').length <= 1
+      ) {
+        throw new DomainError('invalid_request', 'The last admin account cannot be deleted');
+      }
+      const projects = await tx.listProjectsByOwner(id);
+      for (const project of projects) await tx.deleteProject(project.id);
+      await tx.deleteAccount(id);
+      return projects.map((project) => project.id);
+    });
+    for (const projectId of removed) this.onProjectRemoved?.(projectId);
+  }
+
+  dropUnconfirmed(before: string): Promise<number> {
+    return this.storage.transaction(async (tx) => {
+      const stale = await tx.listUnconfirmedBefore(before, DROP_BATCH);
+      for (const account of stale) await tx.deleteAccount(account.id);
+      return stale.length;
+    });
   }
 
   async get(id: string): Promise<IAccountState | undefined> {

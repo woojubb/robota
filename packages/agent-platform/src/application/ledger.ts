@@ -1,5 +1,6 @@
 import { TERMINAL_RUN_STATUSES, type IRunEvent } from '../contracts/index.js';
 import {
+  accountUsageKey,
   connectionBinding,
   nextConnectionUpdate,
   type IConnectionAttention,
@@ -38,6 +39,8 @@ import type {
 
 const MAX_LEASE_MS = 3_600_000;
 const MAX_PAGE = 100;
+/** The most finished runs one sweep deletes, so it never holds the store long. */
+const RETENTION_BATCH = 200;
 /** The longest a watch holds; below the request timeouts of the hosts that carry it. */
 export const MAX_WATCH_MS = 25_000;
 
@@ -64,6 +67,8 @@ export interface ILedgerOptions {
   admission?: IAdmissionPolicy;
   /** Opens the connection secrets the directory sealed, for the executor holding a run. */
   secretBox?: ISecretBox;
+  /** Finished runs older than this many days are deleted during recovery; absent keeps them. */
+  runRetentionDays?: number;
   /** Called once a transaction that logged events for a project commits, such as to post them. */
   onEvents?: (projectId: string) => void;
 }
@@ -80,6 +85,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   private readonly admission: IAdmissionPolicy;
   private readonly secretBox: ISecretBox | undefined;
   private readonly onEvents: ((projectId: string) => void) | undefined;
+  private readonly retentionMs: number | undefined;
   /** Watchers by run, woken when the run changes. Writes go through this ledger, so none is missed. */
   private readonly watchers = new Map<string, Set<() => void>>();
 
@@ -96,6 +102,13 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     this.admission = options.admission ?? projectLimitsPolicy;
     this.secretBox = options.secretBox;
     this.onEvents = options.onEvents;
+    if (
+      options.runRetentionDays !== undefined &&
+      (!Number.isSafeInteger(options.runRetentionDays) || options.runRetentionDays < 1)
+    )
+      throw new Error('runRetentionDays must be a positive integer');
+    this.retentionMs =
+      options.runRetentionDays === undefined ? undefined : options.runRetentionDays * 86_400_000;
   }
 
   /** A transaction that tells `onEvents` which projects it logged events for, once it commits. */
@@ -461,46 +474,66 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     );
   }
 
-  async recover(
-    limit: number,
-  ): Promise<{ redispatch: IRunRef[]; interrupted: number; expired: number; abandoned: number }> {
+  async recover(limit: number): Promise<{
+    redispatch: IRunRef[];
+    interrupted: number;
+    expired: number;
+    abandoned: number;
+    dropped: number;
+  }> {
     const now = this.clock().toISOString();
-    const { redispatch, interrupted, expired, abandoned } = await this.transact(async (tx) => {
-      const abandoned: IRun[] = [];
-      // Abandoned first, so nothing about to fail is dispatched again in the same sweep.
-      for (const ref of await tx.queuedBefore(addMs(now, -this.queueTimeoutMs), limit)) {
-        const run = await tx.getRun(ref.projectId, ref.runId);
-        const next = run && abandon(run, now);
-        if (!next) continue;
-        // A run that never started is not counted, as when it is cancelled before starting.
-        if (next.startedAt === undefined) {
-          await tx.putRun(next);
-          await tx.appendEvent(event('run.finished', next, now));
-          abandoned.push(next);
-        } else abandoned.push(await this.finish(tx, next, now, 0));
-      }
-      const redispatch = await tx.queuedBefore(addMs(now, -this.redispatchAfterMs), limit);
-      const interrupted: IRun[] = [];
-      for (const ref of await tx.leaseExpiredBefore(now, limit)) {
-        const run = await tx.getRun(ref.projectId, ref.runId);
-        const next = run && interrupt(run, now);
-        if (next) interrupted.push(await this.finish(tx, next, now, 0));
-      }
-      const expired: IRun[] = [];
-      for (const ref of await tx.actionExpiredBefore(now, limit)) {
-        const run = await tx.getRun(ref.projectId, ref.runId);
-        const next = run && expire(run, now);
-        if (next) expired.push(await this.finish(tx, next, now, 0));
-      }
-      return { redispatch, interrupted, expired, abandoned };
-    });
+    const { redispatch, interrupted, expired, abandoned, dropped } = await this.transact(
+      async (tx) => {
+        const abandoned: IRun[] = [];
+        // Abandoned first, so nothing about to fail is dispatched again in the same sweep.
+        for (const ref of await tx.queuedBefore(addMs(now, -this.queueTimeoutMs), limit)) {
+          const run = await tx.getRun(ref.projectId, ref.runId);
+          const next = run && abandon(run, now);
+          if (!next) continue;
+          // A run that never started is not counted, as when it is cancelled before starting.
+          if (next.startedAt === undefined) {
+            await tx.putRun(next);
+            await tx.appendEvent(event('run.finished', next, now));
+            abandoned.push(next);
+          } else abandoned.push(await this.finish(tx, next, now, 0));
+        }
+        const redispatch = await tx.queuedBefore(addMs(now, -this.redispatchAfterMs), limit);
+        const interrupted: IRun[] = [];
+        for (const ref of await tx.leaseExpiredBefore(now, limit)) {
+          const run = await tx.getRun(ref.projectId, ref.runId);
+          const next = run && interrupt(run, now);
+          if (next) interrupted.push(await this.finish(tx, next, now, 0));
+        }
+        const expired: IRun[] = [];
+        for (const ref of await tx.actionExpiredBefore(now, limit)) {
+          const run = await tx.getRun(ref.projectId, ref.runId);
+          const next = run && expire(run, now);
+          if (next) expired.push(await this.finish(tx, next, now, 0));
+        }
+        // Only finished runs: nothing queued, running or waiting is ever deleted.
+        let dropped = 0;
+        if (this.retentionMs !== undefined) {
+          const stale = await tx.finishedBefore(addMs(now, -this.retentionMs), RETENTION_BATCH);
+          for (const ref of stale) await tx.deleteRun(ref.projectId, ref.runId);
+          dropped = stale.length;
+        }
+        return { redispatch, interrupted, expired, abandoned, dropped };
+      },
+    );
     for (const run of [...abandoned, ...interrupted, ...expired]) this.changed(run);
     return {
       redispatch,
       interrupted: interrupted.length,
       expired: expired.length,
       abandoned: abandoned.length,
+      dropped,
     };
+  }
+
+  /** Wake every watcher of a removed project's runs, so they answer not found instead of waiting out. */
+  projectRemoved(projectId: string): void {
+    for (const [key, listeners] of this.watchers)
+      if (key.startsWith(`${projectId}/`)) for (const wake of listeners) wake();
   }
 
   async readEvents(after: number, limit: number) {
@@ -532,11 +565,17 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
 
   private async meter(tx: IRunRecords, run: IRun, now: string, units: number, runs: number) {
     const day = utcDay(now);
-    const totals = await tx.getDay(run.projectId, day, run.capability);
-    await tx.putDay(run.projectId, day, run.capability, {
-      units: totals.units + units,
-      runs: totals.runs + runs,
-    });
+    const add = async (key: string) => {
+      const totals = await tx.getDay(key, day, run.capability);
+      await tx.putDay(key, day, run.capability, {
+        units: totals.units + units,
+        runs: totals.runs + runs,
+      });
+    };
+    await add(run.projectId);
+    // A member's usage is also kept on the account, so it outlives the project that spent it.
+    const ownerId = (await tx.getProject(run.projectId))?.ownerId;
+    if (ownerId !== undefined) await add(accountUsageKey(ownerId));
   }
 }
 

@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PlatformApiError, PlatformClient } from '../client/client.js';
-import { OPERATOR, startHarness, type IHarness } from './helpers.js';
+import { hmacSign } from '../kernel/ids.js';
+import {
+  CONSOLE_URL,
+  OPERATOR,
+  SESSION_SECRET,
+  capturingMailer,
+  linkIn,
+  startHarness,
+  type IHarness,
+} from './helpers.js';
 import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEchoBinding } from './toy.js';
 
 const echo = (text: string) => ({ capability: TEXT_ECHO, request: { text } });
@@ -285,6 +294,7 @@ describe('accounts, sign-in and ownership', () => {
       principal: 'anonymous',
       signIn: true,
       signUp: true,
+      recovery: false,
     });
     const signedUp = await b.client.signUp(' Ada@Example.com ', PASSWORD);
     expect(signedUp).toMatchObject({
@@ -449,7 +459,6 @@ describe('accounts, sign-in and ownership', () => {
 
   it('offers no sign-in and ignores session cookies on a machines-only host', async () => {
     const { createStandaloneHost } = await import('../hosts/standalone.js');
-    const { SESSION_SECRET } = await import('./helpers.js');
     const storage = new (await import('../adapters/storage/memory.js')).MemoryStorage();
     const shared = {
       capabilities: [textEchoBinding()],
@@ -475,6 +484,7 @@ describe('accounts, sign-in and ownership', () => {
       principal: 'anonymous',
       signIn: false,
       signUp: false,
+      recovery: false,
     });
     expect((await ask('/v1/projects', { headers: { cookie } })).status).toBe(401);
     const refused = await ask('/v1/accounts', {
@@ -492,5 +502,394 @@ describe('accounts, sign-in and ownership', () => {
       'ada@example.com',
     );
     expect((await ask('/')).status).toBe(404);
+  });
+
+  describe('accounts that prove their address by mail', () => {
+    let now = new Date('2026-12-10T10:00:00.000Z');
+    const advance = (ms: number) => (now = new Date(now.getTime() + ms));
+    const reported: { error: unknown; context: string }[] = [];
+
+    async function start(options: Parameters<typeof startHarness>[0] = {}) {
+      now = new Date('2026-12-10T10:00:00.000Z');
+      reported.length = 0;
+      const mail = capturingMailer();
+      const h = await startHarness({
+        accountMail: { mailer: mail.mailer, publicUrl: CONSOLE_URL },
+        consoleTitle: 'Acme <Agents>',
+        clock: () => now,
+        report: (error, context) => reported.push({ error, context }),
+        ...options,
+      });
+      return { h, ...mail, b: browser(h) };
+    }
+    const post = (h: IHarness, path: string, body: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${h.baseUrl}${path}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'sec-fetch-site': 'same-origin',
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
+    /** A link the secret would sign, for cases a real mail cannot produce. */
+    const forge = async (purpose: string, id: string, version: number, expires: number) => {
+      const claim = `${id}.${version}.${expires}`;
+      return `${claim}.${await hmacSign(SESSION_SECRET, `account-link.${purpose}.${claim}`)}`;
+    };
+
+    it('confirms an address by choosing a password from the link, and signs in only afterwards', async () => {
+      const { h, b, sent } = await start();
+      const answer = await b.client.signUp(' Ada@Example.com ');
+      expect(answer).toMatchObject({
+        signedIn: false,
+        principal: 'anonymous',
+        confirmationSent: true,
+        recovery: true,
+      });
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatchObject({ to: 'ada@example.com' });
+      expect(sent[0]?.subject).toContain('Acme <Agents>');
+      expect(sent[0]?.text).toMatch(/Choose a password/);
+      // Everything interpolated into the html is escaped, and html and text say the same.
+      expect(sent[0]?.html).toContain('Acme &lt;Agents&gt;');
+      expect(sent[0]?.html).not.toContain('<Agents>');
+      expect(sent[0]?.text).toMatch(/24 hours/);
+      const { kind, token } = linkIn(sent[0]);
+      expect(kind).toBe('confirm');
+      expect(sent[0]?.text).toContain(`${CONSOLE_URL}/#/confirm/${token}`);
+      expect(sent[0]?.html).toContain(`${CONSOLE_URL}/#/confirm/${token}`);
+      expect((await h.client.listAccounts())[0]).toMatchObject({ status: 'unconfirmed' });
+      // Before confirming, signing in is the ordinary wrong-password answer, whatever is tried.
+      for (const password of [PASSWORD, 'x'.repeat(12)])
+        expect(await code(b.client.openSession('ada@example.com', password))).toBe(
+          'unauthenticated',
+        );
+      expect((await b.client.session()).signedIn).toBe(false);
+      // A refused password does not use the link up.
+      expect(await code(b.client.confirmAccount(token, 'short'))).toBe('invalid_request');
+      const signedIn = await b.client.confirmAccount(token, PASSWORD);
+      expect(signedIn).toMatchObject({ signedIn: true, account: { status: 'active' } });
+      expect((await b.client.account()).email).toBe('ada@example.com');
+      expect(await code(b.client.confirmAccount(token, 'another good password'))).toBe(
+        'invalid_request',
+      );
+      await b.client.closeSession();
+      expect((await b.client.openSession('ada@example.com', PASSWORD)).signedIn).toBe(true);
+      await h.close();
+    });
+
+    it('lets a stranger prepare nothing: a password in the sign-up is refused, and repeating changes nothing', async () => {
+      const { h, b, sent } = await start();
+      const refused = await post(h, '/v1/accounts', {
+        email: 'victim@example.com',
+        password: 'the strangers password',
+      });
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { error: { message: string } }).error.message).toBe(
+        'Choose your password from the link we send',
+      );
+      expect(await h.client.listAccounts()).toEqual([]);
+      // Two sign-ups for one address: the first link still works, and only its owner's password counts.
+      await b.client.signUp('victim@example.com');
+      advance(61_000);
+      await b.client.signUp('victim@example.com');
+      expect(sent).toHaveLength(2);
+      // The second mail names the same account and version, so the first link stays good.
+      expect(linkIn(sent[1]).token.split('.').slice(0, 2)).toEqual(
+        linkIn(sent[0]).token.split('.').slice(0, 2),
+      );
+      const [only] = await h.client.listAccounts();
+      expect(only).toMatchObject({ email: 'victim@example.com', status: 'unconfirmed' });
+      expect(await code(b.client.openSession('victim@example.com', 'the strangers password'))).toBe(
+        'unauthenticated',
+      );
+      await b.client.confirmAccount(linkIn(sent[0]).token, PASSWORD);
+      await b.client.closeSession();
+      expect(await code(b.client.openSession('victim@example.com', 'the strangers password'))).toBe(
+        'unauthenticated',
+      );
+      expect((await b.client.openSession('victim@example.com', PASSWORD)).signedIn).toBe(true);
+      await h.close();
+    });
+
+    it('keeps a confirm link from resetting and a reset link from confirming', async () => {
+      const { h, b, sent } = await start();
+      await b.client.signUp('ada@example.com');
+      const confirm = linkIn(sent[0]).token;
+      advance(61_000);
+      await b.client.recoverAccount('ada@example.com');
+      const reset = linkIn(sent[1]);
+      expect(reset.kind).toBe('reset');
+      expect(sent[1]?.text).toMatch(/1 hour/);
+      expect(await code(b.client.resetPassword(confirm, 'a brand new password'))).toBe(
+        'invalid_request',
+      );
+      expect(await code(b.client.confirmAccount(reset.token, PASSWORD))).toBe('invalid_request');
+      // Neither refusal used a link up.
+      expect((await b.client.confirmAccount(confirm, PASSWORD)).signedIn).toBe(true);
+      await h.close();
+    });
+
+    it('refuses tampered, expired and reused links', async () => {
+      const { h, b, sent } = await start();
+      await b.client.signUp('ada@example.com');
+      const token = linkIn(sent[0]).token;
+      const [id = '', version = '', expires = '', signature = ''] = token.split('.');
+      for (const bad of [
+        `${id}.${Number(version) + 1}.${expires}.${signature}`,
+        `${id}.${version}.${Number(expires) + 1}.${signature}`,
+        `${id}.${version}.${expires}.${signature}x`,
+        `${id}.${version}.${expires}`,
+        'a.b.c.d',
+        'x',
+      ])
+        expect(await code(b.client.confirmAccount(bad, PASSWORD))).toBe('invalid_request');
+      const past = await forge('confirm', id, Number(version), Date.now() - 1_000);
+      expect(await code(b.client.confirmAccount(past, PASSWORD))).toBe('invalid_request');
+      const wrongSecret = `${id}.${version}.${expires}.${await hmacSign('another-secret-0123456789abcdefghij', `account-link.confirm.${id}.${version}.${expires}`)}`;
+      expect(await code(b.client.confirmAccount(wrongSecret, PASSWORD))).toBe('invalid_request');
+      const used = await b.client.confirmAccount(token, PASSWORD);
+      expect(used.signedIn).toBe(true);
+      expect(await code(b.client.confirmAccount(token, PASSWORD))).toBe('invalid_request');
+      await h.close();
+    });
+
+    it('answers a sign-up and a recovery alike for known and unknown addresses', async () => {
+      const { h, b, sent } = await start();
+      await b.client.signUp('known@example.com');
+      await b.client.confirmAccount(linkIn(sent[0]).token, PASSWORD);
+      await b.client.closeSession();
+      advance(61_000);
+      sent.length = 0;
+      const shape = async (response: Response) => ({
+        status: response.status,
+        body: await response.text(),
+      });
+      const known = await shape(await post(h, '/v1/accounts', { email: 'known@example.com' }));
+      const unknown = await shape(await post(h, '/v1/accounts', { email: 'unknown@example.com' }));
+      expect(known).toEqual(unknown);
+      expect(known.status).toBe(202);
+      // The known address is told it has an account; nothing changed for it.
+      expect(sent.map((mail) => mail.subject)).toEqual([
+        'You already have a Acme <Agents> account',
+        expect.stringContaining('Confirm your email'),
+      ]);
+      expect(sent[0]?.text).toContain(`${CONSOLE_URL}/#/forgot`);
+      expect(sent[0]?.text).toContain(`${CONSOLE_URL}/#/sign-in`);
+      expect((await b.client.openSession('known@example.com', PASSWORD)).signedIn).toBe(true);
+      await b.client.closeSession();
+      const recoverKnown = await shape(
+        await post(h, '/v1/accounts/recover', { email: 'known@example.com' }),
+      );
+      const recoverUnknown = await shape(
+        await post(h, '/v1/accounts/recover', { email: 'nobody@example.com' }),
+      );
+      expect(recoverKnown).toEqual(recoverUnknown);
+      expect(recoverKnown).toEqual({ status: 202, body: '{"sent":true}' });
+      expect(sent.filter((mail) => mail.to === 'nobody@example.com')).toEqual([]);
+      expect((await post(h, '/v1/accounts/recover', { email: 'not an address' })).status).toBe(400);
+      expect((await post(h, '/v1/accounts', { email: 'not an address' })).status).toBe(400);
+      await h.close();
+    });
+
+    it('lets one address claim a mail once a minute and five times a day', async () => {
+      const { h, b, sent } = await start();
+      await b.client.signUp('ada@example.com');
+      sent.length = 0;
+      advance(61_000);
+      const recover = () => b.client.recoverAccount('ada@example.com');
+      await recover();
+      advance(59_000);
+      await recover();
+      expect(sent).toHaveLength(1);
+      for (let i = 0; i < 3; i += 1) {
+        advance(61_000);
+        await recover();
+      }
+      expect(sent).toHaveLength(4);
+      advance(61_000);
+      await recover();
+      expect(sent).toHaveLength(4);
+      // The next UTC day starts the count again.
+      advance(24 * 3_600_000);
+      await recover();
+      expect(sent).toHaveLength(5);
+      // The ledger of claims is private to the data host.
+      const listed = JSON.stringify(await h.client.listAccounts());
+      expect(listed).not.toMatch(/mailClaims|claim|password/);
+      expect(JSON.stringify(await h.host.accounts.list())).not.toMatch(/mailClaims/);
+      const account = await h.host.accounts.get((await h.client.listAccounts())[0]?.id ?? '');
+      expect(JSON.stringify(account)).not.toMatch(/mailClaims/);
+      await h.close();
+    });
+
+    it('builds links from the configured address, never from the request', async () => {
+      const { h, b, sent } = await start();
+      await b.client.signUp('ada@example.com');
+      advance(61_000);
+      await post(
+        h,
+        '/v1/accounts/recover',
+        { email: 'ada@example.com' },
+        {
+          host: 'evil.example',
+          origin: 'https://evil.example',
+          'x-forwarded-host': 'evil.example',
+          'x-forwarded-proto': 'https',
+        },
+      );
+      expect(sent).toHaveLength(2);
+      for (const mail of sent) {
+        expect(mail.text + mail.html).not.toMatch(/evil|127\.0\.0\.1/);
+        expect(mail.text).toContain(CONSOLE_URL);
+      }
+      await h.close();
+    });
+
+    it('answers the same when the mailer throws, and reports it without the address or link', async () => {
+      const failing = { send: async () => Promise.reject(new Error('mail service down')) };
+      for (const defer of [
+        undefined,
+        (work: Promise<unknown>) => void work.catch(() => undefined),
+      ]) {
+        const { h, b } = await start({
+          accountMail: { mailer: failing, publicUrl: CONSOLE_URL },
+          ...(defer ? { defer } : {}),
+        });
+        const answer = await b.client.signUp('ada@example.com');
+        expect(answer.confirmationSent).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(reported).toHaveLength(1);
+        expect(reported[0]?.context).toBe('mail');
+        expect(String((reported[0]?.error as Error).message)).not.toMatch(/ada@|confirm/);
+        await h.close();
+      }
+    });
+
+    it('recovers an unconfirmed address too, finishing it, and ends other sessions on a reset', async () => {
+      const { h, b, sent } = await start();
+      await b.client.signUp('ada@example.com');
+      advance(61_000);
+      await b.client.recoverAccount('ada@example.com');
+      const token = linkIn(sent[1]).token;
+      expect(await code(b.client.resetPassword(token, 'short'))).toBe('invalid_request');
+      const signedIn = await b.client.resetPassword(token, 'a brand new password');
+      expect(signedIn).toMatchObject({ signedIn: true, account: { status: 'active' } });
+      expect(await code(b.client.resetPassword(token, 'yet another password'))).toBe(
+        'invalid_request',
+      );
+      // The confirmation link was killed by the same version bump.
+      expect(await code(b.client.confirmAccount(linkIn(sent[0]).token, PASSWORD))).toBe(
+        'invalid_request',
+      );
+      await b.client.closeSession();
+      expect((await b.client.openSession('ada@example.com', 'a brand new password')).signedIn).toBe(
+        true,
+      );
+      // A later reset of an active account ends the sessions it had.
+      const other = browser(h);
+      await other.client.openSession('ada@example.com', 'a brand new password');
+      advance(61_000);
+      await b.client.recoverAccount('ada@example.com');
+      await b.client.resetPassword(linkIn(sent.at(-1)).token, 'the newest password');
+      expect(await code(other.client.account())).toBe('unauthenticated');
+      await h.close();
+    });
+
+    it('sweeps away addresses nobody confirmed and runs past the retention', async () => {
+      const { h, b } = await start({ runRetentionDays: 2 });
+      await b.client.signUp('ada@example.com');
+      await b.client.signUp('bob@example.com');
+      const project = await h.client.createProject('kept for a while');
+      const run = await h.client.runInProject(project.id, 'run-retention-1', echo('hello'));
+      expect(run.status).toBe('succeeded');
+      advance(3 * 86_400_000);
+      expect(await h.host.sweep()).toMatchObject({ dropped: 0, droppedRuns: 1 });
+      expect(await code(h.client.getProjectRun(project.id, 'run-retention-1'))).toBe('not_found');
+      // The same id is a new run once the old one is gone.
+      expect(
+        (await h.client.runInProject(project.id, 'run-retention-1', echo('again'))).result,
+      ).toEqual({ text: 'again' });
+      advance(5 * 86_400_000);
+      expect(await h.host.sweep()).toMatchObject({ dropped: 2 });
+      expect(await h.client.listAccounts()).toEqual([]);
+      await h.close();
+    });
+
+    it('offers neither mail nor recovery without it, and checks its address at assembly', async () => {
+      const h = await startHarness();
+      expect((await h.client.session()).recovery).toBe(false);
+      expect(await code(h.client.recoverAccount('ada@example.com'))).toBe('not_found');
+      expect(await code(h.client.confirmAccount('x', PASSWORD))).toBe('not_found');
+      await h.close();
+      const { mailer } = capturingMailer();
+      for (const publicUrl of [
+        'http://console.example',
+        'https://console.example/?a=1',
+        'https://console.example/#/x',
+        'ftp://console.example',
+        'not a url',
+      ])
+        await expect(startHarness({ accountMail: { mailer, publicUrl } })).rejects.toThrow();
+      const loopback = await startHarness({
+        accountMail: { mailer, publicUrl: 'http://localhost:5173/' },
+      });
+      expect((await loopback.client.session()).recovery).toBe(true);
+      await loopback.close();
+      const { createStandaloneHost } = await import('../hosts/standalone.js');
+      expect(() =>
+        createStandaloneHost({
+          capabilities: [textEchoBinding()],
+          operatorTokens: [OPERATOR],
+          accountMail: { mailer, publicUrl: CONSOLE_URL },
+        }),
+      ).toThrow(/session secret/);
+    });
+
+    it('deletes an account with its projects, and only with the right password', async () => {
+      const h = await startHarness();
+      const ada = browser(h);
+      const bob = browser(h);
+      await ada.client.signUp('ada@example.com', PASSWORD);
+      await bob.client.signUp('bob@example.com', PASSWORD);
+      const mine = await ada.client.createProject('mine');
+      const key = await ada.client.issueKey(mine.id, 'k');
+      const theirs = await bob.client.createProject('theirs');
+      expect(await code(ada.client.deleteAccount('wrong password'))).toBe('forbidden');
+      expect((await ada.client.account()).email).toBe('ada@example.com');
+      const gone = await ada.client.deleteAccount(PASSWORD);
+      expect(gone).toMatchObject({ signedIn: false, principal: 'anonymous' });
+      expect(await code(ada.client.account())).toBe('unauthenticated');
+      expect(await code(ada.client.openSession('ada@example.com', PASSWORD))).toBe(
+        'unauthenticated',
+      );
+      expect(await code(h.client.withToken(key.secret).usage())).toBe('unauthenticated');
+      expect((await h.client.listProjects()).map((p) => p.id)).toEqual([theirs.id]);
+      // Another member's project is not found, and not deleted.
+      expect(await code(bob.client.deleteProject(mine.id))).toBe('not_found');
+      expect(await bob.client.deleteProject(theirs.id)).toEqual({ removed: true });
+      expect(await code(bob.client.getProject(theirs.id))).toBe('not_found');
+      expect(await code(bob.client.deleteProject(theirs.id))).toBe('not_found');
+      await h.close();
+    });
+
+    it('keeps the last admin, and lets an operator delete other accounts but a session not itself', async () => {
+      const h = await startHarness();
+      const ada = browser(h);
+      const bob = browser(h);
+      await ada.client.signUp('ada@example.com', PASSWORD);
+      await bob.client.signUp('bob@example.com', PASSWORD);
+      const [adaAccount, bobAccount] = await h.client.listAccounts();
+      await h.client.setAccountRole(adaAccount?.id ?? '', 'admin');
+      expect(await code(ada.client.deleteAccount(PASSWORD))).toBe('invalid_request');
+      expect(await code(h.client.removeAccount(adaAccount?.id ?? ''))).toBe('invalid_request');
+      expect(await code(ada.client.removeAccount(adaAccount?.id ?? ''))).toBe('invalid_request');
+      expect(await code(h.client.removeAccount('a_unknownunknownun'))).toBe('not_found');
+      expect(await code(bob.client.removeAccount(adaAccount?.id ?? ''))).toBe('forbidden');
+      expect(await h.client.removeAccount(bobAccount?.id ?? '')).toEqual({ removed: true });
+      expect((await h.client.listAccounts()).map((a) => a.email)).toEqual(['ada@example.com']);
+      await h.close();
+    });
   });
 });

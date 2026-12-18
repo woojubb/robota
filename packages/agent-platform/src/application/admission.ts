@@ -1,4 +1,5 @@
 import { checkAdmission } from '../domain/limits.js';
+import { accountUsageKey } from '../domain/records.js';
 import { utcDay } from '../kernel/clock.js';
 import type { IAdmissionInput, IAdmissionPolicy } from './ports.js';
 
@@ -35,6 +36,44 @@ export function deploymentRunCap(
       if (refusal !== undefined) return refusal;
       if ((await input.records.countAllActiveRuns()) >= maxActiveRuns)
         return 'The platform is running as many runs as it can; retry shortly';
+      return undefined;
+    },
+  };
+}
+
+/**
+ * `policy` with ceilings on what members use for free. `maxUnitsPerDay` is shared by every account: once
+ * the units of a capability settled today over all of them reach it, a run of an owned project is
+ * refused until 00:00 UTC. `perAccount` also caps each account's own use over all its projects. Usage
+ * is counted on the account, so deleting a project or an account frees nothing. Projects an operator
+ * created for no one are never refused and never counted. A ceiling of 0 admits no member run. It
+ * composes with `deploymentRunCap` in either order.
+ */
+export function memberDailyCap(
+  maxUnitsPerDay: number,
+  options: { perAccount?: number; policy?: IAdmissionPolicy } = {},
+): IAdmissionPolicy {
+  const policy = options.policy ?? projectLimitsPolicy;
+  const perAccount = options.perAccount;
+  if (!Number.isSafeInteger(maxUnitsPerDay) || maxUnitsPerDay < 0)
+    throw new Error('maxUnitsPerDay must be a non-negative integer');
+  if (perAccount !== undefined && (!Number.isSafeInteger(perAccount) || perAccount < 0))
+    throw new Error('perAccount must be a non-negative integer');
+  return {
+    async check(input) {
+      const refusal = await policy.check(input);
+      if (refusal !== undefined) return refusal;
+      const { ownerId } = input.project;
+      if (ownerId === undefined) return undefined;
+      const day = utcDay(input.now);
+      if (
+        perAccount !== undefined &&
+        (await input.records.getDay(accountUsageKey(ownerId), day, input.capability)).units >=
+          perAccount
+      )
+        return 'Your account used its free units for today; they reset at 00:00 UTC';
+      if ((await input.records.sumOwnedDay(day, input.capability)) >= maxUnitsPerDay)
+        return 'The free capacity shared by everyone is used up for today; it resets at 00:00 UTC';
       return undefined;
     },
   };

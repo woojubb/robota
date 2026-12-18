@@ -11,15 +11,17 @@ import {
   type IConnectionView,
   type IProjectView,
 } from '../../contracts/index.js';
-import { el, field, formatDate } from '../dom.js';
+import { confirmButton, el, field, instant } from '../dom.js';
+import { count } from '../format.js';
+import { inline } from '../code.js';
 import { client, errorText, guard, navigate, say, state } from '../state.js';
 
 const NAME_PATTERN = '[a-z][a-z0-9\\-]{0,31}';
 const SIGN_IN_LABELS = {
-  needed: 'sign-in needed',
-  signed_in: 'signed in',
-  more_consent: 'more consent needed',
-  finishing: 'finishing sign-in',
+  needed: 'Sign-in needed',
+  signed_in: 'Signed in',
+  more_consent: 'More consent needed',
+  finishing: 'Finishing sign-in',
 } as const;
 
 /** The capabilities that take a connection of `kind` as their whole request, such as a tool listing. */
@@ -57,22 +59,31 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
   if (kinds.length === 0)
     return el(
       'div',
-      { class: 'empty card' },
-      el('h2', {}, 'No connection kinds'),
+      {},
+      el('h2', {}, 'No connections here'),
       el('p', { class: 'muted' }, 'This deployment offers no kinds of connection.'),
     );
   const list = await client.listConnections(project.id);
   const editor = el('div', {});
   const results = el('div', {});
   const open = (existing?: IConnectionView) => {
-    editor.replaceChildren(form(project, kinds, existing, () => editor.replaceChildren()));
+    const close = () => {
+      editor.replaceChildren();
+      add.hidden = false;
+    };
+    editor.replaceChildren(form(project, kinds, existing, close));
+    add.hidden = true;
     editor.scrollIntoView({ block: 'nearest' });
+    editor.querySelector('input')?.focus({ preventScroll: true });
   };
   const add = el('button', { type: 'button' }, 'Add connection');
   add.onclick = () => open();
-  const kindTitle = (kind: string) => kinds.find((entry) => entry.kind === kind)?.title ?? kind;
+  const kindOf = (kind: string) => kinds.find((entry) => entry.kind === kind);
+  const kindTitle = (kind: string) => kindOf(kind)?.title ?? kind;
+  const labelOf = (kind: string, key: string) =>
+    kindOf(kind)?.fields.find((entry) => entry.key === key)?.label ?? key;
   const card = (connection: IConnectionView): HTMLElement => {
-    const actions = el('div', { class: 'row' });
+    const actions = el('div', { class: 'row tight' });
     for (const tester of testersOf(connection.kind)) {
       const test = el(
         'button',
@@ -99,32 +110,31 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
     }
     const edit = el('button', { type: 'button', class: 'secondary small' }, 'Edit');
     edit.onclick = () => open(connection);
-    // Two clicks instead of a dialog: a blocking dialog would stop the page for everyone driving it.
-    const remove = el('button', { type: 'button', class: 'danger small' }, 'Delete');
-    remove.onclick = () => {
-      if (remove.dataset.armed !== 'true') {
-        remove.dataset.armed = 'true';
-        remove.textContent = 'Confirm delete';
-        return;
-      }
-      void guard(async () => {
-        await client.deleteConnection(project.id, connection.name);
-        navigate(location.hash, `Connection ${connection.name} deleted`);
-      });
-    };
+    const remove = confirmButton(
+      'Delete',
+      'Delete for good',
+      () =>
+        void guard(async () => {
+          await client.deleteConnection(project.id, connection.name);
+          navigate(location.hash, `Connection ${connection.name} deleted`);
+        }),
+    );
     actions.append(edit, remove);
     return el(
       'div',
-      { class: 'card connection' },
+      { class: 'connection' },
       el(
         'div',
-        { class: 'connection-head' },
-        el('h3', {}, el('code', {}, connection.name)),
-        el('span', { class: 'pill' }, kindTitle(connection.kind)),
+        { class: 'title' },
+        el('h3', { class: 'mono' }, connection.name),
+        el('span', { class: 'muted' }, kindTitle(connection.kind)),
         connection.signIn
           ? el(
               'span',
-              { class: connection.signIn === 'signed_in' ? 'pill ok' : 'pill warn' },
+              {
+                class:
+                  connection.signIn === 'signed_in' ? 'badge succeeded' : 'badge requires_action',
+              },
               SIGN_IN_LABELS[connection.signIn],
             )
           : null,
@@ -133,20 +143,20 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
         'dl',
         { class: 'facts' },
         ...Object.entries(connection.config).flatMap(([key, value]) => [
-          el('dt', {}, key),
+          el('dt', {}, labelOf(connection.kind, key)),
           el('dd', {}, summary(value)),
         ]),
-        el('dt', {}, 'secrets'),
+        el('dt', {}, kindOf(connection.kind)?.secrets.label ?? 'Secrets'),
         el(
           'dd',
           {},
           connection.secretNames.length > 0
-            ? `${connection.secretNames.join(', ')} (hidden)`
-            : 'none',
+            ? `${connection.secretNames.join(', ')} (not shown)`
+            : 'None',
         ),
         ...(connection.attention
           ? [
-              el('dt', {}, 'attention'),
+              el('dt', {}, 'Attention'),
               el(
                 'dd',
                 {},
@@ -156,8 +166,8 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
               ),
             ]
           : []),
-        el('dt', {}, 'updated'),
-        el('dd', {}, formatDate(connection.updatedAt)),
+        el('dt', {}, 'Updated'),
+        el('dd', {}, instant(connection.updatedAt)),
       ),
       actions,
     );
@@ -167,16 +177,23 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
     {},
     el(
       'p',
-      { class: 'muted' },
-      'A connection is defined once for the project, with its credentials stored write-only, and runs name it. ',
-      ...kinds.map((kind) => el('span', {}, `${kind.title}: ${kind.description} `)),
+      { class: 'intro' },
+      'Define something outside the platform once, and runs refer to it by name. Its credentials are stored sealed and are never shown again.',
     ),
-    el('div', { class: 'row' }, add),
+    ...kinds.map((kind) =>
+      el(
+        'p',
+        { class: 'intro muted' },
+        el('strong', {}, `${kind.title}. `),
+        ...inline(kind.description),
+      ),
+    ),
     editor,
     results,
     list.length === 0
-      ? el('div', { class: 'empty card' }, el('p', { class: 'muted' }, 'No connections yet.'))
-      : el('div', { class: 'stack' }, ...list.map(card)),
+      ? el('p', { class: 'muted' }, 'No connections yet.')
+      : el('div', { class: 'connections' }, ...list.map(card)),
+    el('div', { class: 'row' }, add),
   );
 }
 
@@ -263,13 +280,29 @@ function form(
   const render = () => {
     const current = kind();
     const config = existing && existing.kind === current.kind ? existing.config : {};
+    const controls = current.fields.map((spec) => ({
+      folded: spec.required !== true && spec.type !== 'choice',
+      filled: config[spec.key] !== undefined,
+      label: spec.label.toLowerCase(),
+      node: field(
+        `${spec.label}${spec.required || spec.type === 'choice' ? '' : ' (optional)'}`,
+        input(spec, config[spec.key]),
+        spec.help,
+      ),
+    }));
+    const more = controls.filter((control) => control.folded);
     fields.replaceChildren(
-      ...current.fields.map((spec) => {
-        const control = input(spec, config[spec.key]);
-        const label = field(`${spec.label}${spec.required ? '' : ' (optional)'}`, control);
-        if (spec.help) label.append(el('small', { class: 'muted' }, spec.help));
-        return label;
-      }),
+      ...controls.filter((control) => !control.folded).map((control) => control.node),
+      ...(more.length > 0
+        ? [
+            el(
+              'details',
+              { open: more.some((control) => control.filled) },
+              el('summary', {}, `More: ${more.map((control) => control.label).join(', ')}`),
+              el('div', { class: 'stack' }, ...more.map((control) => control.node)),
+            ),
+          ]
+        : []),
     );
     addSecret.textContent = `Add ${current.secrets.label.toLowerCase().replace(/s$/, '')}`;
     const kept = existing && existing.kind === current.kind ? existing.secretNames : [];
@@ -291,7 +324,7 @@ function form(
   const error = el('p', { class: 'form-error' });
   const node = el(
     'form',
-    { class: 'card stack connection-form' },
+    { class: 'stack panel' },
     el('h3', {}, existing ? `Edit ${existing.name}` : 'New connection'),
     el(
       'div',
@@ -302,7 +335,7 @@ function form(
     fields,
     el(
       'div',
-      { class: 'field' },
+      { class: 'field secrets' },
       el('span', {}, kind().secrets.label),
       secretHelp,
       clearRow,
@@ -364,11 +397,7 @@ async function runTest(
   button: HTMLButtonElement,
   results: HTMLElement,
 ): Promise<void> {
-  const box = el(
-    'div',
-    { class: 'card test-result' },
-    el('p', { class: 'muted' }, `Testing ${name}…`),
-  );
+  const box = el('div', { class: 'panel' }, el('p', { class: 'muted' }, `Testing ${name}…`));
   results.replaceChildren(box);
   button.disabled = true;
   const id = `run-${crypto.randomUUID()}`;
@@ -381,8 +410,8 @@ async function runTest(
       run = await client.getProjectRun(project.id, id, 20);
     if (run.status !== 'succeeded') {
       box.replaceChildren(
-        el('h3', {}, `${name}: ${run.status}`),
-        el('pre', { class: 'answer error' }, run.error?.message ?? 'The test did not succeed.'),
+        el('h3', {}, `${name} does not work yet`),
+        el('p', { class: 'error' }, run.error?.message ?? 'The test did not succeed.'),
       );
       return;
     }
@@ -394,11 +423,7 @@ async function runTest(
         ? el(
             'div',
             {},
-            el(
-              'p',
-              { class: 'muted' },
-              `${tools.length} tool${tools.length === 1 ? '' : 's'} offered to agents:`,
-            ),
+            el('p', { class: 'muted' }, `It offers ${count(tools.length, 'tool')}:`),
             el(
               'ul',
               { class: 'tool-list' },
@@ -407,16 +432,16 @@ async function runTest(
                   'li',
                   {},
                   el('code', {}, String(tool.name)),
-                  typeof tool.description === 'string' ? ` — ${tool.description}` : '',
+                  typeof tool.description === 'string' ? `: ${tool.description}` : '',
                 ),
               ),
             ),
           )
-        : el('pre', { class: 'answer' }, JSON.stringify(run.result, null, 2)),
+        : el('pre', {}, JSON.stringify(run.result, null, 2)),
     );
     say('');
   } catch (error) {
-    box.replaceChildren(el('pre', { class: 'answer error' }, errorText(error)));
+    box.replaceChildren(el('p', { class: 'error' }, errorText(error)));
   } finally {
     button.disabled = false;
   }

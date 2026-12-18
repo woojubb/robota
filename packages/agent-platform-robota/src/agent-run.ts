@@ -1,6 +1,7 @@
 import { DomainError, type ICapability, type ICapabilityOffer } from '@robota-sdk/agent-platform';
 import { z } from 'zod';
 
+import { AGENT_RUN_LANDING, agentRunGuide } from './guides.js';
 import {
   APPROVAL_MODES,
   MCP_CONNECTION_KIND,
@@ -327,6 +328,12 @@ export function createAgentRunCapability(
       maxModelCalls: MAX_MODEL_CALLS,
       maxOutputTokens: MAX_RUN_OUTPUT_TOKENS,
       continues: true,
+      required: ['input'],
+      landing: AGENT_RUN_LANDING,
+      guide: agentRunGuide({
+        defaultModelCalls: DEFAULT_MODEL_CALLS,
+        maxModelCalls: MAX_MODEL_CALLS,
+      }),
       example: {
         input: 'What is the weather in Seoul, and should I take an umbrella?',
         instructions: 'You are a concise assistant. Use the tools when they help.',

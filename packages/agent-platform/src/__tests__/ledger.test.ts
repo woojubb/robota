@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { Directory } from '../application/directory.js';
-import { deploymentRunCap } from '../application/admission.js';
+import { deploymentRunCap, memberDailyCap } from '../application/admission.js';
+import { Accounts } from '../application/accounts.js';
 import { Ledger } from '../application/ledger.js';
 import type { IAdmissionPolicy } from '../application/ports.js';
 import { DomainError } from '../kernel/errors.js';
@@ -165,6 +166,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
       interrupted: 0,
       expired: 0,
       abandoned: 0,
+      dropped: 0,
     });
     advance(60_000);
     const recovered = await ledger.recover(10);
@@ -173,6 +175,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
       interrupted: 1,
       expired: 0,
       abandoned: 0,
+      dropped: 0,
     });
     expect(await ledger.get(project.id, 'run-abandoned')).toMatchObject({
       status: 'failed',
@@ -236,6 +239,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
       interrupted: 0,
       expired: 0,
       abandoned: 1,
+      dropped: 0,
     });
     expect(await ledger.get(project.id, 'run-neverstarted')).toMatchObject({
       status: 'failed',
@@ -450,6 +454,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
         interrupted: 0,
         expired: 1,
         abandoned: 0,
+        dropped: 0,
       });
       const expired = await ledger.get(project.id, ref.runId);
       expect(expired).toMatchObject({ status: 'failed', error: { code: 'expired' } });
@@ -635,5 +640,446 @@ describe('a run queued by the previous version during a deploy', () => {
     ]);
     now = new Date(now.getTime() + 300_000);
     expect((await ledger.recover(10)).abandoned).toBe(1);
+  });
+});
+
+const REPORTED = (units: number) => ({ units, detail: {}, status: 'reported' as const });
+
+describe.each(STORAGES)('removing projects and accounts over %s storage', (_name, make) => {
+  async function world() {
+    let now = new Date('2026-12-06T10:00:00.000Z');
+    const storage = make();
+    const clock = () => now;
+    const removed: string[] = [];
+    const directory = new Directory(storage, clock, { onProjectRemoved: (id) => removed.push(id) });
+    const ledger = new Ledger(storage, { clock });
+    const accounts = new Accounts(storage, clock, { onProjectRemoved: (id) => removed.push(id) });
+    const finish = async (projectId: string, runId: string, units: number) => {
+      const ref = { projectId, runId };
+      await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: runId });
+      await ledger.claim(ref, 'w', 45_000);
+      await ledger.settle(ref, 'w', { status: 'succeeded', usage: REPORTED(units) });
+    };
+    return {
+      storage,
+      directory,
+      ledger,
+      accounts,
+      removed,
+      finish,
+      advance: (ms: number) => (now = new Date(now.getTime() + ms)),
+    };
+  }
+
+  it('deletes a project with everything it holds and nothing of another, keeping the event log', async () => {
+    const { storage, directory, ledger, removed, finish } = await world();
+    const gone = await directory.createProject('gone');
+    const kept = await directory.createProject('kept');
+    for (const project of [gone, kept]) {
+      await directory.issueKey(project.id, 'k');
+      await directory.putConnection(project.id, 'svc', { kind: 'demo', config: {} });
+      await finish(project.id, 'run-delete-01', 7);
+      await storage.transaction((tx) =>
+        tx.putWebhook({
+          projectId: project.id,
+          url: 'https://r.example',
+          events: [],
+          sealedSecret: 's',
+          after: 0,
+          failures: 0,
+          createdAt: 'a',
+          updatedAt: 'a',
+        }),
+      );
+    }
+    const events = (await ledger.readEvents(0, 100)).events.length;
+    await directory.removeProject(gone.id);
+    expect(removed).toEqual([gone.id]);
+    await storage.transaction(async (tx) => {
+      expect(await tx.getProject(gone.id)).toBeUndefined();
+      expect(await tx.listKeys(gone.id)).toEqual([]);
+      expect(await tx.listConnections(gone.id)).toEqual([]);
+      expect(await tx.getWebhook(gone.id)).toBeUndefined();
+      expect(await tx.getRun(gone.id, 'run-delete-01')).toBeUndefined();
+      expect(await tx.listDay(gone.id, '2026-12-06')).toEqual({});
+      expect(await tx.getProject(kept.id)).toBeDefined();
+      expect(await tx.listKeys(kept.id)).toHaveLength(1);
+      expect(await tx.listConnections(kept.id)).toHaveLength(1);
+      expect(await tx.getWebhook(kept.id)).toBeDefined();
+      expect(await tx.getRun(kept.id, 'run-delete-01')).toBeDefined();
+      expect(await tx.listDay(kept.id, '2026-12-06')).toEqual({ 'c@1': { units: 7, runs: 1 } });
+    });
+    expect((await ledger.readEvents(0, 100)).events).toHaveLength(events);
+    expect(await refusal(directory.removeProject(gone.id))).toBe('not_found');
+  });
+
+  it('ends a watch on a removed project as not found instead of waiting it out', async () => {
+    const { directory, ledger } = await world();
+    const project = await directory.createProject('watched');
+    await ledger.admit({
+      projectId: project.id,
+      runId: 'run-watched-01',
+      capability: 'c@1',
+      request: {},
+      requestDigest: 'd',
+    });
+    const started = Date.now();
+    const watching = ledger.watch(project.id, 'run-watched-01', 20_000);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await directory.removeProject(project.id);
+    ledger.projectRemoved(project.id);
+    expect(await watching).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it('removes an account with its projects, keeps the last admin, and checks the password', async () => {
+    const { storage, directory, accounts, removed } = await world();
+    const ada = await accounts.create('ada@example.com', 'correct horse battery');
+    const bob = await accounts.create('bob@example.com', 'correct horse battery');
+    const mine = await directory.createProject('mine', undefined, ada.id);
+    const bobs = await directory.createProject('bobs', undefined, bob.id);
+    await accounts.setRole(ada.id, 'admin');
+    expect(await refusal(accounts.remove(ada.id))).toBe('invalid_request');
+    expect(await refusal(accounts.remove(bob.id, 'wrong password'))).toBe('forbidden');
+    expect(await refusal(accounts.remove('a_nobodynobodynobod'))).toBe('not_found');
+    expect(await refusal(accounts.remove('a_nobodynobodynobod', 'whatever it is'))).toBe(
+      'forbidden',
+    );
+    await accounts.remove(bob.id, 'correct horse battery');
+    expect(removed).toEqual([bobs.id]);
+    expect(await accounts.get(bob.id)).toBeUndefined();
+    expect(await storage.transaction((tx) => tx.getProject(bobs.id))).toBeUndefined();
+    expect(await storage.transaction((tx) => tx.getProject(mine.id))).toBeDefined();
+    // A second admin lets the first go.
+    const cy = await accounts.create('cy@example.com', 'correct horse battery');
+    await accounts.setRole(cy.id, 'admin');
+    await accounts.remove(ada.id);
+    expect(await storage.transaction((tx) => tx.getProject(mine.id))).toBeUndefined();
+  });
+
+  it('enrolls an address without a password, and a repeat changes only its clock', async () => {
+    const { storage, accounts, advance } = await world();
+    await accounts.enroll(' Ada@Example.com ');
+    const [first] = await storage.transaction((tx) => tx.listAccounts());
+    expect(first).toMatchObject({
+      email: 'ada@example.com',
+      status: 'unconfirmed',
+      sessionVersion: 1,
+    });
+    expect(first?.password).toBeUndefined();
+    advance(3_600_000);
+    await accounts.enroll('ada@example.com');
+    const [again] = await storage.transaction((tx) => tx.listAccounts());
+    expect(again?.id).toBe(first?.id);
+    expect(again?.sessionVersion).toBe(1);
+    expect(again?.createdAt > (first?.createdAt ?? '')).toBe(true);
+    // No password was ever chosen, so no password opens it.
+    expect(await accounts.verify('ada@example.com', '')).toBeUndefined();
+    expect(await accounts.verify('ada@example.com', 'correct horse battery')).toBeUndefined();
+    expect(await refusal(accounts.enroll('not an address'))).toBe('invalid_request');
+    // Active and disabled addresses are left as they are, and the answer is the same.
+    const active = await accounts.create('bob@example.com', 'correct horse battery');
+    await accounts.enroll('bob@example.com');
+    expect(await accounts.verify('bob@example.com', 'correct horse battery')).toMatchObject({
+      id: active.id,
+      status: 'active',
+    });
+    expect(await refusal(accounts.signUp('bob@example.com', 'other horse battery'))).toBe(
+      'invalid_request',
+    );
+    const closed = new Accounts(storage, undefined, { signUp: false });
+    expect(await refusal(closed.enroll('new@example.com'))).toBe('forbidden');
+  });
+
+  it('confirms with the password the owner chooses, once, and keeps the link on a refused password', async () => {
+    const { accounts } = await world();
+    await accounts.enroll('ada@example.com');
+    const claimed = await accounts.claimMail('ADA@example.com');
+    expect(claimed).toMatchObject({ status: 'unconfirmed' });
+    const { id, sessionVersion } = claimed!;
+    expect(await accounts.claimMail('ada@example.com')).toBeUndefined();
+    expect(await refusal(accounts.confirm(id, sessionVersion, 'short'))).toBe('invalid_request');
+    expect(await accounts.confirm(id, sessionVersion + 1, 'correct horse battery')).toBeUndefined();
+    expect(await accounts.confirm(id, sessionVersion, 'correct horse battery')).toMatchObject({
+      status: 'active',
+      sessionVersion: sessionVersion + 1,
+    });
+    expect(await accounts.confirm(id, sessionVersion, 'another horse battery')).toBeUndefined();
+    expect(await accounts.verify('ada@example.com', 'correct horse battery')).toBeDefined();
+    expect(await accounts.claimMail('nobody@example.com')).toBeUndefined();
+  });
+
+  it("takes an unconfirmed address over for an operator, with the operator's password", async () => {
+    const { accounts } = await world();
+    await accounts.enroll('cy@example.com');
+    const taken = await accounts.create('cy@example.com', 'operator chosen pw');
+    expect(taken).toMatchObject({ status: 'active', sessionVersion: 2 });
+    expect(await accounts.verify('cy@example.com', 'operator chosen pw')).toBeDefined();
+  });
+
+  it('drops addresses nobody confirmed', async () => {
+    const { accounts, advance } = await world();
+    await accounts.enroll('ada@example.com');
+    advance(8 * 86_400_000);
+    // A repeated sign-up renews the clock, so the address is not dropped from under its owner.
+    await accounts.enroll('ada@example.com');
+    expect(await accounts.dropUnconfirmed('2026-12-10T00:00:00.000Z')).toBe(0);
+    expect(await accounts.dropUnconfirmed('2027-01-01T00:00:00.000Z')).toBe(1);
+    expect(await accounts.claimMail('ada@example.com')).toBeUndefined();
+  });
+
+  it('resets a password only at the version a link names, finishing an unconfirmed account, never a disabled one', async () => {
+    const { storage, accounts } = await world();
+    await accounts.enroll('ada@example.com');
+    const { id, sessionVersion } = (await accounts.claimMail('ada@example.com'))!;
+    expect(await accounts.resetPassword(id, 9, 'another horse battery')).toBeUndefined();
+    const reset = await accounts.resetPassword(id, sessionVersion, 'another horse battery');
+    expect(reset).toMatchObject({ status: 'active', sessionVersion: sessionVersion + 1 });
+    expect(await accounts.resetPassword(id, sessionVersion, 'third horse battery')).toBeUndefined();
+    expect(await refusal(accounts.resetPassword(id, 2, 'short'))).toBe('invalid_request');
+    await storage.transaction(async (tx) => {
+      const stored = await tx.getAccount(id);
+      await tx.putAccount({ ...stored!, status: 'disabled' });
+    });
+    expect(await accounts.resetPassword(id, 2, 'third horse battery')).toBeUndefined();
+    expect(await accounts.verify('ada@example.com', 'another horse battery')).toBeUndefined();
+    expect(await accounts.claimMail('ada@example.com')).toBeUndefined();
+  });
+
+  it('shares one daily ceiling over member projects, and only member projects', async () => {
+    const { storage, directory, accounts, finish } = await world();
+    const sum = (capability = 'c@1') =>
+      storage.transaction((tx) => tx.sumOwnedDay('2026-12-06', capability));
+    const ada = await accounts.create('ada@example.com', 'correct horse battery');
+    const mine = await directory.createProject('mine', { maxConcurrentRuns: 5 }, ada.id);
+    const second = await directory.createProject('second', { maxConcurrentRuns: 5 }, ada.id);
+    const bob = await accounts.create('bob@example.com', 'correct horse battery');
+    const bobs = await directory.createProject('bobs', { maxConcurrentRuns: 5 }, bob.id);
+    const operated = await directory.createProject('operated', { maxConcurrentRuns: 5 });
+    await finish(mine.id, 'run-cap-owned1', 4);
+    await finish(operated.id, 'run-cap-oper01', 100);
+    expect(await sum()).toBe(4);
+    expect(await sum('other@1')).toBe(0);
+    const capped = new Ledger(storage, {
+      clock: () => new Date('2026-12-06T10:00:00.000Z'),
+      admission: memberDailyCap(10),
+    });
+    const submit = (projectId: string, runId: string, capability = 'c@1') =>
+      capped.admit({ projectId, runId, capability, request: {}, requestDigest: runId });
+    expect((await submit(second.id, 'run-cap-owned2')).created).toBe(true);
+    await finish(second.id, 'run-cap-owned3', 6);
+    expect(await sum()).toBe(10);
+    // Every member's project is refused, whichever project spent it; the operator's is not.
+    expect(await refusal(submit(bobs.id, 'run-cap-bobs01'))).toBe('quota_exceeded');
+    expect(await refusal(submit(mine.id, 'run-cap-owned4'))).toBe('quota_exceeded');
+    expect((await submit(operated.id, 'run-cap-oper02')).created).toBe(true);
+    await expect(submit(bobs.id, 'run-cap-bobs02')).rejects.toThrow(
+      'The free capacity shared by everyone is used up for today; it resets at 00:00 UTC',
+    );
+    // Another capability is counted apart.
+    expect((await submit(bobs.id, 'run-cap-other1', 'other@1')).created).toBe(true);
+  });
+
+  it('counts a member on the account, so deleting a project or an account frees nothing', async () => {
+    const { storage, directory, accounts, finish } = await world();
+    const sum = () => storage.transaction((tx) => tx.sumOwnedDay('2026-12-06', 'c@1'));
+    const ada = await accounts.create('ada@example.com', 'correct horse battery');
+    const bob = await accounts.create('bob@example.com', 'correct horse battery');
+    const first = await directory.createProject('first', { maxConcurrentRuns: 5 }, ada.id);
+    const bobs = await directory.createProject('bobs', { maxConcurrentRuns: 5 }, bob.id);
+    const operated = await directory.createProject('operated', { maxConcurrentRuns: 5 });
+    await finish(first.id, 'run-keep-0001', 4);
+    await finish(bobs.id, 'run-keep-0002', 3);
+    await finish(operated.id, 'run-keep-0003', 50);
+    expect(await sum()).toBe(7);
+    await directory.removeProject(first.id);
+    expect(await sum()).toBe(7);
+    // A recreated project starts empty, and the account's use is still counted.
+    const again = await directory.createProject('first', { maxConcurrentRuns: 5 }, ada.id);
+    await finish(again.id, 'run-keep-0004', 2);
+    expect(await sum()).toBe(9);
+    await accounts.remove(ada.id);
+    await accounts.remove(bob.id, 'correct horse battery');
+    expect(await sum()).toBe(9);
+    // The rows are no part of any project's usage.
+    expect(await storage.transaction((tx) => tx.listDay(operated.id, '2026-12-06'))).toEqual({
+      'c@1': { units: 50, runs: 1 },
+    });
+    const capped = new Ledger(storage, {
+      clock: () => new Date('2026-12-06T10:00:00.000Z'),
+      admission: memberDailyCap(9),
+    });
+    const carol = await accounts.create('carol@example.com', 'correct horse battery');
+    const hers = await directory.createProject('hers', { maxConcurrentRuns: 5 }, carol.id);
+    expect(
+      await refusal(
+        capped.admit({
+          projectId: hers.id,
+          runId: 'run-keep-0005',
+          capability: 'c@1',
+          request: {},
+          requestDigest: 'x',
+        }),
+      ),
+    ).toBe('quota_exceeded');
+  });
+
+  it('caps each account over all its projects, and leaves operator projects alone', async () => {
+    const { storage, directory, accounts, finish } = await world();
+    const ada = await accounts.create('ada@example.com', 'correct horse battery');
+    const bob = await accounts.create('bob@example.com', 'correct horse battery');
+    const one = await directory.createProject('one', { maxConcurrentRuns: 5 }, ada.id);
+    const two = await directory.createProject('two', { maxConcurrentRuns: 5 }, ada.id);
+    const bobs = await directory.createProject('bobs', { maxConcurrentRuns: 5 }, bob.id);
+    const operated = await directory.createProject('operated', { maxConcurrentRuns: 5 });
+    await finish(one.id, 'run-acct-0001', 6);
+    await finish(operated.id, 'run-acct-0002', 500);
+    const capped = new Ledger(storage, {
+      clock: () => new Date('2026-12-06T10:00:00.000Z'),
+      admission: memberDailyCap(1_000, { perAccount: 10 }),
+    });
+    const submit = (projectId: string, runId: string) =>
+      capped.admit({ projectId, runId, capability: 'c@1', request: {}, requestDigest: runId });
+    expect((await submit(two.id, 'run-acct-0003')).created).toBe(true);
+    await finish(two.id, 'run-acct-0004', 4);
+    // The two projects of one owner share the owner's allowance.
+    await expect(submit(one.id, 'run-acct-0005')).rejects.toThrow(
+      'Your account used its free units for today; they reset at 00:00 UTC',
+    );
+    expect(await refusal(submit(two.id, 'run-acct-0006'))).toBe('quota_exceeded');
+    expect((await submit(bobs.id, 'run-acct-0007')).created).toBe(true);
+    expect((await submit(operated.id, 'run-acct-0008')).created).toBe(true);
+    expect(() => memberDailyCap(5, { perAccount: -1 })).toThrow();
+    expect(() => memberDailyCap(5, { perAccount: 0.5 })).toThrow();
+  });
+
+  it('drops unconfirmed accounts in bounded batches, by the time of the latest sign-up', async () => {
+    const { storage, accounts } = await world();
+    const stored = (id: string, createdAt: string, status: 'unconfirmed' | 'active') => ({
+      id,
+      email: `${id}@example.com`,
+      role: 'member' as const,
+      status,
+      createdAt,
+      password: { hash: 'h', salt: 's', iterations: 1 },
+      sessionVersion: 1,
+    });
+    await storage.transaction(async (tx) => {
+      for (let i = 0; i < 201; i += 1)
+        await tx.putAccount(stored(`a_stale${i}`, '2026-11-01T00:00:00.000Z', 'unconfirmed'));
+      await tx.putAccount(stored('a_fresh', '2026-12-05T00:00:00.000Z', 'unconfirmed'));
+      await tx.putAccount(stored('a_activeold', '2026-11-01T00:00:00.000Z', 'active'));
+    });
+    const bound = '2026-12-01T00:00:00.000Z';
+    expect(await accounts.dropUnconfirmed(bound)).toBe(200);
+    expect(await accounts.dropUnconfirmed(bound)).toBe(1);
+    expect(await accounts.dropUnconfirmed(bound)).toBe(0);
+    expect((await accounts.list()).map((account) => account.id).sort()).toEqual([
+      'a_activeold',
+      'a_fresh',
+    ]);
+  });
+
+  it('composes the member ceiling with the deployment cap in either order, and 0 admits no member', async () => {
+    const { storage, directory, accounts } = await world();
+    const ada = await accounts.create('ada@example.com', 'correct horse battery');
+    const member = await directory.createProject('m', { maxConcurrentRuns: 5 }, ada.id);
+    const operated = await directory.createProject('o', { maxConcurrentRuns: 5 });
+    const clock = () => new Date('2026-12-06T10:00:00.000Z');
+    const attempt = (admission: IAdmissionPolicy, projectId: string, runId: string) =>
+      new Ledger(storage, { clock, admission }).admit({
+        projectId,
+        runId,
+        capability: 'c@1',
+        request: {},
+        requestDigest: runId,
+      });
+    for (const [id, policy] of [
+      ['outer-cap', deploymentRunCap(1, memberDailyCap(100))],
+      ['outer-member', memberDailyCap(100, { policy: deploymentRunCap(1) })],
+    ] as const) {
+      expect((await attempt(policy, operated.id, `run-${id}-a`)).created).toBe(true);
+      // The deployment is full for everyone, whichever policy wraps the other.
+      expect(await refusal(attempt(policy, member.id, `run-${id}-b`))).toBe('quota_exceeded');
+      expect(await refusal(attempt(policy, operated.id, `run-${id}-c`))).toBe('quota_exceeded');
+      await storage.transaction(async (tx) => {
+        const run = await tx.getRun(operated.id, `run-${id}-a`);
+        await tx.putRun({ ...run!, status: 'cancelled', finishedAt: 'x' });
+      });
+    }
+    expect(await refusal(attempt(memberDailyCap(0), member.id, 'run-zero-0001'))).toBe(
+      'quota_exceeded',
+    );
+    expect((await attempt(memberDailyCap(0), operated.id, 'run-zero-0002')).created).toBe(true);
+    expect(() => memberDailyCap(-1)).toThrow();
+    expect(() => memberDailyCap(1.5)).toThrow();
+  });
+
+  it('deletes only finished runs past the retention, oldest first, and keeps usage and events', async () => {
+    const storage = make();
+    let now = new Date('2026-12-01T10:00:00.000Z');
+    const clock = () => now;
+    const directory = new Directory(storage, clock);
+    const ledger = new Ledger(storage, {
+      clock,
+      runRetentionDays: 3,
+      queueTimeoutMs: 10 * 86_400_000,
+    });
+    const project = await directory.createProject('p', { maxConcurrentRuns: 10 });
+    const ref = (runId: string) => ({ projectId: project.id, runId });
+    const admit = (runId: string, previousRunId?: string) =>
+      ledger.admit({
+        ...ref(runId),
+        capability: 'c@1',
+        request: {},
+        requestDigest: runId,
+        ...(previousRunId ? { previousRunId } : {}),
+      });
+    await admit('run-old-done1');
+    await ledger.claim(ref('run-old-done1'), 'w', 3_600_000);
+    await ledger.settle(ref('run-old-done1'), 'w', {
+      status: 'succeeded',
+      usage: REPORTED(5),
+      state: { total: 1 },
+    });
+    await admit('run-old-cancel');
+    await ledger.cancel(project.id, 'run-old-cancel');
+    await admit('run-old-queued');
+    await admit('run-old-running');
+    await admit('run-old-waiting');
+    now = new Date('2026-12-03T10:00:00.000Z');
+    await admit('run-recent-1');
+    await ledger.cancel(project.id, 'run-recent-1');
+    now = new Date('2026-12-04T10:00:00.000Z');
+    await ledger.claim(ref('run-old-running'), 'w2', 3_600_000);
+    await ledger.claim(ref('run-old-waiting'), 'w3', 3_600_000);
+    await ledger.settle(ref('run-old-waiting'), 'w3', {
+      status: 'requires_action',
+      action: { request: {} },
+      state: {},
+      usage: REPORTED(1),
+    });
+    now = new Date('2026-12-04T10:10:00.000Z');
+    const events = (await ledger.readEvents(0, 100)).events.length;
+    const swept = await ledger.recover(10);
+    expect(swept.dropped).toBe(2);
+    const left = async (runId: string) => (await ledger.get(project.id, runId))?.status;
+    expect(await left('run-old-done1')).toBeUndefined();
+    expect(await left('run-old-cancel')).toBeUndefined();
+    expect(await left('run-old-queued')).toBe('queued');
+    expect(await left('run-old-running')).toBe('running');
+    expect(await left('run-old-waiting')).toBe('requires_action');
+    expect(await left('run-recent-1')).toBe('cancelled');
+    // Usage of the day the dropped run finished on stays.
+    expect(await storage.transaction((tx) => tx.getDay(project.id, '2026-12-01', 'c@1'))).toEqual({
+      units: 5,
+      runs: 1,
+    });
+    expect((await ledger.readEvents(0, 100)).events.length).toBeGreaterThanOrEqual(events);
+    expect((await ledger.recover(10)).dropped).toBe(0);
+    // A dropped run is as unknown as one that never was, and its id starts a new run.
+    expect(await refusal(admit('run-next-0001', 'run-old-done1'))).toBe('invalid_request');
+    expect((await admit('run-old-done1')).created).toBe(true);
+    expect(() => new Ledger(storage, { runRetentionDays: 0 })).toThrow();
   });
 });

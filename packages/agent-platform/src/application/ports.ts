@@ -46,6 +46,11 @@ export interface IDirectoryRecords {
   deleteConnection(projectId: string, name: string): Promise<void>;
   /** By name. */
   listConnections(projectId: string): Promise<IConnection[]>;
+  /**
+   * Remove the project and every row that belongs to it: its keys, connections, webhook, runs and day
+   * usage. The run event log is not touched; it holds ids and usage only. Unknown ids are ignored.
+   */
+  deleteProject(id: string): Promise<void>;
 }
 
 export interface IRunRecords {
@@ -67,10 +72,20 @@ export interface IRunRecords {
   countActiveRuns(projectId: string): Promise<number>;
   /** Queued and running runs across every project. */
   countAllActiveRuns(): Promise<number>;
+  /**
+   * The units of `capability` settled on `day` over every account's usage rows, which a member's
+   * settled segments add to next to their project's; projects an operator created for no one are not
+   * counted, and deleting a project or an account takes nothing off the sum.
+   */
+  sumOwnedDay(day: string, capability: string): Promise<number>;
   /** Queued runs created before `iso`, oldest first. */
   queuedBefore(iso: string, limit: number): Promise<IRunRef[]>;
   /** Running runs whose lease expired before `iso`. */
   leaseExpiredBefore(iso: string, limit: number): Promise<IRunRef[]>;
+  /** Finished runs whose `finishedAt` is before `iso`, oldest first. */
+  finishedBefore(iso: string, limit: number): Promise<IRunRef[]>;
+  /** Removes one run; its usage and its events stay. */
+  deleteRun(projectId: string, runId: string): Promise<void>;
   /** Runs waiting for their caller whose action expired before `iso`. */
   actionExpiredBefore(iso: string, limit: number): Promise<IRunRef[]>;
   getDay(projectId: string, day: string, capability: string): Promise<IDayTotals>;
@@ -98,6 +113,13 @@ export interface IAccountRecords {
   putAccount(account: IAccount): Promise<void>;
   /** Oldest first. */
   listAccounts(): Promise<IAccount[]>;
+  /**
+   * Removes the account record only; its projects are removed with `deleteProject`, and its usage
+   * rows stay.
+   */
+  deleteAccount(id: string): Promise<void>;
+  /** Unconfirmed accounts created before `iso`, oldest first, at most `limit`. */
+  listUnconfirmedBefore(iso: string, limit: number): Promise<IAccount[]>;
 }
 
 export interface IWebhookRecords {
@@ -121,7 +143,10 @@ export interface IAdmissionInput {
   project: IProject;
   capability: string;
   now: string;
-  records: Pick<IRunRecords, 'countActiveRuns' | 'countAllActiveRuns' | 'getDay' | 'listDay'>;
+  records: Pick<
+    IRunRecords,
+    'countActiveRuns' | 'countAllActiveRuns' | 'sumOwnedDay' | 'getDay' | 'listDay'
+  >;
 }
 
 export interface IAdmissionPolicy {
@@ -159,6 +184,21 @@ export class ExecutorBusyError extends Error {
 /** Report a failed dispatch, but not one that only found the executors busy. */
 export function reportDispatchFailure(report: TReportError | undefined, error: unknown): void {
   if (!(error instanceof ExecutorBusyError)) report?.(error, 'dispatch');
+}
+
+// Mail. The kit composes the mails an account needs and hands them to the deployment's mailer; how they
+// leave (an API, SMTP, a queue) is the deployment's own.
+
+export interface IMail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+export interface IMailer {
+  /** Rejects when the mail could not be handed on; the gateway reports it and carries on. */
+  send(mail: IMail): Promise<void>;
 }
 
 /** Keeps work alive after a response was sent, where the runtime needs to be told (an edge runtime). */
@@ -365,10 +405,14 @@ export interface IDirectoryOptions {
   newProjectId?: () => string;
   /** Seals connection secrets; without it a connection can be stored only without secrets. */
   secretBox?: ISecretBox;
+  /** Called once a project is removed and its transaction committed, so waiters on its runs end. */
+  onProjectRemoved?: (projectId: string) => void;
 }
 
 export interface IAccountsOptions {
   /** Whether anyone may sign up; when closed only an operator creates accounts. Default open. */
   signUp?: boolean;
   minPasswordLength?: number;
+  /** Called for each project removed with its account, once the transaction committed. */
+  onProjectRemoved?: (projectId: string) => void;
 }

@@ -1,0 +1,367 @@
+/**
+ * Runs a capability from the browser, and answers it when it waits, standing in for the program that
+ * will do both later. The form comes from what the capability describes: its example, which fields are
+ * `required`, its `models`, whether it `continues`, and the connection kinds it takes.
+ */
+import {
+  TERMINAL_RUN_STATUSES,
+  type ICapabilityView,
+  type IConnectionView,
+  type IProjectView,
+} from '../../contracts/index.js';
+import { PlatformApiError } from '../../client/client.js';
+import { fill, modelsOf, submitCommand } from '../description.js';
+import { check, copyText, el, field, link } from '../dom.js';
+import { asWords } from '../format.js';
+import { apiUrl, client, guard, state } from '../state.js';
+import { refusal, runFacts, timeline } from '../timeline.js';
+import { connectionKindsOf } from './connections.js';
+
+const sampleOf = (capability: ICapabilityView | undefined): Record<string, unknown> => {
+  const value = capability?.detail.example;
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+};
+
+const labelOf = (key: string): string => key.charAt(0).toUpperCase() + asWords(key.slice(1));
+
+interface IForm {
+  nodes: HTMLElement[];
+  /** The request as the fields stand; throws with the label of a field that is not valid JSON. */
+  read: () => Record<string, unknown>;
+  /** What a transcript shows of it. */
+  asked: () => string;
+}
+
+function requestForm(
+  capability: ICapabilityView | undefined,
+  project: IProjectView,
+  connections: IConnectionView[],
+): IForm {
+  const sample = sampleOf(capability);
+  const keys = Object.keys(sample);
+  const told = capability?.detail.required;
+  const required = new Set(
+    Array.isArray(told) ? told.filter((key) => typeof key === 'string') : keys.slice(0, 1),
+  );
+  const readers: ((into: Record<string, unknown>) => void)[] = [];
+  const open: HTMLElement[] = [];
+  const folded: HTMLElement[] = [];
+  const named: string[] = [];
+  const kinds = connectionKindsOf(capability);
+  const usable = connections.filter((connection) => kinds.includes(connection.kind));
+  let lead: HTMLTextAreaElement | undefined;
+
+  for (const key of keys) {
+    const value = sample[key];
+    const place = required.has(key) ? open : folded;
+    if (!required.has(key)) named.push(labelOf(key).toLowerCase());
+    if (key === 'connection' && usable.length > 0) {
+      const pick = el(
+        'select',
+        {},
+        ...usable.map((entry) => el('option', { value: entry.name }, entry.name)),
+      );
+      readers.push((into) => (into[key] = pick.value));
+      place.push(field(labelOf(key), pick));
+      continue;
+    }
+    const text = typeof value === 'string';
+    const area = el('textarea', {
+      rows: text ? (required.has(key) ? 4 : 2) : 10,
+      spellcheck: text,
+      required: required.has(key),
+      value: text ? value : JSON.stringify(value, null, 2),
+      ...(text ? {} : { class: 'mono' }),
+    });
+    if (required.has(key)) lead ??= area;
+    readers.push((into) => {
+      if (area.value.trim() === '') return;
+      if (text) into[key] = area.value;
+      else {
+        try {
+          into[key] = JSON.parse(area.value) as unknown;
+        } catch {
+          throw new Error(`${labelOf(key)} is not valid JSON`);
+        }
+      }
+    });
+    place.push(
+      field(
+        text ? labelOf(key) : `${labelOf(key)} (JSON)`,
+        area,
+        required.has(key) ? undefined : 'Leave empty to run without it.',
+      ),
+    );
+  }
+
+  const models = modelsOf(capability);
+  if (models.length > 1) {
+    const model = el('select', {}, ...models.map((name) => el('option', { value: name }, name)));
+    if (typeof capability?.detail.defaultModel === 'string')
+      model.value = capability.detail.defaultModel;
+    readers.push((into) => (into.model = model.value));
+    folded.push(field('Model', model));
+    named.push('model');
+  }
+
+  if (kinds.length > 0 && !('connection' in sample)) {
+    const boxes = usable.map((entry) => el('input', { type: 'checkbox', value: entry.name }));
+    readers.push((into) => {
+      const picked = boxes.filter((box) => box.checked).map((box) => box.value);
+      if (picked.length > 0) into.connections = picked;
+    });
+    const choices = el(
+      'fieldset',
+      {},
+      el('legend', {}, 'Connections'),
+      ...(boxes.length > 0
+        ? boxes.map((box) => check(box, box.value))
+        : [
+            el(
+              'p',
+              { class: 'muted' },
+              'None yet. ',
+              link(`#/projects/${project.id}/connections`, 'Add one', 'text-link'),
+              ' and its tools can be used here.',
+            ),
+          ]),
+    );
+    folded.push(choices);
+    named.push('connections');
+  }
+
+  return {
+    nodes: [
+      ...open,
+      ...(folded.length > 0
+        ? [
+            el(
+              'details',
+              {},
+              el('summary', {}, `More: ${named.join(', ')}`),
+              el('div', { class: 'stack' }, ...folded),
+            ),
+          ]
+        : []),
+    ],
+    read: () => {
+      const request: Record<string, unknown> = {};
+      for (const reader of readers) reader(request);
+      return request;
+    },
+    asked: () => lead?.value ?? '',
+  };
+}
+
+export async function playground(
+  project: IProjectView,
+  continueFrom?: string,
+): Promise<HTMLElement> {
+  const [connections, earlier] = await Promise.all([
+    state.connectionKinds.length > 0 ? client.listConnections(project.id) : [],
+    continueFrom
+      ? client.getProjectRun(project.id, continueFrom).catch(() => undefined)
+      : undefined,
+  ]);
+  /** The last succeeded run of each capability, which one that continues may start from. */
+  const last = new Map<string, string>();
+  if (earlier?.status === 'succeeded') last.set(earlier.capability, earlier.id);
+
+  const select = el(
+    'select',
+    {},
+    ...state.capabilities.map((capability) =>
+      el(
+        'option',
+        { value: capability.id },
+        capability.available ? capability.id : `${capability.id} (unavailable)`,
+      ),
+    ),
+  );
+  if (earlier) select.value = earlier.capability;
+  const capability = () => state.capabilities.find((entry) => entry.id === select.value);
+  const fields = el('div', { class: 'stack' });
+  const json = el('textarea', { rows: 12, spellcheck: false, class: 'mono' });
+  const jsonField = field('Request (JSON)', json);
+  const asJson = el('input', { type: 'checkbox' });
+  const carry = el('input', { type: 'checkbox' });
+  const carryText = el('span', {});
+  const carryRow = el('label', { class: 'check' }, carry, carryText);
+  const run = el('button', { type: 'submit' }, 'Run');
+  const copy = el('button', { type: 'button', class: 'secondary' }, 'Copy as curl');
+  const message = el('p', { class: 'form-error', attrs: { role: 'alert' } });
+  const unavailable = el('p', { class: 'muted' }, 'Nothing can run this capability right now.');
+  let form = requestForm(capability(), project, connections);
+
+  const drawCarry = () => {
+    const from = last.get(select.value);
+    carryRow.hidden = from === undefined || capability()?.detail.continues !== true;
+    carryText.textContent = `Continue from ${from ?? ''}`;
+  };
+  const draw = () => {
+    form = requestForm(capability(), project, connections);
+    fields.replaceChildren(...form.nodes);
+    asJson.checked = false;
+    jsonField.hidden = true;
+    fields.hidden = false;
+    unavailable.hidden = capability()?.available !== false;
+    drawCarry();
+    carry.checked = !carryRow.hidden;
+  };
+  select.onchange = draw;
+  asJson.onchange = () => {
+    message.textContent = '';
+    if (asJson.checked) {
+      try {
+        json.value = JSON.stringify(form.read(), null, 2);
+      } catch (error) {
+        message.textContent = error instanceof Error ? error.message : '';
+        asJson.checked = false;
+        return;
+      }
+    }
+    jsonField.hidden = !asJson.checked;
+    fields.hidden = asJson.checked;
+    // Hidden fields must not block sending what the JSON says.
+    for (const area of fields.querySelectorAll('textarea')) area.disabled = asJson.checked;
+  };
+  draw();
+
+  /** What would be sent now, or undefined with the reason shown. */
+  const read = () => {
+    message.textContent = '';
+    try {
+      const request: unknown = asJson.checked ? JSON.parse(json.value) : form.read();
+      const previousRunId = !carryRow.hidden && carry.checked ? last.get(select.value) : undefined;
+      return {
+        body: { capability: select.value, request, ...(previousRunId ? { previousRunId } : {}) },
+        asked: asJson.checked ? json.value : form.asked() || JSON.stringify(request),
+      };
+    } catch (error) {
+      message.textContent = asJson.checked
+        ? 'The request is not valid JSON.'
+        : error instanceof Error
+          ? error.message
+          : 'The request is not valid.';
+      return undefined;
+    }
+  };
+  copy.onclick = () => {
+    const input = read();
+    if (input) void copyText(copy, fill(submitCommand(input.body), apiUrl));
+  };
+
+  const transcript = el('ol', { class: 'transcript', attrs: { 'aria-label': 'Runs' } });
+  const empty = el(
+    'p',
+    { class: 'muted' },
+    'The run appears here, step by step. If it asks for one of your tools, you answer it here by hand, as your program will later.',
+  );
+  const submit = async () => {
+    const input = read();
+    const chosen = capability();
+    if (!input || !chosen) return;
+    empty.remove();
+    const entry = el('li', {});
+    transcript.prepend(entry);
+    run.disabled = true;
+    // On a narrow screen the run is below the form; nothing moves when it is in sight.
+    entry.scrollIntoView({ block: 'nearest' });
+    try {
+      const done = await live(project, input.body, input.asked, entry);
+      if (done?.status === 'succeeded') {
+        last.set(chosen.id, done.id);
+        drawCarry();
+      }
+    } finally {
+      run.disabled = false;
+    }
+  };
+  const node = el(
+    'form',
+    { class: 'stack' },
+    state.capabilities.length > 1 ? field('Capability', select) : null,
+    unavailable,
+    fields,
+    jsonField,
+    carryRow,
+    message,
+    el('div', { class: 'row' }, run, copy),
+    el(
+      'div',
+      { class: 'row between' },
+      check(asJson, 'Edit as JSON'),
+      el(
+        'span',
+        { class: 'muted small keys' },
+        el('kbd', {}, /Mac|iP/.test(navigator.userAgent) ? 'Cmd' : 'Ctrl'),
+        ' + ',
+        el('kbd', {}, 'Enter'),
+        ' runs it',
+      ),
+    ),
+  );
+  node.onkeydown = (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      if (!run.disabled) node.requestSubmit();
+    }
+  };
+  node.onsubmit = (event) => {
+    event.preventDefault();
+    void guard(submit);
+  };
+  return el(
+    'div',
+    { class: 'playground' },
+    el('section', {}, el('h2', {}, 'Request'), node),
+    el('section', {}, el('h2', {}, 'Run'), empty, transcript),
+  );
+}
+
+/** Runs one request and keeps its entry current until it ends, through every answer given here. */
+async function live(
+  project: IProjectView,
+  body: { capability: string; request: unknown; previousRunId?: string },
+  asked: string,
+  entry: HTMLLIElement,
+) {
+  const id = `run-${crypto.randomUUID()}`;
+  state.asked.set(id, asked);
+  try {
+    let run = await client.putProjectRun(project.id, id, body);
+    for (;;) {
+      const waiting = run.status === 'requires_action';
+      let answered: (() => void) | undefined;
+      const answer = new Promise<void>((resolve) => (answered = resolve));
+      entry.replaceChildren(
+        timeline(run, {
+          asked,
+          answer: async (actionId, value) => {
+            run = await client.answerProjectRun(project.id, id, { actionId, answer: value });
+            answered?.();
+          },
+        }),
+        runFacts(run),
+        el(
+          'p',
+          { class: 'small' },
+          link(`#/projects/${project.id}/runs/${id}`, 'Open the run', 'text-link'),
+        ),
+      );
+      if (TERMINAL_RUN_STATUSES.includes(run.status)) return run;
+      if (waiting) {
+        entry.querySelector<HTMLElement>('form textarea, form select')?.focus();
+        await answer;
+        continue;
+      }
+      run = await client.getProjectRun(project.id, id, 20);
+    }
+  } catch (error) {
+    if (error instanceof PlatformApiError && error.code === 'unauthenticated') throw error;
+    entry.replaceChildren(refusal(asked, error));
+    return undefined;
+  }
+}

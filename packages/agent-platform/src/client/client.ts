@@ -143,9 +143,16 @@ export class PlatformClient {
   openSession(email: string, password: string): Promise<ISessionView> {
     return this.call(ROUTES.sessionOpen, {}, { email, password });
   }
-  /** Create an account and sign in as it. */
-  signUp(email: string, password: string): Promise<ISessionView> {
-    return this.call(ROUTES.accountCreate, {}, { email, password });
+  /**
+   * Create an account and sign in as it. Where mail proves the address (`recovery` in the session
+   * view), pass only the address: the password is chosen from the mailed link.
+   */
+  signUp(email: string, password?: string): Promise<ISessionView> {
+    return this.call(
+      ROUTES.accountCreate,
+      {},
+      password === undefined ? { email } : { email, password },
+    );
   }
   /** An operator creates an account for someone, even with sign-up closed; no session is opened. */
   createAccount(email: string, password: string): Promise<IAccountView> {
@@ -163,6 +170,30 @@ export class PlatformClient {
   }
   setAccountRole(accountId: string, role: TAccountRole): Promise<IAccountView> {
     return this.call(ROUTES.accountSetRole, { accountId }, { role });
+  }
+  /** Finish an account with the password chosen from a confirmation link, and sign in. */
+  confirmAccount(token: string, password: string): Promise<ISessionView> {
+    return this.call(ROUTES.accountConfirm, {}, { token, password });
+  }
+  /** Ask for a password reset link; the answer is the same whether or not the address has an account. */
+  recoverAccount(email: string): Promise<{ sent: true }> {
+    return this.call(ROUTES.accountRecover, {}, { email });
+  }
+  /** Choose a new password with a reset link, and sign in. */
+  resetPassword(token: string, password: string): Promise<ISessionView> {
+    return this.call(ROUTES.accountReset, {}, { token, password });
+  }
+  /** Delete the signed-in account and its projects; needs the password. */
+  deleteAccount(password: string): Promise<ISessionView> {
+    return this.call(ROUTES.accountDelete, {}, { password });
+  }
+  /** An operator deletes an account and its projects. */
+  removeAccount(accountId: string): Promise<{ removed: true }> {
+    return this.call(ROUTES.accountRemove, { accountId });
+  }
+  /** Delete a project with its keys, connections, webhook, runs and usage. */
+  deleteProject(projectId: string): Promise<{ removed: true }> {
+    return this.call(ROUTES.projectDelete, { projectId });
   }
   closeSession(): Promise<ISessionView> {
     return this.call(ROUTES.sessionClose);

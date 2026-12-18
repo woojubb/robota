@@ -15,9 +15,18 @@ export type IProject = IProjectView;
 
 /** An account as stored: the view plus its password hash and the version that ends its sessions. */
 export interface IAccount extends IAccountView {
-  password: { hash: string; salt: string; iterations: number };
-  /** Raised to end every session at once (a password change). */
+  /** Absent while the address is unconfirmed: the owner chooses it from the mailed link. */
+  password?: { hash: string; salt: string; iterations: number };
+  /**
+   * Raised to end every session at once (a password change), and every mailed link: a link names the
+   * version it was issued for, so using it or replacing the password kills it.
+   */
   sessionVersion: number;
+  /**
+   * Mails claimed for this address, so one cannot be used to flood an inbox. Private to the store: it
+   * appears in no view and no account state.
+   */
+  mailClaims?: { last: string; day: string; count: number };
 }
 
 export interface IApiKey {
@@ -162,6 +171,14 @@ export type TWebhookSummary = Omit<IWebhook, 'sealedSecret' | 'after'>;
 
 /** What a sealed webhook secret is bound to. */
 export const webhookBinding = (projectId: string): string => `webhook:${projectId}`;
+
+/**
+ * The day-usage key under which an owner's usage across all their projects is kept. Project ids never
+ * start with `account:`, so the rows cannot collide; they hold an opaque id and numbers, outlive the
+ * projects and the account, and appear in no usage view, listing or backup.
+ */
+export const accountUsageKey = (ownerId: string): string => `account:${ownerId}`;
+export const ACCOUNT_USAGE_PREFIX = 'account:';
 
 /** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {

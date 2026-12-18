@@ -53,6 +53,11 @@ export interface IDirectory {
     },
   ): Promise<TConnectionSummary>;
   deleteConnection(projectId: string, name: string): Promise<void>;
+  /**
+   * Delete the project with its keys, connections, webhook, runs and day usage, in one transaction. An
+   * executor still holding one of its runs finds it gone and stops. The event log stays.
+   */
+  removeProject(id: string): Promise<void>;
 }
 
 /** An account as the gateway needs it: the view and the version its sessions must carry. */
@@ -62,12 +67,44 @@ export interface IAccountState extends IAccountView {
 
 /** Accounts: sign-up, password sign-in and roles. Password hashes stay behind this interface. */
 export interface IAccounts {
-  /** Self-service: refused when the deployment closed sign-up. */
+  /** Self-service: active at once; refused when sign-up is closed or the address has an account. */
   signUp(email: string, password: string): Promise<IAccountState>;
-  /** An operator creates an account whether or not sign-up is open. */
+  /**
+   * Where mail proves the address, sign-up takes only the address: a free one gets an `unconfirmed`
+   * account without a password, one already unconfirmed only has its clock renewed, any other is left
+   * as it is. Nothing here tells which, and no password exists until the owner chooses it.
+   */
+  enroll(email: string): Promise<void>;
+  /** An operator creates an account whether or not sign-up is open; an unconfirmed one is taken over. */
   create(email: string, password: string): Promise<IAccountState>;
-  /** The account behind an email and password; a wrong pair is undefined, never which part was wrong. */
+  /** The active account behind an email and password; a wrong pair is undefined, never which part was wrong. */
   verify(email: string, password: string): Promise<IAccountState | undefined>;
+  /**
+   * Proves the address and sets the password the owner chose from the link: an unconfirmed account at
+   * exactly this version becomes active. A refused password leaves the link usable.
+   */
+  confirm(id: string, sessionVersion: number, password: string): Promise<IAccountState | undefined>;
+  /**
+   * Sets a new password for an active or unconfirmed account at exactly this version, ends every link
+   * and session, and makes it active, since the link proved the address. Otherwise undefined.
+   */
+  resetPassword(
+    id: string,
+    sessionVersion: number,
+    next: string,
+  ): Promise<IAccountState | undefined>;
+  /**
+   * The account when a mail may be sent to this address now, and the claim is recorded next to the
+   * data, in the same transaction; undefined for no account, a disabled one, or a throttled address.
+   */
+  claimMail(email: string): Promise<IAccountState | undefined>;
+  /**
+   * Delete the account and its projects with everything they hold. With `password` it must match (an
+   * account deleting itself); without it this is the operator's power. The last admin cannot go.
+   */
+  remove(id: string, password?: string): Promise<void>;
+  /** Remove accounts still unconfirmed that were created before `before`; how many. */
+  dropUnconfirmed(before: string): Promise<number>;
   get(id: string): Promise<IAccountState | undefined>;
   list(): Promise<IAccountView[]>;
   setRole(id: string, role: TAccountRole): Promise<IAccountView>;
@@ -159,6 +196,8 @@ export interface IRunRecovery {
     interrupted: number;
     expired: number;
     abandoned: number;
+    /** Finished runs deleted because they outlived the retention. */
+    dropped: number;
   }>;
 }
 

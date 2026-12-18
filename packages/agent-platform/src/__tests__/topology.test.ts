@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { IRunDispatcher } from '../application/ports.js';
+import type { IMailer, IRunDispatcher } from '../application/ports.js';
 import { PlatformApiError, PlatformClient } from '../client/client.js';
 import { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from '../contracts/internal.js';
 import { createExecutorHost } from '../hosts/executor.js';
 import { createDataHost, createGatewayHost } from '../hosts/split.js';
-import { TEST_KEYRING } from './helpers.js';
+import { CONSOLE_URL, SESSION_SECRET, TEST_KEYRING, capturingMailer, linkIn } from './helpers.js';
 import { sqliteStorage } from './storages.js';
 import {
   CONFIRMED_ADD,
@@ -35,7 +35,7 @@ describe('split deployment', () => {
     await Promise.all(pending.splice(0));
   });
 
-  function build() {
+  function build(mailer?: IMailer) {
     const storage = sqliteStorage();
     const posted: { status: number; body: string }[] = [];
     let receiverStatus = 500;
@@ -98,6 +98,9 @@ describe('split deployment', () => {
       ],
       connectionKinds: [demoConnectionKind],
       operatorTokens: [OPERATOR],
+      ...(mailer
+        ? { sessionSecret: SESSION_SECRET, accountMail: { mailer, publicUrl: CONSOLE_URL } }
+        : {}),
       defer: (work) => void pending.push(work),
     });
     const viaGateway = ((input: URL | RequestInfo, init?: RequestInit) =>
@@ -245,6 +248,66 @@ describe('split deployment', () => {
       expect(reply).not.toMatch(/"password"|"hash"|"salt"/);
     }
     expect((await call(EXECUTOR_DATA_TOKEN, 'accounts.get', { id: account.id })).status).toBe(403);
+  });
+
+  it('proves addresses, recovers passwords and deletes through the data host', async () => {
+    const { mailer, sent } = capturingMailer();
+    const { client, gateway, call, storage } = build(mailer);
+    const same = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' };
+    const ask = (path: string, body: unknown, method = 'POST', cookie = '') =>
+      gateway.fetch(
+        new Request(`http://gateway.test${path}`, {
+          method,
+          headers: { ...same, ...(cookie ? { cookie } : {}) },
+          body: JSON.stringify(body),
+        }),
+      );
+    const up = await ask('/v1/accounts', { email: 'ada@example.com' });
+    expect(up.status).toBe(202);
+    await Promise.all(pending.splice(0));
+    expect(sent).toHaveLength(1);
+    expect((await client.listAccounts())[0]?.status).toBe('unconfirmed');
+    // The private mail ledger is stored but never leaves the data host's rules.
+    const stored = await storage.transaction((tx) => tx.listAccounts());
+    expect(stored[0]?.mailClaims).toBeDefined();
+    expect(await (await call(GATEWAY_TOKEN, 'accounts.list')).text()).not.toMatch(/mailClaims/);
+    const confirmed = await ask('/v1/accounts/confirm', {
+      token: linkIn(sent[0]).token,
+      password: 'correct horse battery',
+    });
+    expect(confirmed.status).toBe(200);
+    const cookie = (confirmed.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    expect(
+      (
+        await ask('/v1/accounts/confirm', {
+          token: linkIn(sent[0]).token,
+          password: 'correct horse battery',
+        })
+      ).status,
+    ).toBe(400);
+    const project = (await (
+      await ask('/v1/projects', { name: 'mine' }, 'POST', cookie)
+    ).json()) as { id: string };
+    expect((await ask(`/v1/projects/${project.id}`, {}, 'DELETE', cookie)).status).toBe(200);
+    expect((await client.listProjects()).length).toBe(0);
+    expect(
+      (await ask('/v1/account', { password: 'wrong password' }, 'DELETE', cookie)).status,
+    ).toBe(403);
+    expect(
+      (await ask('/v1/account', { password: 'correct horse battery' }, 'DELETE', cookie)).status,
+    ).toBe(200);
+    expect(await client.listAccounts()).toEqual([]);
+    // Only a gateway may use these faces, and arguments are typed before any rule runs.
+    for (const op of ['accounts.claimMail', 'accounts.remove', 'directory.removeProject'])
+      expect((await call(EXECUTOR_DATA_TOKEN, op, { email: 'x', id: 'x' })).status).toBe(403);
+    const typed = await call(GATEWAY_TOKEN, 'accounts.confirm', {
+      id: 'a',
+      sessionVersion: 'one',
+      password: 'x',
+    });
+    expect(((await typed.json()) as { error: { code: string } }).error.code).toBe(
+      'invalid_request',
+    );
   });
 
   it('keeps domain errors recognizable across the command boundary', async () => {

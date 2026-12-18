@@ -1,0 +1,140 @@
+/**
+ * What a capability may say about itself in its `describe()` for a person to read: a `guide` and the
+ * `landing` page parts. The console renders whatever is well formed and knows no capability; anything
+ * malformed is left out rather than shown broken.
+ */
+import type { ICapabilityView, ILimits } from '../contracts/index.js';
+import { asWords, shellQuote } from './format.js';
+
+export const LANGUAGES = ['bash', 'javascript', 'python', 'json'] as const;
+export type TLanguage = (typeof LANGUAGES)[number];
+
+/** In `source`, `{{api}}` stands for the deployment's API address and `{{key}}` for a project key. */
+export interface ICode {
+  title?: string;
+  language: TLanguage;
+  source: string;
+}
+/** Text is plain; a blank line starts a paragraph and backticks mark code. */
+export interface IPassage {
+  title: string;
+  text: string;
+  code: ICode[];
+}
+export interface IGuide {
+  title: string;
+  intro: string;
+  steps: IPassage[];
+}
+export interface ILanding {
+  headline: string;
+  lead: string;
+  exchange: ICode[];
+  points: IPassage[];
+}
+
+type TFields = Record<string, unknown>;
+const isFields = (value: unknown): value is TFields =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const list = (value: unknown): TFields[] => (Array.isArray(value) ? value.filter(isFields) : []);
+const hasText = <K extends string>(
+  value: TFields,
+  ...keys: K[]
+): value is TFields & Record<K, string> => keys.every((key) => typeof value[key] === 'string');
+
+const codeOf = (value: unknown): ICode[] =>
+  list(value).flatMap((code) =>
+    hasText(code, 'source', 'language') && (LANGUAGES as readonly string[]).includes(code.language)
+      ? [
+          {
+            language: code.language as TLanguage,
+            source: code.source,
+            ...(typeof code.title === 'string' ? { title: code.title } : {}),
+          },
+        ]
+      : [],
+  );
+const passagesOf = (value: unknown): IPassage[] =>
+  list(value).flatMap((entry) =>
+    hasText(entry, 'title', 'text')
+      ? [{ title: entry.title, text: entry.text, code: codeOf(entry.code) }]
+      : [],
+  );
+
+export function guideOf(capability: ICapabilityView): IGuide | undefined {
+  const guide = capability.detail.guide;
+  if (!isFields(guide) || !hasText(guide, 'title', 'intro')) return undefined;
+  return {
+    title: guide.title,
+    intro: guide.intro,
+    steps: passagesOf(guide.steps),
+  };
+}
+
+export function landingOf(capability: ICapabilityView): ILanding | undefined {
+  const landing = capability.detail.landing;
+  if (!isFields(landing) || !hasText(landing, 'headline', 'lead')) return undefined;
+  return {
+    headline: landing.headline,
+    lead: landing.lead,
+    exchange: codeOf(landing.exchange),
+    points: passagesOf(landing.points),
+  };
+}
+
+export const modelsOf = (capability: ICapabilityView | undefined): string[] => {
+  const models = capability?.detail.models;
+  return Array.isArray(models)
+    ? models.filter((model): model is string => typeof model === 'string')
+    : [];
+};
+
+/** The capability's numeric bounds, such as `maxInputChars`, as words and numbers. */
+export const boundsOf = (capability: ICapabilityView): [string, number][] =>
+  Object.entries(capability.detail).flatMap(([key, value]) =>
+    /^max[A-Z]/.test(key) && typeof value === 'number' ? [[asWords(key), value]] : [],
+  );
+
+/** The limits a member's project gets, where a view this deployment sent states them. */
+export function memberLimitsOf(...views: unknown[]): ILimits | undefined {
+  for (const view of views) {
+    const limits = isFields(view) ? view.memberLimits : undefined;
+    if (
+      isFields(limits) &&
+      typeof limits.maxConcurrentRuns === 'number' &&
+      typeof limits.dailyUnitLimit === 'number'
+    )
+      return limits as unknown as ILimits;
+  }
+  return undefined;
+}
+
+export const KEY_PLACEHOLDER = '$ROBOTA_API_KEY';
+
+export const fill = (source: string, api: string, key: string = KEY_PLACEHOLDER): string =>
+  source.replaceAll('{{api}}', () => api).replaceAll('{{key}}', () => key);
+
+/** The command that submits a request, for a shell: what the playground sends, or an example. */
+export const submitCommand = (body: {
+  capability: string;
+  request: unknown;
+  previousRunId?: string;
+}): string =>
+  `curl -X PUT "{{api}}/v1/runs/run-$(date +%s)" \\
+  -H "Authorization: Bearer {{key}}" \\
+  -H "Content-Type: application/json" \\
+  -d ${shellQuote(JSON.stringify(body, null, 2))}`;
+
+/** The first command a newcomer runs: the capability's own when its guide has one, else its example. */
+export function firstCommand(capability: ICapabilityView): string {
+  const own = guideOf(capability)
+    ?.steps.flatMap((step) => step.code)
+    .find((code) => code.language === 'bash');
+  return (
+    own?.source ??
+    submitCommand({ capability: capability.id, request: capability.detail.example ?? {} })
+  );
+}
+
+/** A name for a capability that is safe in an address and an element id. */
+export const slugOf = (id: string): string => id.toLowerCase().replace(/[^a-z0-9]+/g, '-');

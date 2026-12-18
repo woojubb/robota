@@ -37,6 +37,8 @@ export interface IDataHostOptions {
   webhookFetch?: typeof fetch;
   accounts?: IAccountsOptions;
   admission?: IAdmissionPolicy;
+  /** Finished runs older than this many days are deleted by the recovery sweep; absent keeps them. */
+  runRetentionDays?: number;
   clock?: TClock;
   report?: TReportError;
 }
@@ -56,8 +58,12 @@ export function createDataHost(options: IDataHostOptions): {
   const directory = new Directory(options.storage, options.clock, {
     ...options.directory,
     ...(secretBox ? { secretBox } : {}),
+    onProjectRemoved: (projectId) => ledger.projectRemoved(projectId),
   });
-  const accounts = new Accounts(options.storage, options.clock, options.accounts);
+  const accounts = new Accounts(options.storage, options.clock, {
+    ...options.accounts,
+    onProjectRemoved: (projectId) => ledger.projectRemoved(projectId),
+  });
   const webhooks = new Webhooks(options.storage, {
     ...(secretBox ? { secretBox } : {}),
     ...(options.webhookFetch ? { send: options.webhookFetch } : {}),
@@ -67,6 +73,9 @@ export function createDataHost(options: IDataHostOptions): {
   const ledger = new Ledger(options.storage, {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.admission ? { admission: options.admission } : {}),
+    ...(options.runRetentionDays !== undefined
+      ? { runRetentionDays: options.runRetentionDays }
+      : {}),
     ...(secretBox ? { secretBox } : {}),
     onEvents: (projectId) => webhooks.notify(projectId),
   });

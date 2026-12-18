@@ -1,3 +1,5 @@
+import { AccountMail } from '../../application/account-mail.js';
+import { isWellFormedEmail } from '../../application/accounts.js';
 import { createRouteAuthorizer, isAdmin, readCookie } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
 import type { IConnectionKind, ISignInOutcome } from '../../domain/capability.js';
@@ -7,7 +9,9 @@ import type { IAccountState } from '../../application/services.js';
 import type {
   IAuthenticator,
   IAuthorizer,
+  IMailer,
   ISessions,
+  TDefer,
   TPrincipal,
   TReportError,
 } from '../../application/ports.js';
@@ -40,6 +44,10 @@ import {
   parseChangePassword,
   parseCreateProject,
   parseCredentials,
+  parseDeleteAccount,
+  parseEnroll,
+  parseRecover,
+  parseTokenPassword,
   parseSetRole,
   parseIssueKey,
   parseBackup,
@@ -95,8 +103,16 @@ export interface IGatewayDeps {
    * without it no connection signs in through the browser.
    */
   signInSecret?: string;
-  /** The name a connection sign-in shows the service, in this platform's client metadata. */
+  /** The name a connection sign-in shows the service, in this platform's client metadata and in mail. */
   clientName?: string;
+  /**
+   * Mail that proves an address and recovers a password. `publicUrl` is the console's configured
+   * address, where every mailed link points; `signInSecret` signs the links. Without it accounts are
+   * active at once and no recovery is offered.
+   */
+  accountMail?: { mailer: IMailer; publicUrl: string };
+  /** Keeps a mail being sent alive past the response, where the runtime needs to be told. */
+  defer?: TDefer;
   /** Run traffic triggers a rate-limited recovery sweep, for deployments without a timer. */
   sweeper?: ISweeper;
   /** Resolves when the data behind the gateway answers; without it readiness equals liveness. */
@@ -132,12 +148,23 @@ function newSignInState(): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 const PAGE = 25;
+const LINK_REFUSAL = 'This link is no longer valid; request a new one';
 
 /** The public HTTP surface: it parses, authorizes and renders; every rule lives in the services it calls. */
 export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Response> {
   const authorizer = deps.authorizer ?? createRouteAuthorizer(deps.directory);
   const basePath = (deps.basePath ?? '').replace(/\/$/, '');
   const maxBodyBytes = deps.maxBodyBytes ?? MAX_BODY_BYTES;
+  const mail = deps.accountMail
+    ? new AccountMail({
+        mailer: deps.accountMail.mailer,
+        publicUrl: deps.accountMail.publicUrl,
+        secret: deps.signInSecret ?? '',
+        title: deps.clientName ?? 'Platform',
+        ...(deps.defer ? { defer: deps.defer } : {}),
+        ...(deps.report ? { report: deps.report } : {}),
+      })
+    : undefined;
   const body = (ctx: IContext) => readJson(ctx.req, maxBodyBytes);
   const id = (ctx: IContext, name: string): string => {
     const value = ctx.params[name] ?? '';
@@ -270,6 +297,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     ...(principal.kind === 'account' ? { account: principal.account } : {}),
     signIn: signInOffered(),
     signUp: signInOffered() && (await deps.accounts?.signUpOpen()) === true,
+    recovery: signInOffered() && mail !== undefined,
   });
   const signedInAs = async (ctx: IContext, account: IAccountState, status: number) => {
     const sessions = deps.sessions;
@@ -303,6 +331,21 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     return ctx.principal.account;
   };
 
+  /** Mail to an address when the data host's throttle allows one now; what to send depends on the account. */
+  const sendTo = async (
+    email: string,
+    compose: (account: IAccountState) => Promise<void> | undefined,
+  ): Promise<void> => {
+    if (!mail) return;
+    const claimed = await accounts().claimMail(email);
+    if (claimed) await compose(claimed);
+  };
+  const linkRefusal = () => new DomainError('invalid_request', LINK_REFUSAL);
+  const requireMail = (what: string): AccountMail => {
+    if (!mail) throw new DomainError('not_found', `${what} is not offered here`);
+    return mail;
+  };
+
   const management: Record<keyof typeof MANAGEMENT_ROUTES, THandler> = {
     sessionGet: async (ctx) => json(200, await sessionView(ctx.principal)),
     sessionOpen: async (ctx) => {
@@ -318,12 +361,84 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       return deps.sessions ? withCookie(signedOut, sessionCookie(ctx, '', 0)) : signedOut;
     },
     accountCreate: async (ctx) => {
-      const { email, password } = parseCredentials(await body(ctx));
+      const raw = await body(ctx);
       // An operator creates an account for someone else, even with sign-up closed, and stays itself.
-      if (isAdmin(ctx.principal))
+      if (isAdmin(ctx.principal)) {
+        const { email, password } = parseCredentials(raw);
         return json(201, accountView(await accounts().create(email, password)));
+      }
       fromThisOrigin(ctx);
-      return signedInAs(ctx, await signInAccounts().signUp(email, password), 201);
+      if (!mail) {
+        const { email, password } = parseCredentials(raw);
+        return signedInAs(ctx, await signInAccounts().signUp(email, password), 201);
+      }
+      // Nobody can prepare an account for another's address: the password is chosen from the mailed
+      // link. The answer is the same whether or not the address had an account; the mail tells the owner.
+      if (typeof raw === 'object' && raw !== null && 'password' in raw)
+        throw new DomainError('invalid_request', 'Choose your password from the link we send');
+      const { email } = parseEnroll(raw);
+      await signInAccounts().enroll(email);
+      await sendTo(email, (account) =>
+        account.status === 'unconfirmed'
+          ? mail.confirmation(account)
+          : mail.alreadyRegistered(account),
+      );
+      return json(202, { ...(await sessionView({ kind: 'anonymous' })), confirmationSent: true });
+    },
+    accountConfirm: async (ctx) => {
+      const confirmer = requireMail('Confirming an address');
+      fromThisOrigin(ctx);
+      const { token, password } = parseTokenPassword(await body(ctx));
+      const opened = await confirmer.open('confirm', token);
+      const confirmed =
+        opened &&
+        (await signInAccounts().confirm(opened.accountId, opened.sessionVersion, password));
+      if (!confirmed) throw linkRefusal();
+      return signedInAs(ctx, confirmed, 200);
+    },
+    accountRecover: async (ctx) => {
+      const recovery = requireMail('Password recovery');
+      fromThisOrigin(ctx);
+      const { email } = parseRecover(await body(ctx));
+      if (!isWellFormedEmail(email))
+        throw new DomainError('invalid_request', 'Enter a valid email address');
+      signInAccounts();
+      await sendTo(email, (account) => recovery.reset(account));
+      return json(202, { sent: true });
+    },
+    accountReset: async (ctx) => {
+      const recovery = requireMail('Password recovery');
+      fromThisOrigin(ctx);
+      const { token, password } = parseTokenPassword(await body(ctx));
+      const opened = await recovery.open('reset', token);
+      const reset =
+        opened &&
+        (await signInAccounts().resetPassword(opened.accountId, opened.sessionVersion, password));
+      if (!reset) throw linkRefusal();
+      return signedInAs(ctx, reset, 200);
+    },
+    accountDelete: async (ctx) => {
+      const { password } = parseDeleteAccount(await body(ctx));
+      await signInAccounts().remove(signedInAccount(ctx).id, password);
+      return withCookie(
+        json(200, await sessionView({ kind: 'anonymous' })),
+        sessionCookie(ctx, '', 0),
+      );
+    },
+    accountRemove: async (ctx) => {
+      const target = id(ctx, 'accountId');
+      // A session cannot delete its own account without the password; that is the account route's job.
+      if (ctx.principal.kind === 'account' && ctx.principal.account.id === target)
+        throw new DomainError(
+          'invalid_request',
+          'Delete your own account from your account settings',
+        );
+      await accounts().remove(target);
+      return json(200, { removed: true });
+    },
+    projectDelete: async (ctx) => {
+      await deps.directory.removeProject(id(ctx, 'projectId'));
+      return json(200, { removed: true });
     },
     accountGet: (ctx) => json(200, signedInAccount(ctx)),
     accountPassword: async (ctx) => {

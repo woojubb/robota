@@ -23,6 +23,7 @@ Robota capabilities for `@robota-sdk/agent-platform`. It is the only hosting uni
 
 - Each capability description includes a valid example request, so a generic console can offer it.
 - The fixture executors answer deterministically without a provider, for tests and trials only.
+- The programs and commands in a capability's guide run as they stand against a server; tests execute them.
 
 ## Non-goals
 

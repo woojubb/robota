@@ -4,10 +4,17 @@
  */
 import { PlatformApiError } from '../../client/client.js';
 import type { IProjectView, IWebhookView } from '../../contracts/index.js';
-import { copyable, el, field, formatDate } from '../dom.js';
-import { client, guard, navigate, say, state } from '../state.js';
+import { check, confirmButton, el, facts, field, instant, link } from '../dom.js';
+import { client, navigate, guard, say, state } from '../state.js';
+import { secretLine } from './keys.js';
 
-const EVENT_TYPES = ['run.waiting', 'run.finished', 'run.answered', 'run.started', 'run.admitted'];
+const EVENTS = {
+  'run.finished': 'a run ended, well or not',
+  'run.waiting': 'a run asks for your answer',
+  'run.admitted': 'a run was accepted',
+  'run.started': 'a run, or its next part, began to work',
+  'run.answered': 'an answer arrived and the run is queued again',
+};
 
 export async function webhook(project: IProjectView): Promise<HTMLElement> {
   let current: IWebhookView | undefined;
@@ -18,7 +25,7 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
     if (error.code !== 'not_found')
       return el(
         'div',
-        { class: 'empty card' },
+        {},
         el('h2', {}, 'No webhooks here'),
         el('p', { class: 'muted' }, error.message),
       );
@@ -34,34 +41,27 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
     value: current?.url ?? '',
   });
   const chosen = new Set(current?.events ?? ['run.waiting', 'run.finished']);
-  const boxes = EVENT_TYPES.map((type) =>
-    el(
-      'label',
-      { class: 'check' },
-      el('input', { type: 'checkbox', name: 'events', value: type, checked: chosen.has(type) }),
-      ` ${type}`,
-    ),
-  );
+  const boxes = Object.entries(EVENTS).map(([type, meaning]) => ({
+    type,
+    meaning,
+    input: el('input', { type: 'checkbox', checked: chosen.has(type) }),
+  }));
   const save = el('button', { type: 'submit' }, current ? 'Save webhook' : 'Add webhook');
   const form = el(
     'form',
-    { class: 'card stack' },
-    el('h2', {}, current ? 'Webhook' : 'Add a webhook'),
+    { class: 'stack medium' },
+    field('Address', url, 'An https address on your server.'),
     el(
-      'p',
-      { class: 'muted' },
-      'Run events are posted here as JSON, signed in the robota-signature header with the secret below. They arrive at least once and in order; keep the last seq you handled.',
+      'fieldset',
+      {},
+      el('legend', {}, 'Tell me when'),
+      ...boxes.map(({ input, type, meaning }) => check(input, `${meaning} (${type})`)),
     ),
-    field('URL', url),
-    el('fieldset', { class: 'connections-pick' }, el('legend', {}, 'Events'), ...boxes),
-    el('div', { class: 'row' }, save),
+    el('div', {}, save),
   );
   const submit = (rotateSecret: boolean) =>
     guard(async () => {
-      const events = boxes
-        .map((box) => box.querySelector('input')!)
-        .filter((input) => input.checked)
-        .map((input) => input.value);
+      const events = boxes.filter(({ input }) => input.checked).map(({ type }) => type);
       if (events.length === 0) {
         say('Choose at least one event', true);
         return;
@@ -78,51 +78,73 @@ export async function webhook(project: IProjectView): Promise<HTMLElement> {
     event.preventDefault();
     void submit(false);
   };
-  const parts: HTMLElement[] = [];
-  if (issued)
-    parts.push(
-      el(
-        'div',
-        { class: 'card stack' },
-        el('h2', {}, 'Signing secret'),
-        el('p', { class: 'muted' }, 'Copy it now: it is not shown again.'),
-        copyable(issued),
-      ),
-    );
-  parts.push(form);
-  if (current) {
-    const rotate = el('button', { type: 'button', class: 'secondary' }, 'Issue a new secret');
-    rotate.onclick = () => void submit(true);
-    const remove = el('button', { type: 'button', class: 'danger' }, 'Delete webhook');
-    remove.onclick = () =>
-      void guard(async () => {
-        await client.deleteWebhook(project.id);
-        navigate(page, 'Webhook deleted');
-      });
-    parts.push(
-      el(
-        'div',
-        { class: 'card stack' },
-        el('h2', {}, 'Deliveries'),
-        el(
-          'dl',
-          { class: 'facts' },
-          el('dt', {}, 'Last delivered'),
-          el('dd', {}, current.lastDeliveredAt ? formatDate(current.lastDeliveredAt) : 'Not yet'),
-          el('dt', {}, 'Status'),
+  return el(
+    'div',
+    {},
+    issued
+      ? el(
+          'section',
+          { class: 'notice' },
+          el('h2', {}, 'Signing secret'),
           el(
-            'dd',
+            'p',
             {},
-            current.failures === 0
-              ? 'Healthy'
-              : `${current.failures} failed in a row (${current.lastError ?? 'error'}); next try ${
-                  current.nextAttemptAt ? formatDate(current.nextAttemptAt) : 'soon'
-                }`,
+            'Your server checks each request with it. Copy it now. It is not shown again.',
           ),
-        ),
-        el('div', { class: 'row' }, rotate, remove),
-      ),
-    );
-  }
-  return el('div', { class: 'stack' }, ...parts);
+          secretLine(issued),
+          el('p', {}, link('#/docs/webhooks', 'How to check a signature', 'text-link')),
+        )
+      : null,
+    el(
+      'p',
+      { class: 'intro' },
+      'The platform posts run events to your server, signed, at least once and in order, so you do not have to ask.',
+    ),
+    form,
+    current ? deliveries(current) : null,
+    current
+      ? el(
+          'div',
+          { class: 'row' },
+          confirmButton(
+            'Issue a new secret',
+            'Replace the old one now',
+            () => void submit(true),
+            'secondary',
+          ),
+          confirmButton(
+            'Delete webhook',
+            'Delete for good',
+            () =>
+              void guard(async () => {
+                await client.deleteWebhook(project.id);
+                navigate(page, 'Webhook deleted');
+              }),
+            'danger',
+          ),
+        )
+      : null,
+  );
 }
+
+const deliveries = (webhook: IWebhookView): HTMLElement =>
+  el(
+    'section',
+    {},
+    el('h2', {}, 'Deliveries'),
+    facts([
+      ['Last delivered', webhook.lastDeliveredAt ? instant(webhook.lastDeliveredAt) : 'Not yet'],
+      ...(webhook.failures === 0
+        ? [['Status', 'No failures'] as [string, string]]
+        : [
+            ['Status', `${webhook.failures} failed in a row: ${webhook.lastError ?? 'error'}`] as [
+              string,
+              string,
+            ],
+            ['Next try', webhook.nextAttemptAt ? instant(webhook.nextAttemptAt) : 'Soon'] as [
+              string,
+              Node | string,
+            ],
+          ]),
+    ]),
+  );

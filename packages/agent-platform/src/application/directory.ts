@@ -24,6 +24,7 @@ export class Directory implements IDirectory {
   private readonly maxConnectionsPerProject: number;
   private readonly newProjectId: () => string;
   private readonly secretBox: ISecretBox | undefined;
+  private readonly onProjectRemoved: ((projectId: string) => void) | undefined;
 
   constructor(
     private readonly storage: ITransactional<IDirectoryRecords>,
@@ -37,6 +38,7 @@ export class Directory implements IDirectory {
     this.maxConnectionsPerProject = options.maxConnectionsPerProject ?? 20;
     this.newProjectId = options.newProjectId ?? newProjectId;
     this.secretBox = options.secretBox;
+    this.onProjectRemoved = options.onProjectRemoved;
   }
 
   async createProject(
@@ -263,6 +265,14 @@ export class Directory implements IDirectory {
       await tx.putConnection(connection);
       return summarizeConnection(connection);
     });
+  }
+
+  async removeProject(id: string): Promise<void> {
+    await this.storage.transaction(async (tx) => {
+      requireProject(await tx.getProject(id));
+      await tx.deleteProject(id);
+    });
+    this.onProjectRemoved?.(id);
   }
 
   deleteConnection(projectId: string, name: string): Promise<void> {
