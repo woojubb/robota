@@ -5,7 +5,6 @@ import {
   closeSync,
   constants,
   fsyncSync,
-  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -13,7 +12,6 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  rmdirSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -25,8 +23,6 @@ import {
   removeDirectoryGuard,
   tryDirectoryLock,
 } from '../base/host/node/directory-lock.js';
-
-export class CaseActionMigrationError extends ConnectorRefusedError {}
 
 export interface ICaseActionSnapshot {
   readonly revision: string;
@@ -41,8 +37,6 @@ export interface ICaseActionScope {
   tryExclusive<T>(
     work: () => Promise<T>,
   ): Promise<{ readonly acquired: false } | { readonly acquired: true; readonly value: T }>;
-  /** Serialize an owner block while case settings remain closed for offline migration. */
-  exclusiveBlock<T>(work: () => Promise<T>): Promise<T>;
   /** Serialize a connection check and its completion for one connector without blocking others. */
   exclusiveConnector<T>(connectorId: string, work: () => Promise<T>): Promise<T>;
   /** Hold `exclusive` while using this result to authorize an action. */
@@ -100,7 +94,6 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
   // Atomic directory creation works across the host and a Linux VM sharing this volume.
   const canonical = realpathSync(directory);
   const lockPath = join(dirname(canonical), `.${basename(canonical)}-connector-settings.lock`);
-  const legacyPath = join(dirname(canonical), `.${basename(canonical)}-connector-settings.sqlite`);
   const recoveryDirectory = join(dirname(canonical), `.${basename(canonical)}-recovery`);
   const transitionDirectory = join(dirname(canonical), `.${basename(canonical)}-transitions`);
   const fallbackTransitions = join(canonical, '.connection-transitions');
@@ -123,59 +116,11 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       closeSync(fd);
     }
   };
-  const guardText = 'case-action-directory-lock-v1\n';
-  const migrationMessage =
-    'Connector settings need offline migration. Stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide.';
-  const legacyGuardExists = (): boolean => {
-    try {
-      if (!lstatSync(legacyPath).isDirectory()) {
-        throw new CaseActionMigrationError(migrationMessage);
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
-      if (error instanceof ConnectorRefusedError) throw error;
-      throw new ConnectorRefusedError('The previous settings lock cannot be checked');
-    }
-    try {
-      if (readFileSync(join(legacyPath, 'format'), 'utf8') !== guardText) throw new Error();
-    } catch {
-      throw new CaseActionMigrationError(migrationMessage);
-    }
-    return true;
-  };
-  const ensureLegacyGuard = (): void => {
-    if (legacyGuardExists()) return;
-    const candidate = `${legacyPath}.${randomUUID()}.candidate`;
-    try {
-      mkdirSync(candidate, { mode: 0o700 });
-      writeFileSync(join(candidate, 'format'), guardText, { mode: 0o600, flag: 'wx' });
-      // An old SQLite file cannot be replaced by a directory. The non-empty directory then
-      // prevents older agents from opening their incompatible lock path.
-      renameSync(candidate, legacyPath);
-    } catch {
-      if (!legacyGuardExists()) {
-        throw new ConnectorRefusedError('The previous settings lock cannot be secured');
-      }
-    } finally {
-      try {
-        rmSync(join(candidate, 'format'), { force: true });
-        rmdirSync(candidate);
-      } catch {
-        // Preserve an unexpected candidate; it does not grant authority.
-      }
-    }
-  };
   const pathOf = (connectorId: string): string => {
     if (!CONNECTOR_ID.test(connectorId)) throw new ConnectorRefusedError('Invalid connector id');
     return join(directory, connectorId);
   };
-  const lock = async <T>(
-    path: string,
-    attempts: number,
-    work: () => Promise<T>,
-    requireMigration = true,
-  ): Promise<T> => {
-    if (requireMigration) ensureLegacyGuard();
+  const lock = async <T>(path: string, attempts: number, work: () => Promise<T>): Promise<T> => {
     let held: { release(): void } | undefined;
     for (let attempt = 0; attempt <= attempts; attempt += 1) {
       held = tryDirectoryLock(path);
@@ -321,10 +266,7 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       throw new ConnectorRefusedError('Connector transition settings cannot be read');
     }
   };
-  const transitioning = (connectorId: string): boolean => {
-    ensureLegacyGuard();
-    return transitionPaths(connectorId).length > 0;
-  };
+  const transitioning = (connectorId: string): boolean => transitionPaths(connectorId).length > 0;
   const authorized = (connectorId: string, duringDisconnect = false): IScopeState => {
     if (!duringDisconnect && transitioning(connectorId)) {
       throw new ConnectorRefusedError('The connector is disconnecting');
@@ -505,7 +447,6 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
       let prefix = join(transitionDirectory, `${connectorId}.${token}`);
       let marker = `${prefix}.active`;
       try {
-        ensureLegacyGuard();
         createMarker(transitionDirectory, marker);
       } catch {
         prefix = join(fallbackTransitions, `${connectorId}.${token}`);
@@ -633,7 +574,6 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
   return {
     exclusive: (work) => lock(lockPath, 100, work),
     tryExclusive: async (work) => {
-      ensureLegacyGuard();
       const held = tryDirectoryLock(lockPath);
       if (held === undefined) return { acquired: false };
       try {
@@ -642,7 +582,6 @@ export function createCaseActionScope(directory: string): ICaseActionScope {
         held.release();
       }
     },
-    exclusiveBlock: (work) => lock(lockPath, 100, work, false),
     exclusiveConnector: (connectorId, work) => {
       pathOf(connectorId);
       return lock(

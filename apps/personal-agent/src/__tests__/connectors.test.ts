@@ -984,33 +984,6 @@ describe('using a connected service', () => {
     );
   });
 
-  it('explains legacy migration and still lets the owner block a tool', async () => {
-    const w = await connected();
-    const legacy = join(w.harness.stateDir, '.case-action-scope-connector-settings.sqlite');
-    const scope = join(w.harness.stateDir, 'case-action-scope', w.id, 'scope.json');
-    const originalScope = readFileSync(scope, 'utf8');
-    rmSync(legacy, { recursive: true });
-    writeFileSync(legacy, 'legacy lock');
-
-    const fence = await w.call('POST', ['connectors', 'case-actions', 'fence'], {});
-    expect(fence.status).toBe(400);
-    expect(JSON.stringify(fence.body)).toContain('Stop every agent');
-    const blocked = await w.call('POST', ['connectors', w.id, 'tools', 'create_note'], {
-      decision: 'blocked',
-    });
-    expect(blocked.status).toBe(200);
-    expect(blocked.body.connector.caseActionScopeError).toBe(true);
-    expect(
-      blocked.body.connector.tools.find((tool: { name: string }) => tool.name === 'create_note')
-        .access,
-    ).toBe('blocked');
-    expect(readFileSync(scope, 'utf8')).toBe(originalScope);
-    expect(
-      (await w.call('POST', ['connectors', w.id, 'tools', 'create_note'], { decision: 'write' }))
-        .status,
-    ).toBe(400);
-  });
-
   it('lists and revokes saved case grants without waiting for connector discovery', async () => {
     const w = await connected();
     const path = ['connectors', w.id, 'case-actions'];
@@ -1115,19 +1088,26 @@ describe('using a connected service', () => {
 
   it('lets the owner allow only named writable tools for case requests', async () => {
     const w = await connected();
-    const path = (tool: string) => ['connectors', w.id, 'case-actions', tool];
+    const path = ['connectors', w.id, 'case-actions'];
     const initialRevision = await scopeRevision(w);
     expect((await w.call('GET', ['connectors', w.id])).body.connector.caseActionTools).toEqual([]);
     expect(
-      (await w.call('POST', path('search_notes'), { allowed: true, revision: initialRevision }))
-        .status,
+      (
+        await w.call('POST', path, {
+          tool: 'search_notes',
+          allowed: true,
+          revision: initialRevision,
+        })
+      ).status,
     ).toBe(400);
     expect(
-      (await w.call('POST', path('missing'), { allowed: true, revision: initialRevision })).status,
+      (await w.call('POST', path, { tool: 'missing', allowed: true, revision: initialRevision }))
+        .status,
     ).toBe(400);
-    expect((await w.call('POST', path('create_note'), { allowed: true })).status).toBe(400);
-    expect((await w.call('POST', path('create_note'), { allowed: 'yes' })).status).toBe(400);
-    const enabled = await w.call('POST', path('create_note'), {
+    expect((await w.call('POST', path, { tool: 'create_note', allowed: true })).status).toBe(400);
+    expect((await w.call('POST', path, { tool: 'create_note', allowed: 'yes' })).status).toBe(400);
+    const enabled = await w.call('POST', path, {
+      tool: 'create_note',
       allowed: true,
       revision: initialRevision,
     });
@@ -1142,7 +1122,8 @@ describe('using a connected service', () => {
     expect(blocked.body.connector.caseActionTools).toEqual([]);
     expect(
       (
-        await w.call('POST', path('create_note'), {
+        await w.call('POST', path, {
+          tool: 'create_note',
           allowed: true,
           revision: blocked.body.connector.caseActionRevision,
         })
@@ -1150,7 +1131,8 @@ describe('using a connected service', () => {
     ).toBe(400);
     await w.call('POST', ['connectors', w.id, 'tools', 'create_note'], { decision: null });
     expect((await w.call('GET', ['connectors', w.id])).body.connector.caseActionTools).toEqual([]);
-    const disabled = await w.call('POST', path('create_note'), {
+    const disabled = await w.call('POST', path, {
+      tool: 'create_note',
       allowed: false,
       revision: await scopeRevision(w),
     });
@@ -1158,7 +1140,8 @@ describe('using a connected service', () => {
     expect(disabled.body.connector.caseActionTools).toEqual([]);
     expect(
       (
-        await w.call('POST', path('create_note'), {
+        await w.call('POST', path, {
+          tool: 'create_note',
           allowed: true,
           revision: disabled.body.connector.caseActionRevision,
         })
@@ -1168,7 +1151,7 @@ describe('using a connected service', () => {
     expect(existsSync(storedScope)).toBe(true);
     expect((await w.call('POST', ['connectors', w.id, 'remove'], {})).status).toBe(200);
     expect(existsSync(storedScope)).toBe(false);
-    expect((await w.call('POST', path('create_note'), { allowed: true })).status).toBe(404);
+    expect((await w.call('POST', path, { tool: 'create_note', allowed: true })).status).toBe(404);
     expect(existsSync(storedScope)).toBe(false);
   });
 
@@ -1176,7 +1159,8 @@ describe('using a connected service', () => {
     const w = await connected();
     const revision = await scopeRevision(w);
     const [allowed, blocked] = await Promise.all([
-      w.call('POST', ['connectors', w.id, 'case-actions', 'create_note'], {
+      w.call('POST', ['connectors', w.id, 'case-actions'], {
+        tool: 'create_note',
         allowed: true,
         revision,
       }),
@@ -1246,7 +1230,7 @@ describe('using a connected service', () => {
           });
         block =
           intervention === 'disable'
-            ? call('case-actions', 'create_note', { allowed: false, revision })
+            ? call('case-actions', undefined, { tool: 'create_note', allowed: false, revision })
             : intervention === 'reset'
               ? call('case-actions', undefined, { reset: true, revision })
               : call('tools', 'create_note', { decision: 'blocked' });
@@ -1292,7 +1276,8 @@ describe('using a connected service', () => {
       }
       return view;
     });
-    const allow = w.call('POST', ['connectors', w.id, 'case-actions', 'create_note'], {
+    const allow = w.call('POST', ['connectors', w.id, 'case-actions'], {
+      tool: 'create_note',
       allowed: true,
       revision,
     });
@@ -1454,10 +1439,10 @@ describe('using a connected service', () => {
     });
     const allow = second({
       method: 'POST',
-      path: `/connectors/${w.id}/case-actions/create_note`,
-      segments: ['connectors', w.id, 'case-actions', 'create_note'],
+      path: `/connectors/${w.id}/case-actions`,
+      segments: ['connectors', w.id, 'case-actions'],
       query: new URLSearchParams(),
-      body: { allowed: true, revision },
+      body: { tool: 'create_note', allowed: true, revision },
     });
     const rejected = expect(allow).rejects.toThrow(/changed/u);
     try {
@@ -1552,7 +1537,8 @@ describe('using a connected service', () => {
       const revision = await scopeRevision(w);
       expect(
         (
-          await w.call('POST', ['connectors', w.id, 'case-actions', 'create_note'], {
+          await w.call('POST', ['connectors', w.id, 'case-actions'], {
+            tool: 'create_note',
             allowed: true,
             revision,
           })
@@ -1584,7 +1570,8 @@ describe('using a connected service', () => {
     const revision = await scopeRevision(w);
     expect(
       (
-        await w.call('POST', ['connectors', w.id, 'case-actions', 'create_note'], {
+        await w.call('POST', ['connectors', w.id, 'case-actions'], {
+          tool: 'create_note',
           allowed: true,
           revision,
         })
@@ -1612,7 +1599,8 @@ describe('using a connected service', () => {
       const revision = await scopeRevision(w);
       expect(
         (
-          await w.call('POST', ['connectors', w.id, 'case-actions', 'create_note'], {
+          await w.call('POST', ['connectors', w.id, 'case-actions'], {
+            tool: 'create_note',
             allowed: true,
             revision,
           })

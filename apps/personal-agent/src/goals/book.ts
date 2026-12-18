@@ -62,16 +62,6 @@ function slug(title: string): string {
 }
 
 export class GoalBook {
-  /** This book allocates feed identifiers independently across host processes. */
-  readonly usesUniqueFeedIds = true as const;
-  readonly supportsSharedGoalLock = true as const;
-  readonly supportsCaseAnswerQueue = true as const;
-  readonly supportsCaseInterruptionRecovery = true as const;
-  readonly supportsCaseRunOwnership = true as const;
-  readonly supportsCaseReportRecovery = true as const;
-  readonly supportsCaseRunIdentityRecovery = true as const;
-  readonly supportsCoordinatedRemoval = true as const;
-
   private readonly store: IGoalStore;
   private readonly now: () => Date;
   private readonly withWriteLock: IGoalBookOptions['withWriteLock'];

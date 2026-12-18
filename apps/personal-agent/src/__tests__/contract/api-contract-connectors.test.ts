@@ -959,47 +959,50 @@ it('settles the case-request tools: summary, fence, per-tool allow and revoke, r
   );
 
   // Allowing a tool for case requests.
+  // A tool is named in the body, never in the path.
+  await call('allow-tool-in-the-path-is-refused', 'POST', `${path}/create_note`, {
+    allowed: true,
+    revision: await w.revision(id),
+  });
   await call('allow-no-body', 'POST', path);
   await call('allow-empty-body', 'POST', path, {});
-  await call('allow-no-revision', 'POST', `${path}/create_note`, { allowed: true });
-  await call('allow-not-a-boolean', 'POST', `${path}/create_note`, {
+  await call('allow-no-revision', 'POST', path, { tool: 'create_note', allowed: true });
+  await call('allow-not-a-boolean', 'POST', path, {
+    tool: 'create_note',
     allowed: 'yes',
     revision: await w.revision(id),
   });
-  await call('allow-a-reading-tool', 'POST', `${path}/search_notes`, {
+  await call('allow-a-reading-tool', 'POST', path, {
+    tool: 'search_notes',
     allowed: true,
     revision: await w.revision(id),
   });
-  await call('allow-a-tool-the-service-lacks', 'POST', `${path}/missing_tool`, {
+  await call('allow-a-tool-the-service-lacks', 'POST', path, {
+    tool: 'missing_tool',
     allowed: true,
     revision: await w.revision(id),
   });
-  await call('allow-with-a-stale-revision', 'POST', `${path}/create_note`, {
+  await call('allow-with-a-stale-revision', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: 'stale',
-  });
-  await call('allow-tool-named-in-the-body-and-path', 'POST', `${path}/create_note`, {
-    tool: 'delete_note',
-    allowed: true,
-    revision: await w.revision(id),
   });
   await call(
     'allow-no-cookie',
     'POST',
-    `${path}/create_note`,
-    {
-      allowed: true,
-      revision: await w.revision(id),
-    },
+    path,
+    { tool: 'create_note', allowed: true, revision: await w.revision(id) },
     { cookie: false },
   );
-  await call('allow-tool-in-the-path', 'POST', `${path}/create_note`, {
+  await call('allow-a-tool', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: await w.revision(id),
   });
   await call('read-with-the-tool-allowed', 'GET', `connectors/${id}`);
   await call('summary-with-the-tool-allowed', 'GET', 'connectors/case-actions/summary');
-  await call('allow-the-same-tool-again', 'POST', `${path}/create_note`, {
+  await call('allow-the-same-tool-again', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: await w.revision(id),
   });
@@ -1014,34 +1017,34 @@ it('settles the case-request tools: summary, fence, per-tool allow and revoke, r
     allowed: false,
     revision: await w.revision(id),
   });
-  await call('revoke-without-a-revision', 'POST', `${path}/create_note`, { allowed: false });
-  await call('revoke-tool-in-the-path', 'POST', `${path}/create_note`, {
+  await call('revoke-without-a-revision', 'POST', path, { tool: 'create_note', allowed: false });
+  await call('revoke-a-tool', 'POST', path, {
+    tool: 'create_note',
     allowed: false,
     revision: await w.revision(id),
   });
-  await call('revoke-a-tool-not-allowed', 'POST', `${path}/create_note`, {
+  await call('revoke-a-tool-not-allowed', 'POST', path, {
+    tool: 'create_note',
     allowed: false,
     revision: await w.revision(id),
   });
-  await call(
-    'allow-unknown-connector',
-    'POST',
-    'connectors/connector-unknown/case-actions/create_note',
-    {
-      allowed: true,
-      revision: 'x',
-    },
-  );
+  await call('allow-unknown-connector', 'POST', 'connectors/connector-unknown/case-actions', {
+    tool: 'create_note',
+    allowed: true,
+    revision: 'x',
+  });
 
   // Blocking an allowed tool also closes its case-request permission.
-  await call('allow-before-blocking', 'POST', `${path}/create_note`, {
+  await call('allow-before-blocking', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: await w.revision(id),
   });
   await call('block-an-allowed-tool', 'POST', `connectors/${id}/tools/create_note`, {
     decision: 'blocked',
   });
-  await call('allow-a-blocked-tool', 'POST', `${path}/create_note`, {
+  await call('allow-a-blocked-tool', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: await w.revision(id),
   });
@@ -1049,7 +1052,8 @@ it('settles the case-request tools: summary, fence, per-tool allow and revoke, r
   await call('settings-after-unblocking', 'GET', path);
 
   // Reset closes every tool's permission.
-  await call('allow-before-reset', 'POST', `${path}/create_note`, {
+  await call('allow-before-reset', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: await w.revision(id),
   });
@@ -1057,10 +1061,6 @@ it('settles the case-request tools: summary, fence, per-tool allow and revoke, r
   await call('reset-without-a-revision', 'POST', path, { reset: true });
   await call('reset-with-a-revision-not-a-string', 'POST', path, { reset: true, revision: 7 });
   await call('reset-with-a-stale-revision', 'POST', path, { reset: true, revision: 'stale' });
-  await call('reset-with-a-tool-in-the-path', 'POST', `${path}/create_note`, {
-    reset: true,
-    revision: await w.revision(id),
-  });
   await call('reset-with-a-tool-in-the-body', 'POST', path, {
     reset: true,
     tool: 'create_note',
@@ -1081,11 +1081,13 @@ it('settles the case-request tools: summary, fence, per-tool allow and revoke, r
   // A connector that needs no sign-in has its own settings.
   const openPath = `connectors/${open}/case-actions`;
   await call('open-connector-settings', 'GET', openPath);
-  await call('open-connector-allow', 'POST', `${openPath}/create_note`, {
+  await call('open-connector-allow', 'POST', openPath, {
+    tool: 'create_note',
     allowed: true,
     revision: await w.revision(open),
   });
-  await call('open-connector-allow-a-reading-tool', 'POST', `${openPath}/search_notes`, {
+  await call('open-connector-allow-a-reading-tool', 'POST', openPath, {
+    tool: 'search_notes',
     allowed: true,
     revision: await w.revision(open),
   });
@@ -1093,19 +1095,22 @@ it('settles the case-request tools: summary, fence, per-tool allow and revoke, r
   await call('fence-two-connectors', 'POST', 'connectors/case-actions/fence', {});
 
   // Disconnecting and removing close what was allowed.
-  await call('allow-before-disconnect', 'POST', `${path}/create_note`, {
+  await call('allow-before-disconnect', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: await w.revision(id),
   });
   await call('disconnect', 'POST', `connectors/${id}/disconnect`, {});
   await call('settings-after-disconnect', 'GET', path);
-  await call('allow-when-not-connected', 'POST', `${path}/create_note`, {
+  await call('allow-when-not-connected', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: await w.revision(id),
   });
   await call('remove', 'POST', `connectors/${id}/remove`, {});
   await call('settings-after-remove', 'GET', path);
-  await call('allow-after-remove', 'POST', `${path}/create_note`, {
+  await call('allow-after-remove', 'POST', path, {
+    tool: 'create_note',
     allowed: true,
     revision: 'x',
   });

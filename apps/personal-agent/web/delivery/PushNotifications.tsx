@@ -1,14 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { notificationPermission } from './page-notifications.js';
-import {
-  disableAllPush,
-  disablePush,
-  enablePush,
-  hasLegacySubscription,
-  ownSubscription,
-  pushSupported,
-} from './push.js';
+import { disableAllPush, disablePush, enablePush, ownSubscription, pushSupported } from './push.js';
 import { Button, errorText } from '../shell/ui.js';
 
 import type { IPersonalApi } from '../shell/client.js';
@@ -42,32 +35,26 @@ export function PushNotifications({ api }: { readonly api: IPersonalApi }): Reac
   const supported = pushSupported();
   const [state, setState] = useState<TPushState>(supported ? 'checking' : 'unsupported');
   const [subscribed, setSubscribed] = useState<number | undefined>(undefined);
-  const [legacy, setLegacy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; error: boolean } | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
     // Only reads: nothing is registered, asked or changed until the person presses the button.
     (supported
-      ? Promise.all([
-          ownSubscription().then(
-            (own) => ({ own, failed: false }),
-            () => ({ own: undefined, failed: true }),
-          ),
-          hasLegacySubscription().catch(() => true),
-        ])
-      : Promise.resolve([{ own: undefined, failed: false }, false] as const)
+      ? ownSubscription().then(
+          (own) => ({ own, failed: false }),
+          () => ({ own: undefined, failed: true }),
+        )
+      : Promise.resolve({ own: undefined, failed: false })
     )
-      .then(async ([browser, earlier]) => ({
+      .then(async (browser) => ({
         status: await api.pushStatus(browser.own?.endpoint),
-        earlier,
         failed: browser.failed,
       }))
       .then(
-        ({ status, earlier, failed }) => {
+        ({ status, failed }) => {
           if (cancelled) return;
           setSubscribed(status.subscribed);
-          setLegacy(earlier);
           if (supported) setState(settled(status.current === true));
           if (failed)
             setMessage({
@@ -110,12 +97,6 @@ export function PushNotifications({ api }: { readonly api: IPersonalApi }): Reac
           {subscribed} {subscribed === 1 ? 'browser is' : 'browsers are'} subscribed.
         </p>
       )}
-      {legacy && (
-        <p className="text-[12.5px] text-muted-foreground">
-          This browser may have an older notification subscription. Enable it again to replace it,
-          or stop this browser.
-        </p>
-      )}
       <div className="flex gap-2">
         <Button
           disabled={busy || state !== 'off'}
@@ -126,7 +107,6 @@ export function PushNotifications({ api }: { readonly api: IPersonalApi }): Reac
               setState(result.state);
               if ('subscribed' in result && result.subscribed !== undefined) {
                 setSubscribed(result.subscribed);
-                setLegacy(await hasLegacySubscription().catch(() => true));
               }
             })
           }
@@ -134,13 +114,12 @@ export function PushNotifications({ api }: { readonly api: IPersonalApi }): Reac
           Also notify me when this page is closed
         </Button>
         <Button
-          disabled={busy || (state !== 'on' && !legacy)}
+          disabled={busy || state !== 'on'}
           onClick={() =>
             run(async () => {
               const status = await disablePush(api);
               setSubscribed(status.subscribed);
               setState(settled(false));
-              setLegacy(await hasLegacySubscription().catch(() => true));
             })
           }
         >
@@ -154,7 +133,6 @@ export function PushNotifications({ api }: { readonly api: IPersonalApi }): Reac
                 const status = await disableAllPush(api);
                 setSubscribed(status.subscribed);
                 if (supported) setState(settled(false));
-                if (supported) setLegacy(await hasLegacySubscription().catch(() => true));
               })
             }
           >

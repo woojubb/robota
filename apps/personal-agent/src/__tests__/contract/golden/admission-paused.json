@@ -417,11 +417,6 @@
     "status": 503,
     "error": "The agent is paused for maintenance. Try again once it reopens."
   },
-  "POST connectors/:connectorId/case-actions/:tool": {
-    "admission": "work",
-    "status": 503,
-    "error": "The agent is paused for maintenance. Try again once it reopens."
-  },
   "GET nothing/here": {
     "admission": "read",
     "status": 404,

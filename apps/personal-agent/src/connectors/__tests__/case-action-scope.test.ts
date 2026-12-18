@@ -300,25 +300,6 @@ describe('the owner’s case action scope', () => {
     await expect(scope.tools(id)).rejects.toThrow(/cannot be read/u);
   });
 
-  it('keeps settings closed until a legacy lock is migrated offline', async () => {
-    const root = directory();
-    const legacy = join(dirname(root), '.scope-connector-settings.sqlite');
-    writeFileSync(legacy, 'legacy lock');
-    const scope = createCaseActionScope(root);
-    await expect(scope.exclusive(() => scope.initialize('connector-mail'))).rejects.toThrow(
-      /offline migration/u,
-    );
-    await expect(scope.tools('connector-mail')).rejects.toThrow(/offline migration/u);
-    expect(readFileSync(legacy, 'utf8')).toBe('legacy lock');
-
-    // The owner must stop every old agent before moving the legacy lock aside.
-    renameSync(legacy, `${legacy}.backup`);
-    await scope.exclusive(() => scope.initialize('connector-mail'));
-    expect(await scope.tools('connector-mail')).toEqual([]);
-    expect(statSync(legacy).isDirectory()).toBe(true);
-    expect(() => openSync(legacy, 'a')).toThrow();
-  });
-
   it('does not cancel a newer pending allow with an older conditional fence', async () => {
     const scope = createCaseActionScope(directory());
     await scope.exclusive(() => scope.initialize('connector-mail'));

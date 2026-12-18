@@ -392,17 +392,6 @@ describe('personal API client', () => {
     for (const index of [0, 1]) expect(calls[index]!.init?.headers).toEqual({});
   });
 
-  it('sends older browser addresses with their replacement', async () => {
-    const { api, calls } = recorder({ status: 200, body: { subscribed: 1, supported: true } });
-    const subscription = {
-      endpoint: 'https://push.example.test/new',
-      keys: { p256dh: 'p', auth: 'a' },
-    };
-    const replacing = ['https://push.example.test/old'];
-    await api.subscribePush(subscription, replacing);
-    expect(calls[0]!.init?.body).toBe(JSON.stringify({ ...subscription, replacing }));
-  });
-
   it('turns an error answer into an ApiError carrying the server message', async () => {
     const { api } = recorder({ status: 422, body: { error: 'This looks like a secret' } });
     await expect(api.createPage({ title: 'Bank', kind: 'matter', text: 'x' })).rejects.toEqual(

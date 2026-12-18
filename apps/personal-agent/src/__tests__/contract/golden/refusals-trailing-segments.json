@@ -960,18 +960,11 @@
     "error": "decision must be read, write, blocked or null"
   },
   "connector case actions change with a trailing segment": {
-    "status": 400,
+    "status": 404,
     "shape": {
       "error": "string"
     },
-    "error": "allowed must be true or false"
-  },
-  "connector case action tool with a trailing segment": {
-    "status": 400,
-    "shape": {
-      "error": "string"
-    },
-    "error": "allowed must be true or false"
+    "error": "not found"
   },
   "connector remove with a trailing segment": {
     "status": 200,

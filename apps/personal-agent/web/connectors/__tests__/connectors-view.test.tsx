@@ -98,26 +98,9 @@ describe('the Connectors tab', () => {
     expect(await screen.findByText('Connected')).toBeTruthy();
   });
 
-  it('keeps case controls hidden when an older server lacks the fence capability', async () => {
-    const connector = { ...NOTES, caseActionTools: [], caseActionRevision: 'revision-1' };
-    render(
-      <ConnectorsView
-        api={fakeApi([connector], {
-          fenceCaseActionRequests: async () => {
-            throw new ApiError(404, 'not found');
-          },
-        })}
-      />,
-    );
-    await screen.findByText('Connected');
-    expect(
-      screen.queryByRole('region', { name: 'Case requests for Notes (connector-notes-1)' }),
-    ).toBeNull();
-  });
-
-  it('keeps offline migration instructions visible when the connector list reloads', async () => {
+  it('keeps the recovery instructions visible when the connector list reloads', async () => {
     const reason =
-      'Connector settings need offline migration. Stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide.';
+      'Connector settings are busy or require recovery. If they remain unavailable, stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide.';
     const connectors = vi.fn(async () => ({
       callbackPath: '/connector-callback',
       connectors: [{ ...NOTES, caseActionTools: [], caseActionScopeError: true }],
