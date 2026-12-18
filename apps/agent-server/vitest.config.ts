@@ -9,7 +9,7 @@ export default mergeConfig(
     test: {
       globals: true,
       environment: 'node',
-      include: ['src/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'cloudflare/**/*.test.ts'],
       exclude: ['node_modules', 'dist'],
       testTimeout: 30_000,
       pool: 'forks',
