@@ -91,13 +91,17 @@ async function quotaCode(deps: IChatDeps): Promise<TErrorCode> {
 
 export type TSay = { ok: true; turn: ITurnView } | { ok: false; code: TErrorCode };
 
-/** A visitor's message: counted and opened in one step, then submitted as a run. */
+/**
+ * A visitor's message: counted and opened in one step, then submitted as a run. The page names the turn, so
+ * the same message again (its answer was lost) finds the same turn, counts nothing and submits the run only
+ * if that never happened.
+ */
 export async function say(
   deps: IChatDeps,
   agent: IChatAgent,
-  input: { text: string; conversationId?: string; tryout: boolean },
+  input: { turnId: string; text: string; conversationId?: string; tryout: boolean },
 ): Promise<TSay> {
-  const turnId = deps.newId();
+  const { turnId } = input;
   const begun = await deps.store.beginTurn({
     agentId: agent.id,
     ...(input.conversationId ? { conversationId: input.conversationId } : {}),
@@ -108,6 +112,10 @@ export async function say(
     now: deps.now(),
   });
   if (begun.kind !== 'ok') return { ok: false, code: begun.kind };
+  if (begun.existing && (begun.existing.submitted || begun.existing.status !== 'working')) {
+    const turn = await deps.store.getTurn(turnId);
+    return turn ? { ok: true, turn: view(turn) } : { ok: false, code: 'unavailable' };
+  }
   const titles = (await deps.store.knowledgeFor(agent.id)).map((entry) => entry.title);
   const request = {
     input: buildInput(begun.history, input.text),
@@ -123,13 +131,12 @@ export async function say(
   };
   for (;;) {
     try {
-      await deps.platform.putRun(turnId, {
-        capability: CAPABILITY,
-        request,
-      });
+      await deps.platform.putRun(turnId, { capability: CAPABILITY, request });
       break;
     } catch (error) {
       if (!(error instanceof PlatformError)) throw error;
+      // The run exists already with other words (the instructions carry the time): it is the same turn's.
+      if (error.code === 'run_conflict' && begun.existing) break;
       if (error.code === 'quota_exceeded') {
         if (await dailyLimitReached(deps)) return giveUp('service_daily_limit');
         const pause = BUSY_PAUSES_MS[pauses];
@@ -142,6 +149,7 @@ export async function say(
       return giveUp('unavailable');
     }
   }
+  await deps.store.markSubmitted(turnId);
   const turn = await deps.store.getTurn(turnId);
   if (!turn) return { ok: false, code: 'unavailable' };
   return { ok: true, turn: view(turn) };
@@ -263,11 +271,17 @@ async function act(deps: IChatDeps, turn: ITurnRecord, run: IPlatformRun): Promi
   try {
     next = await deps.platform.answerRun(run.id, action.id, results);
   } catch (error) {
-    if (error instanceof PlatformError && error.code === 'run_conflict') {
-      // Another reader answered first: that answer stands, so read the run again.
+    if (
+      error instanceof PlatformError &&
+      (error.code === 'run_conflict' || error.code === 'not_found')
+    ) {
+      // Another reader answered first, or the run ended meanwhile: read it again and go by that.
       const again = await fetchRun(deps, turn, 0);
       if (!again) return reload(deps, turn);
       next = again;
+    } else if (error instanceof PlatformError && error.code === 'quota_exceeded') {
+      await deps.store.failTurn(turn.id, await quotaCode(deps), deps.now());
+      return reload(deps, turn);
     } else {
       if (error instanceof PlatformError)
         deps.log('platform refusal', { code: error.code, status: error.status });
@@ -293,6 +307,16 @@ export async function decide(
     return turn.decision ? { ok: true, turn: view(turn) } : { ok: false, code: 'not_found' };
   }
   const { draft } = turn;
+  // An agent taken down or unpublished meanwhile takes no more words, except in its owner's own try-out.
+  if (!turn.tryout && (!turn.agent.published || turn.agent.suspended))
+    return { ok: false, code: 'not_found' };
+  // Read the run first: a message is sent only while the run still waits for exactly this decision. A run
+  // the platform gave up on (it waits a limited time) must not leave a message behind.
+  const waiting = await fetchRun(deps, turn, 0);
+  if (!waiting) return { ok: true, turn: view(await reload(deps, turn)) };
+  const asked = waiting.action?.request.toolCalls?.some((call) => call.id === draft.callId);
+  if (waiting.status !== 'requires_action' || !asked)
+    return { ok: true, turn: view(await advance(deps, turn, waiting, false)) };
   const name = bounded(body.name ?? draft.name, LIMITS.nameChars, { allowEmpty: true });
   const contact = bounded(body.contact ?? draft.contact, LIMITS.contactChars);
   const note = bounded(body.note ?? draft.note, LIMITS.noteChars, { multiline: true });
@@ -329,8 +353,5 @@ export async function decide(
       note: claim.decision.note,
     });
   }
-  const current = await reload(deps, turn);
-  const run = await fetchRun(deps, current, 0);
-  if (!run) return { ok: true, turn: view(await reload(deps, turn)) };
-  return { ok: true, turn: view(await advance(deps, current, run, true)) };
+  return { ok: true, turn: view(await advance(deps, await reload(deps, turn), waiting, true)) };
 }

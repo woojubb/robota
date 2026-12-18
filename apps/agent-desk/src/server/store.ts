@@ -23,32 +23,40 @@ export interface ISql {
   transaction<T>(fn: () => T): T;
 }
 
-const SCHEMA_VERSION = 1;
+/** 2: codes and their counters are kept per network; turns say whether their run was submitted; owners can be suspended. */
+const SCHEMA_VERSION = 2;
 const DAY_MS = 86_400_000;
 export const CODE_LIFETIME_MS = 10 * 60_000;
 export const CODE_RESEND_MS = 60_000;
+/** Per address and requesting network. */
 export const CODES_PER_DAY = 5;
+export const CODES_PER_ADDRESS_DAY = 20;
+export const GUESSES_PER_NETWORK_DAY = 10;
+export const GUESSES_PER_ADDRESS_DAY = 200;
+/** The row of a counter that holds an address's total over all networks. */
+const EVERY_NETWORK = '*';
 export const CODE_TRIES = 5;
 export const SESSION_LIFETIME_MS = 30 * DAY_MS;
 export const OWNER_NOTICES_PER_DAY = 20;
 export const REPORTS_PER_DAY = 10;
-export const OWNER_MESSAGES_PER_DAY = 200;
 export const HISTORY_TURNS = 20;
 export const RETENTION_MS = LIMITS.conversationDays * DAY_MS;
 /** A turn nobody has touched this long is given up on, so a vanished visitor cannot wedge a conversation. */
 export const STALE_TURN_MS = 15 * 60_000;
 const COUNTER_RETENTION_DAYS = 7;
+const CODE_COUNTER_RETENTION_DAYS = 2;
 export const PAGE_SIZE = 20;
 const MESSAGES_LISTED = 200;
 const OPENING_CHARS = 80;
 
 const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, suspended INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)',
-  'CREATE TABLE IF NOT EXISTS codes (email TEXT PRIMARY KEY, hash TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL, spent INTEGER NOT NULL)',
-  'CREATE TABLE IF NOT EXISTS code_days (email TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (email, day))',
+  'CREATE TABLE IF NOT EXISTS codes (email TEXT NOT NULL, net TEXT NOT NULL, hash TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL, spent INTEGER NOT NULL, PRIMARY KEY (email, net))',
+  'CREATE TABLE IF NOT EXISTS code_days (email TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (email, net, day))',
+  'CREATE TABLE IF NOT EXISTS guess_days (email TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (email, net, day))',
   'CREATE TABLE IF NOT EXISTS agents (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, purpose TEXT NOT NULL, greeting TEXT NOT NULL, starters TEXT NOT NULL, locale TEXT NOT NULL, accent TEXT NOT NULL, takes_messages INTEGER NOT NULL, published INTEGER NOT NULL, suspended INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS agents_owner ON agents (owner_id)',
   'CREATE TABLE IF NOT EXISTS knowledge (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, chars INTEGER NOT NULL, source_url TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
@@ -56,7 +64,7 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, tryout INTEGER NOT NULL, opening TEXT NOT NULL, messages INTEGER NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS conversations_agent ON conversations (agent_id, last_at)',
   'CREATE INDEX IF NOT EXISTS conversations_last ON conversations (last_at)',
-  'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, submitted INTEGER NOT NULL DEFAULT 1)',
   'CREATE INDEX IF NOT EXISTS turns_conversation ON turns (conversation_id, created_at)',
   'CREATE TABLE IF NOT EXISTS left_messages (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL, turn_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, name TEXT NOT NULL, contact TEXT NOT NULL, note TEXT NOT NULL, read INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE (turn_id, tool_call_id))',
   'CREATE INDEX IF NOT EXISTS left_messages_agent ON left_messages (agent_id, created_at)',
@@ -69,6 +77,7 @@ export const TABLES = [
   'sessions',
   'codes',
   'code_days',
+  'guess_days',
   'agents',
   'knowledge',
   'conversations',
@@ -159,7 +168,12 @@ export interface ITurnRecord {
   createdAt: number;
   updatedAt: number;
   tryout: boolean;
+  /** Whether the run was ever handed to the platform. */
+  submitted: boolean;
   agent: {
+    published: boolean;
+    /** Taken down, itself or through its owner. */
+    suspended: boolean;
     name: string;
     purpose: string;
     locale: TLocale;
@@ -172,8 +186,14 @@ export interface ITurnRecord {
 export type TIssueCode = 'ok' | 'too_soon' | 'daily_limit';
 export type TRedeem = { kind: 'ok'; userId: string } | { kind: 'wrong' } | { kind: 'expired' };
 export type TBegin =
-  | { kind: 'ok'; conversationId: string; history: { text: string; reply: string }[] }
-  | { kind: 'not_found' | 'busy' | 'conversation_full' | 'agent_daily_limit' };
+  | {
+      kind: 'ok';
+      conversationId: string;
+      history: { text: string; reply: string }[];
+      /** Present when the turn existed already: nothing was counted. */
+      existing?: { status: TTurnState; submitted: boolean };
+    }
+  | { kind: 'not_found' | 'busy' | 'conversation_full' | 'agent_daily_limit' | 'invalid' };
 export type TClaim =
   | { kind: 'claimed'; decision: IDecision; notify: boolean; messageId?: string }
   | { kind: 'taken'; decision: IDecision }
@@ -182,16 +202,34 @@ export type TClaim =
 const text = (row: TRow, key: string): string => String(row[key] ?? '');
 const num = (row: TRow, key: string): number => Number(row[key] ?? 0);
 
+/** Brings a database written by an older version up to this one, in place. */
+function migrate(sql: ISql, from: number): void {
+  if (from < 2) {
+    // Codes were kept per address only; the old ones are short-lived and are dropped.
+    sql.run('DROP TABLE IF EXISTS codes');
+    sql.run('DROP TABLE IF EXISTS code_days');
+    sql.run('ALTER TABLE turns ADD COLUMN submitted INTEGER NOT NULL DEFAULT 1');
+    sql.run('ALTER TABLE users ADD COLUMN suspended INTEGER NOT NULL DEFAULT 0');
+  }
+}
+
 export function createStore(sql: ISql) {
-  for (const statement of SCHEMA) sql.run(statement);
+  sql.run('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   const stored = sql.all("SELECT value FROM meta WHERE key = 'schema_version'")[0]?.value;
-  if (stored === undefined)
-    sql.run("INSERT INTO meta (key, value) VALUES ('schema_version', ?)", String(SCHEMA_VERSION));
-  else if (Number(stored) > SCHEMA_VERSION)
+  if (stored !== undefined && Number(stored) > SCHEMA_VERSION)
     throw new Error(`This store was written by a newer version (schema ${stored})`);
+  sql.transaction(() => {
+    const hasTables = sql.all("SELECT 1 FROM sqlite_master WHERE name = 'users'").length > 0;
+    if (hasTables && Number(stored ?? 1) < SCHEMA_VERSION) migrate(sql, Number(stored ?? 1));
+    for (const statement of SCHEMA) sql.run(statement);
+    sql.run(
+      "INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      String(SCHEMA_VERSION),
+    );
+  });
 
   const agentSelect =
-    'SELECT a.*, u.email AS owner_email, ' +
+    'SELECT a.*, u.email AS owner_email, u.suspended AS owner_suspended, ' +
     'COALESCE((SELECT messages FROM daily d WHERE d.agent_id = a.id AND d.day = ?), 0) AS messages_today, ' +
     '(SELECT COUNT(*) FROM left_messages m WHERE m.agent_id = a.id AND m.read = 0) AS unread, ' +
     '(SELECT COUNT(*) FROM knowledge k WHERE k.agent_id = a.id) AS entries ' +
@@ -211,7 +249,7 @@ export function createStore(sql: ISql) {
       accent: text(row, 'accent') as TAccent,
       takesMessages: num(row, 'takes_messages') === 1,
       published: num(row, 'published') === 1,
-      suspended: num(row, 'suspended') === 1,
+      suspended: num(row, 'suspended') === 1 || num(row, 'owner_suspended') === 1,
       createdAt: num(row, 'created_at'),
       updatedAt: num(row, 'updated_at'),
       messagesToday: num(row, 'messages_today'),
@@ -264,6 +302,41 @@ export function createStore(sql: ISql) {
     );
   }
 
+  function counter(table: 'code_days' | 'guess_days', email: string, net: string, day: string) {
+    return num(
+      sql.all(
+        `SELECT count FROM ${table} WHERE email = ? AND net = ? AND day = ?`,
+        email,
+        net,
+        day,
+      )[0] ?? {},
+      'count',
+    );
+  }
+  function bump(table: 'code_days' | 'guess_days', email: string, net: string, day: string) {
+    sql.run(
+      `INSERT INTO ${table} (email, net, day, count) VALUES (?, ?, ?, 1) ON CONFLICT(email, net, day) DO UPDATE SET count = count + 1`,
+      email,
+      net,
+      day,
+    );
+  }
+
+  /** Gives back the message of a turn whose run never started. */
+  function refundTurn(row: TRow): void {
+    const day = dayOf(num(row, 'created_at'));
+    bumpDaily(text(row, 'agent_id'), day, 'messages', -1);
+    sql.run(
+      'UPDATE owner_daily SET messages = MAX(0, messages - 1) WHERE day = ? AND owner_id = (SELECT owner_id FROM agents WHERE id = ?)',
+      day,
+      text(row, 'agent_id'),
+    );
+    sql.run(
+      'UPDATE conversations SET messages = MAX(0, messages - 1) WHERE id = ?',
+      text(row, 'conversation_id'),
+    );
+  }
+
   function removeAgentRows(agentId: string): void {
     sql.run('DELETE FROM knowledge WHERE agent_id = ?', agentId);
     sql.run('DELETE FROM turns WHERE agent_id = ?', agentId);
@@ -290,7 +363,10 @@ export function createStore(sql: ISql) {
       createdAt: num(row, 'created_at'),
       updatedAt: num(row, 'updated_at'),
       tryout: num(row, 'tryout') === 1,
+      submitted: num(row, 'submitted') === 1,
       agent: {
+        published: num(row, 'a_published') === 1,
+        suspended: num(row, 'a_suspended') === 1 || num(row, 'u_suspended') === 1,
         name: text(row, 'a_name'),
         purpose: text(row, 'a_purpose'),
         locale: text(row, 'a_locale') as TLocale,
@@ -301,10 +377,25 @@ export function createStore(sql: ISql) {
     };
   }
 
+  /** The latest finished exchanges of a conversation before a turn, oldest first. */
+  function historyOf(conversationId: string, before: number, exceptTurn: string) {
+    return sql
+      .all(
+        "SELECT text, reply FROM turns WHERE conversation_id = ? AND status = 'done' AND reply IS NOT NULL AND created_at <= ? AND id <> ? ORDER BY created_at DESC, id DESC LIMIT ?",
+        conversationId,
+        before,
+        exceptTurn,
+        HISTORY_TURNS,
+      )
+      .map((turn) => ({ text: text(turn, 'text'), reply: text(turn, 'reply') }))
+      .reverse();
+  }
+
   const readTurn = (turnId: string): ITurnRecord | undefined => {
     const row = sql.all(
       'SELECT t.*, c.tryout AS tryout, a.name AS a_name, a.purpose AS a_purpose, a.locale AS a_locale, ' +
-        'a.takes_messages AS a_takes, a.slug AS a_slug, u.email AS a_owner_email ' +
+        'a.takes_messages AS a_takes, a.slug AS a_slug, a.published AS a_published, a.suspended AS a_suspended, ' +
+        'u.suspended AS u_suspended, u.email AS a_owner_email ' +
         'FROM turns t JOIN conversations c ON c.id = t.conversation_id ' +
         'JOIN agents a ON a.id = t.agent_id JOIN users u ON u.id = a.owner_id WHERE t.id = ?',
       turnId,
@@ -320,26 +411,32 @@ export function createStore(sql: ISql) {
 
     // Sign-in
 
-    /** A new code replaces the old one; one per minute and a few a day for each address. */
-    issueCode(email: string, hash: string, now: number): TIssueCode {
+    /**
+     * A code belongs to an address and the network that asked for it; a new one replaces only that
+     * network's own, so a stranger asking for codes cannot spend the owner's. One per minute and a few a
+     * day for each address and network, and a larger number over all networks.
+     */
+    issueCode(email: string, net: string, hash: string, now: number): TIssueCode {
       return sql.transaction(() => {
         const day = dayOf(now);
-        const previous = sql.all('SELECT issued_at FROM codes WHERE email = ?', email)[0];
+        const previous = sql.all(
+          'SELECT issued_at FROM codes WHERE email = ? AND net = ?',
+          email,
+          net,
+        )[0];
         if (previous && now - num(previous, 'issued_at') < CODE_RESEND_MS) return 'too_soon';
-        const today = num(
-          sql.all('SELECT count FROM code_days WHERE email = ? AND day = ?', email, day)[0] ?? {},
-          'count',
-        );
-        if (today >= CODES_PER_DAY) return 'daily_limit';
+        if (
+          counter('code_days', email, net, day) >= CODES_PER_DAY ||
+          counter('code_days', email, EVERY_NETWORK, day) >= CODES_PER_ADDRESS_DAY
+        )
+          return 'daily_limit';
+        bump('code_days', email, net, day);
+        bump('code_days', email, EVERY_NETWORK, day);
         sql.run(
-          'INSERT INTO code_days (email, day, count) VALUES (?, ?, 1) ON CONFLICT(email, day) DO UPDATE SET count = count + 1',
+          'INSERT INTO codes (email, net, hash, issued_at, expires_at, tries, spent) VALUES (?, ?, ?, ?, ?, 0, 0) ' +
+            'ON CONFLICT(email, net) DO UPDATE SET hash = excluded.hash, issued_at = excluded.issued_at, expires_at = excluded.expires_at, tries = 0, spent = 0',
           email,
-          day,
-        );
-        sql.run(
-          'INSERT INTO codes (email, hash, issued_at, expires_at, tries, spent) VALUES (?, ?, ?, ?, 0, 0) ' +
-            'ON CONFLICT(email) DO UPDATE SET hash = excluded.hash, issued_at = excluded.issued_at, expires_at = excluded.expires_at, tries = 0, spent = 0',
-          email,
+          net,
           hash,
           now,
           now + CODE_LIFETIME_MS,
@@ -348,25 +445,38 @@ export function createStore(sql: ISql) {
       });
     },
 
-    /** Checks a code and, when right, spends it and opens a session, creating the user on first use. */
+    /**
+     * Checks a code against every live code of the address and, when one is right, spends them all and
+     * opens a session, creating the user on first use. A wrong try counts against the guessing network's
+     * own code (five end it) and against a daily budget for the network and for all networks together;
+     * past it the answer is `expired`.
+     */
     redeemCode(
       email: string,
+      net: string,
       hash: string,
       sessionHash: string,
       userId: string,
       now: number,
     ): TRedeem {
       return sql.transaction(() => {
-        const row = sql.all('SELECT * FROM codes WHERE email = ?', email)[0];
+        const day = dayOf(now);
         if (
-          !row ||
-          num(row, 'spent') === 1 ||
-          num(row, 'expires_at') <= now ||
-          num(row, 'tries') >= CODE_TRIES
+          counter('guess_days', email, net, day) >= GUESSES_PER_NETWORK_DAY ||
+          counter('guess_days', email, EVERY_NETWORK, day) >= GUESSES_PER_ADDRESS_DAY
         )
           return { kind: 'expired' } as const;
-        if (text(row, 'hash') !== hash) {
-          sql.run('UPDATE codes SET tries = tries + 1 WHERE email = ?', email);
+        const live = sql.all(
+          'SELECT hash FROM codes WHERE email = ? AND spent = 0 AND expires_at > ? AND tries < ?',
+          email,
+          now,
+          CODE_TRIES,
+        );
+        if (live.length === 0) return { kind: 'expired' } as const;
+        if (!live.some((row) => text(row, 'hash') === hash)) {
+          sql.run('UPDATE codes SET tries = tries + 1 WHERE email = ? AND net = ?', email, net);
+          bump('guess_days', email, net, day);
+          bump('guess_days', email, EVERY_NETWORK, day);
           return { kind: 'wrong' } as const;
         }
         sql.run('UPDATE codes SET spent = 1 WHERE email = ?', email);
@@ -414,6 +524,7 @@ export function createStore(sql: ISql) {
         if (user) {
           sql.run('DELETE FROM codes WHERE email = ?', text(user, 'email'));
           sql.run('DELETE FROM code_days WHERE email = ?', text(user, 'email'));
+          sql.run('DELETE FROM guess_days WHERE email = ?', text(user, 'email'));
         }
         sql.run('DELETE FROM users WHERE id = ?', userId);
       });
@@ -456,10 +567,17 @@ export function createStore(sql: ISql) {
       });
     },
 
-    listAgents(ownerId: string, now: number): IAgentRecord[] {
-      return sql
+    /** The owner's agents, and what all of them answered today (deleted ones included). */
+    listAgents(ownerId: string, now: number): { agents: IAgentRecord[]; messagesToday: number } {
+      const agents = sql
         .all(`${agentSelect} WHERE a.owner_id = ? ORDER BY a.created_at, a.id`, dayOf(now), ownerId)
         .map(agentOf);
+      const today = sql.all(
+        'SELECT messages FROM owner_daily WHERE owner_id = ? AND day = ?',
+        ownerId,
+        dayOf(now),
+      )[0];
+      return { agents, messagesToday: today ? num(today, 'messages') : 0 };
     },
 
     getAgent: ownedAgent,
@@ -514,16 +632,24 @@ export function createStore(sql: ISql) {
       });
     },
 
-    setSuspended(slug: string, suspended: boolean, now: number): boolean {
+    /** Takes an agent down, or with `owner` every agent of its owner, those they publish later too. */
+    setSuspended(slug: string, suspended: boolean, owner: boolean, now: number): boolean {
       return sql.transaction(() => {
-        const row = sql.all('SELECT id FROM agents WHERE slug = ?', slug)[0];
+        const row = sql.all('SELECT id, owner_id FROM agents WHERE slug = ?', slug)[0];
         if (!row) return false;
-        sql.run(
-          'UPDATE agents SET suspended = ?, updated_at = ? WHERE slug = ?',
-          suspended ? 1 : 0,
-          now,
-          slug,
-        );
+        if (owner)
+          sql.run(
+            'UPDATE users SET suspended = ? WHERE id = ?',
+            suspended ? 1 : 0,
+            text(row, 'owner_id'),
+          );
+        else
+          sql.run(
+            'UPDATE agents SET suspended = ?, updated_at = ? WHERE slug = ?',
+            suspended ? 1 : 0,
+            now,
+            slug,
+          );
         return true;
       });
     },
@@ -795,6 +921,33 @@ export function createStore(sql: ISql) {
         const owner = sql.all('SELECT owner_id FROM agents WHERE id = ?', input.agentId)[0];
         if (!owner) return { kind: 'not_found' } as const;
         const ownerId = text(owner, 'owner_id');
+        const known = sql.all(
+          'SELECT t.*, c.tryout AS tryout FROM turns t JOIN conversations c ON c.id = t.conversation_id WHERE t.id = ?',
+          input.turnId,
+        )[0];
+        if (known) {
+          // The same message again, because the answer was lost: the same turn, counted once.
+          if (
+            text(known, 'agent_id') !== input.agentId ||
+            text(known, 'text') !== input.text ||
+            (num(known, 'tryout') === 1) !== input.tryout ||
+            (input.conversationId && input.conversationId !== text(known, 'conversation_id'))
+          )
+            return { kind: 'invalid' } as const;
+          return {
+            kind: 'ok',
+            conversationId: text(known, 'conversation_id'),
+            history: historyOf(
+              text(known, 'conversation_id'),
+              num(known, 'created_at'),
+              input.turnId,
+            ),
+            existing: {
+              status: text(known, 'status') as TTurnState,
+              submitted: num(known, 'submitted') === 1,
+            },
+          } as const;
+        }
         let conversationId = input.conversationId;
         let messages = 0;
         let history: { text: string; reply: string }[] = [];
@@ -807,25 +960,30 @@ export function createStore(sql: ISql) {
           )[0];
           if (!row) return { kind: 'not_found' } as const;
           messages = num(row, 'messages');
-          sql.run(
-            "UPDATE turns SET status = 'failed', error = 'unavailable', draft = NULL, updated_at = ? WHERE conversation_id = ? AND status IN ('working', 'confirm') AND updated_at < ?",
-            now,
+          const stale = sql.all(
+            "SELECT * FROM turns WHERE conversation_id = ? AND status IN ('working', 'confirm') AND updated_at < ?",
             conversationId,
             now - STALE_TURN_MS,
+          );
+          for (const turn of stale) {
+            sql.run(
+              "UPDATE turns SET status = 'failed', error = 'unavailable', draft = NULL, updated_at = ? WHERE id = ?",
+              now,
+              text(turn, 'id'),
+            );
+            // A message whose run never started was not answered: it is given back.
+            if (num(turn, 'submitted') === 0) refundTurn(turn);
+          }
+          messages = num(
+            sql.all('SELECT messages FROM conversations WHERE id = ?', conversationId)[0] ?? {},
+            'messages',
           );
           const open = sql.all(
             "SELECT 1 FROM turns WHERE conversation_id = ? AND status IN ('working', 'confirm')",
             conversationId,
           );
           if (open.length > 0) return { kind: 'busy' } as const;
-          history = sql
-            .all(
-              "SELECT text, reply FROM turns WHERE conversation_id = ? AND status = 'done' AND reply IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT ?",
-              conversationId,
-              HISTORY_TURNS,
-            )
-            .map((turn) => ({ text: text(turn, 'text'), reply: text(turn, 'reply') }))
-            .reverse();
+          history = historyOf(conversationId, Number.MAX_SAFE_INTEGER, input.turnId);
         }
         if (messages >= LIMITS.conversationMessages) return { kind: 'conversation_full' } as const;
         const day = dayOf(now);
@@ -839,7 +997,7 @@ export function createStore(sql: ISql) {
           )[0] ?? {},
           'messages',
         );
-        if (ownerToday >= OWNER_MESSAGES_PER_DAY) return { kind: 'agent_daily_limit' } as const;
+        if (ownerToday >= LIMITS.ownerMessagesPerDay) return { kind: 'agent_daily_limit' } as const;
         bumpDaily(input.agentId, day, 'messages');
         sql.run(
           'INSERT INTO owner_daily (owner_id, day, messages) VALUES (?, ?, 1) ON CONFLICT(owner_id, day) DO UPDATE SET messages = messages + 1',
@@ -865,7 +1023,7 @@ export function createStore(sql: ISql) {
           );
         }
         sql.run(
-          "INSERT INTO turns (id, conversation_id, agent_id, status, text, steps, created_at, updated_at) VALUES (?, ?, ?, 'working', ?, '[]', ?, ?)",
+          "INSERT INTO turns (id, conversation_id, agent_id, status, text, steps, created_at, updated_at, submitted) VALUES (?, ?, ?, 'working', ?, '[]', ?, ?, 0)",
           input.turnId,
           conversationId,
           input.agentId,
@@ -878,6 +1036,11 @@ export function createStore(sql: ISql) {
     },
 
     getTurn: readTurn,
+
+    /** The run of the turn is with the platform now. */
+    markSubmitted(turnId: string): void {
+      sql.run('UPDATE turns SET submitted = 1 WHERE id = ?', turnId);
+    },
 
     /** Records what the agent did, once per tool call however many readers see it. */
     addSteps(turnId: string, steps: TStoredStep[], now: number): void {
@@ -997,19 +1160,7 @@ export function createStore(sql: ISql) {
           now,
           turnId,
         );
-        if (refund) {
-          const day = dayOf(num(row, 'created_at'));
-          bumpDaily(text(row, 'agent_id'), day, 'messages', -1);
-          sql.run(
-            'UPDATE owner_daily SET messages = MAX(0, messages - 1) WHERE day = ? AND owner_id = (SELECT owner_id FROM agents WHERE id = ?)',
-            day,
-            text(row, 'agent_id'),
-          );
-          sql.run(
-            'UPDATE conversations SET messages = MAX(0, messages - 1) WHERE id = ?',
-            text(row, 'conversation_id'),
-          );
-        }
+        if (refund) refundTurn(row);
       });
     },
 
@@ -1040,7 +1191,9 @@ export function createStore(sql: ISql) {
         const oldest = dayOf(now - COUNTER_RETENTION_DAYS * DAY_MS);
         sql.run('DELETE FROM daily WHERE day < ?', oldest);
         sql.run('DELETE FROM owner_daily WHERE day < ?', oldest);
-        sql.run('DELETE FROM code_days WHERE day < ?', oldest);
+        const oldestCode = dayOf(now - CODE_COUNTER_RETENTION_DAYS * DAY_MS);
+        sql.run('DELETE FROM code_days WHERE day < ?', oldestCode);
+        sql.run('DELETE FROM guess_days WHERE day < ?', oldestCode);
       });
     },
   };
@@ -1076,6 +1229,7 @@ export const STORE_METHODS = [
   'getConversation',
   'beginTurn',
   'getTurn',
+  'markSubmitted',
   'addSteps',
   'setConfirm',
   'claimDecision',

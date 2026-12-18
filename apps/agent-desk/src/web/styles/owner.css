@@ -214,7 +214,33 @@
   }
 }
 
+.agents > .total-row {
+  min-height: 4.25rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--rule-strong);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+
+  > :first-child {
+    grid-column: 1 / span 2;
+
+    > .aside {
+      display: block;
+    }
+  }
+}
+
 @media (max-width: 47.99rem) {
+  .agents > .total-row {
+    grid-template-columns: minmax(0, 1fr);
+
+    > :first-child {
+      grid-column: 1;
+    }
+    > .today > .cell-label {
+      display: none;
+    }
+  }
   .agents-head {
     display: none !important;
   }

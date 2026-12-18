@@ -271,6 +271,37 @@
   }
 }
 
+/* A card that can no longer be sent: the same slip, now only to read. */
+.slip.lapsed {
+  box-shadow: none;
+  background: var(--paper);
+
+  > dl > div {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 8rem) minmax(0, 1fr);
+    border-bottom: 1px solid var(--rule);
+  }
+  dt {
+    padding: 0.8125rem 0.5rem 0.75rem 1.125rem;
+    border-right: 1px solid var(--rule);
+    color: var(--ink-soft);
+    font-size: var(--text-note);
+    font-weight: 500;
+    line-height: 1.45;
+  }
+  dd {
+    padding: 0.625rem 1rem 0.625rem 0.875rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.after {
+  max-width: 38rem;
+  color: var(--ink-soft);
+}
+
 .composer-dock {
   padding: 0.5rem var(--thread-pad, 1.25rem) 1rem;
 }

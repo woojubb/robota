@@ -62,7 +62,7 @@ describe('Conversation', () => {
     const { thread } = open({ say: async () => turn({ status: 'confirm', draft }), decide });
     fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
     const contact = await screen.findByLabelText(en.chat.cardContact);
-    expect(screen.getByText(/Whoever runs Desk gets this/u)).toBeTruthy();
+    expect(screen.getByText(/Whoever runs Desk finds this on their desk/u)).toBeTruthy();
     const send = screen.getByRole<HTMLButtonElement>('button', { name: en.chat.cardSend });
     // Nobody could answer it yet.
     expect(send.disabled).toBe(true);
@@ -76,6 +76,50 @@ describe('Conversation', () => {
       contact: 'dana@example.com',
     });
     expect(document.activeElement).toBe(thread);
+  });
+
+  const draft = { name: 'Dana', contact: 'dana@example.com', note: 'Call me' };
+
+  it('says that a message went out though the answer did not come, and offers nothing to send', async () => {
+    const steps = [{ kind: 'message' as const, sent: true }];
+    const { container } = open({
+      say: async () => turn({ status: 'confirm', draft }),
+      decide: async () => turn({ status: 'failed', error: 'unavailable', steps }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+    fireEvent.click(await screen.findByRole('button', { name: en.chat.cardSend }));
+    await screen.findByText(en.chat.sentNoAnswer);
+    expect(screen.getByText(en.chat.messageSent)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: en.chat.sendAgain })).toBeNull();
+    expect(container.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('notices a card that waited too long when the tab is back, and asks again with what was written', async () => {
+    const say = vi
+      .fn<ITurnPort['say']>()
+      .mockResolvedValueOnce(turn({ status: 'confirm', draft }))
+      .mockResolvedValueOnce(turn({ id: 'turn-2', reply: 'Here is a new one.' }));
+    const read = vi.fn<ITurnPort['read']>(async () =>
+      turn({ status: 'failed', error: 'unavailable' }),
+    );
+    open({ say, read });
+    fireEvent.click(screen.getByRole('button', { name: 'Hours?' }));
+    const note = await screen.findByLabelText(en.chat.cardNote);
+    fireEvent.change(note, { target: { value: 'Call me after six' } });
+    expect(read).not.toHaveBeenCalled();
+    fireEvent(document, new Event('visibilitychange'));
+    await screen.findByText(en.chat.lapsedText);
+    expect(screen.queryByRole('button', { name: en.chat.cardSend })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: en.chat.askAgain }));
+    // Once in the thread and once for a screen reader.
+    expect(await screen.findAllByText('Here is a new one.')).toHaveLength(2);
+    const [first, second] = say.mock.calls.map(([body]) => body);
+    expect(second?.text).toContain('Call me after six');
+    expect(second?.text).toContain('Dana, dana@example.com');
+    expect(second?.turnId).not.toBe(first?.turnId);
+    // Only the newest exchange offers anything.
+    expect(screen.queryByRole('button', { name: en.chat.askAgain })).toBeNull();
+    expect(screen.getByText(en.chat.messageNotSent)).toBeTruthy();
   });
 
   it('keeps a failed message and offers the way on that fits the reason', async () => {

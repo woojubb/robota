@@ -64,6 +64,7 @@ export function MessagesTab({ agent, onChange }: ITabProps) {
     <section className="tab">
       <div className="tab-intro">
         <h2>{t('messages.title')}</h2>
+        {messages && messages.length > 0 && <p>{t('messages.lede')}</p>}
       </div>
       {failure && (
         <div className="failed">

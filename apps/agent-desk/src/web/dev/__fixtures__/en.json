@@ -139,6 +139,21 @@
       ],
       "exchanges": [
         {
+          "match": ["refund"],
+          "searches": [
+            {
+              "query": "refunds",
+              "titles": []
+            }
+          ],
+          "draft": {
+            "name": "Owen",
+            "contact": "+1 555 010 4477",
+            "note": "Our ferry was cancelled and we arrive a day later. Can you refund the first night?"
+          },
+          "silent": true
+        },
+        {
           "match": ["heater", "broken", "message", "cot"],
           "searches": [
             {

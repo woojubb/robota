@@ -4,10 +4,17 @@ import type { TFailure } from '../api';
 import { useChatWords } from '../words';
 import { Problem } from '../ui/kit';
 import { Composer } from './Composer';
-import { MessageCard } from './MessageCard';
+import { LapsedCard, MessageCard } from './MessageCard';
 import { Reply } from './Reply';
 import { Steps } from './Steps';
-import type { IConversation, IConversationState, IExchange } from './turn';
+import {
+  canRetry,
+  isOpen,
+  wasSent,
+  type IConversation,
+  type IConversationState,
+  type IExchange,
+} from './turn';
 
 /** A new conversation is the way on from these; from a spent day nothing is, until tomorrow. */
 const NEEDS_NEW: ReadonlySet<TFailure> = new Set(['conversation_full', 'not_found']);
@@ -19,10 +26,13 @@ interface IConversationProps {
   agent: { name: string; greeting: string; starters: readonly string[] };
   /** Above the greeting: what the page wants to say before anything is asked. */
   intro?: ReactNode;
+  /** Beside a refusal because of the day's limit: what this page can say about why. */
+  limitNote?: ReactNode;
 }
 
 /** The thread and the box to write in. The space around it belongs to the page that shows it. */
-export function Conversation({ conversation, state, agent, intro }: IConversationProps) {
+export function Conversation(props: IConversationProps) {
+  const { conversation, state, agent, intro, limitNote } = props;
   const { t } = useChatWords();
   const scroller = useRef<HTMLDivElement>(null);
   const latest = useRef<HTMLLIElement>(null);
@@ -49,7 +59,8 @@ export function Conversation({ conversation, state, agent, intro }: IConversatio
     if (!box || !item) return;
     const top = item.getBoundingClientRect().top - box.getBoundingClientRect().top;
     box.scrollTop = Math.min(box.scrollTop + top - 16, box.scrollHeight);
-  }, [exchanges]);
+    // Not while the visitor types in a drafted message: that changes the exchange, not what is shown.
+  }, [last?.key, last?.turn, last?.failure]);
 
   return (
     <section className="conversation" aria-label={t('chat.conversation', { name: agent.name })}>
@@ -76,6 +87,7 @@ export function Conversation({ conversation, state, agent, intro }: IConversatio
                   agentName={agent.name}
                   conversation={conversation}
                   act={act}
+                  limitNote={limitNote}
                   state={exchange === last ? state : undefined}
                 />
               </li>
@@ -97,13 +109,17 @@ interface IExchangeProps {
   conversation: IConversation;
   /** Does something whose control may disappear. */
   act: (action: () => void) => void;
+  limitNote?: ReactNode;
   /** Only for the newest exchange, the one that can still change. */
   state?: IConversationState;
 }
 
-function Exchange({ exchange, agentName, conversation, act, state }: IExchangeProps) {
+function Exchange(props: IExchangeProps) {
+  const { exchange, agentName, conversation, act, limitNote, state } = props;
   const { t } = useChatWords();
-  const { turn, failure, text } = exchange;
+  const { turn, failure, text, written, ending } = exchange;
+  // The message went out and only the answer after it is missing: no failure to the visitor.
+  const delivered = failure !== undefined && !isOpen(turn) && wasSent(turn);
   const confirming = state?.phase === 'confirm' && turn?.draft;
   return (
     <>
@@ -111,21 +127,33 @@ function Exchange({ exchange, agentName, conversation, act, state }: IExchangePr
         <span className="hidden">{t('chat.you')}: </span>
         {text}
       </p>
-      {!failure && <Steps turn={turn} />}
+      {(!failure || wasSent(turn)) && <Steps turn={turn} />}
       {confirming && (
         <MessageCard
           key={turn.id}
           agentName={agentName}
-          draft={confirming}
+          draft={written ?? confirming}
           sending={state.deciding}
           failure={state.decisionFailure}
+          onEdit={(draft) => conversation.edit(draft)}
           onDecide={(decision) => act(() => conversation.decide(decision))}
         />
       )}
       {turn?.status === 'done' && turn.reply && <Reply text={turn.reply} />}
-      {failure && (
+      {delivered && <p className="after">{t('chat.sentNoAnswer')}</p>}
+      {ending &&
+        (ending === 'lapsed' && state && written ? (
+          <LapsedCard
+            written={written}
+            onAskAgain={(again) => act(() => conversation.send(again))}
+          />
+        ) : (
+          <Steps turn={{ status: 'done', steps: [{ kind: 'message', sent: false }] }} />
+        ))}
+      {failure && !delivered && !ending && (
         <div className="failed">
           <Problem failure={failure} />
+          {failure === 'agent_daily_limit' && limitNote}
           {state && NEEDS_NEW.has(failure) && (
             <button
               type="button"
@@ -135,15 +163,18 @@ function Exchange({ exchange, agentName, conversation, act, state }: IExchangePr
               {t('common.startOver')}
             </button>
           )}
-          {state && !NEEDS_NEW.has(failure) && !NEEDS_TOMORROW.has(failure) && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => act(() => conversation.retry())}
-            >
-              {t('chat.sendAgain')}
-            </button>
-          )}
+          {state &&
+            canRetry(exchange) &&
+            !NEEDS_NEW.has(failure) &&
+            !NEEDS_TOMORROW.has(failure) && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => act(() => conversation.retry())}
+              >
+                {t(isOpen(turn) ? 'common.tryAgain' : 'chat.sendAgain')}
+              </button>
+            )}
         </div>
       )}
     </>
@@ -155,15 +186,20 @@ function Announcer({ exchange }: { exchange?: IExchange }) {
   const { t } = useChatWords();
   const region = useRef<HTMLDivElement>(null);
   const seen = useRef(exchange?.turn?.status === 'done' ? exchange.key : -1);
-  const { key, turn, failure } = exchange ?? {};
+  const { key, turn, failure, ending } = exchange ?? {};
   useEffect(() => {
     if (!region.current || key === undefined) return;
-    if (turn?.status === 'confirm') region.current.textContent = t('chat.cardTitle');
+    if (ending === 'lapsed')
+      region.current.textContent = `${t('chat.lapsedTitle')}. ${t('chat.lapsedText')}`;
+    else if (ending) region.current.textContent = t('chat.messageNotSent');
+    else if (failure && !isOpen(turn) && wasSent(turn))
+      region.current.textContent = `${t('chat.messageSent')}. ${t('chat.sentNoAnswer')}`;
+    else if (turn?.status === 'confirm') region.current.textContent = t('chat.cardTitle');
     else if (failure) region.current.textContent = '';
     else if (turn?.status === 'done' && seen.current !== key) {
       seen.current = key;
       region.current.textContent = turn.reply ?? '';
     }
-  }, [key, turn, failure, t]);
+  }, [key, turn, failure, ending, t]);
   return <div className="hidden" aria-live="polite" ref={region} />;
 }

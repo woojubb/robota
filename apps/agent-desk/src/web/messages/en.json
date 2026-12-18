@@ -47,14 +47,19 @@
     "messageNotSent": "The message was not sent",
     "sendAgain": "Send it again",
     "cardTitle": "A message for the owner",
-    "cardTo": "Whoever runs {name} gets this by email and on their desk. Check it before you send it.",
+    "cardTo": "Whoever runs {name} finds this on their desk, and usually gets it by email too. Check it before you send it.",
     "cardName": "Your name",
     "cardContact": "Email or phone",
     "cardContactHint": "Where the owner can answer you",
     "cardNote": "Message",
     "cardSend": "Send to the owner",
     "cardSending": "Sending",
-    "cardDecline": "Not now"
+    "cardDecline": "Not now",
+    "sentNoAnswer": "The answer after it did not come. The owner has your message, so there is nothing to send again.",
+    "lapsedTitle": "This card waited too long",
+    "lapsedText": "Nothing was sent. What you wrote is still here.",
+    "askAgain": "Ask again with this message",
+    "passOn": "Please pass this on to the owner:\n{note}\n\n{from}"
   },
   "visitor": {
     "notice": "This is an AI agent. Its owner made it with Robota Desk, and its answers can be wrong.",
@@ -130,7 +135,7 @@
       },
       "message": {
         "title": "It takes a message",
-        "text": "When a person is needed, it writes down the message. The visitor checks it, changes it and decides whether to send it. You get it by email and on your desk.",
+        "text": "When a person is needed, it writes down the message. The visitor checks it, changes it and decides whether to send it. You find it on your desk and usually get an email too.",
         "question": "We are eight friends. Can we have an evening to ourselves?",
         "agent": "Kiln Street Pottery",
         "name": "Dana Reyes",
@@ -191,6 +196,7 @@
       "free": "Free",
       "agents": "Agents for each account",
       "answers": "Answers an agent gives in a day",
+      "allAnswers": "Answers all your agents give in a day together",
       "conversation": "Questions in one conversation",
       "entries": "Pieces of knowledge for each agent",
       "chars": "Characters of knowledge for each agent",
@@ -216,7 +222,7 @@
       },
       "kept": {
         "q": "How long are conversations kept?",
-        "a": "For {days} days, so you can read them. Messages stay until you delete them. Deleting the agent erases both."
+        "a": "For {days} days, so you can read them. Messages stay until you delete them. Deleting the agent erases both here, and copies in the platform’s run records are gone within 30 days."
       },
       "stop": {
         "q": "How do I stop it?",
@@ -260,7 +266,10 @@
     "todayOf": "{count} of {limit}",
     "unread": "New messages",
     "none": "None",
-    "full": "An account can have {limit} agents. Delete one to make another."
+    "full": "An account can have {limit} agents. Delete one to make another.",
+    "total": "All agents together",
+    "totalDeleted": "Agents you deleted today count too.",
+    "totalReached": "Your agents have given all {limit} answers for today. That is why visitors are asked to come back tomorrow, also by agents that have some of their own left. The count starts over at 00:00 UTC."
   },
   "create": {
     "first": "Make your first agent",
@@ -300,12 +309,16 @@
     "undo": "Undo",
     "delete": "Delete",
     "save": "Save",
-    "saving": "Saving"
+    "saving": "Saving",
+    "deleteCopies": "Copies in the platform’s run records are gone within 30 days.",
+    "deleteCopiesLink": "What is kept, and for how long"
   },
   "tryOut": {
     "title": "Try it",
     "lede": "It answers with what it knows right now. Your questions count toward today’s answers.",
-    "open": "Try it"
+    "open": "Try it",
+    "limit": "It is either this agent’s own limit or the one for all your agents together.",
+    "limitLink": "See today’s answers"
   },
   "knowledge": {
     "title": "What it knows",
@@ -379,7 +392,8 @@
   },
   "messages": {
     "title": "Messages for you",
-    "empty": "No messages yet. When a visitor leaves one, it appears here and you get an email.",
+    "lede": "Every message is here. On a busy day not all of them are sent to you by email.",
+    "empty": "No messages yet. When a visitor leaves one, it appears here, and you usually get an email too.",
     "emptyOff": "This agent does not take messages. You can turn that on in its profile.",
     "unread": "New",
     "read": "Earlier",

@@ -25,6 +25,8 @@ export const LIMITS = {
   conversationMessages: 40,
   /** Messages an agent answers in a UTC day, its owner's tries included. */
   agentMessagesPerDay: 100,
+  /** The same for all agents of one owner together, deleted ones included. */
+  ownerMessagesPerDay: 200,
   contactChars: 120,
   noteChars: 1_000,
   /** How long a conversation is kept after its last message. */
@@ -105,6 +107,12 @@ export interface IAgentSummary {
   updatedAt: string;
 }
 
+/** The owner's agents, and what they all answered today of `ownerMessagesPerDay`. */
+export interface IAgentList {
+  agents: IAgentSummary[];
+  messagesToday: number;
+}
+
 export interface IAgentView extends IAgentSummary, IAgentSettings {
   createdAt: string;
   knowledge: IKnowledgeView[];
@@ -123,7 +131,7 @@ export interface IKnowledgeDetail extends IKnowledgeView {
 }
 
 /**
- * GET /api/agents → { agents: IAgentSummary[] }
+ * GET /api/agents → IAgentList
  * POST /api/agents { name, purpose, locale } → IAgentView (201)
  * GET /api/agents/:id → IAgentView · PATCH (any of IAgentSettings) → IAgentView · DELETE → {}
  * PUT /api/agents/:id/published { published } → IAgentView
@@ -184,6 +192,12 @@ export interface IPublicAgent {
 
 /** POST /api/public/:slug/messages → ITurnView (202). Without a conversation id it starts one. */
 export interface ISayBody {
+  /**
+   * Chosen by the page, unguessable and URL-safe (22 to 64 characters), as it is what a visitor holds of the
+   * turn. Sending the same id and text again answers with the same turn and counts once, so a message whose
+   * answer was lost is safe to repeat; a new try after a failed turn takes a new id.
+   */
+  turnId: string;
   text: string;
   conversationId?: string;
 }
@@ -206,7 +220,10 @@ export interface ITurnView {
   conversationId: string;
   /** `confirm`: the agent drafted a message for its owner and waits for the visitor. */
   status: 'working' | 'confirm' | 'done' | 'failed';
-  /** What the agent did so far, in order. */
+  /**
+   * What the agent did so far, in order. A `message` step with `sent` means the message has reached the
+   * owner, also when the turn itself failed afterwards: it must not be offered again.
+   */
   steps: TTurnStep[];
   draft?: { name: string; contact: string; note: string };
   reply?: string;

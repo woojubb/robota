@@ -60,6 +60,11 @@ export function hashCode(secret: string, email: string, code: string): Promise<s
   return hmac(secret, `code\n${email}\n${code}`);
 }
 
+/** What a network is kept as next to a code: a keyed digest, never the network itself. */
+export function networkDigest(secret: string, network: string): Promise<string> {
+  return hmac(secret, `network\n${network}`);
+}
+
 export function hashToken(secret: string, token: string): Promise<string> {
   return hmac(secret, `session\n${token}`);
 }

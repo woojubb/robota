@@ -7,6 +7,7 @@ import {
   LIMITS,
   LOCALES,
   REPORT_REASONS,
+  type IAgentList,
   type IAgentSettings,
   type IAgentView,
   type IConversationDetail,
@@ -39,6 +40,7 @@ import {
   hashCode,
   hashToken,
   isLoopbackHost,
+  networkDigest,
   newSessionToken,
   randomCode,
   randomId,
@@ -81,7 +83,7 @@ export interface IApiDeps {
 
 const MAX_BODY_BYTES = 400_000;
 const ID = /^[A-Za-z0-9_-]{1,64}$/u;
-const TURN_ID = /^[A-Za-z0-9_-]{8,64}$/u;
+const TURN_ID = /^[A-Za-z0-9_-]{22,64}$/u;
 
 const STATUS: Record<TErrorCode, number> = {
   invalid: 400,
@@ -305,6 +307,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     const code = randomCode();
     const issued = await deps.store.issueCode(
       email,
+      await networkDigest(deps.secret, visitorOf(request)),
       await hashCode(deps.secret, email, code),
       deps.now(),
     );
@@ -326,6 +329,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     const token = newSessionToken();
     const result = await deps.store.redeemCode(
       email,
+      await networkDigest(deps.secret, visitorOf(request)),
       await hashCode(deps.secret, email, code),
       await hashToken(deps.secret, token),
       randomId(16),
@@ -359,8 +363,12 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
 
   const listAgents: THandler = async ({ request, url }) => {
     const user = await requireUser(request, url);
-    const agents = await deps.store.listAgents(user.userId, deps.now());
-    return json({ agents: agents.map(summaryOf) });
+    const listed = await deps.store.listAgents(user.userId, deps.now());
+    const body: IAgentList = {
+      agents: listed.agents.map(summaryOf),
+      messagesToday: listed.messagesToday,
+    };
+    return json(body);
   };
 
   const createAgent: THandler = async ({ request, url }) => {
@@ -617,7 +625,8 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
   async function speak(request: Request, agent: IAgentRecord, tryout: boolean): Promise<Response> {
     const body = await readBody(request);
     const text = bounded(body.text, LIMITS.messageChars, { multiline: true });
-    if (!text) return refuse('invalid');
+    const turnId = typeof body.turnId === 'string' && TURN_ID.test(body.turnId) ? body.turnId : '';
+    if (!text || !turnId) return refuse('invalid');
     const conversationId =
       body.conversationId === undefined
         ? undefined
@@ -626,6 +635,7 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
           : refuse('invalid');
     await limited(deps.limiters.chat, visitorOf(request));
     const said = await say(chatDeps, chatAgentOf(agent), {
+      turnId,
       text,
       ...(conversationId ? { conversationId } : {}),
       tryout,
@@ -719,10 +729,12 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
     if (!(await safeEqual(deps.secret, presented, deps.operatorToken))) return refuse('forbidden');
     const body = await readBody(request);
     if (typeof body.suspended !== 'boolean') return refuse('invalid');
+    if (body.owner !== undefined && typeof body.owner !== 'boolean') return refuse('invalid');
+    const owner = body.owner === true;
     const slug = params[0] ?? '';
-    if (!(await deps.store.setSuspended(slug, body.suspended, deps.now())))
+    if (!(await deps.store.setSuspended(slug, body.suspended, owner, deps.now())))
       return refuse('not_found');
-    return json({ slug, suspended: body.suspended });
+    return json({ slug, suspended: body.suspended, ...(owner ? { owner } : {}) });
   };
 
   const health: THandler = async () => {

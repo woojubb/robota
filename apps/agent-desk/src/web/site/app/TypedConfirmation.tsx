@@ -1,8 +1,10 @@
 import { useState } from 'react';
 
+import { staticPath } from '../../../shared/static-pages';
 import type { TFailure } from '../../api';
 import { useWords } from '../../words';
 import { Field, Problem } from '../../ui/kit';
+import { Link } from '../Link';
 
 interface ITypedConfirmationProps {
   title: string;
@@ -22,7 +24,7 @@ const same = (typed: string, expected: string) =>
 /** For what cannot be brought back: it says what goes, and works only after its name is typed. */
 export function TypedConfirmation(props: ITypedConfirmationProps) {
   const { title, text, prompt, expected, action, pending, failure, onConfirm } = props;
-  const { t } = useWords();
+  const { t, locale } = useWords();
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState('');
   const confirmed = same(typed, expected);
@@ -30,6 +32,10 @@ export function TypedConfirmation(props: ITypedConfirmationProps) {
     <section className="erase">
       <h2>{title}</h2>
       <p>{text}</p>
+      <p className="aside">
+        {t('agent.deleteCopies')}{' '}
+        <Link href={staticPath('privacy', locale)}>{t('agent.deleteCopiesLink')}</Link>
+      </p>
       {open ? (
         <form
           className="form"

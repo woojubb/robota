@@ -440,6 +440,8 @@
   }
   dd {
     order: 2;
+    flex: none;
+    white-space: nowrap;
     font:
       400 1.375rem / 1 'Iowan Old Style',
       'Palatino Linotype',

@@ -91,7 +91,7 @@
         "heading": "How long we keep it",
         "items": [
           "Account, projects, agents and knowledge: until you delete them.",
-          "Conversations on Robota Desk: 90 days. Messages left for an owner: until the owner deletes them.",
+          "Conversations on Robota Desk: 90 days. Messages left for an owner: until the owner deletes them. Each answer is also a run on Robota Platform, so a copy of what was said in it stays there for up to 30 days, also when the conversation, the agent or the account is deleted before.",
           "Runs on Robota Platform, with their requests and answers: 30 days after they finish, or until the project is deleted.",
           "Sign-ups that were never confirmed: 7 days.",
           "Records of how much was used, without any content, may be kept longer.",
@@ -111,7 +111,7 @@
       {
         "heading": "Your choices",
         "paragraphs": [
-          "You can see, correct and delete your data in the product. Deleting your account erases your projects, agents, knowledge, conversations and messages. You can also ask us for a copy, a correction, a deletion or to stop processing by writing to contact@robota.io. If you visited an agent and want a conversation or message removed, write to its owner or to us with the agent's address and the time."
+          "You can see, correct and delete your data in the product. Deleting your account erases your projects, agents, knowledge, conversations and messages; the copies named above go when their time is up. You can also ask us for a copy, a correction, a deletion or to stop processing by writing to contact@robota.io. If you visited an agent and want a conversation or message removed, write to its owner or to us with the agent's address and the time."
         ]
       },
       {

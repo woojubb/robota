@@ -1,0 +1,397 @@
+import { describe, expect, it } from 'vitest';
+
+import { LIMITS } from '../../shared/contract';
+import { STALE_TURN_MS, createStore } from '../store';
+import { START, harness, makeAgent, newTurnId, nodeSql, publishAgent, type TAny } from './helpers';
+
+const SEARCH = { name: 'search_knowledge', arguments: { query: 'hours' } };
+const LEAVE = {
+  name: 'leave_message',
+  arguments: { name: 'Jo', contact: 'jo@x.com', note: 'Please call' },
+};
+const leaveScript = () => [{ calls: [SEARCH, LEAVE] }, { output: 'I passed it on.' }];
+const count = (h: ReturnType<typeof harness>, table: string) =>
+  (h.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+async function setup() {
+  const h = harness();
+  const cookie = await h.signIn('owner@x.com');
+  const agent = await makeAgent(h, cookie);
+  await publishAgent(h, cookie, agent.id);
+  await h.call('POST', `/api/agents/${agent.id}/knowledge`, {
+    cookie,
+    body: { title: 'Hours', text: 'We open at eight.' },
+  });
+  const path = `/api/public/${agent.slug}/messages`;
+  const say = (text: string, extra: Record<string, unknown> = {}) =>
+    h.call('POST', path, { body: { text, turnId: newTurnId(), ...extra } });
+  const read = (id: string) => h.call('GET', `/api/turns/${id}`);
+  const decide = (id: string, body: unknown) =>
+    h.call('POST', `/api/turns/${id}/decision`, { body });
+  const confirmed = async () => {
+    h.platform.state.script = leaveScript;
+    const sent = await say('tell the owner');
+    expect((await read(sent.body.id)).body.status).toBe('confirm');
+    h.mails.length = 0;
+    return sent.body.id as string;
+  };
+  return { h, cookie, agent, say, read, decide, confirmed, path };
+}
+
+describe('a send that comes too late', () => {
+  it('stores and mails nothing when the run no longer waits, and the turn ends failed', async () => {
+    const { h, decide, confirmed } = await setup();
+    const id = await confirmed();
+    h.platform.state.expired.add(id);
+    const late = await decide(id, { approve: true });
+    expect(late.status).toBe(200);
+    expect(late.body).toMatchObject({ status: 'failed', error: 'unavailable' });
+    expect(late.body.steps.some((step: TAny) => step.kind === 'message')).toBe(false);
+    expect(count(h, 'left_messages')).toBe(0);
+    expect(h.mails).toHaveLength(0);
+  });
+
+  it('keeps the sent message when the run ends between the claim and the answer', async () => {
+    const { h, decide, confirmed } = await setup();
+    const id = await confirmed();
+    h.platform.state.onAnswer = (run) => h.platform.state.expired.add(run);
+    const decided = await decide(id, { approve: true });
+    expect(decided.body.status).toBe('failed');
+    expect(decided.body.steps).toContainEqual({ kind: 'message', sent: true });
+    expect(count(h, 'left_messages')).toBe(1);
+    expect(h.mails).toHaveLength(1);
+  });
+
+  it('turns away a decision for an agent unpublished or taken down meanwhile', async () => {
+    const { h, cookie, agent, decide, confirmed } = await setup();
+    const id = await confirmed();
+    await h.call('PUT', `/api/agents/${agent.id}/published`, {
+      cookie,
+      body: { published: false },
+    });
+    expect((await decide(id, { approve: true })).status).toBe(404);
+    await h.call('PUT', `/api/agents/${agent.id}/published`, { cookie, body: { published: true } });
+    h.deps.store.setSuspended(agent.slug, true, false, START);
+    expect((await decide(id, { approve: true })).status).toBe(404);
+    expect(count(h, 'left_messages')).toBe(0);
+    expect(h.mails).toHaveLength(0);
+    h.deps.store.setSuspended(agent.slug, false, false, START);
+    expect((await decide(id, { approve: true })).body.status).toBe('done');
+  });
+
+  it('still lets the owner finish a try-out of an unpublished agent', async () => {
+    const { h, cookie, agent, read, decide } = await setup();
+    h.platform.state.script = leaveScript;
+    const tried = await h.call('POST', `/api/agents/${agent.id}/try`, {
+      cookie,
+      body: { text: 'x' },
+    });
+    await read(tried.body.id);
+    await h.call('PUT', `/api/agents/${agent.id}/published`, {
+      cookie,
+      body: { published: false },
+    });
+    expect((await decide(tried.body.id, { approve: true })).body.status).toBe('done');
+  });
+
+  it('turns a refusal for the platform’s day while answering into the service limit', async () => {
+    const { h, decide, confirmed } = await setup();
+    const id = await confirmed();
+    h.platform.state.refuseAnswerQuota = true;
+    h.platform.state.dailyUnitLimit = 10;
+    h.platform.state.units = 10;
+    expect((await decide(id, { approve: true })).body).toMatchObject({
+      status: 'failed',
+      error: 'service_daily_limit',
+    });
+    expect(count(h, 'left_messages')).toBe(1);
+  });
+
+  it('turns a refusal for too many runs while answering into busy', async () => {
+    const { h, read, say } = await setup();
+    h.platform.state.script = () => [{ calls: [SEARCH] }, { output: 'x' }];
+    const sent = await say('hello');
+    h.platform.state.refuseAnswerQuota = true;
+    expect((await read(sent.body.id)).body).toMatchObject({ status: 'failed', error: 'busy' });
+  });
+});
+
+describe('the same message again', () => {
+  it('finds the same turn and counts once', async () => {
+    const { h, cookie, agent, say } = await setup();
+    const turnId = newTurnId();
+    const first = await say('Hello', { turnId });
+    const again = await say('Hello', { turnId });
+    expect(again.status).toBe(202);
+    expect(again.body.id).toBe(first.body.id);
+    expect(again.body.conversationId).toBe(first.body.conversationId);
+    expect(h.platform.state.putCalls).toBe(1);
+    const sameConversation = await say('Hello', {
+      turnId,
+      conversationId: first.body.conversationId,
+    });
+    expect(sameConversation.body.id).toBe(first.body.id);
+    expect((await h.call('GET', '/api/agents', { cookie })).body.messagesToday).toBe(1);
+    expect((await h.call('GET', `/api/agents/${agent.id}`, { cookie })).body.messagesToday).toBe(1);
+  });
+
+  it('refuses the id with other words, another conversation or another agent', async () => {
+    const { h, cookie, say } = await setup();
+    const turnId = newTurnId();
+    const first = await say('Hello', { turnId });
+    expect((await say('Something else', { turnId })).status).toBe(400);
+    expect((await say('Hello', { turnId, conversationId: 'another-conversation' })).status).toBe(
+      400,
+    );
+    const other = await makeAgent(h, cookie, { name: 'Other' });
+    await publishAgent(h, cookie, other.id);
+    const elsewhere = await h.call('POST', `/api/public/${other.slug}/messages`, {
+      body: { text: 'Hello', turnId },
+    });
+    expect(elsewhere.status).toBe(400);
+    expect(first.status).toBe(202);
+  });
+
+  it('needs an id of the length the page makes', async () => {
+    const { h, path } = await setup();
+    for (const turnId of [undefined, 7, 'short', 'x'.repeat(65), 'has spaces in it 1234567']) {
+      const r = await h.call('POST', path, { body: { text: 'Hello', turnId } });
+      expect(r.status, String(turnId)).toBe(400);
+    }
+  });
+
+  it('submits the run when the first try never reached the platform', async () => {
+    const { h, agent, say } = await setup();
+    const turnId = newTurnId();
+    const record = (await h.deps.store.agentBySlug(agent.slug, START))!;
+    await h.deps.store.beginTurn({
+      agentId: record.id,
+      newConversationId: 'conversation-one-xxxxxx',
+      turnId,
+      text: 'Hello',
+      tryout: false,
+      now: START,
+    });
+    expect(h.platform.state.putCalls).toBe(0);
+    const again = await say('Hello', { turnId });
+    expect(again.status).toBe(202);
+    expect(h.platform.state.putCalls).toBe(1);
+    expect(h.platform.runs.has(turnId)).toBe(true);
+    expect(record.messagesToday).toBe(0);
+    expect((await h.deps.store.agentBySlug(agent.slug, START))?.messagesToday).toBe(1);
+    await say('Hello', { turnId });
+    expect(h.platform.state.putCalls).toBe(1);
+  });
+
+  it('does not submit a run that was submitted before and has moved on', async () => {
+    const { h, say, read } = await setup();
+    const turnId = newTurnId();
+    h.platform.state.script = () => [{ output: 'Hi.' }];
+    await say('Hello', { turnId });
+    await read(turnId);
+    const again = await say('Hello', { turnId });
+    expect(again.body).toMatchObject({ status: 'done', reply: 'Hi.' });
+    expect(h.platform.state.putCalls).toBe(1);
+  });
+
+  it('gives a message back to both counts when a turn never submitted is given up', async () => {
+    const { h, cookie, agent, say } = await setup();
+    const record = (await h.deps.store.agentBySlug(agent.slug, START))!;
+    const first = await h.deps.store.beginTurn({
+      agentId: record.id,
+      newConversationId: 'conversation-two-xxxxxx',
+      turnId: newTurnId(),
+      text: 'Lost',
+      tryout: false,
+      now: START,
+    });
+    if (first.kind !== 'ok') throw new Error('refused');
+    expect((await h.call('GET', '/api/agents', { cookie })).body.messagesToday).toBe(1);
+    h.clock.now = START + STALE_TURN_MS + 1;
+    const next = await say('Again', { conversationId: first.conversationId });
+    expect(next.status).toBe(202);
+    expect((await h.call('GET', '/api/agents', { cookie })).body.messagesToday).toBe(1);
+    expect((await h.call('GET', `/api/agents/${agent.id}`, { cookie })).body.messagesToday).toBe(1);
+    expect(
+      (
+        h.db
+          .prepare('SELECT messages FROM conversations WHERE id = ?')
+          .get(first.conversationId) as {
+          messages: number;
+        }
+      ).messages,
+    ).toBe(1);
+  });
+
+  it('keeps the count when a given-up turn had been submitted', async () => {
+    const { h, cookie, say } = await setup();
+    h.platform.state.script = () => [{ pause: true }];
+    const first = await say('Slow');
+    h.clock.now = START + STALE_TURN_MS + 1;
+    await say('Next', { conversationId: first.body.conversationId });
+    expect((await h.call('GET', '/api/agents', { cookie })).body.messagesToday).toBe(2);
+  });
+});
+
+describe('the owner’s total', () => {
+  it('is listed with the agents, deleted agents included', async () => {
+    const { h, cookie, agent, say } = await setup();
+    await say('one');
+    await say('two');
+    const listed = await h.call('GET', '/api/agents', { cookie });
+    expect(listed.body.messagesToday).toBe(2);
+    expect(listed.body.agents).toHaveLength(1);
+    await h.call('DELETE', `/api/agents/${agent.id}`, { cookie });
+    const after = await h.call('GET', '/api/agents', { cookie });
+    expect(after.body).toMatchObject({ agents: [], messagesToday: 2 });
+    expect(LIMITS.ownerMessagesPerDay).toBeGreaterThan(2);
+  });
+});
+
+describe('taking down an owner', () => {
+  it('hides every agent of the owner and those published later, until lifted', async () => {
+    const { h, cookie, agent } = await setup();
+    const second = await makeAgent(h, cookie, { name: 'Second' });
+    await publishAgent(h, cookie, second.id);
+    const url = `/api/operator/agents/${agent.slug}`;
+    const call = (body: unknown) =>
+      h.call('POST', url, {
+        body,
+        origin: false,
+        headers: { authorization: 'Bearer operator-token-value' },
+      });
+    expect((await call({ suspended: true, owner: 'yes' })).status).toBe(400);
+    expect((await call({ suspended: true, owner: true })).body).toEqual({
+      slug: agent.slug,
+      suspended: true,
+      owner: true,
+    });
+    for (const slug of [agent.slug, second.slug])
+      expect((await h.call('GET', `/api/public/${slug}`)).status).toBe(404);
+    const listed = await h.call('GET', '/api/agents', { cookie });
+    expect(listed.body.agents.every((a: TAny) => a.suspended)).toBe(true);
+    await h.call('DELETE', `/api/agents/${second.id}`, { cookie });
+    const fresh = await makeAgent(h, cookie, { name: 'Fresh' });
+    await publishAgent(h, cookie, fresh.id);
+    expect((await h.call('GET', `/api/public/${fresh.slug}`)).status).toBe(404);
+    expect((await call({ suspended: false, owner: true })).body.owner).toBe(true);
+    expect((await h.call('GET', `/api/public/${agent.slug}`)).status).toBe(200);
+    expect((await h.call('GET', `/api/public/${fresh.slug}`)).status).toBe(200);
+  });
+
+  it('is separate from taking down one agent', async () => {
+    const { h, cookie, agent } = await setup();
+    const second = await makeAgent(h, cookie, { name: 'Second' });
+    await publishAgent(h, cookie, second.id);
+    h.deps.store.setSuspended(agent.slug, true, false, START);
+    h.deps.store.setSuspended(agent.slug, true, true, START);
+    h.deps.store.setSuspended(agent.slug, false, true, START);
+    expect((await h.call('GET', `/api/public/${second.slug}`)).status).toBe(200);
+    expect((await h.call('GET', `/api/public/${agent.slug}`)).status).toBe(404);
+  });
+});
+
+describe('a database of the first version', () => {
+  const V1 = [
+    'CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+    'CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)',
+    'CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL)',
+    'CREATE TABLE codes (email TEXT PRIMARY KEY, hash TEXT NOT NULL, issued_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, tries INTEGER NOT NULL, spent INTEGER NOT NULL)',
+    'CREATE TABLE code_days (email TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (email, day))',
+    'CREATE TABLE agents (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, purpose TEXT NOT NULL, greeting TEXT NOT NULL, starters TEXT NOT NULL, locale TEXT NOT NULL, accent TEXT NOT NULL, takes_messages INTEGER NOT NULL, published INTEGER NOT NULL, suspended INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
+    'CREATE TABLE knowledge (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, chars INTEGER NOT NULL, source_url TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
+    'CREATE TABLE conversations (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, tryout INTEGER NOT NULL, opening TEXT NOT NULL, messages INTEGER NOT NULL, created_at INTEGER NOT NULL, last_at INTEGER NOT NULL)',
+    'CREATE TABLE turns (id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, agent_id TEXT NOT NULL, status TEXT NOT NULL, text TEXT NOT NULL, reply TEXT, error TEXT, steps TEXT NOT NULL, draft TEXT, decision TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)',
+    'CREATE TABLE left_messages (id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, conversation_id TEXT NOT NULL, turn_id TEXT NOT NULL, tool_call_id TEXT NOT NULL, name TEXT NOT NULL, contact TEXT NOT NULL, note TEXT NOT NULL, read INTEGER NOT NULL, created_at INTEGER NOT NULL, UNIQUE (turn_id, tool_call_id))',
+    'CREATE TABLE owner_daily (owner_id TEXT NOT NULL, day TEXT NOT NULL, messages INTEGER NOT NULL, PRIMARY KEY (owner_id, day))',
+    'CREATE TABLE daily (agent_id TEXT NOT NULL, day TEXT NOT NULL, messages INTEGER NOT NULL DEFAULT 0, notices INTEGER NOT NULL DEFAULT 0, reports INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (agent_id, day))',
+  ];
+
+  function versionOne() {
+    const { sql, db } = nodeSql();
+    for (const statement of V1) sql.run(statement);
+    sql.run("INSERT INTO meta VALUES ('schema_version', '1')");
+    sql.run("INSERT INTO users VALUES ('u1', 'owner@x.com', 1)");
+    sql.run("INSERT INTO sessions VALUES ('s1', 'u1', 1, ?)", START + 1_000_000);
+    sql.run("INSERT INTO codes VALUES ('owner@x.com', 'h', 1, 2, 0, 0)");
+    sql.run("INSERT INTO code_days VALUES ('owner@x.com', '2026-12-19', 1)");
+    sql.run(
+      "INSERT INTO agents VALUES ('a1', 'u1', 'abcdefghjk', 'Mina', 'Bakery', 'Hi', '[]', 'en', 'ink', 1, 1, 0, 1, 1)",
+    );
+    sql.run(
+      "INSERT INTO knowledge VALUES ('k1', 'a1', 'Hours', 'We open at eight.', 17, NULL, 1, 1)",
+    );
+    sql.run("INSERT INTO conversations VALUES ('c1', 'a1', 0, 'Hello', 1, ?, ?)", START, START);
+    sql.run(
+      "INSERT INTO turns VALUES ('t1', 'c1', 'a1', 'working', 'Hello', NULL, NULL, '[]', NULL, NULL, ?, ?)",
+      START,
+      START,
+    );
+    sql.run(
+      "INSERT INTO left_messages VALUES ('m1', 'a1', 'c1', 't0', 'call', 'Jo', 'jo', 'note', 0, 1)",
+    );
+    sql.run("INSERT INTO owner_daily VALUES ('u1', '2026-12-19', 1)");
+    sql.run("INSERT INTO daily VALUES ('a1', '2026-12-19', 1, 0, 0)");
+    return { sql, db };
+  }
+
+  it('is migrated in place and keeps its data', () => {
+    const { sql, db } = versionOne();
+    const store = createStore(sql);
+    expect(
+      (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
+    ).toBe('2');
+    const agent = store.getAgent('u1', 'a1', START);
+    expect(agent).toMatchObject({
+      name: 'Mina',
+      published: true,
+      suspended: false,
+      messagesToday: 1,
+    });
+    expect(store.listKnowledge('u1', 'a1', START)).toHaveLength(1);
+    expect(store.getSession('s1', START)?.email).toBe('owner@x.com');
+    expect(store.listMessages('u1', 'a1', START)).toHaveLength(1);
+    expect(store.getTurn('t1')).toMatchObject({ status: 'working', submitted: true });
+    expect(store.listAgents('u1', START).messagesToday).toBe(1);
+    expect((db.prepare('SELECT COUNT(*) AS n FROM codes').get() as TAny).n).toBe(0);
+  });
+
+  it('works afterwards: codes per network, owner takedown, a new turn', () => {
+    const { sql } = versionOne();
+    const store = createStore(sql);
+    expect(store.issueCode('owner@x.com', 'net', 'h', START)).toBe('ok');
+    expect(store.redeemCode('owner@x.com', 'net', 'h', 'new-session', 'unused', START).kind).toBe(
+      'ok',
+    );
+    expect(store.setSuspended('abcdefghjk', true, true, START)).toBe(true);
+    expect(store.getAgent('u1', 'a1', START)?.suspended).toBe(true);
+    store.setSuspended('abcdefghjk', false, true, START);
+    const begun = store.beginTurn({
+      agentId: 'a1',
+      newConversationId: 'c2',
+      turnId: 't2',
+      text: 'Again',
+      tryout: false,
+      now: START,
+    });
+    expect(begun.kind).toBe('ok');
+    expect(store.getTurn('t2')?.submitted).toBe(false);
+  });
+
+  it('is migrated once and opens again unchanged', () => {
+    const { sql, db } = versionOne();
+    createStore(sql);
+    createStore(sql);
+    expect(
+      (db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as TAny).value,
+    ).toBe('2');
+    expect(createStore(sql).getAgent('u1', 'a1', START)?.name).toBe('Mina');
+  });
+
+  it('refuses a store written by a newer version', () => {
+    const { sql } = nodeSql();
+    createStore(sql);
+    sql.run("UPDATE meta SET value = '3' WHERE key = 'schema_version'");
+    expect(() => createStore(sql)).toThrow(/newer version/u);
+  });
+});

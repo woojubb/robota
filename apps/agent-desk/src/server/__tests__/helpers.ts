@@ -38,6 +38,13 @@ export function nodeSql(): { sql: ISql; db: DatabaseSync } {
   return { sql, db };
 }
 
+let turnCounter = 0;
+/** A turn id of the length the page sends, different on every call. */
+export function newTurnId(): string {
+  turnCounter += 1;
+  return `turn${turnCounter}`.padEnd(22, 'x');
+}
+
 /** A parsed JSON body, as the tests read it. */
 export type TAny = ReturnType<typeof JSON.parse>;
 
@@ -75,6 +82,9 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
     refuseQuota: 0,
     down: false,
     fail5xx: 0,
+    failAnswers: 0,
+    refuseAnswerQuota: false,
+    onAnswer: undefined as undefined | ((id: string) => void),
     requests: 0,
     waits: [] as string[],
     dailyUnitLimit: options.dailyUnitLimit ?? 1_000_000,
@@ -198,16 +208,26 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
     }
     const run = runs.get(id);
     if (!run) return refusal(404, 'not_found', 'no such run');
-    if (method === 'GET') {
-      state.waits.push(url.search);
+    const expire = () => {
       if (state.expired.has(id) && run.status === 'requires_action') {
         run.status = 'failed';
         run.error = { code: 'expired' };
         delete run.action;
       }
+    };
+    if (method === 'GET') {
+      state.waits.push(url.search);
+      expire();
       return reply(200, view(run));
     }
     if (method === 'POST' && match[2]) {
+      if (state.failAnswers > 0) {
+        state.failAnswers -= 1;
+        return refusal(503, 'unavailable', 'deploying');
+      }
+      if (state.refuseAnswerQuota) return refusal(429, 'quota_exceeded', 'too many runs');
+      state.onAnswer?.(id);
+      expire();
       const body = JSON.parse(String(init?.body)) as {
         actionId: string;
         answer: { toolResults: { toolCallId: string; output?: string; isError?: boolean }[] };
@@ -328,13 +348,22 @@ export function harness(
     const headers: Record<string, string> = { ...(options.headers ?? {}) };
     if (options.origin !== false) headers['sec-fetch-site'] = 'same-origin';
     if (options.cookie) headers.cookie = options.cookie;
-    const hasBody = options.body !== undefined || options.raw !== undefined;
+    let { body } = options;
+    if (
+      method === 'POST' &&
+      /(\/try|\/api\/public\/[^/]+\/messages)$/u.test(path) &&
+      typeof body === 'object' &&
+      body !== null &&
+      !('turnId' in body)
+    )
+      body = { ...body, turnId: newTurnId() };
+    const hasBody = body !== undefined || options.raw !== undefined;
     if (hasBody) headers['content-type'] = headers['content-type'] ?? 'application/json';
     const response = await api(
       new Request(`https://desk.test${path}`, {
         method,
         headers,
-        ...(hasBody ? { body: options.raw ?? JSON.stringify(options.body) } : {}),
+        ...(hasBody ? { body: options.raw ?? JSON.stringify(body) } : {}),
       }),
     );
     await Promise.all(background.splice(0));

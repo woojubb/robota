@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ITurnView } from '../../shared/contract';
 import { ApiError } from '../api';
-import { createConversation, type ITurnPort } from '../chat/turn';
+import { canRetry, createConversation, randomTurnId, type ITurnPort } from '../chat/turn';
 
 const turn = (part: Partial<ITurnView> = {}): ITurnView => ({
   id: 'turn-1',
@@ -29,8 +29,13 @@ const sleep = vi.fn(async (_ms: number, signal: AbortSignal) => signal.throwIfAb
 /** A clock on which every read takes long enough to count as held open. */
 let clock = 0;
 const now = () => (clock += 5_000);
-const start = (from: ReturnType<typeof port>, storageKey?: string) =>
-  createConversation(from as unknown as ITurnPort, { sleep, now, storageKey });
+/** Names the turns `id-1`, `id-2` and so on, so a test can tell a repeat from a new one. */
+const start = (from: ReturnType<typeof port>) => {
+  let names = 0;
+  const newTurnId = () => `id-${(names += 1)}`;
+  return createConversation(from as unknown as ITurnPort, { sleep, now, newTurnId });
+};
+const bodies = (from: ReturnType<typeof port>) => from.say.mock.calls.map(([body]) => body);
 const phase = (conversation: ReturnType<typeof start>) => conversation.getState().phase;
 
 beforeEach(() => {
@@ -59,11 +64,15 @@ describe('a conversation', () => {
       text: 'Hi',
       turn: { reply: 'Hello' },
     });
-    expect(from.say.mock.calls[0]?.[0]).toEqual({ text: 'Hi' });
+    expect(from.say.mock.calls[0]?.[0]).toEqual({ turnId: 'id-1', text: 'Hi' });
 
     conversation.send('More');
     await vi.waitFor(() => expect(phase(conversation)).toBe('idle'));
-    expect(from.say.mock.calls[1]?.[0]).toEqual({ text: 'More', conversationId: 'talk-1' });
+    expect(from.say.mock.calls[1]?.[0]).toEqual({
+      turnId: 'id-2',
+      text: 'More',
+      conversationId: 'talk-1',
+    });
   });
 
   it('sends one message at a time, however often it is asked to', async () => {
@@ -133,6 +142,125 @@ describe('a conversation', () => {
     await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
     expect(conversation.getState().exchanges).toHaveLength(1);
     expect(conversation.getState().exchanges[0]?.failure).toBeUndefined();
+    // The first turn ended, so this one is another.
+    expect(bodies(from)).toEqual([
+      { turnId: 'id-1', text: 'Hi' },
+      { turnId: 'id-2', text: 'Hi', conversationId: 'talk-1' },
+    ]);
+  });
+
+  it('repeats a message whose answer was lost under the same name, by itself and then on request', async () => {
+    const from = port({
+      say: [offline(), offline(), offline(), offline(), turn({ status: 'done', reply: 'Hello' })],
+    });
+    const conversation = start(from);
+    conversation.send('Hi');
+    await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.failure).toBe('offline'));
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1_000, 2_000, 4_000]);
+    expect(from.say).toHaveBeenCalledTimes(4);
+
+    conversation.retry();
+    await vi.waitFor(() => expect(conversation.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
+    expect(new Set(bodies(from).map((body) => JSON.stringify(body)))).toEqual(
+      new Set([JSON.stringify({ turnId: 'id-1', text: 'Hi' })]),
+    );
+  });
+
+  it('does not repeat by itself what the server refused', async () => {
+    const from = port({ say: [new ApiError('rate_limited'), turn({ status: 'done' })] });
+    const conversation = start(from);
+    conversation.send('Hi');
+    await vi.waitFor(() =>
+      expect(conversation.getState().exchanges[0]?.failure).toBe('rate_limited'),
+    );
+    expect(from.say).toHaveBeenCalledTimes(1);
+  });
+
+  it('never offers a message again that reached the owner, though the answer after it failed', async () => {
+    const draft = { name: '', contact: 'dana@example.com', note: 'Call me' };
+    const steps = [{ kind: 'message', sent: true } as const];
+    const from = port({
+      say: [turn({ status: 'confirm', draft })],
+      decide: [turn({ steps })],
+      read: [turn({ status: 'failed', error: 'unavailable', steps })],
+    });
+    const conversation = start(from);
+    conversation.send('Please tell the owner');
+    await vi.waitFor(() => expect(phase(conversation)).toBe('confirm'));
+    conversation.decide({ approve: true, ...draft });
+    await vi.waitFor(() => expect(phase(conversation)).toBe('idle'));
+    const [exchange] = conversation.getState().exchanges;
+    expect(exchange).toMatchObject({ failure: 'unavailable', turn: { steps } });
+    expect(exchange?.ending).toBeUndefined();
+    expect(canRetry(exchange!)).toBe(false);
+    conversation.retry();
+    expect(from.say).toHaveBeenCalledTimes(1);
+  });
+
+  describe('with a card that waited too long', () => {
+    const draft = { name: 'Dana', contact: 'dana@example.com', note: 'Call me' };
+    const written = { ...draft, note: 'Call me after six' };
+    const open = turn({ status: 'confirm', draft });
+    const over = turn({ status: 'failed', error: 'unavailable' });
+    async function waiting(answers: Parameters<typeof port>[0]) {
+      const from = port({ say: [open], ...answers });
+      const conversation = start(from);
+      conversation.send('Please tell the owner');
+      await vi.waitFor(() => expect(phase(conversation)).toBe('confirm'));
+      conversation.edit(written);
+      return { from, conversation, last: () => conversation.getState().exchanges.at(-1)! };
+    }
+
+    it('says so after the visitor pressed send, and keeps what they wrote', async () => {
+      const { from, conversation, last } = await waiting({ decide: [over] });
+      conversation.decide({ approve: true, ...written });
+      await vi.waitFor(() => expect(phase(conversation)).toBe('idle'));
+      expect(last()).toMatchObject({ ending: 'lapsed', written });
+      conversation.retry();
+      expect(from.say).toHaveBeenCalledTimes(1);
+    });
+
+    it('finds out by itself, and looks without disturbing a card that still waits', async () => {
+      const { from, conversation, last } = await waiting({ read: [open, over] });
+      conversation.check();
+      conversation.check();
+      await vi.waitFor(() => expect(from.read).toHaveBeenCalledTimes(1));
+      await Promise.resolve();
+      expect(last()).toMatchObject({ written, turn: { status: 'confirm' } });
+      conversation.check();
+      await vi.waitFor(() => expect(last()).toMatchObject({ ending: 'lapsed', written }));
+    });
+
+    it('lets the decision count when a look comes back after it', async () => {
+      let release: (view: ITurnView) => void = () => undefined;
+      const { from, conversation, last } = await waiting({
+        decide: [turn({ status: 'done', reply: 'Sent', steps: [{ kind: 'message', sent: true }] })],
+      });
+      from.read.mockImplementation(() => new Promise((resolve) => (release = resolve)));
+      conversation.check();
+      conversation.decide({ approve: true, ...written });
+      release(over);
+      await vi.waitFor(() => expect(last().turn?.reply).toBe('Sent'));
+      expect(last().ending).toBeUndefined();
+    });
+
+    it('only says that nothing was sent to a visitor who turned it down', async () => {
+      const { conversation, last } = await waiting({ decide: [over] });
+      conversation.decide({ approve: false });
+      await vi.waitFor(() => expect(last().ending).toBe('declined'));
+    });
+
+    it('starts from the new draft when the agent writes another one in the same turn', async () => {
+      const second = { ...draft, note: 'Something else' };
+      const { conversation, last } = await waiting({
+        decide: [turn({ status: 'working', steps: [{ kind: 'message', sent: false }] })],
+        read: [
+          turn({ status: 'confirm', draft: second, steps: [{ kind: 'message', sent: false }] }),
+        ],
+      });
+      conversation.decide({ approve: false });
+      await vi.waitFor(() => expect(last().written).toEqual(second));
+    });
   });
 
   it('rides out a lost connection, waiting longer each time', async () => {
@@ -197,6 +325,14 @@ describe('a conversation', () => {
     expect(conversation.getState()).toMatchObject({ exchanges: [], phase: 'idle' });
     expect(conversation.send('New')).toBe(true);
     await vi.waitFor(() => expect(phase(conversation)).toBe('idle'));
-    expect(from.say.mock.calls[1]?.[0]).toEqual({ text: 'New' });
+    expect(from.say.mock.calls[1]?.[0]).toEqual({ turnId: 'id-2', text: 'New' });
+  });
+});
+
+describe('randomTurnId', () => {
+  it('is as long as the server asks, safe in an address, and never the same', () => {
+    const ids = Array.from({ length: 200 }, randomTurnId);
+    expect(ids.every((id) => /^[\w-]{22}$/u.test(id))).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

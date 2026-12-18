@@ -31,7 +31,7 @@ describe('a conversation kept in the browser tab', () => {
     const after = createConversation(port({ say }), { storageKey: KEY });
     expect(after.getState().exchanges).toMatchObject([{ text: 'Hi', turn: { reply: 'Hello' } }]);
     after.send('More');
-    expect(say.mock.calls[0]?.[0]).toEqual({ text: 'More', conversationId: 'talk-1' });
+    expect(say.mock.calls[0]?.[0]).toMatchObject({ text: 'More', conversationId: 'talk-1' });
   });
 
   it('follows an answer that was still open', async () => {
@@ -47,12 +47,30 @@ describe('a conversation kept in the browser tab', () => {
     await vi.waitFor(() => expect(after.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
   });
 
-  it('offers a message again when the page was left before the server answered', () => {
-    const before = createConversation(port(), { storageKey: KEY });
-    before.send('Hi');
-    const after = createConversation(port(), { storageKey: KEY });
+  it('picks up a message that was on its way when the page was left, as the same turn', async () => {
+    const said = vi.fn<ITurnPort['say']>(never);
+    createConversation(port({ say: said }), { storageKey: KEY }).send('Hi');
+    const again = vi.fn<ITurnPort['say']>(async () => done);
+    const after = createConversation(port({ say: again }), { storageKey: KEY });
     after.resume();
-    expect(after.getState().exchanges).toMatchObject([{ text: 'Hi', failure: 'offline' }]);
+    await vi.waitFor(() => expect(after.getState().exchanges[0]?.turn?.reply).toBe('Hello'));
+    expect(after.getState().exchanges).toHaveLength(1);
+    expect(again.mock.calls[0]?.[0]).toEqual(said.mock.calls[0]?.[0]);
+  });
+
+  it('keeps what was changed in a drafted message, and asks at once whether it can still go', async () => {
+    const draft = { name: 'Dana', contact: 'dana@example.com', note: 'Call me' };
+    const open = { ...done, status: 'confirm' as const, reply: undefined, draft };
+    const before = createConversation(port({ say: async () => open }), { storageKey: KEY });
+    before.send('Hi');
+    await vi.waitFor(() => expect(before.getState().phase).toBe('confirm'));
+    before.edit({ ...draft, note: 'Call me after six' });
+
+    const read = vi.fn<ITurnPort['read']>(never);
+    const after = createConversation(port({ read }), { storageKey: KEY });
+    expect(after.getState().exchanges[0]?.written?.note).toBe('Call me after six');
+    after.resume();
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it('leaves nothing behind when it starts over, and ignores what it cannot read', () => {

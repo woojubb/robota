@@ -53,8 +53,10 @@ curl -X POST https://desk.robota.io/api/operator/agents/<slug> \
 
 Send `{"suspended": false}` to bring it back. The slug is the last part of the agent's public address.
 
+To take down every agent of that agent's owner, and any they publish later, add `"owner": true`: `{"suspended": true, "owner": true}`. It is lifted the same way, with `{"suspended": false, "owner": true}`; an agent taken down by itself stays down until lifted by itself.
+
 Abuse reports arrive as mail at `OPERATOR_EMAIL`, at most ten a day for each agent.
 
-Data lives in one Durable Object (`DeskData`) in the Cloudflare account. A daily alarm deletes conversations past `LIMITS.conversationDays`, expired codes and sessions, and old counters. Messages left for an owner stay until the owner deletes them. Deleting an account removes everything from it in one step.
+Data lives in one Durable Object (`DeskData`) in the Cloudflare account. A daily alarm deletes conversations past `LIMITS.conversationDays`, expired codes and sessions, and old counters. Messages left for an owner stay until the owner deletes them. Deleting an account removes everything the service holds from it in one step; the platform keeps its own copy of each run for as long as it keeps runs.
 
 Logs name what happened by code only; they never hold an address, a visitor's words, a code or a key.

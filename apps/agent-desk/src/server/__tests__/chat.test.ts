@@ -4,7 +4,15 @@ import { LIMITS } from '../../shared/contract';
 import { HISTORY_CHARS, HISTORY_MESSAGE_CHARS, NEW_MESSAGE_MARKER, buildInput } from '../agent';
 import { BUSY_PAUSES_MS } from '../chat';
 import { OWNER_NOTICES_PER_DAY, STALE_TURN_MS } from '../store';
-import { harness, makeAgent, publishAgent, START, type IHarness, type TAny } from './helpers';
+import {
+  harness,
+  makeAgent,
+  newTurnId,
+  publishAgent,
+  START,
+  type IHarness,
+  type TAny,
+} from './helpers';
 
 const SEARCH = (query: string) => ({ name: 'search_knowledge', arguments: { query } });
 const LEAVE = (args: Record<string, unknown>) => ({ name: 'leave_message', arguments: args });
@@ -21,9 +29,9 @@ async function setup(options: Parameters<typeof harness>[0] = {}) {
       text: 'We open at eight in the morning and close at eight in the evening.',
     },
   });
-  const say = (text: string, conversationId?: string) =>
+  const say = (text: string, conversationId?: string, turnId = newTurnId()) =>
     h.call('POST', `/api/public/${agent.slug}/messages`, {
-      body: { text, ...(conversationId ? { conversationId } : {}) },
+      body: { text, turnId, ...(conversationId ? { conversationId } : {}) },
     });
   const read = (id: string, wait = 0) =>
     h.call('GET', `/api/turns/${id}${wait ? `?wait=${wait}` : ''}`);
@@ -572,9 +580,8 @@ describe('a message for the owner', () => {
     h.platform.state.script = script;
     const sent = await say('hi');
     await read(sent.body.id);
-    h.platform.state.down = true;
+    h.platform.state.failAnswers = 2;
     expect((await decide(sent.body.id, { approve: true })).status).toBe(503);
-    h.platform.state.down = false;
     const resumed = await read(sent.body.id);
     expect(resumed.body).toMatchObject({ status: 'done', reply: 'I passed it on.' });
     expect((h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get() as { n: number }).n).toBe(

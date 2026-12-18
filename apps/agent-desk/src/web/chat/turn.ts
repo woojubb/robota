@@ -1,12 +1,13 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import type { IDecisionBody, ISayBody, ITurnView } from '../../shared/contract';
-import { failureOf, type TFailure } from '../api';
+import { ApiError, failureOf, type TFailure } from '../api';
 import { readStored, writeStored } from '../locale';
 
 /**
  * One conversation as the page holds it, in all three places it appears: say something, follow the
- * answer until it settles, and never send the same message twice by accident.
+ * answer until it settles, and never send the same message twice by accident. The page names each turn
+ * before it sends it, so a message whose answer was lost is repeated under the same name and counts once.
  */
 export interface ITurnPort {
   say(body: ISayBody, signal: AbortSignal): Promise<ITurnView>;
@@ -14,14 +15,39 @@ export interface ITurnPort {
   decide(turnId: string, body: IDecisionBody, signal: AbortSignal): Promise<ITurnView>;
 }
 
+export type TDraft = NonNullable<ITurnView['draft']>;
+
 export interface IExchange {
   key: number;
+  /** The page's own name for the turn, kept until the server answered for it. */
+  turnId: string;
   text: string;
   /** The answer as last seen; absent until the server took the message. */
   turn?: ITurnView;
   /** Why this message has no answer. The text stays, so it can be sent again. */
   failure?: TFailure;
+  /** Whether the server took the message is unknown, so only the same turn may be sent again. */
+  lost?: boolean;
+  /** The drafted message as the visitor has it now. */
+  written?: TDraft;
+  /**
+   * How a drafted message ended without a word from the server about it: it waited too long to be sent,
+   * or the visitor turned it down after that.
+   */
+  ending?: 'lapsed' | 'declined';
 }
+
+const wordsAboutMessages = (turn: ITurnView) =>
+  turn.steps.filter((step) => step.kind === 'message').length;
+/** The message for the owner has reached them, whatever became of the answer after it. */
+export const wasSent = (turn: ITurnView | undefined) =>
+  turn?.steps.some((step) => step.kind === 'message' && step.sent) ?? false;
+/** The server still has the answer in hand. */
+export const isOpen = (turn: ITurnView | undefined) =>
+  turn?.status === 'working' || turn?.status === 'confirm';
+/** Whether trying the last message once more makes sense; one that went out is never offered again. */
+export const canRetry = ({ turn, failure, ending }: IExchange) =>
+  failure !== undefined && !ending && (isOpen(turn) || !wasSent(turn));
 
 export interface IConversationState {
   conversationId?: string;
@@ -40,7 +66,11 @@ export interface IConversation {
   /** Returns whether the message was taken: not while another one is open, and not a blank one. */
   send(text: string): boolean;
   retry(): void;
+  /** Keeps what the visitor changes in a drafted message. */
+  edit(draft: TDraft): void;
   decide(decision: IDecisionBody): void;
+  /** Asks once whether a drafted message can still be sent. */
+  check(): void;
   startOver(): void;
   /** Follows an open answer again, for a page that comes back. */
   resume(): void;
@@ -53,6 +83,7 @@ interface IOptions {
   storageKey?: string;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   now?: () => number;
+  newTurnId?: () => string;
 }
 
 /** Trying the same read again can work for these; any other refusal is final. */
@@ -63,8 +94,13 @@ const TRANSIENT: ReadonlySet<TFailure> = new Set([
   'rate_limited',
 ]);
 const READ_ATTEMPTS = 7;
+/** How often a message is sent by itself before the visitor is asked. */
+const SAY_ATTEMPTS = 4;
 const FIRST_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 10_000;
+const TURN_ID_BYTES = 16;
+/** How often an open card asks whether it still can be sent. */
+const CARD_CHECK_MS = 60_000;
 /** The least time between two reads that bring nothing new, should the server not hold them open. */
 const IDLE_READ_MS = 1_000;
 
@@ -100,11 +136,20 @@ function restore(storageKey: string | undefined): IStored {
   }
 }
 
-const isOpen = (turn: ITurnView | undefined) =>
-  turn?.status === 'working' || turn?.status === 'confirm';
+/** Whoever knows a turn's id can read it, so it is as hard to guess as a key. */
+export function randomTurnId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(TURN_ID_BYTES));
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/gu, '-')
+    .replace(/\//gu, '_')
+    .replace(/=+$/u, '');
+}
+
+const backoff = (failures: number) =>
+  Math.min(FIRST_BACKOFF_MS * 2 ** (failures - 1), MAX_BACKOFF_MS);
 
 export function createConversation(port: ITurnPort, options: IOptions = {}): IConversation {
-  const { storageKey, sleep = waitFor, now = Date.now } = options;
+  const { storageKey, sleep = waitFor, now = Date.now, newTurnId = randomTurnId } = options;
   const listeners = new Set<() => void>();
   const stored = restore(storageKey);
   let nextKey = 0;
@@ -115,6 +160,10 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
   }));
   let deciding = false;
   let decisionFailure: TFailure | undefined;
+  /** The visitor's last word on the drafted message was not to send it. */
+  let declined = false;
+  /** The time of life a check is on its way for. */
+  let checking: AbortSignal | undefined;
   let controller = new AbortController();
   /** The last message has a request loop of its own running. */
   let following = false;
@@ -150,8 +199,15 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
 
   function take(key: number, turn: ITurnView) {
     conversationId = turn.conversationId;
+    const exchange = exchanges.find((entry) => entry.key === key);
     const failure = turn.status === 'failed' ? (turn.error ?? 'unavailable') : undefined;
-    update(key, { turn, failure });
+    const waited = exchange?.turn?.status === 'confirm' ? exchange.turn : undefined;
+    // A card that ends with nothing said about its message was never sent: nobody decided in time.
+    const unsaid = waited && wordsAboutMessages(waited) === wordsAboutMessages(turn);
+    const ending = failure && unsaid ? (declined ? 'declined' : 'lapsed') : undefined;
+    // From here on the draft is the visitor's: the server drops its copy when the card ends.
+    const written = turn.status === 'confirm' && !waited ? turn.draft : exchange?.written;
+    update(key, { turn, failure, ending, written, lost: undefined });
   }
 
   /** Reads the turn until it needs nothing more from the server. */
@@ -167,7 +223,7 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
       } catch (error) {
         if (signal.aborted || !TRANSIENT.has(failureOf(error)) || ++failures >= READ_ATTEMPTS)
           throw error;
-        await sleep(Math.min(FIRST_BACKOFF_MS * 2 ** (failures - 1), MAX_BACKOFF_MS), signal);
+        await sleep(backoff(failures), signal);
         continue;
       }
       if (signal.aborted) return;
@@ -188,16 +244,47 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
       take(key, turn);
       await follow(key, turn, signal);
     } catch (error) {
-      if (!signal.aborted) update(key, { failure: failureOf(error) });
+      const lost = error instanceof ApiError && error.lost;
+      if (!signal.aborted) update(key, { failure: failureOf(error), lost });
     } finally {
       if (!signal.aborted) following = false;
     }
   }
 
-  function say(exchange: IExchange) {
-    void work(exchange.key, (signal) =>
-      port.say({ text: exchange.text, ...(conversationId ? { conversationId } : {}) }, signal),
-    );
+  /** Sends a message, and again under the same name for as long as no answer says what became of it. */
+  function say({ key, turnId, text }: IExchange) {
+    const body: ISayBody = { turnId, text, ...(conversationId ? { conversationId } : {}) };
+    void work(key, async (signal) => {
+      for (let failures = 1; ; failures += 1) {
+        try {
+          return await port.say(body, signal);
+        } catch (error) {
+          const lost = error instanceof ApiError && error.lost;
+          if (signal.aborted || !lost || failures >= SAY_ATTEMPTS) throw error;
+          await sleep(backoff(failures), signal);
+        }
+      }
+    });
+  }
+
+  function check() {
+    const last = exchanges.at(-1);
+    const turn = last?.turn;
+    const { signal } = controller;
+    if (!turn || turn.status !== 'confirm' || deciding || following || checking === signal) return;
+    checking = signal;
+    const done = () => {
+      if (checking === signal) checking = undefined;
+    };
+    port.read(turn.id, signal).then((next) => {
+      done();
+      // The visitor may have decided meanwhile, and then that answer counts, also while it is taken in.
+      if (signal.aborted || deciding || following || exchanges.at(-1)?.turn !== turn) return;
+      if (JSON.stringify(next) === JSON.stringify(turn)) return;
+      declined = false;
+      void work(last.key, () => Promise.resolve(next));
+      // Without an answer the next look, or the decision itself, finds out.
+    }, done);
   }
 
   return {
@@ -209,7 +296,7 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
     send(text) {
       const trimmed = text.trim();
       if (!trimmed || following || state.phase !== 'idle') return false;
-      const exchange: IExchange = { key: nextKey++, text: trimmed };
+      const exchange: IExchange = { key: nextKey++, turnId: newTurnId(), text: trimmed };
       exchanges = [...exchanges, exchange];
       publish();
       say(exchange);
@@ -217,16 +304,22 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
     },
     retry() {
       const last = exchanges.at(-1);
-      if (!last?.failure || following) return;
+      if (!last || !canRetry(last) || following) return;
       const { turn } = last;
-      // The server still has the answer in hand: look again, do not ask twice.
+      // Look again, do not ask twice.
       if (turn && isOpen(turn)) {
         update(last.key, { failure: undefined });
         void work(last.key, (signal) => port.read(turn.id, signal));
         return;
       }
-      update(last.key, { failure: undefined, turn: undefined });
-      say(last);
+      // The same turn while its fate is unknown; a new one after it was answered with a failure.
+      const turnId = last.lost ? last.turnId : newTurnId();
+      update(last.key, { turnId, failure: undefined, turn: undefined, lost: undefined });
+      say({ ...last, turnId });
+    },
+    edit(draft) {
+      const last = exchanges.at(-1);
+      if (last?.turn?.status === 'confirm' && !deciding) update(last.key, { written: draft });
     },
     decide(decision) {
       const last = exchanges.at(-1);
@@ -234,6 +327,7 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
       const { signal } = controller;
       const { turn } = last;
       deciding = true;
+      declined = !decision.approve;
       decisionFailure = undefined;
       publish();
       port.decide(turn.id, decision, signal).then(
@@ -253,6 +347,7 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
         },
       );
     },
+    check,
     startOver() {
       controller.abort();
       controller = new AbortController();
@@ -270,8 +365,9 @@ export function createConversation(port: ITurnPort, options: IOptions = {}): ICo
       if (!last || last.failure) return;
       const { turn } = last;
       if (turn?.status === 'working') void work(last.key, () => Promise.resolve(turn));
-      // The page went away before the server answered: whether it arrived is unknown, so ask.
-      else if (!turn) update(last.key, { failure: 'offline' });
+      else if (turn?.status === 'confirm') check();
+      // The page went away before the server answered. The same turn again finds out what became of it.
+      else if (!turn) say(last);
     },
     pause() {
       controller.abort();
@@ -292,5 +388,19 @@ export function useConversation(
     conversation.resume();
     return () => conversation.pause();
   }, [conversation]);
+  // A card is open only for a while. It should say so itself, not when the visitor presses send.
+  const waiting = state.phase === 'confirm' && !state.deciding;
+  useEffect(() => {
+    if (!waiting) return;
+    const look = () => {
+      if (!document.hidden) conversation.check();
+    };
+    const timer = setInterval(look, CARD_CHECK_MS);
+    document.addEventListener('visibilitychange', look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', look);
+    };
+  }, [conversation, waiting]);
   return { conversation, state };
 }

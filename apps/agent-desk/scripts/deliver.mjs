@@ -9,6 +9,7 @@
 //
 //   node apps/agent-desk/scripts/deliver.mjs --env=staging|production
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +18,7 @@ const TARGETS = {
   staging: { flags: ['--env', 'staging'], site: 'https://staging-desk.robota.io' },
   production: { flags: [], site: 'https://desk.robota.io' },
 };
+const NO_ROOM = ['agent_daily_limit', 'service_daily_limit', 'busy', 'rate_limited'];
 const TURN_TIMEOUT_MS = 180_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 
@@ -65,9 +67,19 @@ if (!slug) {
   const said = await get(`/api/public/${slug}/messages`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ text: 'Reply with a short greeting.' }),
+    body: JSON.stringify({
+      turnId: randomBytes(16).toString('base64url'),
+      text: 'Reply with a short greeting.',
+    }),
   });
   const turn = await said.json();
+  // The service is up and answered; it only had no room for a turn right now (a spent day, many at once).
+  if (!said.ok && NO_ROOM.includes(turn.error?.code)) {
+    console.log(
+      `${name}: ${commit} delivered; the service answered but no turn could run (${turn.error.code})`,
+    );
+    process.exit(0);
+  }
   if (!said.ok) throw new Error(`the guide agent refused: ${turn.error?.code}`);
   const deadline = Date.now() + TURN_TIMEOUT_MS;
   let state = turn;

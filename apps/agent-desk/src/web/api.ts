@@ -4,7 +4,11 @@ import type { IErrorBody, ITurnView, TErrorCode } from '../shared/contract';
 export type TFailure = TErrorCode | 'offline';
 
 export class ApiError extends Error {
-  constructor(readonly code: TFailure) {
+  constructor(
+    readonly code: TFailure,
+    /** No answer to go by: the server may or may not have done what it was asked. */
+    readonly lost = code === 'offline',
+  ) {
     super(code);
     this.name = 'ApiError';
   }
@@ -50,13 +54,14 @@ export async function call<T>(
     parsed = await response.json();
   } catch (error) {
     if (signal?.aborted) throw error;
+    // An answer that broke off on its way says nothing about what it answered.
+    if (response.ok) throw new ApiError('offline');
     // A refusal without our shape came from something in between, not from the service.
-    if (response.ok) parsed = {};
   }
   if (response.ok) return parsed as T;
   const code = (parsed as Partial<IErrorBody> | undefined)?.error?.code ?? 'unavailable';
   if (code === 'signed_out') signedOutListener?.();
-  throw new ApiError(code);
+  throw new ApiError(code, response.status >= 500);
 }
 
 /** How long the server may hold a read open while nothing changes. */

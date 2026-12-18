@@ -7,13 +7,14 @@ The server of Robota Desk: anyone makes an AI agent that answers for them from k
 ## Contract
 
 - A visitor needs no account. What a visitor holds is an unguessable conversation id and turn id; an owner holds a session. Another owner's agent is indistinguishable from one that does not exist.
-- Sign-in never reveals whether an address is known or limited: asking for a code answers the same for every well-formed address, and the code, like a session token, is kept only as a digest.
+- Sign-in never reveals whether an address is known or limited: asking for a code answers the same for every well-formed address, and the code, like a session token, is kept only as a digest. A code belongs to the address and the network that asked for it, so a stranger asking for codes or guessing for someone else's address uses up only their own allowance and cannot lock the owner out; the network is kept as a keyed digest too.
 - Every write comes from the service's own pages, and the page-facing headers keep the service from being framed or fed foreign script; the one exception is the embedded chat of a published agent, which any https site may frame.
 - A visitor message is counted and its turn opened in one step. Refusal for a full conversation, a used-up day or a turn still open is decided there, so no two requests can both squeeze through.
+- The page names each turn, so a message whose answer was lost can be sent again: the same turn comes back, nothing is counted twice, and its run is submitted only if that never happened.
 - A turn is advanced by whoever reads it. A turn whose reader went away finishes correctly when it is read later, and two readers racing reach the same state.
-- Nothing leaves for the owner without the visitor's decision, and a decision takes effect once: the first one wins, and a message is stored and announced at most once.
+- Nothing leaves for the owner without the visitor's decision, and a decision takes effect once: the first one wins, and a message is stored and announced at most once. A decision is acted on only while the run still waits for exactly it, so a late "send" for a run the platform gave up on stores and mails nothing.
 - A visitor's words, the platform's own messages and every credential stay out of logs and out of what visitors see; only codes are logged.
-- Deleting an account deletes everything that came from it, including what visitors said to its agents. Conversations go after a fixed time that the pages state; messages left for an owner stay until the owner deletes them, so a left message can outlive the conversation it came from.
+- Deleting an account deletes everything the service holds that came from it, including what visitors said to its agents. The platform keeps its own copy of each run for as long as it keeps runs and offers no way to delete one, so what was said in a run stays there until the platform lets it go. Conversations go after a fixed time that the pages state; messages left for an owner stay until the owner deletes them, so a left message can outlive the conversation it came from.
 
 ## Invariants
 

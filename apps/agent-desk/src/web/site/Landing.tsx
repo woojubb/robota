@@ -259,6 +259,7 @@ function Limits() {
 const TARIFF = [
   ['agents', LIMITS.agentsPerOwner],
   ['answers', LIMITS.agentMessagesPerDay],
+  ['allAnswers', LIMITS.ownerMessagesPerDay],
   ['conversation', LIMITS.conversationMessages],
   ['entries', LIMITS.knowledgeEntries],
   ['chars', LIMITS.knowledgeTotalChars],

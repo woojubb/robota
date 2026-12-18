@@ -7,6 +7,7 @@ import type { Plugin } from 'vite';
 import {
   ACCENTS,
   LIMITS,
+  type IAgentList,
   type IAgentSummary,
   type IAgentView,
   type ICreateAgentBody,
@@ -27,10 +28,13 @@ import {
  * built and looked at on their own. It is never part of a build.
  *
  * Sign in with any address and the code 123456; an address that starts with `new` has no agents yet.
- * `DESK_GUIDE=off` leaves out the agent on the front page.
+ * An address that starts with `full` has used up the day's answers, partly with an agent since deleted.
+ * A message with `lost` in it arrives, but its first two answers do not. `DESK_GUIDE=off` leaves out the agent on the front page.
  */
 const CODE = '123456';
 const STEP_MS = Number(process.env.DESK_STEP_MS ?? 900);
+/** How long a drafted message can be sent; shorter by `DESK_CARD_MS` to see one that waited too long. */
+const CARD_MS = Number(process.env.DESK_CARD_MS ?? 15 * 60_000);
 
 interface IScript {
   match?: string[];
@@ -39,6 +43,8 @@ interface IScript {
   reply?: string;
   declined?: string;
   error?: TErrorCode;
+  /** The answer after a message that was sent does not come. */
+  silent?: boolean;
 }
 interface ITalker {
   name: string;
@@ -73,6 +79,9 @@ interface IAgentRecord {
 }
 interface ITurnRecord {
   view: ITurnView;
+  text: string;
+  /** Answers still to lose on their way back. */
+  lose: number;
   script: IScript;
   /** What happens next, one change at a time. */
   queue: ((turn: ITurnView) => ITurnView)[];
@@ -101,6 +110,8 @@ function createDesk() {
   const turns = new Map<string, ITurnRecord>();
   const sessions = new Map<string, string>();
   const owners = new Set<string>();
+  /** Answers of agents that are gone, which count for their owner all the same. */
+  const deleted = new Map<string, number>();
 
   function add(owner: string, locale: TLocale, from: IAgentFixture) {
     const texts = new Map<string, string>();
@@ -161,6 +172,7 @@ function createDesk() {
     if (owners.has(email)) return;
     owners.add(email);
     if (email.startsWith('new')) return;
+    if (email.startsWith('full')) deleted.set(email, LIMITS.ownerMessagesPerDay);
     for (const from of fixture(locale).agents) {
       const taken = [...agents.values()].some(({ view }) => view.slug === from.slug);
       add(email, locale, taken ? { ...from, slug: newId().slice(0, 10) } : from);
@@ -182,15 +194,36 @@ function createDesk() {
     });
   }
 
-  function say(record: IAgentRecord, { text, conversationId }: ISayBody): ITurnView {
+  const total = (owner: string) => {
+    const own = [...agents.values()].filter((record) => record.owner === owner);
+    const sum = own.reduce(
+      (count, { view }) => count + view.messagesToday,
+      deleted.get(owner) ?? 0,
+    );
+    return Math.min(sum, LIMITS.ownerMessagesPerDay);
+  };
+
+  function say(record: IAgentRecord, { turnId, text, conversationId }: ISayBody): ITurnView {
     if (!text?.trim() || text.length > LIMITS.messageChars) throw new Refusal(400, 'invalid');
+    if (!/^[\w-]{22,64}$/u.test(turnId)) throw new Refusal(400, 'invalid');
+    const again = turns.get(turnId);
+    if (again) {
+      if (again.text !== text) throw new Refusal(400, 'invalid');
+      if (again.lose-- > 0) throw new Refusal(503, 'unavailable');
+      return again.view;
+    }
+    if (
+      record.view.messagesToday >= LIMITS.agentMessagesPerDay ||
+      total(record.owner) >= LIMITS.ownerMessagesPerDay
+    )
+      throw new Refusal(429, 'agent_daily_limit');
     const words = text.toLowerCase();
     const script =
       record.script.exchanges.find(({ match }) => match?.some((word) => words.includes(word))) ??
       record.script.fallback;
     record.view.messagesToday += 1;
     const view: ITurnView = {
-      id: newId(),
+      id: turnId,
       conversationId: conversationId ?? newId(),
       status: 'working',
       steps: [],
@@ -209,13 +242,23 @@ function createDesk() {
       if (script.draft) return { ...turn, status: 'confirm', draft: script.draft };
       return { ...turn, status: 'done', reply: script.reply };
     });
-    turns.set(view.id, { view, script, queue, changeAt: Date.now() + STEP_MS });
+    const lose = words.includes('lost') ? 1 : 0;
+    turns.set(view.id, { view, text, lose, script, queue, changeAt: Date.now() + STEP_MS });
+    if (lose) throw new Refusal(503, 'unavailable');
     return view;
+  }
+
+  /** A card nobody decided about ends the turn, and its message goes nowhere. */
+  function lapse(turn: ITurnRecord) {
+    if (turn.view.status !== 'confirm' || Date.now() < turn.changeAt - STEP_MS + CARD_MS) return;
+    const { draft: _, ...rest } = turn.view;
+    turn.view = { ...rest, status: 'failed', error: 'unavailable' };
   }
 
   async function read(id: string, seconds: number): Promise<ITurnView> {
     const turn = turns.get(id);
     if (!turn) throw new Refusal(404, 'not_found');
+    lapse(turn);
     const until = Date.now() + seconds * 1000;
     while (turn.view.status === 'working' && Date.now() < until) {
       if (Date.now() < turn.changeAt) {
@@ -233,7 +276,9 @@ function createDesk() {
 
   function decide(id: string, { approve }: IDecisionBody): ITurnView {
     const turn = turns.get(id);
-    if (turn?.view.status !== 'confirm') throw new Refusal(404, 'not_found');
+    if (!turn) throw new Refusal(404, 'not_found');
+    lapse(turn);
+    if (turn.view.status !== 'confirm') return turn.view;
     const { draft: _, ...rest } = turn.view;
     turn.view = {
       ...rest,
@@ -241,11 +286,14 @@ function createDesk() {
       steps: [...turn.view.steps, { kind: 'message', sent: approve }],
     };
     turn.queue = [
-      (view) => ({
-        ...view,
-        status: 'done',
-        reply: approve ? turn.script.reply : turn.script.declined,
-      }),
+      (view) =>
+        turn.script.silent
+          ? { ...view, status: 'failed', error: 'unavailable' }
+          : {
+              ...view,
+              status: 'done',
+              reply: approve ? turn.script.reply : turn.script.declined,
+            },
     ];
     turn.changeAt = Date.now() + STEP_MS;
     return turn.view;
@@ -312,7 +360,10 @@ function createDesk() {
     if (area !== 'agents') throw new Refusal(404, 'not_found');
     const own = [...agents.values()].filter(({ owner }) => owner === email);
     if (!first) {
-      if (method === 'GET') return { body: { agents: own.map(summary) } };
+      if (method === 'GET')
+        return {
+          body: { agents: own.map(summary), messagesToday: total(email) } satisfies IAgentList,
+        };
       if (own.length >= LIMITS.agentsPerOwner) throw new Refusal(409, 'limit_reached');
       const { name, purpose, locale } = body as ICreateAgentBody;
       const example = fixture(locale).agents[1]!;
@@ -334,7 +385,10 @@ function createDesk() {
       return view;
     };
     if (!second) {
-      if (method === 'DELETE') agents.delete(first);
+      if (method === 'DELETE') {
+        agents.delete(first);
+        deleted.set(email, (deleted.get(email) ?? 0) + view.messagesToday);
+      }
       return { body: method === 'PATCH' ? touch(body as Partial<IAgentView>) : view };
     }
     if (second === 'try') return { status: 202, body: say(record, body as ISayBody) };

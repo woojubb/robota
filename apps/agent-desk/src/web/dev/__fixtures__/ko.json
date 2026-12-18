@@ -139,6 +139,21 @@
       ],
       "exchanges": [
         {
+          "match": ["환불"],
+          "searches": [
+            {
+              "query": "환불",
+              "titles": []
+            }
+          ],
+          "draft": {
+            "name": "박도현",
+            "contact": "010-5550-4477",
+            "note": "배가 끊겨서 하루 늦게 도착해요. 첫날 숙박비를 환불받을 수 있을까요?"
+          },
+          "silent": true
+        },
+        {
           "match": ["난방", "고장", "메시지", "침대"],
           "searches": [
             {
