@@ -1,0 +1,195 @@
+{
+  "side-chats-empty": {
+    "status": 200,
+    "shape": {
+      "sideChats": []
+    }
+  },
+  "side-chat-add": {
+    "status": 200,
+    "shape": {
+      "sideChat": {
+        "createdAt": "string",
+        "id": "string",
+        "title": "string"
+      }
+    }
+  },
+  "side-chat-add-beside": {
+    "status": 200,
+    "shape": {
+      "sideChat": {
+        "createdAt": "string",
+        "id": "string",
+        "parentId": "string",
+        "title": "string"
+      }
+    }
+  },
+  "side-chat-add-again": {
+    "status": 200,
+    "shape": {
+      "sideChat": {
+        "createdAt": "string",
+        "id": "string",
+        "title": "string"
+      }
+    }
+  },
+  "side-chat-add-no-title": {
+    "status": 200,
+    "shape": {
+      "sideChat": {
+        "createdAt": "string",
+        "id": "string",
+        "title": "string"
+      }
+    }
+  },
+  "side-chat-add-secret-title": {
+    "status": 200,
+    "shape": {
+      "sideChat": {
+        "createdAt": "string",
+        "id": "string",
+        "title": "string"
+      }
+    }
+  },
+  "side-chat-add-title-not-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "title must be a string"
+  },
+  "side-chat-add-id-missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "id must be a non-empty string"
+  },
+  "side-chat-add-id-invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid session id: ../config"
+  },
+  "side-chat-add-parent-invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid session id: a/b"
+  },
+  "side-chat-add-parent-blank": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "parentId must be a non-empty string"
+  },
+  "side-chats-list": {
+    "status": 200,
+    "shape": {
+      "sideChats": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "parentId?": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "side-chat-remove": {
+    "status": 200,
+    "shape": {
+      "removed": "string"
+    }
+  },
+  "side-chat-remove-again": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such side chat"
+  },
+  "side-chat-remove-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such side chat"
+  },
+  "side-chats-list-after-remove": {
+    "status": 200,
+    "shape": {
+      "sideChats": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "parentId?": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "side-chat-remove-wrong-method": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "~values": {
+    "side-chat-add-again": [
+      "Packing list",
+      null
+    ],
+    "side-chats-list": [
+      [
+        "side-four",
+        null,
+        "Side chat"
+      ],
+      [
+        "side-three",
+        null,
+        "Side chat"
+      ],
+      [
+        "side-two",
+        "main-1",
+        "How long is the ferry?"
+      ],
+      [
+        "side-one",
+        null,
+        "Packing list"
+      ]
+    ],
+    "side-chat-remove": {
+      "removed": "side-one"
+    },
+    "side-chats-after-remove": [
+      [
+        "side-four",
+        null,
+        "Side chat"
+      ],
+      [
+        "side-three",
+        null,
+        "Side chat"
+      ],
+      [
+        "side-two",
+        "main-1",
+        "How long is the ferry?"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,331 @@
+{
+  "ideas-list-empty": {
+    "status": 200,
+    "shape": {
+      "ideas": []
+    }
+  },
+  "ideas-add": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [
+          "string"
+        ],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "ideas-add-without-tags": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "ideas-add-third": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "ideas-add-missing-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "text must be a non-empty string"
+  },
+  "ideas-add-blank-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "text must be a non-empty string"
+  },
+  "ideas-add-tags-not-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "tags must be a list of words"
+  },
+  "ideas-add-tag-not-a-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "tags must be a list of words"
+  },
+  "ideas-add-bad-tag": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Not a tag: two words"
+  },
+  "ideas-add-secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret and is not kept as an idea"
+  },
+  "ideas-add-body-is-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "ideas-list": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [
+            "string"
+          ],
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-ideas-list": {
+    "count": 3,
+    "tags": [
+      "",
+      "",
+      "weekend,family"
+    ],
+    "origins": [
+      "owner",
+      "owner",
+      "owner"
+    ],
+    "statuses": [
+      "open",
+      "open",
+      "open"
+    ]
+  },
+  "ideas-list-by-tag": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [
+            "string"
+          ],
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-ideas-by-tag": 1,
+  "ideas-list-by-unknown-tag": {
+    "status": 200,
+    "shape": {
+      "ideas": []
+    }
+  },
+  "ideas-list-empty-tag": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [
+            "string"
+          ],
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "ideas-archive": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "ideas-archive-again": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "ideas-archive-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such idea"
+  },
+  "ideas-list-after-archive": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [
+            "string"
+          ],
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-ideas-after-archive": 2,
+  "ideas-list-with-archived": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [
+            "string"
+          ],
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-ideas-with-archived": {
+    "count": 3,
+    "statuses": [
+      "archived",
+      "open",
+      "open"
+    ]
+  },
+  "ideas-list-archived-true-word": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [
+            "string"
+          ],
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-ideas-archived-true-word": 2,
+  "ideas-remove": {
+    "status": 200,
+    "shape": {
+      "removed": "string"
+    }
+  },
+  "ideas-remove-again": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such idea"
+  },
+  "ideas-remove-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such idea"
+  },
+  "ideas-unknown-action": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "ideas-get-one-is-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "ideas-list-at-the-end": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [
+            "string"
+          ],
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  }
+}

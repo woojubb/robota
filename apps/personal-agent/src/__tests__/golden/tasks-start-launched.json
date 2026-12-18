@@ -1,0 +1,433 @@
+{
+  "start": {
+    "status": 201,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  },
+  "start retry": {
+    "status": 200,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  },
+  "start second key for the same work": {
+    "status": 200,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  },
+  "start same key for other values": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This key was already used for a different request. Start the task again."
+  },
+  "launch": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "decidedAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "report": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  },
+  "launches": {
+    "status": 200,
+    "shape": {
+      "launches": [
+        {
+          "bindings": [
+            {
+              "adapter": "string",
+              "argumentBoundary": "string",
+              "capability": "string",
+              "effect": "string"
+            }
+          ],
+          "createdAt": "string",
+          "decidedAt": "string",
+          "definitionDigest": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "evidence": [],
+          "goalId": "string",
+          "id": "string",
+          "inputs": {
+            "page": "string",
+            "question": "string"
+          },
+          "origin": {
+            "kind": "string"
+          },
+          "progress": "string",
+          "reason": "string",
+          "report": "string",
+          "status": "string",
+          "updatedAt": "string"
+        }
+      ]
+    },
+    "words": {
+      "launches": [
+        {
+          "definitionId": "check-fact-on-page",
+          "status": "launched",
+          "origin": "manual"
+        }
+      ]
+    }
+  },
+  "start retry after the run ended": {
+    "status": 200,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  },
+  "account on a launched launch": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more.",
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  },
+  "confirm on a launched launch": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more.",
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  },
+  "cancel on a launched launch": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more.",
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  },
+  "definitions after a launch": {
+    "status": 200,
+    "shape": {
+      "definitions": [
+        {
+          "capabilities": [
+            "string"
+          ],
+          "category": "string",
+          "completionEvidence": {
+            "description": "string",
+            "kind": "string"
+          },
+          "effectCeiling": "string",
+          "execution": "string",
+          "expectedResult": "string",
+          "id": "string",
+          "inputs": [
+            {
+              "choices?": [
+                "string"
+              ],
+              "default?": "number|string",
+              "kind": "string",
+              "label": "string",
+              "name": "string",
+              "required": "boolean"
+            }
+          ],
+          "readiness": {
+            "accesses?": [
+              "string"
+            ],
+            "reason?": "string",
+            "state": "string"
+          },
+          "revision": "number",
+          "startable": "boolean",
+          "title": "string"
+        }
+      ]
+    },
+    "words": {
+      "definitions": [
+        {
+          "id": "catch-up-on-mailbox",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "prepare-my-week",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "draft-reply-to-message",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "check-fact-on-page",
+          "startable": true,
+          "readiness": "ready"
+        }
+      ]
+    }
+  }
+}

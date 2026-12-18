@@ -1,0 +1,160 @@
+{
+  "goal ledger :: create a goal": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Goals is busy; stop all agents and follow the case-request recovery instructions in the Personal Agent guide"
+  },
+  "feed :: read the feed": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The feed is busy; stop all agents and follow the case-request recovery instructions in the Personal Agent guide"
+  },
+  "feed :: dismiss an item": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The feed is busy; stop all agents and follow the case-request recovery instructions in the Personal Agent guide"
+  },
+  "connector settings :: add a connector": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector settings are busy or require recovery. If they remain unavailable, stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide."
+  },
+  "connector settings :: open the case actions of a connector": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector settings are busy or require recovery. If they remain unavailable, stop every agent using this state folder and follow the case-request recovery instructions in the Personal Agent guide."
+  },
+  "connector settings :: read the connectors": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth": "string",
+          "caseActionScopeError": "boolean",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "protocol": "string",
+          "status": {
+            "reason": "string",
+            "state": "string"
+          },
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "case ledger :: answer a question": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This answer needs manual recovery. Stop all agents and follow the Personal Agent guide."
+  },
+  "case ledger :: read the cases": {
+    "status": 200,
+    "shape": {
+      "cases": [
+        {
+          "createdAt": "string",
+          "history": [
+            {
+              "at": "string",
+              "kind": "string",
+              "text": "string"
+            }
+          ],
+          "id": "string",
+          "notes": [
+            {
+              "at": "string",
+              "text": "string"
+            }
+          ],
+          "origin": {
+            "source": "string"
+          },
+          "question": {
+            "allowsReply": "boolean",
+            "askedAt": "string",
+            "feedItemId": "string",
+            "options": [
+              "string"
+            ],
+            "text": "string",
+            "urgency": "string"
+          },
+          "state": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "case reactions :: read the reactions": {
+    "status": 200,
+    "shape": {
+      "reactions": {
+        "none": {
+          "answered": "number",
+          "asked": "number",
+          "dismissed": "number",
+          "medianSecondsToAnswer": "null",
+          "open": "number",
+          "unanswered": "number"
+        }
+      }
+    }
+  },
+  "agent startup :: approve an approval nothing waits on": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Agent startup is busy; recover the state folder offline"
+  },
+  "agent startup :: deny an approval nothing waits on": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Agent startup is busy; recover the state folder offline"
+  },
+  "forgetting :: forget a page": {
+    "status": 200,
+    "shape": {
+      "reachFailed": "boolean",
+      "removed": "number",
+      "stays": [
+        "string"
+      ]
+    }
+  },
+  "~waitedOutTheLock": {
+    "goal ledger :: create a goal": true,
+    "feed :: read the feed": true,
+    "feed :: dismiss an item": true,
+    "connector settings :: add a connector": true,
+    "connector settings :: open the case actions of a connector": true,
+    "connector settings :: read the connectors": true,
+    "case ledger :: answer a question": true,
+    "case ledger :: read the cases": false,
+    "case reactions :: read the reactions": true,
+    "agent startup :: approve an approval nothing waits on": true,
+    "agent startup :: deny an approval nothing waits on": true,
+    "forgetting :: forget a page": true
+  }
+}

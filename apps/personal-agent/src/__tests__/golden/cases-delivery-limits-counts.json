@@ -1,0 +1,167 @@
+{
+  "limits-one-in-digest": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "notifications-poll-opens-the-page": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": []
+    }
+  },
+  "limits-one-sent": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-closed-by-limit": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-over-the-limit": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "~values": {
+    "limits-one-in-digest": {
+      "dailyLimit": 3,
+      "quietHours": {
+        "enabled": true,
+        "from": "22:00",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": true,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 3,
+      "waitingInDigest": 1,
+      "offersWaitingInDigest": 0
+    },
+    "limits-one-sent": {
+      "dailyLimit": 3,
+      "quietHours": {
+        "enabled": true,
+        "from": "22:00",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": true,
+        "at": "08:00"
+      },
+      "sent": 1,
+      "limit": 3,
+      "waitingInDigest": 1,
+      "offersWaitingInDigest": 0
+    },
+    "limits-closed-by-limit": {
+      "dailyLimit": 1,
+      "quietHours": {
+        "enabled": true,
+        "from": "22:00",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": true,
+        "at": "08:00"
+      },
+      "sent": 1,
+      "limit": 1,
+      "waitingInDigest": 1,
+      "offersWaitingInDigest": 0
+    },
+    "limits-over-the-limit": {
+      "dailyLimit": 1,
+      "quietHours": {
+        "enabled": true,
+        "from": "22:00",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": true,
+        "at": "08:00"
+      },
+      "sent": 1,
+      "limit": 1,
+      "waitingInDigest": 2,
+      "offersWaitingInDigest": 0
+    }
+  }
+}

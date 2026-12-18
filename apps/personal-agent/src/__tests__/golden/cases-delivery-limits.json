@@ -1,0 +1,464 @@
+{
+  "limits-initial": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-partial": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-after-partial": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-empty-change": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-zero": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-quiet-hours-off": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-refused-fraction": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The daily limit must be a whole number from 0 to 20"
+  },
+  "limits-refused-above-the-most": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The daily limit must be a whole number from 0 to 20"
+  },
+  "limits-refused-negative": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The daily limit must be a whole number from 0 to 20"
+  },
+  "limits-refused-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The daily limit must be a whole number from 0 to 20"
+  },
+  "limits-refused-quiet-start": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Quiet hours start must be a time of day as HH:MM, from 00:00 to 23:59"
+  },
+  "limits-refused-quiet-end": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Quiet hours end must be a time of day as HH:MM, from 00:00 to 23:59"
+  },
+  "limits-refused-digest-time": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The digest time must be a time of day as HH:MM, from 00:00 to 23:59"
+  },
+  "limits-refused-quiet-enabled-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Quiet hours on or off must be true or false"
+  },
+  "limits-refused-digest-enabled-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The digest on or off must be true or false"
+  },
+  "limits-refused-unknown-setting": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Delivery has no setting named volume"
+  },
+  "limits-refused-unknown-digest-setting": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The digest has no setting named when"
+  },
+  "limits-refused-quiet-same-time": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Quiet hours must start and end at different times; turn them off instead of making them empty"
+  },
+  "limits-refused-valid-and-invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The digest time must be a time of day as HH:MM, from 00:00 to 23:59"
+  },
+  "limits-refused-array": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The change must be an object"
+  },
+  "limits-refused-text-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The change must be an object"
+  },
+  "limits-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The change must be an object"
+  },
+  "limits-after-refusals": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "limits-put-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "limits-put-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "limits-get-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "limits-delete": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "limits-post": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "limits-unknown-child": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "limits-final": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "~values": {
+    "limits-initial": {
+      "dailyLimit": 3,
+      "quietHours": {
+        "enabled": true,
+        "from": "22:00",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": true,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 3,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    },
+    "limits-partial": {
+      "dailyLimit": 5,
+      "quietHours": {
+        "enabled": true,
+        "from": "23:30",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": false,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 5,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    },
+    "limits-after-partial": {
+      "dailyLimit": 5,
+      "quietHours": {
+        "enabled": true,
+        "from": "23:30",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": false,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 5,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    },
+    "limits-empty-change": {
+      "dailyLimit": 5,
+      "quietHours": {
+        "enabled": true,
+        "from": "23:30",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": false,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 5,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    },
+    "limits-zero": {
+      "dailyLimit": 0,
+      "quietHours": {
+        "enabled": true,
+        "from": "23:30",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": false,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 0,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    },
+    "limits-quiet-hours-off": {
+      "dailyLimit": 0,
+      "quietHours": {
+        "enabled": false,
+        "from": "23:30",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": false,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 0,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    },
+    "limits-after-refusals": {
+      "dailyLimit": 0,
+      "quietHours": {
+        "enabled": false,
+        "from": "23:30",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": false,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 0,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    },
+    "limits-final": {
+      "dailyLimit": 0,
+      "quietHours": {
+        "enabled": false,
+        "from": "23:30",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": false,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 0,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    }
+  }
+}

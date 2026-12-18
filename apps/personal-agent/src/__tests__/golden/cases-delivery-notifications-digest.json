@@ -1,0 +1,80 @@
+{
+  "notifications-poll-before-digest": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": []
+    }
+  },
+  "notifications-digest": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": [
+        {
+          "at": "string",
+          "id": "number",
+          "kind": "string",
+          "text": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "limits-after-digest": {
+    "status": 200,
+    "shape": {
+      "offersWaitingInDigest": "number",
+      "settings": {
+        "dailyLimit": "number",
+        "digest": {
+          "at": "string",
+          "enabled": "boolean"
+        },
+        "quietHours": {
+          "enabled": "boolean",
+          "from": "string",
+          "to": "string"
+        }
+      },
+      "today": {
+        "limit": "number",
+        "sent": "number"
+      },
+      "waitingInDigest": "number"
+    }
+  },
+  "~values": {
+    "notifications-poll-before-digest": {
+      "latest": 0,
+      "messages": []
+    },
+    "notifications-digest": {
+      "latest": 1,
+      "messages": [
+        {
+          "id": 1,
+          "kind": "digest",
+          "title": "1 question waiting for you",
+          "text": "1 question is waiting for you:\n- New sign-in to your account\nOpen your Feed to answer."
+        }
+      ]
+    },
+    "limits-after-digest": {
+      "dailyLimit": 3,
+      "quietHours": {
+        "enabled": true,
+        "from": "22:00",
+        "to": "08:00"
+      },
+      "digest": {
+        "enabled": true,
+        "at": "08:00"
+      },
+      "sent": 0,
+      "limit": 3,
+      "waitingInDigest": 0,
+      "offersWaitingInDigest": 0
+    }
+  }
+}

@@ -1,0 +1,213 @@
+{
+  "start": {
+    "status": 202,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "launch in review": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "proposed": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "reason": "string",
+        "reviewDigest": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "review",
+        "origin": "manual",
+        "proposed": 1
+      }
+    }
+  },
+  "confirm another digest": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "proposed": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "reason": "string",
+        "reviewDigest": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "The access this task would use changed. Look at it again before starting.",
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "review",
+        "origin": "manual",
+        "proposed": 1
+      }
+    }
+  },
+  "launch after the refusal": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "proposed": [
+          {
+            "account": "string",
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string",
+            "tool": "string"
+          }
+        ],
+        "reason": "string",
+        "reviewDigest": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "review",
+        "origin": "manual",
+        "proposed": 1
+      }
+    }
+  },
+  "cancel in review": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "cancelled",
+        "origin": "manual"
+      }
+    }
+  },
+  "goals": {
+    "status": 200,
+    "shape": {
+      "goals": []
+    },
+    "words": {
+      "goals": []
+    }
+  }
+}

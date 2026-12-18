@@ -1,0 +1,219 @@
+{
+  "read without a key": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "install without a key": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "install without a key or a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "post without a key": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delete without a key": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "post with a key": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delete with a key": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "read with a key that starts with a dash": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "read with a key that starts with a dot": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "read with a key that has a space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "read with a key that has a slash": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "read with a key that has a colon": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "read with a key of 96 characters": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  },
+  "read with a key of 97 characters": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "install with a key that starts with a dash": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "install with a key of 97 characters": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "install with a key that is bad and no body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Invalid connector provisioning key"
+  },
+  "read with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "install with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "read with a bad key and a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "read a good key nobody asked for": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  },
+  "install with a body that is not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning needs a JSON object"
+  },
+  "install with no body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning needs a JSON object"
+  },
+  "install with a field it has not": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Unexpected connector provisioning field"
+  },
+  "install without an endpoint": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning needs a title and an endpoint"
+  },
+  "install with an auth it has not": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connector provisioning auth must be none or token"
+  },
+  "install with a token for no auth": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A token must be one word of printable characters for token auth"
+  },
+  "install with no tools": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Provide 1 to 32 valid MCP tool names"
+  },
+  "install with a tool that is not a name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Provide 1 to 32 valid MCP tool names"
+  },
+  "install with an endpoint on this machine": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The endpoint must be https"
+  },
+  "read after the refused installs": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  }
+}

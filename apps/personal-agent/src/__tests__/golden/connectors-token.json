@@ -1,0 +1,894 @@
+{
+  "create": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "create-with-header": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tokenHeader": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes (header)",
+        "kind": "notes",
+        "auth": "token",
+        "tokenHeader": "x-api-key",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "read-before-connecting": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "connect-without-a-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the token for this service"
+  },
+  "connect-empty-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the token for this service"
+  },
+  "connect-token-a-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The token must be one word of printable characters"
+  },
+  "connect-token-with-a-space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The token must be one word of printable characters"
+  },
+  "connect-token-too-long": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The token must be one word of printable characters"
+  },
+  "connect-with-a-client-secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A client secret belongs to an OAuth sign-in"
+  },
+  "connect-origin-another-site": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "replace-before-connecting": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connect this service first"
+  },
+  "connect-with-a-refused-token": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "failed",
+        "reason": "rejected"
+      }
+    }
+  },
+  "read-after-a-refused-token": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "reason": "string",
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "failed",
+          "reason": "rejected"
+        }
+      }
+    }
+  },
+  "replace-after-a-refused-connect": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connect this service first"
+  },
+  "connect": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connected"
+      }
+    }
+  },
+  "read-connected": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "list-connected": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string",
+          "tokenHeader?": "string",
+          "tools?": [
+            {
+              "access": "string",
+              "description?": "string",
+              "hints?": {
+                "destructive?": "boolean",
+                "readOnly": "boolean"
+              },
+              "name": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Tokened notes",
+          "kind": "notes",
+          "auth": "token",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "tools": [
+            "search_notes:read",
+            "create_note:write",
+            "delete_note:write"
+          ]
+        },
+        {
+          "title": "Tokened notes (header)",
+          "kind": "notes",
+          "auth": "token",
+          "tokenHeader": "x-api-key",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        }
+      ]
+    }
+  },
+  "connect-again-with-the-same-token": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connected"
+      }
+    }
+  },
+  "connect-again-with-a-refused-token": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "failed",
+        "reason": "rejected"
+      }
+    }
+  },
+  "read-after-a-refused-second-token": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "replace-without-a-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "replace-without-a-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the new token"
+  },
+  "replace-empty-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Type the new token"
+  },
+  "replace-token-with-a-space": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The token must be one word of printable characters"
+  },
+  "replace-with-a-refused-token": {
+    "status": 200,
+    "shape": {
+      "reason": "string",
+      "replaced": "boolean",
+      "status": {
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connected"
+      },
+      "replaced": false,
+      "reason": "rejected"
+    }
+  },
+  "read-after-a-refused-replacement": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "replace-with-the-new-token": {
+    "status": 200,
+    "shape": {
+      "replaced": "boolean",
+      "status": {
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connected"
+      },
+      "replaced": true
+    }
+  },
+  "read-after-replacing": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "replace-no-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "replace-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connect-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "decision-block": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "sync-enable": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 60
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "sync-read-back": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 60
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "disconnect": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": true,
+        "revocation": "unsupported"
+      }
+    }
+  },
+  "read-after-disconnect": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes",
+        "kind": "notes",
+        "auth": "token",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "replace-after-disconnect": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connect this service first"
+  },
+  "connect-with-a-header-name": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connected"
+      }
+    }
+  },
+  "read-with-a-header-name": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tokenHeader": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Tokened notes (header)",
+        "kind": "notes",
+        "auth": "token",
+        "tokenHeader": "x-api-key",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "remove-connected": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": true,
+        "revocation": "unsupported"
+      }
+    }
+  },
+  "list-after-remove": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string"
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Tokened notes",
+          "kind": "notes",
+          "auth": "token",
+          "caseActionTools": [],
+          "status": {
+            "state": "not-connected"
+          }
+        }
+      ]
+    }
+  }
+}

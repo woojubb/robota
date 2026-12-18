@@ -1,0 +1,152 @@
+{
+  "make-goal-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such idea"
+  },
+  "make-goal": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [
+          "string"
+        ],
+        "takenUpAs": "string",
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "make-goal-again": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This idea was already taken up or archived"
+  },
+  "make-goal-long-text": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "takenUpAs": "string",
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "make-goal-archived": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This idea was already taken up or archived"
+  },
+  "archive-a-taken-up-idea": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [
+          "string"
+        ],
+        "takenUpAs": "string",
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "goals-after-make-goal": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "nextRunAt": "string",
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-goals-after-make-goal": {
+    "titles": [
+      "Organise the whole spring garden",
+      "Plan a picnic at the river this weekend"
+    ],
+    "readOnly": [
+      false,
+      false
+    ]
+  },
+  "ideas-after-make-goal": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [
+            "string"
+          ],
+          "takenUpAs?": "string",
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-ideas-after-make-goal": [
+    {
+      "status": "archived",
+      "takenUpAs": "goal"
+    },
+    {
+      "status": "archived",
+      "takenUpAs": null
+    },
+    {
+      "status": "taken-up",
+      "takenUpAs": "goal"
+    }
+  ]
+}

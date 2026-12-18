@@ -1,0 +1,138 @@
+{
+  "search-match": {
+    "status": 200,
+    "shape": {
+      "results": [
+        {
+          "matches": [
+            "string"
+          ],
+          "page": {
+            "currentClaims": "number",
+            "id": "string",
+            "kind": "string",
+            "title": "string",
+            "updatedAt": "string"
+          }
+        }
+      ]
+    }
+  },
+  "search-two-words": {
+    "status": 200,
+    "shape": {
+      "results": [
+        {
+          "matches": [
+            "string"
+          ],
+          "page": {
+            "currentClaims": "number",
+            "id": "string",
+            "kind": "string",
+            "title": "string",
+            "updatedAt": "string"
+          }
+        }
+      ]
+    }
+  },
+  "search-no-match": {
+    "status": 200,
+    "shape": {
+      "results": []
+    }
+  },
+  "search-blank": {
+    "status": 200,
+    "shape": {
+      "results": []
+    }
+  },
+  "search-no-query": {
+    "status": 200,
+    "shape": {
+      "results": []
+    }
+  },
+  "log": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "action": "string",
+          "at": "string",
+          "claimId": "string",
+          "pageId": "string",
+          "summary": "string"
+        }
+      ]
+    }
+  },
+  "lint": {
+    "status": 200,
+    "shape": {
+      "contradictions": [],
+      "missingLinks": [],
+      "orphans": [
+        "string"
+      ],
+      "stale": []
+    }
+  },
+  "log-after-lint": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "action": "string",
+          "at": "string",
+          "claimId": "string",
+          "pageId": "string",
+          "summary": "string"
+        }
+      ]
+    }
+  },
+  "~values": {
+    "search-match": [
+      [
+        "ferry",
+        [
+          "The ferry leaves from Busan at nine"
+        ]
+      ],
+      [
+        "mina",
+        [
+          "Mina lives in Busan"
+        ]
+      ]
+    ],
+    "search-two-words": [
+      [
+        "ferry",
+        [
+          "The ferry leaves from Busan at nine"
+        ]
+      ]
+    ],
+    "search-no-match": [],
+    "search-blank": [],
+    "search-no-query": [],
+    "log-actions": [
+      "remember",
+      "remember"
+    ],
+    "lint": {
+      "contradictions": [],
+      "stale": [],
+      "orphans": [
+        "ferry",
+        "mina"
+      ],
+      "missingLinks": []
+    },
+    "lint-left-the-log-alone": true
+  }
+}

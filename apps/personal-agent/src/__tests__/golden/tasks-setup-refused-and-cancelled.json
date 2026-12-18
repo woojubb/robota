@@ -1,0 +1,508 @@
+{
+  "start": {
+    "status": 202,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "account no fields": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "account extra field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "account id not text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "connectorId is not the id of a connector"
+  },
+  "account id not an id": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "connectorId is not the id of a connector"
+  },
+  "account body is a list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "account without a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "account wrong field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "confirm extra field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "confirm digest too short": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "reviewDigest is not the digest of an access list"
+  },
+  "confirm digest not text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "reviewDigest is not the digest of an access list"
+  },
+  "confirm no fields": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "cancel with a field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "cancel body is text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "account that is not offered": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "readiness": {
+        "state": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "error": "That account is not one this task offers.",
+    "words": {
+      "readiness": {
+        "state": "needs-setup",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "confirm a request that is not in review": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more.",
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual"
+      }
+    }
+  },
+  "launch still waiting": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "cancel": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "cancelled",
+        "origin": "manual"
+      }
+    }
+  },
+  "cancel again": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "cancelled",
+        "origin": "manual"
+      }
+    }
+  },
+  "launch cancelled": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "cancelled",
+        "origin": "manual"
+      }
+    }
+  },
+  "account on a cancelled launch": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more.",
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "cancelled",
+        "origin": "manual"
+      }
+    }
+  },
+  "confirm on a cancelled launch": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more.",
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "cancelled",
+        "origin": "manual"
+      }
+    }
+  },
+  "start retry of a cancelled request": {
+    "status": 500,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request was cancelled before it started.",
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "cancelled",
+        "origin": "manual"
+      }
+    }
+  },
+  "start again for the same work": {
+    "status": 202,
+    "shape": {
+      "launch": {
+        "bindings": [],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "id": "string",
+        "inputs": {
+          "period": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "status": "string",
+        "steps": [
+          {
+            "kind": "string",
+            "type": "string"
+          }
+        ],
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "catch-up-on-mailbox",
+        "status": "setup",
+        "origin": "manual",
+        "steps": [
+          "connect"
+        ]
+      }
+    }
+  },
+  "launches": {
+    "status": 200,
+    "shape": {
+      "launches": [
+        {
+          "bindings": [],
+          "createdAt": "string",
+          "definitionDigest": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "evidence": [],
+          "id": "string",
+          "inputs": {
+            "period": "string"
+          },
+          "origin": {
+            "kind": "string"
+          },
+          "progress": "string",
+          "reason": "string",
+          "status": "string",
+          "steps?": [
+            {
+              "kind": "string",
+              "type": "string"
+            }
+          ],
+          "updatedAt": "string"
+        }
+      ]
+    },
+    "words": {
+      "launches": [
+        {
+          "definitionId": "catch-up-on-mailbox",
+          "status": "cancelled",
+          "origin": "manual"
+        },
+        {
+          "definitionId": "catch-up-on-mailbox",
+          "status": "setup",
+          "origin": "manual",
+          "steps": [
+            "connect"
+          ]
+        }
+      ]
+    }
+  },
+  "goals": {
+    "status": 200,
+    "shape": {
+      "goals": []
+    },
+    "words": {
+      "goals": []
+    }
+  }
+}

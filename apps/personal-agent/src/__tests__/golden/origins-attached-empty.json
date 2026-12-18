@@ -1,0 +1,16 @@
+{
+  "refuse-loopback": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-no-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A sign-in needs the address of this page"
+  }
+}

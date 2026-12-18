@@ -1,0 +1,441 @@
+{
+  "create": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "sync-enable": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 60
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "pulled-after-a-run": {
+    "status": 200,
+    "shape": {
+      "count": "number"
+    },
+    "words": {
+      "count": 1
+    }
+  },
+  "read-after-a-run": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "lastRunAt": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 60
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "list-after-a-run": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "sync": {
+            "everyMinutes": "number",
+            "goalId": "string",
+            "lastRunAt": "string",
+            "nextRunAt": "string",
+            "status": "string"
+          },
+          "title": "string",
+          "tools": [
+            {
+              "access": "string",
+              "description?": "string",
+              "hints?": {
+                "destructive?": "boolean",
+                "readOnly": "boolean"
+              },
+              "name": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Notes",
+          "kind": "notes",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "sync": {
+            "everyMinutes": 60
+          },
+          "tools": [
+            "search_notes:read",
+            "create_note:write",
+            "delete_note:write"
+          ]
+        }
+      ]
+    }
+  },
+  "disconnect-forget-not-true": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": true,
+        "revocation": "revoked"
+      }
+    }
+  },
+  "sync-enable-again": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 60
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "disconnect-and-forget": {
+    "status": 200,
+    "shape": {
+      "forgotten": "number",
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": true,
+        "revocation": "revoked"
+      },
+      "forgotten": 1
+    }
+  },
+  "pulled-after-forgetting": {
+    "status": 200,
+    "shape": {
+      "count": "number"
+    },
+    "words": {
+      "count": 0
+    }
+  },
+  "read-after-forgetting": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "create-second": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes again",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "sync-enable-second": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes again",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 60
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "pulled-second": {
+    "status": 200,
+    "shape": {
+      "count": "number"
+    },
+    "words": {
+      "count": 1
+    }
+  },
+  "remove-and-forget": {
+    "status": 200,
+    "shape": {
+      "forgotten": "number",
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": true,
+        "revocation": "revoked"
+      },
+      "forgotten": 1
+    }
+  },
+  "pulled-after-removal": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "settings-managed": {
+    "status": 200,
+    "shape": {
+      "activeProvider": {
+        "model": "string",
+        "type": "string"
+      },
+      "browser": {
+        "available": "boolean"
+      },
+      "contextWindowNote": "string",
+      "provider": {
+        "model": "string",
+        "type": "string"
+      },
+      "providerManaged": "boolean",
+      "providerRestartRequired": "boolean",
+      "providerTypes": [
+        "string"
+      ],
+      "stateDir": "string"
+    }
+  },
+  "provider-save-refused": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Model settings are managed by your host"
+  },
+  "provider-save-invalid-refused": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Model settings are managed by your host"
+  },
+  "settings-managed-after": {
+    "status": 200,
+    "shape": {
+      "activeProvider": {
+        "model": "string",
+        "type": "string"
+      },
+      "browser": {
+        "available": "boolean"
+      },
+      "contextWindowNote": "string",
+      "provider": {
+        "model": "string",
+        "type": "string"
+      },
+      "providerManaged": "boolean",
+      "providerRestartRequired": "boolean",
+      "providerTypes": [
+        "string"
+      ],
+      "stateDir": "string"
+    }
+  },
+  "~values": {
+    "settings-managed": {
+      "provider": {
+        "type": "openai",
+        "model": "scripted-model"
+      },
+      "activeProvider": {
+        "type": "openai",
+        "model": "scripted-model"
+      },
+      "contextWindowNote": "No context window is known for",
+      "providerManaged": true,
+      "providerRestartRequired": false,
+      "providerTypes": [
+        "openai"
+      ],
+      "browser": {
+        "available": false
+      }
+    },
+    "settings-managed-after-unchanged": true
+  }
+}

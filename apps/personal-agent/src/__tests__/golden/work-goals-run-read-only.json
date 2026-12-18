@@ -1,0 +1,81 @@
+{
+  "run-read-only": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "everyMinutes": "number",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "read-only-goal-after-run": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "everyMinutes": "number",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [],
+          "endedAt": "string",
+          "goalId": "string",
+          "id": "string",
+          "outcome": "string",
+          "report": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-read-only-goal": {
+    "status": "active",
+    "readOnly": true,
+    "everyMinutes": 60,
+    "hasLastRunAt": true,
+    "hasNextRunAt": true,
+    "goalKeys": [
+      "createdAt",
+      "everyMinutes",
+      "id",
+      "instructions",
+      "lastRunAt",
+      "nextRunAt",
+      "readOnly",
+      "status",
+      "title",
+      "updatedAt"
+    ],
+    "runs": [
+      {
+        "outcome": "done",
+        "report": "Price is 40 dollars.",
+        "runKeys": [
+          "actions",
+          "endedAt",
+          "goalId",
+          "id",
+          "outcome",
+          "report",
+          "startedAt"
+        ],
+        "actions": []
+      }
+    ]
+  }
+}

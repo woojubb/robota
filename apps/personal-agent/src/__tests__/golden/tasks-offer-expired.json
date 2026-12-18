@@ -1,0 +1,49 @@
+{
+  "offers with an expired one": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [],
+      "setAside": []
+    },
+    "words": {
+      "offers": [],
+      "setAside": []
+    }
+  },
+  "expired offer opened": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "decision dismissed on an expired offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer has expired."
+  },
+  "decision open on an expired offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer has expired."
+  },
+  "decision snoozed on an expired offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer has expired."
+  },
+  "start from an expired offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer has expired."
+  }
+}

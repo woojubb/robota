@@ -1,0 +1,86 @@
+{
+  "oauth-loopback": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "oauth-localhost-name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "oauth-public": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "oauth-no-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A sign-in needs the address of this page"
+  },
+  "token-with-token": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "state": "string"
+      }
+    }
+  },
+  "token-view": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "hints": {
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    }
+  },
+  "token-with-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "token-with-token:words": {
+    "state": "connected"
+  },
+  "return-with-unknown-state:landing": {
+    "status": 400,
+    "heading": "Nothing is waiting for this",
+    "line": "This sign-in is not waiting, or it already finished. Start it again from your personal agent."
+  },
+  "return-without-state:landing": {
+    "status": 400,
+    "heading": "Nothing is waiting for this",
+    "line": "This sign-in is not waiting, or it already finished. Start it again from your personal agent."
+  }
+}

@@ -1,0 +1,108 @@
+{
+  "layout-empty": {
+    "status": 200,
+    "shape": {
+      "tabs": []
+    }
+  },
+  "layout-save": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "layout-read": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "layout-save-unknown-tab": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Not a tab: nowhere"
+  },
+  "layout-save-not-a-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Not a tab: 3"
+  },
+  "layout-save-not-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "tabs must be a list"
+  },
+  "layout-save-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "layout-save-too-many": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Too many tabs"
+  },
+  "layout-read-after-refusals": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "layout-save-empty": {
+    "status": 200,
+    "shape": {
+      "tabs": []
+    }
+  },
+  "layout-read-after-empty": {
+    "status": 200,
+    "shape": {
+      "tabs": []
+    }
+  },
+  "layout-method-not-allowed": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "~values": {
+    "layout-empty": [],
+    "layout-save": [
+      "feed",
+      "chat",
+      "library",
+      "space:space-ab-1"
+    ],
+    "layout-read": [
+      "feed",
+      "chat",
+      "library",
+      "space:space-ab-1"
+    ],
+    "layout-after-refusals": [
+      "feed",
+      "chat",
+      "library",
+      "space:space-ab-1"
+    ],
+    "layout-after-empty": []
+  }
+}

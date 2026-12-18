@@ -1,0 +1,142 @@
+{
+  "push-subscribe-a": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-subscribe-b": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-subscribe-c": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-subscribe-d": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-subscribe-e": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-sixth": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-count": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-status-oldest": {
+    "status": 200,
+    "shape": {
+      "current": "boolean",
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-status-sixth": {
+    "status": 200,
+    "shape": {
+      "current": "boolean",
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-replace-named": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-status-replaced": {
+    "status": 200,
+    "shape": {
+      "current": "boolean",
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "push-count-after-replace": {
+    "status": 200,
+    "shape": {
+      "subscribed": "number",
+      "supported": "boolean"
+    }
+  },
+  "~values": {
+    "push-subscribe-a": {
+      "subscribed": 1,
+      "supported": true
+    },
+    "push-subscribe-b": {
+      "subscribed": 2,
+      "supported": true
+    },
+    "push-subscribe-c": {
+      "subscribed": 3,
+      "supported": true
+    },
+    "push-subscribe-d": {
+      "subscribed": 4,
+      "supported": true
+    },
+    "push-subscribe-e": {
+      "subscribed": 5,
+      "supported": true
+    },
+    "push-sixth": {
+      "subscribed": 5,
+      "supported": true
+    },
+    "push-count": {
+      "subscribed": 5,
+      "supported": true
+    },
+    "push-status-oldest": {
+      "subscribed": 5,
+      "supported": true,
+      "current": false
+    },
+    "push-status-sixth": {
+      "subscribed": 5,
+      "supported": true,
+      "current": true
+    },
+    "push-replace-named": {
+      "subscribed": 5,
+      "supported": true
+    },
+    "push-status-replaced": {
+      "subscribed": 5,
+      "supported": true,
+      "current": false
+    },
+    "push-count-after-replace": {
+      "subscribed": 5,
+      "supported": true
+    }
+  }
+}

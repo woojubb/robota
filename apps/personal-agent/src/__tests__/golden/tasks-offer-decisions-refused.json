@@ -1,0 +1,170 @@
+{
+  "decision accepted": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be one of dismissed, snoozed, open"
+  },
+  "decision accepted with a launch": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The decision has an unknown field: launchId"
+  },
+  "decision expired": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be one of dismissed, snoozed, open"
+  },
+  "decision word that is none": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be one of dismissed, snoozed, open"
+  },
+  "decision no decision": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be one of dismissed, snoozed, open"
+  },
+  "decision decision not text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be one of dismissed, snoozed, open"
+  },
+  "decision extra field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The decision has an unknown field: extra"
+  },
+  "decision reactions": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The decision has an unknown field: reactions"
+  },
+  "decision snooze without a time": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "snoozedUntil must be a UTC time like <time>"
+  },
+  "decision snooze with a time that is not UTC": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "snoozedUntil must be a UTC time like <time>"
+  },
+  "decision snooze in the past": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "snoozedUntil must be in the future"
+  },
+  "decision snooze too far": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "snoozedUntil must be within 30 days"
+  },
+  "decision time on a dismissal": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "snoozedUntil belongs to a snooze, and only to one"
+  },
+  "decision time on a bring back": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "snoozedUntil belongs to a snooze, and only to one"
+  },
+  "decision body is a list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "decision body is text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "decision without a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "offers": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "readiness": {
+            "accesses": [
+              "string"
+            ],
+            "state": "string"
+          },
+          "reason": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ],
+      "setAside": []
+    },
+    "words": {
+      "offers": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "open",
+          "withdrawn": false,
+          "readiness": "ready"
+        }
+      ],
+      "setAside": []
+    }
+  }
+}
