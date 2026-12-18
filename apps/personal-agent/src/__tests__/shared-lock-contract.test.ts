@@ -31,6 +31,9 @@ import { startHarness } from './harness.js';
 import type { IApiReply, IHarness } from './harness.js';
 
 const WAIT_STEP_MS = 50;
+/** The real timer, taken before any test fakes the global one: the real work between two waiting steps needs real time. */
+const realSetTimeout = globalThis.setTimeout;
+const REAL_LIMIT_MS = 40_000;
 /** The wait of the shared lock, of the connector settings lock and of the agent startup lock. */
 const WAIT_MS = 100 * WAIT_STEP_MS;
 /** The wait for the lock of one connector's settings. */
@@ -128,7 +131,9 @@ async function finishedAt(start: () => Promise<unknown>, ms: number): Promise<IF
 
 /**
  * Runs a call through the whole agent, where other work between its steps takes real time: the fake clock
- * moves by one waiting step at a time until the call has finished, and the time it took is returned.
+ * moves by one waiting step only while a waiting timer is pending, so the real work before and between the
+ * waits (file system calls take longer on some machines) never uses up the time the lock may wait. The time the
+ * lock waited is returned.
  */
 async function finishedWithin(
   start: () => Promise<unknown>,
@@ -138,12 +143,19 @@ async function finishedWithin(
   try {
     const finished = watch(start);
     let elapsedMs = 0;
-    while (finished() === undefined && elapsedMs < limitMs) {
-      await vi.advanceTimersByTimeAsync(WAIT_STEP_MS);
-      elapsedMs += WAIT_STEP_MS;
-      await new Promise<void>((resolve) => setImmediate(resolve));
+    const began = performance.now();
+    while (
+      finished() === undefined &&
+      elapsedMs < limitMs &&
+      performance.now() - began < REAL_LIMIT_MS
+    ) {
+      if (vi.getTimerCount() > 0) {
+        await vi.advanceTimersByTimeAsync(WAIT_STEP_MS);
+        elapsedMs += WAIT_STEP_MS;
+      }
+      await new Promise<void>((resolve) => realSetTimeout(resolve, 1));
     }
-    expect(finished(), `not finished within ${limitMs} ms`).toBeDefined();
+    expect(finished(), `not finished within ${limitMs} ms of waiting`).toBeDefined();
     return { finished: finished()!, elapsedMs };
   } finally {
     vi.useRealTimers();
