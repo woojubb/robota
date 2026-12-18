@@ -1,0 +1,58 @@
+name: Windows probe (temporary)
+
+on:
+  push:
+    branches: [refactor/personal-agent-domain-into-app]
+
+permissions:
+  contents: read
+
+jobs:
+  before:
+    name: before (domain tests in agent-product)
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      IS_PULL_REQUEST: 'true'
+      FIXTURE_PRODUCT: cedar
+      VITEST_MAX_WORKERS: '2'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: b8dd3f4076e37b9821c0e3c98f64c3e411b433ac
+      - uses: ./.github/actions/ci-setup
+        with:
+          install: 'false'
+      - shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            pnpm install --frozen-lockfile --filter robota-monorepo --filter "{packages/agent-product}..." && break
+            if [ "$attempt" = 4 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
+          pnpm -r --filter "{packages/agent-product}^..." run build
+          pnpm --filter @robota-sdk/agent-product exec vitest run --no-file-parallelism src/personal
+  after:
+    name: after (the same tests in the app)
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      IS_PULL_REQUEST: 'true'
+      FIXTURE_PRODUCT: cedar
+      VITEST_MAX_WORKERS: '2'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ci-setup
+        with:
+          install: 'false'
+      - shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4; do
+            pnpm install --frozen-lockfile --filter robota-monorepo --filter "{apps/personal-agent}..." && break
+            if [ "$attempt" = 4 ]; then exit 1; fi
+            sleep $((attempt * 20))
+          done
+          pnpm -r --filter "{apps/personal-agent}^..." run build
+          pnpm --filter robota-personal-agent exec vitest run --no-file-parallelism src/__tests__/host-composition.test.ts src/base/kernel/__tests__/redaction.test.ts src/browser/__tests__/browser-tools.test.ts src/cases/__tests__/case-turn.test.ts src/cases/__tests__/cases.test.ts src/channels/__tests__/channels.test.ts src/connectors/__tests__/connector-attention.test.ts src/connectors/__tests__/connector-catalog.test.ts src/connectors/__tests__/connectors.test.ts src/delivery/__tests__/delivery.test.ts src/delivery/__tests__/notification-sinks.test.ts src/goals/__tests__/goal-book.test.ts src/ideas/__tests__/ideas.test.ts src/knowledge/__tests__/knowledge-claim-source.test.ts src/knowledge/__tests__/knowledge-wiki.test.ts src/spaces/__tests__/spaces.test.ts src/sync/__tests__/connector-sync.test.ts src/tasks/offers/__tests__/offer-tools.test.ts
