@@ -1,0 +1,26 @@
+{
+  "browser-available": {
+    "status": 200,
+    "shape": {
+      "activity": [],
+      "available": "boolean",
+      "held": []
+    }
+  },
+  "browser-screenshot-no-page": {
+    "status": 200,
+    "shape": {
+      "screenshot": "null"
+    }
+  },
+  "~values": {
+    "browser-available": {
+      "available": true,
+      "activity": [],
+      "held": []
+    },
+    "browser-screenshot-no-page": {
+      "screenshot": null
+    }
+  }
+}

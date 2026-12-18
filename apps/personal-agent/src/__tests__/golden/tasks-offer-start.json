@@ -1,0 +1,349 @@
+{
+  "start from the offer": {
+    "status": 201,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string",
+          "offerId": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "offer"
+      }
+    }
+  },
+  "start from the offer again": {
+    "status": 200,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string",
+          "offerId": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "offer"
+      }
+    }
+  },
+  "start from the started offer with another key": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer was already started."
+  },
+  "start from another offer with the key of the first": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This key was already used for a different request. Start the task again."
+  },
+  "start without the offer with the key of the first": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This key was already used for a different request. Start the task again."
+  },
+  "launch from an offer": {
+    "status": 200,
+    "shape": {
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "decidedAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "evidence": [],
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string",
+          "offerId": "string"
+        },
+        "progress": "string",
+        "reason": "string",
+        "report": "string",
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "offer"
+      }
+    }
+  },
+  "offers after the start": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "launchId?": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "readiness?": {
+            "accesses": [
+              "string"
+            ],
+            "state": "string"
+          },
+          "reason": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ],
+      "setAside": []
+    },
+    "words": {
+      "offers": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "accepted",
+          "withdrawn": false,
+          "started": true
+        },
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "open",
+          "withdrawn": false,
+          "readiness": "ready"
+        }
+      ],
+      "setAside": []
+    }
+  },
+  "offer after the start": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "basis": "string",
+        "contextRefs": [],
+        "createdAt": "string",
+        "decision": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "definitionTitle": "string",
+        "evidence": {
+          "kind": "string",
+          "observedAt": "string",
+          "sourceItemId": "string"
+        },
+        "expiresAt": "string",
+        "id": "string",
+        "launchId": "string",
+        "prefilled": {
+          "page": "string",
+          "question": "string"
+        },
+        "reason": "string",
+        "source": "string",
+        "withdrawn": "boolean"
+      }
+    },
+    "words": {
+      "offer": {
+        "definitionId": "check-fact-on-page",
+        "decision": "accepted",
+        "withdrawn": false,
+        "started": true
+      }
+    }
+  },
+  "dismiss an accepted offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer was already started."
+  },
+  "bring back an accepted offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer was already started."
+  },
+  "snooze an accepted offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer was already started."
+  },
+  "start from the other offer with its own key": {
+    "status": 201,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string",
+          "offerId": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "offer"
+      }
+    }
+  },
+  "launches": {
+    "status": 200,
+    "shape": {
+      "launches": [
+        {
+          "bindings": [
+            {
+              "adapter": "string",
+              "argumentBoundary": "string",
+              "capability": "string",
+              "effect": "string"
+            }
+          ],
+          "createdAt": "string",
+          "decidedAt": "string",
+          "definitionDigest": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "evidence": [],
+          "goalId": "string",
+          "id": "string",
+          "inputs": {
+            "page": "string",
+            "question": "string"
+          },
+          "origin": {
+            "kind": "string",
+            "offerId": "string"
+          },
+          "progress": "string",
+          "reason": "string",
+          "report": "string",
+          "status": "string",
+          "updatedAt": "string"
+        }
+      ]
+    },
+    "words": {
+      "launches": [
+        {
+          "definitionId": "check-fact-on-page",
+          "status": "launched",
+          "origin": "offer"
+        },
+        {
+          "definitionId": "check-fact-on-page",
+          "status": "launched",
+          "origin": "offer"
+        }
+      ]
+    }
+  }
+}

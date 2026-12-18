@@ -1,0 +1,289 @@
+{
+  "accept-loopback": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-localhost-name": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-public": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-uppercase-scheme-and-host": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-uppercase-localhost": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-uppercase-public-host": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-trailing-slash": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-with-path": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-with-query-and-fragment": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-with-user-info": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-public-explicit-default-port": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "refuse-foreign": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-foreign-same-port": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-malformed": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-no-scheme": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-different-port": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-no-port": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-other-scheme-same-host": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-public-over-plain-http": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-public-with-other-port": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-ipv6-loopback": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-opaque-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-empty-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "origin must be a non-empty string"
+  },
+  "refuse-blank-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "origin must be a non-empty string"
+  },
+  "refuse-origin-not-a-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "origin must be a non-empty string"
+  },
+  "refuse-origin-null": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "origin must be a non-empty string"
+  },
+  "refuse-origin-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "origin must be a non-empty string"
+  },
+  "refuse-no-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A sign-in needs the address of this page"
+  },
+  "refuse-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "refuse-unknown-connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "accept-loopback:words": {
+    "state": "connecting",
+    "redirectUri": "<loopback>/connector-callback"
+  },
+  "accept-localhost-name:words": {
+    "state": "connecting",
+    "redirectUri": "<localhost>/connector-callback"
+  },
+  "accept-public:words": {
+    "state": "connecting",
+    "redirectUri": "<public>/connector-callback"
+  },
+  "accept-uppercase-scheme-and-host:words": {
+    "state": "connecting",
+    "redirectUri": "<loopback>/connector-callback"
+  },
+  "accept-uppercase-localhost:words": {
+    "state": "connecting",
+    "redirectUri": "<localhost>/connector-callback"
+  },
+  "accept-uppercase-public-host:words": {
+    "state": "connecting",
+    "redirectUri": "<public>/connector-callback"
+  },
+  "accept-trailing-slash:words": {
+    "state": "connecting",
+    "redirectUri": "<loopback>/connector-callback"
+  },
+  "accept-with-path:words": {
+    "state": "connecting",
+    "redirectUri": "<loopback>/connector-callback"
+  },
+  "accept-with-query-and-fragment:words": {
+    "state": "connecting",
+    "redirectUri": "<loopback>/connector-callback"
+  },
+  "accept-with-user-info:words": {
+    "state": "connecting",
+    "redirectUri": "<loopback>/connector-callback"
+  },
+  "accept-public-explicit-default-port:words": {
+    "state": "connecting",
+    "redirectUri": "<public>/connector-callback"
+  }
+}

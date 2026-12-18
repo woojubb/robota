@@ -1,0 +1,86 @@
+{
+  "browser-unavailable": {
+    "status": 200,
+    "shape": {
+      "activity": [],
+      "available": "boolean",
+      "held": []
+    }
+  },
+  "browser-screenshot-no-page": {
+    "status": 200,
+    "shape": {
+      "screenshot": "null"
+    }
+  },
+  "browser-stop": {
+    "status": 200,
+    "shape": {
+      "stopped": "boolean"
+    }
+  },
+  "browser-after-stop": {
+    "status": 200,
+    "shape": {
+      "activity": [
+        {
+          "action": "string",
+          "at": "string",
+          "summary": "string"
+        }
+      ],
+      "available": "boolean",
+      "held": []
+    }
+  },
+  "browser-stop-wrong-method": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "browser-screenshot-wrong-method": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "browser-unknown-part": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "browser-stop-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "~values": {
+    "browser-unavailable": {
+      "available": false,
+      "activity": [],
+      "held": []
+    },
+    "browser-screenshot-no-page": {
+      "screenshot": null
+    },
+    "browser-stop": {
+      "stopped": true
+    },
+    "browser-after-stop": {
+      "available": false,
+      "activity": [
+        [
+          "stop",
+          "Stopped by you: the pages were closed"
+        ]
+      ]
+    }
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "approve :: the runner throws an ordinary error": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the approval store is unavailable"
+  },
+  "approve :: the runner throws an error with no message": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": ""
+  },
+  "approve :: the runner throws a programming error": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "record.approval is not a function"
+  },
+  "approve :: the runner throws a system error that names a file": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "EACCES: permission denied, open '<state>/goals/feed.json'"
+  },
+  "approve :: the runner throws a goal refusal": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval changed; try again"
+  },
+  "approve :: the runner throws a connector refusal": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The connector connection is changing"
+  },
+  "approve :: the runner throws a string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the store refused the write"
+  },
+  "approve :: the runner throws an object that only looks like an error": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "[object Object]"
+  },
+  "approve :: the runner throws a number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "503"
+  },
+  "approve :: the runner throws undefined": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "undefined"
+  },
+  "approve :: the runner throws null": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "null"
+  },
+  "deny :: the runner throws an ordinary error": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the approval store is unavailable"
+  },
+  "deny :: the runner throws an error with no message": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": ""
+  },
+  "deny :: the runner throws a programming error": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "record.approval is not a function"
+  },
+  "deny :: the runner throws a system error that names a file": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "EACCES: permission denied, open '<state>/goals/feed.json'"
+  },
+  "deny :: the runner throws a goal refusal": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval changed; try again"
+  },
+  "deny :: the runner throws a connector refusal": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The connector connection is changing"
+  },
+  "deny :: the runner throws a string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the store refused the write"
+  },
+  "deny :: the runner throws an object that only looks like an error": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "[object Object]"
+  },
+  "deny :: the runner throws a number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "503"
+  },
+  "deny :: the runner throws undefined": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "undefined"
+  },
+  "deny :: the runner throws null": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "null"
+  },
+  "the feed afterwards": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "approval": {
+            "detail": "string",
+            "state": "string",
+            "tool": "string"
+          },
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "id": "string",
+          "kind": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "~values": {
+    "approvalApprovedLeft": "pending",
+    "approvalDeniedLeft": "pending",
+    "runnerAsked": 22
+  }
+}

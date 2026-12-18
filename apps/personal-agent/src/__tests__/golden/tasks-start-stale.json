@@ -1,0 +1,131 @@
+{
+  "launches": {
+    "status": 200,
+    "shape": {
+      "launches": [
+        {
+          "bindings": [
+            {
+              "adapter": "string",
+              "argumentBoundary": "string",
+              "capability": "string",
+              "effect": "string"
+            }
+          ],
+          "createdAt": "string",
+          "definitionDigest": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "evidence": [],
+          "failure": {
+            "kind": "string",
+            "message": "string"
+          },
+          "id": "string",
+          "inputs": {
+            "page": "string",
+            "question": "string"
+          },
+          "origin": {
+            "kind": "string"
+          },
+          "progress": "string",
+          "reason": "string",
+          "status": "string",
+          "updatedAt": "string"
+        }
+      ]
+    },
+    "words": {
+      "launches": [
+        {
+          "definitionId": "check-fact-on-page",
+          "status": "failed",
+          "origin": "manual",
+          "failure": "stale"
+        }
+      ]
+    }
+  },
+  "start with the key of the ended launch": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "failure": {
+          "kind": "string",
+          "message": "string"
+        },
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This task changed after you asked for it. Look at it again and start it again.",
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "failed",
+        "origin": "manual",
+        "failure": "stale"
+      }
+    }
+  },
+  "start with another key for the same work": {
+    "status": 201,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "words": {
+      "launch": {
+        "definitionId": "check-fact-on-page",
+        "status": "launched",
+        "origin": "manual"
+      }
+    }
+  }
+}

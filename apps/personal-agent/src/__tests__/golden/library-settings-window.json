@@ -1,0 +1,31 @@
+{
+  "settings-window-stated": {
+    "status": 200,
+    "shape": {
+      "activeProvider": {
+        "model": "string",
+        "type": "string"
+      },
+      "browser": {
+        "available": "boolean"
+      },
+      "contextWindow": "number",
+      "provider": {
+        "apiKeyEnv": "string",
+        "baseURL": "string",
+        "model": "string",
+        "type": "string"
+      },
+      "providerManaged": "boolean",
+      "providerRestartRequired": "boolean",
+      "providerTypes": [
+        "string"
+      ],
+      "stateDir": "string"
+    }
+  },
+  "~values": {
+    "contextWindow": 262144,
+    "noteGiven": false
+  }
+}

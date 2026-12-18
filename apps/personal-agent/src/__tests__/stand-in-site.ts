@@ -35,6 +35,11 @@ export async function startStandInSite(
   return {
     host,
     origin: `http://${host}`,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        // A browser keeps its connection alive, and the server would wait for it to end.
+        server.closeAllConnections();
+      }),
   };
 }

@@ -323,13 +323,25 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           gui: true,
           browserAllowedHosts: [new URL(address).host],
         });
-        harness.model.script({ tool: 'BrowserOpen', args: { url: address } }, (request) => ({
-          text: `Yes. ${
-            toolResults(request)
-              .at(-1)
-              ?.match(/Free shipping[^\n]*/u)?.[0] ?? 'no text'
-          }`,
-        }));
+        // The first run waits until the double click is over, so a second click that a slow machine delivers
+        // late still meets a goal that is open, as it does when the machine is fast.
+        let release = (): void => undefined;
+        const doubleClicked = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        harness.model.script(
+          async () => {
+            await doubleClicked;
+            return { tool: 'BrowserOpen', args: { url: address } };
+          },
+          (request) => ({
+            text: `Yes. ${
+              toolResults(request)
+                .at(-1)
+                ?.match(/Free shipping[^\n]*/u)?.[0] ?? 'no text'
+            }`,
+          }),
+        );
         const { page, close } = await open(harness);
         try {
           const menu = page.getByRole('navigation', { name: 'Menu' });
@@ -344,6 +356,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           await card.getByLabel(/What to check/u).fill('Is shipping free?');
           await start.dblclick();
           await card.getByLabel('Task status').waitFor();
+          release();
           await harness.capabilities.runner()!.settled();
           // The agent's own browser read the page that was named, so the result is checked and the card
           // shows what was read.
@@ -391,10 +404,15 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           await card.getByText('Unverified', { exact: true }).waitFor();
           expect(await card.getByText('Completed (verified)').count()).toBe(0);
         } finally {
+          release();
           await close();
         }
       } finally {
-        await new Promise<void>((resolve) => shop.close(() => resolve()));
+        await new Promise<void>((resolve) => {
+          shop.close(() => resolve());
+          // The agent's browser keeps its connection alive, and the server would wait for it to end.
+          shop.closeAllConnections();
+        });
       }
     });
 
@@ -405,8 +423,17 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         harness = await startHarness({ gui: true, browserAllowedHosts: [site.host] });
         const { capabilities } = harness;
         // The first goal reads the page the offer suggests; the second reads nothing.
+        // The first run waits until the double click is over, so a second click that a slow machine delivers
+        // late still meets a goal that is open, as it does when the machine is fast.
+        let release = (): void => undefined;
+        const doubleClicked = new Promise<void>((resolve) => {
+          release = resolve;
+        });
         harness.model.script(
-          { tool: 'BrowserOpen', args: { url: address } },
+          async () => {
+            await doubleClicked;
+            return { tool: 'BrowserOpen', args: { url: address } };
+          },
           { text: `Yes. ${SHIPPING_TEXT}.` },
         );
         for (const pageTitle of ['Returns policy', 'Shipping policy'])
@@ -492,6 +519,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           // Start from the first card with a double click: one goal, checked, with the offer as its origin.
           await asked.getByRole('button', { name: 'Start' }).dblclick();
           await asked.getByLabel('Task status').waitFor();
+          release();
           await capabilities.runner()!.settled();
           await asked.getByText('Completed (verified)').waitFor();
           await asked
@@ -528,6 +556,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
             .toBe('unverified');
           expect((await reaction(second))?.verified).toBeUndefined();
         } finally {
+          release();
           await close();
         }
       } finally {

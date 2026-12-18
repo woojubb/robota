@@ -1,0 +1,462 @@
+{
+  "GET wiki/pages": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST wiki/pages": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET wiki/pages/:pageId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST wiki/pages/:pageId/claims": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST wiki/forget": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET wiki/log": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET wiki/lint": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET search": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET goals": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST goals": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET goals/:goalId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST goals/:goalId/pause": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST goals/:goalId/resume": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST goals/:goalId/stop": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST goals/:goalId/run": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET feed": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST feed/:itemId/approve": {
+    "admission": "settles",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST feed/:itemId/deny": {
+    "admission": "settles",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST feed/:itemId/dismiss": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST feed/:itemId/answer": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET cases": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET cases/reactions": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET cases/:caseId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET cases/:caseId/connector": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST cases/:caseId/connector": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET ideas": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST ideas": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST ideas/:ideaId/archive": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST ideas/:ideaId/remove": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST ideas/:ideaId/make-goal": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET spaces": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST spaces": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST spaces/:spaceId/update": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST spaces/:spaceId/pin": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST spaces/:spaceId/unpin": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST spaces/:spaceId/remove": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET layout": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST layout": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET side-chats": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST side-chats": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST side-chats/:chatId/remove": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET delivery": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "PUT delivery": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET delivery/webhook": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "PUT delivery/webhook": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "DELETE delivery/webhook": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST delivery/webhook/test": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET notifications": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET push": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST push/status": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET push/key": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST push/subscribe": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "DELETE push/subscribe": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "DELETE push/subscriptions": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET browser": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET browser/screenshot": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST browser/stop": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET settings": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "PUT settings/provider": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET tasks/definitions": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST tasks/definitions/:definitionId/start": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET tasks/offers": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET tasks/offers/:offerId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST tasks/offers/:offerId/decision": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET tasks/offer-preferences": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "PUT tasks/offer-preferences": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET tasks/launches": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET tasks/launches/:launchId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST tasks/launches/:launchId/account": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST tasks/launches/:launchId/confirm": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST tasks/launches/:launchId/cancel": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET connectors": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET connectors/catalog": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET connectors/case-actions/summary": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/case-actions/fence": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "PUT connectors/provision/:key": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET connectors/provision/:key": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET connectors/:connectorId": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET connectors/:connectorId/case-actions": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET connectors/:connectorId/pulled": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "PUT connectors/:connectorId/attention": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/connect": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/token": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/disconnect": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/remove": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/sync": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/tools/:tool": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/case-actions": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST connectors/:connectorId/case-actions/:tool": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "GET nothing/here": {
+    "admission": "read",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  },
+  "POST nothing/here": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is stopping and changes nothing more."
+  }
+}

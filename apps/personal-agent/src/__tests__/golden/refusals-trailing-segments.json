@@ -1,0 +1,1104 @@
+{
+  "setup wiki page": {
+    "status": 200,
+    "shape": {
+      "pageId": "string"
+    }
+  },
+  "setup goal": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "setup idea to archive": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "setup idea to remove": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "setup idea to take up": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "setup space": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "setup space to remove": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "setup side chat": {
+    "status": 200,
+    "shape": {
+      "sideChat": {
+        "createdAt": "string",
+        "id": "string",
+        "title": "string"
+      }
+    }
+  },
+  "setup connector": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "reason": "string",
+          "state": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "setup connector to remove": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "reason": "string",
+          "state": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "search": {
+    "status": 200,
+    "shape": {
+      "results": [
+        {
+          "matches": [
+            "string"
+          ],
+          "page": {
+            "currentClaims": "number",
+            "id": "string",
+            "kind": "string",
+            "title": "string",
+            "updatedAt": "string"
+          }
+        }
+      ]
+    }
+  },
+  "search with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "results": [
+        {
+          "matches": [
+            "string"
+          ],
+          "page": {
+            "currentClaims": "number",
+            "id": "string",
+            "kind": "string",
+            "title": "string",
+            "updatedAt": "string"
+          }
+        }
+      ]
+    }
+  },
+  "search with two trailing segments": {
+    "status": 200,
+    "shape": {
+      "results": [
+        {
+          "matches": [
+            "string"
+          ],
+          "page": {
+            "currentClaims": "number",
+            "id": "string",
+            "kind": "string",
+            "title": "string",
+            "updatedAt": "string"
+          }
+        }
+      ]
+    }
+  },
+  "wiki log with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "action": "string",
+          "at": "string",
+          "claimId": "string",
+          "pageId": "string",
+          "summary": "string"
+        }
+      ]
+    }
+  },
+  "wiki lint with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "contradictions": [],
+      "missingLinks": [],
+      "orphans": [],
+      "stale": []
+    }
+  },
+  "wiki pages list with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "wiki page filed with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "wiki pages with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wiki claims with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "claimId": "string"
+    }
+  },
+  "wiki forget with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "removed": "number"
+    }
+  },
+  "goals list with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goal create with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goal read with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "goal pause with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "goal resume with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "goals collection with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goal run with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "feed with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "feed dismiss with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "dismissed": "string"
+    }
+  },
+  "feed approve with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "item": {
+        "approval": {
+          "detail": "string",
+          "state": "string",
+          "tool": "string"
+        },
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "title": "string"
+      }
+    }
+  },
+  "feed deny with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "item": {
+        "approval": {
+          "detail": "string",
+          "state": "string",
+          "tool": "string"
+        },
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "title": "string"
+      }
+    }
+  },
+  "feed answer with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "choice must be a string"
+  },
+  "case list with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "cases list with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "case read with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "case reactions with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "case binding with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "binding": {
+        "revision": "string"
+      }
+    }
+  },
+  "case binding change with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "connectorId must be a connector id or null"
+  },
+  "ideas list with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "idea create with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such idea"
+  },
+  "idea archive with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "idea remove with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "removed": "string"
+    }
+  },
+  "idea make-goal with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "idea": {
+        "createdAt": "string",
+        "id": "string",
+        "origin": "string",
+        "status": "string",
+        "tags": [],
+        "takenUpAs": "string",
+        "text": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "space create with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such space"
+  },
+  "space update with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "space pin with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [
+          "string"
+        ],
+        "pinned": [
+          {
+            "id": "string",
+            "title": "string"
+          }
+        ],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "space unpin with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "space remove with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "removed": "string"
+    }
+  },
+  "spaces with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "layout read with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "layout write with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "side chats with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "side chat create with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "side chat remove with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "removed": "string"
+    }
+  },
+  "delivery with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delivery change with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delivery webhook with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delivery webhook put with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delivery webhook removal with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "delivery webhook test with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No notification address is set"
+  },
+  "notifications with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push key with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push status with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push subscribe with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push stop with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "push subscriptions with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "browser with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "browser screenshot with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "screenshot": "null"
+    }
+  },
+  "browser stop with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "stopped": "boolean"
+    }
+  },
+  "settings with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "settings provider with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task definitions with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task definition with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task start with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task offers list with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "task offers with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task offer decision with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task offer preferences with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task offer preferences change with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task launches list with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such launch."
+  },
+  "task launches with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task launch account with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task launch confirm with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "task launch cancel with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "connectors list with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector create with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connectors catalog": {
+    "status": 200,
+    "shape": {
+      "entries": [],
+      "registry": "string"
+    }
+  },
+  "connector case-action summary": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "connectors catalog with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector case-action summary with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector case-action fence with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector read with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "connector case actions read with a trailing segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "connector pulled with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "count": "number"
+    }
+  },
+  "connector attention with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "reason": "string",
+          "state": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "connector connect with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service needs no sign-in"
+  },
+  "connector token with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service does not sign in with a token"
+  },
+  "connector disconnect with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    }
+  },
+  "connector sync with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "everyMinutes must be a number of minutes, or null"
+  },
+  "connector tool decision with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be read, write, blocked or null"
+  },
+  "connector case actions change with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "allowed must be true or false"
+  },
+  "connector case action tool with a trailing segment": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "allowed must be true or false"
+  },
+  "connector remove with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    }
+  },
+  "goal stop with a trailing segment": {
+    "status": 200,
+    "shape": {
+      "stopped": "string"
+    }
+  },
+  "goals after the trailing-segment calls": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "nextRunAt": "string",
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "ideas after the trailing-segment calls": {
+    "status": 200,
+    "shape": {
+      "ideas": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "origin": "string",
+          "status": "string",
+          "tags": [],
+          "takenUpAs?": "string",
+          "text": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "spaces after the trailing-segment calls": {
+    "status": 200,
+    "shape": {
+      "spaces": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "name": "string",
+          "opening": "string",
+          "pages": [],
+          "pinned": [],
+          "tag": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "side chats after the trailing-segment calls": {
+    "status": 200,
+    "shape": {
+      "sideChats": []
+    }
+  },
+  "connectors after the trailing-segment calls": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "attention": "string",
+          "auth": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "protocol": "string",
+          "status": {
+            "reason": "string",
+            "state": "string"
+          },
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "feed after the trailing-segment calls": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "approval?": {
+            "detail": "string",
+            "state": "string",
+            "tool": "string"
+          },
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "goalId?": "string",
+          "id": "string",
+          "kind": "string",
+          "question?": {
+            "allowsReply": "boolean",
+            "caseId": "string",
+            "options": [
+              "string"
+            ],
+            "state": "string",
+            "text": "string"
+          },
+          "runId?": "string",
+          "title": "string"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,184 @@
+{
+  "setup wiki page": {
+    "status": 200,
+    "shape": {
+      "pageId": "string"
+    }
+  },
+  "page read": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "pages listed": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "library search": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "library check": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "page added to": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "page filed": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "forget": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "ideas listed": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "idea added": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "connectors listed": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "connector read": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "connector added": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "connectors summary of case actions": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "provisioning read": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  },
+  "spaces listed": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "space added": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "cases listed": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "case read": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "layout read": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "layout saved": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "side chats listed": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "side chat added": {
+    "status": 500,
+    "shape": {
+      "error": "string"
+    },
+    "error": "internal error"
+  },
+  "delivery read, with a settings file of the wrong kind": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The delivery settings file cannot be used (The change must be an object); fix or remove <state>/delivery/settings.json"
+  },
+  "delivery changed, with a settings file of the wrong kind": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The delivery settings file cannot be used (The change must be an object); fix or remove <state>/delivery/settings.json"
+  },
+  "a route that reads nothing damaged": {
+    "status": 200,
+    "shape": {
+      "latest": "number",
+      "messages": []
+    }
+  }
+}

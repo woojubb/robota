@@ -1,0 +1,152 @@
+{
+  "layout-before-any-save": {
+    "status": 200,
+    "shape": {
+      "tabs": []
+    }
+  },
+  "values-layout-before-any-save": [],
+  "layout-save": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "values-layout-saved": [
+    "chat",
+    "space:<first>",
+    "feed",
+    "space:<second>",
+    "goals"
+  ],
+  "layout-save-not-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "tabs must be a list"
+  },
+  "layout-save-not-a-tab": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Not a tab: settings"
+  },
+  "layout-before-remove": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "values-layout-before-remove": [
+    "chat",
+    "space:<first>",
+    "feed",
+    "space:<second>",
+    "goals"
+  ],
+  "space-remove-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such space"
+  },
+  "space-remove": {
+    "status": 200,
+    "shape": {
+      "removed": "string"
+    }
+  },
+  "layout-after-remove": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "values-layout-after-remove": [
+    "chat",
+    "feed",
+    "space:<second>",
+    "goals"
+  ],
+  "space-remove-again": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such space"
+  },
+  "spaces-list-after-remove": {
+    "status": 200,
+    "shape": {
+      "spaces": [
+        {
+          "createdAt": "string",
+          "id": "string",
+          "instructions": "string",
+          "name": "string",
+          "opening": "string",
+          "pages": [],
+          "pinned": [],
+          "tag": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "layout-after-remove-again": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "values-layout-after-remove-again": [
+    "chat",
+    "feed",
+    "space:<second>",
+    "goals"
+  ],
+  "space-remove-second": {
+    "status": 200,
+    "shape": {
+      "removed": "string"
+    }
+  },
+  "layout-after-second-remove": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "values-layout-after-second-remove": [
+    "chat",
+    "feed",
+    "goals"
+  ],
+  "layout-save-tab-of-unknown-space": {
+    "status": 200,
+    "shape": {
+      "tabs": [
+        "string"
+      ]
+    }
+  },
+  "values-layout-saved-unknown-space-tab": [
+    "chat",
+    "feed",
+    "goals",
+    "space:space-unknown"
+  ]
+}

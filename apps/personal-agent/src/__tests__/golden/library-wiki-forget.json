@@ -1,0 +1,183 @@
+{
+  "forget-neither": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "give exactly one of claimId and pageId"
+  },
+  "forget-both": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "give exactly one of claimId and pageId"
+  },
+  "forget-claim-blank": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "claimId must be a non-empty string"
+  },
+  "forget-claim": {
+    "status": 200,
+    "shape": {
+      "conversations": {
+        "cleaned": "number",
+        "notReached": "number",
+        "notSearched": "number",
+        "pending": "number",
+        "sources": []
+      },
+      "removed": "number",
+      "stays": [
+        "string"
+      ]
+    }
+  },
+  "forget-claim-again": {
+    "status": 200,
+    "shape": {
+      "removed": "number"
+    }
+  },
+  "forget-claim-unknown": {
+    "status": 200,
+    "shape": {
+      "removed": "number"
+    }
+  },
+  "page-after-claim-forgotten": {
+    "status": 200,
+    "shape": {
+      "page": {
+        "claims": [
+          {
+            "id": "string",
+            "source": {
+              "at": "string",
+              "origin": "string"
+            },
+            "text": "string",
+            "validFrom": "string"
+          }
+        ],
+        "createdAt": "string",
+        "id": "string",
+        "kind": "string",
+        "links": [],
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "forget-page": {
+    "status": 200,
+    "shape": {
+      "conversations": {
+        "cleaned": "number",
+        "notReached": "number",
+        "notSearched": "number",
+        "pending": "number",
+        "sources": []
+      },
+      "removed": "number",
+      "stays": [
+        "string"
+      ]
+    }
+  },
+  "forget-page-again": {
+    "status": 200,
+    "shape": {
+      "removed": "number"
+    }
+  },
+  "forget-page-unknown": {
+    "status": 200,
+    "shape": {
+      "removed": "number"
+    }
+  },
+  "page-after-page-forgotten": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "log-after-forget": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "action": "string",
+          "at": "string",
+          "summary": "string"
+        }
+      ]
+    }
+  },
+  "forget-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "forget-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "~values": {
+    "forget-claim": {
+      "removed": 1,
+      "conversations": {
+        "cleaned": 0,
+        "pending": 0,
+        "notReached": 0,
+        "notSearched": 0,
+        "sources": []
+      },
+      "staysExplained": true
+    },
+    "forget-claim-nothing-removed": [
+      {
+        "removed": 0
+      },
+      {
+        "removed": 0
+      }
+    ],
+    "claims-left": [
+      "Mina drinks green tea"
+    ],
+    "forget-page": {
+      "removed": 1,
+      "conversations": {
+        "cleaned": 0,
+        "pending": 0,
+        "notReached": 0,
+        "notSearched": 1,
+        "sources": []
+      },
+      "staysExplained": true
+    },
+    "forget-page-nothing-removed": [
+      {
+        "removed": 0
+      },
+      {
+        "removed": 0
+      }
+    ],
+    "log-after-forget": {
+      "actions": [
+        "forget",
+        "forget"
+      ],
+      "namesTheForgottenPage": false
+    }
+  }
+}

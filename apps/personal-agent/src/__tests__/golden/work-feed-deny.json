@@ -1,0 +1,177 @@
+{
+  "deny": {
+    "status": 200,
+    "shape": {
+      "item": {
+        "approval": {
+          "detail": "string",
+          "state": "string",
+          "tool": "string"
+        },
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "goalId": "string",
+        "id": "string",
+        "kind": "string",
+        "runId": "string",
+        "title": "string"
+      }
+    }
+  },
+  "deny-again": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "approve-after-deny": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "feed-after-deny": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "approval?": {
+            "detail": "string",
+            "state": "string",
+            "tool": "string"
+          },
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "goalId": "string",
+          "id": "string",
+          "kind": "string",
+          "runId": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "values-feed-after-deny": [
+    {
+      "kind": "approval",
+      "title": "Send the update",
+      "body": "Your agent wants to use ConnectorAct while working on this goal.",
+      "dismissed": false,
+      "approval": [
+        "ConnectorAct",
+        "denied"
+      ],
+      "itemKeys": [
+        "approval",
+        "at",
+        "body",
+        "dismissed",
+        "goalId",
+        "id",
+        "kind",
+        "runId",
+        "title"
+      ]
+    },
+    {
+      "kind": "report",
+      "title": "Send the update",
+      "body": "I did not send it.",
+      "dismissed": false,
+      "approval": null,
+      "itemKeys": [
+        "at",
+        "body",
+        "dismissed",
+        "goalId",
+        "id",
+        "kind",
+        "runId",
+        "title"
+      ]
+    }
+  ],
+  "goal-after-deny": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "lastRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": [
+        {
+          "actions": [
+            {
+              "at": "string",
+              "detail": "string",
+              "outcome": "string",
+              "tool": "string"
+            }
+          ],
+          "endedAt": "string",
+          "goalId": "string",
+          "id": "string",
+          "outcome": "string",
+          "report": "string",
+          "startedAt": "string"
+        }
+      ]
+    }
+  },
+  "values-goal-after-deny": {
+    "status": "done",
+    "readOnly": false,
+    "everyMinutes": null,
+    "hasLastRunAt": true,
+    "hasNextRunAt": false,
+    "goalKeys": [
+      "createdAt",
+      "id",
+      "instructions",
+      "lastRunAt",
+      "readOnly",
+      "status",
+      "title",
+      "updatedAt"
+    ],
+    "runs": [
+      {
+        "outcome": "done",
+        "report": "I did not send it.",
+        "runKeys": [
+          "actions",
+          "endedAt",
+          "goalId",
+          "id",
+          "outcome",
+          "report",
+          "startedAt"
+        ],
+        "actions": [
+          [
+            "ConnectorAct",
+            "waiting-approval"
+          ],
+          [
+            "ConnectorAct",
+            "denied"
+          ],
+          [
+            "ConnectorAct",
+            "denied"
+          ]
+        ]
+      }
+    ]
+  }
+}

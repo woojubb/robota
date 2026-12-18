@@ -1,0 +1,676 @@
+{
+  "create": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "read": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "read-refreshed": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "list": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "auth": "string",
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string",
+          "tools": [
+            {
+              "access": "string",
+              "description?": "string",
+              "hints?": {
+                "destructive?": "boolean",
+                "readOnly": "boolean"
+              },
+              "name": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Open notes",
+          "kind": "notes",
+          "auth": "none",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "tools": [
+            "search_notes:read",
+            "create_note:write",
+            "delete_note:write"
+          ]
+        }
+      ]
+    }
+  },
+  "connect": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service needs no sign-in"
+  },
+  "connect-with-a-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service needs no sign-in"
+  },
+  "replace-token": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service does not sign in with a token"
+  },
+  "pulled": {
+    "status": 200,
+    "shape": {
+      "count": "number"
+    },
+    "words": {
+      "count": 0
+    }
+  },
+  "attention-set": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "attention": "Ask me about travel.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "decision-block": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "attention": "Ask me about travel.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:blocked:blocked",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "decision-write": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "attention": "Ask me about travel.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:blocked:blocked",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "decision-read-a-write-tool": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "attention": "Ask me about travel.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:read:read",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "sync-enable": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "attention": "Ask me about travel.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 30
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:read:read",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "read-after-changes": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "attention": "Ask me about travel.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 30
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:read:read",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "disconnect": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": false,
+        "revocation": "unsupported"
+      }
+    }
+  },
+  "read-after-disconnect": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "attention": "Ask me about travel.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:read:read",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "sync-after-disconnect": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "attention": "string",
+        "auth": "string",
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "sync": {
+          "everyMinutes": "number",
+          "goalId": "string",
+          "nextRunAt": "string",
+          "status": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "decision?": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Open notes",
+        "kind": "notes",
+        "auth": "none",
+        "attention": "Ask me about travel.",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "sync": {
+          "everyMinutes": 30
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:read:read",
+          "delete_note:write:write"
+        ]
+      }
+    }
+  },
+  "remove": {
+    "status": 200,
+    "shape": {
+      "outcome": {
+        "removed": "boolean",
+        "revocation": "string"
+      }
+    },
+    "words": {
+      "outcome": {
+        "removed": false,
+        "revocation": "unsupported"
+      }
+    }
+  },
+  "read-after-remove": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  }
+}

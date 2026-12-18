@@ -1,0 +1,51 @@
+{
+  "accept-loopback": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "accept-loopback-with-path": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    }
+  },
+  "refuse-localhost-name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-public": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "refuse-no-origin": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A sign-in needs the address of this page"
+  },
+  "accept-loopback:words": {
+    "state": "connecting",
+    "redirectUri": "<loopback>/connector-callback"
+  },
+  "accept-loopback-with-path:words": {
+    "state": "connecting",
+    "redirectUri": "<loopback>/connector-callback"
+  }
+}

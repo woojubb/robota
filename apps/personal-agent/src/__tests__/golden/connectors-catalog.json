@@ -1,0 +1,295 @@
+{
+  "catalog-no-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "catalog-nothing-typed": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "description": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Example notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "other",
+          "auth": "oauth",
+          "source": "registry"
+        }
+      ],
+      "registry": "ok"
+    }
+  },
+  "catalog-query": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "description": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Example notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "other",
+          "auth": "oauth",
+          "source": "registry"
+        }
+      ],
+      "registry": "ok"
+    }
+  },
+  "catalog-query-with-spaces": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "description": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Example notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "other",
+          "auth": "oauth",
+          "source": "registry"
+        }
+      ],
+      "registry": "ok"
+    }
+  },
+  "catalog-query-the-registry-decides": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "description": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Example notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "other",
+          "auth": "oauth",
+          "source": "registry"
+        }
+      ],
+      "registry": "ok"
+    }
+  },
+  "catalog-query-repeated": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "description": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Example notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "other",
+          "auth": "oauth",
+          "source": "registry"
+        }
+      ],
+      "registry": "ok"
+    }
+  },
+  "catalog-with-the-owners-file": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Team notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "notes",
+          "auth": "oauth",
+          "source": "file"
+        }
+      ],
+      "registry": "ok"
+    }
+  },
+  "catalog-everything-with-the-file": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "oauth?": {
+            "authorizationParams": {
+              "access_type": "string",
+              "prompt": "string"
+            },
+            "clientId": "string",
+            "scopes": [
+              "string"
+            ]
+          },
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Shipped mail",
+          "endpoint": "https://mail.example.test/mcp",
+          "kind": "mail",
+          "auth": "oauth",
+          "source": "file"
+        },
+        {
+          "title": "Team notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "notes",
+          "auth": "oauth",
+          "source": "file"
+        }
+      ],
+      "registry": "ok"
+    }
+  },
+  "catalog-registry-refuses": {
+    "status": 200,
+    "shape": {
+      "entries": [],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [],
+      "registry": "unreachable"
+    }
+  },
+  "catalog-registry-recovers": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "description": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Example notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "other",
+          "auth": "oauth",
+          "source": "registry"
+        }
+      ],
+      "registry": "ok"
+    }
+  },
+  "catalog-post": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "catalog-put": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "catalog-extra-segment": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "suggestion-creates-nothing": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": []
+    },
+    "words": {
+      "connectors": []
+    }
+  },
+  "registry-was-asked": [
+    "/v0.1/servers?limit=30&version=latest",
+    "/v0.1/servers?limit=30&version=latest&search=notes",
+    "/v0.1/servers?limit=30&version=latest&search=zzzz",
+    "/v0.1/servers?limit=30&version=latest&search=a",
+    "/v0.1/servers?limit=30&version=latest&search=calendar",
+    "/v0.1/servers?limit=30&version=latest&search=calendar"
+  ]
+}

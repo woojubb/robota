@@ -1,0 +1,154 @@
+{
+  "reactions-asked": {
+    "status": 200,
+    "shape": {
+      "reactions": {
+        "notes": {
+          "answered": "number",
+          "asked": "number",
+          "dismissed": "number",
+          "medianSecondsToAnswer": "null",
+          "open": "number",
+          "unanswered": "number"
+        }
+      }
+    }
+  },
+  "answer-choice": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "choice": "string"
+          },
+          "caseId": "string",
+          "options": [
+            "string"
+          ],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "answer-reply": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "reply": "string"
+          },
+          "caseId": "string",
+          "options": [],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "reactions-answered": {
+    "status": 200,
+    "shape": {
+      "reactions": {
+        "notes": {
+          "answered": "number",
+          "asked": "number",
+          "dismissed": "number",
+          "medianSecondsToAnswer": "number",
+          "open": "number",
+          "unanswered": "number"
+        }
+      }
+    }
+  },
+  "~values": {
+    "reactions-asked": {
+      "notes": {
+        "asked": 2,
+        "answered": 0,
+        "open": 2,
+        "unanswered": 0,
+        "dismissed": 0,
+        "hasMedian": false
+      }
+    },
+    "reactions-answered": {
+      "notes": {
+        "asked": 2,
+        "answered": 2,
+        "open": 0,
+        "unanswered": 0,
+        "dismissed": 0,
+        "hasMedian": true
+      }
+    }
+  }
+}

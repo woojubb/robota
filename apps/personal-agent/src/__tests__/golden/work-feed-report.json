@@ -1,0 +1,118 @@
+{
+  "feed-empty": {
+    "status": 200,
+    "shape": {
+      "items": []
+    }
+  },
+  "feed-after-goal-run": {
+    "status": 200,
+    "shape": {
+      "items": [
+        {
+          "at": "string",
+          "body": "string",
+          "dismissed": "boolean",
+          "goalId": "string",
+          "id": "string",
+          "kind": "string",
+          "runId": "string",
+          "title": "string"
+        }
+      ]
+    }
+  },
+  "values-feed-after-goal-run": [
+    {
+      "kind": "report",
+      "title": "Morning briefing",
+      "body": "Nothing is on today.",
+      "dismissed": false,
+      "approval": null,
+      "itemKeys": [
+        "at",
+        "body",
+        "dismissed",
+        "goalId",
+        "id",
+        "kind",
+        "runId",
+        "title"
+      ]
+    }
+  ],
+  "feed-approve-unknown": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "feed-deny-unknown": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "feed-approve-a-report": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "feed-deny-a-report": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This approval is no longer waiting"
+  },
+  "feed-dismiss-unknown": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No feed item feed-unknown"
+  },
+  "feed-dismiss": {
+    "status": 200,
+    "shape": {
+      "dismissed": "string"
+    }
+  },
+  "feed-after-dismiss": {
+    "status": 200,
+    "shape": {
+      "items": []
+    }
+  },
+  "feed-dismiss-again": {
+    "status": 200,
+    "shape": {
+      "dismissed": "string"
+    }
+  },
+  "feed-unknown-action": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "feed-put-is-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "feed-item-get-is-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  }
+}

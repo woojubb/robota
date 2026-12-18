@@ -1,0 +1,412 @@
+{
+  "case-reply-question": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "question": {
+          "allowsReply": "boolean",
+          "askedAt": "string",
+          "feedItemId": "string",
+          "options": [],
+          "text": "string",
+          "urgency": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "answer-choice-to-reply-only": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "That is not one of the choices offered"
+  },
+  "answer-reply-blank": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The reply cannot be empty"
+  },
+  "answer-reply-too-long": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The reply is longer than 1000 characters"
+  },
+  "answer-reply-secret-value": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The reply looks like it contains a secret value, so it is not kept in a case. Words such as password or token are fine: say what happened without writing the value out"
+  },
+  "answer-reply": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "reply": "string"
+          },
+          "caseId": "string",
+          "options": [],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "case-replied": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "answer-reply-where-both-allowed": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "reply": "string"
+          },
+          "caseId": "string",
+          "options": [
+            "string"
+          ],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "cases-two-answered": {
+    "status": 200,
+    "shape": {
+      "cases": [
+        {
+          "createdAt": "string",
+          "history": [
+            {
+              "at": "string",
+              "kind": "string",
+              "text": "string"
+            }
+          ],
+          "id": "string",
+          "lastAnsweredFeedItemId": "string",
+          "notes": [
+            {
+              "at": "string",
+              "text": "string"
+            }
+          ],
+          "origin": {
+            "source": "string"
+          },
+          "state": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "answer-withdrawn-question": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The case was closed before this question was answered"
+  },
+  "case-closed-unanswered": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "answer-card-without-question": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No question <id>"
+  },
+  "cases-final": {
+    "status": 200,
+    "shape": {
+      "cases": [
+        {
+          "createdAt": "string",
+          "history": [
+            {
+              "at": "string",
+              "kind": "string",
+              "text": "string"
+            }
+          ],
+          "id": "string",
+          "lastAnsweredFeedItemId?": "string",
+          "notes": [
+            {
+              "at": "string",
+              "text": "string"
+            }
+          ],
+          "origin": {
+            "source": "string"
+          },
+          "state": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "~values": {
+    "case-reply-question": {
+      "state": "open",
+      "history": [
+        "observed",
+        "asked"
+      ],
+      "notes": 1,
+      "waitingForAnswer": true,
+      "answered": false
+    },
+    "answer-reply": {
+      "state": "answered",
+      "choice": null,
+      "reply": "Ignore it, and keep an eye on the sender."
+    },
+    "case-replied": {
+      "state": "open",
+      "history": [
+        "observed",
+        "asked",
+        "answered"
+      ],
+      "notes": 1,
+      "waitingForAnswer": false,
+      "answered": true
+    },
+    "answer-reply-where-both-allowed": {
+      "state": "answered",
+      "choice": null,
+      "reply": "Not sure, ask me later."
+    },
+    "cases-two-answered": [
+      {
+        "title": "A second mail",
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      {
+        "title": "New sign-in to your account",
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      }
+    ],
+    "case-closed-unanswered": {
+      "case": {
+        "state": "closed",
+        "history": [
+          "observed",
+          "asked",
+          "closed"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": false
+      },
+      "question": {
+        "state": "withdrawn",
+        "choice": null,
+        "reply": null
+      }
+    },
+    "cases-final": [
+      {
+        "title": "A second mail",
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      {
+        "title": "New sign-in to your account",
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      {
+        "title": "A third mail",
+        "state": "closed",
+        "history": [
+          "observed",
+          "asked",
+          "closed"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": false
+      }
+    ]
+  }
+}

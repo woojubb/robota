@@ -1,0 +1,44 @@
+{
+  "address-resolves-private": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address (hook.stand-in.test) cannot be used: it is a loopback, private or link-local address, which is reached only when the owner names its host"
+  },
+  "address-resolves-nowhere": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address (hook.stand-in.test) cannot be used: its name does not resolve"
+  },
+  "address-resolves-public": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string",
+      "host": "string"
+    }
+  },
+  "address-after": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string",
+      "host": "string"
+    }
+  },
+  "~values": {
+    "address-resolves-public": {
+      "configured": true,
+      "host": "hook.stand-in.test",
+      "format": "plain"
+    },
+    "address-after": {
+      "configured": true,
+      "host": "hook.stand-in.test",
+      "format": "plain"
+    }
+  }
+}

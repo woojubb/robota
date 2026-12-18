@@ -1,0 +1,306 @@
+{
+  "cases-none": {
+    "status": 200,
+    "shape": {
+      "cases": []
+    }
+  },
+  "cases-two": {
+    "status": 200,
+    "shape": {
+      "cases": [
+        {
+          "createdAt": "string",
+          "history": [
+            {
+              "at": "string",
+              "kind": "string",
+              "text": "string"
+            }
+          ],
+          "id": "string",
+          "notes": [
+            {
+              "at": "string",
+              "text": "string"
+            }
+          ],
+          "origin": {
+            "connectorId?": "string",
+            "source": "string"
+          },
+          "question": {
+            "allowsReply": "boolean",
+            "askedAt": "string",
+            "feedItemId": "string",
+            "options": [
+              "string"
+            ],
+            "text": "string",
+            "urgency": "string"
+          },
+          "state": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "case-noted": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "question": {
+          "allowsReply": "boolean",
+          "askedAt": "string",
+          "feedItemId": "string",
+          "options": [
+            "string"
+          ],
+          "text": "string",
+          "urgency": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "case-second": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "source": "string"
+        },
+        "question": {
+          "allowsReply": "boolean",
+          "askedAt": "string",
+          "feedItemId": "string",
+          "options": [],
+          "text": "string",
+          "urgency": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "case-closed": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "cases-one-closed": {
+    "status": 200,
+    "shape": {
+      "cases": [
+        {
+          "createdAt": "string",
+          "history": [
+            {
+              "at": "string",
+              "kind": "string",
+              "text": "string"
+            }
+          ],
+          "id": "string",
+          "notes": [
+            {
+              "at": "string",
+              "text": "string"
+            }
+          ],
+          "origin": {
+            "connectorId?": "string",
+            "source": "string"
+          },
+          "question?": {
+            "allowsReply": "boolean",
+            "askedAt": "string",
+            "feedItemId": "string",
+            "options": [],
+            "text": "string",
+            "urgency": "string"
+          },
+          "state": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "case-id-not-a-case": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "cases-post": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "case-delete": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "case-put": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "case-unknown-child": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "reactions-post": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "cases-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "case-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "reactions-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "~values": {
+    "cases-two": [
+      {
+        "title": "A second mail",
+        "state": "open",
+        "history": [
+          "observed",
+          "asked"
+        ],
+        "notes": 1,
+        "waitingForAnswer": true,
+        "answered": false
+      },
+      {
+        "title": "New sign-in to your account",
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "noted"
+        ],
+        "notes": 2,
+        "waitingForAnswer": true,
+        "answered": false
+      }
+    ],
+    "case-noted": {
+      "state": "open",
+      "history": [
+        "observed",
+        "asked",
+        "noted"
+      ],
+      "notes": 2,
+      "waitingForAnswer": true,
+      "answered": false
+    },
+    "case-second": {
+      "state": "open",
+      "history": [
+        "observed",
+        "asked"
+      ],
+      "notes": 1,
+      "waitingForAnswer": true,
+      "answered": false
+    },
+    "case-closed": {
+      "state": "closed",
+      "history": [
+        "observed",
+        "asked",
+        "noted",
+        "closed"
+      ],
+      "notes": 2,
+      "waitingForAnswer": false,
+      "answered": false
+    }
+  }
+}

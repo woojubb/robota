@@ -1,0 +1,51 @@
+{
+  "POST feed/:itemId/answer": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "POST tasks/definitions/:definitionId/start": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "POST wiki/forget": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is still starting"
+  },
+  "POST feed/:itemId/approve": {
+    "admission": "settles",
+    "status": 409,
+    "error": "the agent is not running goals"
+  },
+  "POST feed/:itemId/deny": {
+    "admission": "settles",
+    "status": 409,
+    "error": "the agent is not running goals"
+  },
+  "POST connectors/:connectorId/connect": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is paused for maintenance. Try again once it reopens."
+  },
+  "POST goals": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is paused for maintenance. Try again once it reopens."
+  },
+  "GET goals": {
+    "admission": "read",
+    "status": 200
+  },
+  "GET nothing/here": {
+    "admission": "read",
+    "status": 404,
+    "error": "not found"
+  },
+  "POST nothing/here": {
+    "admission": "work",
+    "status": 503,
+    "error": "The agent is paused for maintenance. Try again once it reopens."
+  }
+}

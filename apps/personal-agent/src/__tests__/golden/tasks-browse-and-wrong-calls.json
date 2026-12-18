@@ -1,0 +1,384 @@
+{
+  "definitions": {
+    "status": 200,
+    "shape": {
+      "definitions": [
+        {
+          "capabilities": [
+            "string"
+          ],
+          "category": "string",
+          "completionEvidence": {
+            "description": "string",
+            "kind": "string"
+          },
+          "effectCeiling": "string",
+          "execution": "string",
+          "expectedResult": "string",
+          "id": "string",
+          "inputs": [
+            {
+              "choices?": [
+                "string"
+              ],
+              "default?": "number|string",
+              "kind": "string",
+              "label": "string",
+              "name": "string",
+              "required": "boolean"
+            }
+          ],
+          "readiness": {
+            "accesses?": [
+              "string"
+            ],
+            "reason?": "string",
+            "state": "string"
+          },
+          "revision": "number",
+          "startable": "boolean",
+          "title": "string"
+        }
+      ]
+    },
+    "words": {
+      "definitions": [
+        {
+          "id": "catch-up-on-mailbox",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "prepare-my-week",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "draft-reply-to-message",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "check-fact-on-page",
+          "startable": true,
+          "readiness": "ready"
+        }
+      ]
+    }
+  },
+  "offers": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [],
+      "setAside": []
+    },
+    "words": {
+      "offers": [],
+      "setAside": []
+    }
+  },
+  "preferences": {
+    "status": 200,
+    "shape": {
+      "preferences": {
+        "delivery": "string",
+        "enabled": "boolean",
+        "mutedSources": [],
+        "mutedTopics": [],
+        "topics": []
+      }
+    },
+    "words": {
+      "preferences": {
+        "enabled": true,
+        "delivery": "feed",
+        "topics": [],
+        "mutedTopics": [],
+        "mutedSources": []
+      }
+    }
+  },
+  "launches": {
+    "status": 200,
+    "shape": {
+      "launches": []
+    },
+    "words": {
+      "launches": []
+    }
+  },
+  "launch unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such launch."
+  },
+  "offer unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "decision unknown offer": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "start unknown task": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such task."
+  },
+  "account unknown launch": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such launch."
+  },
+  "confirm unknown launch": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such launch."
+  },
+  "cancel unknown launch": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such launch."
+  },
+  "wrong route POST tasks/definitions": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route PUT tasks/definitions": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route DELETE tasks/definitions/check-fact-on-page": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route GET tasks/definitions/check-fact-on-page": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route GET tasks/definitions/check-fact-on-page/start": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route PUT tasks/definitions/check-fact-on-page/start": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route POST tasks/definitions/check-fact-on-page/start/more": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route POST tasks/offers": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route PUT tasks/offers/offer-none": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route POST tasks/offers/offer-none": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route GET tasks/offers/offer-none/decision": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route PUT tasks/offers/offer-none/decision": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route POST tasks/offers/offer-none/decision/more": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route POST tasks/offer-preferences": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route DELETE tasks/offer-preferences": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route GET tasks/offer-preferences/more": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route POST tasks/launches": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route PUT tasks/launches/launch-none": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route DELETE tasks/launches/launch-none": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route GET tasks/launches/launch-none/cancel": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route PUT tasks/launches/launch-none/cancel": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route POST tasks/launches/launch-none/stop": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route GET tasks": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "wrong route GET tasks/other": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "definitions without cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "offers without cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "preferences without cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "launches without cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "launch without cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "start without cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "start without write header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "decision without write header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "preferences change without cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "preferences change without write header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "cancel without write header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  }
+}

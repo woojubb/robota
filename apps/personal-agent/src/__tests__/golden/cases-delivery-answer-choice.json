@@ -1,0 +1,461 @@
+{
+  "cases-before": {
+    "status": 200,
+    "shape": {
+      "cases": []
+    }
+  },
+  "reactions-before": {
+    "status": 200,
+    "shape": {
+      "reactions": {}
+    }
+  },
+  "case-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "cases-open-question": {
+    "status": 200,
+    "shape": {
+      "cases": [
+        {
+          "createdAt": "string",
+          "history": [
+            {
+              "at": "string",
+              "kind": "string",
+              "text": "string"
+            }
+          ],
+          "id": "string",
+          "notes": [
+            {
+              "at": "string",
+              "text": "string"
+            }
+          ],
+          "origin": {
+            "connectorId": "string",
+            "source": "string"
+          },
+          "question": {
+            "allowsReply": "boolean",
+            "askedAt": "string",
+            "feedItemId": "string",
+            "options": [
+              "string"
+            ],
+            "text": "string",
+            "urgency": "string"
+          },
+          "state": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "case-open-question": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "question": {
+          "allowsReply": "boolean",
+          "askedAt": "string",
+          "feedItemId": "string",
+          "options": [
+            "string"
+          ],
+          "text": "string",
+          "urgency": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "answer-empty-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Answer with one of the choices, or with a reply"
+  },
+  "answer-choice-not-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "choice must be a string"
+  },
+  "answer-reply-not-text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "reply must be a string"
+  },
+  "answer-choice-and-reply": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Answer with one of the choices, or with a reply"
+  },
+  "answer-choice-not-offered": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "That is not one of the choices offered"
+  },
+  "answer-reply-to-choices-only": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This question takes one of its choices, not a reply"
+  },
+  "answer-body-array": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "answer-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "answer-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "case-still-open": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "question": {
+          "allowsReply": "boolean",
+          "askedAt": "string",
+          "feedItemId": "string",
+          "options": [
+            "string"
+          ],
+          "text": "string",
+          "urgency": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "answer-choice": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "item": {
+        "at": "string",
+        "body": "string",
+        "dismissed": "boolean",
+        "id": "string",
+        "kind": "string",
+        "question": {
+          "allowsReply": "boolean",
+          "answer": {
+            "at": "string",
+            "choice": "string"
+          },
+          "caseId": "string",
+          "options": [
+            "string"
+          ],
+          "state": "string",
+          "text": "string"
+        },
+        "title": "string"
+      }
+    }
+  },
+  "case-answered": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "cases-answered": {
+    "status": 200,
+    "shape": {
+      "cases": [
+        {
+          "createdAt": "string",
+          "history": [
+            {
+              "at": "string",
+              "kind": "string",
+              "text": "string"
+            }
+          ],
+          "id": "string",
+          "lastAnsweredFeedItemId": "string",
+          "notes": [
+            {
+              "at": "string",
+              "text": "string"
+            }
+          ],
+          "origin": {
+            "connectorId": "string",
+            "source": "string"
+          },
+          "state": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "reactions-answered": {
+    "status": 200,
+    "shape": {
+      "reactions": {
+        "none": {
+          "answered": "number",
+          "asked": "number",
+          "dismissed": "number",
+          "medianSecondsToAnswer": "number",
+          "open": "number",
+          "unanswered": "number"
+        }
+      }
+    }
+  },
+  "answer-again-same-choice": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This question was already answered"
+  },
+  "answer-again-other-choice": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This question was already answered"
+  },
+  "answer-unknown-item": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such feed item"
+  },
+  "answer-unknown-item-empty": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such feed item"
+  },
+  "case-after-second-answers": {
+    "status": 200,
+    "shape": {
+      "case": {
+        "createdAt": "string",
+        "history": [
+          {
+            "at": "string",
+            "kind": "string",
+            "text": "string"
+          }
+        ],
+        "id": "string",
+        "lastAnsweredFeedItemId": "string",
+        "notes": [
+          {
+            "at": "string",
+            "text": "string"
+          }
+        ],
+        "origin": {
+          "connectorId": "string",
+          "source": "string"
+        },
+        "state": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "~values": {
+    "case-open-question": {
+      "state": "open",
+      "history": [
+        "observed",
+        "asked"
+      ],
+      "notes": 1,
+      "waitingForAnswer": true,
+      "answered": false
+    },
+    "case-still-open": {
+      "state": "open",
+      "history": [
+        "observed",
+        "asked"
+      ],
+      "notes": 1,
+      "waitingForAnswer": true,
+      "answered": false
+    },
+    "answer-choice": {
+      "item": {
+        "state": "answered",
+        "choice": "Yes, it was me",
+        "reply": null
+      },
+      "case": {
+        "state": "open",
+        "history": [
+          "observed",
+          "asked",
+          "answered"
+        ],
+        "notes": 1,
+        "waitingForAnswer": false,
+        "answered": true
+      },
+      "itemIsTheQuestion": true,
+      "caseIsTheQuestions": true,
+      "caseNamesTheAnsweredCard": true
+    },
+    "case-answered": {
+      "state": "open",
+      "history": [
+        "observed",
+        "asked",
+        "answered"
+      ],
+      "notes": 1,
+      "waitingForAnswer": false,
+      "answered": true
+    },
+    "reactions-answered": {
+      "none": {
+        "asked": 1,
+        "answered": 1,
+        "open": 0,
+        "unanswered": 0,
+        "dismissed": 0,
+        "hasMedian": true
+      }
+    },
+    "case-after-second-answers": {
+      "state": "open",
+      "history": [
+        "observed",
+        "asked",
+        "answered"
+      ],
+      "notes": 1,
+      "waitingForAnswer": false,
+      "answered": true
+    }
+  }
+}

@@ -1,0 +1,557 @@
+{
+  "create": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "create-with-client-id": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "oauth": {
+          "clientId": "string"
+        },
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes with a client",
+        "kind": "notes",
+        "caseActionTools": [],
+        "oauth": {
+          "clientId": "registered-client"
+        },
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "connect-no-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "connect-no-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "connect-without-a-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "connect-empty-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A sign-in needs the address of this page"
+  },
+  "connect-origin-not-a-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "origin must be a non-empty string"
+  },
+  "connect-origin-blank": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "origin must be a non-empty string"
+  },
+  "connect-origin-not-an-address": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "connect-origin-another-site": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "the agent is not reached at that origin"
+  },
+  "connect-token-for-an-oauth-service": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service signs in with OAuth, not a token"
+  },
+  "connect-secret-without-a-client-id": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "A client secret goes with the client id you registered"
+  },
+  "connect-secret-with-spaces": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The client secret must be one word of printable characters"
+  },
+  "replace-token-on-an-oauth-service": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service does not sign in with a token"
+  },
+  "read-before-connecting": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "not-connected"
+        }
+      }
+    }
+  },
+  "connect": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connecting"
+      }
+    }
+  },
+  "connect-again-while-waiting": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connecting"
+      }
+    }
+  },
+  "read-while-connecting": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionSigningIn": "boolean",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "authorizationUrl": "string",
+          "redirectUri": "string",
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "caseActionSigningIn": true,
+        "status": {
+          "state": "connecting"
+        }
+      }
+    }
+  },
+  "list-while-connecting": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "caseActionRevision?": "string",
+          "caseActionSigningIn?": "boolean",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "oauth?": {
+            "clientId": "string"
+          },
+          "protocol": "string",
+          "status": {
+            "authorizationUrl?": "string",
+            "redirectUri?": "string",
+            "state": "string"
+          },
+          "title": "string"
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Notes",
+          "kind": "notes",
+          "caseActionTools": [],
+          "caseActionSigningIn": true,
+          "status": {
+            "state": "connecting"
+          }
+        },
+        {
+          "title": "Notes with a client",
+          "kind": "notes",
+          "caseActionTools": [],
+          "oauth": {
+            "clientId": "registered-client"
+          },
+          "status": {
+            "state": "not-connected"
+          }
+        }
+      ]
+    }
+  },
+  "pulled-while-connecting": {
+    "status": 200,
+    "shape": {
+      "count": "number"
+    },
+    "words": {
+      "count": 0
+    }
+  },
+  "replace-token-while-connecting": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This service does not sign in with a token"
+  },
+  "sync-while-connecting": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connect the service before keeping it in sync"
+  },
+  "read-after-a-declined-consent": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "reason": "string",
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "failed",
+          "reason": "authorization-denied"
+        }
+      }
+    }
+  },
+  "sync-after-a-declined-consent": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Connect the service before keeping it in sync"
+  },
+  "connect-after-a-failure": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connecting"
+      }
+    }
+  },
+  "read-connected": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "read-connected-refreshed": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionRevision": "string",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "state": "string"
+        },
+        "title": "string",
+        "tools": [
+          {
+            "access": "string",
+            "description?": "string",
+            "hints?": {
+              "destructive?": "boolean",
+              "readOnly": "boolean"
+            },
+            "name": "string"
+          }
+        ]
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "status": {
+          "state": "connected"
+        },
+        "tools": [
+          "search_notes:read",
+          "create_note:write",
+          "delete_note:write"
+        ]
+      }
+    }
+  },
+  "list-connected": {
+    "status": 200,
+    "shape": {
+      "callbackPath": "string",
+      "connectors": [
+        {
+          "caseActionRevision": "string",
+          "caseActionTools": [],
+          "defaultAttention": "string",
+          "endpoint": "string",
+          "id": "string",
+          "kind": "string",
+          "oauth?": {
+            "clientId": "string"
+          },
+          "protocol": "string",
+          "status": {
+            "state": "string"
+          },
+          "title": "string",
+          "tools?": [
+            {
+              "access": "string",
+              "description?": "string",
+              "hints?": {
+                "destructive?": "boolean",
+                "readOnly": "boolean"
+              },
+              "name": "string"
+            }
+          ]
+        }
+      ]
+    },
+    "words": {
+      "connectors": [
+        {
+          "title": "Notes",
+          "kind": "notes",
+          "caseActionTools": [],
+          "status": {
+            "state": "connected"
+          },
+          "tools": [
+            "search_notes:read",
+            "create_note:write",
+            "delete_note:write"
+          ]
+        },
+        {
+          "title": "Notes with a client",
+          "kind": "notes",
+          "caseActionTools": [],
+          "oauth": {
+            "clientId": "registered-client"
+          },
+          "status": {
+            "state": "not-connected"
+          }
+        }
+      ]
+    }
+  },
+  "connect-again-when-connected": {
+    "status": 200,
+    "shape": {
+      "status": {
+        "authorizationUrl": "string",
+        "redirectUri": "string",
+        "state": "string"
+      }
+    },
+    "words": {
+      "status": {
+        "state": "connecting"
+      }
+    }
+  },
+  "read-after-a-second-sign-in": {
+    "status": 200,
+    "shape": {
+      "connector": {
+        "caseActionSigningIn": "boolean",
+        "caseActionTools": [],
+        "defaultAttention": "string",
+        "endpoint": "string",
+        "id": "string",
+        "kind": "string",
+        "protocol": "string",
+        "status": {
+          "authorizationUrl": "string",
+          "redirectUri": "string",
+          "state": "string"
+        },
+        "title": "string"
+      }
+    },
+    "words": {
+      "connector": {
+        "title": "Notes",
+        "kind": "notes",
+        "caseActionTools": [],
+        "caseActionSigningIn": true,
+        "status": {
+          "state": "connecting"
+        }
+      }
+    }
+  }
+}

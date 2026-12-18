@@ -1,0 +1,300 @@
+{
+  "start refused as stale": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "failure": {
+          "kind": "string",
+          "message": "string"
+        },
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This task changed after you asked for it. Look at it again and start it again."
+  },
+  "start refused as invalid, key too short": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "idempotencyKey must be 8 to 128 letters, digits or . _ : -"
+  },
+  "start refused as invalid, a field it has not": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request has a field that is not part of it"
+  },
+  "start refused as invalid, not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "start refused as invalid, no body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "start refused as too large": {
+    "status": 413,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request is too large"
+  },
+  "start refused as unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such task."
+  },
+  "start accepted, to refuse its key afterwards": {
+    "status": 201,
+    "shape": {
+      "goalId": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "start refused as a conflict": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This key was already used for a different request. Start the task again."
+  },
+  "account refused as invalid, no field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "account refused as invalid, an extra field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "account refused as too large": {
+    "status": 413,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request is too large"
+  },
+  "account refused as unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such launch."
+  },
+  "account refused for a launch that is under way": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more."
+  },
+  "confirm refused as a conflict": {
+    "status": 409,
+    "shape": {
+      "error": "string",
+      "launch": {
+        "bindings": [
+          {
+            "adapter": "string",
+            "argumentBoundary": "string",
+            "capability": "string",
+            "effect": "string"
+          }
+        ],
+        "createdAt": "string",
+        "definitionDigest": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "goalId": "string",
+        "id": "string",
+        "inputs": {
+          "page": "string",
+          "question": "string"
+        },
+        "origin": {
+          "kind": "string"
+        },
+        "status": "string",
+        "updatedAt": "string"
+      }
+    },
+    "error": "This request is not waiting for that any more."
+  },
+  "confirm refused as invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "reviewDigest is not the digest of an access list"
+  },
+  "cancel refused as invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request does not have the fields this takes"
+  },
+  "cancel of a launch that is not there": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such launch."
+  },
+  "decision refused as invalid, a word it has not": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "decision must be one of dismissed, snoozed, open"
+  },
+  "decision refused as invalid, a time without a snooze": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "snoozedUntil belongs to a snooze, and only to one"
+  },
+  "decision refused as invalid, a snooze in the past": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "snoozedUntil must be in the future"
+  },
+  "decision refused as invalid, not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "decision refused as invalid, too large": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "decision refused as unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "decision refused as a conflict": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This offer was already started."
+  },
+  "preferences refused as invalid": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The preferences has an unknown field: nonsense"
+  },
+  "preferences refused as invalid, not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  },
+  "preferences refused as too large": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a small JSON object"
+  }
+}

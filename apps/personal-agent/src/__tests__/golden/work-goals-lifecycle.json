@@ -1,0 +1,280 @@
+{
+  "goals-list-empty": {
+    "status": 200,
+    "shape": {
+      "goals": []
+    }
+  },
+  "goals-create-minimal": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "goals-create-scheduled-read-only": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "everyMinutes": "number",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "goals-create-missing-title": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "title must be a non-empty string"
+  },
+  "goals-create-blank-instructions": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "instructions must be a non-empty string"
+  },
+  "goals-create-every-minutes-string": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "everyMinutes must be a number"
+  },
+  "goals-create-every-minutes-fraction": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "everyMinutes must be a whole number of at least 1"
+  },
+  "goals-create-secret": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This looks like a secret and is not kept in a goal"
+  },
+  "goals-create-body-is-a-list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "expected a JSON object"
+  },
+  "goals-list": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "createdAt": "string",
+          "everyMinutes?": "number",
+          "id": "string",
+          "instructions": "string",
+          "nextRunAt": "string",
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  },
+  "goals-get": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      },
+      "runs": []
+    }
+  },
+  "goals-get-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "values-goal-created": {
+    "status": "active",
+    "hasNextRunAt": true
+  },
+  "goals-pause": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "values-goal-paused": {
+    "status": "paused",
+    "hasNextRunAt": false
+  },
+  "goals-pause-again": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "values-goal-paused-again": {
+    "status": "paused",
+    "hasNextRunAt": false
+  },
+  "goals-pause-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goals-resume": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "values-goal-resumed": {
+    "status": "active",
+    "hasNextRunAt": true
+  },
+  "goals-resume-already-active": {
+    "status": 200,
+    "shape": {
+      "goal": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "nextRunAt": "string",
+        "readOnly": "boolean",
+        "status": "string",
+        "title": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "values-goal-resumed-again": {
+    "status": "active",
+    "hasNextRunAt": true
+  },
+  "goals-resume-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goals-run-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goals-unknown-action": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "goals-put-is-not-a-route": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "goals-stop-unknown": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goals-stop": {
+    "status": 200,
+    "shape": {
+      "stopped": "string"
+    }
+  },
+  "goals-stop-again": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goals-get-after-stop": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goals-list-after-stop": {
+    "status": 200,
+    "shape": {
+      "goals": [
+        {
+          "createdAt": "string",
+          "everyMinutes": "number",
+          "id": "string",
+          "instructions": "string",
+          "nextRunAt": "string",
+          "readOnly": "boolean",
+          "status": "string",
+          "title": "string",
+          "updatedAt": "string"
+        }
+      ]
+    }
+  }
+}

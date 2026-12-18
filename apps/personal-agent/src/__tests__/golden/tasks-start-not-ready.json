@@ -1,0 +1,139 @@
+{
+  "definitions without a browser": {
+    "status": 200,
+    "shape": {
+      "definitions": [
+        {
+          "capabilities": [
+            "string"
+          ],
+          "category": "string",
+          "completionEvidence": {
+            "description": "string",
+            "kind": "string"
+          },
+          "effectCeiling": "string",
+          "execution": "string",
+          "expectedResult": "string",
+          "id": "string",
+          "inputs": [
+            {
+              "choices?": [
+                "string"
+              ],
+              "default?": "number|string",
+              "kind": "string",
+              "label": "string",
+              "name": "string",
+              "required": "boolean"
+            }
+          ],
+          "readiness": {
+            "reason": "string",
+            "state": "string"
+          },
+          "revision": "number",
+          "startable": "boolean",
+          "title": "string"
+        }
+      ]
+    },
+    "words": {
+      "definitions": [
+        {
+          "id": "catch-up-on-mailbox",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "prepare-my-week",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "draft-reply-to-message",
+          "startable": false,
+          "readiness": "unavailable"
+        },
+        {
+          "id": "check-fact-on-page",
+          "startable": true,
+          "readiness": "unavailable"
+        }
+      ]
+    }
+  },
+  "start page check without a browser": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "readiness": {
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "error": "This task is not ready to start.",
+    "words": {
+      "readiness": {
+        "state": "unavailable"
+      }
+    }
+  },
+  "start mail task nobody verified": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "readiness": {
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "error": "This task is not ready to start.",
+    "words": {
+      "readiness": {
+        "state": "unavailable"
+      }
+    }
+  },
+  "start week task nobody can start": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "readiness": {
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "error": "This task is not ready to start.",
+    "words": {
+      "readiness": {
+        "state": "unavailable"
+      }
+    }
+  },
+  "start reply task nobody can start": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "readiness": {
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "error": "This task is not ready to start.",
+    "words": {
+      "readiness": {
+        "state": "unavailable"
+      }
+    }
+  },
+  "launches": {
+    "status": 200,
+    "shape": {
+      "launches": []
+    },
+    "words": {
+      "launches": []
+    }
+  }
+}

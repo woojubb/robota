@@ -1,0 +1,160 @@
+{
+  "start key too short": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "idempotencyKey must be 8 to 128 letters, digits or . _ : -"
+  },
+  "start key missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "idempotencyKey must be 8 to 128 letters, digits or . _ : -"
+  },
+  "start key not text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "idempotencyKey must be 8 to 128 letters, digits or . _ : -"
+  },
+  "start page not https": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The page address must start with https://"
+  },
+  "start page private address": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The page address must be a public site, not this machine or a private network"
+  },
+  "start question missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "What to check: this is needed"
+  },
+  "start input the task does not ask for": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "This task does not ask for shell"
+  },
+  "start inputs not an object": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "inputs must be an object"
+  },
+  "start inputs missing": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "Page address: this is needed"
+  },
+  "start input not text or number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "inputs.question is not a short text or a number"
+  },
+  "start input too long": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "inputs.question is not a short text or a number"
+  },
+  "start too many inputs": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "inputs has more values than any task asks for"
+  },
+  "start body is a list": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "start body is text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "start field that is not part of it": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request has a field that is not part of it"
+  },
+  "start offer id not an offer id": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "offerId is not the id of an offer"
+  },
+  "start offer id not text": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "offerId is not the id of an offer"
+  },
+  "start offer that does not exist": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "start secret in a value": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "What to check looks like it carries a secret and is not kept"
+  },
+  "start without a body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The request must be a JSON object"
+  },
+  "goals after the refusals": {
+    "status": 200,
+    "shape": {
+      "goals": []
+    },
+    "words": {
+      "goals": []
+    }
+  },
+  "launches after the refusals": {
+    "status": 200,
+    "shape": {
+      "launches": []
+    },
+    "words": {
+      "launches": []
+    }
+  }
+}

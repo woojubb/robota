@@ -1,0 +1,317 @@
+{
+  "address-initial": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string"
+    }
+  },
+  "address-test-none-set": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No notification address is set"
+  },
+  "address-set": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string",
+      "host": "string"
+    }
+  },
+  "address-after-set": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string",
+      "host": "string"
+    }
+  },
+  "address-set-json": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string",
+      "host": "string"
+    }
+  },
+  "address-set-again-plain": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string",
+      "host": "string"
+    }
+  },
+  "address-refused-no-address": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address must be a web address"
+  },
+  "address-refused-address-number": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address must be a web address"
+  },
+  "address-refused-not-an-address": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address is not a valid web address"
+  },
+  "address-refused-not-https": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address must start with https://"
+  },
+  "address-refused-user-name": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address must not hold a user name or password; a token belongs in the path or the query"
+  },
+  "address-refused-unknown-format": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The format must be one of plain, json"
+  },
+  "address-refused-unknown-field": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address has no setting named secret"
+  },
+  "address-refused-array": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The change must be an object"
+  },
+  "address-refused-text-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The change must be an object"
+  },
+  "address-refused-loopback-ip": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address (<host>) cannot be used: it is a loopback, private or link-local address, which is reached only when the owner names its host"
+  },
+  "address-refused-localhost": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address (localhost) cannot be used: it is a loopback or metadata host, which is reached only when the owner names it"
+  },
+  "address-refused-private-ip": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address (10.1.2.3) cannot be used: it is a loopback, private or link-local address, which is reached only when the owner names its host"
+  },
+  "address-refused-metadata": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address (169.254.169.254) cannot be used: it is a loopback, private or link-local address, which is reached only when the owner names its host"
+  },
+  "address-refused-no-body": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The change must be an object"
+  },
+  "address-still-set": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string",
+      "host": "string"
+    }
+  },
+  "address-test-sent": {
+    "status": 200,
+    "shape": {
+      "ok": "boolean"
+    }
+  },
+  "address-test-service-error": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address (hook.stand-in.test) answered with status 500"
+  },
+  "address-test-redirect": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The notification address (hook.stand-in.test) cannot be used: it answered with a redirect, which is never followed"
+  },
+  "address-test-no-content": {
+    "status": 200,
+    "shape": {
+      "ok": "boolean"
+    }
+  },
+  "address-test-with-body": {
+    "status": 200,
+    "shape": {
+      "ok": "boolean"
+    }
+  },
+  "address-set-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "address-set-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "address-delete-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "address-test-without-write-header": {
+    "status": 403,
+    "shape": {
+      "error": "string"
+    },
+    "error": "missing x-robota-api header"
+  },
+  "address-read-without-cookie": {
+    "status": 403,
+    "shape": "null"
+  },
+  "address-post": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "address-test-get": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "address-unknown-child": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "not found"
+  },
+  "address-delete": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string"
+    }
+  },
+  "address-delete-again": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string"
+    }
+  },
+  "address-after-delete": {
+    "status": 200,
+    "shape": {
+      "configured": "boolean",
+      "format": "string"
+    }
+  },
+  "address-test-after-delete": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No notification address is set"
+  },
+  "~values": {
+    "address-initial": {
+      "configured": false,
+      "format": "plain"
+    },
+    "address-set": {
+      "configured": true,
+      "host": "hook.stand-in.test",
+      "format": "plain"
+    },
+    "address-after-set": {
+      "configured": true,
+      "host": "hook.stand-in.test",
+      "format": "plain"
+    },
+    "address-set-json": {
+      "configured": true,
+      "host": "hook.stand-in.test",
+      "format": "json"
+    },
+    "address-set-again-plain": {
+      "configured": true,
+      "host": "hook.stand-in.test",
+      "format": "plain"
+    },
+    "address-still-set": {
+      "configured": true,
+      "host": "hook.stand-in.test",
+      "format": "plain"
+    },
+    "address-test-sent": {
+      "ok": true
+    },
+    "address-test-no-content": {
+      "ok": true
+    },
+    "address-test-with-body": {
+      "ok": true
+    },
+    "address-delete": {
+      "configured": false,
+      "format": "plain"
+    },
+    "address-delete-again": {
+      "configured": false,
+      "format": "plain"
+    },
+    "address-after-delete": {
+      "configured": false,
+      "format": "plain"
+    },
+    "messages-the-service-received": 5
+  }
+}

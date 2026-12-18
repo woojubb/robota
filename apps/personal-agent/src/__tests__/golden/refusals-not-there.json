@@ -1,0 +1,174 @@
+{
+  "wiki page": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "wiki claim on a page": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "goal": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "goal pause": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such goal"
+  },
+  "idea": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such idea"
+  },
+  "space": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such space"
+  },
+  "space pin": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such space"
+  },
+  "side chat": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such side chat"
+  },
+  "feed item answer": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such feed item"
+  },
+  "feed item dismiss": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No feed item feed-nothing"
+  },
+  "case": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "case binding": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such case"
+  },
+  "connector": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector case actions": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector pulled": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector disconnect": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such connector"
+  },
+  "connector provisioning": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "No connector provisioning request"
+  },
+  "offer": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "launch": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such launch."
+  },
+  "setup space": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  },
+  "page that is not there, pinned": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "no such page"
+  },
+  "page that is not there, unpinned": {
+    "status": 200,
+    "shape": {
+      "space": {
+        "createdAt": "string",
+        "id": "string",
+        "instructions": "string",
+        "name": "string",
+        "opening": "string",
+        "pages": [],
+        "pinned": [],
+        "tag": "string",
+        "updatedAt": "string"
+      }
+    }
+  }
+}

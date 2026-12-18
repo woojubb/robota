@@ -1,0 +1,341 @@
+{
+  "offers": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "readiness": {
+            "accesses": [
+              "string"
+            ],
+            "state": "string"
+          },
+          "reason": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ],
+      "setAside": []
+    },
+    "words": {
+      "offers": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "open",
+          "withdrawn": false,
+          "readiness": "ready"
+        }
+      ],
+      "setAside": []
+    }
+  },
+  "offer opened": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "basis": "string",
+        "contextRefs": [],
+        "createdAt": "string",
+        "decision": "string",
+        "definitionId": "string",
+        "definitionRevision": "number",
+        "definitionTitle": "string",
+        "evidence": {
+          "kind": "string",
+          "observedAt": "string",
+          "sourceItemId": "string"
+        },
+        "expiresAt": "string",
+        "id": "string",
+        "prefilled": {
+          "page": "string",
+          "question": "string"
+        },
+        "readiness": {
+          "accesses": [
+            "string"
+          ],
+          "state": "string"
+        },
+        "reason": "string",
+        "source": "string",
+        "withdrawn": "boolean"
+      }
+    },
+    "words": {
+      "offer": {
+        "definitionId": "check-fact-on-page",
+        "decision": "open",
+        "withdrawn": false,
+        "readiness": "ready"
+      }
+    }
+  },
+  "dismiss": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "decision": "string",
+        "id": "string"
+      }
+    },
+    "words": {
+      "offer": {
+        "decision": "dismissed"
+      }
+    }
+  },
+  "dismiss again": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "decision": "string",
+        "id": "string"
+      }
+    },
+    "words": {
+      "offer": {
+        "decision": "dismissed"
+      }
+    }
+  },
+  "offers after a dismissal": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [],
+      "setAside": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "reason": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ]
+    },
+    "words": {
+      "offers": [],
+      "setAside": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "dismissed",
+          "withdrawn": false
+        }
+      ]
+    }
+  },
+  "bring back": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "decision": "string",
+        "id": "string"
+      }
+    },
+    "words": {
+      "offer": {
+        "decision": "open"
+      }
+    }
+  },
+  "bring back again": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "decision": "string",
+        "id": "string"
+      }
+    },
+    "words": {
+      "offer": {
+        "decision": "open"
+      }
+    }
+  },
+  "snooze": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "decision": "string",
+        "id": "string",
+        "snoozedUntil": "string"
+      }
+    },
+    "words": {
+      "offer": {
+        "decision": "snoozed"
+      }
+    }
+  },
+  "snooze again": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "decision": "string",
+        "id": "string",
+        "snoozedUntil": "string"
+      }
+    },
+    "words": {
+      "offer": {
+        "decision": "snoozed"
+      }
+    }
+  },
+  "offers after a snooze": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [],
+      "setAside": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "reason": "string",
+          "snoozedUntil": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ]
+    },
+    "words": {
+      "offers": [],
+      "setAside": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "snoozed",
+          "withdrawn": false
+        }
+      ]
+    }
+  },
+  "dismiss a snoozed offer": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "decision": "string",
+        "id": "string"
+      }
+    },
+    "words": {
+      "offer": {
+        "decision": "dismissed"
+      }
+    }
+  },
+  "bring back a dismissed offer": {
+    "status": 200,
+    "shape": {
+      "offer": {
+        "decision": "string",
+        "id": "string"
+      }
+    },
+    "words": {
+      "offer": {
+        "decision": "open"
+      }
+    }
+  },
+  "offers after bringing back": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "readiness": {
+            "accesses": [
+              "string"
+            ],
+            "state": "string"
+          },
+          "reason": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ],
+      "setAside": []
+    },
+    "words": {
+      "offers": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "open",
+          "withdrawn": false,
+          "readiness": "ready"
+        }
+      ],
+      "setAside": []
+    }
+  }
+}

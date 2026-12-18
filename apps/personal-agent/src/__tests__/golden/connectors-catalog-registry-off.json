@@ -1,0 +1,96 @@
+{
+  "catalog-registry-off": {
+    "status": 200,
+    "shape": {
+      "entries": [],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [],
+      "registry": "off"
+    }
+  },
+  "catalog-registry-off-query": {
+    "status": 200,
+    "shape": {
+      "entries": [],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [],
+      "registry": "off"
+    }
+  },
+  "catalog-owner-file-only": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Team notes",
+          "endpoint": "https://notes.example.test/mcp",
+          "kind": "notes",
+          "auth": "oauth",
+          "source": "file"
+        },
+        {
+          "title": "Calendar",
+          "endpoint": "https://calendar.example.test/mcp",
+          "kind": "calendar",
+          "auth": "oauth",
+          "source": "file"
+        }
+      ],
+      "registry": "off"
+    }
+  },
+  "catalog-owner-file-filtered": {
+    "status": 200,
+    "shape": {
+      "entries": [
+        {
+          "auth": "string",
+          "endpoint": "string",
+          "kind": "string",
+          "source": "string",
+          "title": "string"
+        }
+      ],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [
+        {
+          "title": "Calendar",
+          "endpoint": "https://calendar.example.test/mcp",
+          "kind": "calendar",
+          "auth": "oauth",
+          "source": "file"
+        }
+      ],
+      "registry": "off"
+    }
+  },
+  "catalog-owner-file-unreadable": {
+    "status": 200,
+    "shape": {
+      "entries": [],
+      "registry": "string"
+    },
+    "words": {
+      "entries": [],
+      "registry": "off"
+    }
+  }
+}

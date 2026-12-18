@@ -1,0 +1,177 @@
+{
+  "start from a dismissed offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "You dismissed this offer. Bring it back to start it."
+  },
+  "start from a snoozed offer": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "You set this offer aside until later. Bring it back to start it."
+  },
+  "start from an offer whose library page is gone": {
+    "status": 409,
+    "shape": {
+      "error": "string"
+    },
+    "error": "The library has no such page now."
+  },
+  "start from an offer that does not exist": {
+    "status": 404,
+    "shape": {
+      "error": "string"
+    },
+    "error": "There is no such offer."
+  },
+  "start from an offer of the page check for the mail task": {
+    "status": 422,
+    "shape": {
+      "error": "string",
+      "readiness": {
+        "reason": "string",
+        "state": "string"
+      }
+    },
+    "error": "This task is not ready to start.",
+    "words": {
+      "readiness": {
+        "state": "unavailable"
+      }
+    }
+  },
+  "start with the offer id \"x\"": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "offerId is not the id of an offer"
+  },
+  "start with the offer id \"\"": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "offerId is not the id of an offer"
+  },
+  "start with the offer id \"OFFER-1\"": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "offerId is not the id of an offer"
+  },
+  "start with the offer id \"offer-aaaaaa\"": {
+    "status": 400,
+    "shape": {
+      "error": "string"
+    },
+    "error": "offerId is not the id of an offer"
+  },
+  "offers": {
+    "status": 200,
+    "shape": {
+      "issues": [],
+      "offers": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "readiness": {
+            "accesses": [
+              "string"
+            ],
+            "state": "string"
+          },
+          "reason": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ],
+      "setAside": [
+        {
+          "basis": "string",
+          "contextRefs": [],
+          "createdAt": "string",
+          "decision": "string",
+          "definitionId": "string",
+          "definitionRevision": "number",
+          "definitionTitle": "string",
+          "evidence": {
+            "kind": "string",
+            "observedAt": "string",
+            "sourceItemId": "string"
+          },
+          "expiresAt": "string",
+          "id": "string",
+          "prefilled": {
+            "page": "string",
+            "question": "string"
+          },
+          "reason": "string",
+          "snoozedUntil?": "string",
+          "source": "string",
+          "withdrawn": "boolean"
+        }
+      ]
+    },
+    "words": {
+      "offers": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "open",
+          "withdrawn": false,
+          "readiness": "ready"
+        }
+      ],
+      "setAside": [
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "dismissed",
+          "withdrawn": false
+        },
+        {
+          "definitionId": "check-fact-on-page",
+          "decision": "snoozed",
+          "withdrawn": false
+        }
+      ]
+    }
+  },
+  "launches": {
+    "status": 200,
+    "shape": {
+      "launches": []
+    },
+    "words": {
+      "launches": []
+    }
+  },
+  "goals": {
+    "status": 200,
+    "shape": {
+      "goals": []
+    },
+    "words": {
+      "goals": []
+    }
+  }
+}
