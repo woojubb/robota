@@ -36,6 +36,13 @@ it('resolves SDK subpaths to source only when opted in', () => {
   });
 });
 
+it('resolves an entry without a source condition to its own file in the checkout', () => {
+  const web = new URL('packages/agent-ui-web/', repo);
+  const { name: ui } = JSON.parse(readFileSync(new URL('package.json', web), 'utf8'));
+  const { stdout } = resolveForCli(`${ui}/styles/theme.css`, true);
+  expect(stdout).toBe(new URL('src/styles/theme.css', web).href);
+});
+
 it('preserves export restrictions in source mode', () => {
   const result = resolveForCli(`${name}/src/anthropic/index.ts`, true);
   expect(result.status).toBe(1);
