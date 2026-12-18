@@ -14,13 +14,18 @@ const promises = { '@typescript-eslint/no-floating-promises': 'error' };
 module.exports = {
   overrides: [
     {
-      files: ['src/**/*.ts'],
+      files: ['src/**/*.ts', 'web/**/*.{ts,tsx}'],
       excludedFiles: [...tests, '**/*.config.ts'],
       rules: { ...kept, ...disable },
     },
     {
       files: ['src/**/*.ts'],
       parserOptions: { project: './tsconfig.json', tsconfigRootDir: __dirname },
+      rules: promises,
+    },
+    {
+      files: ['web/**/*.{ts,tsx}'],
+      parserOptions: { project: './web/tsconfig.test.json', tsconfigRootDir: __dirname },
       rules: promises,
     },
   ],

@@ -67,7 +67,7 @@ export interface ILocalModeOptions {
   readonly permissionMode?: TPermissionMode;
   /** Serve the web GUI (default true). */
   readonly gui?: boolean;
-  /** The built web UI to serve; defaults to the one `@robota-sdk/personal-gui-web` builds. */
+  /** The built web UI to serve; defaults to the one the app builds. */
   readonly webRoot?: string;
   /** The personal API the web UI calls, served beside it behind the same access cookie. */
   readonly api?: ILoopbackGuiServerOptions['api'];
@@ -167,7 +167,7 @@ export async function startLocalMode(options: ILocalModeOptions): Promise<ILocal
       const webRoot = options.webRoot ?? resolveGuiRoot();
       if (webRoot === undefined)
         throw new Error(
-          'The web UI is not built: run `pnpm --filter @robota-sdk/personal-gui-web build`',
+          'The web UI is not built: run `pnpm --filter robota-personal-agent build`',
         );
       const remembered = options.server === undefined ? loadGuiPort(options.stateDir) : undefined;
       const port = options.server?.guiPort ?? options.guiPort ?? remembered ?? 0;

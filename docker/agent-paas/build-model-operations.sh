@@ -30,7 +30,7 @@ git -C "$repo" archive "$source_id" | tar -xf - -C "$staging/tree"
 # incomplete update over its compiled, platform-specific dependencies.
 inherited=(apps/personal-agent/bin apps/personal-agent/package.json
            packages/agent-{core,framework,interface,local-host,mcp,product,session,tools,transport}
-           packages/personal-gui-web)
+           apps/personal-agent/web)
 if ! git -C "$repo" diff --quiet "$base_source" "$source_id" -- "${inherited[@]}"; then
   echo 'The inherited Personal runtime changed; rebuild and verify its baseline before using this overlay.' >&2
   exit 1
