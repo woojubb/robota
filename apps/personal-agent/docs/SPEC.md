@@ -272,9 +272,8 @@ and what may leave at all is an egress policy's decision, not the browser's. The
 checks narrow what the browser can reach but do not stand in for a network boundary: a name can
 resolve differently for the browser than for the check.
 
-- The web UI ships no importable module.
-- Does not serve itself, mint tokens or admit a browser — the personal agent's root and the shared
-  access-code server do.
+The web UI ships no importable module. It does not serve itself, mint tokens or admit a browser: the
+app's server and the shared access-code server do.
 
 ## Design decisions
 
