@@ -9,15 +9,15 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createNotificationTransport } from '../notification-transport.js';
-import { toolResults } from './scripted-model.js';
-import { createFixtureWebRoot, startHarness } from './harness.js';
-import { startStandInWebhook } from './stand-in-webhook.js';
-import { virtualHostFetch } from './stand-in-connector.js';
+import { createNotificationTransport } from '../base/host/node/egress.js';
+import { toolResults } from '../testing/scripted-model.js';
+import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
+import { startStandInWebhook } from '../testing/stand-in-webhook.js';
+import { virtualHostFetch } from '../testing/stand-in-connector.js';
 
-import type { IHarness } from './harness.js';
-import type { IModelRequest } from './scripted-model.js';
-import type { IStandInWebhook } from './stand-in-webhook.js';
+import type { IHarness } from '../testing/harness.js';
+import type { IModelRequest } from '../testing/scripted-model.js';
+import type { IStandInWebhook } from '../testing/stand-in-webhook.js';
 
 /** A local time on the sixteenth of November, or on `day`: delivery reads the machine's own clock. */
 const at = (hours: number, minutes = 0, day = 16): Date => new Date(2026, 10, day, hours, minutes);

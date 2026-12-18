@@ -11,15 +11,15 @@ import { join } from 'node:path';
 import { QuestionDelivery } from '../delivery/question-delivery.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createConversationForgetting } from '../conversation-forgetting.js';
-import { createOwedRedactions, withOwedRedactions } from '../owed-redactions.js';
-import { createSideChatBook } from '../side-chats.js';
-import { UNIT_PAUSED_MESSAGE } from '../unit-activity.js';
-import { createFixtureWebRoot, loginClient, startHarness } from './harness.js';
-import { testUnit } from './unit-kit.js';
+import { createConversationForgetting } from '../conversations/forgetting.js';
+import { createOwedRedactions, withOwedRedactions } from '../base/sessions/owed-redactions.js';
+import { createSideChatBook } from '../conversations/side-chats.js';
+import { UNIT_PAUSED_MESSAGE } from '../base/unit/activity.js';
+import { createFixtureWebRoot, loginClient, startHarness } from '../testing/harness.js';
+import { testUnit } from '../testing/unit-kit.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-framework';
-import type { IHarness } from './harness.js';
+import type { IHarness } from '../testing/harness.js';
 
 let harness: IHarness | undefined;
 const scratchDirs: string[] = [];

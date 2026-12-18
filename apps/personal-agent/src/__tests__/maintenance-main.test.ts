@@ -11,21 +11,22 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { loadConfig, saveConfig, ensureStateDir } from '../config.js';
+import { ensureStateDir } from '../base/host/node/state-dir.js';
+import { loadConfig, saveConfig } from '../settings/config.js';
 import { main } from '../main.js';
-import { startMaintenanceChannel } from '../maintenance-channel.js';
-import { ask, GENERATION, hostKey, open } from './maintenance-kit.js';
-import { startScriptedModel } from './scripted-model.js';
+import { startMaintenanceChannel } from '../base/unit/maintenance-channel.js';
+import { ask, GENERATION, hostKey, open } from '../testing/maintenance-kit.js';
+import { startScriptedModel } from '../testing/scripted-model.js';
 
-import type { IMaintenanceChannel } from '../maintenance-channel.js';
-import type { IMaintenanceSettings } from '../maintenance-settings.js';
-import type { IScriptedModel } from './scripted-model.js';
+import type { IMaintenanceChannel } from '../base/unit/maintenance-channel.js';
+import type { IMaintenanceSettings } from '../base/unit/maintenance-settings.js';
+import type { IScriptedModel } from '../testing/scripted-model.js';
 
 /** What the agent builds, in the order it builds it, so a test can say what came before what. */
 const built = vi.hoisted(() => ({ order: [] as string[] }));
 
-vi.mock('../capabilities.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../capabilities.js')>();
+vi.mock('../compose.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../compose.js')>();
   return {
     ...actual,
     createPersonalCapabilities: (...args: Parameters<typeof actual.createPersonalCapabilities>) => {
@@ -34,8 +35,8 @@ vi.mock('../capabilities.js', async (importOriginal) => {
     },
   };
 });
-vi.mock('../local-mode.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../local-mode.js')>();
+vi.mock('../base/sessions/pool.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../base/sessions/pool.js')>();
   return {
     ...actual,
     startLocalMode: (...args: Parameters<typeof actual.startLocalMode>) => {
@@ -47,8 +48,8 @@ vi.mock('../local-mode.js', async (importOriginal) => {
 
 // The process table is the machine's, and a real clearing would kill every other process of the test's own
 // user; the stop here is shown to reach the other steps, not that one.
-vi.mock('../unit-processes.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../unit-processes.js')>();
+vi.mock('../base/unit/processes.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../base/unit/processes.js')>();
   return {
     ...actual,
     clearOtherProcesses: async () => ({ status: 'cleared' as const, killed: 0 }),

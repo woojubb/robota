@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { checkConnectorInput, ConnectorRefusedError } from './book.js';
 import { CONNECTOR_KINDS } from './types.js';
 
-import { syncDirectory, writeDurableJson } from './durable-json.js';
+import { syncDirectory, writeDurableJson } from '../base/host/node/durable-json.js';
 
 import type { IConnector } from './types.js';
 import type { IConnectorStore } from './book.js';

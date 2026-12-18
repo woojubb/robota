@@ -3,9 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createPersonalAgent } from '../agent.js';
-import { createProviderFromProfile } from '../provider.js';
-import { startScriptedModel } from './scripted-model.js';
+import { createPersonalAgent } from '../base/sessions/agent.js';
+import { createProviderFromProfile } from '../settings/provider.js';
+import { startScriptedModel } from '../testing/scripted-model.js';
 
 describe('the personal agent workspace', () => {
   let closeModel: (() => Promise<void>) | undefined;

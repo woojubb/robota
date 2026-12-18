@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { startScriptedModel } from './scripted-model.js';
+import { startScriptedModel } from '../testing/scripted-model.js';
 
-import type { IScriptedModel } from './scripted-model.js';
+import type { IScriptedModel } from '../testing/scripted-model.js';
 
 const LAUNCHER = fileURLToPath(new URL('../../bin/personal-agent.mjs', import.meta.url));
 const cleanup: (() => Promise<void> | void)[] = [];

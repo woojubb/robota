@@ -12,16 +12,16 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
-import { createConsentBroker } from '../connectors/consent.js';
-import { createMaintenanceController } from '../maintenance-control.js';
-import { createOwedRedactions } from '../owed-redactions.js';
-import { createPersonalSessionStore } from '../session-stores.js';
-import { UNIT_SEALED_MESSAGE } from '../unit-activity.js';
-import { createFixtureWebRoot, loginClient, startHarness } from './harness.js';
-import { testUnit } from './unit-kit.js';
+import { createConsentBroker } from '../connectors/node/consent.js';
+import { createMaintenanceController } from '../base/unit/maintenance-control.js';
+import { createOwedRedactions } from '../base/sessions/owed-redactions.js';
+import { createPersonalSessionStore } from '../base/sessions/session-stores.js';
+import { UNIT_SEALED_MESSAGE } from '../base/unit/activity.js';
+import { createFixtureWebRoot, loginClient, startHarness } from '../testing/harness.js';
+import { testUnit } from '../testing/unit-kit.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-framework';
-import type { IHarness } from './harness.js';
+import type { IHarness } from '../testing/harness.js';
 
 let harness: IHarness | undefined;
 let socket: WebSocket | undefined;

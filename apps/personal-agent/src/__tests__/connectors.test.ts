@@ -27,26 +27,26 @@ import {
 } from '../connectors/book.js';
 import { ConnectorSync } from '../sync/sync.js';
 
-import { createCaseActionScope } from '../connectors/case-action-scope.js';
-import { createConnectorsApi } from '../connectors/connectors-api.js';
-import { createFixtureWebRoot, startHarness } from './harness.js';
-import { testUnit } from './unit-kit.js';
-import { offeredTools, toolResults } from './scripted-model.js';
+import { createCaseActionScope } from '../connectors/tool-scope.js';
+import { createConnectorsApi } from '../connectors/connection.js';
+import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
+import { testUnit } from '../testing/unit-kit.js';
+import { offeredTools, toolResults } from '../testing/scripted-model.js';
 import {
   startStandInAuthorizationServer,
   startStandInConnector,
   virtualHostFetch,
   withTokenCheck,
-} from './stand-in-connector.js';
+} from '../testing/stand-in-connector.js';
 
-import type { IHarness } from './harness.js';
+import type { IHarness } from '../testing/harness.js';
 import type { IConnectorCatalog } from '../connectors/catalog-source.js';
 import type {
   IStandInAuthorizationOptions,
   IStandInAuthorizationServer,
   IStandInConnector,
   IStandInTool,
-} from './stand-in-connector.js';
+} from '../testing/stand-in-connector.js';
 
 const AUTH_HOST = 'auth.stand-in.test';
 const NOTES_HOST = 'notes.stand-in.test';
@@ -113,7 +113,7 @@ async function world(
     readonly clientMetadataUrl?: string;
     readonly registryUrl?: string | null;
     readonly notesTools?: readonly IStandInTool[];
-    readonly activity?: import('../unit-activity.js').IUnitActivity;
+    readonly activity?: import('../base/unit/activity.js').IUnitActivity;
   } = {},
 ): Promise<IWorld> {
   const auth = withTokenCheck(
