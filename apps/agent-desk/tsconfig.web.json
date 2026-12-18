@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["vite/client"],
+    "resolveJsonModule": true
+  },
+  "include": ["src/web", "src/shared"],
+  "exclude": ["src/**/*.test.tsx", "src/**/*.test.ts"]
+}

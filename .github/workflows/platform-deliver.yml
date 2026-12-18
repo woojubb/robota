@@ -2,6 +2,7 @@ name: Platform delivery
 
 # Every commit on main is delivered to the hosted server: staging first, then production, each followed by
 # a model turn through it (apps/agent-server/scripts/deliver.mjs). A failure stops before production.
+# Robota Desk, which runs on that server, follows it in each environment (apps/agent-desk/scripts/deliver.mjs).
 # Dispatched with a commit, it delivers that earlier commit of main again, which is how a delivery is undone.
 on:
   push:
@@ -49,3 +50,31 @@ jobs:
     environment: production
     timeout-minutes: 30
     steps: *deliver
+
+  desk-staging:
+    needs: staging
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 15
+    steps: &desk
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git merge-base --is-ancestor HEAD origin/main
+      - uses: ./.github/actions/ci-setup
+        with:
+          install: 'false'
+      - run: pnpm install --frozen-lockfile --filter robota-agent-desk
+      - run: pnpm --filter robota-agent-desk deliver --env=${{ github.job == 'desk-staging' && 'staging' || 'production' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+
+  desk-production:
+    needs: [production, desk-staging]
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    steps: *desk

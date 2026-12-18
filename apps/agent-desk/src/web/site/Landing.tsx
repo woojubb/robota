@@ -1,0 +1,315 @@
+import { useEffect, useState } from 'react';
+
+import { LIMITS, type IPublicAgent, type TLocale } from '../../shared/contract';
+import { call, turnPort, visitorPath } from '../api';
+import { useWords } from '../words';
+import { Conversation } from '../chat/Conversation';
+import { MessageCard } from '../chat/MessageCard';
+import { Reply } from '../chat/Reply';
+import { Steps } from '../chat/Steps';
+import { useConversation } from '../chat/turn';
+import { Icon } from '../ui/Icon';
+import { Monogram } from '../ui/kit';
+import { Link } from './Link';
+import { EntryFields } from './EntryFields';
+import { guideFor } from './guide';
+
+const CREATE = '/app/new';
+
+export function Landing() {
+  const { t } = useWords();
+  return (
+    <main id="content" tabIndex={-1} className="landing">
+      <section className="hero page">
+        <div className="hero-words">
+          <h1>{t('landing.title')}</h1>
+          <p className="lede">{t('landing.lede')}</p>
+          <Link className="button large" href={CREATE}>
+            {t('landing.make')}
+          </Link>
+          <p className="aside">{t('landing.makeNote')}</p>
+        </div>
+        <FrontDesk />
+      </section>
+      <HowItWorks />
+      <Log />
+      <Limits />
+      <Cost />
+      <Questions />
+      <section className="end">
+        <div className="page">
+          <h2>{t('landing.end.title')}</h2>
+          <p className="lede">{t('landing.end.text')}</p>
+          <Link className="button large" href={CREATE}>
+            {t('landing.make')}
+          </Link>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/**
+ * An example to read, which is in the page before any script runs, and in its place a real agent once
+ * one that is published for this site has answered.
+ */
+function FrontDesk() {
+  const { locale } = useWords();
+  const [found, setFound] = useState<{ locale: TLocale; agent: IPublicAgent }>();
+  useEffect(() => {
+    const slug = guideFor(locale);
+    if (!slug) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    call<IPublicAgent>('GET', `/public/${encodeURIComponent(slug)}`, { signal }).then(
+      (agent) => setFound({ locale, agent }),
+      // The example is already there and stays.
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [locale]);
+  return found?.locale === locale ? (
+    <LiveDesk key={found.agent.slug} agent={found.agent} />
+  ) : (
+    <StillDesk />
+  );
+}
+
+function DeskHead({ name }: { name: string }) {
+  const { t } = useWords();
+  return (
+    <div className="front-head">
+      <Monogram name={name} />
+      <div>
+        <p className="front-name">{name}</p>
+        <p>{t('chat.aiAgent')}</p>
+      </div>
+    </div>
+  );
+}
+
+function LiveDesk({ agent }: { agent: IPublicAgent }) {
+  const { t } = useWords();
+  const { conversation, state } = useConversation(() => turnPort(visitorPath(agent.slug)));
+  return (
+    <div className="front">
+      <div className="front-desk">
+        <DeskHead name={agent.name} />
+        <Conversation conversation={conversation} state={state} agent={agent} />
+      </div>
+      <p className="aside">{t('landing.live')}</p>
+    </div>
+  );
+}
+
+function StillDesk() {
+  const { t } = useWords();
+  return (
+    <figure className="front">
+      <div className="front-desk still">
+        <DeskHead name={t('landing.example.name')} />
+        <div className="thread-inner">
+          <p className="said">{t('landing.example.question')}</p>
+          <Steps
+            turn={{
+              status: 'done',
+              steps: [
+                {
+                  kind: 'search',
+                  query: t('landing.example.query'),
+                  titles: [t('landing.example.source')],
+                },
+              ],
+            }}
+          />
+          <Reply text={t('landing.example.answer')} />
+          <p className="said">{t('landing.example.question2')}</p>
+          <Reply text={t('landing.example.answer2')} />
+        </div>
+      </div>
+      <figcaption className="aside">{t('landing.still')}</figcaption>
+    </figure>
+  );
+}
+
+function HowItWorks() {
+  const { t } = useWords();
+  return (
+    <section className="steps-section page">
+      <h2 className="section-title">{t('landing.steps.title')}</h2>
+      <ol>
+        <li>
+          <div>
+            <h3>{t('landing.steps.tell.title')}</h3>
+            <p>{t('landing.steps.tell.text')}</p>
+          </div>
+          {/* Pieces of the real pages, shown and not used: `inert` keeps them out of the way. */}
+          <div className="piece" inert>
+            <EntryFields
+              title={t('landing.steps.tell.entryTitle')}
+              text={t('landing.steps.tell.entryText')}
+            />
+            <div className="actions">
+              <span className="button">{t('knowledge.add')}</span>
+            </div>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>{t('landing.steps.answer.title')}</h3>
+            <p>{t('landing.steps.answer.text')}</p>
+          </div>
+          <div className="piece talk" inert>
+            <p className="said">{t('landing.steps.answer.question')}</p>
+            <Steps
+              turn={{
+                status: 'done',
+                steps: [
+                  {
+                    kind: 'search',
+                    query: t('landing.steps.answer.query'),
+                    titles: [t('landing.steps.answer.source')],
+                  },
+                ],
+              }}
+            />
+            <Reply text={t('landing.steps.answer.reply')} />
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>{t('landing.steps.message.title')}</h3>
+            <p>{t('landing.steps.message.text')}</p>
+          </div>
+          <div className="piece" inert>
+            <p className="said">{t('landing.steps.message.question')}</p>
+            <MessageCard
+              key={t('landing.steps.message.note')}
+              agentName={t('landing.steps.message.agent')}
+              draft={{
+                name: t('landing.steps.message.name'),
+                contact: t('landing.steps.message.contact'),
+                note: t('landing.steps.message.note'),
+              }}
+            />
+          </div>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
+const LOG = ['class', 'shop', 'house'] as const;
+
+/** Three moments, written the way a desk keeps its log: when, where, what was asked, what was said. */
+function Log() {
+  const { t } = useWords();
+  return (
+    <section className="log">
+      <div className="page">
+        <h2 className="section-title">{t('landing.log.title')}</h2>
+        <ol>
+          {LOG.map((name) => (
+            <li key={name}>
+              <p className="log-time">{t(`landing.log.${name}.time`)}</p>
+              <div className="log-who">
+                <h3>{t(`landing.log.${name}.who`)}</h3>
+                <p>{t(`landing.log.${name}.owner`)}</p>
+              </div>
+              <dl>
+                <div>
+                  <dt>{t('landing.log.asked')}</dt>
+                  <dd>{t(`landing.log.${name}.question`)}</dd>
+                </div>
+                <div>
+                  <dt>{t('landing.log.answered')}</dt>
+                  <dd>{t(`landing.log.${name}.answer`)}</dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+const LIMIT_NOTES = ['source', 'unknown', 'actions', 'person'] as const;
+
+function Limits() {
+  const { t } = useWords();
+  return (
+    <section className="split page">
+      <div>
+        <h2 className="section-title">{t('landing.limits.title')}</h2>
+        <p>{t('landing.limits.lede')}</p>
+      </div>
+      <ul className="ruled">
+        {LIMIT_NOTES.map((name) => (
+          <li key={name}>
+            <h3>{t(`landing.limits.${name}.title`)}</h3>
+            <p>{t(`landing.limits.${name}.text`)}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+const TARIFF = [
+  ['agents', LIMITS.agentsPerOwner],
+  ['answers', LIMITS.agentMessagesPerDay],
+  ['allAnswers', LIMITS.ownerMessagesPerDay],
+  ['conversation', LIMITS.conversationMessages],
+  ['entries', LIMITS.knowledgeEntries],
+  ['chars', LIMITS.knowledgeTotalChars],
+] as const;
+
+function Cost() {
+  const { t, number } = useWords();
+  return (
+    <section className="split page">
+      <div>
+        <h2 className="section-title">{t('landing.cost.title')}</h2>
+        <p>{t('landing.cost.lede')}</p>
+      </div>
+      <div>
+        <dl className="tariff">
+          <div>
+            <dt>{t('landing.cost.price')}</dt>
+            <dd>{t('landing.cost.free')}</dd>
+          </div>
+          {TARIFF.map(([name, value]) => (
+            <div key={name}>
+              <dt>{t(`landing.cost.${name}`)}</dt>
+              <dd>{number(value)}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="aside">{t('landing.cost.note')}</p>
+      </div>
+    </section>
+  );
+}
+
+const FAQ = ['first', 'public', 'site', 'language', 'kept', 'stop'] as const;
+
+function Questions() {
+  const { t } = useWords();
+  return (
+    <section className="split page">
+      <h2 className="section-title">{t('landing.faq.title')}</h2>
+      <div className="faq">
+        {FAQ.map((name) => (
+          <details key={name} name="faq">
+            <summary>
+              <h3>{t(`landing.faq.${name}.q`)}</h3>
+              <Icon name="down" />
+            </summary>
+            <p>{t(`landing.faq.${name}.a`, { days: LIMITS.conversationDays })}</p>
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}

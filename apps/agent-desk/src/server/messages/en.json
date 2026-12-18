@@ -1,0 +1,27 @@
+{
+  "agent": {
+    "greeting": "Hi, I'm {name}. Ask me anything.",
+    "starters": ["What can you help me with?", "Can you pass a message on?"]
+  },
+  "mail": {
+    "code": {
+      "subject": "{code} is your Robota Desk sign-in code",
+      "intro": "Use this code to sign in to Robota Desk:",
+      "validity": "It works once, for 10 minutes. If you did not ask for it, you can ignore this message."
+    },
+    "notice": {
+      "subject": "{agent}: a visitor left you a message",
+      "intro": "A visitor left a message for you through your agent \"{agent}\".",
+      "name": "Name",
+      "contact": "How to reach them",
+      "note": "Message",
+      "outro": "Read and manage your messages on Robota Desk: {url}"
+    },
+    "report": {
+      "subject": "Report on {slug}: {reason}",
+      "intro": "A visitor reported the agent at {url}.",
+      "reason": "Reason",
+      "detail": "Details"
+    }
+  }
+}

@@ -19,6 +19,7 @@ your configured paths. `<daemon-namespace>` refers to `PRODUCT_DAEMON_NAMESPACE`
 - [Local LLM Setup](./local-llm.md) — Ollama, LM Studio and llama.cpp with no API key
 - [Providers](./providers.md) — Every provider, its options, and switching between them
 - [Model Context Protocol (MCP)](./mcp.md) — Connecting to MCP servers, OAuth sign-in, `__PRODUCT_CLI_NAME__ mcp serve`, external events
+- [Building a Service on Robota Platform](./hosted-platform.md) — Agents behind one HTTP API: a first run, your own tools, conversations, and what your service decides
 - [Embedding agent-framework](./embedding.md) — HTTP servers, bots, serverless functions and batch pipelines
 - [Permissions and Hooks](./permissions-and-hooks.md) — Permission modes and rules, the OS sandbox, and lifecycle hooks
 - [Devices, Peers and Remote Control](./devices-and-remote.md) — Messaging other sessions, linking your devices, handoff, co-driving from a browser
