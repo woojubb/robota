@@ -30,6 +30,9 @@ Composition roots
                             configured from the environment as a standalone server or as the gateway, data
                             host or executor of a split deployment, and composed for Cloudflare as a Worker
                             gateway, a Durable Object data host and a container executor
+  apps/agent-desk           Robota Desk: people make an agent that answers for them and share it. A
+                            customer of the hosted server through its public HTTP API alone, as a Worker
+                            with its own data; no SDK dependency
   apps/personal-agent-host  Control plane for isolated personal and headless agents, with project-scoped
                             provisioning and per-instance releases; Node built-ins only, no SDK dependency
   apps/starter-nextjs       Next.js chat starter over agent-framework

@@ -1,0 +1,125 @@
+{
+  "updated": "Effective December 19, 2026",
+  "other": "See also",
+  "terms": {
+    "title": "Terms of service",
+    "intro": "These terms cover two services run by Robota: Robota Platform (console.robota.io and api.robota.io), where developers run AI agents through an API, and Robota Desk (desk.robota.io), where anyone can make and share an AI agent. The open-source software has its own license and is not covered here.",
+    "sections": [
+      {
+        "heading": "Free beta",
+        "paragraphs": [
+          "Both services are free while they are in beta. They have daily limits, shown in the product, and the limits can change. We will not start charging you without asking first."
+        ]
+      },
+      {
+        "heading": "Your account",
+        "paragraphs": [
+          "You need an email address you control. Keep your password, sign-in codes and API keys to yourself: what is done with them counts as done by you. Tell us if you think someone else has them. You must be at least 14 years old."
+        ]
+      },
+      {
+        "heading": "Your content",
+        "paragraphs": [
+          "What you put in stays yours. You let us store and process it only to run the service for you. You are responsible for having the right to use it, including pages you import, and for what your agent tells people."
+        ]
+      },
+      {
+        "heading": "Answers come from an AI model",
+        "paragraphs": [
+          "Answers can be wrong, incomplete or out of date. Check anything that matters. Do not rely on an agent for medical, legal, financial or emergency decisions, and do not present one as a person."
+        ]
+      },
+      {
+        "heading": "What you may not do",
+        "items": [
+          "Deceive people, pretend to be someone else, or collect passwords, payment details or identity numbers.",
+          "Break the law, or harass, threaten or endanger people.",
+          "Make or share sexual content involving minors, or malware.",
+          "Publish other people's personal data without a right to do so.",
+          "Get around limits, for example with many accounts, or disturb the service."
+        ]
+      },
+      {
+        "heading": "Taking agents and accounts down",
+        "paragraphs": [
+          "Every published agent can be reported. We may unpublish an agent, or suspend a project or an account, that breaks these terms or puts others at risk. Where we can, we tell you why. You can delete your agents, projects and account yourself at any time."
+        ]
+      },
+      {
+        "heading": "No guarantees",
+        "paragraphs": [
+          "This is a beta, offered as it is. It can be slow, unavailable or change, and data can be lost: keep your own copy of what matters. As far as the law allows, we are not liable for indirect loss or for what an agent made by a user says. Nothing here limits rights the law gives you that cannot be limited."
+        ]
+      },
+      {
+        "heading": "Changes and contact",
+        "paragraphs": [
+          "If we change these terms in a way that matters to you, we will announce it in the service before it applies. Questions and reports: contact@robota.io."
+        ]
+      }
+    ]
+  },
+  "privacy": {
+    "title": "Privacy policy",
+    "intro": "What Robota Platform and Robota Desk keep about you, why, for how long, and how to have it deleted. We do not sell personal data, show ads, or use tracking cookies in these services.",
+    "sections": [
+      {
+        "heading": "If you have an account",
+        "items": [
+          "Your email address, to sign you in and to send messages you need: sign-in codes, confirmation and password links, and notices about your agents.",
+          "On Robota Platform, a one-way hash of your password. We cannot read the password itself. API keys are stored as a hash too.",
+          "What you create: projects, connections, agents, the knowledge you add and their settings. Credentials of connections are encrypted and never shown again.",
+          "How much you use each day, to apply the limits."
+        ]
+      },
+      {
+        "heading": "If you talk to an agent on Robota Desk",
+        "items": [
+          "You do not need an account and we do not ask who you are.",
+          "The conversation is kept so that the agent can follow it, and its owner can read it.",
+          "If you choose to send the owner a message, your name, contact and message go to that owner, also by email. Nothing is sent until you confirm it.",
+          "Please do not write sensitive details, such as identity numbers, health information or passwords."
+        ]
+      },
+      {
+        "heading": "Network addresses and cookies",
+        "paragraphs": [
+          "Your network address is used for a short time to limit abuse and appears in our hosting provider's operational logs. The only cookie is the one that keeps you signed in. The conversation a visitor sees is remembered in the browser tab and disappears from it when the tab closes; how long our copy is kept is said below. While you sign in, the tab also remembers the email address you typed."
+        ]
+      },
+      {
+        "heading": "How long we keep it",
+        "items": [
+          "Account, projects, agents and knowledge: until you delete them.",
+          "Conversations on Robota Desk: 90 days. Messages left for an owner: until the owner deletes them. Each answer is also a run on Robota Platform, so a copy of what was said in it stays there for up to 30 days, also when the conversation, the agent or the account is deleted before.",
+          "Runs on Robota Platform, with their requests and answers: 30 days after they finish, or until the project is deleted.",
+          "Sign-ups that were never confirmed: 7 days.",
+          "Records of how much was used, without any content, may be kept longer.",
+          "After deletion, backups can hold a copy for up to 30 more days."
+        ]
+      },
+      {
+        "heading": "Who processes it for us",
+        "paragraphs": [
+          "We use these providers only to run the services. They may process data outside your country, including in the United States."
+        ],
+        "items": [
+          "Cloudflare: hosting, storage and email delivery.",
+          "Vercel (AI Gateway) and the model provider behind it, currently Anthropic: the text of a conversation, the agent's instructions and the passages it looked up, to write the answer."
+        ]
+      },
+      {
+        "heading": "Your choices",
+        "paragraphs": [
+          "You can see, correct and delete your data in the product. Deleting your account erases your projects, agents, knowledge, conversations and messages; the copies named above go when their time is up. You can also ask us for a copy, a correction, a deletion or to stop processing by writing to contact@robota.io. If you visited an agent and want a conversation or message removed, write to its owner or to us with the agent's address and the time."
+        ]
+      },
+      {
+        "heading": "Changes and contact",
+        "paragraphs": [
+          "We will announce changes that matter in the service before they apply. The contact for privacy questions is contact@robota.io."
+        ]
+      }
+    ]
+  }
+}

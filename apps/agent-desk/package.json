@@ -1,0 +1,33 @@
+{
+  "name": "robota-agent-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Robota Desk: people make an AI agent that answers for them and share it; every agent runs on the hosted Robota platform through its public API",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite build && wrangler dev --port 8797 --local-upstream localhost:8797",
+    "test": "vitest run",
+    "typecheck": "tsgo --noEmit -p tsconfig.server.json && tsgo --noEmit -p tsconfig.web.json",
+    "lint": "eslint src/ --ext .ts,.tsx",
+    "deliver": "node scripts/deliver.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@testing-library/react": "^16.3.2",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "jsdom": "^25.0.1",
+    "vite": "^7.3.8",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

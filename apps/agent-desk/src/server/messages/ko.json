@@ -1,0 +1,27 @@
+{
+  "agent": {
+    "greeting": "안녕하세요, {name}입니다. 무엇이든 물어보세요.",
+    "starters": ["무엇을 도와주실 수 있나요?", "메시지를 남길 수 있나요?"]
+  },
+  "mail": {
+    "code": {
+      "subject": "Robota Desk 로그인 코드: {code}",
+      "intro": "아래 코드로 Robota Desk에 로그인하세요.",
+      "validity": "코드는 10분 동안, 한 번만 쓸 수 있습니다. 요청하지 않았다면 이 메일을 무시하셔도 됩니다."
+    },
+    "notice": {
+      "subject": "{agent}: 방문자가 메시지를 남겼습니다",
+      "intro": "방문자가 \"{agent}\" 에이전트를 통해 메시지를 남겼습니다.",
+      "name": "이름",
+      "contact": "연락처",
+      "note": "메시지",
+      "outro": "남긴 메시지는 Robota Desk에서 확인하고 관리할 수 있습니다: {url}"
+    },
+    "report": {
+      "subject": "{slug} 신고: {reason}",
+      "intro": "방문자가 {url} 의 에이전트를 신고했습니다.",
+      "reason": "사유",
+      "detail": "내용"
+    }
+  }
+}

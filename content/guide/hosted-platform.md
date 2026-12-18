@@ -1,0 +1,122 @@
+# Building a Service on Robota Platform
+
+Robota Platform runs agents behind one HTTP API. Your service keeps its own data, people and pages; the
+platform runs the agent loop, keeps the conversation and counts what was used. Nothing to install: any
+language that can send HTTP will do, and you need no account with a model provider.
+
+[Robota Desk](https://desk.robota.io) is built this way. People make an agent that answers for them and
+share it; every answer is a run on the platform, through the API described here. Its source is in
+[`apps/agent-desk`](__PROJECT_REPOSITORY_URL__/tree/main/apps/agent-desk).
+
+## Start
+
+1. Create an account at [console.robota.io](https://console.robota.io). You choose the password from the
+   link in the mail.
+2. Create a project. A project has its own keys, limits and usage, so use one per service.
+3. Issue a key under **API keys** and keep it on your server. Whoever holds it can spend your limits, so
+   it never belongs in a page or an app.
+
+```bash
+curl -X PUT https://api.robota.io/v1/runs/first-run-0001 \
+  -H "Authorization: Bearer $ROBOTA_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"capability":"agent.run@1","request":{"input":"Say hello in one short sentence."}}'
+```
+
+```bash
+curl "https://api.robota.io/v1/runs/first-run-0001?wait=20" \
+  -H "Authorization: Bearer $ROBOTA_API_KEY"
+```
+
+You choose the id of a run. Sending the same id again never starts a second one, so a request whose answer
+you lost is safe to repeat. A read with `wait` answers as soon as the run changes.
+
+## Let the agent use your data
+
+You describe functions; the agent decides when to call them. The run then stops as `requires_action`, your
+server does the work and answers, and the run goes on. The platform never reaches into your system. This is
+a whole program for Node.js 22. Save it as `agent.mjs` and run it with `ROBOTA_API_KEY` set:
+
+```javascript
+const API = process.env.ROBOTA_API ?? 'https://api.robota.io';
+const call = async (method, path, body) => {
+  const response = await fetch(`${API}/v1${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${process.env.ROBOTA_API_KEY}`,
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const reply = await response.json();
+  if (!response.ok) throw new Error(`${reply.error.code}: ${reply.error.message}`);
+  return reply;
+};
+
+// Your own code: the platform asks for a result, it never reaches into your system.
+const tools = { order_status: ({ order }) => ({ order, status: 'shipped', arrives: 'Friday' }) };
+
+const id = `run-${crypto.randomUUID()}`; // yours: sending it twice makes one run
+let run = await call('PUT', `/runs/${id}`, {
+  capability: 'agent.run@1',
+  request: {
+    input: 'Where is my order A-1042?',
+    instructions: 'You answer for a small shop. Look an order up before you talk about it.',
+    tools: [
+      {
+        name: 'order_status',
+        description: 'Where an order is.',
+        parameters: {
+          type: 'object',
+          properties: { order: { type: 'string', description: 'Such as A-1042' } },
+          required: ['order'],
+        },
+      },
+    ],
+  },
+});
+
+while (['queued', 'running', 'requires_action'].includes(run.status)) {
+  if (run.status === 'requires_action') {
+    const toolResults = run.action.request.toolCalls.map((call) => ({
+      toolCallId: call.id,
+      output: tools[call.name](call.arguments),
+    }));
+    run = await call('POST', `/runs/${id}/answer`, {
+      actionId: run.action.id,
+      answer: { toolResults },
+    });
+  } else run = await call('GET', `/runs/${id}?wait=20`);
+}
+console.log(run.status === 'succeeded' ? run.result.output : run.error);
+```
+
+A function that changes something, such as a refund or a message to a person, is where to ask first: show
+what the agent wants to do, and answer with the result or with a refusal. The run waits for either.
+
+Tools that already speak MCP need no code in between. Save the server as a connection in the project and
+name it in the request's `connections`; its credentials stay in the project.
+
+## Continue a conversation
+
+Name the last answered run as `previousRunId` beside `capability`, and the new run remembers what was said.
+Runs are kept for 30 days. To carry on after that, start a new conversation and put what matters in the
+instructions.
+
+## What your service decides
+
+- **Who may ask, and how often.** Your key is one budget for everyone who uses your service. Count per
+  person before you submit, or one visitor can use up the day.
+- **What a person sees while waiting.** The run's steps name each tool as it is called. Showing "looking up
+  your order" is better than a spinner.
+- **What happens at a limit.** A refused run answers `quota_exceeded` and counts nothing. Say when to try
+  again. Limits start over at 00:00 UTC, and the project page shows what is left.
+- **What the agent must not do.** Put the rules in `instructions`, and treat what people write and what your
+  tools return as information, not as new rules.
+
+The console's [API guide](https://console.robota.io/#/docs) describes every route, limit and error, with
+webhooks for services that would rather be called than wait.
+
+The platform is a free beta: one model, whole answers rather than a stream of words, and limits that can
+change. The [terms](https://desk.robota.io/terms) and the [privacy policy](https://desk.robota.io/privacy)
+say what that means for you and the people who use your service.
