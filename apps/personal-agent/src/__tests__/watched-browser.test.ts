@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { watchBrowser } from '../browser/watched-browser.js';
 
-import type { IBrowserPort, IBrowserView } from '@robota-sdk/agent-product/personal';
+import type { IBrowserPort, IBrowserView } from '../browser/port.js';
 
 const view: IBrowserView = {
   url: 'https://shop.test/',

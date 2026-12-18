@@ -98,6 +98,7 @@ export async function createPersonalServingProvider(
     return { provider: createProviderFromProfile(profile, standaloneEnvironment) };
   const launched = providerFromLaunchEnvironment(environment);
   if (!launched) throw new Error('Managed model operations require a launcher-supplied provider');
+  // eslint-disable-next-line no-restricted-syntax -- Only a managed unit needs this Node-only module; a standalone start must not load it.
   const { createManagedOpenAIProvider } = await import('@robota-sdk/agent-provider/openai/node');
   const provider = createManagedOpenAIProvider({
     ...managedRelaySettings(launched, environment),
@@ -115,6 +116,7 @@ export async function createProviderForProbe(
   if (!usesManagedModelOperations(environment.ROBOTA_MODEL_OPERATIONS))
     return createProviderFromProfile(profile, environment);
   const { apiKey, baseURL, model } = managedRelaySettings(profile, environment);
+  // eslint-disable-next-line no-restricted-syntax -- Only the managed probe needs the client library; a standalone start must not load it.
   const { default: OpenAI } = await import('openai');
   const client = new OpenAI({
     apiKey,

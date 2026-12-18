@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { ConnectorRefusedError } from '@robota-sdk/agent-product/personal';
+import { ConnectorRefusedError } from './book.js';
 
 interface IOwner {
   readonly host: string;

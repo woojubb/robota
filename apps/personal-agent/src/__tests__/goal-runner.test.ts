@@ -1,4 +1,5 @@
-import { GoalBook, createMemoryGoalStore } from '@robota-sdk/agent-product/personal';
+import { GoalBook } from '../goals/book.js';
+import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApprovalRegistry } from '../approvals.js';

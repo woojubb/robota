@@ -13,14 +13,12 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { ConnectorRefusedError } from '@robota-sdk/agent-product/personal';
+import { ConnectorRefusedError } from './connectors/book.js';
 
-import type {
-  CaseBook,
-  ConnectorBook,
-  ICase,
-  IConnector,
-} from '@robota-sdk/agent-product/personal';
+import type { CaseBook } from './cases/book.js';
+import type { ConnectorBook } from './connectors/book.js';
+import type { ICase } from './cases/types.js';
+import type { IConnector } from './connectors/types.js';
 import type { ICaseActionScope } from './connectors/case-action-scope.js';
 
 export interface ICaseConnectorBinding {

@@ -3,7 +3,8 @@
  * message from a channel. Each waits on one session's prompt and shows in the feed; the person's
  * answer, from the page or as a channel's structured action, resolves exactly that prompt.
  */
-import type { GoalBook, IFeedItem } from '@robota-sdk/agent-product/personal';
+import type { GoalBook } from './goals/book.js';
+import type { IFeedItem } from './goals/types.js';
 import type { IApprovalCancellations, IApprovalIdentity } from './approval-cancellations.js';
 import type { TPersonalSession } from './agent.js';
 

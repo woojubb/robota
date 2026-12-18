@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ConnectorBook, createFileConnectorStore } from '@robota-sdk/agent-product/personal';
+import { ConnectorBook, createFileConnectorStore } from '../connectors/book.js';
 
 import { createCaseActionScope } from '../connectors/case-action-scope.js';
 
@@ -659,7 +659,7 @@ describe('the owner’s case action scope', () => {
       const moduleUrl = new URL('../connectors/case-action-scope.ts', import.meta.url).href;
       const program = `
         import { createCaseActionScope } from ${JSON.stringify(moduleUrl)};
-        import { createFileConnectorStore } from '@robota-sdk/agent-product/personal';
+        import { createFileConnectorStore } from ${JSON.stringify(new URL('../connectors/book.ts', import.meta.url).href)};
         const scope = createCaseActionScope(${JSON.stringify(join(root, 'scope'))});
         const store = createFileConnectorStore(${JSON.stringify(storeDirectory)});
         await scope.exclusive(async () => {

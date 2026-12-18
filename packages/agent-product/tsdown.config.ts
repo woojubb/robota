@@ -19,7 +19,6 @@ export default defineConfig({
     'command/index': 'src/command/index.ts',
     'command/node': 'src/command/node.ts',
     'coding/index': 'src/coding/index.ts',
-    'personal/index': 'src/personal/index.ts',
   },
   format: { esm: {}, cjs: {} },
   outDir: 'dist',

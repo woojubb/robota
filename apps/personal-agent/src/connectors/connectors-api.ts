@@ -2,34 +2,24 @@
  * The connectors' part of the personal API: what the Connectors tab lists and does. Nothing here
  * returns a token, a code or any text derived from one; a connection's state is a fixed word.
  */
-import {
-  ConnectorRefusedError,
-  classifyTool,
-  countPulled,
-  defaultAttention,
-  forgetPulled,
-} from '@robota-sdk/agent-product/personal';
+import { ConnectorRefusedError } from './book.js';
+import { classifyTool } from './registry.js';
+import { countPulled, forgetPulled } from '../sync/keep.js';
+import { defaultAttention } from './attention.js';
 
 import { CaseActionMigrationError } from './case-action-scope.js';
 import { CONSENT_CALLBACK_PATH } from './consent.js';
 
-import type { IConnectorCatalog } from './catalog.js';
+import type { IConnectorCatalog } from './catalog-source.js';
 import type { ICaseActionScope } from './case-action-scope.js';
 import type { IUnitActivity } from '../unit-activity.js';
 
 import type { ILoopbackGuiApiRequest, ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
-import type {
-  ConnectorBook,
-  ConnectorRegistry,
-  ConnectorSync,
-  IConnector,
-  IConnectorSyncStatus,
-  IConnectorView,
-  KnowledgeWiki,
-  TConnectorAuth,
-  TConnectorKind,
-  TToolDecision,
-} from '@robota-sdk/agent-product/personal';
+import type { ConnectorBook } from './book.js';
+import type { ConnectorRegistry, IConnectorView } from './registry.js';
+import type { ConnectorSync, IConnectorSyncStatus } from '../sync/sync.js';
+import type { IConnector, TConnectorAuth, TConnectorKind, TToolDecision } from './types.js';
+import type { KnowledgeWiki } from '../knowledge/wiki.js';
 
 export interface IConnectorsApiOptions {
   readonly registry: ConnectorRegistry;

@@ -3,7 +3,7 @@
  * agent which browser subscribed, and says when it stops. Status answers contain a count and, when
  * asked about one browser, whether it is kept; they never repeat a push address or its keys.
  */
-import { DeliveryRefusedError } from '@robota-sdk/agent-product/personal';
+import { DeliveryRefusedError } from '../delivery/policy.js';
 
 import type { ILoopbackGuiApiRequest, ILoopbackGuiApiResponse } from '@robota-sdk/agent-local-host';
 import type { IPushSubscriptions } from './subscriptions.js';

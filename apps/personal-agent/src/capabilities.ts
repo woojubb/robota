@@ -5,45 +5,37 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { BROWSER_INSTRUCTIONS, createBrowserTools } from './browser/tools.js';
+import { BrowserOutbox } from './delivery/page-outbox.js';
+import { CASE_INSTRUCTIONS, createCaseTools } from './cases/tools.js';
 import {
-  BROWSER_INSTRUCTIONS,
-  BrowserOutbox,
-  CASE_INSTRUCTIONS,
   CONNECTOR_TOOL_NAMES,
   CONNECTOR_INSTRUCTIONS,
-  CaseBook,
-  CaseRefusedError,
-  ConnectorBook,
-  ConnectorRegistry,
-  ConnectorRefusedError,
-  ConnectorSync,
-  GOAL_INSTRUCTIONS,
-  GoalBook,
-  IDEA_INSTRUCTIONS,
-  IdeaBook,
-  KnowledgeWiki,
-  NotificationAddress,
-  QuestionDelivery,
-  SpaceBook,
-  WIKI_INSTRUCTIONS,
-  createBrowserTools,
-  createChannelHub,
-  createCaseTools,
-  createOfferTools,
-  createConnectorKeepTool,
   createConnectorTools,
-  createFileCaseStore,
+} from './connectors/tools.js';
+import { CaseBook, CaseRefusedError } from './cases/book.js';
+import {
+  ConnectorBook,
+  ConnectorRefusedError,
   createFileConnectorStore,
-  createFileDeliveryStores,
-  createFileIdeaStore,
-  createFileKnowledgeStore,
-  createFileSpaceStore,
-  createFileWebhookStore,
-  createGoalTools,
-  createIdeaTools,
-  createSyncProgressTool,
-  createWikiTools,
-} from '@robota-sdk/agent-product/personal';
+} from './connectors/book.js';
+import { ConnectorRegistry } from './connectors/registry.js';
+import { ConnectorSync, createSyncProgressTool } from './sync/sync.js';
+import { GOAL_INSTRUCTIONS, createGoalTools } from './goals/tools.js';
+import { GoalBook } from './goals/book.js';
+import { IDEA_INSTRUCTIONS, createIdeaTools } from './ideas/tools.js';
+import { IdeaBook, createFileIdeaStore } from './ideas/ideas.js';
+import { KnowledgeWiki } from './knowledge/wiki.js';
+import { NotificationAddress, createFileWebhookStore } from './delivery/notification-address.js';
+import { QuestionDelivery } from './delivery/question-delivery.js';
+import { SpaceBook, createFileSpaceStore } from './spaces/spaces.js';
+import { WIKI_INSTRUCTIONS, createWikiTools } from './knowledge/tools.js';
+import { createChannelHub } from './channels/hub.js';
+import { createOfferTools } from './tasks/offers/tools.js';
+import { createConnectorKeepTool } from './sync/keep.js';
+import { createFileCaseStore } from './cases/store.js';
+import { createFileDeliveryStores } from './delivery/stores.js';
+import { createFileKnowledgeStore } from './knowledge/file-store.js';
 
 import { createPlaywrightBrowser, findChromiumExecutable } from './browser/playwright-browser.js';
 import { createApprovalRegistry } from './approvals.js';
@@ -64,7 +56,7 @@ import { createChannelTurns } from './channel-turns.js';
 import { createGoalRunner } from './goal-runner.js';
 import { watchBrowser } from './browser/watched-browser.js';
 import { CONSENT_CALLBACK_PATH, createConsentBroker } from './connectors/consent.js';
-import { createConnectorCatalog } from './connectors/catalog.js';
+import { createConnectorCatalog } from './connectors/catalog-source.js';
 import { createConnectorsApi } from './connectors/connectors-api.js';
 import { createMcpConnectorProtocol } from './connectors/mcp-protocol.js';
 import { createProvisionedConnectorStore } from './connectors/provisioned-store.js';
@@ -106,7 +98,9 @@ import { UNIT_PAUSED_MESSAGE, UNIT_SEALED_MESSAGE } from './unit-activity.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
-import type { IBrowserPort, IChannelHub, IDeliverySink } from '@robota-sdk/agent-product/personal';
+import type { IBrowserPort } from './browser/port.js';
+import type { IChannelHub } from './channels/hub.js';
+import type { IDeliverySink } from './delivery/types.js';
 import type { ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
 import type { IChannelTurns } from './channel-turns.js';
 import type { IHeldConversations } from './conversation-forgetting.js';
@@ -559,7 +553,7 @@ export function createPersonalCapabilities(
     onAsked: (event) => {
       // A write in flight keeps the unit from being idle even after the question that caused it is asked.
       const recording = reactions.asked(event).catch(() => undefined);
-      options.activity?.track(recording);
+      void options.activity?.track(recording);
       return delivery.onAsked(event);
     },
   });
@@ -693,7 +687,7 @@ export function createPersonalCapabilities(
   let attached = false;
   const pendingWork = new Set<Promise<unknown>>();
   const track = <T>(task: Promise<T>): Promise<T> => {
-    options.activity?.track(task);
+    void options.activity?.track(task);
     pendingWork.add(task);
     void task.then(
       () => pendingWork.delete(task),
@@ -839,7 +833,7 @@ export function createPersonalCapabilities(
           }),
         ...(answerOutbox !== undefined && {
           recoverCaseAnswer: async (feedItemId) => {
-            let recovered: readonly import('@robota-sdk/agent-product/personal').ICase[];
+            let recovered: readonly import('./cases/types.js').ICase[];
             try {
               recovered = await answerOutbox.recover(feedItemId);
             } catch {

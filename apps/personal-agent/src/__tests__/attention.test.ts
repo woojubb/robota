@@ -6,13 +6,14 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { defaultAttention, syncRunTools } from '@robota-sdk/agent-product/personal';
+import { defaultAttention } from '../connectors/attention.js';
+import { syncRunTools } from '../sync/sync.js';
 
 import { startHarness } from './harness.js';
 import { offeredTools, toolResults } from './scripted-model.js';
 import { startStandInConnector, virtualHostFetch } from './stand-in-connector.js';
 
-import type { IFeedItem } from '@robota-sdk/agent-product/personal';
+import type { IFeedItem } from '../goals/types.js';
 import type { IHarness } from './harness.js';
 import type { IModelRequest, TModelReply } from './scripted-model.js';
 import type { IStandInConnector } from './stand-in-connector.js';

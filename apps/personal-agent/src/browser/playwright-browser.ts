@@ -18,10 +18,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isIP } from 'node:net';
 
-import {
-  BrowserNavigationRefusedError,
-  BrowserUnavailableError,
-} from '@robota-sdk/agent-product/personal';
+import { BrowserNavigationRefusedError, BrowserUnavailableError } from './port.js';
 
 import type {
   IBrowserActionResult,
@@ -29,7 +26,7 @@ import type {
   IBrowserPort,
   IBrowserView,
   IHeldSubmission,
-} from '@robota-sdk/agent-product/personal';
+} from './port.js';
 import type { BrowserContext, Page, Route } from 'playwright';
 
 type TPlaywright = typeof import('playwright');

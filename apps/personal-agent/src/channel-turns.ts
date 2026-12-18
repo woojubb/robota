@@ -6,7 +6,7 @@
 import { describeCall } from './goal-runner.js';
 import { UNIT_PAUSED_MESSAGE } from './unit-activity.js';
 
-import type { GoalBook } from '@robota-sdk/agent-product/personal';
+import type { GoalBook } from './goals/book.js';
 import type { IExtraSessionOptions, TPersonalSession } from './agent.js';
 import type { IApprovalRegistry } from './approvals.js';
 import type { IUnitActivity, IUnitPermit } from './unit-activity.js';

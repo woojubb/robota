@@ -10,7 +10,7 @@
  * the prompt says so. No input, and nothing a page says, adds a tool: the tools come from the host's
  * table of what each capability may use, below.
  */
-import { BROWSER_TOOL_NAMES } from '@robota-sdk/agent-product/personal';
+import { BROWSER_TOOL_NAMES } from '../../browser/tools.js';
 
 import type { ITaskDefinition } from '../types.js';
 import type { TLaunchInputs } from './types.js';

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { GoalBook } from '@robota-sdk/agent-product/personal';
+import { GoalBook } from '../goals/book.js';
 import { expect, it, vi } from 'vitest';
 
 import { createApprovalCancellations } from '../approval-cancellations.js';

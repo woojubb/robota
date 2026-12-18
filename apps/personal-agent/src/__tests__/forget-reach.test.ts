@@ -9,7 +9,8 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createFileKnowledgeStore, KnowledgeWiki } from '@robota-sdk/agent-product/personal';
+import { createFileKnowledgeStore } from '../knowledge/file-store.js';
+import { KnowledgeWiki } from '../knowledge/wiki.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createConversationForgetting } from '../conversation-forgetting.js';

@@ -357,7 +357,8 @@ records; do not delete the answer recovery record while its outcome is uncertain
 ## Messengers
 
 Any messenger can reach your agent through an adapter of the standard channel contract
-(`createChannelHub` and `IChannelAdapter` in `@robota-sdk/agent-product/personal`). Only the sender ids
+(`createChannelHub` and `IChannelAdapter`, in the personal agent app's `src/channels/` folder, where each
+adapter is added). Only the sender ids
 you verified for yourself on a channel get answers. Approvals arrive as buttons where the messenger has
 them; elsewhere you get a note to approve in your Feed, because a typed "yes" is never an approval.
 Goal reports are sent to your channels too. Approvals and reports go to the conversation you choose for

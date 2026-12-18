@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 
-import { createFixtureChannel } from '@robota-sdk/agent-product/personal';
+import { createFixtureChannel } from '../testing/channel-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { findChromiumExecutable } from '../browser/playwright-browser.js';

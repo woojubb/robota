@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { BrowserNavigationRefusedError } from '@robota-sdk/agent-product/personal';
+import { BrowserNavigationRefusedError } from '../browser/port.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EVIDENCE_RULES } from '../task-catalog/launch/evidence-rules.js';
@@ -34,7 +34,8 @@ import {
   startWorld,
 } from './launch-world.js';
 
-import type { IBrowserView, IGoal, IGoalRun } from '@robota-sdk/agent-product/personal';
+import type { IBrowserView } from '../browser/port.js';
+import type { IGoal, IGoalRun } from '../goals/types.js';
 import type { ILaunchOffers } from '../task-catalog/launch/coordinator.js';
 import type { ILaunchStore } from '../task-catalog/launch/store.js';
 import type { IPageRefusal } from '../task-catalog/launch/types.js';

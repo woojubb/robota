@@ -2,7 +2,8 @@
  * A launch coordinator over real goal and launch stores, with the readiness the test says it is, and a
  * way to make goal creation or the recording of a launch fail the way a crash does.
  */
-import { GoalBook, createMemoryGoalStore } from '@robota-sdk/agent-product/personal';
+import { GoalBook } from '../goals/book.js';
+import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
 import { vi } from 'vitest';
 
 import { localBrowserBindings } from '../task-catalog/binding-providers.js';
@@ -12,15 +13,9 @@ import { LAUNCH_RECIPES, canStart } from '../task-catalog/launch/recipes.js';
 import { createMemoryLaunchStore } from '../task-catalog/launch/store.js';
 import { createMemoryTaskCatalogStore } from '../task-catalog/store.js';
 
-import type {
-  IBrowserPort,
-  IBrowserView,
-  ICreateGoalInput,
-  IGoal,
-  IGoalRun,
-  IGoalStore,
-  TGoalRunOutcome,
-} from '@robota-sdk/agent-product/personal';
+import type { IBrowserPort, IBrowserView } from '../browser/port.js';
+import type { ICreateGoalInput } from '../goals/book.js';
+import type { IGoal, IGoalRun, IGoalStore, TGoalRunOutcome } from '../goals/types.js';
 import type { Mock } from 'vitest';
 import type { ITaskCatalog } from '../task-catalog/catalog.js';
 import type { IReadinessContext } from '../task-catalog/readiness.js';

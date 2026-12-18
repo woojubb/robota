@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { formatSupportedProviderTypes } from '@robota-sdk/agent-core';
-import { ConnectorRefusedError, GoalRefusedError } from '@robota-sdk/agent-product/personal';
+import { ConnectorRefusedError } from '../connectors/book.js';
+import { GoalRefusedError } from '../goals/book.js';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

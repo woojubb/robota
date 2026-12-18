@@ -15,12 +15,9 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import type {
-  GoalBook,
-  ICase,
-  ICaseAnswerEvent,
-  ICaseStore,
-} from '@robota-sdk/agent-product/personal';
+import type { GoalBook } from './goals/book.js';
+import type { ICase, ICaseStore } from './cases/types.js';
+import type { ICaseAnswerEvent } from './cases/book.js';
 
 const FEED_ID = /^feed-[a-z0-9]{1,40}$/u;
 const CASE_ID = /^case-[a-z0-9]{1,40}$/u;

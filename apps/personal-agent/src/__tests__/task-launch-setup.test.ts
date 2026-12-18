@@ -5,7 +5,7 @@
  * is confirmed by the digest of what it showed. The connectors are test-only bindings and a test
  * recipe for a mail task; the product's own binding table stays empty.
  */
-import { createMemoryGoalStore } from '@robota-sdk/agent-product/personal';
+import { createMemoryGoalStore } from '../testing/goals-memory-store.js';
 import { describe, expect, it } from 'vitest';
 
 import { issueBinding } from '../task-catalog/bindings.js';

@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { createFileGoalStore } from '@robota-sdk/agent-product/personal';
+import { createFileGoalStore } from './goals/file-store.js';
 
 import { createSharedLock } from './shared-lock.js';
 

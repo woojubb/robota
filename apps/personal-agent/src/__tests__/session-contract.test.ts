@@ -17,11 +17,8 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-  ConnectorBook,
-  createFileConnectorStore,
-  createFixtureChannel,
-} from '@robota-sdk/agent-product/personal';
+import { ConnectorBook, createFileConnectorStore } from '../connectors/book.js';
+import { createFixtureChannel } from '../testing/channel-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCaseConnectorBindings } from '../case-connector-binding.js';
@@ -32,7 +29,7 @@ import { PAGE, QUESTION as PAGE_QUESTION, keyOf } from './launch-world.js';
 import { offeredTools } from './scripted-model.js';
 import { startStandInConnector, virtualHostFetch } from './stand-in-connector.js';
 
-import type { IGoal } from '@robota-sdk/agent-product/personal';
+import type { IGoal } from '../goals/types.js';
 import type { IHarness } from './harness.js';
 
 let harness: IHarness | undefined;
